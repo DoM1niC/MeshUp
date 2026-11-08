@@ -2640,7 +2640,7 @@ class Networks(
             active = conv.active,
             caps = NetCaps.parse(conv.capabilities, conv.network),
             role = role,
-            community = supportsCommunities(bridge),
+            community = supportsCommunities(bridge, conv.network),
         )
     }
 
@@ -2754,8 +2754,11 @@ class Networks(
 
     // ---------------------------------------------------------------- Communitys (community.v1, NetCommunities)
 
-    /** Kann die Bridge Communitys verwalten ([NetCommunity.FEATURE])? Anzeigen lassen sie sich auch ohne. */
-    fun supportsCommunities(b: BridgeEntity?): Boolean = b != null && NetCommunity.FEATURE in featuresOf(b)
+    /**
+     * Kann die Bridge Communitys im Netz [network] verwalten ([NetCommunity.supported]: community.v1 und caps.community des
+     * Netzes)? Anzeigen lassen sie sich auch ohne.
+     */
+    fun supportsCommunities(b: BridgeEntity?, network: String?): Boolean = b != null && NetCommunity.supported(featuresOf(b), networkCaps(b, network))
 
     /** Befehle rund um Communitys und Gruppen-Einstellungen (anlegen, verknüpfen, beitreten, nur Admins …). */
     val communities: NetCommunities by lazy { NetCommunities(this, db) }

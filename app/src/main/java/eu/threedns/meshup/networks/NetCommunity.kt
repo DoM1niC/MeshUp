@@ -26,13 +26,16 @@ import kotlinx.serialization.json.putJsonArray
  * Ankündigungsgruppen eigene Fähigkeiten mit der ID „…+cag“). Die Chatliste zeigt Gruppen und Ankündigungen wie bei WhatsApp
  * normal, nur die Community selbst nicht.
  *
- * Verwaltung (nur mit [FEATURE] der Bridge, Vertrag „community.v1“): [CREATE] `{name, description?}` → `{chatId}`,
- * [CREATE_GROUP] `{name, participants[], parent?}` → `{chatId}`, [LINK]/[UNLINK] `{parent, chatId}` → `{}`, [GROUPS]
- * `{chatId}` → `{groups: [{id, chatId?, name, defaultSub, joined}]}`, [JOIN] `{parent, id}` → `{chatId}` (kann unsupported
- * sein – dann kein „Beitreten“), [SETTINGS] `{chatId, announce?, locked?}` → `{}`, [INFO] `{chatId, name?, description?}`
- * → `{}`; dazu „member“ mit promote/demote ([NetMembers.PROMOTE]). Fehlercodes u. a. unsupported, not_admin, not_found,
- * bad_request ([errorText]). Ein Bild für die Community lässt sich (noch) nicht setzen – das Format dafür steht im Vertrag
- * nicht fest.
+ * Verwaltung (Vertrag docs/communities.md, Bridge-Link 1.23): nur mit [FEATURE] im NetHello und `caps.community` des Netzes
+ * ([supported] – die Features gelten für alle Bridges zusammen, die Caps sagen, welches Netz es kann). [CREATE] `{name,
+ * description?, network?, login?}` → `{chatId}`, [CREATE_GROUP] `{name, participants[] (mindestens einer), parent?}` →
+ * `{chatId, remoteId}`, [LINK]/[UNLINK] `{parent, chatId}` → `{}`, [GROUPS] `{chatId}` → `{groups: [{id, chatId?, name,
+ * defaultSub, joined}]}`, [JOIN] `{parent, id}` → `{chatId}` (bei WhatsApp immer unsupported – whatsmeow tritt nur per
+ * Einladungslink bei; angeboten nur, wo das Netz `communityJoin` meldet, [canJoin]), [SETTINGS] `{chatId, announce?,
+ * locked?}` → `{}` (announce nicht an der Ankündigungsgruppe), [INFO] `{chatId, name?, description?, avatar?}` → `{}`
+ * (avatar = Base64 eines JPEG/PNG bis [MAX_AVATAR_BYTES], "" entfernt es); dazu „member“ mit promote/demote
+ * ([NetMembers.PROMOTE]). Die Bridge antwortet bis 60 s; Fehlercodes u. a. unsupported, not_admin, not_found, bad_request,
+ * rate_limited, too_large ([errorText]).
  */
 object NetCommunity {
     const val FEATURE = "community.v1"
@@ -54,6 +57,10 @@ object NetCommunity {
 
     /** Längste Beschreibung, die die App speichert bzw. schickt (WhatsApp nimmt bis 2048 Zeichen). */
     const val MAX_TOPIC = 2048
+
+    /** Bild einer Community bzw. Gruppe (group_info avatar): höchstens so groß (Bytes vor Base64), Seite in Pixeln. */
+    const val MAX_AVATAR_BYTES = 512 * 1024
+    const val AVATAR_SIDE = 640
 
     /** In der Übersicht je Community höchstens so viele Gruppen unter den Ankündigungen (wie WhatsApp Web). */
     const val PREVIEW_GROUPS = 3
@@ -84,15 +91,23 @@ object NetCommunity {
     }
 
     /**
-     * Lässt sich im Netz [network] einer Bridge mit [features] eine Community anlegen? Mit [FEATURE] – und wenn das Netz es laut
-     * NetHello sagt (caps „community“); ohne Angabe nur WhatsApp (andere Netze kennen keine Communities wie WhatsApp).
+     * Kann das Netz mit den Fähigkeiten [networkCaps] (NetHello networks[].caps) einer Bridge mit [features] Communitys
+     * verwalten (anlegen, Gruppen hinzufügen, Einstellungen, Admins)? [FEATURE] und `caps.community: true` – ohne das bleibt es
+     * bei der Anzeige.
      */
-    fun canCreate(features: List<String>, networkCaps: String?, network: String): Boolean {
-        if (FEATURE !in features) return false
-        val flag = networkCaps?.takeIf { it.isNotBlank() }?.let {
-            runCatching { (json.parseToJsonElement(it).jsonObject["community"] as? JsonPrimitive)?.booleanOrNull }.getOrNull()
-        }
-        return flag ?: (network == "whatsapp")
+    fun supported(features: List<String>, networkCaps: String?): Boolean = FEATURE in features && capsFlag(networkCaps, "community") == true
+
+    /** Lässt sich im Netz eine Community anlegen? Wie [supported]. */
+    fun canCreate(features: List<String>, networkCaps: String?): Boolean = supported(features, networkCaps)
+
+    /**
+     * „Beitreten“ für nicht beigetretene Gruppen anbieten? Nur, wo das Netz es meldet (caps „communityJoin“ – heute keins:
+     * WhatsApp kann es über whatsmeow nicht, die Bridge antwortet unsupported); sonst nur anzeigen mit „am Handy beitreten“.
+     */
+    fun canJoin(features: List<String>, networkCaps: String?): Boolean = supported(features, networkCaps) && capsFlag(networkCaps, "communityJoin") == true
+
+    private fun capsFlag(caps: String?, key: String): Boolean? = caps?.takeIf { it.isNotBlank() }?.let {
+        runCatching { (json.parseToJsonElement(it).jsonObject[key] as? JsonPrimitive)?.booleanOrNull }.getOrNull()
     }
 
     /** Name ohne Leerraum außen und ohne Zeilenumbrüche, höchstens [maxName] Zeichen; null = leer. */
@@ -237,11 +252,22 @@ object NetCommunity {
         locked?.let { put("locked", it) }
     }
 
-    /** Nur, was sich ändern soll; eine leere Beschreibung löscht sie. */
-    fun infoArgs(chatId: String, name: String?, description: String?): JsonObject = buildJsonObject {
+    /** Nur, was sich ändern soll; eine leere Beschreibung löscht sie, ein leeres [avatar] (Base64) das Bild. */
+    fun infoArgs(chatId: String, name: String?, description: String?, avatar: String? = null): JsonObject = buildJsonObject {
         put("chatId", chatId)
         name?.let { put("name", it) }
         description?.let { put("description", it) }
+        avatar?.let { put("avatar", it) }
+    }
+
+    /** Taugt [base64] als Bild für [INFO]? Leer (entfernen) bzw. Base64 eines JPEG oder PNG bis [MAX_AVATAR_BYTES]. */
+    fun avatarOk(base64: String): Boolean {
+        if (base64.isEmpty()) return true
+        val bytes = runCatching { java.util.Base64.getDecoder().decode(base64) }.getOrNull() ?: return false
+        if (bytes.size > MAX_AVATAR_BYTES || bytes.size < 4) return false
+        val jpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+        val png = bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
+        return jpeg || png
     }
 
     /** Chat-ID der Bridge aus einer Antwort `{chatId}`; null = keine. */
@@ -261,6 +287,7 @@ object NetCommunity {
             "not_admin", "not_allowed" -> ErrorText(R.string.community_error_not_admin, said)
             "not_found", "no_such_chat" -> ErrorText(R.string.community_error_not_found, said)
             "bad_request" -> ErrorText(R.string.community_error_failed, said)
+            "too_large" -> ErrorText(R.string.community_error_too_large)
             else -> null
         }
     }

@@ -79,9 +79,9 @@ import kotlinx.coroutines.launch
 /**
  * Seite einer Community ([id] = App-ID ihres Space): Bild (abgerundetes Quadrat), Name, Beschreibung, „Community · N Gruppen“
  * und „Gruppen in dieser Community“ – beigetretene (Antippen öffnet den Chat) und, mit community.v1, die übrigen laut Bridge
- * (community_groups) mit „Beitreten“, solange die Bridge es nicht ablehnt. Für Admins der Community: „Gruppen hinzufügen“,
- * „Community bearbeiten“ (Name, Beschreibung – ein Bild lässt sich noch nicht setzen) und am Menü einer Gruppe „Aus der
- * Community entfernen“ (mit Rückfrage).
+ * (community_groups): „Beitreten“ nur, wo das Netz es kann (bei WhatsApp nie – dort „am Handy beitreten“). Für Admins der
+ * Community: „Gruppen hinzufügen“, „Community bearbeiten“ (Name, Beschreibung), Bild ändern bzw. entfernen (Antippen des
+ * Bilds, 640 px JPEG per group_info) und am Menü einer Gruppe „Aus der Community entfernen“ (mit Rückfrage).
  */
 @Composable
 fun CommunityScreen(id: String) {
@@ -95,7 +95,7 @@ fun CommunityScreen(id: String) {
     val space = spaces.firstOrNull { it.id == id }
     val block = remember(spaces, rows, id) { NetCommunity.block(spaces, rows, id) }
     val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
-    val supported = networks.supportsCommunities(bridges.firstOrNull { it.key == space?.bridgeKey })
+    val supported = networks.supportsCommunities(bridges.firstOrNull { it.key == space?.bridgeKey }, space?.network)
     val admin = space?.netSelfAdmin == true
     val manage = admin && supported
     val networkName = rememberNetworkName(space?.network)
@@ -107,7 +107,18 @@ fun CommunityScreen(id: String) {
     var remoteError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     val busy = remember { mutableStateOf(setOf<String>()) }
-    var canJoin by remember { mutableStateOf(true) }
+    // „Beitreten“ nur, wo das Netz es kann (bei WhatsApp nie – dann „am Handy beitreten“).
+    var canJoin by remember { mutableStateOf(false) }
+    var avatarMenu by remember { mutableStateOf(false) }
+    // Bild der Community (Admins): zuschneiden, auf 640 px als JPEG verkleinern, per group_info setzen.
+    val picker = eu.threedns.meshup.ui.settings.rememberImagePicker { _, bitmap ->
+        val s = space ?: return@rememberImagePicker
+        scope.launch {
+            val base64 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { eu.threedns.meshup.networks.NetCommunities.avatarBase64(bitmap) }
+            val result = if (base64 == null) Result.failure(IllegalStateException(Strings.get(R.string.community_error_too_large))) else communities.setInfo(s, null, null, base64)
+            result.onFailure { snackbar.showSnackbar(Strings.get(R.string.community_picture_failed, it.message.orEmpty())) }
+        }
+    }
     var editing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ConversationEntity?>(null) }
     LaunchedEffect(space?.id, supported, reload) {
@@ -163,13 +174,33 @@ fun CommunityScreen(id: String) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(16.dp))
                     val avatar = space?.avatarPath
-                    CommunityAvatar(
-                        avatar,
-                        112.dp,
-                        name,
-                        id,
-                        Modifier.clip(RoundedCornerShape(32.dp)).clickable(enabled = avatar != null) { avatar?.let { nav.open(ImageViewer(it, name)) } },
-                    )
+                    Box {
+                        CommunityAvatar(
+                            avatar,
+                            112.dp,
+                            name,
+                            id,
+                            Modifier.clip(RoundedCornerShape(32.dp)).clickable(enabled = avatar != null || manage) {
+                                if (manage) avatarMenu = true else avatar?.let { nav.open(ImageViewer(it, name)) }
+                            },
+                        )
+                        // Admins: Bild ändern bzw. entfernen (group_info avatar), ansehen.
+                        MeshDropdownMenu(expanded = avatarMenu, onDismissRequest = { avatarMenu = false }) {
+                            if (avatar != null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.community_picture_view)) }, onClick = { avatarMenu = false; nav.open(ImageViewer(avatar, name)) })
+                            }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.community_picture_change)) }, onClick = { avatarMenu = false; picker.pick(eu.threedns.meshup.ui.components.CropShape.AVATAR) })
+                            if (avatar != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.community_picture_remove)) },
+                                    onClick = {
+                                        avatarMenu = false
+                                        scope.launch { communities.setInfo(space, null, null, "").onFailure { snackbar.showSnackbar(Strings.get(R.string.community_picture_failed, it.message.orEmpty())) } }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(name, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Text(
@@ -237,7 +268,11 @@ fun CommunityScreen(id: String) {
                                 row = null,
                                 today = today,
                                 leading = { if (e.announcement) AnnouncementIcon() else CommunityGroupAvatar(null, e.title, e.key) },
-                                subtitle = stringResource(if (g.joined) R.string.community_joined_elsewhere else R.string.community_not_joined),
+                                subtitle = when {
+                                    g.joined -> stringResource(R.string.community_joined_elsewhere)
+                                    canJoin -> stringResource(R.string.community_not_joined)
+                                    else -> stringResource(R.string.community_not_joined_hint, networkName)
+                                },
                                 trailing = if (!g.joined && canJoin && supported) {
                                     {
                                         if (g.id in busy.value) {

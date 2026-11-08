@@ -75,4 +75,11 @@
     <string name="net_member_demote">Als Admin entfernen</string>
     <string name="net_member_promote_failed">%1$s konnte nicht zum Admin gemacht werden: %2$s</string>
     <string name="net_member_demote_failed">%1$s konnte nicht als Admin entfernt werden: %2$s</string>
+    <string name="community_error_members">Wähle mindestens ein Mitglied</string>
+    <string name="community_error_too_large">Das Bild ist zu groß</string>
+    <string name="community_not_joined_hint">Nicht beigetreten · am Handy in %1$s beitreten</string>
+    <string name="community_picture_change">Bild ändern</string>
+    <string name="community_picture_remove">Bild entfernen</string>
+    <string name="community_picture_view">Bild ansehen</string>
+    <string name="community_picture_failed">Bild nicht geändert: %1$s</string>
 </resources>

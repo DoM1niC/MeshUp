@@ -156,13 +156,32 @@ class NetCommunityTest {
     }
 
     @Test
-    fun creatableOnlyWithTheFeature() {
-        assertTrue(NetCommunity.canCreate(listOf("member.v1", NetCommunity.FEATURE), null, "whatsapp"))
-        assertFalse(NetCommunity.canCreate(listOf("member.v1"), null, "whatsapp"))
-        // Ohne Angabe des Netzes nur WhatsApp; sagt das Netz es selbst, gilt das.
-        assertFalse(NetCommunity.canCreate(listOf(NetCommunity.FEATURE), null, "matrix"))
-        assertTrue(NetCommunity.canCreate(listOf(NetCommunity.FEATURE), """{"community":true}""", "matrix"))
-        assertFalse(NetCommunity.canCreate(listOf(NetCommunity.FEATURE), """{"community":false}""", "whatsapp"))
+    fun manageableOnlyWithFeatureAndNetworkCaps() {
+        // Vertrag: community.v1 im NetHello (für alle Bridges zusammen) und caps.community des Netzes.
+        assertTrue(NetCommunity.supported(listOf("member.v1", NetCommunity.FEATURE), """{"community":true,"statusSend":true}"""))
+        assertFalse(NetCommunity.supported(listOf("member.v1"), """{"community":true}"""))
+        assertFalse("ohne caps.community nur die Anzeige", NetCommunity.supported(listOf(NetCommunity.FEATURE), null))
+        assertFalse(NetCommunity.supported(listOf(NetCommunity.FEATURE), """{"community":false}"""))
+        assertFalse(NetCommunity.supported(listOf(NetCommunity.FEATURE), "kaputt"))
+        assertTrue(NetCommunity.canCreate(listOf(NetCommunity.FEATURE), """{"community":true}"""))
+        // Beitreten: bei WhatsApp nie (whatsmeow nur per Einladungslink) – nur mit communityJoin des Netzes.
+        assertFalse(NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true}"""))
+        assertTrue(NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true,"communityJoin":true}"""))
+    }
+
+    @Test
+    fun pictureForGroupInfo() {
+        val jpeg = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2))
+        val png = java.util.Base64.getEncoder().encodeToString(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10))
+        assertTrue(NetCommunity.avatarOk(jpeg))
+        assertTrue(NetCommunity.avatarOk(png))
+        assertTrue("leer = entfernen", NetCommunity.avatarOk(""))
+        assertFalse(NetCommunity.avatarOk(java.util.Base64.getEncoder().encodeToString("GIF89a".toByteArray())))
+        assertFalse(NetCommunity.avatarOk("kein base64!"))
+        val big = ByteArray(NetCommunity.MAX_AVATAR_BYTES + 1).also { it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte() }
+        assertFalse("höchstens 512 KiB", NetCommunity.avatarOk(java.util.Base64.getEncoder().encodeToString(big)))
+        assertEquals("""{"chatId":"!g:b","avatar":""}""", NetCommunity.infoArgs("!g:b", null, null, "").toString())
+        assertEquals(R.string.community_error_too_large, NetCommunity.errorText("too_large", "zu groß")?.res)
     }
 
     @Test

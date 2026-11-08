@@ -235,7 +235,7 @@ fun NetInfoScreen(id: String) {
     val parentFlow = remember(conv?.parentId) { conv?.parentId?.let { repo.conversation(it) } ?: flowOf(null) }
     val parent by parentFlow.collectAsStateWithLifecycle(null)
     val community = parent?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) }
-    val groupSettings = group && conv.active && conv.netSelfAdmin && networks.supportsCommunities(bridge)
+    val groupSettings = group && conv.active && conv.netSelfAdmin && networks.supportsCommunities(bridge, conv.network)
     var settingBusy by remember { mutableStateOf(false) }
     fun setGroupSetting(announce: Boolean? = null, locked: Boolean? = null) {
         val c = conv ?: return
@@ -437,12 +437,15 @@ fun NetInfoScreen(id: String) {
             if (groupSettings) {
                 item(key = "group-settings") {
                     SettingsGroup(title = stringResource(R.string.community_settings_section)) {
-                        SettingsSwitch(
-                            stringResource(R.string.community_setting_announce),
-                            stringResource(R.string.community_setting_announce_sub),
-                            conv.netAnnounce,
-                            enabled = !settingBusy,
-                        ) { setGroupSetting(announce = it) }
+                        // Die Ankündigungsgruppe einer Community ist immer „nur Admins“ (die Bridge lehnt es dort ab).
+                        if (!eu.threedns.meshup.networks.NetCommunity.isAnnouncement(conv)) {
+                            SettingsSwitch(
+                                stringResource(R.string.community_setting_announce),
+                                stringResource(R.string.community_setting_announce_sub),
+                                conv.netAnnounce,
+                                enabled = !settingBusy,
+                            ) { setGroupSetting(announce = it) }
+                        }
                         SettingsSwitch(
                             stringResource(R.string.community_setting_locked),
                             stringResource(R.string.community_setting_locked_sub),

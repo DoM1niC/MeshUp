@@ -38,7 +38,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         val connected = logins.filter { it.bridgeKey in paired && it.state == "CONNECTED" }
         return connected.mapNotNull { l ->
             val b = paired.getValue(l.bridgeKey)
-            if (!NetCommunity.canCreate(networks.featuresOf(b), networks.networkCaps(b, l.network), l.network)) return@mapNotNull null
+            if (!NetCommunity.canCreate(networks.featuresOf(b), networks.networkCaps(b, l.network))) return@mapNotNull null
             val several = connected.count { it.bridgeKey == l.bridgeKey && it.network == l.network } > 1
             Target(
                 l.bridgeKey,
@@ -51,7 +51,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     }
 
     /** Kann die Bridge des Chats [conv] Communitys verwalten? */
-    suspend fun supported(conv: ConversationEntity?): Boolean = conv?.bridgeKey?.let { net.bridge(it) }?.let { networks.supportsCommunities(it) } == true
+    suspend fun supported(conv: ConversationEntity?): Boolean = conv?.bridgeKey?.let { net.bridge(it) }?.let { networks.supportsCommunities(it, conv.network) } == true
 
     /**
      * Neue Community „[name]“ mit [description] im Netz [target] (community_create). Liefert die App-ID der Community – sie
@@ -84,6 +84,8 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     suspend fun createGroup(space: ConversationEntity, name: String, participants: List<String>): Result<String> {
         val (bridge, parent) = remote(space) ?: return failure(null, networks.errorText(null))
         val clean = NetCommunity.cleanName(name, space.network) ?: return failure(null, Strings.get(R.string.community_error_name))
+        // WhatsApp legt keine Gruppe ohne Teilnehmer an (Vertrag: mindestens einer).
+        if (participants.isEmpty()) return failure("bad_request", Strings.get(R.string.community_error_members))
         val r = networks.command(bridge, NetCommunity.CREATE_GROUP, NetCommunity.createGroupArgs(clean, participants, parent, space.netLogin), timeoutMs = TIMEOUT_MS)
         val data = check(r, space.network).getOrElse { return Result.failure(it) }
         val chat = NetCommunity.chatIdOf(data) ?: return failure(null, Strings.get(R.string.net_error_unknown))
@@ -101,8 +103,14 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     /** Netze (Bridge/Netz), deren Bridge „Beitreten“ abgelehnt hat (unsupported) – dort bietet die App es nicht mehr an. */
     private val joinUnsupported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** „Beitreten“ anbieten? Ja, bis die Bridge es in diesem Netz einmal mit unsupported abgelehnt hat. */
-    fun canJoin(space: ConversationEntity): Boolean = "${space.bridgeKey}/${space.network}" !in joinUnsupported
+    /**
+     * „Beitreten“ anbieten? Nur, wo das Netz es meldet (NetCommunity.canJoin – bei WhatsApp nie, whatsmeow tritt nur per
+     * Einladungslink bei) und die Bridge es hier nicht schon mit unsupported abgelehnt hat.
+     */
+    suspend fun canJoin(space: ConversationEntity): Boolean {
+        val b = space.bridgeKey?.let { net.bridge(it) } ?: return false
+        return NetCommunity.canJoin(networks.featuresOf(b), networks.networkCaps(b, space.network)) && "${space.bridgeKey}/${space.network}" !in joinUnsupported
+    }
 
     /** Der Gruppe [group] der Community [space] beitreten (community_join); liefert die App-ID ihres Chats. */
     suspend fun join(space: ConversationEntity, group: NetCommunity.RemoteGroup): Result<String> {
@@ -144,13 +152,17 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         return Result.success(Unit)
     }
 
-    /** Name ([name]) bzw. Beschreibung ([description], leer = löschen) des Netz-Chats [conv] ändern (group_info); null = so lassen. */
-    suspend fun setInfo(conv: ConversationEntity, name: String?, description: String?): Result<Unit> {
+    /**
+     * Name ([name]), Beschreibung ([description], leer = löschen) bzw. Bild ([avatar] = Base64 eines JPEG/PNG, leer = entfernen,
+     * [avatarBase64]) des Netz-Chats [conv] ändern (group_info); null = so lassen.
+     */
+    suspend fun setInfo(conv: ConversationEntity, name: String?, description: String?, avatar: String? = null): Result<Unit> {
         val (bridge, chat) = remote(conv) ?: return failure(null, networks.errorText(null))
         val cleanName = name?.let { NetCommunity.cleanName(it, conv.network) ?: return failure(null, Strings.get(R.string.community_error_name)) }
         val cleanText = description?.let { NetCommunity.cleanDescription(it) }
-        if (cleanName == null && cleanText == null) return Result.success(Unit)
-        val r = networks.command(bridge, NetCommunity.INFO, NetCommunity.infoArgs(chat, cleanName, cleanText), timeoutMs = TIMEOUT_MS)
+        if (avatar != null && !NetCommunity.avatarOk(avatar)) return failure("too_large", Strings.get(R.string.community_error_too_large))
+        if (cleanName == null && cleanText == null && avatar == null) return Result.success(Unit)
+        val r = networks.command(bridge, NetCommunity.INFO, NetCommunity.infoArgs(chat, cleanName, cleanText, avatar), timeoutMs = TIMEOUT_MS)
         check(r, conv.network).getOrElse { return Result.failure(it) }
         net.setNetInfo(conv.id, cleanName, cleanText)
         return Result.success(Unit)
@@ -199,7 +211,27 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     companion object {
         private const val TAG = "NetCommunities"
 
-        /** So lange wartet die App auf die Bridge (sie wartet auf WhatsApp, das Gateway bis 30 s, dazu der Weg). */
-        const val TIMEOUT_MS = Networks.MEMBER_TIMEOUT_MS
+        /** So lange wartet die App auf die Bridge (das Gateway wartet auf diese Befehle bis 60 s, dazu der Weg). */
+        const val TIMEOUT_MS = 70_000L
+
+        /**
+         * Bild für group_info: mittig quadratisch zugeschnitten, [NetCommunity.AVATAR_SIDE] Pixel, JPEG – so klein, dass es unter
+         * [NetCommunity.MAX_AVATAR_BYTES] bleibt; als Base64 (ohne Zeilenumbrüche). null = ließ sich nicht kodieren.
+         */
+        fun avatarBase64(source: android.graphics.Bitmap): String? = runCatching {
+            val side = minOf(source.width, source.height)
+            val square = android.graphics.Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
+            val target = minOf(side, NetCommunity.AVATAR_SIDE)
+            val scaled = if (side == target) square else android.graphics.Bitmap.createScaledBitmap(square, target, target, true)
+            var quality = 88
+            var bytes: ByteArray
+            do {
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                bytes = out.toByteArray()
+                quality -= 12
+            } while (bytes.size > NetCommunity.MAX_AVATAR_BYTES && quality > 20)
+            bytes.takeIf { it.size <= NetCommunity.MAX_AVATAR_BYTES }?.let { java.util.Base64.getEncoder().encodeToString(it) }
+        }.getOrNull()
     }
 }

@@ -326,7 +326,8 @@ fun NewCommunityGroupScreen(id: String) {
         if (q.isEmpty()) contacts else contacts.filter { c -> c.name.lowercase().contains(q) || digits.length >= 3 && c.identifiers.any { it.filter { d -> d.isDigit() }.contains(digits) } }
     }
     val max = NetCommunity.maxName(space?.network)
-    val ok = space != null && NetCommunity.cleanName(name, space.network) != null && !busy
+    // WhatsApp legt keine Gruppe ohne Teilnehmer an.
+    val ok = space != null && NetCommunity.cleanName(name, space.network) != null && selected.isNotEmpty() && !busy
 
     fun create() {
         val s = space ?: return

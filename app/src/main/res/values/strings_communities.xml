@@ -75,4 +75,11 @@
     <string name="net_member_demote">Dismiss as admin</string>
     <string name="net_member_promote_failed">%1$s couldn’t be made admin: %2$s</string>
     <string name="net_member_demote_failed">%1$s couldn’t be dismissed as admin: %2$s</string>
+    <string name="community_error_members">Choose at least one member</string>
+    <string name="community_error_too_large">The picture is too large</string>
+    <string name="community_not_joined_hint">Not joined · join on your phone in %1$s</string>
+    <string name="community_picture_change">Change picture</string>
+    <string name="community_picture_remove">Remove picture</string>
+    <string name="community_picture_view">View picture</string>
+    <string name="community_picture_failed">Picture not changed: %1$s</string>
 </resources>
