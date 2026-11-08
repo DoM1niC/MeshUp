@@ -3363,7 +3363,9 @@ class ChatRepository(
         val conv = conversations.get(groupId) ?: return
         if (!isAdmin(groupId)) return
         val existing = groups.members(groupId).map { it.memberKey }.toSet()
-        val added = keys.distinct().filter { it !in existing && !identities.isMine(it) && NetIds.isKey(it) }
+        // Ankündigungsgruppe einer MeshUp-Community: höchstens CommunityRules.MAX_MEMBERS (Fan-out je Ankündigung).
+        val room = if (communities?.isAnnouncement(groupId) == true) (eu.threedns.meshup.groups.CommunityRules.MAX_MEMBERS - existing.size).coerceAtLeast(0) else Int.MAX_VALUE
+        val added = keys.distinct().filter { it !in existing && !identities.isMine(it) && NetIds.isKey(it) }.take(room)
         if (added.isEmpty()) return
         val before = groupSyncState(groupId)
         groups.upsertAll(added.map { GroupMemberEntity(groupId, it, contacts.get(it)?.displayName() ?: "", false) })
