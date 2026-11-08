@@ -340,6 +340,36 @@ test('Zwei Bridges, WhatsApp nicht die erste: community_create ohne Hinweis geht
   assert.equal((await resultOf(ctx, 'cm')).error.code, 'unsupported');
 });
 
+test('WhatsApp und Matrix mit community.v1: community_create ohne network geht an das Netz ohne communityCmds-Einschränkung', async (t) => {
+  const mx = new FakeBridge({ socketPath: '', network: 'matrix', displayName: 'Matrix', login: 'mx-login-1', loginFlows: [{ id: 'password', name: 'Passwort' }], version: 'v0.1.0-matrix' });
+  const wa = new FakeBridge({ socketPath: '' });
+  mx.features.push('community.v1');
+  wa.features.push('community.v1');
+  // Matrix nennt seine Befehle (Spaces), WhatsApp keine Liste = alle.
+  mx.caps = { ...mx.caps, community: true, communityCmds: ['community_create', 'create_group', 'community_groups', 'group_info'] };
+  wa.caps = { ...wa.caps, community: true };
+  const ctx = await startGateway(t, [mx, wa], ([m, w]) => ({
+    bridges: [
+      { name: 'matrix', socketPath: m.socketPath, token: 'mx' },
+      { name: 'main', socketPath: w.socketPath, token: 'wa' },
+    ],
+  }));
+  const space = room('space');
+  const mxSpace = room('mxspace');
+  wa.commands = { community_create: () => ({ chatId: space }) };
+  mx.commands = { community_create: () => ({ chatId: mxSpace }) };
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'cc', cmd: 'community_create', args: JSON.stringify({ name: 'Chor' }) });
+  const r = await resultOf(ctx, 'cc');
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.deepEqual(JSON.parse(r.data), { chatId: space }, 'WhatsApp, nicht der erste (Matrix)');
+  assert.ok(!mx.requests.some((q) => q.t === 'net.cmd'), 'nichts an die Matrix-Bridge');
+  // Mit network: Matrix legt einen Space an.
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'cm', cmd: 'community_create', args: JSON.stringify({ name: 'Chor', network: 'matrix' }) });
+  const m = await resultOf(ctx, 'cm');
+  assert.equal(m.ok, true, JSON.stringify(m.error));
+  assert.deepEqual(JSON.parse(m.data), { chatId: mxSpace });
+});
+
 /** Vektoren der Bridge (Bridge-Link 1.23, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
 const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name));
 

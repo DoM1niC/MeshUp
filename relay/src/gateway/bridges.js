@@ -112,6 +112,21 @@ function requiredFeature(t, body = {}) {
   return REQUEST_FEATURES[t] || null;
 }
 
+/**
+ * Name des Befehls wie in caps.communityCmds (Bridge-Link 1.23): member → promote/demote (args.action), sonst cmd
+ * (create_group, community_create …). null = kein Community-Befehl.
+ */
+function communityCmdName(body = {}) {
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  if (body?.cmd === 'member') return COMMUNITY_MEMBER_ACTIONS.has(args.action) ? args.action : null;
+  return typeof body?.cmd === 'string' ? body.cmd : null;
+}
+
+/** caps.communityCmds je Netz einer Bridge-Verbindung: Liste der Befehle bzw. null (fehlt = alle können). */
+function communityCmdsOf(conn) {
+  return conn.networks.filter((n) => n?.caps?.community).map((n) => (Array.isArray(n.caps.communityCmds) ? n.caps.communityCmds : null));
+}
+
 /** create_group mit parent bzw. member mit promote/demote (Bridge-Link 1.23): braucht community.v1, wartet bis 60 s. */
 function communityVariant(body = {}) {
   const args = body?.args && typeof body.args === 'object' ? body.args : {};
@@ -419,10 +434,19 @@ class Bridges {
       if (c) return c;
     }
     // Ohne Hinweis (etwa community_create, community.v1): eine Bridge, die das nötige Feature kann – sonst die erste.
+    // Bei Community-Befehlen nur Bridges, deren Netz den Befehl laut caps.communityCmds kann (fehlt = alle, wie WhatsApp),
+    // und unter mehreren die ohne Einschränkung zuerst: sonst legte „Neue Community“ ohne network bei WhatsApp + Matrix
+    // womöglich einen Matrix-Space an (Bridge-Link 1.23, communityCmds seit der Matrix-Erweiterung).
     const feature = requiredFeature(t, body);
     if (feature) {
-      const c = this.list.find((x) => x.has(feature));
-      if (c) return c;
+      const able = this.list.filter((x) => x.has(feature));
+      const cmd = feature === 'community.v1' ? communityCmdName(body) : null;
+      if (cmd) {
+        const allowed = able.filter((x) => communityCmdsOf(x).some((list) => list === null || list.includes(cmd)));
+        const c = allowed.find((x) => communityCmdsOf(x).includes(null)) || allowed[0];
+        if (c) return c;
+      }
+      if (able[0]) return able[0];
     }
     return this.primary;
   }

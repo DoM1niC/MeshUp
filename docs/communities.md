@@ -14,9 +14,17 @@ Bridge-Link `docs/bridge-link.md` §5.19.
 
 ## Feature
 
-- `community.v1` steht in `NetHello.features`, sobald mindestens eine verbundene Bridge es nennt – heute nur die
-  WhatsApp-Bridge. Zusätzlich trägt das Netz in `NetHello.networks[].caps` `"community": true`; daran erkennt die App,
-  **welches** Netz es kann (die Features im NetHello gelten für alle Bridges zusammen).
+- `community.v1` steht in `NetHello.features`, sobald mindestens eine verbundene Bridge es nennt – die WhatsApp-Bridge
+  und die Matrix-Bridge (Matrix-Spaces, auch die per mautrix-whatsapp verbrückten WhatsApp-Communities). Zusätzlich trägt
+  das Netz in `NetHello.networks[].caps` `"community": true`; daran erkennt die App, **welches** Netz es kann (die
+  Features im NetHello gelten für alle Bridges zusammen).
+- Optional `NetHello.networks[].caps.communityCmds: [..]`: die Befehle, die das Netz grundsätzlich kann (Namen wie unten:
+  `community_create`, `create_group`, `community_link`, `community_unlink`, `community_groups`, `community_join`,
+  `group_settings`, `group_info`, `promote`, `demote`). Fehlt die Liste, kann das Netz alle (WhatsApp). Die App bietet
+  nur an, was in der Liste steht; ein einzelner Chat kann trotzdem `unsupported` antworten (Matrix: Raum einer Bridge,
+  etwa mautrix-whatsapp – dort gehen nur `group_info`, `community_groups` und Mitglieder, siehe Bridge `docs/matrix.md`).
+- Befehle ohne Chat, Login und Netz (`community_create`) leitet das Gateway an eine Bridge, deren Netz den Befehl laut
+  `communityCmds` kann, bevorzugt eine ohne Einschränkung (WhatsApp). Die App schickt `network` mit, wenn sie kann.
 - Das Gateway prüft je Bridge: Gehört der Chat zu einer Bridge ohne `community.v1`, antwortet es selbst mit
   `unsupported` („Das kann die Bridge für … nicht (community.v1)“), der Befehl erreicht die Bridge nie.
 - Ohne `community.v1` bleibt alles wie bisher: `space` und `parent` kommen weiter, die neuen Felder fehlen (= false).
@@ -171,4 +179,5 @@ App ← NetResult  {id: "c7", ok: false, error: {code: "not_admin", message: "Nu
   Gruppen (`joined: false`) nur an.
 - Community **löschen** bzw. verlassen: nicht Teil von `community.v1` (Verlassen einer Gruppe weiter mit `leave`).
 - Beitrittsanfragen, Einladungslinks, „Mitglieder dürfen Gruppen hinzufügen“: nicht Teil von `community.v1`.
-- Nur WhatsApp. Andere Netze (Matrix-Spaces, Discord-Server) zeigen ihre `space`s weiter nur an.
+- WhatsApp (direkte Bridge) und Matrix (Spaces; WhatsApp über mautrix-whatsapp nur Name, Thema, Bild und Mitglieder).
+  Andere Netze (Discord-Server …) zeigen ihre `space`s weiter nur an.
