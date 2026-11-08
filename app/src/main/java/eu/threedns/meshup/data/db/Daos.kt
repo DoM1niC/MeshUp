@@ -2402,6 +2402,29 @@ interface NetDao {
     @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey")
     suspend fun chats(bridgeKey: String): List<ConversationEntity>
 
+    /**
+     * Communitys (Netz-Chats mit netKind „space“) gekoppelter Bridges – die Chatliste blendet sie aus, der Reiter „Communitys“
+     * und der Computer (Stufe 45) zeigen sie mit ihren Gruppen (parentId, networks.NetCommunity).
+     */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND netKind = 'space' AND bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) ORDER BY title COLLATE NOCASE")
+    fun observeSpaces(): Flow<List<ConversationEntity>>
+
+    /** Wie [observeSpaces], einmal. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND netKind = 'space' AND bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) ORDER BY title COLLATE NOCASE")
+    suspend fun spaces(): List<ConversationEntity>
+
+    /** „Nur Admins dürfen senden“ bzw. „… die Gruppeninfo ändern“ gleich nach der Antwort der Bridge (der NetChat bestätigt). */
+    @Query("UPDATE conversations SET netAnnounce = COALESCE(:announce, netAnnounce), netLocked = COALESCE(:locked, netLocked) WHERE id = :id")
+    suspend fun setCommunityFlags(id: String, announce: Boolean?, locked: Boolean?)
+
+    /** Name bzw. Beschreibung eines Netz-Chats gleich nach der Antwort der Bridge (null = so lassen). */
+    @Query("UPDATE conversations SET title = COALESCE(:title, title), netTopic = CASE WHEN :topic IS NULL THEN netTopic WHEN :topic = '' THEN NULL ELSE :topic END WHERE id = :id")
+    suspend fun setNetInfo(id: String, title: String?, topic: String?)
+
+    /** Gruppe aus ihrer Community genommen (community_unlink) – gleich, der NetChat bestätigt. */
+    @Query("UPDATE conversations SET parentId = :parentId WHERE id = :id")
+    suspend fun setParent(id: String, parentId: String?)
+
     /** Einzelchats in Netzen samt Name und Bild des Gegenübers – wen man über eine Bridge anrufen kann (Stufe 3). */
     @Query(
         "SELECT c.*, x.name AS peerName, x.avatarPath AS peerAvatarPath FROM conversations c " +

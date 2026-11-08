@@ -696,6 +696,13 @@ class Networks(
             netMemberCount = c.memberCount.coerceAtLeast(0),
             // Seit Bridge-Link 1.21 (block.v1): Kontakt im Netz blockiert – nur in Einzelchats.
             netBlocked = dm && c.blocked,
+            // Communitys (community.v1, NetCommunity): nur Admins senden bzw. ändern die Info, Ankündigungsgruppe, ich Admin
+            // (laut Bridge bzw. meiner Rolle in der Mitgliederliste – ältere Bridges kennen selfAdmin nicht), Beschreibung.
+            netAnnounce = !dm && c.announce,
+            netLocked = !dm && c.locked,
+            netDefaultSub = c.defaultSub,
+            netSelfAdmin = !dm && (c.selfAdmin || NetMembers.isAdmin(c.members.firstOrNull { NetIds.isOwner(it.id, b.remoteOwner) }?.role)),
+            netTopic = c.topic?.trim()?.takeIf { it.isNotEmpty() }?.take(NetCommunity.MAX_TOPIC),
         )
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
@@ -2633,6 +2640,7 @@ class Networks(
             active = conv.active,
             caps = NetCaps.parse(conv.capabilities, conv.network),
             role = role,
+            community = supportsCommunities(bridge),
         )
     }
 
@@ -2713,7 +2721,8 @@ class Networks(
                             val joined = db.groups().members(conv.id).mapTo(HashSet()) { it.memberKey }
                             val banned = db.groups().bans(conv.id).mapTo(HashSet()) { it.memberKey }
                             val invited = _invited.value[conv.id].orEmpty().mapTo(HashSet()) { it.key }
-                            NetMembers.settled(action, memberKey, joined, banned, invited) || action == NetMembers.INVITE && version > before
+                            val admins = db.groups().members(conv.id).filter { it.admin }.mapTo(HashSet()) { it.memberKey }
+                            NetMembers.settled(action, memberKey, joined, banned, invited, admins) || action == NetMembers.INVITE && version > before
                         }
                     }
                 }
@@ -2742,6 +2751,14 @@ class Networks(
     /** Snackbar-Text zu einem Fehler von [memberAction]: „Anna konnte nicht entfernt werden: …“. */
     fun memberFailedText(action: String, name: String, reason: String?): String =
         Strings.get(NetMembers.failedRes(action), name, reason?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_error_unknown))
+
+    // ---------------------------------------------------------------- Communitys (community.v1, NetCommunities)
+
+    /** Kann die Bridge Communitys verwalten ([NetCommunity.FEATURE])? Anzeigen lassen sie sich auch ohne. */
+    fun supportsCommunities(b: BridgeEntity?): Boolean = b != null && NetCommunity.FEATURE in featuresOf(b)
+
+    /** Befehle rund um Communitys und Gruppen-Einstellungen (anlegen, verknüpfen, beitreten, nur Admins …). */
+    val communities: NetCommunities by lazy { NetCommunities(this, db) }
 
     // ---------------------------------------------------------------- Blockieren (Bridge-Link 1.21, block.v1)
 
@@ -2900,7 +2917,7 @@ class Networks(
         "not_logged_in" -> Strings.get(R.string.net_error_not_logged_in)
         "network_error", "timeout" -> Strings.get(R.string.net_error_network)
         "rate_limited" -> Strings.get(R.string.net_error_rate_limited)
-        "not_allowed" -> Strings.get(R.string.net_error_not_allowed)
+        "not_allowed", "not_admin" -> Strings.get(R.string.net_error_not_allowed)
         "no_such_chat", "no_such_event" -> Strings.get(R.string.net_error_gone)
         "client_outdated" -> Strings.get(R.string.net_error_outdated)
         "passkey_required" -> Strings.get(R.string.net_error_passkey)

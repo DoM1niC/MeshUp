@@ -134,6 +134,17 @@ data class ConversationEntity(
      * wenn Neues kommt. Gleicht sich mit den eigenen Geräten ab (Payload.OwnChat.archived).
      */
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    // ---- Communitys (NetChat seit community.v1, networks.NetCommunity; MIGRATION_COMMUNITIES)
+    /** Netz-Chat: Nur Admins dürfen senden (NetChat.announce) – sonst steht statt der Eingabe ein Hinweis. */
+    @ColumnInfo(defaultValue = "0") val netAnnounce: Boolean = false,
+    /** Netz-Chat: Nur Admins ändern Name, Beschreibung und Bild (NetChat.locked). */
+    @ColumnInfo(defaultValue = "0") val netLocked: Boolean = false,
+    /** Netz-Gruppe: die Ankündigungsgruppe ihrer Community ([parentId], NetChat.defaultSub). */
+    @ColumnInfo(defaultValue = "0") val netDefaultSub: Boolean = false,
+    /** Netz-Chat: Ich bin Admin (NetChat.selfAdmin bzw. meine Rolle laut Mitgliederliste); bei einer Community: ihr Admin. */
+    @ColumnInfo(defaultValue = "0") val netSelfAdmin: Boolean = false,
+    /** Netz-Chat: Beschreibung laut Netz (NetChat.topic) – bei Communitys ihre Beschreibung. */
+    val netTopic: String? = null,
 )
 
 /**

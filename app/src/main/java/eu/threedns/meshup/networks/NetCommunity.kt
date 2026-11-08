@@ -1,0 +1,271 @@
+package eu.threedns.meshup.networks
+
+import androidx.annotation.StringRes
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.data.db.ConversationType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+/**
+ * Communitys aus den Netzen (zuerst WhatsApp-Communities über die Bridge) – Regeln ohne Android, damit sie sich testen lassen;
+ * die Befehle schickt [NetCommunities], gezeigt wird im Reiter „Communitys“ (ui.communities) und am Computer (Stufe 45).
+ *
+ * Anzeige (geht auch ohne [FEATURE], aus dem Stand der Chats): Eine Community ist ein Netz-Chat mit netKind „space“ (Name,
+ * Beschreibung = topic, Bild), ihre Gruppen tragen parentId = die Community. Die Ankündigungsgruppe erkennt die App an
+ * NetChat.defaultSub – ältere Bridges kennen das Feld nicht, dann an der Kennung ihrer Fähigkeiten (mautrix-whatsapp gibt
+ * Ankündigungsgruppen eigene Fähigkeiten mit der ID „…+cag“). Die Chatliste zeigt Gruppen und Ankündigungen wie bei WhatsApp
+ * normal, nur die Community selbst nicht.
+ *
+ * Verwaltung (nur mit [FEATURE] der Bridge, Vertrag „community.v1“): [CREATE] `{name, description?}` → `{chatId}`,
+ * [CREATE_GROUP] `{name, participants[], parent?}` → `{chatId}`, [LINK]/[UNLINK] `{parent, chatId}` → `{}`, [GROUPS]
+ * `{chatId}` → `{groups: [{id, chatId?, name, defaultSub, joined}]}`, [JOIN] `{parent, id}` → `{chatId}` (kann unsupported
+ * sein – dann kein „Beitreten“), [SETTINGS] `{chatId, announce?, locked?}` → `{}`, [INFO] `{chatId, name?, description?}`
+ * → `{}`; dazu „member“ mit promote/demote ([NetMembers.PROMOTE]). Fehlercodes u. a. unsupported, not_admin, not_found,
+ * bad_request ([errorText]). Ein Bild für die Community lässt sich (noch) nicht setzen – das Format dafür steht im Vertrag
+ * nicht fest.
+ */
+object NetCommunity {
+    const val FEATURE = "community.v1"
+
+    const val CREATE = "community_create"
+    const val CREATE_GROUP = "create_group"
+    const val LINK = "community_link"
+    const val UNLINK = "community_unlink"
+    const val GROUPS = "community_groups"
+    const val JOIN = "community_join"
+    const val SETTINGS = "group_settings"
+    const val INFO = "group_info"
+
+    const val KIND_SPACE = "space"
+    private const val KIND_GROUP = "group"
+
+    /** Kennung der Fähigkeiten einer Ankündigungsgruppe bei mautrix-whatsapp endet so (Rückfall ohne defaultSub). */
+    private const val CAG_SUFFIX = "+cag"
+
+    /** Längste Beschreibung, die die App speichert bzw. schickt (WhatsApp nimmt bis 2048 Zeichen). */
+    const val MAX_TOPIC = 2048
+
+    /** In der Übersicht je Community höchstens so viele Gruppen unter den Ankündigungen (wie WhatsApp Web). */
+    const val PREVIEW_GROUPS = 3
+
+    /** Längster Name einer Community bzw. Gruppe: WhatsApp lehnt laut whatsmeow mehr als 25 Zeichen ab (406), sonst 100. */
+    fun maxName(network: String?): Int = if (network == "whatsapp") 25 else 100
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun isSpace(c: ConversationEntity?): Boolean = c != null && c.type == ConversationType.NETWORK && c.netKind == KIND_SPACE
+
+    /** Ankündigungsgruppe einer Community: defaultSub laut Bridge, sonst die Kennung „…+cag“ der Fähigkeiten. */
+    fun isAnnouncement(c: ConversationEntity): Boolean =
+        c.type == ConversationType.NETWORK && (c.netDefaultSub || capsId(c.capabilities)?.endsWith(CAG_SUFFIX) == true)
+
+    /**
+     * Statt der Eingabe „Nur Admins können Nachrichten senden“: Netz-Gruppe, in der nur Admins senden (announce – jede
+     * Ankündigungsgruppe), und ich bin keiner.
+     */
+    fun sendLocked(c: ConversationEntity?): Boolean =
+        c != null && c.type == ConversationType.NETWORK && c.peerKey == null && c.netKind != KIND_SPACE &&
+            (c.netAnnounce || isAnnouncement(c)) && !c.netSelfAdmin
+
+    /** „id“ der Fähigkeiten (com.beeper.room_features) eines Netz-Chats; null = keine. */
+    private fun capsId(caps: String?): String? {
+        if (caps.isNullOrBlank() || !caps.contains("\"id\"")) return null
+        return runCatching { (json.parseToJsonElement(caps).jsonObject["id"] as? JsonPrimitive)?.contentOrNull }.getOrNull()
+    }
+
+    /**
+     * Lässt sich im Netz [network] einer Bridge mit [features] eine Community anlegen? Mit [FEATURE] – und wenn das Netz es laut
+     * NetHello sagt (caps „community“); ohne Angabe nur WhatsApp (andere Netze kennen keine Communities wie WhatsApp).
+     */
+    fun canCreate(features: List<String>, networkCaps: String?, network: String): Boolean {
+        if (FEATURE !in features) return false
+        val flag = networkCaps?.takeIf { it.isNotBlank() }?.let {
+            runCatching { (json.parseToJsonElement(it).jsonObject["community"] as? JsonPrimitive)?.booleanOrNull }.getOrNull()
+        }
+        return flag ?: (network == "whatsapp")
+    }
+
+    /** Name ohne Leerraum außen und ohne Zeilenumbrüche, höchstens [maxName] Zeichen; null = leer. */
+    fun cleanName(name: String?, network: String?): String? =
+        name?.replace(Regex("\\s+"), " ")?.trim()?.let { truncate(it, maxName(network)) }?.takeIf { it.isNotEmpty() }
+
+    /** Beschreibung ohne Leerraum außen, höchstens [MAX_TOPIC] Zeichen (leer = keine). */
+    fun cleanDescription(text: String?): String = truncate(text?.trim().orEmpty(), MAX_TOPIC).trim()
+
+    /** Nach Codepoints kürzen – ein Emoji am Ende bleibt ganz. */
+    private fun truncate(s: String, max: Int): String {
+        if (s.codePointCount(0, s.length) <= max) return s
+        return s.substring(0, s.offsetByCodePoints(0, max))
+    }
+
+    // ---------------------------------------------------------------- Übersicht
+
+    /**
+     * Eine Community der Übersicht: [announcements] = ihre Ankündigungsgruppe (wenn ich drin bin), [groups] = die übrigen
+     * beigetretenen Gruppen (neueste zuerst), [preview] = die ersten [PREVIEW_GROUPS] davon.
+     */
+    data class Block(val space: ConversationEntity, val announcements: ChatListRow?, val groups: List<ChatListRow>) {
+        val preview: List<ChatListRow> get() = groups.take(PREVIEW_GROUPS)
+
+        /** Zuletzt Neues in der Community (für die Reihenfolge der Übersicht). */
+        val lastActivity: Long
+            get() = maxOf(space.lastActivity, announcements?.conversation?.lastActivity ?: 0, groups.maxOfOrNull { it.conversation.lastActivity } ?: 0)
+
+        /** Ungelesene Chats in der Community. */
+        val unread: Int get() = (listOfNotNull(announcements) + groups).count { it.conversation.unreadCount > 0 }
+    }
+
+    /**
+     * Übersicht wie bei WhatsApp: je Community ([spaces]) ihre Ankündigungen und Gruppen aus der Chatliste ([rows], dort stehen
+     * sie normal) – ohne gesperrte Chats (die stehen nur unter „Gesperrte Chats“). Communitys mit Neuem zuerst, dann nach
+     * Namen.
+     */
+    fun overview(spaces: List<ConversationEntity>, rows: List<ChatListRow>): List<Block> {
+        val byParent = rows.filter { r ->
+            val c = r.conversation
+            c.type == ConversationType.NETWORK && c.parentId != null && !c.locked && c.netKind != KIND_SPACE
+        }.groupBy { it.conversation.parentId!! }
+        return spaces.filter { isSpace(it) && !it.locked }.map { s ->
+            val children = byParent[s.id].orEmpty().sortedByDescending { it.conversation.lastActivity }
+            val announcement = children.firstOrNull { isAnnouncement(it.conversation) }
+            Block(s, announcement, children.filter { it !== announcement })
+        }.sortedWith(compareByDescending<Block> { it.lastActivity }.thenBy { it.space.title.orEmpty().lowercase() })
+    }
+
+    /** Die Community [spaceId] aus der Übersicht; null = gibt es (noch) nicht. */
+    fun block(spaces: List<ConversationEntity>, rows: List<ChatListRow>, spaceId: String): Block? =
+        overview(spaces.filter { it.id == spaceId }, rows).firstOrNull()
+
+    /**
+     * Gruppen, die sich der Community [space] hinzufügen lassen („Vorhandene Gruppe hinzufügen“): eigene Netz-Gruppen desselben
+     * Logins (bzw. derselben Bridge und desselben Netzes, solange der Login unbekannt ist), in denen ich Admin bin, die noch zu
+     * keiner Community gehören und keine Ankündigungsgruppe sind – nach Namen.
+     */
+    fun linkable(space: ConversationEntity, chats: List<ConversationEntity>): List<ConversationEntity> =
+        chats.filter { c ->
+            c.type == ConversationType.NETWORK && c.id != space.id && c.bridgeKey == space.bridgeKey && c.network == space.network &&
+                (c.netLogin == null || space.netLogin == null || c.netLogin == space.netLogin) &&
+                c.peerKey == null && (c.netKind == KIND_GROUP || c.netKind == null) && c.parentId == null &&
+                c.netSelfAdmin && c.active && !c.locked && c.remoteChatId != null && !isAnnouncement(c)
+        }.distinctBy { it.id }.sortedBy { it.title.orEmpty().lowercase() }
+
+    // ---------------------------------------------------------------- Gruppen der Community (community_groups)
+
+    /**
+     * Eine Gruppe der Community laut Bridge: [id] = ihre Kennung im Netz (für [JOIN]), [chatId] = App-ID des Chats, wenn die
+     * Bridge ihn kennt, [joined] = ich bin drin.
+     */
+    data class RemoteGroup(val id: String, val chatId: String?, val name: String, val defaultSub: Boolean, val joined: Boolean)
+
+    /** Antwort auf [GROUPS] (Chat-IDs der Bridge werden zu App-IDs der Bridge [bridgeKey]); kaputte Einträge fallen weg. */
+    fun parseGroups(data: JsonObject?, bridgeKey: String): List<RemoteGroup> {
+        val list = data?.get("groups") as? JsonArray ?: return emptyList()
+        return list.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val chat = o.str("chatId")?.takeIf { it.isNotBlank() }?.let { NetIds.chat(bridgeKey, it) }
+            RemoteGroup(id, chat, o.str("name")?.trim().orEmpty(), o.bool("defaultSub"), o.bool("joined"))
+        }.distinctBy { it.id }
+    }
+
+    /**
+     * Eine Zeile unter „Gruppen in dieser Community“: [row] = der Chat (beigetreten, öffnet ihn), sonst nur laut Bridge
+     * ([remote], nicht beigetreten bzw. noch nicht übertragen).
+     */
+    data class Entry(val key: String, val title: String, val row: ChatListRow?, val remote: RemoteGroup?, val announcement: Boolean, val joined: Boolean)
+
+    /**
+     * Gruppen der Community [block] für ihre Seite: Ankündigungen, die beigetretenen (neueste zuerst), danach, was nur die
+     * Bridge kennt ([remote], [GROUPS]; null = nicht gefragt bzw. ohne [FEATURE]) – die Ankündigungsgruppe zuerst, sonst nach
+     * Namen. Was schon als Chat dasteht, kommt nicht doppelt. [untitled] = Name einer Gruppe ohne Namen.
+     */
+    fun entries(block: Block, remote: List<RemoteGroup>?, untitled: String, titleOf: (ChatListRow) -> String): List<Entry> {
+        val local = listOfNotNull(block.announcements) + block.groups
+        val known = local.mapTo(HashSet()) { it.conversation.id }
+        val out = local.map { r ->
+            Entry(r.conversation.id, titleOf(r), r, remote?.firstOrNull { it.chatId == r.conversation.id }, isAnnouncement(r.conversation), joined = true)
+        }.toMutableList()
+        remote.orEmpty().filter { it.chatId == null || it.chatId !in known }
+            .sortedWith(compareByDescending<RemoteGroup> { it.defaultSub }.thenBy { it.name.lowercase() })
+            .forEach { g -> out += Entry("r:" + g.id, g.name.ifBlank { untitled }, null, g, g.defaultSub, g.joined) }
+        return out
+    }
+
+    // ---------------------------------------------------------------- Befehle
+
+    fun createArgs(name: String, description: String?, network: String?, login: String?): JsonObject = buildJsonObject {
+        put("name", name)
+        description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
+        // Nicht im Vertrag, aber hilfreich bei mehreren Netzen bzw. Nummern an einer Bridge; ältere Bridges überlesen es.
+        network?.let { put("network", it) }
+        login?.let { put("login", it) }
+    }
+
+    fun createGroupArgs(name: String, participants: List<String>, parent: String?, login: String?): JsonObject = buildJsonObject {
+        put("name", name)
+        putJsonArray("participants") { participants.distinct().forEach { add(JsonPrimitive(it)) } }
+        parent?.let { put("parent", it) }
+        login?.let { put("login", it) }
+    }
+
+    fun linkArgs(parent: String, chatId: String): JsonObject = buildJsonObject {
+        put("parent", parent)
+        put("chatId", chatId)
+    }
+
+    fun groupsArgs(chatId: String): JsonObject = buildJsonObject { put("chatId", chatId) }
+
+    fun joinArgs(parent: String, id: String): JsonObject = buildJsonObject {
+        put("parent", parent)
+        put("id", id)
+    }
+
+    /** Nur, was sich ändern soll; null = so lassen. */
+    fun settingsArgs(chatId: String, announce: Boolean?, locked: Boolean?): JsonObject = buildJsonObject {
+        put("chatId", chatId)
+        announce?.let { put("announce", it) }
+        locked?.let { put("locked", it) }
+    }
+
+    /** Nur, was sich ändern soll; eine leere Beschreibung löscht sie. */
+    fun infoArgs(chatId: String, name: String?, description: String?): JsonObject = buildJsonObject {
+        put("chatId", chatId)
+        name?.let { put("name", it) }
+        description?.let { put("description", it) }
+    }
+
+    /** Chat-ID der Bridge aus einer Antwort `{chatId}`; null = keine. */
+    fun chatIdOf(data: JsonObject?): String? = data?.str("chatId")?.takeIf { it.isNotBlank() }
+
+    /**
+     * Wie ein Fehler der Bridge erklärt wird: [res] = eigener Text (%1$s = Name des Netzes), [bridgeMessage] = stattdessen die
+     * Meldung der Bridge wörtlich – außer der des Gateways für eine Bridge ohne [FEATURE] („… (community.v1)“). null = der
+     * allgemeine Text (Networks.errorText).
+     */
+    data class ErrorText(@StringRes val res: Int, val bridgeMessage: String? = null)
+
+    fun errorText(code: String?, message: String?): ErrorText? {
+        val said = message?.trim()?.takeIf { it.isNotEmpty() && !it.contains("($FEATURE)") }
+        return when (code) {
+            "unsupported" -> ErrorText(R.string.community_error_unsupported, said)
+            "not_admin", "not_allowed" -> ErrorText(R.string.community_error_not_admin, said)
+            "not_found", "no_such_chat" -> ErrorText(R.string.community_error_not_found, said)
+            "bad_request" -> ErrorText(R.string.community_error_failed, said)
+            else -> null
+        }
+    }
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true
+}

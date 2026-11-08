@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 48
+const val DB_VERSION = 49
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -524,6 +524,20 @@ val MIGRATION_CHAT_LISTS = Migration(47, 48) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_list_members_conversationId` ON `chat_list_members` (`conversationId`)")
 }
 
+/**
+ * 48 → 49: Communitys (NetChat seit community.v1, networks.NetCommunity) – conversations.netAnnounce (nur Admins senden),
+ * netLocked (nur Admins ändern die Gruppeninfo), netDefaultSub (Ankündigungsgruppe), netSelfAdmin (ich bin Admin) und
+ * netTopic (Beschreibung). Nur neue Spalten; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (CommunitiesMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_COMMUNITIES = Migration(48, 49) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netAnnounce` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netLocked` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netDefaultSub` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSelfAdmin` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netTopic` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -629,6 +643,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_BLOCKED,
                     MIGRATION_ARCHIVED,
                     MIGRATION_CHAT_LISTS,
+                    MIGRATION_COMMUNITIES,
                 )
                 .build()
     }

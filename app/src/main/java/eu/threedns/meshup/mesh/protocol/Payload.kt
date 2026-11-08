@@ -947,6 +947,11 @@ sealed class Payload {
      * aller Mitglieder (Bridge-Link 1.14), wenn [members] gekürzt ist (große Gruppen: höchstens 1000, Admins und Aktive
      * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld. [blocked] (Bridge-Link 1.21,
      * block.v1): Der Kontakt dieses Einzelchats ist im Netz blockiert (false = nicht bzw. unbekannt).
+     *
+     * Communitys (community.v1, networks.NetCommunity): Eine Community ist ein Chat mit [kind] „space“ ([topic] = ihre
+     * Beschreibung), ihre Gruppen tragen [parent]. [announce] = nur Admins dürfen senden, [locked] = nur Admins ändern Name,
+     * Beschreibung und Bild, [defaultSub] = die Ankündigungsgruppe ihrer Community, [selfAdmin] = ich bin Admin (beim Space:
+     * Admin der Community). Alle optional, ohne Angabe false.
      */
     @Serializable
     @SerialName("net-chat")
@@ -967,6 +972,10 @@ sealed class Payload {
         val userLocal: NetUserLocal? = null,
         val memberCount: Int = 0,
         val blocked: Boolean = false,
+        val announce: Boolean = false,
+        val locked: Boolean = false,
+        val defaultSub: Boolean = false,
+        val selfAdmin: Boolean = false,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */
