@@ -318,6 +318,28 @@ test('Zwei Bridges: nach chatId bzw. parent an die zuständige, Chat-IDs in grou
   assert.equal((await resultOf(ctx, 'nix')).error.code, 'no_such_chat');
 });
 
+test('Zwei Bridges, WhatsApp nicht die erste: community_create ohne Hinweis geht an die Bridge mit community.v1', async (t) => {
+  const mx = new FakeBridge({ socketPath: '', network: 'matrix', displayName: 'Matrix', login: 'mx-login-1', loginFlows: [{ id: 'password', name: 'Passwort' }], version: 'v0.1.0-matrix' });
+  const wa = new FakeBridge({ socketPath: '' });
+  wa.features.push('community.v1');
+  const ctx = await startGateway(t, [mx, wa], ([m, w]) => ({
+    bridges: [
+      { name: 'matrix', socketPath: m.socketPath, token: 'mx' },
+      { name: 'main', socketPath: w.socketPath, token: 'wa' },
+    ],
+  }));
+  const space = room('space');
+  wa.commands = { community_create: () => ({ chatId: space }) };
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'cc', cmd: 'community_create', args: JSON.stringify({ name: 'Chor' }) });
+  const r = await resultOf(ctx, 'cc');
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.deepEqual(JSON.parse(r.data), { chatId: space });
+  assert.ok(!mx.requests.some((q) => q.t === 'net.cmd'), 'nichts an die Matrix-Bridge');
+  // Mit network: an die Bridge dieses Netzes (Matrix kann es nicht – unsupported vom Gateway).
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'cm', cmd: 'community_create', args: JSON.stringify({ name: 'Chor', network: 'matrix' }) });
+  assert.equal((await resultOf(ctx, 'cm')).error.code, 'unsupported');
+});
+
 /** Vektoren der Bridge (Bridge-Link 1.23, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
 const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name));
 

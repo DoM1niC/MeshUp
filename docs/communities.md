@@ -53,7 +53,7 @@ antwortet vorher (sonst `timeout`). Der neue Stand kommt **danach** als `NetChat
 
 | `cmd` | `args` | `data` bei Erfolg |
 |---|---|---|
-| `community_create` | `{name, description?}` | `{chatId}` – der neue `space`. Die Ankündigungsgruppe legt WhatsApp selbst an; sie kommt danach als `NetChat` mit `parent` und `defaultSub`. |
+| `community_create` | `{name, description?, network?, login?}` | `{chatId}` – der neue `space`. Die Ankündigungsgruppe legt WhatsApp selbst an; sie kommt danach als `NetChat` mit `parent` und `defaultSub`. |
 | `create_group` (vorhanden) | `{name, participants[], parent?}` – neu `parent` = `chatId` eines `space` | `{chatId, remoteId}` – die neue Gruppe; mit `parent` in dieser Community |
 | `community_link` | `{parent, chatId}` | `{}` – die vorhandene Gruppe `chatId` gehört jetzt zur Community `parent` |
 | `community_unlink` | `{parent, chatId}` | `{}` – die Gruppe gehört nicht mehr zur Community (sie bleibt als Gruppe) |
@@ -66,7 +66,8 @@ antwortet vorher (sonst `timeout`). Der neue Stand kommt **danach** als `NetChat
 Einzelheiten:
 
 - **`community_create`**: `name` nicht leer, höchstens 100 Zeichen; `description` optional („“ bzw. fehlt = keine).
-  Der Ersteller ist Admin der Community (`selfAdmin`).
+  Der Ersteller ist Admin der Community (`selfAdmin`). Ohne `network`/`login` nimmt das Gateway die (erste) Bridge mit
+  `community.v1` und die Bridge ihren Standard-Login; mit mehreren WhatsApp-Logins wählt `login` (aus `NetState`).
 - **`create_group` mit `parent`**: wie bisher mindestens ein Teilnehmer (`participants[]`, Ghost-IDs bzw. Nummern).
   Bei WhatsApp dürfen das meist nur Admins der Community (`not_admin`). Ohne `community.v1` antwortet das Gateway auf
   `create_group` **mit** `parent` mit `unsupported` (eine ältere Bridge legte sonst eine Gruppe ohne Community an).

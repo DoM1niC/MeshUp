@@ -387,8 +387,9 @@ class Bridges {
   }
 
   /**
-   * Bridge für eine Anfrage eines Geräts: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz, beim Login-Start notfalls nach
-   * dem Ablauf; ohne Hinweis die erste. null = keine passende (unbekannter Chat bzw. Vorgang, fremdes Netz).
+   * Bridge für eine Anfrage eines Geräts: nach Chat (bzw. parent), Login, Login-Vorgang, Ghost bzw. Netz, beim Login-Start
+   * notfalls nach dem Ablauf; ohne Hinweis die erste, die das nötige Feature kann, sonst die erste. null = keine passende
+   * (unbekannter Chat bzw. Vorgang, fremdes Netz).
    */
   route(t, body = {}) {
     if (!this.multi) return this.primary;
@@ -415,6 +416,12 @@ class Bridges {
     if (network) return this.forNetwork(network);
     if (t === 'net.login.start' && body.flow) {
       const c = this.forFlow(body.flow);
+      if (c) return c;
+    }
+    // Ohne Hinweis (etwa community_create, community.v1): eine Bridge, die das nötige Feature kann – sonst die erste.
+    const feature = requiredFeature(t, body);
+    if (feature) {
+      const c = this.list.find((x) => x.has(feature));
       if (c) return c;
     }
     return this.primary;
