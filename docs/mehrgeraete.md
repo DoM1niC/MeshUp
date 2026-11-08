@@ -14,6 +14,7 @@ Zurück zur [README](../README.md); die übrige Technik steht unter
 **Inhalt:** [Konto und Geräteliste](#konto-und-geräteliste) · [Koppeln](#koppeln) ·
 [Handy mit eigenem Konto hinzufügen](#handy-mit-eigenem-konto-hinzufügen) · [Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
 [Zustand abgleichen](#zustand-abgleichen-phase-4) · [Sticker](#sticker-pakete-und-favoriten) ·
+[Eigene Listen](#eigene-listen-der-chatliste) ·
 [Gruppen, Pseudonyme und Broadcast-Listen](#gruppen-pseudonyme-und-broadcast-listen-phase-7) ·
 [Hauptgerät übertragen oder ersetzen](#hauptgerät-übertragen-oder-ersetzen) · [Backups](#backups) ·
 [Anrufe auf mehreren Geräten](#anrufe-auf-mehreren-geräten)
@@ -86,7 +87,7 @@ Mesh-Node nur Text – vergleichen beide je Chat und Tag Anzahl und Prüfsumme d
 Zustand (90 bzw. 30 Tage, gesendet laut Absender), liefern Fehlendes gezielt nach (gedeckelt je
 Runde, höchstens alle sechs Stunden, die erste Runde nach dem Koppeln sofort, von Hand unter
 Verknüpfte Geräte), gleichen gelöscht, bearbeitet, gelesen, abgespielt und Häkchen nach vorn an und
-tauschen die logischen Uhren von Kontakten, Chats, Gruppenstand und Broadcast-Listen (nie anonyme
+tauschen die logischen Uhren von Kontakten, Chats, Gruppenstand, Broadcast-Listen und eigenen Listen (nie anonyme
 Gruppen), Einstellungen und Profil, wo sie abweichen. Nachgeliefertes behält seine Zeit und seinen
 Lesestand und benachrichtigt nie; „für mich gelöscht“ und geleerte Chats bleiben es.
 
@@ -145,6 +146,22 @@ benutzt“ bleibt je Gerät.
 - **Lückenfüller:** Die Uhren der Sammlung tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt über eine direkte
   Verbindung nach (Medien dann per `want`). Paketnachrichten im Verlauf (geteilte Pakete) liefert er nur direkt, nie über
   den Mesh-Node.
+
+## Eigene Listen der Chatliste
+
+Eigene Listen („Neue Liste“ über der Chatliste, `data/ChatLists.kt`, Regeln in `devices/ChatListSync.kt`) sind auf allen
+eigenen Handys dieselben: Jede Änderung geht vollständig als `own-chat-list` (Name, Emoji, Farbe, Reihenfolge, die Chats
+darin, gelöscht) an die anderen Geräte. Je Eintrag – Name, Emoji, Farbe, Reihenfolge, je Chat „drin“ – gewinnt die letzte
+Änderung nach der logischen Uhr (`own_clocks`: `list:<ID>:l.name`, `…:l.m.<Chat>` usw.); benennt ein Gerät um, während das
+andere Chats hinzufügt, gilt beides. Gelöscht bleibt gelöscht (Grabstein in `chat_lists`), auch wenn eine ältere Änderung
+später ankommt. Chats stehen mit der ID darin, die auf allen eigenen Geräten gleich ist (Konto des Gegenübers, UUID einer
+Gruppe bzw. Broadcast-Liste, `x:`-ID eines Netz-Chats); kennt ein Gerät einen Chat (noch) nicht, bleibt er in der Liste und
+erscheint, sobald es ihn gibt. Wird ein Chat gelöscht, fällt er auf jedem Gerät aus allen Listen.
+
+- **Koppeln:** Tabellen `chat_lists`, `chat_list_members` und die Uhren kommen mit dem Schnappschuss.
+- **Lückenfüller:** Die Uhren der Listen tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt als `own-chat-list`
+  nach. Ältere Versionen verwerfen den Typ still.
+- **Computer:** zeigen und ändern die Listen über das Handy (Stufe 45, `desktop/DesktopChatLists.kt`).
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
 

@@ -65,6 +65,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Angabe, ohne beides steht nichts da)
 - Tipp-Anzeige, Ungelesen-Trenner, Datums-Chips, Entwürfe, Anheften, Stummschalten, Favoriten;
   beim Scrollen schwebt oben das Datum der obersten Nachricht (wie bei Element X, auch am Computer)
+- **Eigene Listen** wie „Neue Liste“ bei WhatsApp, nur in MeshUp: über der Chatliste nach „Gruppen“ ein Chip je Liste
+  (Emoji davor, dezent in der Listenfarbe), dann die Netze und am Ende „+“. „+“ öffnet „Neue Liste erstellen“ –
+  Listenname mit Emoji und Farbe (zehn feste Farben), eigene Vorschläge (Familie, Freunde, Arbeit, Wichtig, Später lesen,
+  Verein, Nachbarn, Schule – Antippen übernimmt Name und Farbe) und „Enthalten“: Einzelchats, Gruppen, Broadcast-Listen
+  und Netz-Chats (etwa WhatsApp). Ein Chat kann in mehreren Listen sein; langes Drücken auf eine Liste: bearbeiten bzw.
+  löschen, in der Auswahl der Chatliste „Zu Liste hinzufügen“. Die gewählte Liste bleibt gewählt wie die übrigen Filter
+  (gelöscht: wieder „Alle“), gelöschte Chats fallen aus allen Listen. Listen gelten auf allen eigenen Handys
+  ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer, nie in einem Netz
 - **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
   `~durchgestrichen~`, ```` ```Monospace``` ```` (auch über Zeilen), `` `Code` ``, Zeilen mit „> “ als
   Zitat, „- “ bzw. „* “ als Aufzählung, „1. “ als nummerierte Liste. Markierungen gelten nur an
@@ -923,6 +931,12 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 ## Am Computer (MeshUp Desktop)
 
+- **Eigene Listen** (Funktionsstufe 45) wie in der App: Chips nach „Gruppen“, „+“ öffnet „Neue Liste erstellen“ in der
+  Seitenleiste (Gruppenstil der Einstellungen, Emoji-Auswahl, Farbwahl, „Personen oder Gruppen hinzufügen“), Rechtsklick
+  bzw. langes Drücken auf eine Liste: „Liste bearbeiten“ und „Liste löschen“, im Menü zum Chat (⌄ bzw. Rechtsklick) „Zu
+  Liste hinzufügen“ mit Häkchen. Die gewählte Liste merkt sich der Computer wie die übrigen Filter. Gespeichert wird auf dem
+  Handy; gesperrte Chats bleiben in ihren Listen, ohne dass der Computer sie sieht. Mit einer älteren App auf dem Handy:
+  keine Listen-Chips, „+“ gesperrt mit Hinweis
 - **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
   Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
   Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy
