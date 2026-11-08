@@ -228,7 +228,7 @@ fun ChatsTab(
     LaunchedEffect(imeVisible) { if (!imeVisible && searchFocused && query.isEmpty()) focusManager.clearFocus() }
 
     // Nur neu filtern, wenn sich Liste, Filter oder Suche ändern – nicht bei jeder Neuzusammensetzung (etwa „schreibt …“).
-    val visible = remember(chats, filter, activeNet, activeList, chatLists == null, query, filterLoaded) {
+    val visible = remember(chats, filter, activeNet, activeList, listFilter, chatLists == null, query, filterLoaded) {
         val q = query.trim()
         // Gemerkte Liste, aber die Listen sind noch nicht geladen: kurz nichts statt aller Chats.
         if (!filterLoaded || (listFilter != null && chatLists == null)) {
