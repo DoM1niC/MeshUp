@@ -6,7 +6,6 @@ import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.mesh.protocol.AdminCert
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import eu.threedns.meshup.mesh.protocol.GroupAuthInfo
-import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ByteString
@@ -30,18 +29,24 @@ data class GroupTrust(
     val lastBy: String? = null,
     /** Absender widersprüchlicher Stände, vor denen schon gewarnt wurde (Hex, höchstens [MAX_WARNED]). */
     val warned: List<String> = emptyList(),
+    /**
+     * MeshUp-Communitys: zuletzt geltender signierter Stand, kodiert (Codec, ohne Bilder und Geheimnis) – bei einer Gruppe einer
+     * Community der Nachweis für Beitrittsanfragen über die Community (groups.CommunityRules.proofOf), bei einer Community ihr
+     * Stand zum Weitergeben an neue Mitglieder, auch ohne selbst Admin zu sein. null = keiner.
+     */
+    @ByteString val state: ByteArray? = null,
 ) {
-    /** Gründer und Zufall passen zur ID [groupId] – die Gruppe hat signierte Stände. */
-    fun anchored(groupId: String): Boolean = GroupStateCodec.binds(groupId, founder, nonce)
+    /** Gründer und Zufall passen zur ID [groupId] – die Gruppe (bzw. mit [domain] die Community) hat signierte Stände. */
+    fun anchored(groupId: String, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): Boolean = domain.binds(groupId, founder, nonce)
 
     /**
      * Vertrauensdaten aus einem angenommenen Stand ([auth], Admins [admins] als Hex) dazunehmen: Gründer und Zufall, falls
      * sie zur ID passen; Ernennungen und Gerätelisten vereinigt, dann auf das Nötige gekürzt ([pruned]).
      */
-    fun adopt(groupId: String, auth: GroupAuthInfo?, admins: Set<String>): GroupTrust {
-        if (auth == null || !GroupStateCodec.binds(groupId, auth.founder, auth.nonce)) return pruned(admins)
+    fun adopt(groupId: String, auth: GroupAuthInfo?, admins: Set<String>, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): GroupTrust {
+        if (auth == null || !domain.binds(groupId, auth.founder, auth.nonce)) return pruned(admins)
         // Gründer und Zufall stehen mit der ID fest – ein anderes Paar mit derselben ID gibt es praktisch nicht.
-        val anchor = if (anchored(groupId)) this else copy(founder = auth.founder.copyOf(), nonce = auth.nonce.copyOf())
+        val anchor = if (anchored(groupId, domain)) this else copy(founder = auth.founder.copyOf(), nonce = auth.nonce.copyOf())
         return anchor.copy(
             certs = auth.certs.take(GroupAuth.MAX_CERTS) + certs,
             lists = auth.lists.take(GroupAuth.MAX_LISTS) + lists,

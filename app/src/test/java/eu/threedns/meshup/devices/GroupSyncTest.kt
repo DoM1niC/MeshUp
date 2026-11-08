@@ -271,5 +271,26 @@ class GroupSyncTest {
         assertNull(merge.state.bannerHash)
     }
 
+    @Test
+    fun format2ItemsMergeLikeTheOthers() {
+        // Communitys: Beschreibung, „nur Admins senden“ und Community gehen Eintrag für Eintrag mit eigener Uhr.
+        assertTrue(GroupSync.validItem(GroupSync.DESCRIPTION))
+        assertTrue(GroupSync.validItem(GroupSync.ANNOUNCE))
+        assertTrue(GroupSync.validItem(GroupSync.COMMUNITY))
+        val a = Device(primary = true, state = base(), version = 100)
+        val b = Device(primary = false, state = base(), version = 100)
+        val fromA = a.act(200) { it.copy(description = "Wir wandern", announce = true) }
+        val fromB = b.act(201) { it.copy(communityId = "c0ffee00-0000-8000-8000-000000000001") }
+        a.receive(fromB, 300)
+        b.receive(fromA, 301)
+        assertEquals(a.state, b.state)
+        assertEquals("Wir wandern", a.state!!.description)
+        assertEquals(true, a.state!!.announce)
+        assertEquals("c0ffee00-0000-8000-8000-000000000001", a.state!!.communityId)
+        val round = GroupSync.stateOf(a.state!!.items()) { "" }
+        assertEquals(a.state!!.description, round.description)
+        assertEquals(false, GroupSync.stateOf(base().copy(announce = false).items()) { "" }.announce)
+    }
+
     private fun hex(s: String) = ByteArray(32) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
 }

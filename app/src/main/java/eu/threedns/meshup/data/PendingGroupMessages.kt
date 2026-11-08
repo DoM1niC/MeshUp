@@ -35,11 +35,22 @@ object GroupArrival {
      * [known] = die Gruppe gibt es hier; [ours] = als Gruppe mit [self] als eigener Identität; [banned]/[member] = der
      * Absender laut Gruppenstand; [version] = Version des Gruppenstands (≤ 0: noch keiner – Platzhalter nach dem Link bzw.
      * abgelehnt); [main] = an die Hauptidentität (Pseudonyme gibt es nur mit ihrer Gruppe, die beim Beitritt entsteht).
+     * [announce] = in der Gruppe senden nur Admins (MeshUp-Communitys, Format 2), [admin] = der Absender ist dort Admin –
+     * Nachrichten anderer Mitglieder fallen dann weg (groups.CommunityRules.mayPost).
      */
-    fun decide(known: Boolean, ours: Boolean, banned: Boolean, member: Boolean, version: Long, main: Boolean): Action = when {
+    fun decide(
+        known: Boolean,
+        ours: Boolean,
+        banned: Boolean,
+        member: Boolean,
+        version: Long,
+        main: Boolean,
+        announce: Boolean = false,
+        admin: Boolean = false,
+    ): Action = when {
         !known -> if (main) Action.HOLD else Action.DROP
         !ours || banned -> Action.DROP
-        member && version > 0L -> Action.STORE
+        member && version > 0L -> if (eu.threedns.meshup.groups.CommunityRules.mayPost(announce, admin)) Action.STORE else Action.DROP
         else -> Action.HOLD
     }
 }

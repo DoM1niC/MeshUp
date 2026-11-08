@@ -226,9 +226,54 @@ sealed class Payload {
          * mit signierter ID. Ältere Versionen überlesen das Feld; ohne es bleibt der Stand bei ihnen gültig wie bisher.
          */
         val auth: GroupAuthInfo? = null,
+        // ---- Format 2 (docs/communities-meshup.md, [GroupStateCodec.body2]): signiert mit [GroupAuthInfo.sig2]. Ältere Versionen
+        // überlesen die Felder; ihre eigenen Stände tragen sie nicht ([announce] null) – dann bleibt hier alles, wie es ist.
+        /** Beschreibung der Gruppe (höchstens [GroupStateCodec.MAX_DESCRIPTION] Zeichen); null = keine. */
+        val description: String? = null,
+        /**
+         * Nur Admins dürfen senden. Neue Versionen schicken es immer (true/false); null = Stand einer älteren Version: Dann
+         * bleiben [description], [announce] und [communityId] beim Empfänger, wie sie sind.
+         */
+        val announce: Boolean? = null,
+        /** Community, zu der die Gruppe gehört ([CommunityUpdate.communityId]); null = keine. */
+        val communityId: String? = null,
+        /**
+         * Nicht Teil der Signatur der Gruppe: der Community-Stand (selbst signiert), beigelegt für neue Mitglieder – so kennen
+         * sie die Community, bevor ihr eigener Stand kommt (groups.CommunityRules, Einführung über eine Gruppe).
+         */
+        val community: CommunityUpdate? = null,
     ) : Payload()
 
-    /** Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. */
+    /**
+     * Stand einer MeshUp-Community (docs/communities-meshup.md): signiert wie ein Gruppenstand ([CommunityCodec], groups.GroupAuth),
+     * an alle Mitglieder ihrer Ankündigungsgruppe [announcement]. [groups] = verknüpfte Gruppen ohne die Ankündigungsgruppe – so
+     * sehen Mitglieder auch Gruppen, in denen sie nicht sind, und wissen, an welche Admins eine Beitrittsanfrage geht. Bild wie
+     * bei Gruppen: Hash immer, Bytes nur bei Änderung und für neue Mitglieder. Ältere Versionen kennen den Typ nicht und verwerfen
+     * ihn still.
+     */
+    @Serializable
+    @SerialName("community")
+    data class CommunityUpdate(
+        val communityId: String,
+        val name: String,
+        val version: Long,
+        /** Admins der Community (Schlüssel und Name, ohne Nodes). */
+        val admins: List<GroupMember>,
+        /** ID der Ankündigungsgruppe (eine Gruppe mit signierter ID und [GroupUpdate.announce]). */
+        val announcement: String,
+        val groups: List<CommunityGroupInfo> = emptyList(),
+        val description: String? = null,
+        val avatarHash: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+        val auth: GroupAuthInfo? = null,
+    ) : Payload()
+
+    /**
+     * Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. Über eine Community (docs/communities-meshup.md):
+     * [community] = deren ID, [secret] leer und [proof] = signierter Stand einer Gruppe der Community, der den Anfragenden nennt
+     * (Ankündigungsgruppe bzw. eine verknüpfte Gruppe, ohne Bilder und Geheimnis). Ältere Admins überlesen beides und lehnen
+     * das leere Geheimnis ab.
+     */
     @Serializable
     @SerialName("join")
     data class JoinRequest(
@@ -236,6 +281,8 @@ sealed class Payload {
         val secret: ByteArray,
         val name: String,
         val anonymous: Boolean,
+        val community: String? = null,
+        val proof: GroupUpdate? = null,
     ) : Payload()
 
     /** Antwort des Admins auf eine abgelehnte Beitrittsanfrage. */
@@ -245,6 +292,12 @@ sealed class Payload {
         companion object {
             const val INVALID_LINK = 1
             const val BANNED = 2
+
+            /** Ankündigungsgruppe einer Community voll (groups.CommunityRules.MAX_MEMBERS). Ältere zeigen „ungültiger Link“. */
+            const val FULL = 3
+
+            /** Über die Community: nicht nachweisbar Mitglied (bzw. die Community ist dem Admin unbekannt). */
+            const val NOT_IN_COMMUNITY = 4
         }
     }
 
@@ -1555,6 +1608,18 @@ data class GroupMember(
     val nodes: List<String> = emptyList(),
 )
 
+/**
+ * Eine Gruppe im Community-Stand ([Payload.CommunityUpdate.groups]): so, wie der Community-Admin sie zuletzt kannte – [admins]
+ * bekommen Beitrittsanfragen über die Community, [members] = Zahl der Mitglieder (0 = unbekannt).
+ */
+@Serializable
+data class CommunityGroupInfo(
+    val groupId: String,
+    val name: String,
+    val admins: List<ByteArray> = emptyList(),
+    val members: Int = 0,
+)
+
 /** Manifest einer großen Datei: wer es hat, kann die Blöcke anfordern und entschlüsseln. */
 @Serializable
 data class FileOffer(
@@ -1676,9 +1741,17 @@ data class Hello(
          */
         const val FEATURE_GROUP_SIGNATURES = 256
 
+        /**
+         * MeshUp-Communitys (docs/communities-meshup.md): versteht Format 2 des Gruppenstands ([GroupAuthInfo.sig2] –
+         * Beschreibung, „nur Admins senden“, Community-Bezug), [Payload.CommunityUpdate], Community-Links und Beitrittsanfragen
+         * über eine Community ([Payload.JoinRequest.community]). Ältere Versionen sehen Ankündigungsgruppe und Gruppen der
+         * Community als gewöhnliche Gruppen.
+         */
+        const val FEATURE_COMMUNITIES = 512
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES
+            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES
     }
 }
 

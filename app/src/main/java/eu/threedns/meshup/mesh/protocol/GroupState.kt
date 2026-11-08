@@ -41,6 +41,16 @@ import kotlinx.serialization.cbor.Cbor
  * feste Länge.
  *
  * Spätere Felder des Gruppenstands deckt Format 1 nicht ab – wer sie schützen will, braucht ein neues Format.
+ *
+ * Format 2 (MeshUp-Communitys, docs/communities-meshup.md): Beschreibung, „nur Admins senden“ und Community-Bezug
+ * ([Payload.GroupUpdate.description], [Payload.GroupUpdate.announce], [Payload.GroupUpdate.communityId]). Neue Versionen
+ * signieren jeden Stand zweimal – [GroupAuthInfo.sig] wie bisher über Format 1 (so nehmen Versionen ohne Communitys ihn weiter
+ * an) und [GroupAuthInfo.sig2] über
+ *
+ *     sig2  = XEdDSA(B bzw. ein Gerät von B, "MeshUp-group-state/2" ‖ body2)
+ *     body2 = kanonisches CBOR {format: 2, …Felder von Format 1…, description, announce, communityId}
+ *
+ * Trägt ein Stand eins der neuen Felder oder [GroupAuthInfo.sig2], muss sig2 stimmen ([needsFormat2]).
  */
 @Serializable
 data class GroupAuthInfo(
@@ -61,6 +71,8 @@ data class GroupAuthInfo(
     val certs: List<AdminCert> = emptyList(),
     /** Gerätelisten der Konten, deren Zweitgeräte hier signiert haben (für [signer] und [AdminCert.signer]). */
     val lists: List<SignedDeviceList> = emptyList(),
+    /** Format 2: XEdDSA über [GroupStateCodec.stateMessage2] (nur Gruppenstände; ältere Versionen überlesen es). */
+    @ByteString val sig2: ByteArray? = null,
 )
 
 /** [by] (Admin, Konto bzw. Pseudonym) ernennt [admin] in einer Gruppe – siehe [GroupStateCodec.certMessage]. */
@@ -94,13 +106,38 @@ internal data class GroupStateBody(
     val pinAdminsOnly: Boolean?,
 )
 
+/** Was Format 2 signiert – Format 1 und die neuen Felder ([GroupStateCodec.body2]). */
+@Serializable
+internal data class GroupStateBody2(
+    val format: Int,
+    val groupId: String,
+    val version: Long,
+    val by: ByteArray,
+    val name: String,
+    val members: List<GroupStateMember>,
+    val admins: List<ByteArray>,
+    val anonymous: List<ByteArray>,
+    val banned: List<GroupStateMember>,
+    val avatarHash: ByteArray?,
+    val bannerHash: ByteArray?,
+    val pinAdminsOnly: Boolean?,
+    val description: String?,
+    val announce: Boolean?,
+    val communityId: String?,
+)
+
 object GroupStateCodec {
     const val FORMAT = 1
+    const val FORMAT_2 = 2
     const val NONCE_SIZE = 16
     const val KEY_SIZE = 32
 
+    /** Längste Beschreibung einer Gruppe bzw. Community (Zeichen). */
+    const val MAX_DESCRIPTION = 2048
+
     private val ID_LABEL = "MeshUp-group-id/1".toByteArray(Charsets.UTF_8)
     private val STATE_LABEL = "MeshUp-group-state/1".toByteArray(Charsets.UTF_8)
+    private val STATE_LABEL_2 = "MeshUp-group-state/2".toByteArray(Charsets.UTF_8)
     private val ADMIN_LABEL = "MeshUp-group-admin/1".toByteArray(Charsets.UTF_8)
 
     private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -159,6 +196,38 @@ object GroupStateCodec {
     /** Was [GroupAuthInfo.sig] signiert. */
     fun stateMessage(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL + body(u, by)
 
+    /** Trägt [u] Felder von Format 2 (dann braucht er [GroupAuthInfo.sig2])? */
+    fun hasFormat2Fields(u: Payload.GroupUpdate): Boolean = u.description != null || u.announce != null || u.communityId != null
+
+    /** Muss [u] auch nach Format 2 signiert sein? Mit neuen Feldern bzw. sobald [GroupAuthInfo.sig2] dabei ist. */
+    fun needsFormat2(u: Payload.GroupUpdate): Boolean = hasFormat2Fields(u) || u.auth?.sig2 != null
+
+    /** Kanonischer Body nach Format 2: wie [body], dazu Beschreibung, „nur Admins senden“ und Community. */
+    fun body2(u: Payload.GroupUpdate, by: ByteArray): ByteArray {
+        val order = Comparator<ByteArray>(DeviceListCodec::compareBytes)
+        val body = GroupStateBody2(
+            format = FORMAT_2,
+            groupId = u.groupId,
+            version = u.version,
+            by = by,
+            name = u.name,
+            members = u.members.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            admins = u.admins.sortedWith(order),
+            anonymous = u.anonymous.sortedWith(order),
+            banned = u.banned.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            avatarHash = u.avatarHash,
+            bannerHash = u.bannerHash,
+            pinAdminsOnly = u.pinAdminsOnly,
+            description = u.description,
+            announce = u.announce,
+            communityId = u.communityId,
+        )
+        return cbor.encodeToByteArray(GroupStateBody2.serializer(), body)
+    }
+
+    /** Was [GroupAuthInfo.sig2] signiert. */
+    fun stateMessage2(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL_2 + body2(u, by)
+
     /** Was [AdminCert.sig] signiert: feste Länge (Etikett, 16 + 32 + 32 Byte). */
     fun certMessage(groupId: String, admin: ByteArray, by: ByteArray): ByteArray {
         require(admin.size == KEY_SIZE && by.size == KEY_SIZE) { "Schlüssel 32 Byte" }
@@ -168,6 +237,10 @@ object GroupStateCodec {
     /** Signiert den Stand [u] als Admin [by] mit [keys] (by selbst oder ein Gerät von by). */
     fun signState(u: Payload.GroupUpdate, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
         XEdDSA.sign(keys.privateKey, stateMessage(u, by), random)
+
+    /** Wie [signState], nach Format 2 ([GroupAuthInfo.sig2]). */
+    fun signState2(u: Payload.GroupUpdate, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
+        XEdDSA.sign(keys.privateKey, stateMessage2(u, by), random)
 
     /** [by] ernennt [admin] – signiert mit [keys] (by selbst oder ein Gerät von by, das dann in [AdminCert.signer] steht). */
     fun cert(groupId: String, admin: ByteArray, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): AdminCert =

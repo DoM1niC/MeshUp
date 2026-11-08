@@ -6,6 +6,7 @@ import eu.threedns.meshup.crypto.XEdDSA
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.devices.DeviceListRules
 import eu.threedns.meshup.mesh.protocol.AdminCert
+import eu.threedns.meshup.mesh.protocol.CommunityCodec
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import eu.threedns.meshup.mesh.protocol.GroupAuthInfo
 import eu.threedns.meshup.mesh.protocol.GroupStateCodec
@@ -28,6 +29,9 @@ import eu.threedns.meshup.mesh.protocol.SignedDeviceList
  *
  * Grenzen gegen Aufwand: höchstens [MAX_CERTS] Ernennungen und [MAX_LISTS] Gerätelisten je Stand, Ketten bis [MAX_CHAIN]
  * Glieder, beim Prüfen höchstens [MAX_CHECKS] Signaturen je Kette.
+ *
+ * Dasselbe gilt für Communitys ([verifyCommunity], [signCommunity], docs/communities-meshup.md) – mit eigenen Etiketten für ID,
+ * Stand und Ernennungen ([Domain]). Gruppenstände tragen seit Format 2 eine zweite Signatur ([GroupAuthInfo.sig2]).
  */
 object GroupAuth {
     const val MAX_CERTS = 128
@@ -42,25 +46,85 @@ object GroupAuth {
         data class Invalid(val reason: String) : Check
     }
 
+    /** Wofür signiert wird: Gruppen und Communitys haben eigene Etiketten für ID und Ernennungen. */
+    enum class Domain {
+        GROUP,
+        COMMUNITY;
+
+        /** Passen Gründer und Zufall zur ID [id]? */
+        fun binds(id: String, founder: ByteArray?, nonce: ByteArray?): Boolean = when (this) {
+            GROUP -> GroupStateCodec.binds(id, founder, nonce)
+            COMMUNITY -> CommunityCodec.binds(id, founder, nonce)
+        }
+
+        fun certMessage(id: String, admin: ByteArray, by: ByteArray): ByteArray = when (this) {
+            GROUP -> GroupStateCodec.certMessage(id, admin, by)
+            COMMUNITY -> CommunityCodec.certMessage(id, admin, by)
+        }
+
+        fun cert(id: String, admin: ByteArray, by: ByteArray, keys: KeyPair, random: ByteArray): AdminCert = when (this) {
+            GROUP -> GroupStateCodec.cert(id, admin, by, keys, random)
+            COMMUNITY -> CommunityCodec.cert(id, admin, by, keys, random)
+        }
+    }
+
     /**
      * Prüft Stand [u] einer Gruppe mit signierter ID. [chain] = auch die Kette der Ernennungen bis zum Gründer verlangen (für
      * Geräte, die die Gruppe noch nicht kennen); [isRevokedDevice] = hier als widerrufen bekannte Geräteschlüssel (Hex).
+     * Format 2: Trägt der Stand Beschreibung, „nur Admins senden“, Community oder [GroupAuthInfo.sig2], muss auch sig2 stimmen.
      */
     fun verify(u: Payload.GroupUpdate, chain: Boolean, isRevokedDevice: (String) -> Boolean = { false }): Check {
-        val a = u.auth ?: return Check.Invalid("unsigniert")
+        val a = u.auth
+        val format2 = GroupStateCodec.needsFormat2(u)
+        return verifyCore(Domain.GROUP, u.groupId, a, u.admins, { structureProblem(u) }, chain, isRevokedDevice) { by ->
+            buildList {
+                add(a?.sig to GroupStateCodec.stateMessage(u, by))
+                if (format2) add(a?.sig2 to GroupStateCodec.stateMessage2(u, by))
+            }
+        }
+    }
+
+    /** Prüft Stand [c] einer Community (wie [verify]). */
+    fun verifyCommunity(c: Payload.CommunityUpdate, chain: Boolean, isRevokedDevice: (String) -> Boolean = { false }): Check {
+        val a = c.auth
+        return verifyCore(Domain.COMMUNITY, c.communityId, a, c.admins.map { it.key }, { communityStructureProblem(c) }, chain, isRevokedDevice) { by ->
+            listOf(a?.sig to CommunityCodec.stateMessage(c, by))
+        }
+    }
+
+    /**
+     * Gemeinsam für Gruppen und Communitys: [signatures] = je verlangte Signatur (null = fehlt) und was sie signiert, für den Admin
+     * aus [a] (Konto bzw. Pseudonym).
+     */
+    private fun verifyCore(
+        domain: Domain,
+        id: String,
+        a: GroupAuthInfo?,
+        admins: List<ByteArray>,
+        structure: () -> String?,
+        chain: Boolean,
+        isRevokedDevice: (String) -> Boolean,
+        signatures: (ByteArray) -> List<Pair<ByteArray?, ByteArray>>,
+    ): Check {
+        if (a == null) return Check.Invalid("unsigniert")
         val by = a.by ?: return Check.Invalid("ohne Admin")
-        val sig = a.sig ?: return Check.Invalid("ohne Signatur")
-        if (by.size != GroupStateCodec.KEY_SIZE || sig.size != XEdDSA.SIGNATURE_SIZE) return Check.Invalid("Länge")
+        if (a.sig == null) return Check.Invalid("ohne Signatur")
+        if (by.size != GroupStateCodec.KEY_SIZE) return Check.Invalid("Länge")
         if (a.signer != null && a.signer.size != GroupStateCodec.KEY_SIZE) return Check.Invalid("Länge des Geräts")
-        if (!GroupStateCodec.isSignedId(u.groupId)) return Check.Invalid("keine signierte Gruppen-ID")
-        if (!GroupStateCodec.binds(u.groupId, a.founder, a.nonce)) return Check.Invalid("Gründer passt nicht zur Gruppen-ID")
+        val label = if (domain == Domain.GROUP) "Gruppen-ID" else "Community-ID"
+        if (!GroupStateCodec.isSignedId(id)) return Check.Invalid("keine signierte $label")
+        if (!domain.binds(id, a.founder, a.nonce)) return Check.Invalid("Gründer passt nicht zur $label")
         if (a.certs.size > MAX_CERTS || a.lists.size > MAX_LISTS) return Check.Invalid("zu viele Ernennungen")
-        structureProblem(u)?.let { return Check.Invalid(it) }
-        if (u.admins.none { it.contentEquals(by) }) return Check.Invalid("kein Admin im eigenen Stand")
-        val verifier = Verifier(u.groupId, a.certs, a.lists, isRevokedDevice, MAX_CHECKS)
+        structure()?.let { return Check.Invalid(it) }
+        if (admins.none { it.contentEquals(by) }) return Check.Invalid("kein Admin im eigenen Stand")
+        val verifier = Verifier(domain, id, a.certs, a.lists, isRevokedDevice, MAX_CHECKS)
         val signer = a.signer?.takeUnless { it.contentEquals(by) }
         if (signer != null && !verifier.deviceOf(by, signer)) return Check.Invalid("Gerät gehört nicht zum Admin")
-        if (!XEdDSA.verify(signer ?: by, GroupStateCodec.stateMessage(u, by), sig)) return Check.Invalid("Signatur ungültig")
+        for ((sig, message) in signatures(by)) {
+            if (sig == null) return Check.Invalid("ohne Signatur (Format 2)")
+            if (sig.size != XEdDSA.SIGNATURE_SIZE) return Check.Invalid("Länge")
+            if (!XEdDSA.verify(signer ?: by, message, sig)) return Check.Invalid("Signatur ungültig")
+        }
         if (chain && verifier.chain(by, a.founder) == null) return Check.Invalid("keine Kette von Ernennungen bis zum Gründer")
         return Check.Valid(by.toHex(), chained = chain)
     }
@@ -79,6 +143,26 @@ object GroupAuth {
         if (admins.toSet().size != admins.size || anonymous.toSet().size != anonymous.size) return "Admin doppelt"
         if (u.banned.map { it.key.toHex() }.toSet().size != u.banned.size) return "Sperre doppelt"
         if (!members.containsAll(admins) || !members.containsAll(anonymous)) return "Admin ohne Mitgliedschaft"
+        u.description?.let { if (it.length > GroupStateCodec.MAX_DESCRIPTION) return "Beschreibung zu lang" }
+        u.communityId?.let { if (!CommunityCodec.isValidId(it)) return "Community-ID" }
+        return null
+    }
+
+    /**
+     * Aufbau eines Community-Stands: Admins 32 Byte und nicht doppelt, Ankündigungsgruppe und Gruppen mit gültiger ID, keine
+     * doppelt, höchstens [CommunityCodec.MAX_GROUPS] Gruppen und [CommunityCodec.MAX_ADMINS] Admins.
+     */
+    fun communityStructureProblem(c: Payload.CommunityUpdate): String? {
+        if (c.admins.any { it.key.size != GroupStateCodec.KEY_SIZE }) return "Schlüssellänge"
+        if (c.admins.map { it.key.toHex() }.toSet().size != c.admins.size) return "Admin doppelt"
+        if (c.admins.isEmpty() || c.admins.size > CommunityCodec.MAX_ADMINS) return "Zahl der Admins"
+        if (!GroupStateCodec.isSignedId(c.announcement)) return "Ankündigungsgruppe"
+        if (c.groups.size > CommunityCodec.MAX_GROUPS) return "zu viele Gruppen"
+        val ids = c.groups.map { it.groupId }
+        if (ids.toSet().size != ids.size || c.announcement in ids) return "Gruppe doppelt"
+        if (ids.any { !GroupStateCodec.isSignedId(it) }) return "Gruppen-ID"
+        if (c.groups.any { g -> g.admins.size > CommunityCodec.MAX_GROUP_ADMINS || g.admins.any { it.size != GroupStateCodec.KEY_SIZE } }) return "Admins einer Gruppe"
+        c.description?.let { if (it.length > GroupStateCodec.MAX_DESCRIPTION) return "Beschreibung zu lang" }
         return null
     }
 
@@ -93,7 +177,8 @@ object GroupAuth {
         certs: List<AdminCert>,
         lists: List<SignedDeviceList>,
         isRevokedDevice: (String) -> Boolean = { false },
-    ): List<AdminCert>? = Verifier(groupId, certs, lists, isRevokedDevice, MAX_CHECKS).chain(admin, founder)
+        domain: Domain = Domain.GROUP,
+    ): List<AdminCert>? = Verifier(domain, groupId, certs, lists, isRevokedDevice, MAX_CHECKS).chain(admin, founder)
 
     /** Wer signiert: Admin [by] (Konto bzw. Pseudonym) mit [keys] – by selbst oder ein Gerät von by mit [deviceList]. */
     class Signer(val by: ByteArray, val keys: KeyPair, val deviceList: SignedDeviceList? = null) {
@@ -105,6 +190,12 @@ object GroupAuth {
      * dazu); [unchained] = Admins des Stands ohne Kette bis zum Gründer (Neulinge nähmen ihre Stände nicht an).
      */
     class Signed(val update: Payload.GroupUpdate, val certs: List<AdminCert>, val lists: List<SignedDeviceList>, val unchained: List<String>)
+
+    /** Wie [Signed], für eine Community ([signCommunity]). */
+    class SignedCommunity(val update: Payload.CommunityUpdate, val certs: List<AdminCert>, val lists: List<SignedDeviceList>, val unchained: List<String>)
+
+    /** Gemeinsames Ergebnis beim Signieren: Vertrauensdaten (ohne Signatur des Stands) und was das Gerät danach weiß. */
+    private class Parts(val auth: GroupAuthInfo, val certs: List<AdminCert>, val lists: List<SignedDeviceList>, val unchained: List<String>)
 
     /**
      * Stand [u] (ohne [Payload.GroupUpdate.auth]) als Admin signieren. Für jeden Admin des Stands geht eine Kette bis zum
@@ -123,24 +214,62 @@ object GroupAuth {
         isRevokedDevice: (String) -> Boolean = { false },
         random: () -> ByteArray = { Crypto.randomBytes(64) },
     ): Signed? {
-        if (!GroupStateCodec.isSignedId(u.groupId) || !GroupStateCodec.binds(u.groupId, founder, nonce)) return null
+        if (!GroupStateCodec.isSignedId(u.groupId)) return null
+        val parts = signCore(Domain.GROUP, u.groupId, u.admins, founder, nonce, signer, known, lists, isRevokedDevice, random) ?: return null
+        // Format 1 für ältere Versionen, Format 2 (mit Beschreibung, „nur Admins senden“, Community) für neue.
+        val bare = u.copy(auth = null)
+        val sig = GroupStateCodec.signState(bare, signer.by, signer.keys, random())
+        val sig2 = GroupStateCodec.signState2(bare, signer.by, signer.keys, random())
+        return Signed(u.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2)), parts.certs, parts.lists, parts.unchained)
+    }
+
+    /** Community-Stand [c] als Admin signieren – wie [sign], mit den Ernennungen der Community. */
+    fun signCommunity(
+        c: Payload.CommunityUpdate,
+        founder: ByteArray,
+        nonce: ByteArray,
+        signer: Signer,
+        known: List<AdminCert>,
+        lists: List<SignedDeviceList>,
+        isRevokedDevice: (String) -> Boolean = { false },
+        random: () -> ByteArray = { Crypto.randomBytes(64) },
+    ): SignedCommunity? {
+        if (!CommunityCodec.isValidId(c.communityId)) return null
+        val parts = signCore(Domain.COMMUNITY, c.communityId, c.admins.map { it.key }, founder, nonce, signer, known, lists, isRevokedDevice, random) ?: return null
+        val sig = CommunityCodec.signState(c.copy(auth = null), signer.by, signer.keys, random())
+        return SignedCommunity(c.copy(auth = parts.auth.copy(sig = sig)), parts.certs, parts.lists, parts.unchained)
+    }
+
+    private fun signCore(
+        domain: Domain,
+        id: String,
+        admins: List<ByteArray>,
+        founder: ByteArray,
+        nonce: ByteArray,
+        signer: Signer,
+        known: List<AdminCert>,
+        lists: List<SignedDeviceList>,
+        isRevokedDevice: (String) -> Boolean,
+        random: () -> ByteArray,
+    ): Parts? {
+        if (!domain.binds(id, founder, nonce)) return null
         val by = signer.by
-        if (u.admins.none { it.contentEquals(by) }) return null
+        if (admins.none { it.contentEquals(by) }) return null
         val device = signer.device
         if (device != null && signer.deviceList == null) return null
         val allLists = (listOfNotNull(signer.deviceList) + lists).distinctBy { it.sig.toHex() }
         val certs = known.map { c ->
-            if (device == null && c.by.contentEquals(by) && c.signer != null) GroupStateCodec.cert(u.groupId, c.admin, by, signer.keys, random()) else c
+            if (device == null && c.by.contentEquals(by) && c.signer != null) domain.cert(id, c.admin, by, signer.keys, random()) else c
         }.distinctBy { it.sig.toHex() }.toMutableList()
         // Beim Signieren ohne Obergrenze: Die Ernennungen kennt dieses Gerät schon, jede wird höchstens einmal geprüft.
-        val verifier = Verifier(u.groupId, certs, allLists, isRevokedDevice, Int.MAX_VALUE)
+        val verifier = Verifier(domain, id, certs, allLists, isRevokedDevice, Int.MAX_VALUE)
         val own = verifier.chain(by, founder)
         val chains = LinkedHashMap<String, AdminCert>()
         val unchained = mutableListOf<String>()
-        for (admin in u.admins.sortedWith(DeviceListCodec::compareBytes)) {
+        for (admin in admins.sortedWith(DeviceListCodec::compareBytes)) {
             var chain = verifier.chain(admin, founder)
             if (chain == null && own != null && !admin.contentEquals(by)) {
-                val issued = GroupStateCodec.cert(u.groupId, admin, by, signer.keys, random())
+                val issued = domain.cert(id, admin, by, signer.keys, random())
                 certs += issued
                 verifier.trust(issued)
                 chain = listOf(issued) + own
@@ -155,28 +284,26 @@ object GroupAuth {
             val body = DeviceListCodec.decodeBody(list.body) ?: return@filter false
             devices.any { (account, key) -> body.account.contentEquals(account) && body.devices.any { it.key.contentEquals(key) } }
         }.take(MAX_LISTS)
-        val sig = GroupStateCodec.signState(u, by, signer.keys, random())
         val auth = GroupAuthInfo(
             founder = founder.copyOf(),
             nonce = nonce.copyOf(),
             by = by.copyOf(),
             signer = device?.copyOf(),
-            sig = sig,
             certs = included.take(MAX_CERTS),
             lists = usedLists,
         )
-        return Signed(u.copy(auth = auth), certs, allLists, unchained)
+        return Parts(auth, certs, allLists, unchained)
     }
 
     /** Prüft Ernennungen und Geräte eines Stands; merkt sich Ergebnisse, zählt Signaturprüfungen bis [budget]. */
     private class Verifier(
-        groupId: String,
+        private val domain: Domain,
+        private val groupId: String,
         certs: List<AdminCert>,
         private val lists: List<SignedDeviceList>,
         private val isRevokedDevice: (String) -> Boolean,
         private val budget: Int,
     ) {
-        private val groupId = groupId
         private val certs = certs.toMutableList()
         private val valid = HashMap<Int, Boolean>()
         private val devices = HashMap<String, Boolean>()
@@ -214,7 +341,7 @@ object GroupAuth {
             }
             val signer = c.signer?.takeUnless { it.contentEquals(c.by) }
             if (signer != null && (signer.size != GroupStateCodec.KEY_SIZE || !deviceOf(c.by, signer))) return@getOrPut false
-            spend() && XEdDSA.verify(signer ?: c.by, GroupStateCodec.certMessage(groupId, c.admin, c.by), c.sig)
+            spend() && XEdDSA.verify(signer ?: c.by, domain.certMessage(groupId, c.admin, c.by), c.sig)
         }
 
         /** Kürzeste Kette für [admin] bis [founder] (Breitensuche rückwärts über die Ernennungen); null = keine. */

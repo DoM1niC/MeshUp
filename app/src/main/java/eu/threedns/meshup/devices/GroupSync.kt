@@ -86,6 +86,11 @@ object GroupSync {
     const val BANNER = "g.banner"
     const val PIN = "g.pin"
     const val INVITE = "g.invite"
+
+    /** Format 2 (MeshUp-Communitys): Beschreibung, „nur Admins senden“, Community der Gruppe. */
+    const val DESCRIPTION = "g.desc"
+    const val ANNOUNCE = "g.announce"
+    const val COMMUNITY = "g.community"
     private const val MEMBER = "g.m."
     private const val BAN = "g.b."
 
@@ -100,6 +105,7 @@ object GroupSync {
     /** Ein bekannter Eintragsname? */
     fun validItem(item: String): Boolean = when {
         item == NAME || item == AVATAR || item == BANNER || item == PIN || item == INVITE -> true
+        item == DESCRIPTION || item == ANNOUNCE || item == COMMUNITY -> true
         item.startsWith(MEMBER) -> KEY.matches(item.removePrefix(MEMBER))
         item.startsWith(BAN) -> KEY.matches(item.removePrefix(BAN))
         else -> false
@@ -116,6 +122,10 @@ object GroupSync {
         val invite: String? = null,
         val members: Map<String, Member> = emptyMap(),
         val bans: Map<String, String> = emptyMap(),
+        /** Format 2; null = nicht gesetzt (bzw. von einer älteren Version). */
+        val description: String? = null,
+        val announce: Boolean? = null,
+        val communityId: String? = null,
     ) {
         /**
          * Die Einträge mit ihrem Wert. Namen von Mitgliedern und Sperren zählen nicht als Widerspruch (sie kommen vom
@@ -128,6 +138,9 @@ object GroupSync {
             bannerHash?.let { map[BANNER] = it }
             pinAdminsOnly?.let { map[PIN] = if (it) "1" else "0" }
             invite?.let { map[INVITE] = it }
+            description?.let { map[DESCRIPTION] = it }
+            announce?.let { map[ANNOUNCE] = if (it) "1" else "0" }
+            communityId?.let { map[COMMUNITY] = it }
             members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else "m") + (if (m.anonymous) "x" else "") }
             bans.keys.forEach { map[ban(it)] = "1" }
             return map
@@ -158,6 +171,9 @@ object GroupSync {
             invite = values[INVITE],
             members = members,
             bans = bans,
+            description = values[DESCRIPTION],
+            announce = values[ANNOUNCE]?.let { it == "1" },
+            communityId = values[COMMUNITY],
         )
     }
 
