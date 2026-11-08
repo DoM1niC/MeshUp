@@ -435,7 +435,7 @@ internal class DesktopApi(
         DesktopChatLists.REQUEST -> obj("lists" to chatListsJson())
         DesktopChatLists.SET -> chatListSet(request)
         DesktopChatLists.DELETE -> {
-            if (!chatListsOrFail().delete(request.str("id") ?: fail(R.string.desktop_error_bad_request))) fail(R.string.desktop_error_list_not_found)
+            if (!chatListsOrFail().delete(request.str(DesktopChatLists.FIELD) ?: fail(R.string.desktop_error_bad_request))) fail(R.string.desktop_error_list_not_found)
             obj()
         }
         DesktopChatLists.ADD -> chatListAdd(request)
@@ -922,7 +922,7 @@ internal class DesktopApi(
     }
 
     /**
-     * Stufe 45: Liste anlegen (ohne `id`) bzw. ändern – Name, Emoji, Farbe und auf Wunsch genau diese Chats. Was der Computer
+     * Stufe 45: Liste anlegen (ohne `list`) bzw. ändern – Name, Emoji, Farbe und auf Wunsch genau diese Chats. Was der Computer
      * nicht sieht (gesperrte Chats, solche, die es hier noch nicht gibt), bleibt in der Liste (devices.ChatListSync.keepHidden).
      */
     private suspend fun chatListSet(request: JsonObject): JsonObject {
@@ -933,12 +933,12 @@ internal class DesktopApi(
         val chats = wish.chats?.filter { it in shown }
         if (wish.id == null) {
             val id = lists.create(wish.name, wish.emoji, wish.color, chats.orEmpty()) ?: fail(R.string.desktop_error_not_allowed)
-            return obj("id" to id)
+            return obj(DesktopChatLists.FIELD to id)
         }
         val current = lists.get(wish.id) ?: fail(R.string.desktop_error_list_not_found)
         val ok = lists.update(wish.id, wish.name, wish.emoji, wish.color ?: current.color, chats ?: lists.chats(wish.id), shown = shown.takeIf { chats != null })
         if (!ok) fail(R.string.desktop_error_list_not_found)
-        return obj("id" to wish.id)
+        return obj(DesktopChatLists.FIELD to wish.id)
     }
 
     /** Stufe 45: „Zu Liste hinzufügen“ im Menü zum Chat – einen Chat aufnehmen bzw. herausnehmen. */

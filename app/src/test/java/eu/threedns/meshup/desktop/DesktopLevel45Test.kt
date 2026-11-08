@@ -68,12 +68,16 @@ class DesktopLevel45Test {
         assertNull(create.id)
         assertEquals(listOf(carl), create.chats)
         assertEquals("teal", create.color)
-        val rename = DesktopChatLists.wish(obj("t" to "chatListSet", "id" to a, "name" to "Büro"))!!
+        val rename = DesktopChatLists.wish(obj("t" to "chatListSet", "id" to 7, "list" to a, "name" to "Büro"))!!
         assertEquals(a, rename.id)
         assertNull("ohne chats: unverändert", rename.chats)
-        assertNull("ohne Name unbrauchbar", DesktopChatLists.wish(obj("t" to "chatListSet", "id" to a)))
-        assertEquals(Triple(a, carl, false), DesktopChatLists.add(obj("id" to a, "chat" to carl, "on" to false)))
-        assertEquals(Triple(a, carl, true), DesktopChatLists.add(obj("id" to a, "chat" to carl)))
-        assertNull(DesktopChatLists.add(obj("id" to a)))
+        assertNull("ohne Name unbrauchbar", DesktopChatLists.wish(obj("t" to "chatListSet", "list" to a)))
+        // `id` ist die Kennung der Anfrage, nie die Liste.
+        assertNull(DesktopChatLists.wish(obj("t" to "chatListSet", "id" to 9, "name" to "Neu"))!!.id)
+        assertEquals("list", DesktopChatLists.FIELD)
+        assertEquals(Triple(a, carl, false), DesktopChatLists.add(obj("id" to 3, "list" to a, "chat" to carl, "on" to false)))
+        assertEquals(Triple(a, carl, true), DesktopChatLists.add(obj("list" to a, "chat" to carl)))
+        assertNull(DesktopChatLists.add(obj("list" to a)))
+        assertNull(DesktopChatLists.add(obj("id" to a, "chat" to carl)))
     }
 }

@@ -312,9 +312,9 @@ import kotlinx.serialization.json.JsonPrimitive
  *     eigenen Handys gleich): Chats in „chats“ tragen `lists` (IDs der Listen, in denen sie stehen; fehlt = in keiner).
  *     `{t: "chatLists"}` → `{lists: [{id, name, emoji, color, chats}]}` in der Reihenfolge der Chips (`emoji` null = keins,
  *     `color` einer der festen Namen aus devices.ChatListSync.COLORS, `chats` ohne gesperrte), Ereignis „chatLists“ mit
- *     `lists` gleich beim Verbinden und bei jeder Änderung (nur an Computer ab dieser Stufe). `{t: "chatListSet", id?, name,
- *     emoji?, color?, chats?}` → `{id}` legt an (ohne `id`) bzw. ändert – `chats` = genau diese Chats, fehlt = unverändert; was
- *     der Computer nicht sieht (gesperrte Chats), bleibt darin. `{t: "chatListDelete", id}` → `{}`, `{t: "chatListAdd", id,
+ *     `lists` gleich beim Verbinden und bei jeder Änderung (nur an Computer ab dieser Stufe). `{t: "chatListSet", list?, name,
+ *     emoji?, color?, chats?}` → `{list}` legt an (ohne `list` = ID der Liste; `id` ist die der Anfrage) bzw. ändert – `chats` = genau diese Chats, fehlt = unverändert; was
+ *     der Computer nicht sieht (gesperrte Chats), bleibt darin. `{t: "chatListDelete", list}` → `{}`, `{t: "chatListAdd", list,
  *     chat, on}` → `{}` („Zu Liste hinzufügen“ im Menü zum Chat). Fehler NAME_EMPTY, LIST_NOT_FOUND, BAD_REQUEST,
  *     CHAT_NOT_FOUND. Ältere Handys kennen die Anfragen nicht – der Computer zeigt Listen erst ab dieser Stufe und sperrt „+“
  *     (phonecompat.js, Funktion `chatLists`).

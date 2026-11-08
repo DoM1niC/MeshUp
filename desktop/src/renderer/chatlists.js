@@ -88,7 +88,8 @@
   /** Was die Anfrage „chatListSet“ trägt (chats: nur die, die der Computer kennt – das Handy behält die übrigen). */
   function request(draft, known) {
     const chats = draft.chats.filter((id) => known.has(id));
-    return { ...(draft.id ? { id: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
+    // Die Liste heißt „list“ – „id“ ist die Kennung der Anfrage selbst.
+    return { ...(draft.id ? { list: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
   }
 
   return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request });
@@ -104,6 +105,13 @@ function addChatListIcons() {
     boxOn: 'M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
     boxOff: 'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z',
   });
+}
+
+/** h() mit der Listenfarbe als CSS-Variable --list-color (h setzt style per Object.assign – das kennt keine Variablen). */
+function hTint(color, tag, attrs, ...children) {
+  const el = h(tag, attrs, ...children);
+  el.style.setProperty('--list-color', color);
+  return el;
 }
 
 /** Listen vom Handy holen (nur ab Stufe 45; sonst gibt es keine). */
@@ -135,13 +143,13 @@ function shownChatLists() {
 function chatListChips(active) {
   return shownChatLists().map((l) => {
     const on = active === MeshChatList.LIST_PREFIX + l.id;
-    return h(
+    return hTint(
+      MeshChatLists.colorOf(l.color),
       'button',
       {
         class: `chip list-chip${on ? ' on' : ''}`,
         'aria-pressed': String(on),
         'data-list': l.id,
-        style: { '--list-color': MeshChatLists.colorOf(l.color) },
         onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
         oncontextmenu: (e) => {
           e.preventDefault();
@@ -205,7 +213,7 @@ function confirmDeleteChatList(list) {
     danger: true,
     onConfirm: async () => {
       try {
-        await api.rpc('chatListDelete', { id: list.id });
+        await api.rpc('chatListDelete', { list: list.id });
         S.chatLists = (S.chatLists || []).filter((l) => l.id !== list.id);
         if (S.sideMode === 'listEdit' && S.listDraft?.id === list.id) closeChatListEditor();
         else renderChatList();
@@ -285,14 +293,17 @@ function chatListEditSidebar() {
       id: 'list-emoji',
       title: t('list_emoji'),
       'aria-label': t('list_emoji'),
-      onclick: (e) =>
+      onclick: (e) => {
+        // Sonst schlösse derselbe Klick die Auswahl gleich wieder (document: Klick daneben schließt).
+        e.stopPropagation();
         openEmojiPanel({
           anchor: e.currentTarget,
           onPick: (x) => {
             d.emoji = x;
             redrawChatListEditor('#list-name');
           },
-        }),
+        });
+      },
     },
     d.emoji ? h('span', { class: 'list-emoji-char' }, d.emoji) : icon('addReaction'),
   );
@@ -300,9 +311,10 @@ function chatListEditSidebar() {
     ? h('button', { class: 'icon-btn list-emoji-clear', title: t('list_emoji_remove'), 'aria-label': t('list_emoji_remove'), onclick: () => { d.emoji = null; redrawChatListEditor('#list-emoji'); } }, icon('close'))
     : null;
   const colorTitle = `${t('list_color')}: ${t(`list_color_${d.color}`)}`;
-  const dot = h(
+  const dot = hTint(
+    MeshChatLists.colorOf(d.color),
     'button',
-    { class: 'list-color-btn', id: 'list-color', title: colorTitle, 'aria-label': colorTitle, 'aria-expanded': String(!!d.swatches), style: { '--list-color': MeshChatLists.colorOf(d.color) }, onclick: () => { d.swatches = !d.swatches; redrawChatListEditor('#list-color'); } },
+    { class: 'list-color-btn', id: 'list-color', title: colorTitle, 'aria-label': colorTitle, 'aria-expanded': String(!!d.swatches), onclick: () => { d.swatches = !d.swatches; redrawChatListEditor('#list-color'); } },
     h('span', { class: 'list-dot big' }),
   );
   const rows = [h('div', { class: 'set-row list-name-row' }, emojiBtn, clearEmoji, name, dot)];
@@ -312,7 +324,8 @@ function chatListEditSidebar() {
         'div',
         { class: 'set-row list-swatches', role: 'radiogroup', 'aria-label': t('list_color') },
         MeshChatLists.COLOR_NAMES.map((c) =>
-          h(
+          hTint(
+            MeshChatLists.colorOf(c),
             'button',
             {
               class: `list-swatch${c === d.color ? ' on' : ''}`,
@@ -321,7 +334,6 @@ function chatListEditSidebar() {
               'data-color': c,
               title: t(`list_color_${c}`),
               'aria-label': t(`list_color_${c}`),
-              style: { '--list-color': MeshChatLists.colorOf(c) },
               onclick: () => {
                 d.color = c;
                 d.colorChosen = true;
@@ -340,12 +352,12 @@ function chatListEditSidebar() {
       rows.push(h('div', { class: 'list-label' }, t('list_suggestions')));
       for (const s of sugg) {
         rows.push(
-          h(
+          hTint(
+            MeshChatLists.colorOf(s.color),
             'button',
             {
               class: 'set-row list-sugg',
               'data-sugg': s.key,
-              style: { '--list-color': MeshChatLists.colorOf(s.color) },
               onclick: () => {
                 d.name = s.name;
                 d.color = s.color;
@@ -428,7 +440,7 @@ async function saveChatList() {
     S.sideMode = 'chats';
     // Gleich anzeigen, was gespeichert ist – das Ereignis „chatLists“ vom Handy folgt.
     await loadChatLists();
-    if (created && r?.id) setChatFilter(MeshChatList.LIST_PREFIX + r.id);
+    if (created && r?.list) setChatFilter(MeshChatList.LIST_PREFIX + r.list);
     else renderSidebar();
   } catch (e) {
     d.busy = false;
@@ -448,19 +460,19 @@ function openAddToListMenu(chatId, point) {
   const lists = shownChatLists();
   const items = lists.map((l) => {
     const on = MeshChatLists.inList(c, l.id);
-    const btn = h(
+    const btn = hTint(
+      MeshChatLists.colorOf(l.color),
       'button',
       {
         role: 'menuitemcheckbox',
         'aria-checked': String(on),
         'data-list': l.id,
-        style: { '--list-color': MeshChatLists.colorOf(l.color) },
         onclick: async () => {
           const next = btn.getAttribute('aria-checked') !== 'true';
           btn.setAttribute('aria-checked', String(next));
           btn.querySelector('.icon')?.replaceWith(icon(next ? 'boxOn' : 'boxOff'));
           try {
-            await api.rpc('chatListAdd', { id: l.id, chat: chatId, on: next });
+            await api.rpc('chatListAdd', { list: l.id, chat: chatId, on: next });
             const chat = S.chats.find((x) => x.id === chatId);
             if (chat) {
               const ids = new Set(chat.lists || []);

@@ -194,7 +194,8 @@
  *      Ältere Handys schicken kein archived und überlesen es an „chatSet“ – „Archivieren“ im Menü erst ab dieser Stufe
  *  45  Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp (chatlists.js, chatlist.js): Chats in „chats“ tragen lists
  *      (IDs der Listen), „chatLists“ → {lists: [{id, name, emoji, color, chats}]} und Ereignis „chatLists“, „chatListSet“
- *      {id?, name, emoji, color, chats?} → {id}, „chatListDelete“ {id}, „chatListAdd“ {id, chat, on}. Ältere Handys: keine
+ *      {list?, name, emoji, color, chats?} → {list}, „chatListDelete“ {list}, „chatListAdd“ {list, chat, on} (list = ID der
+ *      Liste – id ist die der Anfrage). Ältere Handys: keine
  *      Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“ im Menü zum Chat
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).

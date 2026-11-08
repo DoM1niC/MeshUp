@@ -15,10 +15,13 @@ import kotlinx.serialization.json.contentOrNull
  *  - [REQUEST] → `{lists: [{id, name, emoji, color, chats}]}` in der Reihenfolge der Chips ([json]); `emoji` null = keins,
  *    `color` einer der festen Namen (devices.ChatListSync.COLORS), `chats` nur Chats, die der Computer sieht (keine gesperrten).
  *    Ändert sich etwas, kommt `{t: "event", e: "chatLists", lists}` – gleich beim Verbinden und nur an Computer ab Stufe [API].
- *  - [SET] `{id?, name, emoji?, color?, chats?}` → `{id}`: ohne `id` neu anlegen, mit `id` ändern; `chats` = genau diese Chats
+ *  - [SET] `{list?, name, emoji?, color?, chats?}` → `{list}`: ohne `list` (ID der Liste) neu anlegen, mit `list` ändern;
+ *    `chats` = genau diese Chats
  *    (fehlt = unverändert). Was der Computer nicht sieht (gesperrte Chats, Chats, die es noch nicht gibt), bleibt darin.
- *  - [DELETE] `{id}` → `{}` löscht die Liste (auch auf den anderen eigenen Handys).
- *  - [ADD] `{id, chat, on}` → `{}` nimmt einen Chat auf bzw. heraus („Zu Liste hinzufügen“ im Menü zum Chat).
+ *  - [DELETE] `{list}` → `{}` löscht die Liste (auch auf den anderen eigenen Handys).
+ *  - [ADD] `{list, chat, on}` → `{}` nimmt einen Chat auf bzw. heraus („Zu Liste hinzufügen“ im Menü zum Chat).
+ *
+ * Die Liste heißt in Anfragen und Antworten `list`, nicht `id` – `id` ist die Kennung der Anfrage selbst (DesktopProtocol).
  *
  * Fehler: NAME_EMPTY (Name leer), LIST_NOT_FOUND (Liste gibt es nicht mehr), BAD_REQUEST. Ältere Handys kennen die Anfragen
  * nicht – der Computer zeigt Listen erst ab dieser Stufe (phonecompat.js, Funktion `chatLists`).
@@ -32,6 +35,9 @@ internal object DesktopChatLists {
     const val DELETE = "chatListDelete"
     const val ADD = "chatListAdd"
     const val EVENT = "chatLists"
+
+    /** Feld mit der ID der Liste in Anfragen und Antworten. */
+    const val FIELD = "list"
 
     /** Ereignis nur an Computer, die es kennen. */
     fun eventWanted(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API
@@ -56,7 +62,7 @@ internal object DesktopChatLists {
     data class Wish(val id: String?, val name: String, val emoji: String?, val color: String?, val chats: List<String>?)
 
     fun wish(request: JsonObject): Wish? {
-        val id = request.str("id")
+        val id = request.str(FIELD)
         val name = request.str("name") ?: return null
         val chats = if (request["chats"] is JsonArray) request.array("chats").map { (it as? JsonPrimitive)?.contentOrNull ?: return null } else null
         return Wish(id, name, request.str("emoji"), request.str("color"), chats)
@@ -64,7 +70,7 @@ internal object DesktopChatLists {
 
     /** Liste und Chat für „chatListAdd“; null = unbrauchbar. */
     fun add(request: JsonObject): Triple<String, String, Boolean>? {
-        val id = request.str("id") ?: return null
+        val id = request.str(FIELD) ?: return null
         val chat = request.str("chat") ?: return null
         return Triple(id, chat, request.bool("on") != false)
     }

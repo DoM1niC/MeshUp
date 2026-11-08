@@ -158,7 +158,7 @@ test('Entwurf und Anfrage „chatListSet“: Name nicht leer, nur Chats, die der
   assert.ok(LS.canSave(fresh));
   assert.deepEqual(LS.request(fresh, new Set(['lena'])), { name: 'Freunde', emoji: null, color: LS.COLOR_NAMES[2], chats: ['lena'] });
   const edit = LS.draftOf(LISTS[0]);
-  assert.deepEqual(LS.request(edit, new Set(['lena', 'wandern'])), { id: FAMILY, name: 'Familie', emoji: '👪', color: 'pink', chats: ['lena', 'wandern'] });
+  assert.deepEqual(LS.request(edit, new Set(['lena', 'wandern'])), { list: FAMILY, name: 'Familie', emoji: '👪', color: 'pink', chats: ['lena', 'wandern'] });
   assert.ok(LS.inList(WITH_LISTS[0], FAMILY) && !LS.inList(WITH_LISTS[1], FAMILY));
 });
 

@@ -1,0 +1,569 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test der eigenen Listen der Chatliste (Stufe 45, src/renderer/chatlists.js, chatlist.js): Startet MeshUp
+ * unsichtbar, koppelt ein simuliertes Handy (Stufe 45, merkt sich Listen und Chats wie DesktopApi.kt und schickt nach jeder
+ * Änderung „chatLists“ und die Chatliste) und prüft über das DevTools-Protokoll:
+ *
+ *  - Chips: Alle, Ungelesen, Favoriten, Gruppen, dann die Listen (Emoji davor, Farbpunkt ohne Emoji), die Netze, am Ende „+“,
+ *  - Filter einer Liste (gemerkt in localStorage chatFilter), zweiter Klick nimmt ihn zurück,
+ *  - „Neue Liste erstellen“: Knopf aus ohne Namen, Vorschlag übernimmt Name und Farbe, Farbwahl, Emoji, „Personen oder Gruppen
+ *    hinzufügen“ (alle Chats), Entfernen, „Liste erstellen“ schickt „chatListSet“ und wählt die neue Liste,
+ *  - Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“ (Titel, „Speichern“, mit id) und „Liste löschen“ (Rückfrage), danach
+ *    fällt der Filter auf „Alle“ zurück – auch, wenn die Liste anderswo gelöscht wird,
+ *  - Menü zum Chat: „Zu Liste hinzufügen“ mit Häkchen („chatListAdd“) und „Neue Liste“ mit dem Chat,
+ *  - ein Handy mit Stufe 44: keine Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“.
+ *
+ * Mit --shots legt er Bildschirmfotos ab (hell und dunkel: Chips, Seite, Menü).
+ *
+ *   node tools/lists-e2e.js [--dir <absoluter Datenordner>] [--port 47951] [--debug-port 9951] [--shots <Ordner>] [--keep]
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing, demoHandler } = require('./phone-sim');
+
+const ROOT = path.join(__dirname, '..');
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MIN = 60000;
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 40) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in chatmenu-e2e.js), dazu Maus und Tasten. */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    return new Page(ws);
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  async move(x, y) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  }
+
+  async click(x, y, button = 'left') {
+    await this.move(x, y);
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
+  }
+
+  async key(key, code, keyCode, modifiers = 0) {
+    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers });
+  }
+
+  async type(text) {
+    await this.send('Input.insertText', { text });
+  }
+
+  async scheme(dark) {
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+    await sleep(250);
+  }
+
+  async shot(dir, name) {
+    if (!dir) return;
+    await this.eval(SETTLE);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(r.data, 'base64'));
+  }
+
+  /** Hell und dunkel. */
+  async shots(dir, name) {
+    if (!dir) return;
+    await this.shot(dir, `${name}-hell`);
+    await this.scheme(true);
+    await this.shot(dir, `${name}-dunkel`);
+    await this.scheme(false);
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+// ------------------------------------------------------------------ simuliertes Handy
+
+const WA = { network: 'whatsapp', netLabel: 'WhatsApp', peerKey: null };
+const FAMILY = '0b8a9c1e-1111-4222-8333-944445555666';
+const COLORS = ['green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'amber', 'brown'];
+
+/**
+ * Handy, das Listen und Chats wie DesktopApi.kt führt: chatLists, chatListSet, chatListDelete, chatListAdd (Stufe 45) –
+ * Chats tragen lists. Nach jeder Änderung kommen „chatLists“ und die Chatliste als Ereignis. Jede Anfrage landet in rpcs.
+ */
+function simPhone() {
+  const now = Date.now();
+  const demo = demoHandler();
+  const base = { lastKind: 0, lastOutgoing: false, lastStatus: 3, unread: 0, muted: false, pinned: false, favorite: false, online: false, status: '', typing: false, blocked: false, active: true, group: false, broadcast: false, avatarId: null };
+  const chat = (id, title, minutesAgo, o = {}) => ({ ...base, id, title, lastText: `Hallo von ${title}`, lastId: `${id}-last`, lastTime: now - minutesAgo * MIN, ...o });
+  const state = {
+    rpcs: [],
+    push: null,
+    lists: [{ id: FAMILY, name: 'Familie', emoji: '👪', color: 'pink' }],
+    chats: [
+      chat('g1', 'Schweden 2026', 3, { group: true, pinned: true, unread: 2, lists: [FAMILY] }),
+      chat('aa11', 'Lucas Brandt', 42, { peerKey: 'a1'.repeat(32), favorite: true, lists: [FAMILY] }),
+      chat('wa1', 'Erika Muster', 50, { ...WA, netKind: 'dm' }),
+      chat('bl11', '3 Empfänger', 60, { broadcast: true, status: 'Lucas Brandt, Mama, Steven Burghardt', lastOutgoing: true }),
+      chat('bb22', 'Mama', 26 * 60, { peerKey: 'b2'.repeat(32) }),
+      chat('cc33', 'Steven Burghardt', 3 * 24 * 60, { peerKey: 'c3'.repeat(32) }),
+    ],
+  };
+  const sorted = () => [...state.chats].sort((a, b) => b.pinned - a.pinned || b.lastTime - a.lastTime);
+  const listsJson = () => state.lists.map((l) => ({ ...l, chats: state.chats.filter((c) => (c.lists || []).includes(l.id)).map((c) => c.id).sort() }));
+  const setIn = (c, id, on) => {
+    const ids = new Set(c.lists || []);
+    if (on) ids.add(id);
+    else ids.delete(id);
+    if (ids.size) c.lists = [...ids].sort();
+    else delete c.lists;
+  };
+  const changed = () =>
+    setTimeout(() => {
+      state.push?.({ t: 'event', e: 'chatLists', lists: listsJson() });
+      state.push?.({ t: 'event', e: 'chats', chats: sorted() });
+    }, 120);
+  const coded = (message, code) => Object.assign(new Error(message), { code });
+  const listOf = (id) => {
+    const l = state.lists.find((x) => x.id === id);
+    if (!l) throw coded('Diese Liste gibt es nicht mehr', 'LIST_NOT_FOUND');
+    return l;
+  };
+  state.listsJson = listsJson;
+  state.sorted = sorted;
+  /** Anderswo (anderes Handy) gelöscht: Liste weg, Ereignisse wie vom Handy. */
+  state.deleteElsewhere = (id) => {
+    state.lists = state.lists.filter((l) => l.id !== id);
+    for (const c of state.chats) setIn(c, id, false);
+    changed();
+  };
+  const handler = async (req) => {
+    if (!['avatar', 'typing'].includes(req.t)) state.rpcs.push(req);
+    switch (req.t) {
+      case 'chats':
+        return { chats: sorted() };
+      case 'chatLists':
+        return { lists: listsJson() };
+      case 'chatListSet': {
+        const name = String(req.name ?? '').trim();
+        if (!name) throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
+        const l = req.list ? listOf(req.list) : { id: crypto.randomUUID() };
+        if (!req.list) state.lists.push(l);
+        Object.assign(l, { name, emoji: req.emoji || null, color: COLORS.includes(req.color) ? req.color : l.color || 'green' });
+        if (Array.isArray(req.chats)) for (const c of state.chats) setIn(c, l.id, req.chats.includes(c.id));
+        changed();
+        return { list: l.id };
+      }
+      case 'chatListDelete':
+        listOf(req.list);
+        state.deleteElsewhere(req.list);
+        return {};
+      case 'chatListAdd': {
+        const l = listOf(req.list);
+        const c = state.chats.find((x) => x.id === req.chat);
+        if (!c) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        setIn(c, l.id, req.on !== false);
+        changed();
+        return {};
+      }
+      case 'open':
+        return { chat: req.chat, messages: [] };
+      case 'close':
+      case 'netWatch':
+        return {};
+      default:
+        return demo(req);
+    }
+  };
+  return { state, handler };
+}
+
+// ------------------------------------------------------------------ Hilfen in der Seite
+
+const SETTLE = `(() => {
+  const running = document.getAnimations().filter((a) => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+  return Promise.all(running.map((a) => a.finished.catch(() => {}))).then(() => new Promise((r) => requestAnimationFrame(() => r(true))));
+})()`;
+
+const rectOf = (page, sel) =>
+  page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+
+/** Echter Mausklick auf ein Element (rechts: Kontextmenü). */
+async function clickOn(page, sel, button = 'left') {
+  await page.eval(SETTLE);
+  const r = await rectOf(page, sel);
+  if (!r) throw new Error(`fehlt: ${sel}`);
+  await page.click(Math.round(r.x), Math.round(r.y), button);
+}
+
+/** Chips über der Chatliste: Text, gewählt, Liste, gesperrt. */
+const CHIPS = `[...document.querySelectorAll('#chat-filters button')].map((b) => ({ text: b.textContent.trim(), on: b.classList.contains('on'), list: b.dataset.list || null, add: b.classList.contains('chip-add'), disabled: b.disabled, title: b.title, dot: !!b.querySelector('.list-dot'), color: b.style.getPropertyValue('--list-color') }))`;
+const chips = (page) => page.eval(CHIPS);
+const rows = (page) => page.eval("[...document.querySelectorAll('#chat-list > .chat-row')].map((r) => r._chat)");
+const lastRpc = (state, type, from = 0) => state.rpcs.slice(from).filter((r) => r.t === type).at(-1) || null;
+const sideMode = (page) => page.eval('S.sideMode');
+
+async function answerDialog(page, confirm) {
+  await waitFor('Rückfrage', () => page.eval("!!document.querySelector('.overlay:not(.leaving) .dialog')"), 3000);
+  const text = await page.eval("document.querySelector('.overlay:not(.leaving) .dialog').innerText");
+  await page.eval(`document.querySelectorAll('.overlay:not(.leaving) .dialog .buttons button')[${confirm ? 1 : 0}].click()`);
+  await waitFor('Rückfrage zu', () => page.eval("!document.querySelector('.overlay:not(.leaving)')"), 3000);
+  return text;
+}
+
+// ------------------------------------------------------------------ Ablauf
+
+async function run(page, state, shots, reconnectOld) {
+  await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 6"), 15000);
+  await waitFor('Listen geladen', () => page.eval("Array.isArray(S.chatLists) && S.chatLists.length === 1 && !!document.querySelector('.list-chip')"), 8000);
+
+  // ------------------------------------------------------------ Chips
+  let c = await chips(page);
+  check(
+    'Chips: Alle, Ungelesen, Favoriten, Gruppen, dann die Listen, die Netze, am Ende „+“',
+    JSON.stringify(c.map((x) => (x.add ? '+' : x.text))) === JSON.stringify(['Alle', 'Ungelesen1', 'Favoriten', 'Gruppen', '👪 Familie', 'WhatsApp', '+']),
+    c.map((x) => (x.add ? '+' : x.text)).join(' | '),
+  );
+  const fam = c.find((x) => x.list === FAMILY);
+  check('… die Liste in ihrer Farbe, mit Emoji ohne Punkt', fam && fam.color === '#d9508e' && !fam.dot, JSON.stringify(fam));
+  const plus = c.find((x) => x.add);
+  check('… „+“ heißt „Neue Liste“ und geht (Stufe 45)', plus && plus.title === 'Neue Liste' && !plus.disabled, JSON.stringify(plus));
+  if (shots) await page.shots(shots, 'chips');
+
+  await clickOn(page, `.list-chip[data-list="${FAMILY}"]`);
+  await waitFor('Filter Familie', async () => JSON.stringify(await rows(page)) === JSON.stringify(['g1', 'aa11']), 3000).catch(() => null);
+  check('Klick auf die Liste zeigt nur ihre Chats', JSON.stringify(await rows(page)) === JSON.stringify(['g1', 'aa11']), (await rows(page)).join(' '));
+  c = await chips(page);
+  check('… ihr Chip gewählt (mit Haken), „Alle“ nicht', c.find((x) => x.list === FAMILY).on && !c.find((x) => x.text === 'Alle').on);
+  check('… gemerkt wie die übrigen Filter (localStorage chatFilter)', (await page.eval("localStorage.getItem('chatFilter')")) === `list:${FAMILY}`);
+  if (shots) await page.shots(shots, 'liste-gewaehlt');
+  await clickOn(page, `.list-chip[data-list="${FAMILY}"]`);
+  await waitFor('wieder alle', async () => (await rows(page)).length === 6, 3000).catch(() => null);
+  check('Zweiter Klick nimmt den Filter zurück', (await rows(page)).length === 6 && (await page.eval("localStorage.getItem('chatFilter')")) === 'all');
+
+  // ------------------------------------------------------------ Neue Liste erstellen
+  await clickOn(page, '#chip-new-list');
+  await waitFor('Seite', async () => (await sideMode(page)) === 'listEdit' && !!(await page.eval("document.getElementById('list-name')")), 3000);
+  const head = await page.eval("document.querySelector('#sidebar .side-head h2').textContent");
+  check('„+“ öffnet „Neue Liste erstellen“', head === 'Neue Liste erstellen', head);
+  check('… „Liste erstellen“ ist aus, solange der Name leer ist', await page.eval("document.getElementById('list-save').disabled === true && document.getElementById('list-save').textContent === 'Liste erstellen'"));
+  await waitFor('Fokus im Namen', () => page.eval("document.activeElement?.id === 'list-name'"), 2000).catch(() => null);
+  check('… der Fokus steht im Namen', await page.eval("document.activeElement?.id === 'list-name'"), await page.eval("document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName"));
+  const sugg = await page.eval("[...document.querySelectorAll('.list-sugg')].map((b) => b.textContent.trim())");
+  check('… Vorschläge ohne die schon vorhandene „Familie“', sugg.length === 7 && !sugg.includes('Familie') && sugg.includes('Später lesen') && sugg.includes('Verein'), sugg.join(', '));
+  const labels = await page.eval("[...document.querySelectorAll('#list-edit > .list-label')].map((x) => x.textContent)");
+  check('… Gruppen „Vorschläge“ und „Enthalten“', JSON.stringify(labels) === JSON.stringify(['Vorschläge', 'Enthalten']), labels.join(', '));
+  if (shots) await page.shots(shots, 'neue-liste');
+  await page.type('  ');
+  check('… nur Leerzeichen: weiter aus', await page.eval("document.getElementById('list-save').disabled === true"));
+  await clickOn(page, '.list-sugg[data-sugg="work"]');
+  check('Vorschlag „Arbeit“ übernimmt Name und Farbe', (await page.eval("document.getElementById('list-name').value")) === 'Arbeit' && (await page.eval('S.listDraft.color')) === 'indigo');
+  check('… danach ist „Liste erstellen“ an', await page.eval("document.getElementById('list-save').disabled === false"));
+  await clickOn(page, '#list-color');
+  check('Farbpunkt öffnet die Farbwahl mit zehn Farben (die gewählte markiert)', (await page.eval("document.querySelectorAll('.list-swatch').length")) === 10 && (await page.eval("document.querySelector('.list-swatch.on')?.dataset.color")) === 'indigo');
+  await clickOn(page, '.list-swatch[data-color="teal"]');
+  check('… Klick wählt Petrol', (await page.eval('S.listDraft.color')) === 'teal' && (await page.eval("document.querySelector('.list-swatch.on')?.dataset.color")) === 'teal');
+  if (shots) await page.shots(shots, 'farbwahl');
+  await clickOn(page, '#list-emoji');
+  const panel = await waitFor('Emoji-Auswahl', () => page.eval("!!document.querySelector('.emoji-panel:not(.leaving) .ep-cell')"), 5000).catch(() => false);
+  check('Emoji-Knopf öffnet die Emoji-Auswahl', panel, await page.eval("[...document.querySelectorAll('.emoji-panel')].map((p) => p.className + ':' + p.querySelectorAll('.ep-cell').length).join(' ') || 'kein Panel'"));
+  if (panel) {
+    const picked = await page.eval("document.querySelector('.emoji-panel:not(.leaving) .ep-cell').textContent");
+    await clickOn(page, '.emoji-panel:not(.leaving) .ep-cell');
+    await waitFor('Emoji gesetzt', () => page.eval('!!S.listDraft?.emoji'), 3000).catch(() => null);
+    check('… Klick setzt das Emoji vor den Namen', (await page.eval('S.listDraft.emoji')) === picked && (await page.eval("document.querySelector('.list-emoji-char')?.textContent")) === picked, picked);
+    await clickOn(page, '.list-emoji-clear');
+    check('… „Emoji entfernen“ nimmt es wieder weg', (await page.eval('S.listDraft.emoji')) === null && !(await page.eval("document.querySelector('.list-emoji-char')")));
+  }
+  // Personen oder Gruppen hinzufügen
+  await clickOn(page, '.list-add-chats');
+  await waitFor('Auswahl', () => page.eval("!!document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-row')"), 3000);
+  const pick = await page.eval("[...document.querySelectorAll('.dialog.pick .pick-row .pick-title')].map((x) => x.firstChild.textContent)");
+  check('„Personen oder Gruppen hinzufügen“ zeigt alle Chats (auch Gruppe, Broadcast-Liste, WhatsApp)', pick.length === 6 && pick.includes('Erika Muster') && pick.includes('3 Empfänger') && pick.includes('Schweden 2026'), pick.join(', '));
+  const sub = await page.eval("[...document.querySelectorAll('.dialog.pick .pick-row')].find((r) => r.textContent.includes('Erika'))?.querySelector('small')?.textContent");
+  check('… mit Art darunter („über WhatsApp“)', sub === 'über WhatsApp', sub);
+  if (shots) await page.shots(shots, 'chats-waehlen');
+  // Je Klick zeichnet die Auswahl neu – die Zeile jedes Mal frisch suchen.
+  for (const name of ['Mama', 'Erika', 'Steven']) {
+    await page.eval(`[...document.querySelectorAll('.dialog.pick .pick-row')].find((r) => r.textContent.includes(${JSON.stringify(name)})).querySelector('input').click()`);
+  }
+  await page.eval("document.querySelector('.dialog.pick .pick-footer .send').click()");
+  await waitFor('übernommen', () => page.eval("document.querySelectorAll('.list-member').length === 3"), 3000).catch(() => null);
+  let members = await page.eval("[...document.querySelectorAll('.list-member')].map((r) => r.dataset.chat)");
+  check('… die gewählten stehen unter „Enthalten“', JSON.stringify(members.slice().sort()) === JSON.stringify(['bb22', 'cc33', 'wa1']), members.join(' '));
+  await clickOn(page, '.list-member[data-chat="cc33"] .list-member-remove');
+  members = await page.eval("[...document.querySelectorAll('.list-member')].map((r) => r.dataset.chat)");
+  check('… ✕ nimmt einen wieder heraus', !members.includes('cc33') && members.length === 2, members.join(' '));
+  if (shots) await page.shots(shots, 'neue-liste-ausgefuellt');
+  let from = state.rpcs.length;
+  await clickOn(page, '#list-save');
+  await waitFor('angelegt', async () => !!lastRpc(state, 'chatListSet', from) && (await sideMode(page)) === 'chats', 4000).catch(async (e) => {
+    console.log('Anfragen:', JSON.stringify(state.rpcs.slice(from)), '– Seite:', await sideMode(page), '– Hinweis:', await page.eval("document.getElementById('toast')?.textContent"), '– Knopf:', await page.eval("document.getElementById('list-save')?.outerHTML"), '– Probleme:', page.problems.slice(0, 3).join(' | '));
+    throw e;
+  });
+  const created = lastRpc(state, 'chatListSet', from);
+  check('„Liste erstellen“ schickt „chatListSet“ ohne list mit Name, Farbe und Chats', !created.list && created.name === 'Arbeit' && created.color === 'teal' && created.emoji === null && JSON.stringify(created.chats.slice().sort()) === JSON.stringify(['bb22', 'wa1']), JSON.stringify(created));
+  const work = state.lists.find((l) => l.name === 'Arbeit');
+  await waitFor('neuer Chip', () => page.eval(`!!document.querySelector('.list-chip[data-list="${work.id}"]')`), 3000);
+  c = await chips(page);
+  check('… zurück in der Chatliste, die neue Liste gewählt', c.find((x) => x.list === work.id)?.on && (await page.eval("localStorage.getItem('chatFilter')")) === `list:${work.id}`);
+  await waitFor('Filter Arbeit', async () => (await rows(page)).length === 2, 3000).catch(() => null);
+  check('… und gefiltert', JSON.stringify((await rows(page)).slice().sort()) === JSON.stringify(['bb22', 'wa1']), (await rows(page)).join(' '));
+  check('… in Petrol, nach „Familie“ und vor den Netzen und „+“', c.find((x) => x.list === work.id).color === '#0f9d93' && c.findIndex((x) => x.list === FAMILY) < c.findIndex((x) => x.list === work.id) && c.findIndex((x) => x.list === work.id) < c.findIndex((x) => x.text === 'WhatsApp'));
+
+  // ------------------------------------------------------------ Bearbeiten
+  await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  const chipMenu = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => b.textContent.trim())");
+  check('Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“ und „Liste löschen“', JSON.stringify(chipMenu) === JSON.stringify(['Liste bearbeiten', 'Liste löschen']), chipMenu.join(' | '));
+  if (shots) await page.shots(shots, 'chip-menue');
+  await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button').click()");
+  await waitFor('Bearbeiten', async () => (await sideMode(page)) === 'listEdit', 3000);
+  check(
+    '… öffnet „Liste bearbeiten“ mit Name, ohne Vorschläge, Knopf „Speichern“',
+    (await page.eval("document.querySelector('#sidebar .side-head h2').textContent")) === 'Liste bearbeiten' &&
+      (await page.eval("document.getElementById('list-name').value")) === 'Arbeit' &&
+      (await page.eval("document.querySelectorAll('.list-sugg').length")) === 0 &&
+      (await page.eval("document.getElementById('list-save').textContent")) === 'Speichern',
+  );
+  members = await page.eval("[...document.querySelectorAll('.list-member')].map((r) => r.dataset.chat)");
+  check('… mit ihren Chats', JSON.stringify(members.slice().sort()) === JSON.stringify(['bb22', 'wa1']), members.join(' '));
+  if (shots) await page.shots(shots, 'liste-bearbeiten');
+  await page.eval("document.getElementById('list-name').select()");
+  await page.type('Büro');
+  from = state.rpcs.length;
+  await page.key('Enter', 'Enter', 13);
+  await waitFor('gespeichert', async () => !!lastRpc(state, 'chatListSet', from) && (await sideMode(page)) === 'chats', 4000);
+  const saved = lastRpc(state, 'chatListSet', from);
+  check('Eingabetaste speichert: „chatListSet“ mit list und neuem Namen', saved.list === work.id && saved.name === 'Büro', JSON.stringify(saved));
+  await waitFor('Chip umbenannt', async () => (await chips(page)).some((x) => x.list === work.id && x.text === 'Büro'), 3000).catch(() => null);
+  check('… der Chip heißt jetzt „Büro“ (und bleibt gewählt)', (await chips(page)).some((x) => x.list === work.id && x.text === 'Büro' && x.on));
+
+  // ------------------------------------------------------------ Löschen
+  await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[1].click()");
+  from = state.rpcs.length;
+  let text = await answerDialog(page, false);
+  check('„Liste löschen“ fragt nach („„Büro“ löschen?“) – Abbrechen schickt nichts', /„Büro“ löschen\?/.test(text) && !lastRpc(state, 'chatListDelete', from), text.split('\n')[0]);
+  await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[1].click()");
+  text = await answerDialog(page, true);
+  await waitFor('gelöscht', async () => !(await chips(page)).some((x) => x.list === work.id), 3000).catch(() => null);
+  check('… Bestätigen schickt „chatListDelete“, der Chip geht', lastRpc(state, 'chatListDelete', from)?.list === work.id && !(await chips(page)).some((x) => x.list === work.id));
+  c = await chips(page);
+  check('… der Filter fällt auf „Alle“ zurück', c.find((x) => x.text === 'Alle').on && (await rows(page)).length === 6);
+
+  // Anderswo gelöscht (anderes Handy): gemerkter Filter fällt ebenso zurück.
+  await clickOn(page, `.list-chip[data-list="${FAMILY}"]`);
+  await waitFor('Familie', async () => (await rows(page)).length === 2, 3000).catch(() => null);
+  const keepFamily = { ...state.lists.find((l) => l.id === FAMILY) };
+  state.deleteElsewhere(FAMILY);
+  await waitFor('anderswo gelöscht', async () => !(await chips(page)).some((x) => x.list === FAMILY), 3000).catch(() => null);
+  c = await chips(page);
+  check('Anderswo gelöscht: Chip weg, „Alle“ gewählt, alle Chats', !c.some((x) => x.list === FAMILY) && c.find((x) => x.text === 'Alle').on && (await rows(page)).length === 6);
+  // Wieder da (für das Menü unten).
+  state.lists.push(keepFamily);
+  for (const ch of state.chats) if (ch.id === 'g1') ch.lists = [FAMILY];
+  state.push?.({ t: 'event', e: 'chatLists', lists: state.listsJson() });
+  state.push?.({ t: 'event', e: 'chats', chats: state.sorted() });
+  await waitFor('Familie wieder da', () => page.eval(`!!document.querySelector('.list-chip[data-list="${FAMILY}"]')`), 3000);
+  await waitFor('Familie gewählt', async () => (await rows(page)).length === 1, 3000).catch(() => null);
+  check('Kommt die gemerkte Liste wieder (etwa nach einem älteren Handy), gilt sie wieder', (await chips(page)).find((x) => x.list === FAMILY)?.on && JSON.stringify(await rows(page)) === JSON.stringify(['g1']));
+  await clickOn(page, '#chat-filters button.chip:first-child');
+  await waitFor('alle', async () => (await rows(page)).length === 6, 3000);
+
+  // ------------------------------------------------------------ Menü zum Chat: „Zu Liste hinzufügen“
+  await page.eval('closeFloating()');
+  await clickOn(page, '#chat-list .chat-row[data-chat="bb22"]', 'right');
+  await waitFor('Menü', () => page.eval("!!document.querySelector('.menu.chat-list-menu:not(.leaving)')"), 3000);
+  const actions = await page.eval("[...document.querySelectorAll('.menu.chat-list-menu:not(.leaving) button')].map((b) => b.dataset.action)");
+  check('Menü zum Chat: „Zu Liste hinzufügen“ nach dem Favoriten', actions[actions.indexOf('favorite') + 1] === 'addToList', actions.join(' '));
+  await page.eval("document.querySelector('.menu.chat-list-menu:not(.leaving) button[data-action=\"addToList\"]').click()");
+  await waitFor('Listen-Menü', () => page.eval("!!document.querySelector('.menu.add-to-list-menu:not(.leaving)')"), 3000);
+  let boxes = await page.eval("[...document.querySelectorAll('.menu.add-to-list-menu:not(.leaving) button[role=\"menuitemcheckbox\"]')].map((b) => [b.textContent.trim(), b.getAttribute('aria-checked')])");
+  check('… zeigt die Listen mit Häkchen (Mama in keiner) und „Neue Liste“', JSON.stringify(boxes) === JSON.stringify([['👪 Familie', 'false']]) && (await page.eval("!!document.querySelector('.menu.add-to-list-menu button[data-action=\"newList\"]')")), JSON.stringify(boxes));
+  if (shots) await page.shots(shots, 'zu-liste-hinzufuegen');
+  from = state.rpcs.length;
+  await page.eval(`document.querySelector('.menu.add-to-list-menu:not(.leaving) button[data-list="${FAMILY}"]').click()`);
+  await waitFor('aufgenommen', () => !!lastRpc(state, 'chatListAdd', from), 3000);
+  const add = lastRpc(state, 'chatListAdd', from);
+  check('… Klick nimmt den Chat auf („chatListAdd“ on), das Menü bleibt offen mit Häkchen', add.list === FAMILY && add.chat === 'bb22' && add.on === true && (await page.eval(`document.querySelector('.menu.add-to-list-menu:not(.leaving) button[data-list="${FAMILY}"]')?.getAttribute('aria-checked')`)) === 'true', JSON.stringify(add));
+  await waitFor('Mama in Familie', () => page.eval(`(S.chats.find((c) => c.id === 'bb22').lists || []).includes(${JSON.stringify(FAMILY)})`), 3000).catch(() => null);
+  check('… der Chat steht danach in der Liste', await page.eval(`(S.chats.find((c) => c.id === 'bb22').lists || []).includes(${JSON.stringify(FAMILY)})`));
+  from = state.rpcs.length;
+  await page.eval(`document.querySelector('.menu.add-to-list-menu:not(.leaving) button[data-list="${FAMILY}"]').click()`);
+  await waitFor('herausgenommen', () => !!lastRpc(state, 'chatListAdd', from), 3000);
+  check('… zweiter Klick nimmt ihn heraus (on: false)', lastRpc(state, 'chatListAdd', from).on === false);
+  await page.eval("document.querySelector('.menu.add-to-list-menu:not(.leaving) button[data-action=\"newList\"]').click()");
+  await waitFor('neue Liste mit Mama', async () => (await sideMode(page)) === 'listEdit', 3000);
+  members = await page.eval("[...document.querySelectorAll('.list-member')].map((r) => r.dataset.chat)");
+  check('„Neue Liste“ aus dem Menü: die Seite mit dem Chat unter „Enthalten“', JSON.stringify(members) === JSON.stringify(['bb22']), members.join(' '));
+  await page.key('Escape', 'Escape', 27);
+  await waitFor('zurück', async () => (await sideMode(page)) === 'chats', 3000).catch(() => null);
+  check('… Escape schließt die Seite ohne Speichern', (await sideMode(page)) === 'chats' && state.lists.length === 1);
+
+  // ------------------------------------------------------------ Älteres Handy (Stufe 44)
+  await page.eval(`localStorage.setItem('chatFilter', 'list:${FAMILY}'); S.filter = 'list:${FAMILY}'; renderChatList();`);
+  await reconnectOld();
+  await waitFor('verbunden (Stufe 44)', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 44'), 15000);
+  await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 6"), 8000);
+  c = await chips(page);
+  check('Älteres Handy (Stufe 44): keine Listen-Chips, alle Chats trotz gemerkter Liste', !c.some((x) => x.list) && c.find((x) => x.text === 'Alle').on && (await rows(page)).length === 6, c.map((x) => x.text).join(' | '));
+  const oldPlus = c.find((x) => x.add);
+  check('… „+“ gesperrt mit Hinweis', oldPlus?.disabled && /aktualisieren/.test(oldPlus.title), oldPlus?.title);
+  if (shots) await page.shots(shots, 'aeltere-app');
+  await clickOn(page, '#chat-list .chat-row[data-chat="bb22"]', 'right');
+  await waitFor('Menü', () => page.eval("!!document.querySelector('.menu.chat-list-menu:not(.leaving)')"), 3000);
+  const oldActions = await page.eval("[...document.querySelectorAll('.menu.chat-list-menu:not(.leaving) button')].map((b) => b.dataset.action)");
+  check('… kein „Zu Liste hinzufügen“ im Menü zum Chat', !oldActions.includes('addToList'), oldActions.join(' '));
+  check('… keine Anfrage der Stufe 45 ans ältere Handy', !state.rpcs.slice(state.oldFrom).some((r) => /^chatList/.test(r.t)));
+  await page.key('Escape', 'Escape', 27);
+
+  const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
+  check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
+}
+
+async function main() {
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-lists-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.rmSync(path.join(dir, 'data'), { recursive: true, force: true });
+  const port = Number(arg('port', 47951));
+  const debugPort = Number(arg('debug-port', 9951));
+  const shots = arg('shots', null) ? path.resolve(arg('shots')) : null;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const identity = KeyPair.generate();
+    const { state, handler } = simPhone();
+    const connect = async (secret, api) => {
+      phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api, appVersion: `0.1.sim${api}` } });
+      state.push = (m) => phone.send(m);
+      // Wie DesktopBridge: Chatliste beim Verbinden, Listen nur an Computer ab Stufe 45 – vom Handy ab Stufe 45.
+      phone.send({ t: 'event', e: 'chats', chats: state.sorted() });
+      if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: state.listsJson() });
+    };
+    await connect(link.secret, 45);
+    page = await Page.open(debugPort);
+    await page.send('Runtime.enable');
+    await page.scheme(false);
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 45'), 15000);
+    await run(page, state, shots, async () => {
+      phone.close();
+      await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);
+      // Das ältere Handy kennt keine Listen: Chats ohne lists.
+      for (const ch of state.chats) delete ch.lists;
+      state.oldFrom = state.rpcs.length;
+      await connect(null, 44);
+    });
+  } finally {
+    phone?.close();
+    page?.close();
+    child.kill('SIGTERM');
+    const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+    if (!done) child.kill('SIGKILL');
+    log.end();
+    if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  return failed.length ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error('Abbruch:', e.message);
+    process.exit(2);
+  },
+);

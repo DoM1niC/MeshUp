@@ -1676,22 +1676,23 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'chatListSet': {
         const name = String(req.name ?? '').trim().slice(0, 40);
         if (!name) throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
-        const l = req.id ? listOf(req.id) : { id: crypto.randomUUID() };
-        if (!req.id) chatLists.push(l);
+        // Die Liste heißt „list“ – „id“ ist die Kennung der Anfrage.
+        const l = req.list ? listOf(req.list) : { id: crypto.randomUUID() };
+        if (!req.list) chatLists.push(l);
         Object.assign(l, { name, emoji: req.emoji || null, color: LIST_COLORS.includes(req.color) ? req.color : l.color || 'green' });
         if (Array.isArray(req.chats)) for (const c of chats) setInList(c, l.id, req.chats.includes(c.id));
         listsChanged();
-        return { id: l.id };
+        return { list: l.id };
       }
       case 'chatListDelete': {
-        const l = listOf(req.id);
+        const l = listOf(req.list);
         chatLists.splice(chatLists.indexOf(l), 1);
         for (const c of chats) setInList(c, l.id, false);
         listsChanged();
         return {};
       }
       case 'chatListAdd': {
-        const l = listOf(req.id);
+        const l = listOf(req.list);
         const c = chats.find((x) => x.id === req.chat);
         if (!c) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
         setInList(c, l.id, req.on !== false);
