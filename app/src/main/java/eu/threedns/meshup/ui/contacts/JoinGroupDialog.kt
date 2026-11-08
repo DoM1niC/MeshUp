@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.contact.CommunityInvite
 import eu.threedns.meshup.contact.GroupInvite
 import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.toHex
@@ -102,6 +103,47 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
                     onJoined(id)
                 }
             }) { Text(stringResource(R.string.contacts_join)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.contacts_cancel)) } },
+    )
+}
+
+/**
+ * Beitritt über einen Community-Link (MeshUp-Communitys, nie anonym): Beitrittsanfrage für die Ankündigungsgruppe an den Admin
+ * aus dem Link (data.MeshCommunities.join); [onJoined] bekommt die ID der Ankündigungsgruppe (dort steht „wartet“).
+ */
+@Composable
+fun JoinCommunityDialog(invite: CommunityInvite, onDismiss: () -> Unit, onJoined: (String) -> Unit) {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    val profile by container.settings.profile.collectAsStateWithLifecycle()
+    var name by remember(profile.name) { mutableStateOf(profile.name) }
+    var busy by remember { mutableStateOf(false) }
+    val title = invite.name.ifBlank { stringResource(R.string.community_title) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { eu.threedns.meshup.ui.communities.CommunityAvatar(null, 64.dp, null, null) },
+        title = { Text(stringResource(R.string.community_join_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.community_join_text, title), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(ChatRepository.MAX_NAME) },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.community_join_name)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && !busy, onClick = {
+                busy = true
+                scope.launch { onJoined(container.meshCommunities.join(invite, name)) }
+            }) { Text(stringResource(R.string.community_join_confirm)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.contacts_cancel)) } },
     )

@@ -1877,6 +1877,9 @@ fun ChatScreen(
                     isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only)) {}
                     // Communitys (community.v1): In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen.
                     isNetwork && eu.threedns.meshup.networks.NetCommunity.sendLocked(conversation) -> BottomNotice(stringResource(R.string.community_admins_only_notice)) {}
+                    // MeshUp-Gruppen mit „nur Admins senden“ (Ankündigungsgruppe einer Community bzw. eingeschaltet).
+                    isGroup && conversation?.announce == true && members.none { it.memberKey == vm.selfKey && it.admin } ->
+                        BottomNotice(stringResource(R.string.community_admins_only_notice)) {}
                     else -> ChatInputBar(
                         input = input,
                         enterToSend = settings.enterToSend,

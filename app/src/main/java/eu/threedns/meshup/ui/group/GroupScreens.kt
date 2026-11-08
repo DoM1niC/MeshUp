@@ -116,6 +116,9 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsSwitch
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.ui.draw.clip
 import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.settingsItemSurface
@@ -124,9 +127,12 @@ import eu.threedns.meshup.util.Strings
 import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Hello
 
-/** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
+/**
+ * Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. [community] = die neue Gruppe gehört gleich zu dieser
+ * MeshUp-Community (data.MeshCommunities.createGroup, nur deren Admins).
+ */
 @Composable
-fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList()) {
+fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList(), community: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
@@ -145,8 +151,8 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
         if (creating || name.isBlank()) return
         creating = true
         scope.launch {
-            val id = container.repository.createGroup(name, selected)
-            nav.openChat(id)
+            val id = if (community != null) container.meshCommunities.createGroup(community, name, selected) else container.repository.createGroup(name, selected)
+            if (id != null) nav.openChat(id) else creating = false
         }
     }
 
@@ -352,6 +358,15 @@ fun GroupInfoScreen(groupId: String) {
     var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
     var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var pinPolicyDialog by remember { mutableStateOf(false) }
+    // MeshUp-Communitys (Format 2): Beschreibung, „nur Admins senden“, Community der Gruppe.
+    var editDescription by remember { mutableStateOf(false) }
+    val communityId = conversation?.parentId
+    val community by remember(communityId) {
+        communityId?.let { repo.conversation(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(null)
+    val meshCommunity = community?.takeIf { it.type == eu.threedns.meshup.data.db.ConversationType.COMMUNITY }
+    var isAnnouncement by remember { mutableStateOf(false) }
+    LaunchedEffect(groupId, communityId) { isAnnouncement = container.meshCommunities.isAnnouncement(groupId) }
     // Gruppenbild/-banner: wählen, zuschneiden und sofort an alle Mitglieder verteilen (nur Admins).
     val picker = rememberImagePicker { shape, bitmap ->
         scope.launch {
@@ -450,11 +465,28 @@ fun GroupInfoScreen(groupId: String) {
                             .padding(bottom = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(title, fontSize = 26.sp)
+                        Text(if (isAnnouncement) stringResource(R.string.community_announcements) else title, fontSize = 26.sp)
                         Text(
                             stringResource(R.string.group_subtitle, pluralStringResource(R.plurals.group_member_count, members.size, members.size)),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Teil einer MeshUp-Community: öffnet deren Seite.
+                        meshCommunity?.let { c ->
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.group_in_community, c.title.orEmpty()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { nav.open(eu.threedns.meshup.ui.nav.Community(c.id)) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        conversation?.description?.let { d ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(d, style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                        }
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
@@ -493,6 +525,26 @@ fun GroupInfoScreen(groupId: String) {
                     // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
                     eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
                     eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
+                    }
+                }
+                // Format 2: Beschreibung und „Nur Admins können senden“ (Admins; in Ankündigungsgruppen immer an).
+                if (iAmAdmin) {
+                    item(key = "group-settings") {
+                        SettingsGroup(title = stringResource(R.string.group_settings_section)) {
+                            SettingsRow(
+                                stringResource(R.string.group_description),
+                                subtitle = conversation?.description ?: stringResource(R.string.group_description_add),
+                                icon = Icons.Filled.Edit,
+                                onClick = { editDescription = true },
+                            )
+                            SettingsSwitch(
+                                title = stringResource(R.string.community_setting_announce),
+                                subtitle = stringResource(if (isAnnouncement) R.string.group_announce_always else R.string.group_announce_sub),
+                                checked = conversation?.announce == true,
+                                enabled = !isAnnouncement,
+                                icon = Icons.Outlined.Campaign,
+                            ) { on -> scope.launch { repo.setAnnounce(groupId, on) } }
+                        }
                     }
                 }
                 item {
@@ -773,6 +825,31 @@ fun GroupInfoScreen(groupId: String) {
                 }) { Text(stringResource(R.string.group_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.group_cancel)) } },
+        )
+    }
+    if (editDescription) {
+        var value by remember { mutableStateOf(prefilled(conversation?.description ?: "")) }
+        AlertDialog(
+            onDismissRequest = { editDescription = false },
+            title = { Text(stringResource(R.string.group_description)) },
+            text = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.limitTo(GroupStateCodec.MAX_DESCRIPTION) },
+                    placeholder = { Text(stringResource(R.string.group_description_hint)) },
+                    minLines = 3,
+                    maxLines = 8,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editDescription = false
+                    scope.launch { repo.setGroupDescription(groupId, value.text) }
+                }) { Text(stringResource(R.string.group_save)) }
+            },
+            dismissButton = { TextButton(onClick = { editDescription = false }) { Text(stringResource(R.string.group_cancel)) } },
         )
     }
     if (pinPolicyDialog) {

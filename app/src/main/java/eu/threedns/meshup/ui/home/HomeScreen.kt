@@ -327,13 +327,11 @@ fun HomeScreen() {
                     onAddContact = { fabMenu = false; nav.open(AddContact(scan = true)) },
                 )
             } else if (selection.isEmpty() && tab == Tab.COMMUNITIES) {
-                // „Neue Community“: nur mit einem Netz, das es kann (community.v1) – sonst gedämpft mit Hinweis.
-                val targets by communitiesVm.targets.collectAsStateWithLifecycle()
-                val locked = stringResource(R.string.community_new_locked)
+                // „Neue Community“: MeshUp geht immer, dazu Netze, die es können (community.v1).
                 FloatingActionButton(
-                    onClick = { if (targets.isNotEmpty()) nav.open(eu.threedns.meshup.ui.nav.NewCommunity) else scope.launch { snackbar.showSnackbar(locked) } },
-                    containerColor = if (targets.isNotEmpty()) colors.fab else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = if (targets.isNotEmpty()) colors.onFab else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { nav.open(eu.threedns.meshup.ui.nav.NewCommunity) },
+                    containerColor = colors.fab,
+                    contentColor = colors.onFab,
                 ) { Icon(Icons.Outlined.GroupAdd, stringResource(R.string.community_new)) }
             } else if (selection.isEmpty() && callSelection.isEmpty()) {
                 FloatingActionButton(
@@ -385,10 +383,9 @@ fun HomeScreen() {
                         )
                         Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
                         Tab.COMMUNITIES -> {
-                            val targets by communitiesVm.targets.collectAsStateWithLifecycle()
                             eu.threedns.meshup.ui.communities.CommunitiesTab(
                                 vm = communitiesVm,
-                                canCreate = targets.isNotEmpty(),
+                                canCreate = true,
                                 onNew = { nav.open(eu.threedns.meshup.ui.nav.NewCommunity) },
                             )
                         }

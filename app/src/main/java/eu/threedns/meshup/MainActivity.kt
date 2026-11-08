@@ -102,6 +102,9 @@ sealed interface AppEvent {
     data class CallBack(val conversationId: String, val video: Boolean, val group: Boolean) : AppEvent
     data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
     data class JoinLink(val invite: GroupInvite) : AppEvent
+
+    /** Community-Link (meshup://community?…, MeshUp-Communitys). */
+    data class CommunityLink(val invite: eu.threedns.meshup.contact.CommunityInvite) : AppEvent
     data class DesktopLink(val uri: String) : AppEvent
 
     /** Kopplungslink einer Bridge (meshup://bridge?…) – „Verbundene Netze“. */
@@ -303,6 +306,10 @@ class MainActivity : ComponentActivity() {
                     events.trySend(AppEvent.JoinLink(it))
                     return
                 }
+                eu.threedns.meshup.contact.CommunityInvite.parse(data)?.let {
+                    events.trySend(AppEvent.CommunityLink(it))
+                    return
+                }
                 val card = ContactCard.parse(data) ?: return
                 // Ein NFC-Tag wurde physisch berührt: das zählt als persönlicher Austausch.
                 events.trySend(AppEvent.ContactLink(card, verified = intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED))
@@ -355,6 +362,7 @@ private fun AppRoot(
     val navigator = remember(backStack) { Navigator(backStack, onExit) }
     var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
     var pendingInvite by remember { mutableStateOf<GroupInvite?>(null) }
+    var pendingCommunity by remember { mutableStateOf<eu.threedns.meshup.contact.CommunityInvite?>(null) }
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
         // Widget-Knopf „Status“: gleich die Kamera, danach der Status-Editor.
@@ -372,6 +380,7 @@ private fun AppRoot(
                     }
                     is AppEvent.ContactLink -> pendingCard = event
                     is AppEvent.JoinLink -> pendingInvite = event.invite
+                    is AppEvent.CommunityLink -> pendingCommunity = event.invite
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
                     is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
@@ -434,7 +443,7 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.LockedChats> { eu.threedns.meshup.ui.chatlock.ChatLockGate(null) { eu.threedns.meshup.ui.chatlock.LockedChatsScreen() } }
                     entry<eu.threedns.meshup.ui.nav.ChatWallpaper> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ChatWallpaperScreen(it.conversationId, it.title) } }
                     entry<NewChat> { NewChatScreen(it.forCall) }
-                    entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
+                    entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected, it.community) }
                     entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
                     entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.broadcastId) { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) } }
                     entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
@@ -512,6 +521,16 @@ private fun AppRoot(
                 onDismiss = { pendingInvite = null },
                 onJoined = { id ->
                     pendingInvite = null
+                    navigator.openChat(id)
+                },
+            )
+        }
+        pendingCommunity?.let { invite ->
+            eu.threedns.meshup.ui.contacts.JoinCommunityDialog(
+                invite = invite,
+                onDismiss = { pendingCommunity = null },
+                onJoined = { id ->
+                    pendingCommunity = null
                     navigator.openChat(id)
                 },
             )

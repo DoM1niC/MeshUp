@@ -151,6 +151,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="meshup" android:host="join" />
             </intent-filter>
+            <!-- Community-Links meshup://community?... (MeshUp-Communitys). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="meshup" android:host="community" />
+            </intent-filter>
             <!-- Kopplung mit MeshUp Desktop (Inhalt des QR-Codes am Computer). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

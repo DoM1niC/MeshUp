@@ -164,9 +164,66 @@ class NetCommunityTest {
         assertFalse(NetCommunity.supported(listOf(NetCommunity.FEATURE), """{"community":false}"""))
         assertFalse(NetCommunity.supported(listOf(NetCommunity.FEATURE), "kaputt"))
         assertTrue(NetCommunity.canCreate(listOf(NetCommunity.FEATURE), """{"community":true}"""))
-        // Beitreten: bei WhatsApp nie (whatsmeow nur per Einladungslink) – nur mit communityJoin des Netzes.
+        // Beitreten: bei WhatsApp nie (whatsmeow nur per Einladungslink) – nur mit community_join in caps.communityCmds.
         assertFalse(NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true}"""))
-        assertTrue(NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true,"communityJoin":true}"""))
+        assertFalse("das alte communityJoin zählt nicht mehr", NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true,"communityJoin":true}"""))
+        assertTrue(NetCommunity.canJoin(listOf(NetCommunity.FEATURE), """{"community":true,"communityCmds":["community_groups","community_join"]}"""))
+    }
+
+    @Test
+    fun commandsTheNetworkCanDo() {
+        val f = listOf(NetCommunity.FEATURE)
+        // Ohne Liste: alles außer community_join (WhatsApp heute).
+        assertNull(NetCommunity.commands("""{"community":true}"""))
+        assertTrue(NetCommunity.can(NetCommunity.LINK, f, """{"community":true}"""))
+        assertFalse(NetCommunity.can(NetCommunity.JOIN, f, """{"community":true}"""))
+        // Mit Liste (etwa Matrix-Spaces): nur, was darin steht; Unbekanntes fällt weg.
+        val matrix = """{"community":true,"communityCmds":["community_groups","community_join","group_info","quatsch"]}"""
+        assertEquals(setOf(NetCommunity.GROUPS, NetCommunity.JOIN, NetCommunity.INFO), NetCommunity.commands(matrix))
+        assertTrue(NetCommunity.can(NetCommunity.INFO, f, matrix))
+        assertFalse(NetCommunity.can(NetCommunity.LINK, f, matrix))
+        assertFalse(NetCommunity.can(NetCommunity.PROMOTE, f, matrix))
+        assertFalse(NetCommunity.canCreate(f, matrix))
+        assertTrue(NetCommunity.canJoin(f, matrix))
+        // Leere Liste: nichts; ohne community.v1 bzw. caps.community: nie.
+        assertFalse(NetCommunity.can(NetCommunity.INFO, f, """{"community":true,"communityCmds":[]}"""))
+        assertFalse(NetCommunity.can(NetCommunity.INFO, emptyList(), matrix))
+        assertFalse(NetCommunity.can(NetCommunity.INFO, f, """{"communityCmds":["group_info"]}"""))
+    }
+
+    @Test
+    fun meshUpCommunitiesInTheOverview() {
+        val c = ConversationEntity(id = "c0ffee00-0000-8000-8000-000000000001", type = ConversationType.COMMUNITY, title = "Sportverein", createdAt = 0, lastActivity = 5, description = "Alles rund um den Verein")
+        val annId = "a0000000-0000-8000-8000-000000000001"
+        val g1Id = "a0000000-0000-8000-8000-000000000002"
+        val g2Id = "a0000000-0000-8000-8000-000000000003"
+        fun group(id: String, activity: Long, title: String, parent: String? = c.id, active: Boolean = true) = ChatFixtures.netGroup(id, activity, title).let { r ->
+            r.copy(conversation = r.conversation.copy(id = id, type = ConversationType.GROUP, network = null, bridgeKey = null, remoteChatId = null, netKind = null, parentId = parent, active = active))
+        }
+        val ann = group(annId, 30, "Sportverein")
+        val g1 = group(g1Id, 20, "Fußball")
+        val stray = group("a0000000-0000-8000-8000-000000000009", 99, "Behauptet nur", parent = c.id)
+        val entries = listOf(
+            eu.threedns.meshup.data.db.CommunityGroupEntity(c.id, annId, "Sportverein", "", 3, announcement = true, position = 0),
+            eu.threedns.meshup.data.db.CommunityGroupEntity(c.id, g1Id, "Fußball", "", 2, announcement = false, position = 1),
+            eu.threedns.meshup.data.db.CommunityGroupEntity(c.id, g2Id, "Tennis", "", 7, announcement = false, position = 2),
+        )
+        val blocks = NetCommunity.overview(emptyList(), listOf(stray, g1, ann), listOf(c), entries)
+        assertEquals(1, blocks.size)
+        assertEquals(annId, blocks[0].announcements?.conversation?.id)
+        assertEquals("nur Gruppen, die beide Seiten nennen", listOf("Fußball"), blocks[0].groups.map { it.conversation.title })
+        assertTrue(NetCommunity.isMesh(blocks[0].space))
+        assertEquals("Alles rund um den Verein", NetCommunity.topicOf(blocks[0].space))
+        // Seite: beigetretene aus der Chatliste, nicht beigetretene laut Community-Stand (mit Mitgliederzahl), Angefragtes erkennbar.
+        val pending = g2Id to ConversationEntity(id = g2Id, type = ConversationType.GROUP, createdAt = 0, lastActivity = 0, groupVersion = 0, active = false)
+        val chats = mapOf(annId to ann.conversation.copy(groupVersion = 5), g1Id to g1.conversation.copy(groupVersion = 5), pending)
+        val remote = NetCommunity.meshGroups(entries, chats)
+        assertEquals(listOf(true, true, false), remote.map { it.joined })
+        assertTrue(remote[2].pending)
+        val list = NetCommunity.entries(blocks[0], remote, "Gruppe") { it.conversation.title.orEmpty() }
+        assertEquals(listOf(annId, g1Id, "r:$g2Id"), list.map { it.key })
+        assertTrue(list[0].announcement)
+        assertEquals(7, list[2].remote?.members)
     }
 
     @Test

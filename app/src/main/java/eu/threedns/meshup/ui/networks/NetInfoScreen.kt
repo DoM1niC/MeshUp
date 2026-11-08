@@ -235,7 +235,8 @@ fun NetInfoScreen(id: String) {
     val parentFlow = remember(conv?.parentId) { conv?.parentId?.let { repo.conversation(it) } ?: flowOf(null) }
     val parent by parentFlow.collectAsStateWithLifecycle(null)
     val community = parent?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) }
-    val groupSettings = group && conv.active && conv.netSelfAdmin && networks.supportsCommunities(bridge, conv.network)
+    // Nur, wo das Netz group_settings kann (caps.communityCmds, ohne Liste immer).
+    val groupSettings = group && conv.active && conv.netSelfAdmin && networks.canCommunity(bridge, conv.network, eu.threedns.meshup.networks.NetCommunity.SETTINGS)
     var settingBusy by remember { mutableStateOf(false) }
     fun setGroupSetting(announce: Boolean? = null, locked: Boolean? = null) {
         val c = conv ?: return

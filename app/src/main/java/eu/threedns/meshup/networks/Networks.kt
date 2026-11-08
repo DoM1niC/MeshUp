@@ -2640,7 +2640,8 @@ class Networks(
             active = conv.active,
             caps = NetCaps.parse(conv.capabilities, conv.network),
             role = role,
-            community = supportsCommunities(bridge, conv.network),
+            // Admins ernennen: mit community.v1, wenn das Netz „promote“ kann (caps.communityCmds, ohne Liste immer).
+            community = bridge != null && NetCommunity.can(NetCommunity.PROMOTE, featuresOf(bridge), networkCaps(bridge, conv.network)),
         )
     }
 
@@ -2759,6 +2760,12 @@ class Networks(
      * Netzes)? Anzeigen lassen sie sich auch ohne.
      */
     fun supportsCommunities(b: BridgeEntity?, network: String?): Boolean = b != null && NetCommunity.supported(featuresOf(b), networkCaps(b, network))
+
+    /** Kann das Netz [network] der Bridge [b] den Community-Befehl [cmd] (NetCommunity.can, caps.communityCmds)? */
+    fun canCommunity(b: BridgeEntity?, network: String?, cmd: String): Boolean = b != null && NetCommunity.can(cmd, featuresOf(b), networkCaps(b, network))
+
+    /** Was das Netz laut caps.communityCmds kann (für den Computer); null = Liste fehlt (alles außer community_join). */
+    fun communityCommands(b: BridgeEntity?, network: String?): Set<String>? = b?.let { NetCommunity.commands(networkCaps(it, network)) }
 
     /** Befehle rund um Communitys und Gruppen-Einstellungen (anlegen, verknüpfen, beitreten, nur Admins …). */
     val communities: NetCommunities by lazy { NetCommunities(this, db) }

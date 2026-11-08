@@ -53,6 +53,18 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     /** Kann die Bridge des Chats [conv] Communitys verwalten? */
     suspend fun supported(conv: ConversationEntity?): Boolean = conv?.bridgeKey?.let { net.bridge(it) }?.let { networks.supportsCommunities(it, conv.network) } == true
 
+    /** Chats und Befehle („App-ID/Befehl“), die die Bridge mit unsupported abgelehnt hat (etwa ein verbrückter Raum). */
+    private val chatUnsupported = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Bietet die App [cmd] (NetCommunity.COMMANDS) für den Netz-Chat [conv] an? Das Netz kann es laut Bridge (caps.communityCmds,
+     * NetCommunity.can) und dieser Chat hat es nicht schon mit unsupported abgelehnt.
+     */
+    suspend fun can(conv: ConversationEntity?, cmd: String): Boolean {
+        val b = conv?.bridgeKey?.let { net.bridge(it) } ?: return false
+        return NetCommunity.can(cmd, networks.featuresOf(b), networks.networkCaps(b, conv.network)) && "${conv.id}/$cmd" !in chatUnsupported
+    }
+
     /**
      * Neue Community „[name]“ mit [description] im Netz [target] (community_create). Liefert die App-ID der Community – sie
      * steht gleich da, der NetChat ergänzt sie (die Ankündigungsgruppe kommt danach von selbst).
@@ -87,7 +99,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         // WhatsApp legt keine Gruppe ohne Teilnehmer an (Vertrag: mindestens einer).
         if (participants.isEmpty()) return failure("bad_request", Strings.get(R.string.community_error_members))
         val r = networks.command(bridge, NetCommunity.CREATE_GROUP, NetCommunity.createGroupArgs(clean, participants, parent, space.netLogin), timeoutMs = TIMEOUT_MS)
-        val data = check(r, space.network).getOrElse { return Result.failure(it) }
+        val data = check(r, space.network, space.id, NetCommunity.CREATE_GROUP).getOrElse { return Result.failure(it) }
         val chat = NetCommunity.chatIdOf(data) ?: return failure(null, Strings.get(R.string.net_error_unknown))
         return Result.success(placeholder(space, chat, clean, admin = true))
     }
@@ -96,7 +108,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
     suspend fun groups(space: ConversationEntity): Result<List<NetCommunity.RemoteGroup>> {
         val (bridge, chat) = remote(space) ?: return failure(null, networks.errorText(null))
         val r = networks.command(bridge, NetCommunity.GROUPS, NetCommunity.groupsArgs(chat), timeoutMs = TIMEOUT_MS)
-        val data = check(r, space.network).getOrElse { return Result.failure(it) }
+        val data = check(r, space.network, space.id, NetCommunity.GROUPS).getOrElse { return Result.failure(it) }
         return Result.success(NetCommunity.parseGroups(data, bridge))
     }
 
@@ -109,15 +121,16 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
      */
     suspend fun canJoin(space: ConversationEntity): Boolean {
         val b = space.bridgeKey?.let { net.bridge(it) } ?: return false
-        return NetCommunity.canJoin(networks.featuresOf(b), networks.networkCaps(b, space.network)) && "${space.bridgeKey}/${space.network}" !in joinUnsupported
+        return NetCommunity.canJoin(networks.featuresOf(b), networks.networkCaps(b, space.network)) && "${space.bridgeKey}/${space.network}" !in joinUnsupported &&
+            "${space.id}/${NetCommunity.JOIN}" !in chatUnsupported
     }
 
     /** Der Gruppe [group] der Community [space] beitreten (community_join); liefert die App-ID ihres Chats. */
     suspend fun join(space: ConversationEntity, group: NetCommunity.RemoteGroup): Result<String> {
         val (bridge, parent) = remote(space) ?: return failure(null, networks.errorText(null))
         val r = networks.command(bridge, NetCommunity.JOIN, NetCommunity.joinArgs(parent, group.id), timeoutMs = TIMEOUT_MS)
-        if (r != null && !r.ok && r.error?.code == Networks.UNSUPPORTED) joinUnsupported += "${space.bridgeKey}/${space.network}"
-        val data = check(r, space.network).getOrElse { return Result.failure(it) }
+        if (r != null && !r.ok && r.error?.code == Networks.UNSUPPORTED && NetCommunity.commands(networkCaps(space)) == null) joinUnsupported += "${space.bridgeKey}/${space.network}"
+        val data = check(r, space.network, space.id, NetCommunity.JOIN).getOrElse { return Result.failure(it) }
         val chat = NetCommunity.chatIdOf(data) ?: return group.chatId?.let { Result.success(it) } ?: failure(null, Strings.get(R.string.net_error_unknown))
         return Result.success(placeholder(space, chat, group.name, admin = false, announcement = group.defaultSub))
     }
@@ -127,7 +140,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         val (bridge, parent) = remote(space) ?: return failure(null, networks.errorText(null))
         val chat = group.remoteChatId?.takeIf { group.bridgeKey == bridge } ?: return failure("bad_request", networks.errorText(null))
         val r = networks.command(bridge, NetCommunity.LINK, NetCommunity.linkArgs(parent, chat), timeoutMs = TIMEOUT_MS)
-        check(r, space.network).getOrElse { return Result.failure(it) }
+        check(r, space.network, space.id, NetCommunity.LINK).getOrElse { return Result.failure(it) }
         net.setParent(group.id, space.id)
         return Result.success(Unit)
     }
@@ -137,7 +150,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         val (bridge, parent) = remote(space) ?: return failure(null, networks.errorText(null))
         val chat = group.remoteChatId?.takeIf { group.bridgeKey == bridge } ?: return failure("bad_request", networks.errorText(null))
         val r = networks.command(bridge, NetCommunity.UNLINK, NetCommunity.linkArgs(parent, chat), timeoutMs = TIMEOUT_MS)
-        check(r, space.network).getOrElse { return Result.failure(it) }
+        check(r, space.network, space.id, NetCommunity.UNLINK).getOrElse { return Result.failure(it) }
         net.setParent(group.id, null)
         return Result.success(Unit)
     }
@@ -147,7 +160,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         val (bridge, chat) = remote(conv) ?: return failure(null, networks.errorText(null))
         if (announce == null && locked == null) return Result.success(Unit)
         val r = networks.command(bridge, NetCommunity.SETTINGS, NetCommunity.settingsArgs(chat, announce, locked), timeoutMs = TIMEOUT_MS)
-        check(r, conv.network).getOrElse { return Result.failure(it) }
+        check(r, conv.network, conv.id, NetCommunity.SETTINGS).getOrElse { return Result.failure(it) }
         net.setCommunityFlags(conv.id, announce, locked)
         return Result.success(Unit)
     }
@@ -163,7 +176,7 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         if (avatar != null && !NetCommunity.avatarOk(avatar)) return failure("too_large", Strings.get(R.string.community_error_too_large))
         if (cleanName == null && cleanText == null && avatar == null) return Result.success(Unit)
         val r = networks.command(bridge, NetCommunity.INFO, NetCommunity.infoArgs(chat, cleanName, cleanText, avatar), timeoutMs = TIMEOUT_MS)
-        check(r, conv.network).getOrElse { return Result.failure(it) }
+        check(r, conv.network, conv.id, NetCommunity.INFO).getOrElse { return Result.failure(it) }
         net.setNetInfo(conv.id, cleanName, cleanText)
         return Result.success(Unit)
     }
@@ -194,9 +207,16 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         return id
     }
 
-    /** Antwort prüfen: ihre Daten bzw. ein [Networks.CommandFailed] mit dem Text für die Anzeige. */
-    private fun check(r: Payload.NetResult?, network: String?): Result<JsonObject?> {
+    /** Fähigkeiten (NetHello networks[].caps) des Netzes der Community [space]; null = unbekannt. */
+    private suspend fun networkCaps(space: ConversationEntity): String? = space.bridgeKey?.let { net.bridge(it) }?.let { networks.networkCaps(it, space.network) }
+
+    /**
+     * Antwort prüfen: ihre Daten bzw. ein [Networks.CommandFailed] mit dem Text für die Anzeige. Lehnt die Bridge [cmd] für den Chat
+     * [chat] mit unsupported ab, bietet die App es dort nicht mehr an ([can]).
+     */
+    private fun check(r: Payload.NetResult?, network: String?, chat: String? = null, cmd: String? = null): Result<JsonObject?> {
         if (r == null) return failure(null, Strings.get(R.string.net_error_bridge_silent, networks.displayName(network)))
+        if (!r.ok && r.error?.code == Networks.UNSUPPORTED && chat != null && cmd != null) chatUnsupported += "$chat/$cmd"
         if (!r.ok) {
             Log.w(TAG, "Community-Befehl ${r.id.substringBefore(':')} abgelehnt: ${r.error?.code}")
             val e = NetCommunity.errorText(r.error?.code, r.error?.message)

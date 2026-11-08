@@ -54,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,7 +90,10 @@ import kotlinx.coroutines.launch
  * (Name und Kontakte aus dem Netz). Gruppenstil der Einstellungen (SettingsKit).
  */
 
-/** „Neue Community“: Netz (bei mehreren), Name mit der Grenze des Netzes, Beschreibung – dann zur Seite der neuen Community. */
+/**
+ * „Neue Community“: zuerst MeshUp (ohne Server, data.MeshCommunities – mit Bild), darunter Netze, die es können (community.v1);
+ * Name mit der Grenze des Netzes bzw. von MeshUp, Beschreibung – dann zur Seite der neuen Community.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewCommunityScreen() {
@@ -97,23 +102,33 @@ fun NewCommunityScreen() {
     val scope = rememberCoroutineScope()
     val vm: CommunitiesViewModel = androidx.lifecycle.viewmodel.compose.viewModel { CommunitiesViewModel(container) }
     val targets by vm.targets.collectAsStateWithLifecycle()
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val target = targets.firstOrNull { targetKey(it) == chosen } ?: targets.firstOrNull()
+    // null bzw. MESH = MeshUp, sonst ein Netz (targetKey).
+    var chosen by rememberSaveable { mutableStateOf<String?>(MESH) }
+    val target = targets.firstOrNull { targetKey(it) == chosen }
+    val mesh = target == null
     var name by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
+    var picture by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val picker = eu.threedns.meshup.ui.settings.rememberImagePicker { _, bitmap -> picture = bitmap }
     var busy by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    val max = NetCommunity.maxName(target?.network)
-    val ok = target != null && NetCommunity.cleanName(name, target.network) != null && !busy
+    val max = if (mesh) eu.threedns.meshup.data.MeshCommunities.MAX_NAME else NetCommunity.maxName(target?.network)
+    val ok = !busy && if (mesh) eu.threedns.meshup.data.MeshCommunities.cleanName(name) != null else NetCommunity.cleanName(name, target?.network) != null
 
     fun create() {
-        val t = target ?: return
         if (!ok) return
         busy = true
         scope.launch {
-            container.networks.communities.create(t, name, description)
-                .onSuccess { id -> nav.replace(Community(id)) }
-                .onFailure { snackbar.showSnackbar(Strings.get(R.string.community_create_failed, it.message.orEmpty())) }
+            val t = target
+            if (t == null) {
+                val bytes = picture?.let { b -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { container.media.encodeAvatar(b) } }
+                val id = container.meshCommunities.create(name, description, bytes)
+                if (id != null) nav.replace(Community(id)) else snackbar.showSnackbar(Strings.get(R.string.community_create_failed, ""))
+            } else {
+                container.networks.communities.create(t, name, description)
+                    .onSuccess { id -> nav.replace(Community(id)) }
+                    .onFailure { snackbar.showSnackbar(Strings.get(R.string.community_create_failed, it.message.orEmpty())) }
+            }
             busy = false
         }
     }
@@ -130,13 +145,32 @@ fun NewCommunityScreen() {
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "avatar") {
                 Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                    CommunityAvatar(null, 96.dp, null, null)
+                    // MeshUp: Bild gleich mit (wie bei Gruppen zuschneiden); bei Netzen danach auf der Seite der Community.
+                    val preview = picture
+                    Box(Modifier.clickable(enabled = mesh) { picker.pick(eu.threedns.meshup.ui.components.CropShape.AVATAR) }) {
+                        if (preview != null) {
+                            androidx.compose.foundation.Image(
+                                preview.asImageBitmap(),
+                                null,
+                                Modifier.size(96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(27.dp)),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            )
+                        } else {
+                            CommunityAvatar(null, 96.dp, null, null)
+                        }
+                    }
                 }
             }
-            if (targets.size > 1) {
+            if (targets.isNotEmpty()) {
                 item(key = "network") {
                     SettingsGroup(title = stringResource(R.string.community_new_network)) {
                         FlowRow(settingsItemSurface().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = mesh,
+                                onClick = { chosen = MESH },
+                                label = { Text(stringResource(R.string.community_new_meshup)) },
+                                leadingIcon = if (mesh) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
+                            )
                             targets.forEach { t ->
                                 FilterChip(
                                     selected = t == target,
@@ -164,7 +198,7 @@ fun NewCommunityScreen() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        stringResource(R.string.community_new_hint),
+                        stringResource(if (mesh) R.string.community_new_hint_mesh else R.string.community_new_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -186,6 +220,9 @@ fun NewCommunityScreen() {
 
 private fun targetKey(t: NetCommunities.Target) = "${t.bridgeKey}/${t.network}/${t.login}"
 
+/** Auswahl „MeshUp“ unter „Neue Community“. */
+private const val MESH = "mesh"
+
 /**
  * „Gruppen hinzufügen“ in der Community [id]: „Neue Gruppe erstellen“ und darunter die eigenen Netz-Gruppen desselben Logins,
  * in denen ich Admin bin und die zu keiner Community gehören (NetCommunity.linkable) – Antippen fragt nach und verknüpft
@@ -197,10 +234,27 @@ fun CommunityAddGroupsScreen(id: String) {
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val spaces by remember { container.db.net().observeSpaces() }.collectAsStateWithLifecycle(emptyList())
+    val meshList by remember { container.meshCommunities.observeCommunities() }.collectAsStateWithLifecycle(emptyList())
     val rows by remember { container.repository.sharedChatList }.collectAsStateWithLifecycle(emptyList())
-    val space = spaces.firstOrNull { it.id == id }
-    val candidates = remember(space, rows) { space?.let { NetCommunity.linkable(it, rows.map { r -> r.conversation }) }.orEmpty() }
-    val networkName = rememberNetworkName(space?.network)
+    val meshSpace = meshList.firstOrNull { it.id == id }
+    val native = meshSpace != null
+    val space = spaces.firstOrNull { it.id == id } ?: meshSpace
+    // MeshUp: eigene signierte Gruppen, in denen ich Admin bin, ohne Community; Netz: wie bisher.
+    var meshCandidates by remember { mutableStateOf<List<ConversationEntity>>(emptyList()) }
+    var refresh by remember { mutableStateOf(0) }
+    LaunchedEffect(id, native, rows.size, refresh) { if (native) meshCandidates = container.meshCommunities.linkable(id) }
+    val candidates = if (native) meshCandidates else remember(space, rows) { space?.let { NetCommunity.linkable(it, rows.map { r -> r.conversation }) }.orEmpty() }
+    // Was das Netz kann (caps.communityCmds): neue Gruppe bzw. vorhandene hinzufügen.
+    var canCreate by remember { mutableStateOf(true) }
+    var canLink by remember { mutableStateOf(true) }
+    LaunchedEffect(space?.id, native) {
+        val s = space ?: return@LaunchedEffect
+        if (!native) {
+            canCreate = container.networks.communities.can(s, NetCommunity.CREATE_GROUP)
+            canLink = container.networks.communities.can(s, NetCommunity.LINK)
+        }
+    }
+    val networkName = if (native) stringResource(R.string.community_new_meshup) else rememberNetworkName(space?.network)
     var confirm by remember { mutableStateOf<ConversationEntity?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -222,21 +276,26 @@ fun CommunityAddGroupsScreen(id: String) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "new") {
-                SettingsGroup(padTop = false, modifier = Modifier.padding(top = 8.dp)) {
-                    SettingsRow(
-                        stringResource(R.string.community_create_group),
-                        subtitle = stringResource(R.string.community_create_group_sub),
-                        icon = Icons.Outlined.GroupAdd,
-                        onClick = { nav.open(NewCommunityGroup(id)) },
-                    )
+            if (canCreate) {
+                item(key = "new") {
+                    SettingsGroup(padTop = false, modifier = Modifier.padding(top = 8.dp)) {
+                        SettingsRow(
+                            stringResource(R.string.community_create_group),
+                            subtitle = stringResource(R.string.community_create_group_sub),
+                            icon = Icons.Outlined.GroupAdd,
+                            // MeshUp: Kontakte wählen wie bei „Neue Gruppe“, die Gruppe gehört dann gleich zur Community.
+                            onClick = { nav.open(if (native) eu.threedns.meshup.ui.nav.SelectMembers(community = id) else NewCommunityGroup(id)) },
+                        )
+                    }
                 }
             }
-            item(key = "existing-title") { SettingsGroupTitle(stringResource(R.string.community_add_existing)) }
-            if (candidates.isEmpty()) {
+            if (canLink) item(key = "existing-title") { SettingsGroupTitle(stringResource(R.string.community_add_existing)) }
+            if (!canLink) {
+                // Das Netz kann keine vorhandenen Gruppen hinzufügen (caps.communityCmds) – dann nichts darunter.
+            } else if (candidates.isEmpty()) {
                 item(key = "none") { SettingsGroup(padTop = false) { SettingsNote(stringResource(R.string.community_add_existing_none), indent = false) } }
             }
-            itemsIndexed(candidates, key = { _, c -> c.id }) { index, c ->
+            if (canLink) itemsIndexed(candidates, key = { _, c -> c.id }) { index, c ->
                 val title = c.title?.takeIf { it.isNotBlank() } ?: untitled
                 SettingsSegment(index, candidates.size) {
                     Row(
@@ -275,9 +334,15 @@ fun CommunityAddGroupsScreen(id: String) {
                     val s = space ?: return@TextButton
                     busy = group.id
                     scope.launch {
-                        container.networks.communities.link(s, group)
-                            .onSuccess { snackbar.showSnackbar(Strings.get(R.string.community_link_done, title)) }
-                            .onFailure { snackbar.showSnackbar(Strings.get(R.string.community_link_failed, title, it.message.orEmpty())) }
+                        if (native) {
+                            if (container.meshCommunities.link(s.id, group.id)) snackbar.showSnackbar(Strings.get(R.string.community_link_done, title))
+                            else snackbar.showSnackbar(Strings.get(R.string.community_link_failed, title, ""))
+                            refresh++
+                        } else {
+                            container.networks.communities.link(s, group)
+                                .onSuccess { snackbar.showSnackbar(Strings.get(R.string.community_link_done, title)) }
+                                .onFailure { snackbar.showSnackbar(Strings.get(R.string.community_link_failed, title, it.message.orEmpty())) }
+                        }
                         busy = null
                     }
                 }) { Text(stringResource(R.string.community_link_confirm)) }

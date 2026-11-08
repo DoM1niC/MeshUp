@@ -17,4 +17,38 @@
     <string name="data_sys_join_rejected_full">Request to join declined — this community is full.</string>
     <string name="data_sys_join_rejected_community">Request to join declined — the admin couldn\'t confirm you\'re in the community.</string>
     <string name="data_sys_member_joined_community">%1$s joined via the community</string>
+    <!-- Oberfläche: Community-Seite, Neue Community, Gruppeninfo -->
+    <string name="community_new_meshup">MeshUp</string>
+    <string name="community_new_hint_mesh">Without a server: an announcement group for all members is created automatically – only admins post there. Add groups afterwards. Tap the picture to choose one.</string>
+    <string name="community_invite">Invite to community</string>
+    <string name="community_invite_sub">Link and QR code</string>
+    <string name="community_invite_text">Anyone with this link can join the community (its announcements). You can reset the link at any time.</string>
+    <string name="community_invite_failed">No invite link available</string>
+    <string name="community_join_requested">Request to join “%1$s” sent</string>
+    <string name="community_join_no_admin">no admin of the group is known</string>
+    <string name="community_join_pending">Request sent · waiting for an admin</string>
+    <plurals name="community_group_members">
+        <item quantity="one">%d member · not joined</item>
+        <item quantity="other">%d members · not joined</item>
+    </plurals>
+    <string name="community_leave">Leave community</string>
+    <string name="community_leave_title">Leave “%1$s”?</string>
+    <string name="community_leave_text">You leave the announcements and won\'t see the community any more.</string>
+    <string name="community_leave_text_admin">You leave the announcements and won\'t see the community any more. If you are the last admin, another member becomes admin.</string>
+    <plurals name="community_leave_groups">
+        <item quantity="one">Also leave its %d group</item>
+        <item quantity="other">Also leave its %d groups</item>
+    </plurals>
+    <string name="community_leave_confirm">Leave</string>
+    <string name="community_join_title">Join community?</string>
+    <string name="community_join_text">You ask an admin of “%1$s” to add you. The community shows up as soon as an admin accepts.</string>
+    <string name="community_join_name">Your name in the community</string>
+    <string name="community_join_confirm">Join</string>
+    <string name="group_in_community">Community: %1$s</string>
+    <string name="group_settings_section">Group settings</string>
+    <string name="group_description">Description</string>
+    <string name="group_description_add">Add a group description</string>
+    <string name="group_description_hint">What is this group about?</string>
+    <string name="group_announce_sub">Members can read but not write</string>
+    <string name="group_announce_always">Always on in the announcements of a community</string>
 </resources>

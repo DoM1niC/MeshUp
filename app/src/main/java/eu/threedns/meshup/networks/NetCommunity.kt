@@ -3,10 +3,12 @@ package eu.threedns.meshup.networks
 import androidx.annotation.StringRes
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.CommunityGroupEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -36,6 +38,13 @@ import kotlinx.serialization.json.putJsonArray
  * (avatar = Base64 eines JPEG/PNG bis [MAX_AVATAR_BYTES], "" entfernt es); dazu „member“ mit promote/demote
  * ([NetMembers.PROMOTE]). Die Bridge antwortet bis 60 s; Fehlercodes u. a. unsupported, not_admin, not_found, bad_request,
  * rate_limited, too_large ([errorText]).
+ *
+ * Was das Netz grundsätzlich kann, nennt die Bridge optional in `caps.communityCmds` ([commands], [can]) – fehlt die Liste, gilt
+ * alles außer [JOIN] (so ist WhatsApp heute). Antwortet ein einzelner Chat trotzdem mit unsupported (etwa ein verbrückter Raum),
+ * merkt sich das NetCommunities je Chat und Befehl.
+ *
+ * MeshUp-eigene Communitys (data.MeshCommunities, ConversationType.COMMUNITY) zeigt der Reiter mit denselben Bausteinen: Die
+ * Übersicht ([overview]) nimmt sie samt ihren Gruppen (community_groups) dazu, ohne Netz.
  */
 object NetCommunity {
     const val FEATURE = "community.v1"
@@ -48,6 +57,13 @@ object NetCommunity {
     const val JOIN = "community_join"
     const val SETTINGS = "group_settings"
     const val INFO = "group_info"
+
+    /** Admins ernennen bzw. absetzen (über „member“, NetMembers) – als Name in `caps.communityCmds`. */
+    const val PROMOTE = "promote"
+    const val DEMOTE = "demote"
+
+    /** Alle Befehle, die `caps.communityCmds` nennen kann. */
+    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE)
 
     const val KIND_SPACE = "space"
     private const val KIND_GROUP = "group"
@@ -71,6 +87,15 @@ object NetCommunity {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun isSpace(c: ConversationEntity?): Boolean = c != null && c.type == ConversationType.NETWORK && c.netKind == KIND_SPACE
+
+    /** MeshUp-eigene Community (data.MeshCommunities)? */
+    fun isMesh(c: ConversationEntity?): Boolean = c != null && c.type == ConversationType.COMMUNITY
+
+    /** Netz- bzw. MeshUp-Community – was der Reiter „Communitys“ zeigt. */
+    fun isCommunity(c: ConversationEntity?): Boolean = isSpace(c) || isMesh(c)
+
+    /** Beschreibung einer Community bzw. Gruppe: bei MeshUp die eigene, sonst laut Netz. */
+    fun topicOf(c: ConversationEntity?): String? = c?.description ?: c?.netTopic
 
     /** Ankündigungsgruppe einer Community: defaultSub laut Bridge, sonst die Kennung „…+cag“ der Fähigkeiten. */
     fun isAnnouncement(c: ConversationEntity): Boolean =
@@ -97,14 +122,28 @@ object NetCommunity {
      */
     fun supported(features: List<String>, networkCaps: String?): Boolean = FEATURE in features && capsFlag(networkCaps, "community") == true
 
-    /** Lässt sich im Netz eine Community anlegen? Wie [supported]. */
-    fun canCreate(features: List<String>, networkCaps: String?): Boolean = supported(features, networkCaps)
+    /**
+     * Befehle, die das Netz laut `caps.communityCmds` grundsätzlich kann (nur bekannte Namen); null = die Liste fehlt (ältere
+     * Bridge bzw. WhatsApp: alles außer [JOIN]).
+     */
+    fun commands(networkCaps: String?): Set<String>? {
+        if (networkCaps.isNullOrBlank() || !networkCaps.contains("communityCmds")) return null
+        val list = runCatching { json.parseToJsonElement(networkCaps).jsonObject["communityCmds"]?.jsonArray }.getOrNull() ?: return null
+        return list.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { c -> c in COMMANDS } }.toSet()
+    }
+
+    /** Kann das Netz [cmd] ([commands]; ohne Liste alles außer [JOIN])? Ohne [supported] nie. */
+    fun can(cmd: String, features: List<String>, networkCaps: String?): Boolean =
+        supported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: (cmd != JOIN))
+
+    /** Lässt sich im Netz eine Community anlegen? */
+    fun canCreate(features: List<String>, networkCaps: String?): Boolean = can(CREATE, features, networkCaps)
 
     /**
-     * „Beitreten“ für nicht beigetretene Gruppen anbieten? Nur, wo das Netz es meldet (caps „communityJoin“ – heute keins:
-     * WhatsApp kann es über whatsmeow nicht, die Bridge antwortet unsupported); sonst nur anzeigen mit „am Handy beitreten“.
+     * „Beitreten“ für nicht beigetretene Gruppen anbieten? Nur, wo das Netz [JOIN] in `caps.communityCmds` nennt (WhatsApp nicht:
+     * whatsmeow tritt nur per Einladungslink bei); sonst nur anzeigen mit „am Handy beitreten“.
      */
-    fun canJoin(features: List<String>, networkCaps: String?): Boolean = supported(features, networkCaps) && capsFlag(networkCaps, "communityJoin") == true
+    fun canJoin(features: List<String>, networkCaps: String?): Boolean = supported(features, networkCaps) && commands(networkCaps)?.contains(JOIN) == true
 
     private fun capsFlag(caps: String?, key: String): Boolean? = caps?.takeIf { it.isNotBlank() }?.let {
         runCatching { (json.parseToJsonElement(it).jsonObject[key] as? JsonPrimitive)?.booleanOrNull }.getOrNull()
@@ -145,21 +184,44 @@ object NetCommunity {
      * sie normal) – ohne gesperrte Chats (die stehen nur unter „Gesperrte Chats“). Communitys mit Neuem zuerst, dann nach
      * Namen.
      */
-    fun overview(spaces: List<ConversationEntity>, rows: List<ChatListRow>): List<Block> {
+    fun overview(
+        spaces: List<ConversationEntity>,
+        rows: List<ChatListRow>,
+        mesh: List<ConversationEntity> = emptyList(),
+        meshGroups: List<CommunityGroupEntity> = emptyList(),
+    ): List<Block> {
         val byParent = rows.filter { r ->
             val c = r.conversation
             c.type == ConversationType.NETWORK && c.parentId != null && !c.locked && c.netKind != KIND_SPACE
         }.groupBy { it.conversation.parentId!! }
-        return spaces.filter { isSpace(it) && !it.locked }.map { s ->
+        val net = spaces.filter { isSpace(it) && !it.locked }.map { s ->
             val children = byParent[s.id].orEmpty().sortedByDescending { it.conversation.lastActivity }
             val announcement = children.firstOrNull { isAnnouncement(it.conversation) }
             Block(s, announcement, children.filter { it !== announcement })
-        }.sortedWith(compareByDescending<Block> { it.lastActivity }.thenBy { it.space.title.orEmpty().lowercase() })
+        }
+        // MeshUp: Gruppen, die die Community nennt und die selbst die Community nennen (parentId), in denen ich bin.
+        val listed = meshGroups.groupBy { it.communityId }
+        val meshRows = rows.filter { r -> r.conversation.type == ConversationType.GROUP && r.conversation.parentId != null && r.conversation.active && !r.conversation.locked }
+            .groupBy { it.conversation.parentId!! }
+        val own = mesh.filter { isMesh(it) && !it.locked }.map { c ->
+            val entries = listed[c.id].orEmpty()
+            val ids = entries.map { it.groupId }.toSet()
+            val announcementId = entries.firstOrNull { it.announcement }?.groupId
+            val children = meshRows[c.id].orEmpty().filter { it.conversation.id in ids }.sortedByDescending { it.conversation.lastActivity }
+            val announcement = children.firstOrNull { it.conversation.id == announcementId }
+            Block(c, announcement, children.filter { it !== announcement })
+        }
+        return (net + own).sortedWith(compareByDescending<Block> { it.lastActivity }.thenBy { it.space.title.orEmpty().lowercase() })
     }
 
     /** Die Community [spaceId] aus der Übersicht; null = gibt es (noch) nicht. */
-    fun block(spaces: List<ConversationEntity>, rows: List<ChatListRow>, spaceId: String): Block? =
-        overview(spaces.filter { it.id == spaceId }, rows).firstOrNull()
+    fun block(
+        spaces: List<ConversationEntity>,
+        rows: List<ChatListRow>,
+        spaceId: String,
+        mesh: List<ConversationEntity> = emptyList(),
+        meshGroups: List<CommunityGroupEntity> = emptyList(),
+    ): Block? = overview(spaces.filter { it.id == spaceId }, rows, mesh.filter { it.id == spaceId }, meshGroups.filter { it.communityId == spaceId }).firstOrNull()
 
     /**
      * Gruppen, die sich der Community [space] hinzufügen lassen („Vorhandene Gruppe hinzufügen“): eigene Netz-Gruppen desselben
@@ -180,7 +242,26 @@ object NetCommunity {
      * Eine Gruppe der Community laut Bridge: [id] = ihre Kennung im Netz (für [JOIN]), [chatId] = App-ID des Chats, wenn die
      * Bridge ihn kennt, [joined] = ich bin drin.
      */
-    data class RemoteGroup(val id: String, val chatId: String?, val name: String, val defaultSub: Boolean, val joined: Boolean)
+    data class RemoteGroup(
+        val id: String,
+        val chatId: String?,
+        val name: String,
+        val defaultSub: Boolean,
+        val joined: Boolean,
+        /** MeshUp-Communitys: Zahl der Mitglieder laut Community-Stand (0 = unbekannt) bzw. Beitritt angefragt. */
+        val members: Int = 0,
+        val pending: Boolean = false,
+    )
+
+    /**
+     * Gruppen einer MeshUp-Community für ihre Seite (wie [GROUPS] bei Netzen): alle aus dem Community-Stand ([entries]); [chats] =
+     * die Gruppen hier (beigetreten = aktiv mit Stand, angefragt = Platzhalter ohne Stand).
+     */
+    fun meshGroups(entries: List<CommunityGroupEntity>, chats: Map<String, ConversationEntity>): List<RemoteGroup> = entries.map { e ->
+        val c = chats[e.groupId]?.takeIf { it.type == ConversationType.GROUP }
+        val joined = c != null && c.active && c.groupVersion > 0
+        RemoteGroup(e.groupId, e.groupId.takeIf { joined }, e.name, e.announcement, joined, e.members, pending = c != null && !c.active && c.groupVersion == 0L)
+    }
 
     /** Antwort auf [GROUPS] (Chat-IDs der Bridge werden zu App-IDs der Bridge [bridgeKey]); kaputte Einträge fallen weg. */
     fun parseGroups(data: JsonObject?, bridgeKey: String): List<RemoteGroup> {
@@ -208,7 +289,8 @@ object NetCommunity {
         val local = listOfNotNull(block.announcements) + block.groups
         val known = local.mapTo(HashSet()) { it.conversation.id }
         val out = local.map { r ->
-            Entry(r.conversation.id, titleOf(r), r, remote?.firstOrNull { it.chatId == r.conversation.id }, isAnnouncement(r.conversation), joined = true)
+            val announcement = r === block.announcements || isAnnouncement(r.conversation)
+            Entry(r.conversation.id, titleOf(r), r, remote?.firstOrNull { it.chatId == r.conversation.id }, announcement, joined = true)
         }.toMutableList()
         remote.orEmpty().filter { it.chatId == null || it.chatId !in known }
             .sortedWith(compareByDescending<RemoteGroup> { it.defaultSub }.thenBy { it.name.lowercase() })

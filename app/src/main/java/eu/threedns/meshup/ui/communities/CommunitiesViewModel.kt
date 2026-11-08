@@ -14,18 +14,24 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Stand des Reiters „Communitys“ (networks.NetCommunity): die Übersicht aus den Communitys gekoppelter Bridges und ihren Gruppen
- * in der geteilten Chatliste, dazu die Netze, in denen sich eine neue Community anlegen lässt.
+ * Stand des Reiters „Communitys“ (networks.NetCommunity): die Übersicht aus den Communitys gekoppelter Bridges und den
+ * MeshUp-eigenen (data.MeshCommunities) samt ihren Gruppen in der geteilten Chatliste, dazu die Netze, in denen sich eine neue
+ * Community anlegen lässt (MeshUp geht immer).
  */
 class CommunitiesViewModel(c: AppContainer) : ViewModel() {
     private fun <T> stateOf(flow: Flow<T>, initial: T): StateFlow<T> = flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
     val overview: StateFlow<List<NetCommunity.Block>> = stateOf(
-        combine(c.db.net().observeSpaces(), c.repository.sharedChatList) { spaces, rows -> NetCommunity.overview(spaces, rows) }.flowOn(Dispatchers.Default),
+        combine(
+            c.db.net().observeSpaces(),
+            c.repository.sharedChatList,
+            c.meshCommunities.observeCommunities(),
+            c.meshCommunities.observeGroups(),
+        ) { spaces, rows, mesh, groups -> NetCommunity.overview(spaces, rows, mesh, groups) }.flowOn(Dispatchers.Default),
         emptyList(),
     )
 
-    /** Netze mit community.v1 und verbundenem Login – nur dann ist „Neue Community“ aktiv. */
+    /** Netze mit community.v1 und verbundenem Login – zusätzlich zu MeshUp unter „Neue Community“. */
     val targets: StateFlow<List<NetCommunities.Target>> = stateOf(
         combine(c.db.net().observeBridges(), c.db.net().observeLogins(), c.networks.networkNames) { b, l, names -> c.networks.communities.targets(b, l, names) },
         emptyList(),

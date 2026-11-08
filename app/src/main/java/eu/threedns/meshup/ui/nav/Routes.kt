@@ -58,7 +58,7 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 
 /** Mitglieder wählen: neue Gruppe oder [addToGroup] erweitern. */
 @Serializable
-data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
+data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList(), val community: String? = null) : NavKey
 
 /** „Gesperrte Chats“ (ui.chatlock.LockedChatsScreen) – öffnet sich erst nach dem Entsperren; dort auch Geheimcode und Ausblenden. */
 @Serializable
