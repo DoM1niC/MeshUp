@@ -33,6 +33,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,7 +138,9 @@ internal fun ChatListChip(list: ChatListEntity, selected: Boolean, onClick: () -
             shape = RoundedCornerShape(50),
             color = container,
             contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            // Wie die FilterChips daneben: 48 dp Tippfläche, der 32 dp hohe Chip mittig darin – sonst stand er in der Zeile oben ab.
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .height(32.dp)
                 .clip(RoundedCornerShape(50))
                 .semantics {
@@ -180,7 +183,9 @@ internal fun NewChatListChip(onClick: () -> Unit) {
         shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        // 48 dp Tippfläche wie die FilterChips, der Chip mittig darin (stand sonst nach oben ab).
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .height(32.dp)
             .width(44.dp)
             .clip(RoundedCornerShape(50))

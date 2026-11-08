@@ -256,6 +256,8 @@ fun ChatsTab(
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Alle Chips auf einer Linie, auch eigene mit anderer Höhe als die FilterChips.
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 4.dp),
             ) {
                 items(ChatFilter.entries) { f ->
