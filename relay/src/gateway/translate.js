@@ -823,10 +823,95 @@ class Unsupported extends Error {
   }
 }
 
-/** Trägt die Nachricht (bzw. der Status) ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? */
+/**
+ * Trägt die Nachricht (bzw. der Status) ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? Bei
+ * „Einmal ansehen“ (viewoncesend.v1) steckt es in viewOnce.
+ */
 function hasMedia(p) {
   if (p.$type === 'story') return !!(p.image || p.file);
-  return p.$type === 'msg' && !!(p.image || p.audio || p.file);
+  const m = viewOnceSource(p);
+  return p.$type === 'msg' && !!(m.image || m.audio || m.file);
+}
+
+/** „Einmal ansehen“ beim Senden (viewoncesend.v1): Arten, wenn networks[].caps.viewOnceKinds fehlt. */
+const VIEW_ONCE_KINDS_DEFAULT = ['image', 'video'];
+const VIEW_ONCE_ONLY = 'Als „Einmal ansehen“ gehen nur Fotos, Videos und Sprachnachrichten';
+const VIEW_ONCE_KIND_MISSING = {
+  image: (net) => `Fotos zum einmaligen Ansehen gibt es bei ${net} nicht`,
+  video: (net) => `Videos zum einmaligen Ansehen gibt es bei ${net} nicht`,
+  voice: (net) => `Sprachnachrichten zum einmaligen Anhören gibt es bei ${net} nicht`,
+};
+
+/**
+ * Art einer Einmal-Ansicht aus MeshUp (Payload.Message.viewOnce, ViewOnceMedia) für das Senden in Netz-Chats
+ * (viewoncesend.v1, wie networks[].caps.viewOnceKinds): 'image' – Foto inline bzw. Angebot mit image/… (kein GIF), 'video' –
+ * Angebot mit video/…, 'voice' – Sprachnachricht inline bzw. Angebot mit audio/… und audioDurationMs. null = keine sendbare.
+ */
+function viewOnceKind(p) {
+  const vo = p?.$type === 'msg' ? p.viewOnce : null;
+  if (!vo || p.sticker) return null;
+  if (vo.image?.length) return 'image';
+  if (vo.audio?.length) return 'voice';
+  if (!vo.file) return null;
+  const mime = baseMime(vo.file.mime);
+  if (mime === 'image/gif' || vo.file.gif) return null;
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/') && (vo.audioDurationMs || p.audioDurationMs) > 0) return 'voice';
+  return null;
+}
+
+/**
+ * Die Medienfelder einer Einmal-Ansicht so, wie das Gateway sie an einer gewöhnlichen Nachricht kennt (image, imageWidth,
+ * imageHeight, audio, audioDurationMs, file) – die App legt das Medium nur in viewOnce, oben bleibt alles leer; ohne Text,
+ * Wellenform und Vorschaubild. Ohne viewOnce: p selbst.
+ */
+function viewOnceSource(p) {
+  const vo = p?.$type === 'msg' ? p.viewOnce : null;
+  if (!vo) return p;
+  return {
+    ...p,
+    text: null,
+    image: vo.image?.length ? vo.image : null,
+    imageWidth: vo.width || 0,
+    imageHeight: vo.height || 0,
+    audio: vo.audio?.length ? vo.audio : null,
+    audioDurationMs: vo.audioDurationMs || p.audioDurationMs || 0,
+    waveform: null,
+    file: vo.file ? { ...vo.file, thumbnail: null } : null,
+  };
+}
+
+/**
+ * Warum eine Einmal-Ansicht nicht in diesen Netz-Chat geht (viewoncesend.v1) – deutsch für NetAck – oder null. bridge: Die
+ * Bridge des Chats nennt viewoncesend.v1; caps: networks[].caps ihres Netzes (viewOnceSend, viewOnceKinds); chat: NetChat aus
+ * dem Spiegel (Status-Chat bzw. caps.viewOnceSend: false = nicht in diesem Chat); title: „die Bridge für …“; network: Name des
+ * Netzes.
+ */
+function viewOnceSendProblem(p, { bridge = false, caps = null, chat = null, title = 'die Bridge', network = 'diesem Netz' } = {}) {
+  if (!bridge) return `„Einmal ansehen“ kann ${title} nicht senden`;
+  if (caps?.viewOnceSend !== true) return `„Einmal ansehen“ gibt es bei ${network} nicht`;
+  if (chat?.kind === 'status' || chat?.caps?.viewOnceSend === false) return '„Einmal ansehen“ geht in diesem Chat nicht';
+  const kind = viewOnceKind(p);
+  if (!kind) return VIEW_ONCE_ONLY;
+  const kinds = Array.isArray(caps.viewOnceKinds) ? caps.viewOnceKinds : VIEW_ONCE_KINDS_DEFAULT;
+  return kinds.includes(kind) ? null : VIEW_ONCE_KIND_MISSING[kind](network);
+}
+
+/**
+ * Einmal-Ansicht aus MeshUp → NetContent (viewoncesend.v1): das hochgeladene Medium mit viewOnce: true – ohne Text (eine
+ * Bildunterschrift zeigen WhatsApp und Signal bei Einmal-Ansichten nicht), mit Antwort, Thread und Timer. Die Bridge macht
+ * daraus „einmal“ ({count: 1}); was ins Netz ging, zeigt ihr Echo. Nur ein Foto, Video (kein GIF) bzw. eine Sprachnachricht.
+ */
+function viewOnceToContent(p, uploaded, opts = {}) {
+  if (!uploaded) throw new Unsupported('Medium nicht hochgeladen');
+  const media = stripEmpty(uploaded);
+  const fits = ((media.kind === 'image' || media.kind === 'video') && !media.gif) || (media.kind === 'audio' && !!media.voice);
+  if (!fits) throw new Unsupported(VIEW_ONCE_ONLY);
+  const c = { type: 'msg', media, viewOnce: true };
+  replyContent(c, p, opts);
+  if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
+  return c;
 }
 
 /**
@@ -877,12 +962,18 @@ const POLL_MAX_OPTION = 100;
  * opts.title = wie die Bridge in Fehlern heißt („Bridge für Snapchat“). Umfragen und Stimmen gehen erst seit rich.v1 – mit
  * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher. opts.thread = die Bridge kann
  * thread.v1: Nachrichten im Thread tragen dann thread und replyFallback, sonst nur replyTo (die Rückfall-Antwort).
+ * opts.viewOnceSend = die Bridge kann viewoncesend.v1: eine Einmal-Ansicht wird NetContent mit viewOnce (viewOnceToContent),
+ * sonst Unsupported wie vor Bridge-Link 1.24.
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   const bridge = opts.title || 'diese Bridge';
   switch (p.$type) {
     case 'msg': {
-      if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // „Einmal ansehen“ erst mit viewoncesend.v1 (opts.viewOnceSend, Bridge-Link 1.24) – siehe viewOnceToContent.
+      if (p.viewOnce) {
+        if (!opts.viewOnceSend) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+        return viewOnceToContent(p, uploaded, opts);
+      }
       if (lottieSticker(p)) throw new Unsupported(LOTTIE_UNSUPPORTED);
       if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
       if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
@@ -1285,6 +1376,10 @@ module.exports = {
   viewOncePayload,
   viewLimitInfo,
   VIEW_ONCE_FALLBACK,
+  viewOnceKind,
+  viewOnceSource,
+  viewOnceSendProblem,
+  viewOnceToContent,
   cardText,
   vcardNames,
   icsSummary,

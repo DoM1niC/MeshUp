@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 23;
+const MINOR = 24;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -76,6 +76,10 @@ const MINOR = 23;
  * Payload.NetChat; net.cmd community_create, community_link, community_unlink, community_groups, community_join,
  * group_settings, group_info, create_group mit parent, member mit promote/demote – nur an eine Bridge, die es nennt, bis 60 s;
  * das Bild von group_info lädt das Gateway selbst hoch – bridges.js, gateway.js cmdGroupInfo, docs/communities.md).
+ * Bridge-Link 1.24: viewoncesend.v1 („Einmal ansehen“ aus MeshUp senden: Payload.Message.viewOnce → net.send mit dem Medium und
+ * viewOnce: true, nur an eine Bridge, die es nennt, in Netzen mit caps.viewOnceSend und der Art in caps.viewOnceKinds, nicht in
+ * Chats mit caps.viewOnceSend: false; Echo als Payload.Message.viewOnce – gateway.js netSend, translate.js viewOnceToContent,
+ * docs/viewonce-send.md).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
@@ -89,6 +93,8 @@ const FEATURES = [
   'editmedia.v1',
   // Bridge-Link 1.23: WhatsApp-Communities verwalten.
   'community.v1',
+  // Bridge-Link 1.24: „Einmal ansehen“ senden.
+  'viewoncesend.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

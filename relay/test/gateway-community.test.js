@@ -106,7 +106,7 @@ test('community.v1: im hello an die Bridge (1.23), im NetHello an die Geräte un
   const ctx = await setup(t);
   const hello = ctx.bridge.hellos.at(-1);
   assert.ok(hello.features.includes('community.v1'), 'Gateway nennt community.v1');
-  assert.equal(hello.minor, 23);
+  assert.ok(hello.minor >= 23, 'Gateway spricht mindestens 1.23');
   assert.ok(ctx.hello.features.includes('community.v1'), 'community.v1 im NetHello');
   const wa = ctx.hello.networks.find((n) => n.id === 'whatsapp');
   assert.equal(JSON.parse(wa.caps).community, true);

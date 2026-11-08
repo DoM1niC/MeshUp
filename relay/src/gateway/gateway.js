@@ -1365,7 +1365,12 @@ class Gateway {
     try {
       if (!conn) throw Object.assign(new Error(this.bridges.noRoute('net.send', { chatId: p.chatId }).message), { code: 'no_such_chat' });
       const inner = payload.decodePayload(p.inner);
-      if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // „Einmal ansehen“ (viewoncesend.v1, Bridge-Link 1.24): nur an eine Bridge, die es nennt, in einem Netz und Chat, die es
+      // können, und nur als Art, die das Netz kennt – sonst gleich unsupported, bevor etwas hochgeladen wird.
+      if (inner.viewOnce) {
+        const problem = this.viewOnceSendProblem(conn, p.chatId, inner);
+        if (problem) throw new translate.Unsupported(problem);
+      }
       // Lottie-Sticker (weitergeleitet aus einem Netz) nimmt keine Bridge – gar nicht erst vom Gerät laden.
       if (inner.$type === 'msg' && translate.lottieSticker(inner)) throw new translate.Unsupported(translate.LOTTIE_UNSUPPORTED);
       // Was die Bridge laut ihrem letzten hello nicht kann, geht gar nicht erst raus (ohne hello: wie früher, sie antwortet).
@@ -1425,6 +1430,8 @@ class Gateway {
       const remux = OGG_REMUX_NETWORKS.has(network);
       let uploaded = null;
       let previewImage = null;
+      // Die Medienfelder – bei „Einmal ansehen“ (viewoncesend.v1) aus viewOnce, oben ist dort alles leer.
+      const m = translate.viewOnceSource(inner);
       if (!translate.hasMedia(inner)) {
         // Nur das Vorschaubild einer Linkvorschau. Scheitert es endgültig, geht die Vorschau ohne Bild raus.
         try {
@@ -1443,22 +1450,22 @@ class Gateway {
       }
       // Sticker (WebP) gehen als Sticker (translate.stickerToContent), andere Bilder mit Sticker-Angaben als Foto.
       const sticker = inner.$type === 'msg' && !!inner.sticker;
-      if (inner.image) {
+      if (m.image) {
         // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
-        const mime = sniffImage(inner.image);
+        const mime = sniffImage(m.image);
         const name = sticker && mime === 'image/webp' ? 'sticker.webp' : `foto${extOf(mime)}`;
-        uploaded = await this.putMedia(inner.image, { name, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height }, conn);
-      } else if (inner.audio) {
+        uploaded = await this.putMedia(m.image, { name, mime, kind: translate.mediaKindFor(mime), w: m.imageWidth || m.width, h: m.imageHeight || m.height }, conn);
+      } else if (m.audio) {
         // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone
         // sie nicht ab. Nur für Netze, die das brauchen; die anderen bekommen die Aufnahme, wie sie ist.
-        const audio = Buffer.from(inner.audio);
-        uploaded = await this.putMedia(remux ? oggopus.remux(audio) : audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform }, conn);
+        const audio = Buffer.from(m.audio);
+        uploaded = await this.putMedia(remux ? oggopus.remux(audio) : audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: m.audioDurationMs, waveform: m.waveform }, conn);
       } else {
-        const offer = inner.file;
+        const offer = m.file;
         if (this.now() - o.at > UPLOAD_DEADLINE_MS) throw Object.assign(new Error('Die Datei kam nicht rechtzeitig vom Gerät'), { code: 'timeout' });
         // Bis zur Frist der Sendung; hängt es vorher (10 min nichts vom verbundenen Gerät), scheitert es (media.tick).
         got = await this.media.receiveOffer(o.device, offer, { deadline: (o.at || this.now()) + UPLOAD_DEADLINE_MS });
-        const voice = inner.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
+        const voice = m.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
         const kind = translate.mediaKindFor(offer.mime, { voice, gifAsVideo: ffmpeg, videoConvert: ffmpeg });
         // Blockweise aus dem Speicher des Gateways entschlüsselt, ohne Klartext auf der Platte.
         uploaded = await this.putMedia(voice && remux ? await voiceSource(got) : got, {
@@ -1467,9 +1474,9 @@ class Gateway {
           kind,
           w: offer.width,
           h: offer.height,
-          durationMs: voice ? inner.audioDurationMs : offer.durationMs,
+          durationMs: voice ? m.audioDurationMs : offer.durationMs,
           voice,
-          waveform: voice ? inner.waveform : null,
+          waveform: voice ? m.waveform : null,
           // GIF-Datei (ffmpeg macht ein Video daraus) bzw. schon ein GIF-Video (etwa weitergeleitet aus WhatsApp).
           gif: (offer.mime === 'image/gif' || !!offer.gif) && kind === 'video',
         }, conn);
@@ -1882,6 +1889,24 @@ class Gateway {
     return (this.bridges.forChat(chatId) || this.bridges.primary)?.hello?.owner || this.bridges.list.find((c) => c.hello?.owner)?.hello.owner || 'self';
   }
 
+  /**
+   * Warum „Einmal ansehen“ nicht in diesen Chat geht (viewoncesend.v1) – deutsch für NetAck – oder null: Die Bridge des Chats
+   * muss viewoncesend.v1 nennen, ihr Netz caps.viewOnceSend und die Art in caps.viewOnceKinds, der Chat darf es nicht mit
+   * caps.viewOnceSend: false ausschließen (translate.viewOnceSendProblem).
+   */
+  viewOnceSendProblem(conn, chatId, inner) {
+    const network = this.networkOf(chatId, conn);
+    const net = conn.networks.find((n) => n?.id === network) || (conn.networks.length === 1 ? conn.networks[0] : null);
+    return translate.viewOnceSendProblem(inner, {
+      bridge: conn.knows('viewoncesend.v1'),
+      caps: net?.caps || null,
+      chat: this.state.data.chats[chatId] || null,
+      title: `die ${conn.title}`,
+      // Voller Name des Netzes aus dem hello („WhatsApp“, nicht das Kürzel „WA“ der Kompatibilitätszeilen).
+      network: net?.displayName || net?.id || network || 'diesem Netz',
+    });
+  }
+
   /** Netz eines Chats (aus dem Spiegel, sonst das einzige der Bridge). */
   networkOf(chatId, conn = null) {
     return this.state.data.chats[chatId]?.network || (conn?.networks.length === 1 ? conn.networks[0].id : null);
@@ -2000,6 +2025,8 @@ class Gateway {
       statusPreview: has('statuspreview.v1'),
       album: has('album.v1'),
       videoNote: has('videonote.v1'),
+      // „Einmal ansehen“ senden (Bridge-Link 1.24); ob Netz und Chat es können, prüft netSend (viewOnceSendProblem).
+      viewOnceSend: has('viewoncesend.v1'),
       mentions: has('mentions.v1'),
       sticker: has('sticker.v1'),
       thread: has('thread.v1'),
@@ -2779,10 +2806,14 @@ function editWithMedia(conn, c) {
   return c.type === 'edit' && !!c.id && !!c.media && !c.sticker && !c.viewOnce && !!conn?.knows?.('editmedia.v1');
 }
 
-/** Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). */
+/**
+ * Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). Bei
+ * „Einmal ansehen“ (viewoncesend.v1) das Medium aus viewOnce – das Echo der Bridge trägt viewOnce, translate.viewOncePayload
+ * legt es wieder dorthin.
+ */
 function sentMediaFields(sent) {
   try {
-    const m = payload.decodePayload(Buffer.from(sent.inner, 'base64'));
+    const m = translate.viewOnceSource(payload.decodePayload(Buffer.from(sent.inner, 'base64')));
     const out = {};
     // Nachricht bzw. Status (width, height, durationMs).
     // sticker: Andere eigene Geräte sehen einen Sticker, wie das Gerät ihn schickte – auch wenn das Netz ein Bild bekam.
