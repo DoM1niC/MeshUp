@@ -199,7 +199,7 @@ import kotlinx.coroutines.withContext
  * vorn ist (die App nicht im Vordergrund), hält der Status an und läuft danach weiter.
  */
 @Composable
-fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
+fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null, before: List<String> = emptyList()) {
     // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
     LightSystemBarIcons()
     val container = LocalContainer.current
@@ -218,6 +218,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
 
     var author by rememberSaveable { mutableStateOf(authorKey) }
     var remaining by rememberSaveable { mutableStateOf(queue) }
+    // Wer davor kam (in der Liste davor bzw. schon gezeigt): „Zurück“ auf dem ersten Status führt dorthin ([StoryAuthors]).
+    var past by rememberSaveable { mutableStateOf(before) }
+    // Zurück zum vorigen Verfasser: dort beim letzten Status beginnen (nicht beim ersten ungesehenen).
+    var startAtEnd by rememberSaveable { mutableStateOf(false) }
     val loaded = all
     val list = remember(loaded, author) { loaded.orEmpty().filter { it.authorKey == author }.sortedBy { it.createdAt } }
     val own = author == vm.myKey
@@ -229,7 +233,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     LaunchedEffect(loaded != null, author) {
         if (loaded != null && index < 0) {
             val unseen = if (own) OwnStorySeen.firstUnseen(list, ownSeen.upTo) else firstUnseen(list)
-            index = StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, unseen)
+            index = if (startAtEnd) list.lastIndex.coerceAtLeast(0) else StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, unseen)
+            startAtEnd = false
         }
     }
     if (loaded == null || index < 0) {
@@ -275,19 +280,33 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     if (chrome.light) DarkSystemBarIcons()
     val shadow = chrome.textShadow()
 
+    fun go(to: StoryAuthors) {
+        author = to.current
+        past = to.past
+        remaining = to.next
+    }
+
     fun next() {
         when {
             index < list.lastIndex -> index++
-            remaining.isNotEmpty() -> {
-                author = remaining.first()
-                remaining = remaining.drop(1)
-            }
-            else -> nav.back()
+            else -> StoryAuthors(author, past, remaining).forward()?.let(::go) ?: nav.back()
         }
     }
 
+    // Auf dem ersten Status zum vorigen Verfasser (dort beim letzten) – wer inzwischen keine Status mehr hat, fällt weg.
     fun previous() {
-        if (index > 0) index-- else scope.launch { progress.snapTo(0f) }
+        if (index > 0) {
+            index--
+            return
+        }
+        val authorsWithStories = loaded.orEmpty().mapTo(HashSet()) { it.authorKey }
+        val back = StoryAuthors(author, past, remaining).backward { it in authorsWithStories }
+        if (back != null) {
+            startAtEnd = true
+            go(back)
+        } else {
+            scope.launch { progress.snapTo(0f) }
+        }
     }
 
     // Finger gehoben: das Foto federt in die ganze Ansicht zurück, danach läuft der Status weiter.

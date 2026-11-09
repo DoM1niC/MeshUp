@@ -479,7 +479,7 @@ private fun AppRoot(
                     }
                     entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) } }
                     entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) } }
-                    entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId, it.before) }
                     entry<eu.threedns.meshup.ui.nav.StoryShare> { eu.threedns.meshup.ui.stories.StoryShareScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryForward> { eu.threedns.meshup.ui.stories.StoryForwardScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }

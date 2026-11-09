@@ -241,10 +241,11 @@ data class MessageInfo(val conversationId: String, val messageId: String) : NavK
 
 /**
  * Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). [storyId]: bei genau
- * diesem Status beginnen (Tipp auf das Status-Zitat einer Antwort).
+ * diesem Status beginnen (Tipp auf das Status-Zitat einer Antwort). [before]: wer in der Liste davor steht – „Zurück“ auf dem
+ * ersten Status führt zum vorigen.
  */
 @Serializable
-data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null) : NavKey
+data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null, val before: List<String> = emptyList()) : NavKey
 
 /** Status [storyId] in Chats teilen (ui.stories.StoryShareScreen, data.SharedStories). */
 @Serializable

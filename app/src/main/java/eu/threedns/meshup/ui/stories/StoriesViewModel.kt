@@ -99,6 +99,12 @@ object StoryLists {
     fun queueAfter(sections: StorySections, key: String): List<String> =
         sections.recent.map { it.key }.dropWhile { it != key }.drop(1)
 
+    /** Wer in der Liste vor [key] steht (in Reihenfolge) – „Zurück“ auf dem ersten Status führt dorthin; leer, wenn [key] fehlt. */
+    fun queueBefore(keys: List<String>, key: String): List<String> = keys.indexOf(key).let { i -> if (i <= 0) emptyList() else keys.take(i) }
+
+    /** Wer nach [key] in der Liste [keys] steht; leer, wenn [key] fehlt. */
+    fun queueAfter(keys: List<String>, key: String): List<String> = keys.indexOf(key).let { i -> if (i < 0) emptyList() else keys.drop(i + 1) }
+
     /**
      * Ring um das Profilbild in der Chatliste (und im Widget): laufende Status je Kontakt (gesehen?, zeitlich
      * geordnet) – wie im Status-Tab nur gespeicherte, nicht blockierte ([visible]). Stummgeschaltete ([muted])
@@ -331,5 +337,25 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
     private suspend fun post(block: suspend () -> String?) {
         val ok = runCatching { block() }.onFailure { Log.w("Stories", "Senden fehlgeschlagen", it) }.getOrNull() != null
         if (!ok) withContext(Dispatchers.Main) { Toast.makeText(c.app, R.string.story_post_failed, Toast.LENGTH_LONG).show() }
+    }
+}
+
+/**
+ * Verfasser im Status-Betrachter: [current], die davor ([past], der letzte ist der vorige – schon gezeigte bzw. in der Liste
+ * davor stehende) und die danach ([next]). „Weiter“ nach dem letzten Status geht zum nächsten, „Zurück“ auf dem ersten zum
+ * vorigen – dort beim letzten Status, wie am Computer.
+ */
+data class StoryAuthors(val current: String, val past: List<String>, val next: List<String>) {
+    /** Zum nächsten Verfasser; null = keiner mehr (der Betrachter schließt). */
+    fun forward(): StoryAuthors? = next.firstOrNull()?.let { StoryAuthors(it, past + current, next.drop(1)) }
+
+    /**
+     * Zum vorigen Verfasser, der noch Status hat ([hasStories] – inzwischen abgelaufene bzw. gelöschte fallen weg); null =
+     * keiner (dann beginnt der erste Status von vorn).
+     */
+    fun backward(hasStories: (String) -> Boolean): StoryAuthors? {
+        val i = past.indexOfLast(hasStories)
+        if (i < 0) return null
+        return StoryAuthors(past[i], past.take(i), listOf(current) + next)
     }
 }
