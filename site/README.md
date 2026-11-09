@@ -8,7 +8,7 @@ ohne Abhängigkeiten auf dem Host `messenger`, TLS macht Caddy auf dem Router.
 ```
 site/
   index.html, en/index.html          Startseiten (Hero, Versprechen, Laufband, Ohne Internet, Anrufe, Gruppen,
-                                     Status, Datenschutz-Band, Unterwegs, Computer, Alle Funktionen,
+                                     Communitys, Status, Datenschutz-Band, Unterwegs, Computer, Alle Funktionen,
                                      So funktioniert's, Download, FAQ, große Fußzeile)
   impressum.html, datenschutz.html   Rechtstexte (Website, App, Desktop, Mesh-Node – siehe unten)
   en/imprint.html, en/privacy.html   englische Fassung der Rechtstexte
@@ -73,7 +73,10 @@ WebP-Kopf. Die englische Seite nimmt `-en`, wenn vorhanden, sonst `-de`. Plätze
 `hero-front` (chats) und `hero-back` (chat), je Abschnitt ein Handy – `offline`, `call`, `group`, `status`,
 `security`, `location`, `devices` – sowie `desktop` (chat) und dahinter `desktop-back` (group). Fehlt eine Szene,
 springt im Hero die nächste ein; in den Abschnitten bleibt die Bühne dann ohne Handy. Eine Galerie für übrige Szenen
-(`<!-- screen:gallery -->`) ist optional, die Startseiten haben keine mehr.
+(`<!-- screen:gallery -->`) ist optional, die Startseiten haben keine mehr. Der Abschnitt „Communitys“
+(`#communitys` bzw. `#communities`, `.stage--community`) hat noch keinen Platz: Dort steht an Stelle des Handys ein
+HTML-Nachbau des Reiters „Communitys“ (`.ui-community`). Kommt ein Bildschirmfoto dazu, einen Platz in `SLOTS` anlegen,
+`<!-- screen:… -->` in beide Seiten setzen und den Nachbau samt `.stage--community .c0` entfernen.
 Ohne jedes Bild geht das Skript von den Pflichtbildern aus. Außerdem setzt es `?v=<Prüfsumme>` an CSS,
 JS und Bilder (der Server liefert solche Adressen ein Jahr unveränderlich aus), die Bildschirmfotos im JSON-LD und
 das FAQPage-JSON-LD aus der sichtbaren FAQ. Nach Änderungen an CSS, JS oder FAQ also ebenfalls einmal
@@ -82,7 +85,7 @@ das FAQPage-JSON-LD aus der sichtbaren FAQ. Nach Änderungen an CSS, JS oder FAQ
 **Aufbau der Startseite** (Vorbild: die Gliederung großer Messenger-Seiten, Farben und Formen wie in der App): große
 Überschriften, abwechselnde Abschnitte mit einer „Bühne“ (`.stage`: Fläche mit Netz-Grafik aus `<symbol id="mesh">`,
 darin das Handy aus dem Platz) und schwebenden Ausschnitten der Oberfläche (`.ui-*`: Sprechblasen, Reaktionen,
-eingehender Anruf, Umfrage, Sprachnachricht, Sicherheitsnummer, Funkgerät …). Die Ausschnitte sind reines HTML/CSS mit
+eingehender Anruf, Umfrage, Sprachnachricht, Sicherheitsnummer, Funkgerät, Community, Einladung …). Die Ausschnitte sind reines HTML/CSS mit
 den Farben der App, folgen hell/dunkel, sind `aria-hidden` (Schmuck zum Bild daneben) und nennen die Demo-Personen der
 Bildschirmfotos (de: Lena, Jonas …, en: Emma, Noah …). Schmal rücken sie nach innen, `.opt-hide` entfällt unter 560 px.
 Das Laufband wiederholt seine Einträge für die Endlosschleife (`aria-hidden`); bei „Bewegung reduzieren“ steht es und

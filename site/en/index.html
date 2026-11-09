@@ -34,7 +34,7 @@
 <meta name="twitter:description" content="Peer-to-peer, end-to-end encrypted, no account and no Google services. Over Wi-Fi and Bluetooth it even works without internet.">
 <meta name="twitter:image" content="https://meshup.3xd.eu/assets/img/og-en.png">
 <meta name="twitter:image:alt" content="MeshUp logo with the line “Messaging without servers. Even without internet.”">
-<link rel="stylesheet" href="../assets/css/site.css?v=0c79eadc68">
+<link rel="stylesheet" href="../assets/css/site.css?v=d4a7a50764">
 <script src="../assets/js/site.js?v=1ba336ef0d" defer></script>
 <!-- JSON-LD. LICENCE: AGPL-3.0-or-later (SPDX), "license" on "#app" and "#source" – open source. WEB-CLIENT: when the web version is
      switched on, add ", Web" to "operatingSystem". tools/build.mjs writes "screenshot" and the
@@ -247,6 +247,7 @@
           <a href="#offline">No internet needed</a>
           <a href="#calls">Calls</a>
           <a href="#groups">Groups</a>
+          <a href="#communities">Communities</a>
           <a href="#status">Status &amp; stickers</a>
           <a href="#privacy">Privacy</a>
           <a href="#desktop">On your computer</a>
@@ -358,6 +359,7 @@
     <li><span aria-hidden="true">🖥️</span>Screen sharing</li>
     <li><span aria-hidden="true">📊</span>Polls</li>
     <li><span aria-hidden="true">🧵</span>Threads</li>
+    <li><span aria-hidden="true">🏘️</span>Communities</li>
     <li><span aria-hidden="true">😄</span>Reactions</li>
     <li><span aria-hidden="true">✏️</span>Edit &amp; delete for everyone</li>
     <li><span aria-hidden="true">📌</span>Pinned messages</li>
@@ -366,12 +368,14 @@
     <li><span aria-hidden="true">1️⃣</span>View once</li>
     <li><span aria-hidden="true">📅</span>Share contacts &amp; events</li>
     <li><span aria-hidden="true">🔎</span>Search across all chats</li>
+    <li><span aria-hidden="true">🗂️</span>Custom lists</li>
     <li aria-hidden="true"><span>🎙️</span>Voice messages</li>
     <li aria-hidden="true"><span>📹</span>Video calls</li>
     <li aria-hidden="true"><span>👥</span>Group calls with up to 8 people</li>
     <li aria-hidden="true"><span>🖥️</span>Screen sharing</li>
     <li aria-hidden="true"><span>📊</span>Polls</li>
     <li aria-hidden="true"><span>🧵</span>Threads</li>
+    <li aria-hidden="true"><span>🏘️</span>Communities</li>
     <li aria-hidden="true"><span>😄</span>Reactions</li>
     <li aria-hidden="true"><span>✏️</span>Edit &amp; delete for everyone</li>
     <li aria-hidden="true"><span>📌</span>Pinned messages</li>
@@ -380,6 +384,7 @@
     <li aria-hidden="true"><span>1️⃣</span>View once</li>
     <li aria-hidden="true"><span>📅</span>Share contacts &amp; events</li>
     <li aria-hidden="true"><span>🔎</span>Search across all chats</li>
+    <li aria-hidden="true"><span>🗂️</span>Custom lists</li>
   </ul>
   <ul class="ticker-row rev" aria-label="Features, part 2">
     <li><span aria-hidden="true">🌄</span>Status for 24 hours</li>
@@ -516,7 +521,41 @@
   </div>
 </section>
 
-<section class="feature feature--flip" id="status" aria-labelledby="status-title">
+<section class="feature feature--flip" id="communities" aria-labelledby="communities-title">
+  <div class="container feature-grid">
+    <div class="feature-copy">
+      <span class="eyebrow">Communities</span>
+      <h2 id="communities-title">Many groups. <span class="accent-text">One roof.</span></h2>
+      <p class="lead">Club, school class or neighborhood: a community brings the groups on one topic together and reaches everyone at once with its announcements. Still without a server – who belongs and who is an admin is signed and kept on your devices.</p>
+      <ul class="tick-list">
+        <li>Only admins post in announcements – everyone else reads along and reacts</li>
+        <li>Members see every group in the community and ask to join</li>
+        <li>Invite by link or QR code – or send an invitation people can accept or decline</li>
+        <li>Up to 256 members and 50 groups: every announcement goes to each member, encrypted separately</li>
+      </ul>
+    </div>
+    <div class="stage stage--community">
+      <div class="stage-clip"><svg class="stage-mesh" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><use href="#mesh"/></svg></div>
+      <!-- No screenshot yet: a community as in the app's “Communities” tab, in place of the phone. -->
+      <div class="ui ui-community c0" aria-hidden="true">
+        <span class="head"><span class="cav">🏔️</span><span><strong>Trail Friends</strong><small>Community · 3 groups</small></span></span>
+        <span class="row"><span class="cav ann"><svg class="i" viewBox="0 0 24 24"><path d="M4 10v4h3l6.5 4V6L7 10H4zM16.5 9.2a4 4 0 0 1 0 5.6M7.5 14.5l1 4.5h2.4l-1-4.5"/></svg></span><span><b>Announcements</b><small>Emma: The hut weekend is on! 🏔️</small></span><span class="meta">09:12<i>2</i></span></span>
+        <span class="row"><span class="av a3">SH</span><span><b>Saturday hikes</b><small>Noah: 7 am at the station?</small></span><span class="meta">08:47</span></span>
+        <span class="row"><span class="av a4">VF</span><span><b>Via ferrata</b><small>Liam: 📷 Photo</small></span><span class="meta">Yesterday</span></span>
+        <span class="all">View all</span>
+      </div>
+      <div class="ui ui-pill p2" aria-hidden="true"><span class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span><span>Only admins can send messages<small>in Announcements</small></span></div>
+      <div class="ui ui-stack p4 opt-hide" aria-hidden="true"><span class="avs"><span class="av">EC</span><span class="av a2">NT</span><span class="av a3">OB</span><span class="av a4">GM</span></span><span>48 members<small>no server</small></span></div>
+      <div class="ui ui-invite p1" aria-hidden="true">
+        <span class="cav c2">🏡</span>
+        <span><strong>Invitation to Maple Street</strong><small>from Grace · 23 members</small></span>
+        <span class="actions"><span class="no">Decline</span><span class="yes">Accept</span></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature" id="status" aria-labelledby="status-title">
   <div class="container feature-grid">
     <div class="feature-copy">
       <span class="eyebrow">Status, stickers &amp; voice</span>
@@ -654,7 +693,9 @@
       <p class="lead">MeshUp Desktop for Linux, Windows and macOS – or right in your browser without installing anything. Pair it with your phone once via QR code, then chat, call and send files. Your chats stay on the phone.</p>
       <ul class="tick-list">
         <li>Write, reply, react, edit and forward</li>
-        <li>Send photos, videos and files by dragging or Ctrl+V</li>
+        <li>Hover over a chat for a preview – without marking it as read</li>
+        <li>Send photos, videos and files by dragging or Ctrl+V – or drop them as a status</li>
+        <li>Custom lists, archive and communities, just like on your phone</li>
         <li>Voice and video calls, group calls, screen sharing</li>
         <li>One account on several phones and tablets, too – each with its own key</li>
       </ul>
@@ -718,6 +759,7 @@
           <li>Scheduled and disappearing messages</li>
           <li>Link previews, share contacts and events</li>
           <li>Search across all chats, wallpaper per chat, chat export</li>
+          <li>Custom lists and archive, synced across all your devices</li>
         </ul>
       </article>
       <article class="card">
@@ -742,9 +784,10 @@
         </ul>
       </article>
       <article class="card">
-        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="16.8" cy="9.5" r="2.6"/><path d="M15.6 14.9c2.4-.3 4.4 1.2 4.9 4.1"/></svg></span><h3>Groups</h3></div>
+        <div class="card-head"><span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3 2.8-4.8 5.5-4.8s4.9 1.8 5.5 4.8"/><circle cx="16.8" cy="9.5" r="2.6"/><path d="M15.6 14.9c2.4-.3 4.4 1.2 4.9 4.1"/></svg></span><h3>Groups &amp; communities</h3></div>
         <ul>
           <li>Admins, moderation, group photo and banner</li>
+          <li>Communities with announcements – up to 50 groups and 256 members</li>
           <li>Invite links and QR codes</li>
           <li>Join anonymously with a pseudonym for that group only</li>
           <li>Polls with one or several answers</li>
@@ -1114,6 +1157,7 @@
           <li><a href="#offline">No internet needed</a></li>
           <li><a href="#calls">Calls</a></li>
           <li><a href="#groups">Groups</a></li>
+          <li><a href="#communities">Communities</a></li>
           <li><a href="#status">Status &amp; stickers</a></li>
           <li><a href="#on-the-go">Location &amp; SOS</a></li>
           <li><a href="#features">All features</a></li>
