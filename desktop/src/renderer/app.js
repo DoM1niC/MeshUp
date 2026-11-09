@@ -1,12 +1,12 @@
 'use strict';
-/* global onLiveMapEvent, loadLiveMap, openMapView, openLiveMap, liveRunning, MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
+/* global MeshTextFold, onLiveMapEvent, loadLiveMap, openMapView, openLiveMap, liveRunning, MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
    callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, viewOnceElsewhereEl, netInviteEl, inviteLinkEl, MeshNetInvite, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, clearCommunitySearch, communitySearchInput, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
@@ -1437,7 +1437,8 @@ function visibleChats() {
     net: chatNetNow(),
     archive: S.sideMode === 'archived',
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-    matches: (c, q) => c.title.toLowerCase().includes(q) || MeshTextFormat.matches(c.lastText || '', q),
+    // Namen gefaltet („sud“ findet „Süd“, textfold.js).
+    matches: (c, q) => MeshTextFold.includes(c.title, q) || MeshTextFormat.matches(c.lastText || '', q),
   });
 }
 
@@ -5060,6 +5061,8 @@ document.addEventListener('keydown', (e) => {
     } else if (S.sideMode === 'listEdit') {
       // „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (chatlists.js): ohne Speichern zurück.
       closeChatListEditor();
+    } else if (S.sideMode === 'communities' && clearCommunitySearch()) {
+      // Esc im Suchfeld der Communitys leert erst die Suche (communities.js); das nächste Esc wirkt wie bisher.
     } else if (communityPageOpen()) {
       // Seite einer Community: zurück zur Übersicht (communities.js).
       closeCommunityPage();
@@ -5072,7 +5075,8 @@ document.addEventListener('keydown', (e) => {
     }
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
     e.preventDefault();
-    document.getElementById('search')?.focus();
+    // Im Bereich Communitys das Suchfeld der Übersicht bzw. der offenen Community (communities.js).
+    (S.sideMode === 'communities' ? communitySearchInput() : document.getElementById('search'))?.focus();
   }
 });
 

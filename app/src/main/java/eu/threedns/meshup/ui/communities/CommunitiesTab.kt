@@ -29,7 +29,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +58,7 @@ import eu.threedns.meshup.networks.NetCommunity
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.rememberToday
 import eu.threedns.meshup.ui.components.settingsItemSurface
+import eu.threedns.meshup.ui.home.SearchHitRow
 import eu.threedns.meshup.ui.home.SearchPill
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
@@ -107,12 +110,20 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
     val netLabel = { n: String -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } }
     val sources = remember(blocks, networkNames) { CommunityFilter.sources(blocks, netLabel) }
     val active = CommunityFilter.active(filterKey, sources)
-    val shown = remember(blocks, active, query) { CommunityFilter.apply(blocks, active, query) { it.title() } }
+    // MeshUp-Communitys: auch Gruppen, in denen ich nicht bin (Community-Stand), werden gefunden.
+    val unjoined by vm.unjoined.collectAsStateWithLifecycle()
+    val shown = remember(blocks, active, query, unjoined) { CommunityFilter.apply(blocks, active, query, { it.title() }, unjoined) }
     val filtering = query.isNotBlank() || active != CommunityFilter.ALL
-    BackHandler(enabled = filtering) {
+    val reset = {
         query = ""
         filterKey = CommunityFilter.ALL
     }
+    BackHandler(enabled = filtering, onBack = reset)
+    // „Nachrichten in Communitys“: Treffer aus den Chats der Communitys des gewählten Chips (ab zwei Zeichen, gedrosselt).
+    LaunchedEffect(query) { vm.messageQuery.value = query }
+    val messageHits by vm.messageHits.collectAsStateWithLifecycle()
+    val hitChats = remember(blocks, active) { CommunityFilter.chatIds(blocks.filter { CommunityFilter.passes(it, active) }) }
+    val shownHits = if (query.trim().length < CommunityFilter.MIN_MESSAGE_QUERY) emptyList() else messageHits.filter { it.conversationId in hitChats }
     if (blocks.isEmpty() && invites.isEmpty()) {
         EmptyCommunities(paired, canCreate, onNew)
         return
@@ -123,6 +134,7 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
         }
         // Chips ab zwei Communitys: „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz einer.
         if (blocks.size > 1) {
+            val unreadBySource = CommunityFilter.unreadBySource(blocks)
             item(key = "filters") {
                 val description = stringResource(R.string.community_filters)
                 LazyRow(
@@ -145,8 +157,11 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
                     }
                     items(sources, key = { it }) { key ->
                         val network = CommunityFilter.networkOf(key)
+                        val name = if (network != null) netLabel(network) else stringResource(R.string.community_filter_mesh)
+                        // Wie die Netz-Chips der Chatliste: mit der Zahl der Communitys mit Ungelesenem.
+                        val count = unreadBySource[key] ?: 0
                         CommunityChip(
-                            label = if (network != null) netLabel(network) else stringResource(R.string.community_filter_mesh),
+                            label = if (count > 0) "$name $count" else name,
                             selected = active == key,
                             icon = if (network != null) Icons.Outlined.Hub else Icons.Outlined.Groups,
                         ) { filterKey = if (active == key) CommunityFilter.ALL else key }
@@ -166,22 +181,43 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
             }
         }
         items(shown, key = { it.space.id }) { block ->
-            CommunityBlock(block, today, onOpen = { nav.open(Community(block.space.id)) }, onChat = { nav.open(Chat(it)) })
+            val more = unjoined[block.space.id].orEmpty()
+            val hits = remember(block, query, more) { CommunityFilter.hits(block, query, { it.title() }, more) }
+            CommunityBlock(block, today, query, hits, onOpen = { nav.open(Community(block.space.id)) }, onChat = { nav.open(Chat(it)) })
         }
         if (blocks.isEmpty()) {
             item(key = "empty") { EmptyCommunities(paired, canCreate, onNew) }
         } else if (shown.isEmpty()) {
             item(key = "none") {
-                Text(
-                    stringResource(R.string.community_search_none),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
+                Column(
+                    Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.community_search_none),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (filtering) {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = reset) { Text(stringResource(R.string.community_filter_reset)) }
+                    }
+                }
+            }
+        }
+        if (shownHits.isNotEmpty()) {
+            item(key = "hits-title") {
+                Text(
+                    stringResource(R.string.community_search_messages),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                 )
             }
+            items(shownHits, key = { "hit-" + it.id }) { hit -> SearchHitRow(hit, query, today) { nav.open(Chat(hit.conversationId, jumpTo = hit.id)) } }
         }
     }
 }
@@ -212,8 +248,13 @@ private fun CommunityChip(label: String, selected: Boolean, icon: ImageVector? =
     )
 }
 
+/**
+ * Eine Community als Gruppe: Kopf, Ankündigungen, bis zu drei Gruppen, „Alle ansehen“. Beim Suchen ([query]) ist der Treffer im
+ * Namen hervorgehoben; passen Gruppen ([hits]), stehen sie statt der neuesten da – nicht beigetretene mit „Nicht beigetreten“
+ * (Antippen öffnet die Seite der Community).
+ */
 @Composable
-private fun CommunityBlock(block: NetCommunity.Block, today: Long, onOpen: () -> Unit, onChat: (String) -> Unit) {
+private fun CommunityBlock(block: NetCommunity.Block, today: Long, query: String, hits: CommunityFilter.Hits?, onOpen: () -> Unit, onChat: (String) -> Unit) {
     val space = block.space
     val name = space.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.community_title)
     val count = block.groups.size + if (block.announcements != null) 1 else 0
@@ -228,7 +269,7 @@ private fun CommunityBlock(block: NetCommunity.Block, today: Long, onOpen: () ->
             CommunityAvatar(space.avatarPath, 48.dp, name, space.id)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(highlighted(name, query), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Aufgelöste MeshUp-Community (Grabstein): statt der Zahl der Hinweis.
                 val dissolved = NetCommunity.isMesh(space) && !space.active
                 Text(
@@ -247,9 +288,20 @@ private fun CommunityBlock(block: NetCommunity.Block, today: Long, onOpen: () ->
                 onClick = { onChat(a.conversation.id) },
             )
         }
-        block.preview.forEach { r ->
+        (hits?.groups ?: block.preview).forEach { r ->
             val title = r.title()
-            CommunityChatRow(title = title, row = r, today = today, leading = { CommunityGroupAvatar(r, title, r.conversation.id) }, onClick = { onChat(r.conversation.id) })
+            CommunityChatRow(title = title, row = r, today = today, leading = { CommunityGroupAvatar(r, title, r.conversation.id) }, onClick = { onChat(r.conversation.id) }, highlight = query)
+        }
+        hits?.unjoined?.forEach { g ->
+            CommunityChatRow(
+                title = g.name,
+                row = null,
+                today = today,
+                leading = { CommunityGroupAvatar(null, g.name, g.id, path = g.avatar) },
+                subtitle = stringResource(if (g.pending) R.string.community_join_pending else R.string.community_not_joined),
+                onClick = onOpen,
+                highlight = query,
+            )
         }
         Row(
             settingsItemSurface()

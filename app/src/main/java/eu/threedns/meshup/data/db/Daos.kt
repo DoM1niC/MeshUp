@@ -1236,6 +1236,25 @@ interface MessageDao {
     suspend fun searchAll(pattern: String, plain: String, loose: String): List<SearchHit>
 
     /**
+     * Wie [searchAll], nur in Chats einer Community (Ankündigungen und Gruppen – Netz-Space bzw. MeshUp-Community als
+     * parentId) – „Nachrichten in Communitys“ im Reiter Communitys.
+     */
+    @Query(
+        """
+        SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount, m.threadRootId AS thread
+        FROM messages m
+        INNER JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        WHERE m.deleted = 0 AND c.locked = 0 AND c.parentId IS NOT NULL
+          AND EXISTS (SELECT 1 FROM conversations pc WHERE pc.id = c.parentId AND (pc.type = 4 OR pc.netKind = 'space'))
+          AND """ + TEXT_MATCH + """
+        ORDER BY m.timestamp DESC LIMIT 100
+        """,
+    )
+    suspend fun searchCommunities(pattern: String, plain: String, loose: String): List<SearchHit>
+
+    /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
      * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats außer den gesperrten. Neueste zuerst.
      */

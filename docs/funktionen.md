@@ -885,6 +885,14 @@ Matrix-Spaces über die eigene Bridge) mit denselben Bausteinen.
   im Stil der Einstellungen – Kopf mit Bild (abgerundetes Quadrat), Name und „Community · N Gruppen“, „Ankündigungen“
   (Megafon, letzte Nachricht, Zeit, Ungelesene), bis zu drei beigetretene Gruppen und „Alle ansehen“; ohne Communitys eine
   kurze Erklärung. „Neue Community“ unten bzw. im Menü ⋮ – zuerst MeshUp, darunter Netze, die es können
+- **Suchen und filtern:** oben ein Suchfeld (Name, Beschreibung, Namen der Gruppen – bei MeshUp-Communitys auch Gruppen, in
+  denen man nicht ist) und ab zwei Communitys Chips „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz
+  einer, jeweils mit der Zahl der Communitys mit Ungelesenem. Gesucht wird ohne Groß/Klein, Akzente und Umlaute („sud“ findet
+  „Süd“, „strasse“ findet „Straße“ – so sucht jetzt auch die Chatliste nach Namen), Treffer sind hervorgehoben; passen Gruppen,
+  zeigt die Karte genau diese statt der neuesten. Darunter „Nachrichten in Communitys“ (ab zwei Zeichen); nichts gefunden:
+  „Filter zurücksetzen“. Aufgelöste MeshUp-Communitys stehen am Ende und zählen nicht als ungelesen. Ab acht Gruppen hat die
+  Seite einer Community ein eigenes Suchfeld. Am Computer gleich (Esc leert die Suche, Strg+F springt hinein, der Chip bleibt
+  gemerkt); nicht beigetretene Gruppen und die Nachrichtensuche nur in Communitys ab Funktionsstufe 57
 - **Seite einer Community:** Bild (antippen zeigt es groß), Name, Beschreibung, „Mitglieder“ und „Gruppen in dieser
   Community“ – beigetretene und die übrigen mit Mitgliederzahl, „Beitreten“, wo das geht; nach dem Beitritt zu einer
   Community öffnet sich ihre Seite. Admins fügen Gruppen hinzu (neu bzw. eigene vorhandene), entfernen sie aus der Community
@@ -1065,7 +1073,7 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md). Was eine neuere App auf dem Handy braucht, steht mit ihrer Funktionsstufe
-dabei (aktuell Stufe 56); mit älterer App ist es gesperrt und sagt warum.
+dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
 
 - Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,

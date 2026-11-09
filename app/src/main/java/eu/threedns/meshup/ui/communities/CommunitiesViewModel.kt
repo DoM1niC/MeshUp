@@ -5,15 +5,22 @@ import androidx.lifecycle.viewModelScope
 import eu.threedns.meshup.AppContainer
 import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.groups.CommunityInviteRules
+import eu.threedns.meshup.data.db.SearchHit
+import eu.threedns.meshup.networks.CommunityFilter
 import eu.threedns.meshup.networks.NetCommunities
 import eu.threedns.meshup.networks.NetCommunity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
@@ -48,6 +55,31 @@ class CommunitiesViewModel(c: AppContainer) : ViewModel() {
     val invites: StateFlow<List<CommunityInviteEntity>> = stateOf(
         c.communityInvites.observe().onStart { runCatching { c.communityInvites.purge() } }
             .map { CommunityInviteRules.shown(it, System.currentTimeMillis()) }.flowOn(Dispatchers.Default),
+        emptyList(),
+    )
+
+    /**
+     * Gruppen der MeshUp-Communitys, in denen ich nicht bin (Community → Gruppen laut Community-Stand) – die Suche findet sie mit
+     * (networks.CommunityFilter.unjoined).
+     */
+    val unjoined: StateFlow<Map<String, List<NetCommunity.RemoteGroup>>> = stateOf(
+        combine(c.repository.sharedChatList, c.meshCommunities.observeGroups()) { rows, groups ->
+            CommunityFilter.unjoined(groups, rows.associate { it.conversation.id to it.conversation })
+        }.flowOn(Dispatchers.Default),
+        emptyMap(),
+    )
+
+    /**
+     * Suche in den Nachrichten der Community-Chats (ab zwei Zeichen, gedrosselt wie in der Chatliste) – „Nachrichten in
+     * Communitys“ unter den Karten.
+     */
+    val messageQuery = MutableStateFlow("")
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    val messageHits: StateFlow<List<SearchHit>> = stateOf(
+        messageQuery.debounce(250).mapLatest { q ->
+            if (q.trim().length < CommunityFilter.MIN_MESSAGE_QUERY) emptyList() else c.repository.searchCommunityMessages(q)
+        },
         emptyList(),
     )
 

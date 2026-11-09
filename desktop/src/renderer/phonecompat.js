@@ -255,7 +255,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 56;
+  const API_LEVEL = 57;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -453,6 +453,8 @@
     chatNetFilters: 55,
     // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
     groupCalls: 56,
+    // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
+    communitySearch: 57,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

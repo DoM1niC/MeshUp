@@ -1221,7 +1221,13 @@ internal class DesktopApi(
         val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().spaces().filter { !it.locked }.map(DesktopCommunities::spaceRow) else emptyList()
         // Stufe 47: auch die MeshUp-Communitys (DesktopCommunities.meshCommunityFields) – nicht in der Chatliste des Computers.
         val meshCommunities = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) repo.communities?.observeCommunities()?.first().orEmpty().filter { !it.locked } else emptyList()
-        val meshInfo = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) meshInfoOf(meshCommunities) else DesktopCommunities.MeshInfo.NONE
+        val meshInfo = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) {
+            // Stufe 57: dazu die Gruppen, in denen ich nicht bin (Suche am Computer).
+            val chats = if (DesktopCommunities.wantedSearch(session.remoteApiLevel)) all.associate { it.conversation.id to it.conversation } else null
+            meshInfoOf(meshCommunities, chats)
+        } else {
+            DesktopCommunities.MeshInfo.NONE
+        }
         val rows = all.filter { !it.conversation.locked } + spaces + meshCommunities.map(DesktopCommunities::spaceRow)
         val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - (rows.size - meshCommunities.size), eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
         val typing = engine.typing.value
@@ -1262,8 +1268,11 @@ internal class DesktopApi(
         ) to hint
     }
 
-    /** Stufe 47: Gruppen der MeshUp-Communitys [communities] (DesktopCommunities.MeshInfo). */
-    private suspend fun meshInfoOf(communities: List<ConversationEntity>): DesktopCommunities.MeshInfo {
+    /**
+     * Stufe 47: Gruppen der MeshUp-Communitys [communities] (DesktopCommunities.MeshInfo); mit [chats] (Stufe 57, die Chats hier)
+     * dazu je Community die Gruppen, in denen ich nicht bin.
+     */
+    private suspend fun meshInfoOf(communities: List<ConversationEntity>, chats: Map<String, ConversationEntity>? = null): DesktopCommunities.MeshInfo {
         val mesh = repo.communities ?: return DesktopCommunities.MeshInfo.NONE
         val ids = communities.map { it.id }.toSet()
         val entries = db.communities().allGroups().filter { it.communityId in ids }
@@ -1271,6 +1280,7 @@ internal class DesktopApi(
             communityOf = entries.associate { it.groupId to it.communityId },
             announcements = entries.filter { it.announcement }.map { it.groupId }.toSet(),
             adminOf = ids.filter { mesh.isAdmin(it) }.toSet(),
+            unjoined = chats?.let { eu.threedns.meshup.networks.CommunityFilter.unjoined(entries, it) }.orEmpty(),
         )
     }
 
@@ -3226,7 +3236,9 @@ internal class DesktopApi(
             val threads = JsonObject(inThreads.associate { it.id to JsonPrimitive(it.threadRootId) })
             return obj("ids" to JsonArray(ids.map { JsonPrimitive(it) }), "threads" to threads)
         }
-        val hits = repo.searchAll(query).first().take(MAX_HITS).map { h ->
+        // Stufe 57: nur in Chats einer Community („Nachrichten in Communitys“ der Übersicht).
+        val found = if (request.bool("communities") == true) repo.searchCommunityMessages(query) else repo.searchAll(query).first()
+        val hits = found.take(MAX_HITS).map { h ->
             val group = h.type == ConversationType.GROUP
             obj(
                 "id" to h.id,

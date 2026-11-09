@@ -1,6 +1,7 @@
 package eu.threedns.meshup.networks
 
 import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.CommunityGroupEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.share.ChatFixtures
@@ -59,6 +60,73 @@ class CommunityFilterTest {
         assertTrue(names("gibtsnicht").isEmpty())
         // Suche und Filter zusammen.
         assertTrue(CommunityFilter.apply(all, "net:matrix", "training", title).isEmpty())
+    }
+
+    @Test
+    fun foldedSearch() {
+        val sued = NetCommunity.Block(mesh("s", "Lauftreff Süd", description = "Fußball und Straßenlauf"), null, emptyList())
+        val names = { q: String -> CommunityFilter.apply(listOf(sued), CommunityFilter.ALL, q, title).map { it.space.title } }
+        assertEquals(listOf("Lauftreff Süd"), names("sud"))
+        assertEquals(listOf("Lauftreff Süd"), names("FUSSBALL"))
+        assertEquals(listOf("Lauftreff Süd"), names("strassenlauf"))
+    }
+
+    @Test
+    fun hitsShowMatchingGroupsInsteadOfNewest() {
+        val many = NetCommunity.Block(
+            mesh("v", "Verein"),
+            group("v0", "Verein"),
+            listOf(group("v1", "Vorstand"), group("v2", "Jugend"), group("v3", "Senioren"), group("v4", "Jugendtraining")),
+        )
+        // Nur der Name der Community passt: normale Vorschau.
+        assertNull(CommunityFilter.hits(many, "verein", title))
+        assertNull(CommunityFilter.hits(many, "", title))
+        // Passende Gruppen statt der neuesten – auch die vierte.
+        assertEquals(listOf("Jugend", "Jugendtraining"), CommunityFilter.hits(many, "jugend", title)!!.groups.map { it.conversation.title })
+        // Nicht beigetretene Gruppen (MeshUp, Community-Stand) werden gefunden.
+        val other = NetCommunity.RemoteGroup("x1", null, "Lauftreff Süd", defaultSub = false, joined = false)
+        val hits = CommunityFilter.hits(many, "sud", title, listOf(other))!!
+        assertTrue(hits.groups.isEmpty())
+        assertEquals(listOf("Lauftreff Süd"), hits.unjoined.map { it.name })
+        assertEquals(listOf("Verein"), CommunityFilter.apply(listOf(many), CommunityFilter.ALL, "sud", title, mapOf("v" to listOf(other))).map { it.space.title })
+        assertTrue(CommunityFilter.apply(listOf(many), CommunityFilter.ALL, "sud", title).isEmpty())
+    }
+
+    @Test
+    fun unjoinedFromTheCommunityState() {
+        val entries = listOf(
+            CommunityGroupEntity("c", "ann", "Familie", "", 1, announcement = true, position = 0),
+            CommunityGroupEntity("c", "c1", "Urlaubsplanung", "", 3, announcement = false, position = 1),
+            CommunityGroupEntity("c", "c2", "Geburtstage", "", 4, announcement = false, position = 2),
+            CommunityGroupEntity("d", "d1", "", "", 0, announcement = false, position = 1),
+        )
+        val joined = ConversationEntity(id = "c1", type = ConversationType.GROUP, title = "Urlaubsplanung", createdAt = 0, lastActivity = 0, groupVersion = 5)
+        val pending = ConversationEntity(id = "c2", type = ConversationType.GROUP, title = "Geburtstage", createdAt = 0, lastActivity = 0, active = false, groupVersion = 0)
+        val out = CommunityFilter.unjoined(entries, mapOf("c1" to joined, "c2" to pending))
+        assertEquals("ohne Ankündigungen, beigetretene und namenlose", listOf("Geburtstage"), out["c"]?.map { it.name })
+        assertTrue(out["c"]!!.single().pending)
+        assertNull(out["d"])
+    }
+
+    @Test
+    fun unreadPerSourceWithoutDissolved() {
+        val dissolved = NetCommunity.Block(mesh("z", "Alt").copy(active = false), null, listOf(group("z1", "Alte Gruppe", unread = 4)))
+        val unreadMesh = NetCommunity.Block(mesh("m", "Neu"), null, listOf(group("m1", "Neu", unread = 1)))
+        val blocks = listOf(verein, graphene, familie, dissolved, unreadMesh)
+        assertEquals(mapOf("net:whatsapp" to 1, CommunityFilter.MESH to 1), CommunityFilter.unreadBySource(blocks))
+        assertEquals("aufgelöste zählen nicht", 2, CommunityFilter.unreadCount(blocks))
+        assertEquals(listOf("Sportverein", "Neu"), CommunityFilter.apply(blocks, CommunityFilter.UNREAD, "", title).map { it.space.title })
+        // Aufgelöste ans Ende der Übersicht.
+        val overview = NetCommunity.overview(emptyList(), emptyList(), listOf(dissolved.space.copy(lastActivity = 99), unreadMesh.space), emptyList())
+        assertEquals(listOf("Neu", "Alt"), overview.map { it.space.title })
+    }
+
+    @Test
+    fun pageEntriesAndChatIds() {
+        val entries = listOf("Ankündigungen", "Lauftreff Süd", "Intervall")
+        assertEquals(listOf("Lauftreff Süd"), CommunityFilter.filterEntries(entries, "sud") { it })
+        assertEquals(entries, CommunityFilter.filterEntries(entries, " ") { it })
+        assertEquals(setOf("x:bbbbbbbb:c0", "x:bbbbbbbb:c1"), CommunityFilter.chatIds(listOf(familie)))
     }
 
     @Test

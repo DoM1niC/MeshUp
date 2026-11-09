@@ -87,4 +87,8 @@
     <string name="community_search_none">No communities found</string>
     <string name="community_filter_mesh">MeshUp</string>
     <string name="community_filters">Filter communities</string>
+    <string name="community_filter_reset">Reset filter</string>
+    <string name="community_search_messages">Messages in communities</string>
+    <string name="community_search_groups_hint">Search groups</string>
+    <string name="community_search_groups_none">No groups found</string>
 </resources>

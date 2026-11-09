@@ -201,6 +201,13 @@ Was geht:
   Admins sehen in der Gruppeninfo unter „Gruppeneinstellungen“ den Schalter „Gruppenanrufe“ (auch in Ankündigungsgruppen,
   dort zunächst aus; „chatInfo“ `groupSettings.calls`/`canCalls`, „community“ `settings {chat, calls}`). Ältere Handys: kein
   Schalter, Knöpfe wie bisher. E2E: `tools/mesh-community-e2e.js`
+- **Suche in den Communitys** (Übersicht ohne neue Stufe; ab Funktionsstufe 57 des Handys, Funktion `communitySearch`, auch
+  nicht beigetretene Gruppen und Nachrichten nur aus Community-Chats): Suchfeld und Chips „Alle“, „Ungelesen“, „MeshUp“ und je
+  Netz einer (mit Zahl der Communitys mit Ungelesenem; der Chip bleibt in localStorage gemerkt), gefaltet gesucht
+  (`textfold.js`: „sud“ findet „Süd“ – auch die Namenssuche der Chatliste), Treffer in Namen hervorgehoben, passende Gruppen
+  statt der neuesten in der Karte, „Nachrichten in Communitys“ („search“ mit `communities: true`), „Filter zurücksetzen“, Esc
+  leert die Suche, Strg+F springt hinein; aufgelöste MeshUp-Communitys am Ende. Ab acht Gruppen hat die Seite einer Community
+  ein Suchfeld. MeshUp-Communitys tragen ab Stufe 57 `groupNames` (`[{id, name}]`). E2E: `tools/mesh-community-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

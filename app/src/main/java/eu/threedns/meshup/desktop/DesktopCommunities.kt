@@ -3,6 +3,7 @@ package eu.threedns.meshup.desktop
 import eu.threedns.meshup.data.db.ChatListRow
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.networks.NetCommunity
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -154,25 +155,44 @@ internal object DesktopCommunities {
     /** Bekommt dieser Computer die Communitys in „chats“? Erst ab [API] – ältere zeigten sie als Chat. */
     fun wanted(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API
 
+    /**
+     * Stufe 57: Suche in den Communitys – MeshUp-Communitys tragen `groupNames` (Gruppen, in denen ich nicht bin), „search“ nimmt
+     * `communities: true` (nur Chats einer Community).
+     */
+    const val API_SEARCH = 57
+
+    /** Bekommt dieser Computer `groupNames` an MeshUp-Communitys? Erst ab [API_SEARCH]. */
+    fun wantedSearch(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_SEARCH
+
     /** Bekommt dieser Computer MeshUp-Communitys und ihre Felder an Gruppen? Erst ab [API_MESH]. */
     fun wantedMesh(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_MESH
 
     /**
      * Was „chats“ über MeshUp-Communitys braucht: [communityOf] = Gruppe → Community (nur Gruppen, die eine bekannte Community
-     * nennt), [announcements] = Ankündigungsgruppen, [adminOf] = Communitys, in denen ich Admin bin.
+     * nennt), [announcements] = Ankündigungsgruppen, [adminOf] = Communitys, in denen ich Admin bin, [unjoined] (Stufe 57) = je
+     * Community die Gruppen, in denen ich nicht bin (networks.CommunityFilter.unjoined).
      */
-    data class MeshInfo(val communityOf: Map<String, String>, val announcements: Set<String>, val adminOf: Set<String>) {
+    data class MeshInfo(
+        val communityOf: Map<String, String>,
+        val announcements: Set<String>,
+        val adminOf: Set<String>,
+        val unjoined: Map<String, List<eu.threedns.meshup.networks.NetCommunity.RemoteGroup>> = emptyMap(),
+    ) {
         companion object {
             val NONE = MeshInfo(emptyMap(), emptySet(), emptySet())
         }
     }
 
-    /** Felder einer MeshUp-Community in „chats“ (Stufe 47; `dissolved` seit Stufe 53 – aufgelöst, Grabstein). */
+    /**
+     * Felder einer MeshUp-Community in „chats“ (Stufe 47; `dissolved` seit Stufe 53 – aufgelöst, Grabstein; `groupNames` seit
+     * Stufe 57 – Gruppen, in denen ich nicht bin, `[{id, name}]`, für die Suche; fehlt ohne solche).
+     */
     fun meshCommunityFields(c: ConversationEntity, info: MeshInfo): Array<Pair<String, Any?>> = arrayOf(
         "community" to true,
         "selfAdmin" to (c.id in info.adminOf && c.active),
         "topic" to c.description,
         "dissolved" to (!c.active).takeIf { it },
+        "groupNames" to info.unjoined[c.id]?.takeIf { it.isNotEmpty() }?.let { list -> JsonArray(list.map { obj("id" to it.id, "name" to it.name) }) },
     )
 
     /**
