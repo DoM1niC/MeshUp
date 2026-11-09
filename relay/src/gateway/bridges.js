@@ -80,6 +80,9 @@ const COMMAND_FEATURES = {
   community_join: 'community.v1',
   group_settings: 'community.v1',
   group_info: 'community.v1',
+  // Seit Bridge-Link 1.26: Einladungslink einer Community ({chatId, reset?} → {link, resettable, joinRule?}). Dazu braucht
+  // member mit invite an einer Community communitymembers.v1 (chatFeature, nach der Art des Chats im Spiegel).
+  community_invite_link: 'communitymembers.v1',
 };
 
 /** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23). */
@@ -101,6 +104,8 @@ const COMMAND_TIMEOUTS = {
   community_join: 60000,
   group_settings: 60000,
   group_info: 60000,
+  // Seit Bridge-Link 1.26 (communitymembers.v1).
+  community_invite_link: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */
@@ -110,6 +115,18 @@ function requiredFeature(t, body = {}) {
     return COMMAND_FEATURES[body?.cmd] || null;
   }
   return REQUEST_FEATURES[t] || null;
+}
+
+/**
+ * Feature, das eine Anfrage nach der Art ihres Chats braucht (null = keins): member mit invite an einer Community (kind space,
+ * Bridge-Link 1.26) braucht communitymembers.v1 – eine ältere Bridge kennt dort keine Mitgliederverwaltung. kindOf(chatId)
+ * liefert die Art des Chats aus dem Spiegel des Gateways.
+ */
+function chatFeature(t, body = {}, kindOf = () => null) {
+  if (t !== 'net.cmd' || body?.cmd !== 'member') return null;
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  if (args.action === 'invite' && typeof args.chatId === 'string' && kindOf(args.chatId) === 'space') return 'communitymembers.v1';
+  return null;
 }
 
 /**
@@ -629,4 +646,4 @@ class Bridges {
   }
 }
 
-module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, requestTimeout, DEFAULT_SOCKET, NAME };
+module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, chatFeature, requestTimeout, DEFAULT_SOCKET, NAME };

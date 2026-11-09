@@ -59,7 +59,7 @@ const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC }
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES, LINK_ONLY } = require('./bridgelink');
 const { NetCallSwitch } = require('./calls');
-const { Bridges, bridgeConfigs, requiredFeature, requestTimeout } = require('./bridges');
+const { Bridges, bridgeConfigs, requiredFeature, chatFeature, requestTimeout } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
 const { GatewayState, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
@@ -1302,7 +1302,8 @@ class Gateway {
    * der ihr Netz nennt); Chat-IDs in beide Richtungen übersetzt (bridges.js). Liefert result.data, wirft LinkError.
    */
   async requestVia(conn, t, body = {}, opts = undefined) {
-    const problem = conn.check(requiredFeature(t, body));
+    // Dazu, was die Art des Chats verlangt (member invite an einer Community: communitymembers.v1, Bridge-Link 1.26).
+    const problem = conn.check(requiredFeature(t, body)) || conn.check(chatFeature(t, body, (id) => this.state.data.chats[id]?.kind));
     if (problem) throw new LinkError(problem);
     // Befehle, auf die die Bridge länger warten darf (block, search_users, poll_results: 60 s, bridges.js).
     const timeoutMs = opts ? null : requestTimeout(t, body);

@@ -253,7 +253,8 @@ test('memberCount: nur brauchbare Zahlen, ohne Angabe 0 – und ohne das Feld by
 });
 
 /** Vektoren der Bridge (Bridge-Link 1.14, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
-const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('member'));
+// Ohne die von 1.26 (communitymembers.v1, Mitglieder einer Community – gateway-communitymembers.test.js).
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('member') && !/^1\.26/.test(v.comment));
 
 test('Vektoren der Bridge: net.chat mit Rollen, Gebannten, Eingeladenen, member_actions und memberCount kommt 1:1 an', () => {
   const chats = BRIDGE.filter((v) => v.type === 'net.chat');
