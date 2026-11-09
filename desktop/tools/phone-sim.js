@@ -1941,6 +1941,8 @@ class DemoCommunities {
     this.joinable = false;
     this.feature = true;
     // Stufe 53: Bilder nicht beigetretener Gruppen; Entfernen aus der Community nur, wo das Netz „remove“ nennt (Matrix).
+    // Stufe 60: Moderatoren in Netz-Communitys (Bridge-Link 1.30, Matrix) – roles am Mitglied, memberRole mit moderator.
+    this.modsApi = false;
     this.gapsApi = false;
     this.removable = false;
     const now = Date.now();
@@ -2080,8 +2082,25 @@ class DemoCommunities {
       case 'contacts':
         return { contacts: this.contacts.map((c) => ({ ...c })) };
       // Stufe 50: Mitglieder sehen und einladen.
-      case 'members':
-        return { members: this.roster.map((m) => ({ ...m })), count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature, canRemove: this.gapsApi && this.removable };
+      case 'members': {
+        // Stufe 60: was ich an der Rolle ändern darf – wie CommunityMembers.roleActions mit Moderatoren (Matrix-Space).
+        const roles = (m) => {
+          if (m.mine || m.invited || m.anonymous) return [];
+          if (m.role === 'admin') return ['demote'];
+          return m.role === 'moderator' ? ['promote', 'unmoderator'] : ['promote', 'moderator'];
+        };
+        const members = this.roster.map((m) => ({ ...m, ...(this.modsApi ? { roles: roles(m) } : {}) }));
+        return { members, count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature, canRemove: this.gapsApi && this.removable };
+      }
+      // Stufe 58/60: Rolle am Mitglied der Community (admin bzw. moderator).
+      case 'memberRole': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!this.modsApi || !m) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.moderator === 'boolean') m.role = req.moderator ? 'moderator' : 'member';
+        else if (typeof req.admin === 'boolean') m.role = req.admin ? 'admin' : 'member';
+        else this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        return {};
+      }
       // Stufe 53: aus der Community entfernen (Netz: member kick am space über die Bridge).
       case 'removeInfo':
         if (!this.removable) this.fail('Nicht erlaubt', 'NOT_ALLOWED');

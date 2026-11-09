@@ -372,6 +372,27 @@ async function main() {
     cm.removable = false;
     cm.remote.pop();
 
+    // Stufe 60 (Bridge-Link 1.30, Matrix-Space): Moderatoren der Community ernennen und absetzen – was geht, sagt das Handy (roles).
+    cm.modsApi = true;
+    await page.eval(`(() => { S.app.phoneApi = 60; COMM.members.clear(); openCommunity('${SPACE}'); return true; })()`);
+    await waitFor('Mitglieder 60', () => page.eval("!!COMM.members.get(COMM.page)?.r?.members?.some((m) => Array.isArray(m.roles))"), 4000).catch(() => false);
+    const beaMenu = () => page.eval("(() => { const r = [...document.querySelectorAll('.community-page .community-member')].find((x) => x.textContent.includes('Bea Brandt')); r.click(); return [...document.querySelectorAll('.menu.community-member-menu:not(.leaving) button')].map((b) => b.textContent); })()");
+    const beaItems = await beaMenu();
+    check('Stufe 60: an Bea „Zum Admin machen“ und „Zum Moderator machen“', beaItems.includes('Zum Admin machen') && beaItems.includes('Zum Moderator machen'), beaItems.join('|'));
+    await page.eval("[...document.querySelectorAll('.menu.community-member-menu:not(.leaving) button')].find((b) => b.textContent === 'Zum Moderator machen').click()");
+    await waitFor('memberRole', () => last('memberRole'), 4000).catch(() => false);
+    check('… memberRole mit moderator: true', JSON.stringify(last('memberRole')) === JSON.stringify({ action: 'memberRole', chat: SPACE, member: 'x:ac8bed5d:whatsapp:lid-10', moderator: true }), JSON.stringify(last('memberRole')));
+    check('… Bea steht danach als Moderator da', await waitFor('Bea Moderator', () => page.eval("/Moderator/.test([...document.querySelectorAll('.community-page .community-member')].find((x) => x.textContent.includes('Bea Brandt'))?.textContent || '')"), 4000).catch(() => false));
+    const beaMod = await beaMenu();
+    check('… jetzt „Als Moderator entfernen“ statt „Zum Moderator machen“', beaMod.includes('Als Moderator entfernen') && !beaMod.includes('Zum Moderator machen'), beaMod.join('|'));
+    await page.eval("[...document.querySelectorAll('.menu.community-member-menu:not(.leaving) button')].find((b) => b.textContent === 'Als Moderator entfernen').click()");
+    await waitFor('memberRole aus', () => last('memberRole')?.moderator === false, 4000).catch(() => false);
+    check('… memberRole mit moderator: false', last('memberRole')?.moderator === false, JSON.stringify(last('memberRole')));
+    await page.eval('(() => { S.app.phoneApi = 58; return true; })()');
+    check('Handy unter Stufe 60: Moderator-Einträge gesperrt', !(await page.eval("canUse('netModerators')")));
+    await page.eval('closeFloating(); true');
+    cm.modsApi = false;
+
     // Ältere Handys (unter Stufe 50): keine Mitglieder auf der Seite.
     await page.eval(`(() => { S.app.phoneApi = 46; COMM.groups.clear(); openCommunity('${SPACE}'); return true; })()`);
     await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page')"), 3000);

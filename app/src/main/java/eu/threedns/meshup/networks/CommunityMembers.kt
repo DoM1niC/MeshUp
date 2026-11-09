@@ -82,14 +82,23 @@ object CommunityMembers {
      * machen“) bzw. [NetMembers.DEMOTE] („Als Admin entfernen“). Nie an mir selbst, an Eingeladenen und anonymen Mitgliedern.
      * MeshUp ([native]): Admins der Community = Admins der Ankündigungsgruppe (data.MeshCommunities.syncAdmins), also über sie.
      * Netze nur, wenn die Bridge es dort kann ([netCan] – community.v1, „promote“ in caps.communityCmds); ein Matrix-Moderator
-     * kann zum Admin werden oder seine Rolle verlieren.
+     * kann zum Admin werden oder seine Rolle verlieren. [netModerators] = das Netz kann Moderatoren ernennen (Bridge-Link 1.30,
+     * „moderator“ in caps.communityCmds – Matrix): dann bekommt ein Mitglied ohne Rolle dazu [NetMembers.SET_MODERATOR], ein
+     * Moderator [NetMembers.UNSET_MODERATOR] statt [NetMembers.DEMOTE].
      */
-    fun roleActions(m: Member, admin: Boolean, native: Boolean, netCan: Boolean): List<String> {
-        if (!admin || m.mine || m.invited || m.anonymous || (!native && !netCan)) return emptyList()
+    fun roleActions(m: Member, admin: Boolean, native: Boolean, netCan: Boolean, netModerators: Boolean = false): List<String> {
+        if (!admin || m.mine || m.invited || m.anonymous) return emptyList()
+        val mods = !native && netModerators
+        if (!native && !netCan && !mods) return emptyList()
+        val promote = NetMembers.PROMOTE.takeIf { native || netCan }
         return when (m.role) {
-            Role.ADMIN -> listOf(NetMembers.DEMOTE)
-            Role.MODERATOR -> if (native) listOf(NetMembers.PROMOTE) else listOf(NetMembers.PROMOTE, NetMembers.DEMOTE)
-            Role.MEMBER -> listOf(NetMembers.PROMOTE)
+            Role.ADMIN -> listOfNotNull(NetMembers.DEMOTE.takeIf { native || netCan })
+            Role.MODERATOR -> when {
+                native -> listOf(NetMembers.PROMOTE)
+                mods -> listOfNotNull(promote, NetMembers.UNSET_MODERATOR)
+                else -> listOf(NetMembers.PROMOTE, NetMembers.DEMOTE)
+            }
+            Role.MEMBER -> listOfNotNull(promote, NetMembers.SET_MODERATOR.takeIf { mods })
         }
     }
 

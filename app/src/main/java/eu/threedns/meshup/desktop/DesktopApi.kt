@@ -3096,6 +3096,8 @@ internal class DesktopApi(
                     obj(
                         "name" to (mm.name.takeIf { it.isNotBlank() } ?: repo.displayName(mm.memberKey)),
                         "admin" to mm.admin,
+                        // Stufe 60: Moderator laut Bridge (Matrix, Stufe 50 bis unter 100) – „Moderator“ statt „Admin“.
+                        *(if (mm.moderator) arrayOf("moderator" to true) else emptyArray()),
                         "me" to mine,
                         "key" to mm.memberKey,
                         "avatarId" to pictures[mm.memberKey]?.let(session::register),
@@ -3825,6 +3827,10 @@ internal class DesktopApi(
         // Stufe 58: Admins ernennen bzw. absetzen – MeshUp über die Ankündigungsgruppe, Netze laut communityCmds `promote`.
         suspend fun canRoles(): Boolean =
             target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.PROMOTE))
+        // Stufe 60: Moderatoren in Netz-Communitys – nur, wo communityCmds `moderator` nennt (Bridge-Link 1.30, Matrix).
+        suspend fun canNetModerators(): Boolean =
+            !native && DesktopCommunities.wantedNetModerators(session.remoteApiLevel) && target.active && admin &&
+                networks!!.communities.can(target, nc.MODERATOR)
         return when (action) {
             DesktopCommunities.MEMBERS -> {
                 val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
@@ -3849,6 +3855,10 @@ internal class DesktopApi(
                 }
                 val roles = DesktopCommunities.wantedRoles(session.remoteApiLevel)
                 val rolesAllowed = roles && canRoles()
+                val netMods = roles && canNetModerators()
+                // Stufe 58/60: was ich an der Rolle ändern darf (Admin; bei Matrix-Spaces auch Moderator).
+                fun roleList(m: eu.threedns.meshup.networks.CommunityMembers.Member): JsonArray =
+                    JsonArray(members.roleActions(m, rolesAllowed || netMods, native, netCan = rolesAllowed, netModerators = netMods).map { JsonPrimitive(it) })
                 fun picture(m: eu.threedns.meshup.networks.CommunityMembers.Member): String? = when {
                     m.mine -> profile.avatarPath
                     m.anonymous -> null
@@ -3862,7 +3872,7 @@ internal class DesktopApi(
                                 "key" to m.key, "name" to m.name, "role" to DesktopCommunities.roleName(m.role), "mine" to m.mine,
                                 "invited" to m.invited, "anonymous" to m.anonymous, "avatarId" to picture(m)?.let(session::register),
                                 "declined" to m.declined,
-                                *(if (roles) arrayOf("roles" to JsonArray(members.roleActions(m, rolesAllowed, native, netCan = rolesAllowed).map { JsonPrimitive(it) })) else emptyArray()),
+                                *(if (roles) arrayOf("roles" to roleList(m)) else emptyArray()),
                             )
                         },
                     ),
@@ -3875,6 +3885,12 @@ internal class DesktopApi(
             }
             DesktopCommunities.MEMBER_ROLE -> {
                 val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                // Stufe 60: statt `admin` auch `moderator` – Moderatoren in Netz-Communitys (Bridge-Link 1.30).
+                (request["moderator"] as? JsonPrimitive)?.booleanOrNull?.let { on ->
+                    if (!canNetModerators() || member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_not_allowed)
+                    val modAction = if (on) eu.threedns.meshup.networks.NetMembers.SET_MODERATOR else eu.threedns.meshup.networks.NetMembers.UNSET_MODERATOR
+                    return communityWait({ networks!!.memberAction(target, member, modAction) }) { obj() }
+                }
                 val promote = (request["admin"] as? JsonPrimitive)?.booleanOrNull ?: fail(R.string.desktop_error_bad_request)
                 if (!canRoles() || member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_not_allowed)
                 if (native) {

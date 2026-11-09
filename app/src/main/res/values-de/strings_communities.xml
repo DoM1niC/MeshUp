@@ -75,6 +75,10 @@
     <string name="net_member_demote">Als Admin entfernen</string>
     <string name="net_member_promote_failed">%1$s konnte nicht zum Admin gemacht werden: %2$s</string>
     <string name="net_member_demote_failed">%1$s konnte nicht als Admin entfernt werden: %2$s</string>
+    <string name="net_member_moderator">Zum Moderator machen</string>
+    <string name="net_member_unmoderator">Als Moderator entfernen</string>
+    <string name="net_member_moderator_failed">%1$s konnte nicht zum Moderator gemacht werden: %2$s</string>
+    <string name="net_member_unmoderator_failed">%1$s konnte nicht als Moderator entfernt werden: %2$s</string>
     <string name="community_error_members">Wähle mindestens ein Mitglied</string>
     <string name="community_error_too_large">Das Bild ist zu groß</string>
     <string name="community_not_joined_hint">Nicht beigetreten · am Handy in %1$s beitreten</string>
@@ -93,4 +97,6 @@
     <string name="community_search_groups_none">Keine Gruppen gefunden</string>
     <string name="community_member_promoted">%1$s ist jetzt Admin der Community</string>
     <string name="community_member_demoted">%1$s ist kein Admin der Community mehr</string>
+    <string name="community_member_moderated">%1$s ist jetzt Moderator der Community</string>
+    <string name="community_member_unmoderated">%1$s ist kein Moderator der Community mehr</string>
 </resources>

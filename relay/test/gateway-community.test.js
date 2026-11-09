@@ -275,6 +275,11 @@ test('Feature und Frist je Befehl', () => {
   assert.equal(requiredFeature('net.cmd', { cmd: 'member', args: { action: 'promote' } }), 'community.v1');
   assert.equal(requiredFeature('net.cmd', { cmd: 'member', args: { action: 'demote' } }), 'community.v1');
   assert.equal(requestTimeout('net.cmd', { cmd: 'member', args: { action: 'demote' } }), 60000);
+  // Bridge-Link 1.30: Moderatoren wie promote/demote.
+  for (const action of ['moderator', 'unmoderator']) {
+    assert.equal(requiredFeature('net.cmd', { cmd: 'member', args: { action } }), 'community.v1', action);
+    assert.equal(requestTimeout('net.cmd', { cmd: 'member', args: { action } }), 60000, action);
+  }
 });
 
 test('Zwei Bridges: nach chatId bzw. parent an die zuständige, Chat-IDs in groups[] übersetzt', async (t) => {

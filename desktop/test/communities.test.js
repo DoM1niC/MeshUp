@@ -297,3 +297,15 @@ test('Runde 2: gefaltete Suche, Treffergruppen, nicht beigetretene, Zahlen je Qu
   assert.deepEqual([...M.chatIds([lauf])], ['g3']);
   assert.ok(M.passes(sport, 'net:whatsapp') && !M.passes(sport, 'mesh'));
 });
+
+test('Stufe 60: Moderatoren in Netz-Communitys – nur wo communityCmds sie nennt (Bridge-Link 1.30, Matrix)', () => {
+  assert.equal(C.FEATURE_LEVEL.netModerators, 60);
+  assert.ok(!C.supports(59, 'netModerators') && C.supports(60, 'netModerators'));
+  for (const cmd of ['moderator', 'unmoderator']) {
+    // Ohne Liste nie (WhatsApp, Signal …) – anders als die Befehle von 1.23.
+    assert.ok(!M.can(space('s', 'WA'), cmd), cmd);
+    assert.ok(M.can(space('s', 'Matrix', { network: 'matrix', netCaps: { community: true, communityCmds: ['promote', 'moderator', 'unmoderator'] } }), cmd), cmd);
+    assert.ok(!M.can(space('s', 'Matrix', { network: 'matrix', netCaps: { community: true, communityCmds: ['promote'] } }), cmd), cmd);
+  }
+  assert.ok(M.can(space('s', 'WA'), 'promote'), 'promote ohne Liste weiter ja');
+});

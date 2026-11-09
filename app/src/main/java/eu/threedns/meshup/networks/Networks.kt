@@ -2860,6 +2860,8 @@ class Networks(
             role = role,
             // Admins ernennen: mit community.v1, wenn das Netz „promote“ kann (caps.communityCmds, ohne Liste immer).
             community = bridge != null && NetCommunity.can(NetCommunity.PROMOTE, featuresOf(bridge), networkCaps(bridge, conv.network)),
+            // Moderatoren (Bridge-Link 1.30): nur, wo communityCmds „moderator“ nennt (Matrix).
+            moderators = bridge != null && NetCommunity.can(NetCommunity.MODERATOR, featuresOf(bridge), networkCaps(bridge, conv.network)),
         )
     }
 
@@ -2940,8 +2942,10 @@ class Networks(
                             val joined = db.groups().members(conv.id).mapTo(HashSet()) { it.memberKey }
                             val banned = db.groups().bans(conv.id).mapTo(HashSet()) { it.memberKey }
                             val invited = _invited.value[conv.id].orEmpty().mapTo(HashSet()) { it.key }
-                            val admins = db.groups().members(conv.id).filter { it.admin }.mapTo(HashSet()) { it.memberKey }
-                            NetMembers.settled(action, memberKey, joined, banned, invited, admins) || action == NetMembers.INVITE && version > before
+                            val stored = db.groups().members(conv.id)
+                            val admins = stored.filter { it.admin }.mapTo(HashSet()) { it.memberKey }
+                            val moderators = stored.filter { it.moderator }.mapTo(HashSet()) { it.memberKey }
+                            NetMembers.settled(action, memberKey, joined, banned, invited, admins, moderators) || action == NetMembers.INVITE && version > before
                         }
                     }
                 }

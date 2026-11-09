@@ -441,10 +441,11 @@ function netMemberRow(c, info, mm, actions) {
     { class: 'member-row', 'data-key': mm.key ?? '' },
     avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null),
     h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)),
-    mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+    // Stufe 60: Moderator laut Bridge (Matrix) – „Moderator“ statt „Admin“.
+    mm.moderator ? h('span', { class: 'chip member-moderator' }, t('community_member_moderator')) : mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
   );
   const canMessage = !!mm.key && canUse('mentions');
-  const manage = actions.includes('kick') || actions.includes('ban') || actions.includes('promote') || actions.includes('demote');
+  const manage = ['kick', 'ban', 'promote', 'demote', 'moderator', 'unmoderator'].some((a) => actions.includes(a));
   if (mm.me || !(canMessage || manage)) return row;
   row.classList.add('clickable');
   row.tabIndex = 0;
@@ -468,6 +469,7 @@ function netMemberRow(c, info, mm, actions) {
 
 function netMemberMenu(c, info, mm, actions, anchor) {
   closeFloating();
+  const mods = canUse('netModerators');
   const item = (label, fn, cls = '') =>
     h(
       'button',
@@ -486,9 +488,13 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       { class: 'menu' },
       mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
       mm.key && canUse('memberInfo') ? item(t('view_info'), () => openMemberInfo(c.id, mm)) : null,
-      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage.
-      actions.includes('promote') && !mm.admin ? item(t('net_member_promote'), () => runNetMember(c, mm, 'promote')) : null,
-      actions.includes('demote') && mm.admin ? item(t('net_member_demote'), () => runNetMember(c, mm, 'demote')) : null,
+      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage. Ein Moderator (Stufe 60) kann
+      // zum Admin werden; „Als Admin entfernen“ nur an echten Admins, wenn es Moderatoren gibt.
+      actions.includes('promote') && (!mm.admin || mm.moderator) ? item(t('net_member_promote'), () => runNetMember(c, mm, 'promote')) : null,
+      actions.includes('demote') && mm.admin && !(mm.moderator && mods) ? item(t('net_member_demote'), () => runNetMember(c, mm, 'demote')) : null,
+      // Stufe 60 (Bridge-Link 1.30, Matrix): Moderatoren ernennen bzw. absetzen – ohne Rückfrage.
+      mods && actions.includes('moderator') && !mm.admin ? item(t('net_member_moderator'), () => runNetMember(c, mm, 'moderator'), 'member-moderator-on') : null,
+      mods && actions.includes('unmoderator') && mm.moderator ? item(t('net_member_unmoderator'), () => runNetMember(c, mm, 'unmoderator'), 'member-moderator-off') : null,
       actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
       actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
     ),

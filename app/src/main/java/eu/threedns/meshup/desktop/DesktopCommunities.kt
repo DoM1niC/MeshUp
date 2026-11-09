@@ -77,6 +77,10 @@ import kotlinx.serialization.json.contentOrNull
  * Matrix-Moderatoren beides; networks.CommunityMembers.roleActions – leer, wo ich es nicht darf); [MEMBER_ROLE]
  * `{chat, member, admin}` → `{}` (MeshUp: Admin der Ankündigungsgruppe, die Admins der Community ziehen nach; Netz: „member“
  * promote/demote am Space, `{pending: true}` nach [WAIT_MS]).
+ *
+ * Stufe 60 – Moderatoren in Netz-Communitys (Bridge-Link 1.30, nur wo `communityCmds` „moderator“ nennt – Matrix): `roles` am
+ * Mitglied kennt dazu „moderator“ bzw. „unmoderator“; [MEMBER_ROLE] nimmt statt `admin` auch `moderator` (true/false) – „member“
+ * moderator/unmoderator am Space. MeshUp-Communitys: NOT_ALLOWED.
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
@@ -129,6 +133,11 @@ internal object DesktopCommunities {
     const val API_ROLES = 58
 
     fun wantedRoles(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_ROLES
+
+    /** Ab dieser Stufe (phonecompat.js „netModerators“): Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30). */
+    const val API_NET_MODERATORS = 60
+
+    fun wantedNetModerators(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_NET_MODERATORS
 
     /** Mitglieder-Anfragen von Stufe 53 (nur an Computer ab [API_GAPS]). */
     val GAP_ACTIONS = setOf(REMOVE_INFO, REMOVE_MEMBER)
