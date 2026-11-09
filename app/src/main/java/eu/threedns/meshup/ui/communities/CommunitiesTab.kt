@@ -103,9 +103,25 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
             }
         }
     }
-    // Suche und Filter-Chips (networks.CommunityFilter): Suchtext und Chip bleiben beim Wechsel der Reiter erhalten.
+    // Suche und Filter-Chips (networks.CommunityFilter): Suchtext und Chip bleiben beim Wechsel der Reiter erhalten, der Chip
+    // auch über Neustarts (wie der Filter der Chatliste) – einmal im Hintergrund gelesen. Gemerkt bleibt er auch, solange es
+    // seine Communitys noch nicht gibt (die Übersicht lädt beim Start kurz); dann gilt nur „Alle“ (CommunityFilter.active).
     var query by rememberSaveable { mutableStateOf("") }
     var filterKey by rememberSaveable { mutableStateOf(CommunityFilter.ALL) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val filterPrefs = remember { context.applicationContext.getSharedPreferences(FILTER_PREFS, android.content.Context.MODE_PRIVATE) }
+    var filterLoaded by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (filterLoaded) return@LaunchedEffect
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { filterPrefs.getString(FILTER_KEY, null) }
+        if (!filterLoaded) filterKey = saved ?: CommunityFilter.ALL
+        filterLoaded = true
+    }
+    fun chooseFilter(key: String) {
+        filterKey = key
+        filterLoaded = true
+        filterPrefs.edit().putString(FILTER_KEY, key).apply()
+    }
     val networkNames by vm.networkNames.collectAsStateWithLifecycle()
     val netLabel = { n: String -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } }
     val sources = remember(blocks, networkNames) { CommunityFilter.sources(blocks, netLabel) }
@@ -116,9 +132,10 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
     val filtering = query.isNotBlank() || active != CommunityFilter.ALL
     val reset = {
         query = ""
-        filterKey = CommunityFilter.ALL
+        chooseFilter(CommunityFilter.ALL)
     }
-    BackHandler(enabled = filtering, onBack = reset)
+    // Zurück leert nur die Suche – der gewählte Chip bleibt wie in der Chatliste.
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
     // „Nachrichten in Communitys“: Treffer aus den Chats der Communitys des gewählten Chips (ab zwei Zeichen, gedrosselt).
     LaunchedEffect(query) { vm.messageQuery.value = query }
     val messageHits by vm.messageHits.collectAsStateWithLifecycle()
@@ -146,13 +163,13 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
                         .semantics { contentDescription = description },
                 ) {
                     item(key = CommunityFilter.ALL) {
-                        CommunityChip(stringResource(R.string.home_filter_all), active == CommunityFilter.ALL) { filterKey = CommunityFilter.ALL }
+                        CommunityChip(stringResource(R.string.home_filter_all), active == CommunityFilter.ALL) { chooseFilter(CommunityFilter.ALL) }
                     }
                     item(key = CommunityFilter.UNREAD) {
                         val count = CommunityFilter.unreadCount(blocks)
                         val name = stringResource(R.string.home_filter_unread)
                         CommunityChip(if (count > 0) "$name $count" else name, active == CommunityFilter.UNREAD) {
-                            filterKey = if (active == CommunityFilter.UNREAD) CommunityFilter.ALL else CommunityFilter.UNREAD
+                            chooseFilter(if (active == CommunityFilter.UNREAD) CommunityFilter.ALL else CommunityFilter.UNREAD)
                         }
                     }
                     items(sources, key = { it }) { key ->
@@ -164,12 +181,12 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
                             label = if (count > 0) "$name $count" else name,
                             selected = active == key,
                             icon = if (network != null) Icons.Outlined.Hub else Icons.Outlined.Groups,
-                        ) { filterKey = if (active == key) CommunityFilter.ALL else key }
+                        ) { chooseFilter(if (active == key) CommunityFilter.ALL else key) }
                     }
                 }
             }
         }
-        if (invites.isNotEmpty() && !filtering) {
+        if (invites.isNotEmpty() && query.isBlank()) {
             item(key = "invites") {
                 CommunityInviteGroup(
                     invites = invites,
@@ -347,3 +364,7 @@ private fun EmptyCommunities(paired: Boolean, canCreate: Boolean, onNew: () -> U
         }
     }
 }
+
+/** Gemerkter Chip des Reiters (SharedPreferences, wie „chat_list“ der Chatliste). */
+private const val FILTER_PREFS = "communities"
+private const val FILTER_KEY = "filter"

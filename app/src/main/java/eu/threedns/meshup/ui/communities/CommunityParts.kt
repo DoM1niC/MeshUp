@@ -114,8 +114,9 @@ fun CommunityChatRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(highlighted(title, highlight), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(1f))
+                // Der Name nimmt den ganzen freien Platz: So steht die Zeit immer rechtsbündig – mit einem zweiten Gewicht daneben
+                // bekam der Name nur die Hälfte, und die Zeit rückte je nach Länge des Namens anders ein.
+                Text(highlighted(title, highlight), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val time = if (row?.lastKind != null) row.conversation.lastActivity else 0L
                 if (time > 0) {
                     Spacer(Modifier.width(8.dp))
