@@ -16,6 +16,9 @@
  *    der Leiste, „Annehmen“/„Ablehnen“ (inviteAnswer), „Kontakte einladen“ schickt Einladungen, „Eingeladen“/„Abgelehnt“ in den
  *    Mitgliedern, „Einladung zurückziehen“ bzw. „Aus der Liste entfernen“ (inviteRevoke),
  *  - „Neue Community“ bietet MeshUp zuerst an (create mit mesh: true), „Community verlassen“ (leave),
+ *  - Stufe 53: Bild einer nicht beigetretenen Gruppe (avatarId), „Aus Community entfernen“ am Mitglied (removeInfo,
+ *    removeMember mit „Auch aus N Gruppen“ und „Sperren“), „Community löschen“ mit Rückfrage (dissolve), aufgelöste Seite und
+ *    Übersicht, „Aus der Liste entfernen“ (dismiss),
  *  - mit älterer Handy-App (Stufe 46) ist MeshUp gesperrt.
  *
  *   node tools/mesh-community-e2e.js [--dir <absoluter Datenordner>] [--port 47557] [--debug-port 9557] [--shots <Ordner>]
@@ -326,7 +329,29 @@ async function main() {
     await page.eval('(() => { S.app.phoneApi = 50; refreshRail(); return true; })()');
     check('Handy unter Stufe 51: keine Einladungen, kein Zähler', !(await page.eval("canUse('communityInvites')")) && !(await page.eval("!!document.querySelector('.rail-btn[data-section=communities] .rail-badge')")));
     cm.invitesApi = false;
-    await page.eval('(() => { S.app.phoneApi = 47; return true; })()');
+
+    // Stufe 53: Mitglieder entfernen und Bild einer nicht beigetretenen Gruppe.
+    cm.gapsApi = true;
+    await page.eval(`(() => { S.app.phoneApi = 53; COMM.members.clear(); COMM.groups.clear(); openCommunity('${COMMUNITY}'); return true; })()`);
+    await waitFor('Mitglieder 53', () => page.eval(`!!document.querySelector('.community-page .community-member[data-member="${KAI}"]')`), 4000);
+    const thumb = await waitFor('Bild Intervall', () => page.eval(`document.querySelector('.community-page [data-remote="${INTERVALL}"] img')?.src || ''`), 4000).catch(() => '');
+    check('Stufe 53: nicht beigetretene Gruppe mit Vorschaubild', !!thumb, thumb.slice(0, 40));
+    if (shots) await page.shot(shots, 'mesh-community-gruppenbild');
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${KAI}"]').click()`);
+    const removeLabel = await waitFor('Menü Kai', () => page.eval("document.querySelector('.menu.community-member-menu .community-member-remove')?.textContent"), 3000).catch(() => null);
+    check('Menü an Kai: „Aus Community entfernen“', removeLabel === 'Aus Community entfernen', String(removeLabel));
+    await page.eval("document.querySelector('.menu.community-member-menu .community-member-remove').click()");
+    const removeDlg = await waitFor('Rückfrage Entfernen', () => page.eval("(() => { const d = document.querySelector('.overlay:not(.leaving) .community-dialog'); return d ? { title: d.querySelector('h3').textContent, groups: !!d.querySelector('.community-remove-groups'), ban: !!d.querySelector('.community-remove-ban'), checked: d.querySelector('.community-remove-groups')?.checked } : null; })()"), 3000).catch(() => null);
+    check('… Rückfrage mit „Auch aus 1 Gruppe“ (an) und „Erneuten Beitritt sperren“', removeDlg && /Kai Brunner aus „Lauftreff Süd[^“]*“ entfernen\?/.test(removeDlg.title) && removeDlg.groups && removeDlg.checked && removeDlg.ban, JSON.stringify(removeDlg));
+    if (shots) await page.shot(shots, 'mesh-community-entfernen');
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('entfernt', () => last('removeMember'), 4000).catch(() => false);
+    check('… removeMember mit groups, ohne Sperre', JSON.stringify(last('removeMember')) === JSON.stringify({ action: 'removeMember', chat: COMMUNITY, member: KAI, groups: true, ban: false }), JSON.stringify(last('removeMember')));
+    check('… Kai ist nicht mehr in den Mitgliedern', await waitFor('Kai weg', () => page.eval(`!document.querySelector('.community-page .community-member[data-member="${KAI}"]')`), 4000).catch(() => false));
+    check('… am eigenen Eintrag kein „Entfernen“ (Admins der Community nicht)', !(await page.eval("MeshCommunities.memberRemovable(S.spaces.find((s) => s.id === COMM.page), COMM.members.get(COMM.page)?.r, COMM.members.get(COMM.page)?.r?.members?.[0])")));
+    cm.roster.push({ key: KAI, name: 'Kai Brunner', role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+    cm.gapsApi = false;
+    await page.eval('(() => { S.app.phoneApi = 47; COMM.members.clear(); return true; })()');
 
     // Nur Admins senden – MeshUp-Gruppe.
     await page.eval(`openChat('${SONNTAG}')`);
@@ -418,6 +443,45 @@ async function main() {
     await waitFor('verlassen', () => last('leave'), 4000).catch(() => false);
     check('Verlassen: leave ohne Gruppen', JSON.stringify(last('leave')) === JSON.stringify({ action: 'leave', chat: COMMUNITY, groups: false }), JSON.stringify(last('leave')));
     check('… die Community ist weg', await waitFor('weg', () => page.eval(`!S.spaces.some((s) => s.id === '${COMMUNITY}') && !document.querySelector('.community-page')`), 4000).catch(() => false));
+
+    // Stufe 53: Community löschen (die Demo-Community kommt dafür zurück) – Rückfrage, dissolve, aufgelöst, aus der Liste.
+    cm.gapsApi = true;
+    cm.community.selfAdmin = true;
+    for (const c of [cm.groups[1], cm.groups[0], cm.community]) if (!cm.chats.includes(c)) cm.chats.unshift(c);
+    cm.groups[1].parent = COMMUNITY;
+    cm.state = [
+      { id: ANN, name: 'Lauftreff Süd', defaultSub: true, members: 14 },
+      { id: SONNTAG, name: 'Sonntagslauf', defaultSub: false, members: 6 },
+      { id: INTERVALL, name: 'Intervalltraining', defaultSub: false, members: 9 },
+    ];
+    cm.changed();
+    await page.eval('(() => { S.app.phoneApi = 53; refreshRail(); return true; })()');
+    await waitFor('Community zurück', () => page.eval(`S.spaces.some((s) => s.id === '${COMMUNITY}')`), 4000);
+    await page.eval(`openCommunity('${COMMUNITY}')`);
+    await waitFor('Löschen da', () => page.eval("!!document.querySelector('.community-page .community-delete')"), 4000);
+    await sleep(300);
+    await page.eval("document.querySelector('.community-page .community-delete').click()");
+    const del = await waitFor('Rückfrage Löschen', () => page.eval("(() => { const d = document.querySelector('.overlay:not(.leaving) .community-dialog'); return d ? { title: d.querySelector('h3').textContent, text: d.querySelector('.community-delete-text')?.textContent, groups: d.querySelector('.community-delete-groups')?.textContent } : null; })()"), 3000).catch(() => null);
+    check('Löschen: Rückfrage mit Erklärung (aufgelöst für alle, Ankündigungen enden, Gruppen bleiben)', del && /„Lauftreff Süd[^“]*“ löschen\?/.test(del.title) && /nicht rückgängig/.test(del.text || '') && /Ankündigungen enden/.test(del.text || '') && /\d Gruppen bleiben als normale Gruppen/.test(del.groups || ''), JSON.stringify(del));
+    if (shots) await page.shot(shots, 'mesh-community-loeschen');
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('aufgelöst', () => last('dissolve'), 4000).catch(() => false);
+    check('… dissolve mit der Community', JSON.stringify(last('dissolve')) === JSON.stringify({ action: 'dissolve', chat: COMMUNITY }), JSON.stringify(last('dissolve')));
+    const gone = await waitFor('Seite aufgelöst', () => page.eval("(() => { const p = document.querySelector('.community-page.dissolved'); return p ? { sub: p.querySelector('.community-dissolved')?.textContent, hint: p.querySelector('.community-dissolved-hint')?.textContent, dismiss: !!p.querySelector('.community-dismiss'), leave: !!p.querySelector('.community-leave'), groups: !!p.querySelector('.community-groups') } : null; })()"), 4000).catch(() => null);
+    check('… Seite: „Community wurde aufgelöst“, Hinweis, „Aus der Liste entfernen“ – ohne Gruppen und Verlassen', gone && gone.sub === 'Community wurde aufgelöst' && /normale Gruppen/.test(gone.hint || '') && gone.dismiss && !gone.leave && !gone.groups, JSON.stringify(gone));
+    if (shots) await page.shot(shots, 'mesh-community-aufgeloest');
+    await page.eval('closeCommunityPage(); true');
+    const goneCard = await waitFor('Übersicht aufgelöst', () => page.eval(`document.querySelector('.community-card[data-community="${COMMUNITY}"] .community-dissolved')?.textContent`), 3000).catch(() => null);
+    check('… in der Übersicht mit „Community wurde aufgelöst“', goneCard === 'Community wurde aufgelöst', String(goneCard));
+    check('… Sonntagslauf gehört zu keiner Community mehr', await page.eval(`!S.chats.find((c) => c.id === '${SONNTAG}')?.parent`));
+    await page.eval(`openCommunity('${COMMUNITY}')`);
+    await waitFor('Aus der Liste', () => page.eval("!!document.querySelector('.community-page .community-dismiss')"), 3000);
+    await page.eval("document.querySelector('.community-page .community-dismiss').click()");
+    await waitFor('dismiss', () => last('dismiss'), 4000).catch(() => false);
+    check('„Aus der Liste entfernen“: dismiss, die Community ist weg', last('dismiss')?.chat === COMMUNITY && (await waitFor('weg', () => page.eval(`!S.spaces.some((s) => s.id === '${COMMUNITY}')`), 4000).catch(() => false)), JSON.stringify(last('dismiss')));
+    await page.eval('(() => { S.app.phoneApi = 52; return true; })()');
+    check('Handy unter Stufe 53: kein Löschen, kein Entfernen', !(await page.eval("canUse('communityDissolve')")) && !(await page.eval("canUse('communityRemove')")));
+    await page.eval('(() => { S.app.phoneApi = 47; return true; })()');
 
     // Ältere Handy-App (Stufe 46): MeshUp gesperrt.
     await page.eval('S.app.phoneApi = 46; refreshRail(); true');

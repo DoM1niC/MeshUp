@@ -14495,3 +14495,13 @@ label.set-row {
 .community-member .community-member-declined {
   color: var(--danger);
 }
+
+/* Stufe 53: aufgelöste MeshUp-Community (Übersicht und Seite) und der Hinweis darunter. */
+.set-sub.community-dissolved {
+  color: var(--danger);
+}
+
+.community-dissolved-hint {
+  margin: 4px 16px 12px;
+  text-align: center;
+}

@@ -1855,11 +1855,15 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   /** Stufe 45: Beispiel-Community (DemoCommunities) in der Chatliste und für „community“. */
   handler.addCommunityDemo = () => {
     communities ??= new DemoCommunities(chats, emit);
+    // Stufe 53: Bild von „Zeltlager 2027“ (nicht beigetreten) laut Bridge.
+    avatars.set('cg-zelt', { mime: 'image/png', data: demoPng(96, 96, [40, 140, 200]) });
     return communities;
   };
   /** Stufe 47: MeshUp-Community (DemoMeshCommunities) in der Chatliste und für „community“. */
   handler.addMeshCommunityDemo = () => {
     meshCommunities ??= new DemoMeshCommunities(chats, emit);
+    // Stufe 53: Vorschaubild von „Intervalltraining“ (nicht beigetreten) aus dem Community-Stand.
+    avatars.set(DemoMeshCommunities.THUMB, { mime: 'image/png', data: demoPng(96, 96, [230, 120, 40]) });
     return meshCommunities;
   };
   /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
@@ -1908,6 +1912,9 @@ class DemoCommunities {
     // Beitreten kann WhatsApp über die Bridge nicht (whatsmeow nur per Einladungslink) – für Tests einschaltbar.
     this.joinable = false;
     this.feature = true;
+    // Stufe 53: Bilder nicht beigetretener Gruppen; Entfernen aus der Community nur, wo das Netz „remove“ nennt (Matrix).
+    this.gapsApi = false;
+    this.removable = false;
     const now = Date.now();
     const min = 60000;
     const S = DemoCommunities.SPACE;
@@ -2012,7 +2019,7 @@ class DemoCommunities {
     switch (action) {
       case 'groups':
         await new Promise((r) => setTimeout(r, 150));
-        return { groups: this.remote.map((g) => ({ ...g })), canJoin: this.joinable };
+        return { groups: this.remote.map((g) => ({ ...g, avatarId: this.gapsApi && !g.joined ? 'cg-zelt' : undefined })), canJoin: this.joinable };
       case 'join': {
         if (!this.joinable) this.fail('Einer Gruppe der Community kannst du nur am Handy beitreten.');
         const g = this.remote.find((x) => x.id === req.remote);
@@ -2046,7 +2053,18 @@ class DemoCommunities {
         return { contacts: this.contacts.map((c) => ({ ...c })) };
       // Stufe 50: Mitglieder sehen und einladen.
       case 'members':
-        return { members: this.roster.map((m) => ({ ...m })), count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature };
+        return { members: this.roster.map((m) => ({ ...m })), count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature, canRemove: this.gapsApi && this.removable };
+      // Stufe 53: aus der Community entfernen (Netz: member kick am space über die Bridge).
+      case 'removeInfo':
+        if (!this.removable) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        return { groups: 0, ban: false };
+      case 'removeMember': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!this.removable || !m) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        this.roster = this.roster.filter((x) => x !== m);
+        this.memberCount--;
+        return { removed: 1 };
+      }
       case 'addMembers': {
         let added = 0;
         for (const key of req.members || []) {
@@ -2114,6 +2132,8 @@ class DemoMeshCommunities {
   static SONNTAG = 'a0000000-0000-8000-8000-00000000a002';
   static INTERVALL = 'a0000000-0000-8000-8000-00000000a003';
   static BERG = 'a0000000-0000-8000-8000-00000000a004';
+  /** Stufe 53: Bild-ID des Vorschaubilds von „Intervalltraining“. */
+  static THUMB = 'cg-intervall';
 
   constructor(chats, emit) {
     this.chats = chats;
@@ -2151,6 +2171,8 @@ class DemoMeshCommunities {
     this.invitesApi = false;
     this.invites = [];
     this.sent = [];
+    // Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen.
+    this.gapsApi = false;
   }
 
   /** Stufe 51: Ereignis „communityInvites“ wie DesktopApi.pushCommunityInvites. */
@@ -2232,7 +2254,8 @@ class DemoMeshCommunities {
         return {
           groups: this.state.map((g) => {
             const chat = this.chatOf(g.id);
-            return { id: g.id, chat: chat ? chat.id : null, name: g.name, defaultSub: g.defaultSub, joined: !!chat, members: g.members, pending: this.pending.has(g.id) };
+            const avatarId = this.gapsApi && !chat && g.id === DemoMeshCommunities.INTERVALL ? DemoMeshCommunities.THUMB : undefined;
+            return { id: g.id, chat: chat ? chat.id : null, name: g.name, defaultSub: g.defaultSub, joined: !!chat, members: g.members, pending: this.pending.has(g.id), avatarId };
           }),
           canJoin: true,
         };
@@ -2281,7 +2304,35 @@ class DemoMeshCommunities {
         const sent = this.invitesApi
           ? this.sent.filter((s) => !this.roster.some((m) => m.key === s.key)).map((s) => ({ key: s.key, name: s.name, role: 'member', mine: false, invited: true, declined: !!s.declined, anonymous: false, avatarId: null }))
           : [];
-        return { members: [...this.roster.map((m) => ({ ...m })), ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true };
+        const canRemove = this.gapsApi && this.community.selfAdmin === true && !this.community.dissolved;
+        return { members: [...this.roster.map((m) => ({ ...m })), ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true, canRemove };
+      }
+      // Stufe 53: aus der Community entfernen (wie MeshCommunities.removeMember – Admins nicht, ich nicht).
+      case 'removeInfo':
+        if (!this.gapsApi) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        return { groups: 1, ban: true };
+      case 'removeMember': {
+        const m = this.roster.find((x) => x.key === req.member);
+        if (!this.gapsApi || !m || m.mine || m.role !== 'member') this.fail('Nicht erlaubt');
+        this.roster = this.roster.filter((x) => x !== m);
+        return { removed: 1 + (req.groups ? 1 : 0) };
+      }
+      // Stufe 53: Community löschen (auflösen) bzw. die aufgelöste aus der Liste nehmen.
+      case 'dissolve': {
+        if (!this.gapsApi || !this.community.selfAdmin) this.fail('Nicht erlaubt');
+        Object.assign(this.community, { dissolved: true, selfAdmin: false });
+        for (const c of this.chats) if (c.parent === C && c.id !== DemoMeshCommunities.ANN) c.parent = null;
+        const ann = this.chatOf(DemoMeshCommunities.ANN);
+        if (ann) ann.active = false;
+        this.state = this.state.filter((g) => g.defaultSub);
+        this.changed();
+        return {};
+      }
+      case 'dismiss': {
+        if (!this.community.dissolved) this.fail('Nicht erlaubt');
+        this.chats.splice(this.chats.indexOf(this.community), 1);
+        this.changed();
+        return {};
       }
       case 'addMembers': {
         let added = 0;

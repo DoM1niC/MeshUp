@@ -228,7 +228,10 @@
  *      (Einmal-Ansicht nur am Handy) und threadReplies an Netz-Chats (im Thread die Eingabe trotz readOnly). Ältere Handys:
  *      nichts davon – der Text bleibt
  *  53  Lücken bei Listen und Communitys: „chatListOrder“ {lists} (Reihenfolge der eigenen Listen, Menü am Chip „Nach
- *      links/rechts“). Ältere Handys: nichts davon
+ *      links/rechts“), „community“ dissolve/dismiss {chat} (MeshUp-Community löschen bzw. aufgelöste aus der Liste nehmen;
+ *      Communitys in „chats“ mit dissolved), removeInfo {chat, member} und removeMember {chat, member, groups?, ban?} (aus der
+ *      Community entfernen; members mit canRemove), avatarId an groups (Bilder nicht beigetretener Gruppen). Ältere Handys:
+ *      nichts davon
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -422,6 +425,12 @@
     netInvites: 52,
     // Eigene Listen ordnen: „Nach links/rechts“ im Menü am Listen-Chip („chatListOrder“).
     chatListOrder: 53,
+    // MeshUp-Community löschen (nur Admins; „community“ dissolve/dismiss, dissolved an Communitys in „chats“).
+    communityDissolve: 53,
+    // Mitglieder aus einer Community entfernen („community“ removeInfo/removeMember, canRemove an members).
+    communityRemove: 53,
+    // Bilder nicht beigetretener Gruppen auf der Seite einer Community (avatarId an „community“ groups).
+    communityGroupAvatars: 53,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

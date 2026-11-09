@@ -73,7 +73,8 @@
     if (isMesh(c) || (!c.network && c.group)) return true;
     if (c.netCaps?.community !== true) return false;
     const cmds = c.netCaps?.communityCmds;
-    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join';
+    // Ohne Liste alles außer community_join und (seit Bridge-Link 1.29) remove – das nennen nur Netze, die es können (Matrix).
+    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join' && cmd !== 'remove';
   }
 
   /** Chatliste vom Handy → {chats ohne Communitys, spaces}. */
@@ -215,12 +216,21 @@
 
   /** Kennung des Stands der Leiste – ändert er sich, zeichnet sie neu (sonst bei jedem Online-Wechsel). */
   function signature(spaces, chats) {
-    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community]);
+    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community, s.dissolved]);
     const ids = new Set(list(spaces).map((s) => s.id));
     for (const c of list(chats)) {
       if (c?.parent && ids.has(c.parent)) parts.push([c.id, c.parent, c.title, c.avatarId, c.lastId, c.lastText, c.lastTime, c.lastStatus, c.unread, c.defaultSub]);
     }
     return JSON.stringify(parts);
+  }
+
+  /**
+   * Stufe 53: „Aus Community entfernen“ am Mitglied m anbieten? Nur mit canRemove vom Handy (Admin; MeshUp bzw. Netz mit remove),
+   * nie bei mir und Eingeladenen, bei MeshUp nicht bei Admins der Community (die setzt man erst ab).
+   */
+  function memberRemovable(space, r, m) {
+    if (!r?.canRemove || !m || m.mine || m.invited || space?.dissolved) return false;
+    return !(isMesh(space) && m.role && m.role !== 'member');
   }
 
   /** Stufe 50: So viele Mitglieder zeigt die Seite der Community selbst, der Rest steht unter „Alle ansehen“. */
@@ -273,7 +283,7 @@
 
   return Object.freeze({
     SPACE, PREVIEW, MESH_MAX_NAME, MEMBER_PREVIEW, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries,
-    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast,
+    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast, memberRemovable,
   });
 });
 
@@ -524,7 +534,13 @@ function communityBlockEl(b) {
       'button',
       { class: 'community-head', onclick: open },
       communityAvatar(b.space, 48),
-      h('span', { class: 'set-text' }, h('span', { class: 'set-title community-name' }, communityName(b.space)), h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count }))),
+      h(
+        'span',
+        { class: 'set-text' },
+        h('span', { class: 'set-title community-name' }, communityName(b.space)),
+        // Stufe 53: aufgelöste MeshUp-Community (Grabstein) – statt der Zahl der Hinweis.
+        b.space.dissolved ? h('span', { class: 'set-sub community-dissolved' }, t('community_dissolved')) : h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count })),
+      ),
     ),
     b.announcements ? communityChatRow(b.announcements, { announcement: true }) : null,
     b.preview.map((c) => communityChatRow(c)),
@@ -574,6 +590,19 @@ function communityPageEls(id) {
   const action = (iconName, label, onClick, disabled = false, cls = '') => h('button', { class: `info-action${cls}`, disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
   const canAdd = MeshCommunities.can(space, 'create_group') || MeshCommunities.can(space, 'community_link');
   const canEdit = MeshCommunities.can(space, 'group_info');
+  // Stufe 53: aufgelöst – nur noch der Hinweis und „Aus der Liste entfernen“.
+  if (mesh && space.dissolved) {
+    return [
+      subHead(t('community'), () => closeCommunityPage()),
+      h(
+        'div',
+        { class: 'chat-list settings-list community-page dissolved', 'data-community': id },
+        h('div', { class: 'community-hero' }, communityHeroAvatar(space, 120), h('h2', {}, communityName(space)), h('div', { class: 'set-sub community-dissolved' }, t('community_dissolved'))),
+        h('p', { class: 'profile-hint community-dissolved-hint' }, t('community_dissolved_banner')),
+        h('div', { class: 'info-card community-leave-card' }, action('back', t('community_dismiss'), () => dismissCommunity(space), !canUse('communityDissolve'), ' community-dismiss')),
+      ),
+    ];
+  }
   return [
     subHead(t('community'), () => closeCommunityPage()),
     h(
@@ -604,7 +633,15 @@ function communityPageEls(id) {
       g?.loading ? h('p', { class: 'profile-hint community-loading' }, h('span', { class: 'spinner small' }), t('community_groups_loading')) : null,
       g?.error ? h('p', { class: 'profile-hint' }, t('community_groups_failed', { reason: g.error })) : null,
       ...communityMembersEls(space),
-      mesh ? h('div', { class: 'info-card community-leave-card' }, action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave')) : null,
+      mesh
+        ? h(
+            'div',
+            { class: 'info-card community-leave-card' },
+            action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave'),
+            // Stufe 53: Admins löschen die Community (auflösen für alle).
+            space.selfAdmin && canUse('communityDissolve') ? action('delete', t('community_delete'), () => communityDeleteDialog(space, list), false, ' danger community-delete') : null,
+          )
+        : null,
     ),
   ];
 }
@@ -636,7 +673,8 @@ function communityEntryRow(space, e, g, manage) {
   return h(
     'div',
     { class: 'chat-row community-chat remote', 'data-remote': r.id },
-    e.announcement ? announcementIcon(40) : avatar(null, 40, e.title, e.key, true),
+    // Stufe 53: Bild einer nicht beigetretenen Gruppe (MeshUp: Vorschaubild aus dem Stand, Netz: Bild laut Bridge).
+    e.announcement ? announcementIcon(40) : avatar(r.avatarId ?? null, 40, e.title, e.key, true),
     h(
       'div',
       { class: 'body' },
@@ -1089,10 +1127,75 @@ function communityMemberMenu(space, m, anchor) {
       mesh && m.invited && canUse('communityInvites')
         ? h('button', { class: 'danger community-invite-revoke', onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? 'community_invite_hide' : 'community_invite_revoke'))
         : null,
+      // Stufe 53: Admins – „Aus Community entfernen“ (MeshUp; Netze mit remove, Bridge-Link 1.29).
+      canUse('communityRemove') && MeshCommunities.memberRemovable(space, COMM.members.get(space.id)?.r, m)
+        ? h('button', { class: 'danger community-member-remove', onclick: () => communityRemoveMemberDialog(space, m) }, t('community_remove_member'))
+        : null,
     ),
     anchor,
     false,
   );
+}
+
+/**
+ * Stufe 53: „Aus Community entfernen“ mit Rückfrage – bei MeshUp „Auch aus N Gruppen der Community entfernen“ (wo ich Admin bin,
+ * „community“ removeInfo) und „Erneuten Beitritt sperren“; bei Netzen „member“ kick am space über das Handy.
+ */
+async function communityRemoveMemberDialog(space, m) {
+  closeFloating();
+  const mesh = MeshCommunities.isMesh(space);
+  let info = { groups: 0, ban: false };
+  try {
+    info = await api.rpc('community', { action: 'removeInfo', chat: space.id, member: m.key });
+  } catch (e) {
+    toast(t('community_remove_member_failed', { name: m.name, reason: errorText(e) }));
+    return;
+  }
+  const groups = h('input', { type: 'checkbox', class: 'community-remove-groups' });
+  groups.checked = true;
+  const ban = h('input', { type: 'checkbox', class: 'community-remove-ban' });
+  const body = [h('p', { class: 'info-sub' }, t(mesh ? 'community_remove_member_text_mesh' : 'community_remove_member_text_net', { name: m.name }))];
+  if (mesh && info.groups > 0) body.push(h('label', { class: 'set-check' }, groups, h('span', {}, t('community_remove_member_groups', { count: info.groups }))));
+  if (mesh && info.ban) body.push(h('label', { class: 'set-check' }, ban, h('span', {}, t('community_remove_member_ban'))));
+  communityFormDialog(t('community_remove_member_title', { name: m.name, community: communityName(space) }), body, t('community_remove_member_confirm'), async () => {
+    try {
+      const r = await communityRpc({ action: 'removeMember', chat: space.id, member: m.key, groups: mesh && info.groups > 0 && groups.checked === true, ban: mesh && ban.checked === true });
+      if (!r?.pending) toast(t('community_remove_member_done', { name: m.name }));
+      loadCommunityMembers(space.id);
+      return true;
+    } catch (e) {
+      toast(t('community_remove_member_failed', { name: m.name, reason: errorText(e) }));
+      return false;
+    }
+  });
+}
+
+/** Stufe 53: „Community löschen“ (nur Admins) – Rückfrage mit Erklärung wie in der App, dann „community“ dissolve. */
+function communityDeleteDialog(space, list) {
+  const linked = (list || []).filter((e) => !e.announcement).length;
+  const body = [h('p', { class: 'info-sub community-delete-text' }, t('community_delete_text'))];
+  if (linked > 0) body.push(h('p', { class: 'info-sub community-delete-groups' }, t('community_delete_groups', { count: linked })));
+  communityFormDialog(t('community_delete_title', { name: communityName(space) }), body, t('community_delete_confirm'), async () => {
+    try {
+      await api.rpc('community', { action: 'dissolve', chat: space.id });
+      renderSidebar();
+      return true;
+    } catch (e) {
+      toast(t('community_delete_failed', { reason: errorText(e) }));
+      return false;
+    }
+  });
+}
+
+/** Stufe 53: aufgelöste Community aus der Liste nehmen („community“ dismiss). */
+async function dismissCommunity(space) {
+  try {
+    await api.rpc('community', { action: 'dismiss', chat: space.id });
+    COMM.page = null;
+    renderSidebar();
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 /** Eigene MeshUp-Einladung an m zurückziehen bzw. „Abgelehnt“ ausblenden (Stufe 51, „community“ inviteRevoke). */

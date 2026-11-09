@@ -58,6 +58,16 @@ import kotlinx.serialization.json.contentOrNull
  *  - [INVITE_LINK] `{chat, reset?}` → `{link, resettable, joinRule, text}` (Netz: community_invite_link; MeshUp: der Community-Link
  *    wie [INVITE] bzw. [INVITE_RESET]).
  *  - [MEMBER_CHAT] `{chat, member}` → `{chat}`: Einzelchat mit dem Mitglied (wird bei Bedarf angelegt).
+ *
+ * Stufe 53 – Lücken bei Communitys (docs/communities-meshup.md „Löschen“, „Mitglieder entfernen“, docs/communities.md, Bridge-Link
+ * 1.29):
+ *  - [DISSOLVE] `{chat}` → `{}`: MeshUp-Community löschen (auflösen, nur Admins); [DISMISS] `{chat}` → `{}`: eine aufgelöste aus
+ *    der Liste nehmen. Communitys in „chats“ tragen `dissolved` ([meshCommunityFields]).
+ *  - [MEMBERS] nennt `canRemove`; [REMOVE_INFO] `{chat, member}` → `{groups, ban}` (MeshUp: aus wie vielen Gruppen der
+ *    Community ich ihn mitnehmen kann, ob Sperren geht); [REMOVE_MEMBER] `{chat, member, groups?, ban?}` → `{removed}` (MeshUp:
+ *    aus der Ankündigungsgruppe, mit `groups` auch aus diesen Gruppen; Netz: „member“ kick am space, `{pending: true}` nach
+ *    [WAIT_MS]). Admins einer MeshUp-Community und das eigene Konto: NOT_ALLOWED.
+ *  - [GROUPS] trägt `avatarId` für Gruppen, in denen ich nicht bin (MeshUp: Vorschaubild aus dem Stand; Netz: Bild laut Bridge).
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
@@ -94,16 +104,30 @@ internal object DesktopCommunities {
     /** Mitglieder ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communityMembers“). */
     const val API_MEMBERS = 50
 
+    /** Stufe 53: Community löschen, aus der Liste nehmen, Mitglieder entfernen. */
+    const val DISSOLVE = "dissolve"
+    const val DISMISS = "dismiss"
+    const val REMOVE_INFO = "removeInfo"
+    const val REMOVE_MEMBER = "removeMember"
+
+    /** Ab dieser Stufe (phonecompat.js „communityDissolve“, „communityRemove“, „communityGroupAvatars“). */
+    const val API_GAPS = 53
+
+    /** Mitglieder-Anfragen von Stufe 53 (nur an Computer ab [API_GAPS]). */
+    val GAP_ACTIONS = setOf(REMOVE_INFO, REMOVE_MEMBER)
+
+    fun wantedGaps(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_GAPS
+
     private val ACTIONS = setOf(
         NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO, INVITE, INVITE_RESET, LEAVE,
-        MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT,
+        MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, DISSOLVE, DISMISS, REMOVE_INFO, REMOVE_MEMBER,
     )
 
     /** Mitglieder ([MEMBERS] …) nur für Computer ab [API_MEMBERS] – ältere kennen die Anfragen nicht. */
     fun wantedMembers(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_MEMBERS
 
     /** Ist [action] eine der Mitglieder-Anfragen von Stufe 50? */
-    fun membersAction(action: String): Boolean = action in setOf(MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT)
+    fun membersAction(action: String): Boolean = action in setOf(MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, REMOVE_INFO, REMOVE_MEMBER)
 
     /** Rolle für den Computer. */
     fun roleName(role: eu.threedns.meshup.networks.CommunityMembers.Role): String = when (role) {
@@ -111,6 +135,9 @@ internal object DesktopCommunities {
         eu.threedns.meshup.networks.CommunityMembers.Role.MODERATOR -> "moderator"
         eu.threedns.meshup.networks.CommunityMembers.Role.MEMBER -> "member"
     }
+
+    /** So lange wartet [GROUPS] höchstens auf Bilder nicht beigetretener Gruppen (Stufe 53); was fehlt, kommt beim nächsten Mal. */
+    const val PICTURE_WAIT_MS = 4_000L
 
     /** So lange wartet eine Antwort höchstens auf die Bridge (der Computer gibt nach 20 s auf), danach `pending`. */
     const val WAIT_MS = 15_000L
@@ -137,11 +164,12 @@ internal object DesktopCommunities {
         }
     }
 
-    /** Felder einer MeshUp-Community in „chats“ (Stufe 47). */
+    /** Felder einer MeshUp-Community in „chats“ (Stufe 47; `dissolved` seit Stufe 53 – aufgelöst, Grabstein). */
     fun meshCommunityFields(c: ConversationEntity, info: MeshInfo): Array<Pair<String, Any?>> = arrayOf(
         "community" to true,
-        "selfAdmin" to (c.id in info.adminOf),
+        "selfAdmin" to (c.id in info.adminOf && c.active),
         "topic" to c.description,
+        "dissolved" to (!c.active).takeIf { it },
     )
 
     /** Felder einer MeshUp-Gruppe in „chats“ (Stufe 47); [admin] = ich bin dort Admin. */

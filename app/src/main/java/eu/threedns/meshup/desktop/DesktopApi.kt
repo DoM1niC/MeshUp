@@ -3632,8 +3632,25 @@ internal class DesktopApi(
                 val space = spaceOf(request)
                 if (!networks.supportsCommunities(bridgeOf(space), space.network)) return obj("groups" to JsonArray(emptyList()), "canJoin" to false)
                 val groups = communities.groups(space).getOrElse { communityFailed(it) }
+                // Stufe 53: Bilder nicht beigetretener Gruppen (Bridge-Link 1.29) – was in kurzer Zeit da ist, sonst beim nächsten Mal.
+                val pictures = if (DesktopCommunities.wantedGaps(session.remoteApiLevel)) {
+                    val wanted = groups.filter { !it.joined && it.avatar != null }
+                    val found = java.util.concurrent.ConcurrentHashMap<String, String>()
+                    kotlinx.coroutines.withTimeoutOrNull(DesktopCommunities.PICTURE_WAIT_MS) {
+                        kotlinx.coroutines.coroutineScope {
+                            wanted.forEach { g -> launch { communities.groupPicture(space, g)?.let { found[g.id] = it } } }
+                        }
+                    }
+                    found
+                } else {
+                    emptyMap()
+                }
                 obj(
-                    "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined) }),
+                    "groups" to JsonArray(
+                        groups.map { g ->
+                            obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "avatarId" to pictures[g.id]?.let(session::register))
+                        },
+                    ),
                     "canJoin" to communities.canJoin(space),
                 )
             }
@@ -3730,6 +3747,7 @@ internal class DesktopApi(
         val action = DesktopCommunities.action(request) ?: return null
         if (!DesktopCommunities.membersAction(action)) return null
         if (!DesktopCommunities.wantedMembers(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        if (action in DesktopCommunities.GAP_ACTIONS && !DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
         val target = repo.getConversation(chatOf(request))?.takeIf { !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
         val native = target.type == ConversationType.COMMUNITY
         val mesh = repo.communities
@@ -3743,6 +3761,9 @@ internal class DesktopApi(
         val announcement = if (native) mesh!!.announcementOf(target.id) else null
         suspend fun canInvite(cmd: String): Boolean =
             if (native) admin && announcement != null else nc.inviteOffered(target.network, admin) && networks!!.communities.can(target, cmd)
+        // Stufe 53: „Aus Community entfernen“ – MeshUp als Admin, Netze laut communityCmds `remove` (Bridge-Link 1.29).
+        suspend fun canRemove(): Boolean =
+            target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.REMOVE))
         return when (action) {
             DesktopCommunities.MEMBERS -> {
                 val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
@@ -3785,7 +3806,25 @@ internal class DesktopApi(
                     "partial" to (!native && !networks!!.communities.membersSupported(target)),
                     "canInvite" to canInvite(nc.INVITE),
                     "canInviteLink" to canInvite(nc.INVITE_LINK),
+                    "canRemove" to (DesktopCommunities.wantedGaps(session.remoteApiLevel) && canRemove()),
                 )
+            }
+            DesktopCommunities.REMOVE_INFO -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!canRemove()) fail(R.string.desktop_error_not_allowed)
+                obj("groups" to (if (native) mesh!!.removableGroups(target.id, member).size else 0), "ban" to native)
+            }
+            DesktopCommunities.REMOVE_MEMBER -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!canRemove()) fail(R.string.desktop_error_not_allowed)
+                if (native) {
+                    val alsoGroups = (request["groups"] as? JsonPrimitive)?.booleanOrNull == true
+                    val ban = (request["ban"] as? JsonPrimitive)?.booleanOrNull == true
+                    val n = mesh!!.removeMember(target.id, member, alsoGroups, ban)
+                    if (n < 0) fail(R.string.desktop_error_not_allowed)
+                    return obj("removed" to n)
+                }
+                communityWait({ networks!!.communities.removeMember(target, member) }) { obj("removed" to 1) }
             }
             DesktopCommunities.ADD_MEMBERS -> {
                 if (!canInvite(nc.INVITE)) fail(R.string.desktop_error_not_allowed)
@@ -3951,7 +3990,16 @@ internal class DesktopApi(
                 val chats = mesh.groupsOf(id).mapNotNull { e -> repo.getConversation(e.groupId)?.let { e.groupId to it } }.toMap()
                 val groups = eu.threedns.meshup.networks.NetCommunity.meshGroups(mesh.groupsOf(id), chats)
                 obj(
-                    "groups" to JsonArray(groups.map { g -> obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "members" to g.members, "pending" to g.pending) }),
+                    "groups" to JsonArray(
+                        groups.map { g ->
+                            obj(
+                                "id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "members" to g.members,
+                                "pending" to g.pending,
+                                // Stufe 53: Vorschaubild aus dem Community-Stand (Gruppen, in denen ich nicht bin).
+                                "avatarId" to g.avatar?.takeIf { DesktopCommunities.wantedGaps(session.remoteApiLevel) }?.let(session::register),
+                            )
+                        },
+                    ),
                     "canJoin" to mesh.isMember(id),
                 )
             }
@@ -4005,6 +4053,19 @@ internal class DesktopApi(
             DesktopCommunities.LEAVE -> {
                 val groups = (request["groups"] as? JsonPrimitive)?.booleanOrNull == true
                 mesh.leave(id, groups)
+                obj()
+            }
+            // Stufe 53: Community löschen (auflösen, nur Admins) bzw. eine aufgelöste aus der Liste nehmen.
+            DesktopCommunities.DISSOLVE -> {
+                if (!DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+                manageable()
+                if (!mesh.dissolve(id)) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.DISMISS -> {
+                if (!DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+                if (!mesh.isDissolved(id)) fail(R.string.desktop_error_not_allowed)
+                mesh.dismiss(id)
                 obj()
             }
             DesktopCommunities.SETTINGS -> fail(R.string.desktop_error_bad_request)

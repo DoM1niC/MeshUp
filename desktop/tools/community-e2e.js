@@ -341,8 +341,39 @@ async function main() {
     await page.eval("document.querySelector('.menu.community-member-menu button').click()");
     await waitFor('Chat', () => last('memberChat'), 3000).catch(() => false);
     check('Nachricht: memberChat und der Einzelchat ist offen', last('memberChat')?.member === 'x:ac8bed5d:whatsapp:lid-5' && (await waitFor('offen', () => page.eval("S.open === 'x:ac8bed5d:dm-lid-5'"), 3000).catch(() => false)));
+    // Stufe 53: Bild der nicht beigetretenen Gruppe; WhatsApp: kein „Aus Community entfernen“, Matrix-artig (remove): schon.
+    cm.gapsApi = true;
+    cm.remote.push({ id: '120363009@g.us', chat: null, name: 'Jugendfahrt', defaultSub: false, joined: false });
+    await page.eval(`(() => { S.app.phoneApi = 53; COMM.members.clear(); COMM.groups.clear(); openCommunity('${SPACE}'); return true; })()`);
+    // Die Bridge nennt das Bild (avatarId), das Handy liefert es per „avatar“; dann steht es in der Zeile (Bilder laden erst,
+    // wenn die Zeile zu sehen ist – lazy.js; hier einmal direkt geholt und neu gezeichnet).
+    const avatarId = await waitFor('avatarId', () => page.eval(`COMM.groups.get('${SPACE}')?.list?.find((g) => g.id === '120363009@g.us')?.avatarId || ''`), 4000).catch(() => '');
+    await page.eval("loadAvatar('cg-zelt', { urgent: true }).then(() => { renderSidebar(); return true; }, () => false)");
+    const zelt = await waitFor('Bild Jugendfahrt', () => page.eval("document.querySelector('.community-page [data-remote=\"120363009@g.us\"] img')?.src || ''"), 4000).catch(() => '');
+    check('Stufe 53: nicht beigetretene Gruppe mit Bild laut Bridge (avatarId)', avatarId === 'cg-zelt' && !!zelt, `${avatarId} ${zelt.slice(0, 30)}`);
+    if (shots) await page.shot(shots, 'community-09-gruppenbild');
+    await waitFor('Mitglieder 53', () => page.eval("!!document.querySelector('.community-page .community-member')"), 4000);
+    const waItems = await page.eval("(() => { const r = [...document.querySelectorAll('.community-page .community-member')].find((x) => x.textContent.includes('Mara Moder')); r.click(); return [...document.querySelectorAll('.menu.community-member-menu button')].map((b) => b.textContent); })()");
+    check('WhatsApp: kein „Aus Community entfernen“ (Netz ohne remove)', !waItems.includes('Aus Community entfernen'), waItems.join('|'));
+    await page.eval('closeFloating(); true');
+    cm.removable = true;
+    await page.eval(`(() => { COMM.members.clear(); openCommunity('${SPACE}'); return true; })()`);
+    await waitFor('Mitglieder neu', () => page.eval("COMM.members.get(COMM.page)?.r?.canRemove === true"), 4000).catch(() => false);
+    await page.eval("(() => { const r = [...document.querySelectorAll('.community-page .community-member')].find((x) => x.textContent.includes('Mara Moder')); r.click(); return true; })()");
+    const mxRemove = await waitFor('Entfernen da', () => page.eval("document.querySelector('.menu.community-member-menu .community-member-remove')?.textContent"), 3000).catch(() => null);
+    check('Netz mit remove: „Aus Community entfernen“ am Mitglied', mxRemove === 'Aus Community entfernen', String(mxRemove));
+    await page.eval("document.querySelector('.menu.community-member-menu .community-member-remove').click()");
+    const netDlg = await waitFor('Rückfrage', () => page.eval("(() => { const d = document.querySelector('.overlay:not(.leaving) .community-dialog'); return d ? { title: d.querySelector('h3').textContent, groups: !!d.querySelector('.community-remove-groups'), text: d.textContent } : null; })()"), 3000).catch(() => null);
+    check('… Rückfrage ohne Gruppen-Auswahl („wird aus der Community entfernt“)', netDlg && /Mara Moder aus „/.test(netDlg.title) && !netDlg.groups && /wird aus der Community entfernt/.test(netDlg.text), JSON.stringify(netDlg));
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('entfernt', () => last('removeMember'), 4000).catch(() => false);
+    check('… removeMember am space', last('removeMember')?.chat === SPACE && last('removeMember')?.member === 'x:ac8bed5d:whatsapp:lid-5' && last('removeMember')?.groups === false, JSON.stringify(last('removeMember')));
+    cm.gapsApi = false;
+    cm.removable = false;
+    cm.remote.pop();
+
     // Ältere Handys (unter Stufe 50): keine Mitglieder auf der Seite.
-    await page.eval(`(() => { S.app.phoneApi = 46; openCommunity('${SPACE}'); return true; })()`);
+    await page.eval(`(() => { S.app.phoneApi = 46; COMM.groups.clear(); openCommunity('${SPACE}'); return true; })()`);
     await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page')"), 3000);
     check('Handy unter Stufe 50: keine Mitglieder', await page.eval("!document.querySelector('.community-page .community-members, .community-page .community-invite-card')"));
 

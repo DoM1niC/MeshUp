@@ -362,7 +362,12 @@ import kotlinx.serialization.json.JsonPrimitive
  *     netCaps `joinInvite` und `inviteLinks`; Netz-Chats mit `threadReplies` (im Thread die Eingabe trotz `readOnly`). Ältere
  *     Handys: nichts davon, der Computer zeigt den Text (phonecompat.js, `netInvites`).
  * 53. Lücken bei Listen und Communitys: „chatListOrder“ {lists} ordnet die eigenen Listen ([DesktopChatLists]; Menü am Chip
- *     „Nach links/rechts“). Ältere Handys: Chips ohne „Nach links/rechts“ (phonecompat.js, `chatListOrder`).
+ *     „Nach links/rechts“); MeshUp-Community löschen („community“ `dissolve` {chat}, `dismiss` {chat}; Communitys in „chats“ mit
+ *     `dissolved`), Mitglieder aus einer Community entfernen („community“ `removeInfo` {chat, member} → {groups, ban},
+ *     `removeMember` {chat, member, groups?, ban?} → {removed}; `members` mit `canRemove` – MeshUp, bei Netzen laut
+ *     `communityCmds` `remove`, Bridge-Link 1.29), Bilder nicht beigetretener Gruppen in `groups` (`avatarId`)
+ *     ([DesktopCommunities]). Ältere Handys: nichts davon (phonecompat.js, `chatListOrder`, `communityDissolve`,
+ *     `communityRemove`, `communityGroupAvatars`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen

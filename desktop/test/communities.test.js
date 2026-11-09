@@ -208,3 +208,28 @@ test('Stufe 51: Einladungen zu Communitys – Liste, Zähler, wer erneut eingela
   assert.deepEqual(M.addedToast({ added: 2 }, 3), { key: 'community_invite_added', count: 2 });
   assert.deepEqual(M.addedToast(null, 3), { key: 'community_invite_added', count: 3 });
 });
+
+test('Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen', () => {
+  assert.ok(C.API_LEVEL >= 53);
+  for (const f of ['communityDissolve', 'communityRemove', 'communityGroupAvatars']) {
+    assert.equal(C.FEATURE_LEVEL[f], 53, f);
+    assert.ok(!C.supports(52, f) && C.supports(53, f), f);
+  }
+  // Entfernen bei Netzen nur, wo communityCmds „remove“ nennt (Matrix) – ohne Liste nie (WhatsApp).
+  assert.ok(!M.can(space('s', 'WA'), 'remove'));
+  assert.ok(M.can(space('s', 'Matrix', { network: 'matrix', netCaps: { community: true, communityCmds: ['remove'] } }), 'remove'));
+  const mesh = { id: 'c1', title: 'Verein', community: true, selfAdmin: true };
+  assert.ok(M.can(mesh, 'remove'));
+  // Am Mitglied: nur mit canRemove, nie bei mir, Eingeladenen und (MeshUp) Admins der Community.
+  const r = { canRemove: true };
+  assert.ok(M.memberRemovable(mesh, r, { key: 'a', role: 'member' }));
+  assert.ok(!M.memberRemovable(mesh, r, { key: 'me', role: 'admin', mine: true }));
+  assert.ok(!M.memberRemovable(mesh, r, { key: 'b', role: 'admin' }));
+  assert.ok(!M.memberRemovable(mesh, r, { key: 'c', role: 'member', invited: true }));
+  assert.ok(!M.memberRemovable(mesh, { canRemove: false }, { key: 'a', role: 'member' }));
+  assert.ok(!M.memberRemovable({ ...mesh, dissolved: true }, r, { key: 'a', role: 'member' }));
+  assert.ok(M.memberRemovable(space('s', 'Matrix', { network: 'matrix' }), r, { key: 'x', role: 'moderator' }), 'Matrix: auch Moderatoren (die Stufe prüft die Bridge)');
+  // Aufgelöst ändert die Kennung des Stands (die Leiste zeichnet neu).
+  assert.notEqual(M.signature([mesh], []), M.signature([{ ...mesh, dissolved: true }], []));
+});
+
