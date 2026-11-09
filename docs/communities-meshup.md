@@ -3,7 +3,8 @@
 Plan und Vertrag für Communitys im MeshUp-Gruppenprotokoll – wie die WhatsApp-Communities über die Bridge
 ([communities.md](communities.md)), nur ohne Gateway: eine Community ist ein **signierter Stand** wie eine Gruppe, ihre
 Mitglieder sind die Mitglieder ihrer **Ankündigungsgruppe** (einer gewöhnlichen MeshUp-Gruppe, in der nur Admins senden).
-Stand 2026-11-08: DB 50 (Migration 49 → 50), Desktop-Stufe 47, Fähigkeit `Hello.FEATURE_COMMUNITIES = 512`.
+Stand 2026-11-08: DB 50 (Migration 49 → 50), Desktop-Stufe 47, Fähigkeit `Hello.FEATURE_COMMUNITIES = 512`; seit 2026-11-09
+Einladungen als Anfrage (DB 53, Desktop-Stufe 51, `Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)).
 
 Code: `mesh/protocol/GroupState.kt` (Format 2 des Gruppenstands), `mesh/protocol/CommunityState.kt` (Community-Stand),
 `groups/GroupAuth.kt` (Prüfen und Signieren für beide), `groups/CommunityRules.kt` (wann ein Gerät einen Community-Stand
@@ -14,7 +15,7 @@ die WhatsApp-Communities), Computer `desktop/DesktopCommunities.kt` und `desktop
 **Inhalt:** [Überblick](#überblick) · [Format 2 des Gruppenstands](#format-2-des-gruppenstands) ·
 [Community-Stand](#community-stand) · [Abläufe](#abläufe) · [„Nur Admins senden“](#nur-admins-senden) ·
 [Mehrere Geräte](#mehrere-geräte) · [Ältere Versionen](#ältere-versionen) · [Daten](#daten-db-50) ·
-[Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Grenzen](#grenzen)
+[Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Einladungen](#einladungen) · [Grenzen](#grenzen)
 
 ## Überblick
 
@@ -207,15 +208,81 @@ Ankündigungsgruppe A.
   Liste mit Suche. Antippen wie in der Gruppeninfo von A (Profil, Nachricht; anonyme Mitglieder nur mit Namen). Moderatoren gibt
   es bei MeshUp nicht. Wer nur in einer Gruppe Gᵢ ist und (noch) nicht in A, zählt nicht mit.
 - **Einladen** (Admins von C):
-  - „Kontakte hinzufügen“: MeshUp-Kontakte auswählen (ohne die, die schon in A bzw. dort gesperrt sind) – sie kommen als
-    Mitglieder in A (`addMembers` als Admin von A, Stand von A mit beigelegtem Stand von C, wie beim Hinzufügen in einer Gruppe).
-    Höchstens bis zur Grenze von A (256); was darüber ginge, fällt still weg (wie beim Hinzufügen in A selbst).
+  - „Kontakte einladen“ (bis 2026-11-09 „Kontakte hinzufügen“): MeshUp-Kontakte auswählen (ohne die, die schon in A bzw. dort
+    gesperrt bzw. offen eingeladen sind) – seit DB 53 bekommen sie eine **Einladung**, die sie annehmen oder ablehnen
+    ([Einladungen](#einladungen)); vorher kamen sie ohne Zutun als Mitglieder in A.
   - „Einladungslink“: der vorhandene Community-Link mit QR-Code ([Einladen](#einladen)), „Link zurücksetzen“ wie bisher.
 - Nicht-Admins sehen die Mitglieder, aber keine Einladen-Gruppe (wie bei WhatsApp).
 - App: `networks/CommunityMembers.kt` (Reihenfolge, Zahl, Suche), `data/MeshCommunities.members`/`addMembers`,
   `ui/communities/CommunityMembersUi.kt`; „Kontakte hinzufügen“ öffnet die Auswahl wie „Mitglieder hinzufügen“ der
   Ankündigungsgruppe. Computer ab Stufe 50: „community“ `members`, `addMembers`, `inviteLink`, `memberChat` (DesktopCommunities.kt).
   Der bisherige Eintrag „Zur Community einladen“ steht seitdem unter „Mitglieder einladen“.
+
+## Einladungen
+
+Seit 2026-11-09 (DB 53, Computer ab Stufe 51, `Hello.FEATURE_COMMUNITY_INVITES = 1024`). Wer bei MeshUp „Kontakte einladen“
+wählt, holt die Kontakte nicht mehr ohne Zutun in die Community: Jeder bekommt eine **Einladung**, die er annimmt oder ablehnt
+(wie bei WhatsApp-Gruppen mit Privatsphäre-Einstellung). Code: `data/CommunityInvites.kt` (Senden, Empfang, Annehmen, Ablehnen,
+Abgleich), `groups/CommunityInviteRules.kt` (reine Regeln), Tabelle `community_invites` (`data/db/CommunityTables.kt`),
+Oberfläche `ui/communities/CommunityInvitesUi.kt`, Computer `desktop/DesktopCommunityInvites.kt`.
+
+### Draht
+
+| Was | Wie |
+|---|---|
+| Einladung (Admin → Kontakt) | `Payload.Message` im Einzelchat mit `communityInvite` = `CommunityInvitation {id, communityId, announcement, secret, until, state, members}` – trägt, was der Community-Link trägt (Community, Ankündigungsgruppe A, Einladungsgeheimnis von A; Admin = Absender), dazu den **signierten Stand von C mit Bild** (zum Anzeigen und als Nachweis) und die Mitgliederzahl von A laut Absender (unsigniert, „soweit bekannt“). `text` ist der Hinweis für ältere Versionen mit dem Community-Link („Ich lade dich in meine MeshUp-Community „…“ ein. Zum Beitreten den Link öffnen: meshup://community?…“) |
+| Annehmen (Eingeladener → Einladender) | die gewohnte `JoinRequest` für A mit dem Geheimnis wie über den Link, dazu `invite` = ID der Einladung; der Einladende nimmt auf, wenn das Geheimnis stimmt **oder** die Einladung bei ihm noch offen ist (so auch nach „Link zurücksetzen“). Community-Stand und Bild kommen wie beim Link mit dem ersten Stand von A |
+| Ablehnen (Eingeladener → Einladender) | `Payload.CommunityInviteAnswer {id, communityId, answer: DECLINED, at}` – beim Einladenden steht die Person dann mit „Abgelehnt“ in der Mitgliederliste |
+| Zurückziehen (Einladender → Eingeladener) | `CommunityInviteAnswer` mit `REVOKED` – die Einladung verschwindet beim Eingeladenen |
+| Abgleich der eigenen Geräte | Einladender: die Nachricht ohne Geheimnis und Stand als `Payload.Own` an den Eingeladenen (`chat`) – „Eingeladen“ und Aufnahme gehen damit auf jedem eigenen Gerät; Zurückziehen bzw. „Abgelehnt“ ausblenden als `CommunityInviteAnswer` `REVOKED`. Eingeladener: die Einladung erreicht alle seine Geräte wie jede Nachricht; angenommen bzw. abgelehnt geht als `CommunityInviteAnswer` (`ACCEPTED` bzw. `DECLINED`) an die anderen – dort ebenso „Beitritt angefragt“ bzw. weg. Kommt der Stand von A (Mitglied), ist die Einladung auf allen Geräten erledigt |
+
+### Regeln (`CommunityInviteRules`)
+
+- **Gültig** nur, wenn der Stand von C gültig signiert ist (Kette bis zum Gründer wie beim ersten Stand), zu `communityId` und
+  `announcement` passt, den **Absender als Admin** nennt und – kennt das Gerät C schon – der Absender auch laut eigenem Stand
+  Admin ist (abgesetzte Admins laden nicht mehr ein). Schon Mitglied: keine Einladung. Ungültiges fällt still weg.
+- **Ablauf:** 30 Tage (`TTL_MS`), beim Empfänger ab Empfang (Restlaufzeit laut Absender, wie bei Bitten um den
+  Live-Standort), beim Einladenden ab dem Senden. Abgelaufene verschwinden (Reiter, Mitgliederliste) und werden gelöscht.
+- **Eine je Community:** Eine neuere Einladung in dieselbe Community ersetzt die ältere (auch von einem anderen Admin). Höchstens
+  50 offene eingehende Einladungen (älteste fallen weg).
+- **Antworten:** „abgelehnt“ zählt nur vom Eingeladenen einer eigenen Einladung, „zurückgezogen“ nur vom Einladenden einer
+  eingehenden; von eigenen Geräten jede.
+- **Aufnahme mit Einladung:** nur eine eigene, offene, nicht abgelaufene Einladung an genau diesen Anfragenden für genau diese
+  Ankündigungsgruppe (`admits`); nie anonym.
+- Wer schon Mitglied, in A gesperrt oder offen eingeladen ist, steht beim Einladen nicht zur Wahl; wer abgelehnt hat, schon.
+
+### Oberfläche
+
+- **Reiter „Communitys“** (App): oben die Gruppe „Einladungen“ – je Einladung eine Karte „Einladung zu {Community}“ mit Bild,
+  „von {Name}“, Mitgliederzahl (falls bekannt), Beschreibung (bei Netzen das Kennzeichen des Netzes) und „Ablehnen“ /
+  „Annehmen“. Angenommen: „Beitritt angefragt – wartet auf {Name}“, bis die Community da ist (bzw. der Admin ablehnt). Die
+  Zahl offener Einladungen steht am Reiter.
+- **Benachrichtigung** im neuen Kanal „Einladungen“ (Gruppe Nachrichten, mittlere Wichtigkeit – eine Anfrage, kein Chat):
+  „Einladung zu {Community}“ – „{Name} lädt dich ein“ mit Bild und „Ablehnen“/„Annehmen“; Antippen öffnet den Reiter. Mit
+  verborgenen Inhalten (App-Sperre) ohne Namen, Bild und Knöpfe.
+- **Einladender:** „Kontakte einladen“ (Community-Seite) – ebenso „Mitglieder hinzufügen“ in der Gruppeninfo der
+  Ankündigungen und „Zu Gruppe hinzufügen“ am Kontakt, wenn die Gruppe die Ankündigungsgruppe ist. In der Mitgliederliste
+  stehen Eingeladene zuletzt mit „Eingeladen“ bzw. „Abgelehnt“; ihr Blatt bietet „Einladung zurückziehen“ bzw. „Aus der Liste
+  entfernen“ (neben Nachricht und Info). Wer beitritt, steht dort als Mitglied.
+- **Computer** (Stufe 51): dieselbe Karte oben in der Leiste „Communitys“ (Ereignis „communityInvites“), Zähler am Symbol,
+  „Kontakte einladen“ und „Eingeladen“/„Abgelehnt“ samt Zurückziehen ([netze.md](netze.md#computer)).
+
+### Ältere Versionen
+
+| Version | Was sie sieht |
+|---|---|
+| ohne Einladungen (vor 1024) | eine Textnachricht des Admins mit dem Community-Link – mit Communitys (512) öffnet sie den Link wie jeden Community-Link und tritt so bei; ohne Communitys bleibt es ein Text. „Abgelehnt“ und „Zurückziehen“ erreichen sie nicht (der Text bleibt im Chat; der Link gilt, bis der Admin ihn zurücksetzt) |
+| Admin ohne Einladungen | lädt wie bisher direkt ein (hinzufügen in A) |
+
+Die App schickt die Einladung allen; ob ein Kontakt sie als Anfrage sieht, entscheidet seine Version (der Rückfall ist der
+Text). Direkt hinzugefügt wird niemand mehr.
+
+### Daten (DB 53)
+
+Tabelle `community_invites` (Migration 52 → 53): `id` (Einladung bzw. bei Netzen die App-ID des Einladungs-Chats),
+`communityId`, `outgoing`, `peerKey` (Einladender bzw. Eingeladener), `peerName`, `name`, `description`, `avatarPath` (Bild
+unter der ID der Einladung), `members`, `announcement`, `secret`, `network`/`bridgeKey`/`remoteChatId`/`avatarUri` (Netz),
+`state` (offen, angenommen, abgelehnt), `sentAt`, `until` (eigene Uhr, 0 = ohne Ablauf), `updatedAt`.
 
 ## Netz-Communitys: was das Netz kann (`communityCmds`)
 
@@ -245,3 +312,7 @@ Liste kann sie ein Netz mit `communityMembers` (WhatsApp), ohne `communityMember
 - Anonyme Mitglieder (Pseudonyme) kommen nicht automatisch in A; anonym einer Community beitreten geht nicht.
 - Bilder nicht beigetretener Gruppen zeigt die App nicht (nur Name und Mitgliederzahl).
 - Community löschen gibt es nicht – verlassen alle, ist sie weg.
+- **Einladungen:** Die Einladung trägt das Einladungsgeheimnis der Ankündigungsgruppe wie der Community-Link. Zurückziehen
+  löscht sie beim Eingeladenen, macht ein dort schon ausgelesenes Geheimnis aber nicht ungültig – dafür „Link zurücksetzen“.
+  Einladungen kann jeder Admin einer gültig signierten Community schicken, also auch Fremde mit dem eigenen Schlüssel (wie
+  Kontaktanfragen); blockierte Kontakte erreichen einen nicht.

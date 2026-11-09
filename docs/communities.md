@@ -11,7 +11,8 @@ Bridge-Link `docs/bridge-link.md` §5.19.
 
 **Inhalt:** [Feature](#feature) · [Anzeige](#anzeige-netchat) · [Befehle](#befehle) · [Fehler](#fehler) ·
 [Bild der Gruppe](#bild-der-gruppe-group_info-avatar) · [Beispiele](#beispiele) · [Grenzen](#grenzen) ·
-[Mitglieder sehen und einladen](#mitglieder-sehen-und-einladen-communitymembersv1) (Bridge-Link 1.26)
+[Mitglieder sehen und einladen](#mitglieder-sehen-und-einladen-communitymembersv1) (Bridge-Link 1.26) ·
+[Einladungen in Spaces](#einladungen-in-spaces-spaceinvitev1) (Bridge-Link 1.27) · [WhatsApp: Hinzufügen und Einladungen](#whatsapp-hinzufügen-und-einladungen)
 
 ## Feature
 
@@ -320,3 +321,45 @@ App ← NetResult  {id: "m3", ok: true, data: "{\"link\":\"https://matrix.to/#/#
 - **„Mitglieder einladen“** (nur, was das Netz kann): „Kontakte hinzufügen“ (Kontakte des Netzes, je Person `member invite`)
   und „Einladungslink“ (Link kopieren, teilen, als QR-Code; „Zurücksetzen“ nur mit `resettable`). Bei WhatsApp nur für Admins
   der Community; bei Matrix laut Stufe (die Bridge sagt sonst `not_admin`).
+
+## Einladungen in Spaces (`spaceinvite.v1`)
+
+Seit Bridge-Link 1.27 (Stand 2026-11-09; Bridge `docs/bridge-link.md` §5.23). Bisher nahm die Matrix-Bridge Einladungen in
+Spaces wie in Räume nach `auto_accept_invites` still an – wer eingeladen wurde, war ohne Zutun in der Community. Jetzt erscheint
+die Einladung in MeshUp als **Anfrage** zum Annehmen oder Ablehnen, wie die Einladungen der MeshUp-Communitys
+([communities-meshup.md](communities-meshup.md#einladungen)). Räume (keine Spaces) bleiben wie bisher.
+
+**Vertrag (warum `net.chat`).** Eine offene Einladung ist ein `net.chat` mit `kind: space` und `invite` `{by, byName, at}` – kein
+eigenes Ereignis: So nutzt sie alles, was das Gateway für Chats schon kann (Spiegel, Schnappschuss für neue Geräte, Zuordnung der
+Befehle zur Bridge, `net.chat.gone`). Ihre `chatId` ist `invite:<login>|<Raum-ID>` (nie die eines Portals); nach dem Annehmen
+kommt der Space als eigener Chat, die Einladung geht mit `net.chat.gone` (`invite_accepted`, `invite_declined`,
+`invite_withdrawn`). Ältere Apps zeigten einen `space` als Community – das Gateway schickt Einladungen deshalb **nur an Geräte
+mit `Hello.FEATURE_COMMUNITY_INVITES` (1024)** (live, im Schnappschuss und nachgereicht, sobald ein Gerät das Merkmal neu nennt).
+
+| Richtung | Inhalt |
+|---|---|
+| Bridge → App | `NetChat` mit `invite` (`Payload.NetInvite {by, byName, at}`), `name`, `topic`, `avatar` (dauerhaft bei der Bridge abgelegt), `remoteId` = Raum-ID; ohne Mitglieder |
+| App → Bridge | `net.cmd community_invite_accept {chatId}` bzw. `community_invite_decline {chatId}` → `{}`; Fehler `not_found` (schon erledigt), `network_error`, `not_logged_in`, `rate_limited`, `timeout` |
+| Bridge → App | `NetChatGone` der Einladung (erledigt); angenommen danach der `NetChat` des Space |
+
+**Matrix.** Ein Space ist eine Einladung, deren Einladungszustand `m.room.create` mit `type: m.space` trägt; Name, Thema und Bild
+kommen von dort, der Einladende aus dem eigenen `m.room.member`. Annehmen = `/join`, Ablehnen = `/leave`; zieht der Einladende
+zurück bzw. wird sie mit einem anderen Matrix-Client erledigt, verschwindet sie mit dem nächsten `/sync`. Spaces, zu denen der
+Bot einer anderen Bridge einlädt (etwa deren persönliche Filter-Spaces), und ein Gateway ohne das Feature: weiter
+`auto_accept_invites`. Gemerkt werden offene Einladungen bei der Bridge (KV-Speicher), damit ein Neustart nichts verliert.
+
+**App** (`networks/Networks.kt` `onSpaceInvite`, `data/CommunityInvites.kt`): Ein `NetChat` mit `invite` wird kein Chat, sondern
+eine Zeile in `community_invites` (`network`, `bridgeKey`, `remoteChatId`); oben im Reiter „Communitys“ dieselbe Karte wie bei
+MeshUp (mit dem Kennzeichen des Netzes, ohne Ablauf), Benachrichtigung im Kanal „Einladungen“, am Computer ab Stufe 51 ebenso.
+„Annehmen“ zeigt „Wird beigetreten …“, bis `NetChatGone` kommt. Alle eigenen Geräte bekommen dieselben `NetChat`/`NetChatGone`
+vom Gateway – so gleicht sich das von selbst ab.
+
+## WhatsApp: Hinzufügen und Einladungen
+
+- **Hinzufügen zu einer Community** passiert bei WhatsApp auf dem Server ohne Zustimmung des Hinzugefügten (wie bei Gruppen –
+  nur die Privatsphäre-Einstellung „Wer kann mich zu Gruppen hinzufügen“ bremst, dann `not_allowed`). Eine Anfrage, die man in
+  MeshUp annimmt, gibt es dafür nicht; wer hinzugefügt wird, sieht die Community einfach.
+- **Einladungsnachrichten** (`GroupInviteMessage`, „Einladung zur Gruppe“ mit Code): mautrix-whatsapp macht daraus eine
+  Textnachricht („This invitation to join „…“ expires at … Reply to this message with `!wa accept` …“, Metadaten
+  `fi.mau.whatsapp.invite`). MeshUp zeigt sie **als gewöhnlichen Text** (englisch), keine Karte mit „Beitreten“ – das wäre eine
+  eigene Runde (Bridge: Metadaten weiterreichen, App: Karte, Beitritt per Code).

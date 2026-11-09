@@ -141,6 +141,11 @@ Was geht:
   kann) und „N Mitglieder“ mit Kennzeichen „Admin“/„Moderator“ und „Alle ansehen“ mit Suche; Klick auf ein Mitglied →
   „Nachricht an …“ bzw. „Info anzeigen“. MeshUp-, WhatsApp- und Matrix-Communitys (Bridge-Link 1.26
   `communitymembers.v1`); „community“ mit `members`, `addMembers`, `inviteLink`, `memberChat`
+- **Einladungen zu Communitys** (ab Funktionsstufe 51 des Handys, `src/renderer/communities.js`): oben in der Leiste
+  „Communitys“ je Einladung eine Karte „Einladung zu {Community}“ mit „Ablehnen“/„Annehmen“ (MeshUp und Matrix-Spaces,
+  Bridge-Link 1.27), Zähler am Symbol; „Kontakte einladen“ einer MeshUp-Community schickt Einladungen, Eingeladene stehen mit
+  „Eingeladen“/„Abgelehnt“ in den Mitgliedern (Menü: zurückziehen bzw. ausblenden). Ereignis „communityInvites“, „community“
+  mit `invites`, `inviteAnswer`, `inviteRevoke`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

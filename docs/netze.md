@@ -462,7 +462,13 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
   hinzufügen“ (Kontakte des Netzes, je Person `member` mit `invite` am space – WhatsApp fügt direkt hinzu, Matrix lädt ein)
   und „Einladungslink“ (`community_invite_link`: QR-Code, kopieren, teilen; „Zurücksetzen“ nur bei WhatsApp; Matrix gibt die
   matrix.to-Adresse des Space und sagt dazu, wenn nur Eingeladene hineinkommen). MeshUp-Communitys: Mitglieder der
-  Ankündigungsgruppe, Kontakte hinzufügen und der Community-Link ([communities-meshup.md](communities-meshup.md#mitglieder)).
+  Ankündigungsgruppe, Kontakte einladen (als Anfrage, [communities-meshup.md](communities-meshup.md#einladungen)) und der
+  Community-Link ([communities-meshup.md](communities-meshup.md#mitglieder)).
+- **Einladungen in Spaces** (seit Bridge-Link 1.27, `spaceinvite.v1`, `caps.spaceInvites`; Vertrag in
+  [communities.md](communities.md#einladungen-in-spaces-spaceinvitev1)): Einladungen in Matrix-Spaces nimmt die Bridge nicht
+  mehr still an – sie stehen oben im Reiter „Communitys“ als Anfrage („Annehmen“ = `community_invite_accept`, „Ablehnen“ =
+  `community_invite_decline`), mit Benachrichtigung im Kanal „Einladungen“. Räume bleiben bei `auto_accept_invites`. WhatsApp
+  fügt ohne Zustimmung hinzu (keine Anfrage möglich).
 
 ## Schreibrechte
 
@@ -637,6 +643,15 @@ Stufe 50: Mitglieder einer Community (`desktop/DesktopCommunities.kt`, `renderer
 Einzelchat). „community“ mit `members` (→ {members, count, partial, canInvite, canInviteLink}), `addMembers`, `inviteLink` und
 `memberChat`; für Netz- und MeshUp-Communitys. Mit älterem Handy keine Mitglieder. Prüfung: `tools/community-e2e.js`,
 `tools/mesh-community-e2e.js`.
+
+Stufe 51: Einladungen zu Communitys als Anfrage (`desktop/DesktopCommunityInvites.kt`, `renderer/communities.js`) – oben in der
+Leiste „Communitys“ je Einladung eine Karte „Einladung zu {Community}“ (Bild, „von {Name}“, Mitglieder, Netz, Beschreibung)
+mit „Ablehnen“/„Annehmen“, angenommen „Beitritt angefragt“; Zähler offener Einladungen am Symbol der Leiste. Ereignis
+„communityInvites“ {invites: [{id, community, name, description, avatarId, members, from, fromName, network, state}]} (auch als
+„community“ `invites`), „community“ `inviteAnswer` {invite, accept} und `inviteRevoke` {chat, member}. Bei MeshUp-Communitys
+„Kontakte einladen“ (`addMembers` → {added, invited, failed}) und Eingeladene mit „Eingeladen“/„Abgelehnt“ in den Mitgliedern
+(`members` mit `declined`), ihr Menü zieht die Einladung zurück bzw. blendet „Abgelehnt“ aus. MeshUp und Matrix-Spaces
+(Bridge-Link 1.27). Mit älterem Handy nichts davon. Prüfung: `tools/mesh-community-e2e.js`.
 
 Stufe 48: „Einmal ansehen“ vom Computer senden (`desktop/DesktopViewOnce.kt`, `renderer/sendview.js`, `renderer/netcaps.js`) –
 die Eins rechts in der Bildunterschrift der Sendeansicht, nur für ein einzelnes Foto bzw. Video; in MeshUp-Chats immer, in

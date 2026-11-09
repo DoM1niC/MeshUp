@@ -817,6 +817,13 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   zurücksetzbar) – bei Netzen über die Bridge (Bridge-Link 1.26), am Computer ab Funktionsstufe 50. Vertrag:
   [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1),
   [MeshUp-Communitys](communities-meshup.md#mitglieder)
+- **Einladungen zu Communitys als Anfrage** (MeshUp und Matrix-Spaces): Wer eingeladen wird, sieht oben im Reiter „Communitys“
+  eine Karte „Einladung zu …“ (Bild, von wem, Mitglieder, Beschreibung) mit „Annehmen“ und „Ablehnen“, dazu eine
+  Benachrichtigung im Kanal „Einladungen“ und am Computer dieselbe Karte (ab Funktionsstufe 51). MeshUp: „Kontakte einladen“
+  schickt Einladungen statt direkt hinzuzufügen, Eingeladene stehen mit „Eingeladen“ bzw. „Abgelehnt“ in der Mitgliederliste
+  (zurückziehen möglich), Einladungen gelten 30 Tage und gleichen sich über die eigenen Geräte ab; Matrix: die Bridge nimmt
+  Einladungen in Spaces nicht mehr still an (Bridge-Link 1.27). WhatsApp fügt ohne Zustimmung hinzu. Vertrag:
+  [MeshUp-Communitys](communities-meshup.md#einladungen), [communities.md](communities.md#einladungen-in-spaces-spaceinvitev1)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
