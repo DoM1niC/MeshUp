@@ -4776,6 +4776,8 @@ async function loadAll() {
   MeshSessionPush.need('calls', since, () => loadCalls(true));
   // Eigene Listen (Stufe 45): das Handy schickt sie beim Verbinden selbst.
   if (canUse('chatLists')) MeshSessionPush.need('chatLists', since, () => loadChatLists());
+  // Einladungen zu Communitys (Stufe 51, communities.js): das Handy schickt sie beim Verbinden selbst.
+  if (canUse('communityInvites')) MeshSessionPush.need('communityInvites', since, () => loadCommunityInvites());
   // Status gleich beim Verbinden: Ringe an Chatliste und Chat-Kopf wie in der App (das Handy schickt sie erst bei Änderungen).
   if (canUse('status')) loadStories({ quiet: true });
   try {
@@ -4827,6 +4829,9 @@ function onEvent(m) {
   } else if (m.e === 'chatLists') {
     // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite.
     onChatListsEvent(m.lists);
+  } else if (m.e === 'communityInvites') {
+    // Stufe 51: Einladungen zu Communitys (communities.js) – oben in der Leiste, Zähler am Symbol.
+    onCommunityInvitesEvent(m.invites);
   } else if (m.e === 'liveMap') {
     // Laufende Live-Standorte (Stufe 24, map.js): offene Karte und „Live-Standorte“ im Menü.
     onLiveMapEvent(m.live);

@@ -231,7 +231,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 50;
+  const API_LEVEL = 51;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -404,6 +404,8 @@
     writeNotice: 49,
     // Mitglieder einer Community: Liste, „Alle ansehen“, Kontakte hinzufügen, Einladungslink („community“ members …).
     communityMembers: 50,
+    // Einladungen zu Communitys als Anfrage: oben in der Leiste „Communitys“, „Eingeladen“/„Abgelehnt“ (Ereignis communityInvites).
+    communityInvites: 51,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

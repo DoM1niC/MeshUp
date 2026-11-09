@@ -12,6 +12,9 @@
  *    entfernen (unlink), bearbeiten (info, Name bis 64 Zeichen), „Zur Community einladen“ (invite, inviteReset),
  *  - „Nur Admins können Nachrichten senden“ statt der Eingabe in einer MeshUp-Gruppe; Schalter in der Gruppeninfo einer
  *    gewöhnlichen MeshUp-Gruppe (settings), in den Ankündigungen keiner,
+ *  - Stufe 51: Einladungen als Anfrage oben in der Übersicht (Ereignis communityInvites, MeshUp und Matrix-Space), Zähler an
+ *    der Leiste, „Annehmen“/„Ablehnen“ (inviteAnswer), „Kontakte einladen“ schickt Einladungen, „Eingeladen“/„Abgelehnt“ in den
+ *    Mitgliedern, „Einladung zurückziehen“ bzw. „Aus der Liste entfernen“ (inviteRevoke),
  *  - „Neue Community“ bietet MeshUp zuerst an (create mit mesh: true), „Community verlassen“ (leave),
  *  - mit älterer Handy-App (Stufe 46) ist MeshUp gesperrt.
  *
@@ -268,6 +271,61 @@ async function main() {
     check('Einladungslink: der Community-Link (inviteLink)', last('inviteLink')?.chat === COMMUNITY && /^meshup:\/\/community\?c=/.test(String(meshLink)), String(meshLink));
     await page.shot(shots, 'meshcommunity-03b-mitglieder');
     await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+
+    // Stufe 51: Einladungen als Anfrage – oben in der Übersicht, Zähler an der Leiste, Annehmen/Ablehnen, eigene Einladungen.
+    const LEA = 'c3'.repeat(32);
+    const TIM = 'c4'.repeat(32);
+    cm.invitesApi = true;
+    cm.contacts.push({ key: LEA, name: 'Lea Roth', about: null, avatarId: null }, { key: TIM, name: 'Tim Weber', about: null, avatarId: null });
+    cm.sent = [{ key: LEA, name: 'Lea Roth', declined: true }];
+    cm.invites = [
+      { id: 'inv-1', community: 'c0ffee00-0000-8000-8000-00000000c0de', name: 'Chor Nord', description: 'Wir singen jeden Dienstag', avatarId: null, members: 23, from: 'c1'.repeat(32), fromName: 'Kai Brunner', network: null, state: 'open' },
+      { id: 'inv-2', community: 'x:b:matrix:space', name: 'Rust-Treff', description: null, avatarId: null, members: 0, from: null, fromName: 'Bob', network: 'matrix', state: 'open' },
+    ];
+    await page.eval(`(() => { S.app.phoneApi = 51; closeCommunityPage(); showCommunities(); return true; })()`);
+    cm.pushInvites();
+    const inviteCard = (id) => page.eval(`document.querySelector('#community-list [data-invite="${id}"]')?.textContent || ''`);
+    await waitFor('Einladungen', async () => /Chor Nord/.test(await inviteCard('inv-1')), 4000).catch(() => false);
+    const inv1 = await inviteCard('inv-1');
+    check('Stufe 51: Karte „Einladung zu Chor Nord“ von Kai mit Mitgliedern und Beschreibung', /Einladung zu Chor Nord/.test(inv1) && /von Kai Brunner/.test(inv1) && /23 Mitglieder/.test(inv1) && /jeden Dienstag/.test(inv1), inv1.slice(0, 120));
+    check('… mit „Ablehnen“ und „Annehmen“', await page.eval("!!document.querySelector('[data-invite=\"inv-1\"] .community-invite-accept') && !!document.querySelector('[data-invite=\"inv-1\"] .community-invite-decline')"));
+    check('… Matrix-Space mit Netz-Kennzeichen', /Rust-Treff/.test(await inviteCard('inv-2')) && (await page.eval("!!document.querySelector('[data-invite=\"inv-2\"] .community-invite-net')")));
+    check('… Einladungen über den Communitys', await page.eval("(() => { const l = document.getElementById('community-list'); const i = l.querySelector('.community-invites'); const c = l.querySelector('.community-card'); return !!i && !!c && !!(i.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); })()"));
+    check('Leiste: Zähler „2“ am Symbol der Communitys', (await waitFor('Zähler', () => page.eval("document.querySelector('.rail-btn[data-section=communities] .rail-badge')?.textContent"), 3000).catch(() => null)) === '2');
+    await page.shot(shots, 'meshcommunity-03c-einladungen');
+    await page.eval("document.querySelector('[data-invite=\"inv-1\"] .community-invite-accept').click()");
+    await waitFor('angenommen', () => last('inviteAnswer'), 4000).catch(() => false);
+    check('Annehmen: inviteAnswer mit accept true', JSON.stringify(last('inviteAnswer')) === JSON.stringify({ action: 'inviteAnswer', invite: 'inv-1', accept: true }), JSON.stringify(last('inviteAnswer')));
+    check('… danach „Beitritt angefragt – wartet auf Kai Brunner“, Zähler 1', (await waitFor('angefragt', async () => /Beitritt angefragt – wartet auf Kai Brunner/.test(await inviteCard('inv-1')), 4000).catch(() => false)) && (await page.eval("document.querySelector('.rail-btn[data-section=communities] .rail-badge')?.textContent")) === '1');
+    await page.eval("document.querySelector('[data-invite=\"inv-2\"] .community-invite-decline').click()");
+    await waitFor('abgelehnt', () => last('inviteAnswer')?.invite === 'inv-2', 4000).catch(() => false);
+    check('Ablehnen: inviteAnswer mit accept false, Karte weg', last('inviteAnswer')?.accept === false && (await waitFor('weg', () => page.eval("!document.querySelector('[data-invite=\"inv-2\"]')"), 4000).catch(() => false)));
+    // Eigene Einladungen in der Mitgliederliste.
+    await page.eval(`openCommunity('${COMMUNITY}')`);
+    await waitFor('Mitglieder mit Einladungen', async () => (await meshRows()).includes('Lea Roth'), 4000).catch(() => false);
+    const leaRow = await page.eval(`document.querySelector('.community-page .community-member[data-member="${LEA}"]')?.textContent || ''`);
+    check('Mitglieder: Lea mit „Abgelehnt“', /Abgelehnt/.test(leaRow), leaRow);
+    check('„Kontakte einladen“ statt „Kontakte hinzufügen“', /Kontakte einladen/.test(await page.eval("document.querySelector('.community-page .community-add-members')?.textContent || ''")));
+    await page.eval("document.querySelector('.community-page .community-add-members').click()");
+    const invitePick = await waitFor('Auswahl', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.pick') ? [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-title')].map((e) => e.firstChild.textContent) : null"), 4000);
+    check('Einladen: abgelehnte Lea wieder wählbar, Tim neu', invitePick.join(',') === 'Lea Roth,Tim Weber', invitePick.join(','));
+    await page.eval("(() => { const row = [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-row')].find((r) => r.textContent.includes('Tim Weber')); row.querySelector('input').click(); document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-footer button').click(); return true; })()");
+    await waitFor('eingeladen', () => last('addMembers')?.members?.[0] === TIM, 4000).catch(() => false);
+    check('… addMembers mit Tim, er steht als „Eingeladen“ da', await waitFor('Tim eingeladen', () => page.eval(`/Eingeladen/.test(document.querySelector('.community-page .community-member[data-member="${TIM}"]')?.textContent || '')`), 4000).catch(() => false));
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${TIM}"]').click()`);
+    const revokeLabel = await waitFor('Menü', () => page.eval("document.querySelector('.menu.community-member-menu .community-invite-revoke')?.textContent"), 3000).catch(() => null);
+    check('Menü an Tim: „Einladung zurückziehen“', revokeLabel === 'Einladung zurückziehen', String(revokeLabel));
+    await page.eval("document.querySelector('.menu.community-member-menu .community-invite-revoke').click()");
+    await waitFor('zurückgezogen', () => last('inviteRevoke'), 4000).catch(() => false);
+    check('… inviteRevoke mit Tim, danach nicht mehr in der Liste', last('inviteRevoke')?.member === TIM && (await waitFor('Tim weg', () => page.eval(`!document.querySelector('.community-page .community-member[data-member="${TIM}"]')`), 4000).catch(() => false)), JSON.stringify(last('inviteRevoke')));
+    await sleep(300);
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${LEA}"]').click()`);
+    const hideLabel = await waitFor('Menü', () => page.eval("document.querySelector('.menu.community-member-menu .community-invite-revoke')?.textContent"), 3000).catch(() => null);
+    check('Menü an Lea: „Aus der Liste entfernen“', hideLabel === 'Aus der Liste entfernen', `${hideLabel} | ${await page.eval("[...document.querySelectorAll('.menu')].map((m) => m.textContent).join(' / ')")}`);
+    await page.eval('closeFloating(); true');
+    await page.eval('(() => { S.app.phoneApi = 50; refreshRail(); return true; })()');
+    check('Handy unter Stufe 51: keine Einladungen, kein Zähler', !(await page.eval("canUse('communityInvites')")) && !(await page.eval("!!document.querySelector('.rail-btn[data-section=communities] .rail-badge')")));
+    cm.invitesApi = false;
     await page.eval('(() => { S.app.phoneApi = 47; return true; })()');
 
     // Nur Admins senden – MeshUp-Gruppe.

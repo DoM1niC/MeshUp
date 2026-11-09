@@ -20,7 +20,7 @@
   /** So lange auf ein Ereignis des Handys warten, bevor doch angefragt wird. */
   const WAIT_MS = 2500;
   /** Ereignisse, die das Handy beim Verbinden selbst schickt. */
-  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins', 'chatLists']);
+  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins', 'chatLists', 'communityInvites']);
 
   class SessionPush {
     constructor({ waitMs = WAIT_MS, timers = globalThis } = {}) {

@@ -2,7 +2,7 @@
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
-   COMM, showCommunities, communitiesSidebar */
+   COMM, showCommunities, communitiesSidebar, openCommunityInvites */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Anrufe und Communitys (communities.js), unten Einstellungen
@@ -45,6 +45,7 @@ function refreshRail() {
     canUse('callLog'),
     canUse('communities'),
     missedCalls(),
+    openCommunityInvites(),
     me?.avatarId ?? null,
     me?.name ?? null,
     me?.key ?? null,
@@ -84,7 +85,8 @@ function railItems() {
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
     // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
-    btn('communities', 'community', t('communities'), { disabled: !st.connected || !canUse('communities'), title: lockTitle('communities', t('communities')) }),
+    // Stufe 51: Zahl offener Einladungen zu Communitys (wie am Reiter der App).
+    btn('communities', 'community', t('communities'), { badge: openCommunityInvites(), disabled: !st.connected || !canUse('communities'), title: lockTitle('communities', t('communities')) }),
     h('div', { class: 'rail-space' }),
     btn('settings', 'settings', t('settings')),
     btn('profile', 'person', t('profile'), { face: avatar(me?.avatarId, 30, me?.name || st.phone?.name, me?.key) }),

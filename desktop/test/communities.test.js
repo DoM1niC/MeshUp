@@ -183,3 +183,28 @@ test('Stufe 50: Mitglieder einer Community – Vorschau, Kennzeichen, wen man hi
   assert.deepEqual(M.addable(contacts, members).map((c) => c.key), ['x']);
   assert.deepEqual(M.addable(contacts, null).map((c) => c.key), ['a', 'x']);
 });
+
+test('Stufe 51: Einladungen zu Communitys – Liste, Zähler, wer erneut eingeladen werden kann, Hinweis nach dem Einladen', () => {
+  assert.ok(C.API_LEVEL >= 51);
+  assert.ok(!C.supports(50, 'communityInvites'));
+  assert.ok(C.supports(51, 'communityInvites'));
+  const list = [
+    { id: 'a', name: 'Sportverein', state: 'open' },
+    { id: 'b', name: 'Chor', state: 'accepted' },
+    { id: 'a', name: 'doppelt', state: 'open' },
+    { name: 'ohne ID' },
+    null,
+  ];
+  assert.deepEqual(M.invites(list).map((i) => i.id), ['a', 'b']);
+  assert.deepEqual(M.invites(undefined), []);
+  assert.equal(M.openInvites(list), 1, 'angenommene zählen nicht');
+  // Wer eine MeshUp-Einladung abgelehnt hat, steht wieder zur Wahl; offen Eingeladene nicht.
+  const members = [{ key: 'm' }, { key: 'i', invited: true }, { key: 'd', invited: true, declined: true }];
+  const contacts = ['m', 'i', 'd', 'x'].map((key) => ({ key, name: key }));
+  assert.deepEqual(M.addable(contacts, members).map((c) => c.key), ['d', 'x']);
+  // Handy ab Stufe 51: invited; ältere: added.
+  assert.deepEqual(M.addedToast({ added: 2, invited: 2 }, 3), { key: 'community_invites_sent', count: 2 });
+  assert.deepEqual(M.addedToast({ added: 0, invited: 0 }, 3), { key: 'community_invites_none_sent', count: 0 });
+  assert.deepEqual(M.addedToast({ added: 2 }, 3), { key: 'community_invite_added', count: 2 });
+  assert.deepEqual(M.addedToast(null, 3), { key: 'community_invite_added', count: 3 });
+});

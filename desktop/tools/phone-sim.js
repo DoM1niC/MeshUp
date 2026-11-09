@@ -2147,6 +2147,15 @@ class DemoMeshCommunities {
       { key: 'ab'.repeat(32), name: 'Du', role: 'admin', mine: true, invited: false, anonymous: false, avatarId: null },
       { key: 'c1'.repeat(32), name: 'Kai Brunner', role: 'member', mine: false, invited: false, anonymous: false, avatarId: null },
     ];
+    // Stufe 51: Einladungen als Anfrage – eingehende (invites, Ereignis „communityInvites“) und eigene (sent: {key, name, declined}).
+    this.invitesApi = false;
+    this.invites = [];
+    this.sent = [];
+  }
+
+  /** Stufe 51: Ereignis „communityInvites“ wie DesktopApi.pushCommunityInvites. */
+  pushInvites() {
+    this.emit?.({ t: 'event', e: 'communityInvites', invites: this.invites.map((i) => ({ ...i })) });
   }
 
   changed() {
@@ -2160,6 +2169,8 @@ class DemoMeshCommunities {
   /** Geht die Anfrage an eine MeshUp-Community (bzw. „create“ mit mesh, „settings“ einer MeshUp-Gruppe, „networks“)? */
   handles(req) {
     if (req.action === 'networks') return true;
+    // Stufe 51: Einladungen betreffen (noch) keine bekannte Community.
+    if (req.action === 'invites' || req.action === 'inviteAnswer') return true;
     if (req.action === 'create') return req.mesh === true;
     const c = this.chatOf(req.chat);
     return !!c && !c.network && (c.community === true || req.action === 'settings');
@@ -2204,6 +2215,15 @@ class DemoMeshCommunities {
       if (req.announce === false && c.defaultSub) this.fail('Nicht erlaubt');
       c.announce = req.announce === true;
       this.changed();
+      return {};
+    }
+    if (action === 'invites') return { invites: this.invites.map((i) => ({ ...i })) };
+    if (action === 'inviteAnswer') {
+      const inv = this.invites.find((i) => i.id === req.invite);
+      if (!inv) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+      if (req.accept === true) inv.state = 'accepted';
+      else this.invites = this.invites.filter((i) => i !== inv);
+      this.pushInvites();
       return {};
     }
     if (req.chat !== C) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
@@ -2256,17 +2276,33 @@ class DemoMeshCommunities {
       case 'invite':
         return { link: this.link, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
       // Stufe 50: Mitglieder sehen und einladen.
-      case 'members':
-        return { members: this.roster.map((m) => ({ ...m })), count: this.roster.length, partial: false, canInvite: true, canInviteLink: true };
+      case 'members': {
+        // Stufe 51: eigene Einladungen als invited (mit declined) am Ende.
+        const sent = this.invitesApi
+          ? this.sent.filter((s) => !this.roster.some((m) => m.key === s.key)).map((s) => ({ key: s.key, name: s.name, role: 'member', mine: false, invited: true, declined: !!s.declined, anonymous: false, avatarId: null }))
+          : [];
+        return { members: [...this.roster.map((m) => ({ ...m })), ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true };
+      }
       case 'addMembers': {
         let added = 0;
         for (const key of req.members || []) {
           const c = this.contacts.find((x) => x.key === key);
           if (!c || this.roster.some((m) => m.key === key)) continue;
-          this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          if (this.invitesApi) {
+            // Stufe 51: eine Einladung statt direkt hinzufügen (eine abgelehnte wird ersetzt).
+            this.sent = this.sent.filter((s) => s.key !== key).concat({ key, name: c.name, declined: false });
+          } else {
+            this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          }
           added++;
         }
-        return { added, failed: [] };
+        return this.invitesApi ? { added, invited: added, failed: [] } : { added, failed: [] };
+      }
+      case 'inviteRevoke': {
+        const before = this.sent.length;
+        this.sent = this.sent.filter((s) => s.key !== req.member);
+        if (this.sent.length === before) this.fail('Nicht erlaubt');
+        return {};
       }
       case 'inviteLink':
         if (req.reset) this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');

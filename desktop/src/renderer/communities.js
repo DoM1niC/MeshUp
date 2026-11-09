@@ -1,7 +1,7 @@
 'use strict';
 /* global S, api, h, t, icon, avatar, toast, errorText, dialog, canUse, lockTitle, renderSidebar, renderConversation, openChat,
    chatTime, tickIcon, previewNodes, KIND, sectionHead, subHead, setToggle, placeNear, closeFloating, toggledShut, menuButton,
-   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel */
+   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail */
 
 /*
  * Communitys am Computer (Funktionsstufe 46 des Handys, DesktopCommunities.kt) – wie der Reiter „Communitys“ der App
@@ -33,6 +33,13 @@
  * nur, was das Handy mit canInvite bzw. canInviteLink erlaubt) und „N Mitglieder“ mit den ersten fünf (ich, Admins, Moderatoren
  * – Kennzeichen „Admin“ bzw. „Moderator“) und „Alle ansehen“ (Dialog mit Suche). Ein Klick auf ein Mitglied: „Nachricht an …“
  * bzw. „Info anzeigen“ (öffnet den Einzelchat, „memberChat“). Ältere Handys: keine Mitglieder (phonecompat.js „communityMembers“).
+ *
+ * Stufe 51 – Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“, DesktopCommunityInvites.kt): Das
+ * Handy schickt sie mit dem Ereignis „communityInvites“ (MeshUp und Matrix-Spaces über die Bridge); oben in der Übersicht je
+ * Einladung eine Karte „Einladung zu {Community}“ mit „Ablehnen“ und „Annehmen“ („community“ inviteAnswer), angenommen
+ * „Beitritt angefragt“; der Zähler offener Einladungen steht am Symbol der Leiste. „Kontakte einladen“ einer MeshUp-Community
+ * schickt Einladungen; Eingeladene stehen mit „Eingeladen“ bzw. „Abgelehnt“ in den Mitgliedern, ein Klick zieht die Einladung
+ * zurück bzw. blendet „Abgelehnt“ aus („community“ inviteRevoke). Ältere Handys: nichts davon (phonecompat.js „communityInvites“).
  */
 (function (root, factory) {
   const api = factory();
@@ -233,22 +240,45 @@
     return null;
   }
 
-  /** Wen man noch hinzufügen kann: contacts ohne die, die schon Mitglied (bzw. eingeladen) sind. */
+  /**
+   * Wen man noch hinzufügen kann: contacts ohne die, die schon Mitglied bzw. eingeladen sind – wer eine MeshUp-Einladung abgelehnt
+   * hat (declined, Stufe 51), lässt sich erneut einladen.
+   */
   function addable(contacts, members) {
-    const taken = new Set(list(members).map((m) => m?.key));
+    const taken = new Set(list(members).filter((m) => m?.declined !== true).map((m) => m?.key));
     return list(contacts).filter((c) => c?.key && !taken.has(c.key));
+  }
+
+  /** Einladungen vom Handy (Stufe 51, Ereignis „communityInvites“): nur brauchbare, je ID einmal, Reihenfolge des Handys. */
+  function invites(x) {
+    const seen = new Set();
+    return list(x).filter((i) => i && typeof i.id === 'string' && i.id && !seen.has(i.id) && seen.add(i.id));
+  }
+
+  /** Zahl offener Einladungen (Zähler an der Leiste). */
+  function openInvites(x) {
+    return invites(x).filter((i) => i.state !== 'accepted').length;
+  }
+
+  /**
+   * Hinweis nach „Kontakte hinzufügen“: Ab Stufe 51 schickt eine MeshUp-Community Einladungen (invited) – sonst wie bisher
+   * hinzugefügt (added). {key, count}.
+   */
+  function addedToast(r, asked) {
+    if (Number.isInteger(r?.invited)) return r.invited > 0 ? { key: 'community_invites_sent', count: r.invited } : { key: 'community_invites_none_sent', count: 0 };
+    return { key: 'community_invite_added', count: r?.added ?? asked };
   }
 
   return Object.freeze({
     SPACE, PREVIEW, MESH_MAX_NAME, MEMBER_PREVIEW, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries,
-    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable,
+    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast,
   });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
 
 /** Stand der Leiste: offene Seite (page), Gruppen laut Bridge je Community, laufende Aktionen, Netze für „Neue Community“. */
-const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '', members: new Map(), onMembers: null };
+const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '', members: new Map(), onMembers: null, invites: [], answering: new Set() };
 
 /** Bereich „Communitys“ öffnen (nav.js showSection) – die Netze für „Neue Community“ fragt er im Hintergrund nach. */
 function showCommunities() {
@@ -381,10 +411,92 @@ function communitiesSidebar() {
   if (COMM.page && S.spaces.some((s) => s.id === COMM.page)) return communityPageEls(COMM.page);
   COMM.page = null;
   const blocks = MeshCommunities.overview(S.spaces, S.chats);
+  const invites = canUse('communityInvites') ? COMM.invites : [];
   return [
     sectionHead(t('communities'), communityNewButton()),
-    h('div', { class: 'chat-list settings-list community-list', id: 'community-list' }, blocks.length ? blocks.map(communityBlockEl) : communitiesEmptyEl()),
+    h(
+      'div',
+      { class: 'chat-list settings-list community-list', id: 'community-list' },
+      invites.length ? communityInvitesEl(invites) : null,
+      blocks.length ? blocks.map(communityBlockEl) : communitiesEmptyEl(),
+    ),
   ];
+}
+
+// ------------------------------------------------------------------ Einladungen (Stufe 51)
+
+/** Zahl offener Einladungen für den Zähler an der Leiste (nav.js). */
+function openCommunityInvites() {
+  return canUse('communityInvites') ? MeshCommunities.openInvites(COMM.invites) : 0;
+}
+
+/** Neuer Stand der Einladungen vom Handy (Ereignis „communityInvites“ bzw. Antwort auf „community“ invites). */
+function onCommunityInvitesEvent(list) {
+  COMM.invites = MeshCommunities.invites(list);
+  if (S.sideMode === 'communities' && !COMM.page) renderSidebar();
+  else refreshRail();
+}
+
+async function loadCommunityInvites() {
+  if (!canUse('communityInvites') || !S.app?.connected) return;
+  try {
+    onCommunityInvitesEvent((await api.rpc('community', { action: 'invites' })).invites);
+  } catch {
+    // Kommt mit dem nächsten Ereignis.
+  }
+}
+
+/** Gruppe „Einladungen“ oben in der Übersicht: je Einladung eine Karte. */
+function communityInvitesEl(invites) {
+  return [h('div', { class: 'list-label community-invites-label' }, t('community_invites_section')), h('div', { class: 'info-card community-invites' }, invites.map(communityInviteCard))];
+}
+
+/** „Einladung zu {Community}“ – Bild, „von {Name}“, Mitglieder, Netz, Beschreibung, „Ablehnen“/„Annehmen“ bzw. „Beitritt angefragt“. */
+function communityInviteCard(inv) {
+  const busy = COMM.answering.has(inv.id);
+  const space = { id: inv.community, title: inv.name, avatarId: inv.avatarId ?? null };
+  const sub = [inv.fromName ? t('community_invites_from', { name: inv.fromName }) : null, inv.members > 0 ? t('community_members_count', { count: inv.members }) : null].filter(Boolean).join(' · ');
+  const accepted = inv.state === 'accepted';
+  return h(
+    'div',
+    { class: 'community-invite', 'data-invite': inv.id },
+    h(
+      'div',
+      { class: 'community-invite-head' },
+      communityAvatar(space, 48),
+      h(
+        'span',
+        { class: 'set-text' },
+        h('span', { class: 'set-title community-invite-title' }, t('community_invites_title', { name: inv.name || t('community') })),
+        sub ? h('span', { class: 'set-sub' }, sub) : null,
+        inv.network ? h('span', { class: 'chip community-invite-net' }, icon('bridge'), t('via_network', { name: inv.network })) : null,
+      ),
+    ),
+    inv.description ? h('p', { class: 'community-invite-text' }, inv.description) : null,
+    accepted
+      ? h('p', { class: 'profile-hint community-invite-accepted' }, h('span', { class: 'spinner small' }), inv.network || !inv.fromName ? t('community_invites_accepted_net') : t('community_invites_accepted', { name: inv.fromName }))
+      : h(
+          'div',
+          { class: 'community-invite-actions' },
+          busy ? h('span', { class: 'spinner small' }) : null,
+          h('button', { class: 'pill outline community-invite-decline', disabled: busy || !S.app?.connected, onclick: () => answerCommunityInvite(inv, false) }, t('community_invites_decline')),
+          h('button', { class: 'pill community-invite-accept', disabled: busy || !S.app?.connected, onclick: () => answerCommunityInvite(inv, true) }, t('community_invites_accept')),
+        ),
+  );
+}
+
+async function answerCommunityInvite(inv, accept) {
+  if (COMM.answering.has(inv.id)) return;
+  COMM.answering.add(inv.id);
+  renderSidebar();
+  try {
+    await api.rpc('community', { action: 'inviteAnswer', invite: inv.id, accept });
+    toast(accept ? t('community_join_requested', { name: inv.name || t('community') }) : t('community_invites_declined_done'));
+  } catch (e) {
+    toast(t('community_invites_failed', { reason: errorText(e) }));
+  }
+  COMM.answering.delete(inv.id);
+  if (S.sideMode === 'communities') renderSidebar();
 }
 
 function communitiesEmptyEl() {
@@ -895,7 +1007,15 @@ function communityMembersEls(space) {
       h(
         'div',
         { class: 'info-card community-invite-card' },
-        r.canInvite ? row('add', t('community_invite_contacts'), mesh ? t('community_invite_contacts_sub') : t('community_invite_contacts_net_sub', { network }), () => communityAddMembersDialog(space), 'community-add-members') : null,
+        r.canInvite
+          ? row(
+              'add',
+              mesh && canUse('communityInvites') ? t('community_invite_contacts_mesh') : t('community_invite_contacts'),
+              mesh ? t(canUse('communityInvites') ? 'community_invite_contacts_invite_sub' : 'community_invite_contacts_sub') : t('community_invite_contacts_net_sub', { network }),
+              () => communityAddMembersDialog(space),
+              'community-add-members',
+            )
+          : null,
         r.canInviteLink ? row('link', t('community_invite_link'), t('community_invite_link_sub'), () => communityInviteLinkDialog(space), 'community-invite-link-row') : null,
       ),
     );
@@ -919,14 +1039,15 @@ function communityMembersEls(space) {
   return out;
 }
 
-/** Ein Mitglied: Bild, Name, Kennzeichen „Admin“ bzw. „Moderator“, „Eingeladen“; Klick: Nachricht bzw. Info. */
+/** Ein Mitglied: Bild, Name, Kennzeichen „Admin“ bzw. „Moderator“, „Eingeladen“ bzw. „Abgelehnt“; Klick: Nachricht bzw. Info. */
 function communityMemberRow(space, m) {
   const roleKey = MeshCommunities.roleKey(m.role);
   const openable = !m.mine && !m.anonymous;
+  const state = m.invited ? h('span', { class: `set-sub${m.declined ? ' community-member-declined' : ''}` }, t(m.declined ? 'community_member_declined' : 'community_member_invited')) : null;
   return h(
     'button',
     {
-      class: `set-row community-member${m.invited ? ' invited' : ''}`,
+      class: `set-row community-member${m.invited ? ' invited' : ''}${m.declined ? ' declined' : ''}`,
       'data-member': m.key,
       disabled: !openable,
       onclick: (e) => {
@@ -935,14 +1056,18 @@ function communityMemberRow(space, m) {
       },
     },
     avatar(m.avatarId ?? null, 40, m.name, m.key),
-    h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, m.name), m.invited ? h('span', { class: 'set-sub' }, t('community_member_invited')) : null),
+    h('span', { class: 'set-text' }, h('span', { class: 'set-title' }, m.name), state),
     roleKey ? h('span', { class: 'chip community-role' }, t(roleKey)) : null,
   );
 }
 
-/** Menü am Mitglied: „Nachricht an …“ (nicht an Eingeladene) und „Info anzeigen“ – beides über den Einzelchat. */
+/**
+ * Menü am Mitglied: „Nachricht an …“ (nicht an Eingeladene eines Netzes) und „Info anzeigen“ – beides über den Einzelchat; an
+ * eigenen MeshUp-Einladungen (Stufe 51) „Einladung zurückziehen“ bzw. „Aus der Liste entfernen“.
+ */
 function communityMemberMenu(space, m, anchor) {
   closeFloating();
+  const mesh = MeshCommunities.isMesh(space);
   const go = async (info) => {
     closeFloating();
     try {
@@ -957,12 +1082,27 @@ function communityMemberMenu(space, m, anchor) {
     h(
       'div',
       { class: 'menu community-member-menu' },
-      m.invited ? null : h('button', { onclick: () => go(false) }, t('community_member_message', { name: m.name })),
+      m.invited && !mesh ? null : h('button', { onclick: () => go(false) }, t('community_member_message', { name: m.name })),
       h('button', { onclick: () => go(true) }, t('view_info')),
+      mesh && m.invited && canUse('communityInvites')
+        ? h('button', { class: 'danger community-invite-revoke', onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? 'community_invite_hide' : 'community_invite_revoke'))
+        : null,
     ),
     anchor,
     false,
   );
+}
+
+/** Eigene MeshUp-Einladung an m zurückziehen bzw. „Abgelehnt“ ausblenden (Stufe 51, „community“ inviteRevoke). */
+async function revokeCommunityInvite(space, m) {
+  closeFloating();
+  try {
+    await api.rpc('community', { action: 'inviteRevoke', chat: space.id, member: m.key });
+    if (!m.declined) toast(t('community_invite_revoked', { name: m.name }));
+  } catch (e) {
+    toast(errorText(e));
+  }
+  loadCommunityMembers(space.id);
 }
 
 /** „Alle ansehen“: alle Mitglieder mit Suche (wie in der App); zeichnet sich neu, wenn neue Mitglieder kommen. */
@@ -1010,15 +1150,18 @@ async function communityAddMembersDialog(space) {
       try {
         const r = await communityRpc({ action: 'addMembers', chat: space.id, members: keys });
         const failed = (r?.failed || [])[0];
+        const done = MeshCommunities.addedToast(r, keys.length);
         if (failed) toast(t('community_invite_add_failed', { name: names.get(failed.key) || failed.key, reason: failed.reason || '' }));
-        else if (!r?.pending) toast(t('community_invite_added', { count: r?.added ?? keys.length }));
+        else if (!r?.pending) toast(t(done.key, { count: done.count }));
       } catch (e) {
         toast(t('community_invite_add_failed', { name: keys.map((k) => names.get(k) || k).join(', '), reason: errorText(e) }));
       }
       loadCommunityMembers(space.id);
     },
-    t('community_invite_pick_confirm'),
-    MeshCommunities.isMesh(space) ? { hint: t('community_invite_contacts_sub') } : { hint: t('community_invite_contacts_net_sub', { network: space.netLabel || space.network }) },
+    MeshCommunities.isMesh(space) && canUse('communityInvites') ? t('community_invite_pick_send') : t('community_invite_pick_confirm'),
+    MeshCommunities.isMesh(space)
+      ? { hint: t(canUse('communityInvites') ? 'community_invite_contacts_invite_sub' : 'community_invite_contacts_sub') }
+      : { hint: t('community_invite_contacts_net_sub', { network: space.netLabel || space.network }) },
   );
 }
 
