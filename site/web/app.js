@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+0a646210 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+0fb7d02f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6000,7 +6000,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+0a646210" : "dev";
+  var VERSION = true ? "0.1.0+0fb7d02f" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6460,8 +6460,7 @@
     community_admins_only: 'Only admins can send messages',
     // Stufe 49: Schreibrechte in Netz-Chats (Bridge-Link 1.25) – wie in der App.
     net_write_mods_only: 'Only admins and moderators can send messages',
-    net_write_level: 'Sending needs power level {need} – you have {own}',
-    net_write_denied: 'You can’t send messages in this chat',
+    net_write_denied: 'You don’t have permission to write here',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
     community_new_hint_mesh: 'Without a server: an announcement group for all members is created automatically – only admins post there. You can add groups afterwards.',
@@ -7805,8 +7804,7 @@
     community_admins_only: 'Nur Admins können Nachrichten senden',
     // Stufe 49: Schreibrechte in Netz-Chats (Bridge-Link 1.25) – wie in der App.
     net_write_mods_only: 'Nur Admins und Moderatoren können Nachrichten senden',
-    net_write_level: 'Schreiben erst ab Stufe {need} – du hast {own}',
-    net_write_denied: 'Du darfst in diesem Chat nicht schreiben',
+    net_write_denied: 'Kein Recht, hier zu schreiben',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
     community_new_hint_mesh: 'Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.',
@@ -12108,8 +12106,8 @@ function communityLeaveDialog(space, b) {
 
 /**
  * Statt der Eingabe (app.js renderComposer) der Hinweis aus MeshCommunities.writeNotice: „Nur Admins können Nachrichten senden“,
- * „Nur Admins und Moderatoren …“, „Schreiben erst ab Stufe … – du hast …“ bzw. „Du darfst in diesem Chat nicht schreiben“ –
- * dieselben Texte wie in der App, in der Pille an der Stelle des Eingabefelds.
+ * „Nur Admins und Moderatoren …“ bzw. „Kein Recht, hier zu schreiben“ (auch bei zu niedriger Matrix-Stufe – ohne Zahlen, Wunsch
+ * des Nutzers) – dieselben Texte wie in der App, in der Pille an der Stelle des Eingabefelds.
  */
 function communityLockedBar(notice = { kind: 'admins' }) {
   return h('div', { class: 'net-blocked-bar static community-locked-bar', role: 'note', 'data-notice': notice.kind }, writeNoticeText(notice));
@@ -12120,7 +12118,6 @@ function writeNoticeText(notice) {
     case 'moderators':
       return t('net_write_mods_only');
     case 'level':
-      return t('net_write_level', { need: notice.need, own: notice.own });
     case 'denied':
       return t('net_write_denied');
     default:
