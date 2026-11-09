@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+76fef7f3 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+87815ca1 – nachgeladen */
 
 // ---- src/renderer/stickermask.js ----
 "use strict";

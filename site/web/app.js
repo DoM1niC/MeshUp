@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+76fef7f3 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+87815ca1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 56;
+        const API_LEVEL = 57;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3405,7 +3405,9 @@
           // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
           chatNetFilters: 55,
           // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
-          groupCalls: 56
+          groupCalls: 56,
+          // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
+          communitySearch: 57
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -6000,7 +6002,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+76fef7f3" : "dev";
+  var VERSION = true ? "0.1.0+87815ca1" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6441,6 +6443,10 @@
     community_search: "Search communities",
     community_search_none: "No communities found",
     community_filters: "Filter communities",
+    community_filter_reset: "Reset filter",
+    community_search_messages: "Messages in communities",
+    community_search_groups: "Search groups",
+    community_search_groups_none: "No groups found",
     community_new_hint_mesh: "Without a server: an announcement group for all members is created automatically – only admins post there. You can add groups afterwards.",
     community_invite: "Invite to community",
     community_invite_text: "Anyone with this link can join the community (its announcements). The QR code is on your phone.",
@@ -7768,6 +7774,10 @@
     community_search: "Communitys suchen",
     community_search_none: "Keine Communitys gefunden",
     community_filters: "Communitys filtern",
+    community_filter_reset: "Filter zurücksetzen",
+    community_search_messages: "Nachrichten in Communitys",
+    community_search_groups: "Gruppen suchen",
+    community_search_groups_none: "Keine Gruppen gefunden",
     community_new_hint_mesh: "Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.",
     community_invite: "Zur Community einladen",
     community_invite_text: "Wer diesen Link hat, kann der Community (ihren Ankündigungen) beitreten. Den QR-Code gibt es am Handy.",
@@ -9283,7 +9293,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
-  const API_LEVEL = 56;
+  const API_LEVEL = 57;
   const NEEDED = 3;
   const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
   const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -9470,7 +9480,9 @@
     // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
     chatNetFilters: 55,
     // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
-    groupCalls: 56
+    groupCalls: 56,
+    // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
+    communitySearch: 57
   });
   function levelOf(hello) {
     const api = Number(hello?.api);
@@ -10069,13 +10081,88 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
 }
 
 
+// ---- src/renderer/textfold.js ----
+"use strict";
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MeshTextFold = api;
+})(globalThis, () => {
+  const SPECIAL = Object.freeze({ ß: "ss", "ẞ": "ss", æ: "ae", Æ: "ae", œ: "oe", Œ: "oe", ø: "o", Ø: "o", ł: "l", Ł: "l", đ: "d", Đ: "d", ı: "i" });
+  const MARKS = /\p{Mn}/gu;
+  function foldChar(ch) {
+    return SPECIAL[ch] ?? ch.toLowerCase().normalize("NFD").replace(MARKS, "");
+  }
+  function folded(text) {
+    let out = "";
+    const starts = [];
+    const ends = [];
+    let i = 0;
+    for (const ch of String(text ?? "")) {
+      const f = foldChar(ch);
+      if (!f.length && ends.length) ends[ends.length - 1] = i + ch.length;
+      for (let k = 0; k < f.length; k++) {
+        starts.push(i);
+        ends.push(i + ch.length);
+      }
+      out += f;
+      i += ch.length;
+    }
+    return { text: out, starts, ends };
+  }
+  function fold(text) {
+    return folded(text).text;
+  }
+  function includes(text, query) {
+    const q = fold(String(query ?? "").trim());
+    if (!q) return true;
+    return text != null && fold(text).includes(q);
+  }
+  function find(text, query, from = 0) {
+    const q = fold(String(query ?? "").trim());
+    const s = String(text ?? "");
+    if (!q || !s) return null;
+    const f = folded(s);
+    let begin = 0;
+    while (begin < f.starts.length && f.starts[begin] < from) begin++;
+    const at = f.text.indexOf(q, begin);
+    if (at < 0) return null;
+    return { start: f.starts[at], end: f.ends[at + q.length - 1] };
+  }
+  function findAll(text, query) {
+    const out = [];
+    let m = find(text, query);
+    while (m) {
+      out.push(m);
+      m = m.end > m.start ? find(text, query, m.end) : null;
+    }
+    return out;
+  }
+  function parts(text, query, mark) {
+    const s = String(text ?? "");
+    const hits = query ? findAll(s, query) : [];
+    if (!hits.length) return [s];
+    const out = [];
+    let at = 0;
+    for (const m of hits) {
+      if (m.start > at) out.push(s.slice(at, m.start));
+      out.push(mark(s.slice(m.start, m.end)));
+      at = m.end;
+    }
+    if (at < s.length) out.push(s.slice(at));
+    return out;
+  }
+  return Object.freeze({ fold, includes, find, findAll, parts });
+});
+
+
 // ---- src/renderer/communities.js ----
 "use strict";
 (function(root, factory) {
-  const api2 = factory();
+  const api2 = factory(typeof module === "object" && module.exports ? () => require("./textfold") : () => root.MeshTextFold);
   if (typeof module === "object" && module.exports) module.exports = api2;
   else root.MeshCommunities = api2;
-})(globalThis, () => {
+})(globalThis, (fold) => {
   const SPACE = "space";
   const PREVIEW = 3;
   const MESH_MAX_NAME = 64;
@@ -10148,7 +10235,7 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
         lastTime: Math.max(0, ...all.map(timeOf)),
         unread: all.filter((c) => Number(c.unread) > 0).length
       };
-    }).sort((a, b) => b.lastTime - a.lastTime || String(a.space.title || "").localeCompare(String(b.space.title || "")));
+    }).sort((a, b) => Number(!!a.space.dissolved) - Number(!!b.space.dissolved) || b.lastTime - a.lastTime || String(a.space.title || "").localeCompare(String(b.space.title || "")));
   }
   function block(spaces, chats, id) {
     return overview(
@@ -10214,15 +10301,24 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
     if (Number.isInteger(r?.invited)) return r.invited > 0 ? { key: "community_invites_sent", count: r.invited } : { key: "community_invites_none_sent", count: 0 };
     return { key: "community_invite_added", count: r?.added ?? asked };
   }
+  const PAGE_SEARCH_MIN = 8;
+  const MAX_HIT_GROUPS = 5;
+  const MAX_HIT_UNJOINED = 3;
+  const MIN_MESSAGE_QUERY = 2;
   function sourceOf(b) {
     if (isMesh(b?.space)) return "mesh";
     return b?.space?.network ? `net:${b.space.network}` : null;
+  }
+  function hasUnread(b) {
+    return b?.unread > 0 && !b.space?.dissolved;
   }
   function filterSources(blocks) {
     const seen = /* @__PURE__ */ new Map();
     for (const b of list(blocks)) {
       const key = sourceOf(b);
-      if (key && !seen.has(key)) seen.set(key, { key, network: key === "mesh" ? null : b.space.network, label: key === "mesh" ? null : b.space.netLabel || b.space.network });
+      if (!key) continue;
+      if (!seen.has(key)) seen.set(key, { key, network: key === "mesh" ? null : b.space.network, label: key === "mesh" ? null : b.space.netLabel || b.space.network, unread: 0 });
+      if (hasUnread(b)) seen.get(key).unread++;
     }
     if (seen.size < 2) return [];
     const nets = [...seen.values()].filter((x) => x.network).sort((a, b) => String(a.label).localeCompare(String(b.label)));
@@ -10233,18 +10329,42 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
     return list(sources).some((x) => x.key === key) ? key : "all";
   }
   function unreadBlocks(blocks) {
-    return list(blocks).filter((b) => b.unread > 0).length;
+    return list(blocks).filter(hasUnread).length;
+  }
+  function passes(b, key) {
+    return key === "all" ? true : key === "unread" ? hasUnread(b) : sourceOf(b) === key;
+  }
+  function unjoinedOf(b) {
+    const known = new Set([b?.announcements, ...list(b?.groups)].filter(Boolean).map((c) => c.id));
+    return list(b?.space?.groupNames).filter((g) => g && g.id && g.name && !known.has(g.id));
   }
   function matchesBlock(b, q) {
-    const has = (x) => String(x || "").toLowerCase().includes(q);
-    return has(b.space?.title) || has(b.space?.topic) || [b.announcements, ...list(b.groups)].some((c) => c && has(c.title));
+    const F = fold();
+    const has = (x) => F.includes(String(x || ""), q);
+    return has(b.space?.title) || has(b.space?.topic) || [b.announcements, ...list(b.groups)].some((c) => c && has(c.title)) || unjoinedOf(b).some((g) => has(g.name));
   }
   function filterBlocks(blocks, key, query) {
-    const q = String(query || "").trim().toLowerCase();
-    return list(blocks).filter((b) => {
-      const passes = key === "all" ? true : key === "unread" ? b.unread > 0 : sourceOf(b) === key;
-      return passes && (!q || matchesBlock(b, q));
-    });
+    const q = String(query || "").trim();
+    return list(blocks).filter((b) => passes(b, key) && (!q || matchesBlock(b, q)));
+  }
+  function blockHits(b, query) {
+    const q = String(query || "").trim();
+    if (!q || !b) return null;
+    const F = fold();
+    const groups = list(b.groups).filter((c) => F.includes(c.title || "", q)).slice(0, MAX_HIT_GROUPS);
+    const unjoined = unjoinedOf(b).filter((g) => F.includes(g.name, q)).slice(0, MAX_HIT_UNJOINED);
+    return groups.length || unjoined.length ? { groups, unjoined } : null;
+  }
+  function filterEntries(entries2, query, titleOf = (e) => e.title) {
+    const q = String(query || "").trim();
+    if (!q) return list(entries2);
+    const F = fold();
+    return list(entries2).filter((e) => F.includes(titleOf(e) || "", q));
+  }
+  function chatIds(blocks) {
+    const out = /* @__PURE__ */ new Set();
+    for (const b of list(blocks)) for (const c of [b.announcements, ...list(b.groups)]) if (c?.id) out.add(c.id);
+    return out;
   }
   return Object.freeze({
     SPACE,
@@ -10281,10 +10401,62 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
     activeFilter,
     unreadBlocks,
     matchesBlock,
-    filterBlocks
+    filterBlocks,
+    hasUnread,
+    passes,
+    unjoinedOf,
+    blockHits,
+    filterEntries,
+    chatIds,
+    PAGE_SEARCH_MIN,
+    MIN_MESSAGE_QUERY
   });
 });
-const COMM = { page: null, groups: /* @__PURE__ */ new Map(), busy: /* @__PURE__ */ new Set(), networks: null, sig: "", members: /* @__PURE__ */ new Map(), onMembers: null, invites: [], answering: /* @__PURE__ */ new Set(), query: "", filter: "all" };
+const COMM = {
+  page: null,
+  groups: /* @__PURE__ */ new Map(),
+  busy: /* @__PURE__ */ new Set(),
+  networks: null,
+  sig: "",
+  members: /* @__PURE__ */ new Map(),
+  onMembers: null,
+  invites: [],
+  answering: /* @__PURE__ */ new Set(),
+  // Suche und Filter der Übersicht; der gewählte Chip bleibt über Neustarts (localStorage, wenn möglich).
+  query: "",
+  filter: storedCommunityFilter(),
+  // Suche über den Gruppen der offenen Community (ab MeshCommunities.PAGE_SEARCH_MIN Einträgen).
+  pageQuery: "",
+  // „Nachrichten in Communitys“: Treffer zur Suche hitsFor (Stufe 57: nur Community-Chats, sonst gefiltert).
+  hits: [],
+  hitsFor: ""
+};
+function storedCommunityFilter() {
+  try {
+    return localStorage.getItem("communityFilter") || "all";
+  } catch {
+    return "all";
+  }
+}
+function storeCommunityFilter(key) {
+  try {
+    localStorage.setItem("communityFilter", key);
+  } catch {
+  }
+}
+function foldMarked(text, q) {
+  return MeshTextFold.parts(text, String(q || "").trim(), (part) => h("mark", { class: "fold-hit" }, part));
+}
+function communitySearchInput() {
+  return document.getElementById(COMM.page ? "community-page-search" : "community-search");
+}
+function clearCommunitySearch() {
+  const input = document.activeElement;
+  if (!input || input.id !== "community-search" && input.id !== "community-page-search" || !input.value) return false;
+  input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
 function showCommunities() {
   S.sideMode = "communities";
   renderSidebar();
@@ -10312,6 +10484,7 @@ function communityPageOpen() {
 }
 function openCommunity(id) {
   closeFloating();
+  if (COMM.page !== id) COMM.pageQuery = "";
   COMM.page = id;
   S.sideMode = "communities";
   renderSidebar();
@@ -10382,11 +10555,18 @@ function communityNewButton() {
 }
 function communitiesSidebar() {
   COMM.sig = MeshCommunities.signature(S.spaces, S.chats);
+  const typing = ["community-search", "community-page-search"].includes(document.activeElement?.id) ? document.activeElement : null;
+  const caret = typing ? [typing.id, typing.selectionStart, typing.selectionEnd] : null;
+  if (caret) {
+    queueMicrotask(() => {
+      const input = document.getElementById(caret[0]);
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(caret[1], caret[2]);
+    });
+  }
   if (COMM.page && S.spaces.some((s) => s.id === COMM.page)) return communityPageEls(COMM.page);
   COMM.page = null;
   const blocks = MeshCommunities.overview(S.spaces, S.chats);
-  const typing = document.activeElement?.id === "community-search" ? document.activeElement : null;
-  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
   const search = blocks.length ? h(
     "label",
     { class: "search community-search" },
@@ -10399,6 +10579,7 @@ function communitiesSidebar() {
       value: COMM.query,
       oninput: (e) => {
         COMM.query = e.target.value;
+        searchCommunityMessages();
         renderCommunityList();
       }
     })
@@ -10406,13 +10587,6 @@ function communitiesSidebar() {
   const filters = blocks.length > 1 ? h("div", { class: "filters community-filters", id: "community-filters", role: "toolbar", "aria-label": t("community_filters") }) : null;
   const list = h("div", { class: "chat-list settings-list community-list", id: "community-list" });
   fillCommunityList(list, filters, blocks);
-  if (typing) {
-    queueMicrotask(() => {
-      const input = document.getElementById("community-search");
-      input?.focus({ preventScroll: true });
-      input?.setSelectionRange(...caret);
-    });
-  }
   return [sectionHead(t("communities"), communityNewButton()), search, filters, list].filter(Boolean);
 }
 function renderCommunityList() {
@@ -10428,6 +10602,7 @@ function fillCommunityList(box, chips, blocks) {
   if (chips) {
     const choose = (key) => {
       COMM.filter = active === key && key !== "all" ? "all" : key;
+      storeCommunityFilter(COMM.filter);
       renderCommunityList();
     };
     const chip = (key, label, iconName = null, count = 0) => h(
@@ -10441,14 +10616,70 @@ function fillCommunityList(box, chips, blocks) {
       chips,
       chip("all", t("filter_all")),
       chip("unread", t("filter_unread"), null, MeshCommunities.unreadBlocks(blocks)),
-      ...sources.map((x) => x.network ? chip(x.key, x.label, "bridge") : chip(x.key, t("community_meshup"), "community"))
+      ...sources.map((x) => x.network ? chip(x.key, x.label, "bridge", x.unread) : chip(x.key, t("community_meshup"), "community", x.unread))
     );
   }
   const invites = canUse("communityInvites") && !filtering ? COMM.invites : [];
+  const reset = () => {
+    COMM.query = "";
+    COMM.filter = "all";
+    storeCommunityFilter("all");
+    COMM.hits = [];
+    COMM.hitsFor = "";
+    const input = document.getElementById("community-search");
+    if (input) input.value = "";
+    renderCommunityList();
+  };
+  const none = h(
+    "div",
+    { class: "community-search-none" },
+    h("p", {}, t("community_search_none")),
+    filtering ? h("button", { class: "pill outline community-filter-reset", onclick: reset }, t("community_filter_reset")) : null
+  );
   setChildren(
     box,
     invites.length ? communityInvitesEl(invites) : null,
-    blocks.length ? shown.length ? shown.map(communityBlockEl) : h("p", { class: "community-search-none" }, t("community_search_none")) : communitiesEmptyEl()
+    blocks.length ? shown.length ? shown.map((b) => communityBlockEl(b, COMM.query)) : none : communitiesEmptyEl(),
+    communityMessageHitsEl(blocks.filter((b) => MeshCommunities.passes(b, active)))
+  );
+}
+function searchCommunityMessages() {
+  clearTimeout(searchCommunityMessages.timer);
+  const q = COMM.query.trim();
+  if (q.length < MeshCommunities.MIN_MESSAGE_QUERY || !S.app?.connected) {
+    COMM.hits = [];
+    COMM.hitsFor = "";
+    return;
+  }
+  searchCommunityMessages.timer = setTimeout(async () => {
+    try {
+      const r = await api.rpc("search", { query: q, communities: true });
+      if (COMM.query.trim() !== q) return;
+      COMM.hits = Array.isArray(r?.hits) ? r.hits : [];
+      COMM.hitsFor = q;
+      renderCommunityList();
+    } catch {
+    }
+  }, 300);
+}
+function communityMessageHitsEl(blocks) {
+  const q = COMM.query.trim();
+  if (q.length < MeshCommunities.MIN_MESSAGE_QUERY || COMM.hitsFor !== q || !COMM.hits.length) return null;
+  const chats = MeshCommunities.chatIds(blocks);
+  const hits = COMM.hits.filter((x) => chats.has(x.chat)).slice(0, 80);
+  if (!hits.length) return null;
+  return h(
+    "div",
+    { class: "hit-list community-hits" },
+    h("div", { class: "list-label" }, t("community_search_messages")),
+    hits.map(
+      (x) => h(
+        "button",
+        { class: "hit", "data-hit": x.id, onclick: () => jumpTo(x.chat, x.id, x.thread, x.time) },
+        h("div", { class: "hit-line" }, h("b", {}, x.title || ""), h("span", { class: "hit-time" }, chatTime(x.time))),
+        h("div", { class: "hit-text" }, x.outgoing ? `${t("you")}: ` : "", highlight(x.text || "", q))
+      )
+    )
   );
 }
 function openCommunityInvites() {
@@ -10524,8 +10755,9 @@ function communitiesEmptyEl() {
     able ? h("button", { class: "pill", onclick: () => newCommunityDialog() }, t("community_new")) : null
   );
 }
-function communityBlockEl(b) {
+function communityBlockEl(b, query = "") {
   const open = () => openCommunity(b.space.id);
+  const hits = MeshCommunities.blockHits(b, query);
   return h(
     "div",
     { class: "info-card community-card", "data-community": b.space.id },
@@ -10536,17 +10768,31 @@ function communityBlockEl(b) {
       h(
         "span",
         { class: "set-text" },
-        h("span", { class: "set-title community-name" }, communityName(b.space)),
+        h("span", { class: "set-title community-name" }, foldMarked(communityName(b.space), query)),
         // Stufe 53: aufgelöste MeshUp-Community (Grabstein) – statt der Zahl der Hinweis.
         b.space.dissolved ? h("span", { class: "set-sub community-dissolved" }, t("community_dissolved")) : h("span", { class: "set-sub" }, t("community_subtitle", { count: b.count }))
       )
     ),
     b.announcements ? communityChatRow(b.announcements, { announcement: true }) : null,
-    b.preview.map((c) => communityChatRow(c)),
+    (hits ? hits.groups : b.preview).map((c) => communityChatRow(c, { query })),
+    hits ? hits.unjoined.map((g) => communityUnjoinedRow(g, query, open)) : null,
     h("button", { class: "community-all", onclick: open }, icon("right"), h("span", {}, t("community_view_all")))
   );
 }
-function communityChatRow(c, { announcement = false, extra = null } = {}) {
+function communityUnjoinedRow(g, query, open) {
+  return h(
+    "div",
+    { class: "chat-row community-chat remote", tabindex: "0", role: "button", "data-unjoined": g.id, onclick: open, onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()) },
+    avatar(null, 40, g.name, g.id, true),
+    h(
+      "div",
+      { class: "body" },
+      h("div", { class: "line" }, h("span", { class: "title", title: g.name }, foldMarked(g.name, query))),
+      h("div", { class: "line" }, h("span", { class: "preview" }, t("community_not_joined")))
+    )
+  );
+}
+function communityChatRow(c, { announcement = false, extra = null, query = "" } = {}) {
   const title = announcement ? t("community_announcements") : c.title;
   const preview = c.lastKind == null ? t("community_no_messages") : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h("span", {}, previewNodes(c.lastText, c.lastKind))];
   const open = () => openChat(c.id);
@@ -10569,7 +10815,7 @@ function communityChatRow(c, { announcement = false, extra = null } = {}) {
     h(
       "div",
       { class: "body" },
-      h("div", { class: "line" }, h("span", { class: "title", title }, title), h("span", { class: "time" }, c.lastKind != null ? chatTime(c.lastTime) : "")),
+      h("div", { class: "line" }, h("span", { class: "title", title }, foldMarked(title, query)), h("span", { class: "time" }, c.lastKind != null ? chatTime(c.lastTime) : "")),
       h("div", { class: "line" }, h("span", { class: "preview" }, preview), c.unread > 0 ? h("span", { class: "badge" }, c.unread > 99 ? "99+" : String(c.unread)) : null, extra)
     )
   );
@@ -10624,7 +10870,9 @@ function communityPageEls(id) {
       ) : null,
       space.selfAdmin && !manage ? h("p", { class: "profile-hint" }, canUse("communities") ? t("community_manage_unavailable") : t("needs_update")) : null,
       h("div", { class: "list-label" }, t("community_groups_section")),
-      h("div", { class: "info-card community-groups" }, list.map((e) => communityEntryRow(space, e, g, manage))),
+      // Ab MeshCommunities.PAGE_SEARCH_MIN Einträgen ein Suchfeld über den Gruppen (große Matrix-Spaces); gefaltet gesucht.
+      list.length >= MeshCommunities.PAGE_SEARCH_MIN ? communityPageSearch(space, list, g, manage) : null,
+      communityGroupsCard(space, list, g, manage),
       g?.loading ? h("p", { class: "profile-hint community-loading" }, h("span", { class: "spinner small" }), t("community_groups_loading")) : null,
       g?.error ? h("p", { class: "profile-hint" }, t("community_groups_failed", { reason: g.error })) : null,
       ...communityMembersEls(space),
@@ -10638,7 +10886,34 @@ function communityPageEls(id) {
     )
   ];
 }
-function communityEntryRow(space, e, g, manage) {
+function communityPageSearch(space, list, g, manage) {
+  return h(
+    "label",
+    { class: "search community-page-search" },
+    icon("search"),
+    h("input", {
+      id: "community-page-search",
+      type: "search",
+      placeholder: t("community_search_groups"),
+      "aria-label": t("community_search_groups"),
+      value: COMM.pageQuery,
+      oninput: (e) => {
+        COMM.pageQuery = e.target.value;
+        document.getElementById("community-groups")?.replaceWith(communityGroupsCard(space, list, g, manage));
+      }
+    })
+  );
+}
+function communityGroupsCard(space, list, g, manage) {
+  const q = list.length >= MeshCommunities.PAGE_SEARCH_MIN ? COMM.pageQuery : "";
+  const shown = MeshCommunities.filterEntries(list, q, (e) => e.announcement ? t("community_announcements") : e.title || t("group"));
+  return h(
+    "div",
+    { class: "info-card community-groups", id: "community-groups" },
+    shown.length ? shown.map((e) => communityEntryRow(space, e, g, manage, q)) : h("p", { class: "community-search-none" }, t("community_search_groups_none"))
+  );
+}
+function communityEntryRow(space, e, g, manage, query = "") {
   if (e.chat) {
     const menu = manage && !e.announcement && MeshCommunities.can(space, "community_unlink") ? h(
       "button",
@@ -10648,7 +10923,7 @@ function communityEntryRow(space, e, g, manage) {
       } },
       icon("down")
     ) : null;
-    return communityChatRow(e.chat, { announcement: e.announcement, extra: menu });
+    return communityChatRow(e.chat, { announcement: e.announcement, extra: menu, query });
   }
   const r = e.remote;
   const mesh = MeshCommunities.isMesh(space);
@@ -10663,7 +10938,7 @@ function communityEntryRow(space, e, g, manage) {
     h(
       "div",
       { class: "body" },
-      h("div", { class: "line" }, h("span", { class: "title" }, e.announcement ? t("community_announcements") : e.title || t("group"))),
+      h("div", { class: "line" }, h("span", { class: "title" }, foldMarked(e.announcement ? t("community_announcements") : e.title || t("group"), query))),
       h("div", { class: "line" }, h("span", { class: "preview" }, sub))
     ),
     joinable ? busy ? h("span", { class: "spinner small" }) : h("button", { class: "pill community-join", onclick: (ev) => {
@@ -27431,7 +27706,8 @@ function visibleChats() {
     net: chatNetNow(),
     archive: S.sideMode === "archived",
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-    matches: (c, q) => c.title.toLowerCase().includes(q) || MeshTextFormat.matches(c.lastText || "", q)
+    // Namen gefaltet („sud“ findet „Süd“, textfold.js).
+    matches: (c, q) => MeshTextFold.includes(c.title, q) || MeshTextFormat.matches(c.lastText || "", q)
   });
 }
 function tickIcon(status) {
@@ -30232,6 +30508,7 @@ document.addEventListener("keydown", (e) => {
       renderSidebar();
     } else if (S.sideMode === "listEdit") {
       closeChatListEditor();
+    } else if (S.sideMode === "communities" && clearCommunitySearch()) {
     } else if (communityPageOpen()) {
       closeCommunityPage();
     } else if (S.sideMode === "contacts" || S.sideMode === "starred" || S.sideMode === "archived") {
@@ -30242,7 +30519,7 @@ document.addEventListener("keydown", (e) => {
     }
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
     e.preventDefault();
-    document.getElementById("search")?.focus();
+    (S.sideMode === "communities" ? communitySearchInput() : document.getElementById("search"))?.focus();
   }
 });
 darkMode.addEventListener("change", () => {

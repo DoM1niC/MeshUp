@@ -14292,6 +14292,26 @@ label.set-row {
   color: var(--text-2);
 }
 
+.community-search-none p {
+  margin: 0 0 12px;
+}
+
+.community-groups > .community-search-none {
+  padding: 20px 16px;
+}
+
+/* Bündig mit den Karten der Seite (die Leiste der Übersicht rückt .search selbst ein). */
+.community-page-search {
+  margin: 0 0 8px;
+}
+
+/* Treffer der gefalteten Suche in Namen (communities.js foldMarked) – wie in den Nachrichtentreffern. */
+mark.fold-hit {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .community-empty {
   display: flex;
   flex-direction: column;
