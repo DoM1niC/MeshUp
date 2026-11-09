@@ -1402,6 +1402,10 @@ class IncomingHandler(
         if (!own && conv.parentId != null && iAmMember) {
             runCatching { communities?.afterGroupState(senderKey, u, self) }.onFailure { Log.w(TAG, "Community zu Gruppe ${u.groupId.take(8)} nicht übernommen", it) }
         }
+        // Aus der Ankündigungsgruppe einer Community entfernt (MeshCommunities.removeMember): dann auch aus der Community.
+        if (!own && !iAmMember && existing?.active == true && self == myKey) {
+            runCatching { communities?.removedFrom(u.groupId) }.onFailure { Log.w(TAG, "Community nach dem Entfernen nicht aufgeräumt", it) }
+        }
 
         val by = memberLabel(senderKey, newMembers, anonymous)
         val oldKeys = oldMembers.map { it.memberKey }.toSet()

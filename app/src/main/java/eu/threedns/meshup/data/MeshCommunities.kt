@@ -547,6 +547,23 @@ class MeshCommunities(
     }
 
     /**
+     * Ich wurde aus der Gruppe [groupId] entfernt (IncomingHandler, Stand ohne mich): War es die Ankündigungsgruppe einer
+     * Community, bin ich nicht mehr in der Community – sie verschwindet hier, außer ich bin noch in einer ihrer Gruppen (dann
+     * zeigt der Reiter sie mit dieser Gruppe weiter). Aufgelöste bleiben als Grabstein.
+     */
+    suspend fun removedFrom(groupId: String) {
+        for (e in dao.entriesOf(groupId).filter { it.announcement }) {
+            val id = e.communityId
+            alive(id) ?: continue
+            val stillIn = conversations.childrenOf(id).any { it.type == ConversationType.GROUP && it.active && it.id != groupId }
+            if (!stillIn) {
+                forget(id)
+                Log.i(TAG, "Community ${id.take(8)}: aus der Ankündigungsgruppe entfernt – hier vergessen")
+            }
+        }
+    }
+
+    /**
      * [key] hat die Ankündigungsgruppe [groupId] verlassen (IncomingHandler.onGroupLeave): War er Admin der Community, ist er es
      * hier nicht mehr – wie bei Gruppen ohne neuen Stand (der nächste Stand eines Admins nennt ihn ohnehin nicht mehr).
      */
