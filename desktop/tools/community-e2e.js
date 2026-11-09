@@ -187,6 +187,16 @@ async function main() {
     check('Übersicht: ungelesen an den Ankündigungen', (await page.eval(`document.querySelector('#community-list [data-chat="${ANN}"] .badge')?.textContent`)) === '1');
     check('Übersicht: „Alle ansehen“', /Alle ansehen/.test(card));
     check('Bild der Community als abgerundetes Quadrat', await page.eval("!!document.querySelector('#community-list .community-head .avatar.square')"));
+    // Kopf als Zeile: Bild links, Name und „Community · …“ rechts daneben, linksbündig, mittig zum Bild (nicht zentriert
+    // darunter – so sah es im Web aus).
+    const head = await page.eval(`(() => {
+      const h = document.querySelector('#community-list .community-head');
+      const av = h.querySelector('.avatar').getBoundingClientRect();
+      const name = h.querySelector('.community-name').getBoundingClientRect();
+      const cs = getComputedStyle(h);
+      return { display: cs.display, align: cs.textAlign, nameLeft: Math.round(name.left), avRight: Math.round(av.right), nameMid: Math.round(name.top + name.height / 2), avTop: Math.round(av.top), avBottom: Math.round(av.bottom) };
+    })()`);
+    check('Kopf der Community: Name rechts neben dem Bild, auf Höhe des Bildes', head.nameLeft >= head.avRight && head.nameLeft - head.avRight <= 24 && head.nameMid > head.avTop && head.nameMid < head.avBottom, JSON.stringify(head));
     await waitFor('Netze für „Neue Community“', () => last('networks'), 4000).catch(() => false);
     check('„Neue Community“ fragt die Netze ab und ist aktiv', !!last('networks') && (await page.eval("document.querySelector('.community-new')?.disabled === false")));
     await page.eval(`document.querySelector('#community-list [data-chat="${VORSTAND}"]').click()`);
