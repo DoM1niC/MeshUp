@@ -103,6 +103,12 @@ interface MeshCallbacks {
     suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int)
     suspend fun onEnvelopeDelivered(envelopeId: String)
     suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
+
+    /**
+     * Schlüssel anonymer Gruppenmitglieder (Pseudonyme), deren Gerät wir nicht kennen – nur Umschläge an sie bietet das Inventar
+     * über Verbindungen an, die nicht in der Nähe sind ([InventoryRules]).
+     */
+    suspend fun hiddenRecipients(): Set<String> = emptySet()
 }
 
 /**
@@ -305,6 +311,23 @@ class MeshEngine(
     }
 
     private val sessions = ConcurrentHashMap<Long, Session>()
+
+    /** Tags der Pseudonyme anderer ([MeshCallbacks.hiddenRecipients]) samt Zeitpunkt – höchstens alle [HIDDEN_TAGS_MS] neu gelesen. */
+    @Volatile
+    private var hiddenTagsCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    private suspend fun hiddenTags(): Set<String> {
+        val (at, tags) = hiddenTagsCache
+        val now = clock()
+        if (at != 0L && now - at < HIDDEN_TAGS_MS) return tags
+        val fresh = runCatching { callbacks.hiddenRecipients() }.getOrDefault(emptySet())
+            .mapNotNullTo(HashSet()) { key -> runCatching { EnvelopeCrypto.tagFor(key.hexToBytes()).toHex() }.getOrNull() }
+        hiddenTagsCache = now to fresh
+        return fresh
+    }
+
+    /** Ist das Gegenüber ein eigenes Gerät (gleiches Konto)? Dann bekommt es im Inventar alles Eigene ([InventoryRules]). */
+    private fun ownDevice(s: Session): Boolean = s.key != myKey && accountOf(s.key) == accountOf(myKey)
 
     /** Nur zur Tarnung angeforderte, verworfene Umschläge — nicht erneut holen. */
     private val coverSeen: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -1165,8 +1188,14 @@ class MeshEngine(
         direct.forEach { sendEnvelope(s, it) }
         // 2. Inventar: Weiterleitende holen sich alles, die anderen nur, was an eines
         //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen). Fremde Umschläge (zum Weiterreichen) nur an
-        //    Geräte in der Nähe – über den Mesh-Node zöge das sonst den ganzen Speicher für andere durchs Mobilnetz.
-        val entries = envelopes.headers(now).filter { it.id !in direct && it.receivedFrom != s.key && (it.own || s.kind.nearby) }
+        //    Geräte in der Nähe – über den Mesh-Node zöge das sonst den ganzen Speicher für andere durchs Mobilnetz. Dort
+        //    auch von den eigenen nur die an Pseudonyme (bzw. an ein eigenes Gerät alles): Sonst bekäme jeder Tunnel einer
+        //    Gruppennachricht die Köpfe aller anderen Empfänger – N² Einträge (InventoryRules).
+        val hidden = if (s.kind.nearby) emptySet() else hiddenTags()
+        val mine = ownDevice(s)
+        val entries = envelopes.headers(now).filter {
+            it.id !in direct && it.receivedFrom != s.key && InventoryRules.offer(it.own, it.tag, s.kind.nearby, mine, hidden)
+        }
         entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
             s.send(FrameType.INVENTORY, packInventory(chunk.map { it.id to it.tag }))
         }
@@ -1484,7 +1513,7 @@ class MeshEngine(
             if (s === exclude || entity.id in s.known) continue
             if (s.tag == entity.tag) {
                 sendEnvelope(s, entity.id)
-            } else if (entity.own || s.kind.nearby) {
+            } else if (InventoryRules.offer(entity.own, entity.tag, s.kind.nearby, ownDevice(s), if (s.kind.nearby) emptySet() else hiddenTags())) {
                 s.send(FrameType.INVENTORY, packInventory(listOf(entity.id to entity.tag)))
             }
         }
@@ -1858,6 +1887,9 @@ class MeshEngine(
         private const val PSEUDONYM_DONE_DELAY_MS = 20_000L
         private const val PSEUDONYM_DONE_JITTER_MS = 70_000
         private const val COVER_SEEN_MAX = 20_000
+
+        /** So lange gelten die Tags der Pseudonyme anderer ([hiddenTags]) – neue anonyme Mitglieder kommen danach dazu. */
+        private const val HIDDEN_TAGS_MS = 30_000L
         private const val INVENTORY_CHUNK = 1000
         private const val DONE_SYNC_LIMIT = 5000
         private const val SQL_CHUNK = 500

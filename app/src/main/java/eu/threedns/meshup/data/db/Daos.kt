@@ -497,6 +497,10 @@ interface GroupDao {
     )
     suspend fun activeMemberKeys(): List<String>
 
+    /** Anonyme Mitglieder (Pseudonyme) aller Gruppen – Umschläge an sie bietet das Inventar überall an (mesh.InventoryRules). */
+    @Query("SELECT DISTINCT memberKey FROM group_members WHERE anonymous = 1")
+    suspend fun anonymousMemberKeys(): List<String>
+
     @Upsert
     suspend fun upsertAll(members: List<GroupMemberEntity>)
 

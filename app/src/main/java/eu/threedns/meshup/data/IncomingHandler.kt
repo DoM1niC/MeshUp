@@ -233,6 +233,7 @@ class IncomingHandler(
     }
 
     override fun relayEnabled() = settings.settings.value.relayEnabled
+    override suspend fun hiddenRecipients(): Set<String> = groups.anonymousMemberKeys().toHashSet()
     override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
 
     // ---------------------------------------------------------------- Verbindungen
