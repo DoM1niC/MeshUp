@@ -13,7 +13,8 @@
 #  5. die Dateien einspielen – mit Eigentümer und Rechten der vorhandenen (auf messenger matrix:matrix 644; neue Dateien
 #     wie src/index.js), je Datei atomar umbenannt;
 #  6. meshup-gateway neu starten, Status prüfen, Fehlerzeilen im Journal zeigen und warten, bis so viele Bridge-Links
-#     „verbunden“ melden, wie MESHUP_GATEWAY_BRIDGE_SOCKET in /etc/meshup-gateway.env nennt.
+#     „verbunden“ melden, wie die wirksame Startzeile mit --bridge-socket nennt (sonst MESHUP_GATEWAY_BRIDGE_SOCKET in
+#     /etc/meshup-gateway.env); gezählt werden nur die eigenen Links, nicht die der Mandanten („Mandant …: Bridge-Link …“).
 # --dry-run: nur lesen und anzeigen (Schritte 1–2 und der Plan), nichts hochladen, nichts ändern.
 #
 # Anpassbar über die Umgebung: MESHUP_SSH (Standard ssh), MESHUP_GATEWAY_BASE (/opt/meshup-gateway),
@@ -148,7 +149,12 @@ rm -rf -- \"\$stage\""
 since=$(r "date +%s")
 r "systemctl restart $(q "$UNIT")"
 say "$UNIT neu gestartet – warte auf die Bridge-Links (bis ${WAIT}s)"
-want=$(r "sed -n 's/^MESHUP_GATEWAY_BRIDGE_SOCKET=//p' /etc/meshup-gateway.env 2>/dev/null | tail -n 1" || true)
+# Erwartete Bridge-Links: aus der wirksamen Startzeile (--bridge-socket a,b=…,…; auf messenger steht sie in einem
+# Drop-in, nicht in der env-Datei), sonst MESHUP_GATEWAY_BRIDGE_SOCKET aus /etc/meshup-gateway.env, sonst 1.
+want=$(r "systemctl show -p ExecStart --value $(q "$UNIT") | grep -o -- '--bridge-socket [^ ;]*' | tail -n 1 | cut -d' ' -f2" || true)
+if [ -z "$want" ]; then
+	want=$(r "sed -n 's/^MESHUP_GATEWAY_BRIDGE_SOCKET=//p' /etc/meshup-gateway.env 2>/dev/null | tail -n 1" || true)
+fi
 want=${want//\"/}
 if [ -n "$want" ]; then
 	want=$(awk -F, '{ print NF }' <<<"$want")
@@ -157,7 +163,7 @@ else
 fi
 links=""
 for ((i = 0; i < WAIT; i += 2)); do
-	links=$(r "journalctl -u $(q "$UNIT") --since @$since -o cat --no-pager -q | grep -E 'Bridge-Link.* verbunden: ' | sed 's/ verbunden: .*//' | sort -u" || true)
+	links=$(r "journalctl -u $(q "$UNIT") --since @$since -o cat --no-pager -q | grep -E '^Bridge-Link.* verbunden: ' | sed 's/ verbunden: .*//' | sort -u" || true)
 	if [ "$(grep -c . <<<"$links")" -ge "$want" ]; then
 		break
 	fi
