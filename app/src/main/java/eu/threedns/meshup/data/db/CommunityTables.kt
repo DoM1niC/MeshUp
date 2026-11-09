@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.Flow
  * Gruppen einer MeshUp-Community laut ihrem Stand (Payload.CommunityUpdate, data.MeshCommunities) – auch solche, in denen man
  * nicht ist. Die Ankündigungsgruppe steht mit [announcement] darin. [admins] = Schlüssel (Hex, durch Komma getrennt), an die
  * Beitrittsanfragen über die Community gehen; [members] = Zahl der Mitglieder laut Community-Admin (0 = unbekannt); [position] =
- * Reihenfolge im Stand (die Ankündigungsgruppe zuerst).
+ * Reihenfolge im Stand (die Ankündigungsgruppe zuerst). Seit DB 55: [avatarHash] = Prüfsumme des Vorschaubilds laut Stand
+ * (CommunityGroupInfo.avatarHash), [avatarPath] = das Bild selbst (MediaFiles, unter „cg_<Community>_<Gruppe>“), sobald es da
+ * ist – für Gruppen, in denen man nicht ist (sonst zeigt die App das Bild der Gruppe selbst).
  */
 @Entity(tableName = "community_groups", primaryKeys = ["communityId", "groupId"], indices = [Index("groupId")])
 data class CommunityGroupEntity(
@@ -23,6 +25,8 @@ data class CommunityGroupEntity(
     val members: Int,
     val announcement: Boolean,
     val position: Int,
+    val avatarHash: String? = null,
+    val avatarPath: String? = null,
 ) {
     val adminKeys: List<String> get() = admins.split(',').filter { it.length == 64 }
 }
@@ -75,9 +79,12 @@ object CommunityInviteState {
     const val DECLINED = 2
 }
 
-/** MeshUp-Communitys, in denen man ist: in der Ankündigungsgruppe (active) oder in einer ihrer Gruppen. */
+/**
+ * MeshUp-Communitys, in denen man ist: in der Ankündigungsgruppe (active) oder in einer ihrer Gruppen – dazu aufgelöste
+ * (active = 0, seit DB 55), bis man sie im Reiter entfernt (archived = 1; der Eintrag bleibt als Grabstein).
+ */
 private const val COMMUNITIES =
-    "SELECT * FROM conversations c WHERE c.type = 4 AND (c.active = 1 OR EXISTS " +
+    "SELECT * FROM conversations c WHERE c.type = 4 AND (c.active = 1 OR c.archived = 0 OR EXISTS " +
         "(SELECT 1 FROM conversations g WHERE g.type = 1 AND g.active = 1 AND g.parentId = c.id)) ORDER BY c.title COLLATE NOCASE"
 
 @Dao

@@ -42,6 +42,11 @@ import kotlinx.coroutines.withContext
  * Admins der Community = Admins der Ankündigungsgruppe: Wer dort jemanden zum Admin macht bzw. absetzt, ändert damit auch die
  * Community ([groupChanged]). Mitglieder neuer Gruppen der Community kommen in die Ankündigungsgruppe – vom Community-Admin
  * gleich hinzugefügt, sonst mit einer Beitrittsanfrage samt Nachweis ([afterGroupState]).
+ *
+ * Seit DB 55: Admins lösen eine Community auf ([dissolve], Format 2 mit „aufgelöst“) – der Eintrag bleibt als Grabstein
+ * (active = false), die Ankündigungsgruppe endet, die Gruppen bleiben ohne Community; Admins entfernen Mitglieder ([removeMember],
+ * aus der Ankündigungsgruppe, auf Wunsch aus ihren Gruppen der Community); der Stand trägt Vorschaubilder der Gruppen
+ * (CommunityGroupInfo.avatarHash, für Mitglieder, die nicht in der Gruppe sind).
  */
 class MeshCommunities(
     private val db: AppDatabase,
@@ -72,6 +77,12 @@ class MeshCommunities(
 
     suspend fun get(id: String): ConversationEntity? = conversations.get(id)?.takeIf { it.type == ConversationType.COMMUNITY }
 
+    /** Die Community [id], solange sie nicht aufgelöst ist (aufgelöst: active = false, Grabstein). */
+    private suspend fun alive(id: String): ConversationEntity? = get(id)?.takeIf { it.active }
+
+    /** Ist die Community [id] hier aufgelöst? */
+    suspend fun isDissolved(id: String): Boolean = get(id)?.active == false
+
     suspend fun groupsOf(id: String): List<CommunityGroupEntity> = dao.groups(id)
 
     suspend fun announcementOf(id: String): String? = dao.announcement(id)
@@ -88,7 +99,7 @@ class MeshCommunities(
 
     /** Was dieses Gerät über die Community [id] weiß (Version, Admins) – für Stände und Einladungen; null = unbekannt. */
     suspend fun known(id: String): CommunityRules.Known? =
-        get(id)?.let { CommunityRules.Known(it.groupVersion, groups.members(id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet()) }
+        get(id)?.let { CommunityRules.Known(it.groupVersion, groups.members(id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet(), dissolved = !it.active) }
 
     /** Mitglied der Ankündigungsgruppe (= der Community)? */
     suspend fun isMember(id: String): Boolean {
@@ -147,7 +158,7 @@ class MeshCommunities(
 
     /** Neue Gruppe „[name]“ mit [members] in der Community [id] (nur deren Admins); ihre Mitglieder kommen in die Ankündigungsgruppe. */
     suspend fun createGroup(id: String, name: String, members: List<String>): String? {
-        if (get(id) == null || !isAdmin(id)) return null
+        if (alive(id) == null || !isAdmin(id)) return null
         if (dao.groups(id).count { !it.announcement } >= CommunityCodec.MAX_GROUPS) return null
         val clean = cleanName(name) ?: return null
         val groupId = repo.createGroup(clean, members, communityId = id)
@@ -158,7 +169,7 @@ class MeshCommunities(
 
     /** Vorhandene Gruppe [groupId] (ich bin dort Admin, [linkable]) der Community [id] hinzufügen. */
     suspend fun link(id: String, groupId: String): Boolean {
-        if (get(id) == null || !isAdmin(id)) return false
+        if (alive(id) == null || !isAdmin(id)) return false
         if (linkable(id).none { it.id == groupId }) return false
         if (dao.groups(id).count { !it.announcement } >= CommunityCodec.MAX_GROUPS) return false
         if (!repo.setGroupCommunity(groupId, id)) return false
@@ -172,7 +183,7 @@ class MeshCommunities(
      * löst ihr Stand die Community. Die Gruppe bleibt, ihre Mitglieder bleiben in der Ankündigungsgruppe.
      */
     suspend fun unlink(id: String, groupId: String): Boolean {
-        if (get(id) == null || !isAdmin(id)) return false
+        if (alive(id) == null || !isAdmin(id)) return false
         val entries = dao.groups(id)
         val entry = entries.firstOrNull { it.groupId == groupId && !it.announcement } ?: return false
         lock.withLock {
@@ -182,6 +193,7 @@ class MeshCommunities(
                 bump(id)
             }
         }
+        withContext(Dispatchers.IO) { media.deleteAvatar(thumbOwner(id, groupId)) }
         broadcast(id)
         if (repo.isAdmin(groupId) && conversations.get(groupId)?.parentId == id) repo.setGroupCommunity(groupId, null)
         return true
@@ -189,23 +201,39 @@ class MeshCommunities(
 
     /** Gruppe [groupId] in den Stand der Community [id] aufnehmen bzw. ihren Eintrag auffrischen. */
     private suspend fun addEntry(id: String, groupId: String) {
-        lock.withLock {
+        val thumb = lock.withLock {
             val entries = dao.groups(id)
             val entry = entryOf(id, groupId, entries.firstOrNull { it.groupId == groupId }?.position ?: entries.size) ?: return
             db.withWriteTransaction {
                 dao.upsertGroups(listOf(entry))
                 bump(id)
             }
+            entry.avatarHash != null
         }
-        broadcast(id)
+        broadcast(id, imagesChanged = thumb)
     }
 
-    /** Eintrag der Gruppe [groupId] aus ihrem eigenen Stand hier: Name, Admins (Hauptidentitäten, höchstens 8), Mitgliederzahl. */
+    /**
+     * Eintrag der Gruppe [groupId] aus ihrem eigenen Stand hier: Name, Admins (Hauptidentitäten, höchstens 8), Mitgliederzahl und
+     * ein Vorschaubild ihres Bilds (für Mitglieder der Community, die nicht in der Gruppe sind).
+     */
     private suspend fun entryOf(id: String, groupId: String, position: Int): CommunityGroupEntity? {
         val g = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return null
         val members = groups.members(groupId)
         val admins = members.filter { it.admin && !it.anonymous }.map { it.memberKey }.sorted().take(CommunityCodec.MAX_GROUP_ADMINS)
-        return CommunityGroupEntity(id, groupId, g.title.orEmpty(), admins.joinToString(","), members.size, announcement = false, position = position)
+        val (thumbPath, thumbHash) = withContext(Dispatchers.IO) {
+            val thumb = media.groupThumb(g.avatarPath, CommunityCodec.MAX_GROUP_THUMB_BYTES)
+            if (thumb == null) {
+                media.deleteAvatar(thumbOwner(id, groupId))
+                null to null
+            } else {
+                media.saveAvatar(thumbOwner(id, groupId), thumb)
+            }
+        }
+        return CommunityGroupEntity(
+            id, groupId, g.title.orEmpty(), admins.joinToString(","), members.size, announcement = false, position = position,
+            avatarHash = thumbHash, avatarPath = thumbPath,
+        )
     }
 
     /** Mitglieder (nicht anonym) der Gruppe [groupId] in die Ankündigungsgruppe der Community [id] – als deren Admin. */
@@ -224,7 +252,7 @@ class MeshCommunities(
 
     /** Name, Beschreibung (leer = keine) bzw. Bild der Community ändern (nur Admins); null = so lassen. */
     suspend fun update(id: String, name: String?, description: String?, avatar: ImageEdit = ImageEdit.Keep): Boolean {
-        val conv = get(id) ?: return false
+        val conv = alive(id) ?: return false
         if (!isAdmin(id)) return false
         val cleanName = name?.let { cleanName(it) ?: return false }
         val text = description?.let { cleanDescription(it) }
@@ -265,7 +293,7 @@ class MeshCommunities(
      * direkt in die Ankündigungsgruppe. Liefert, wie viele Einladungen hinausgingen (-1 = geht nicht).
      */
     suspend fun addMembers(id: String, keys: List<String>): Int {
-        if (get(id) == null || !isAdmin(id)) return -1
+        if (alive(id) == null || !isAdmin(id)) return -1
         return invites?.send(id, keys) ?: -1
     }
 
@@ -274,16 +302,126 @@ class MeshCommunities(
      * Einladende Admin ist, und alles, was die Karte zeigt. null = kein signierter Stand.
      */
     suspend fun inviteState(id: String): Payload.CommunityUpdate? {
-        val conv = get(id) ?: return null
+        val conv = alive(id) ?: return null
         val state = lock.withLock { signedState(id) } ?: return null
         return state.copy(avatar = withContext(Dispatchers.IO) { media.read(conv.avatarPath) })
+    }
+
+    /**
+     * Gruppen der Community [id], aus denen ich [key] beim Entfernen mitnehmen kann: die Gruppen der Community (ohne
+     * Ankündigungsgruppe), in denen ich Admin bin (Hauptidentität) und [key] Mitglied ist.
+     */
+    suspend fun removableGroups(id: String, key: String): List<ConversationEntity> =
+        dao.groups(id).filter { !it.announcement }.mapNotNull { e ->
+            conversations.get(e.groupId)?.takeIf { g ->
+                g.type == ConversationType.GROUP && g.active && g.selfKey == null && g.parentId == id && repo.isAdmin(g.id) &&
+                    groups.members(g.id).any { it.memberKey == key }
+            }
+        }
+
+    /**
+     * Mitglied [key] aus der Community [id] entfernen (nur ihre Admins, die auch Admin der Ankündigungsgruppe sind): aus der
+     * Ankündigungsgruppe (wie „Entfernen“ in einer Gruppe – wer draußen ist, sieht die Community nicht mehr, sofern er in
+     * keiner ihrer Gruppen ist) und mit [alsoGroups] aus allen ihren Gruppen, in denen ich Admin bin ([removableGroups]); [ban] =
+     * dazu in der Ankündigungsgruppe sperren (kommt nicht über Link bzw. Gruppen wieder hinein). Liefert, aus wie vielen Gruppen
+     * er ging (die Ankündigungsgruppe mitgezählt); -1 = geht nicht (kein Admin, aufgelöst, ich selbst, ein anderer Admin der
+     * Community).
+     */
+    suspend fun removeMember(id: String, key: String, alsoGroups: Boolean, ban: Boolean = false): Int {
+        if (alive(id) == null || !isAdmin(id) || repo.identities.isMine(key)) return -1
+        val a = announcementOf(id) ?: return -1
+        if (!repo.isAdmin(a)) return -1
+        // Admins der Community setzt man erst ab (Gruppeninfo der Ankündigungen) – wie bei WhatsApp.
+        if (groups.members(id).any { it.memberKey == key && it.admin }) return -1
+        var n = 0
+        if (groups.members(a).any { it.memberKey == key }) {
+            if (ban) repo.banMember(a, key) else repo.removeMember(a, key)
+            n++
+        } else if (ban) {
+            repo.banMember(a, key)
+        }
+        if (alsoGroups) {
+            for (g in removableGroups(id, key)) {
+                repo.removeMember(g.id, key)
+                n++
+            }
+        }
+        // Offene Einladung an ihn: zurückziehen (sonst käme er gleich wieder hinein).
+        runCatching { invites?.revoke(id, key) }
+        Log.i(TAG, "Community ${id.take(8)}: ${key.take(8)} entfernt (aus $n Gruppen${if (ban) ", gesperrt" else ""})")
+        return n
+    }
+
+    // ---------------------------------------------------------------- Auflösen
+
+    /**
+     * Community [id] auflösen (nur ihre Admins, docs/communities-meshup.md „Löschen“): ein letzter, signierter Stand mit
+     * „aufgelöst“ (Format 2, ohne Gruppen) an alle Mitglieder und die eigenen Geräte; danach nimmt kein Gerät mehr einen Stand
+     * dieser Community an. Die Ankündigungsgruppe endet (niemand schreibt mehr), die Gruppen bleiben als gewöhnliche Gruppen –
+     * in denen ich Admin bin, löst ihr Stand die Community gleich mit (sonst tun es ihre Admins beim Empfang). false = geht nicht.
+     */
+    suspend fun dissolve(id: String): Boolean {
+        val conv = alive(id) ?: return false
+        if (!isAdmin(id)) return false
+        val linked = dao.groups(id).filter { !it.announcement }.map { it.groupId }
+        lock.withLock {
+            db.withWriteTransaction {
+                val entries = dao.groups(id)
+                dao.deleteGroups(id)
+                dao.upsertGroups(entries.filter { it.announcement })
+                conversations.upsert(conv.copy(active = false, archived = false, groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
+            }
+        }
+        withContext(Dispatchers.IO) { linked.forEach { media.deleteAvatar(thumbOwner(id, it)) } }
+        broadcast(id)
+        Log.i(TAG, "Community ${id.take(8)} aufgelöst (${linked.size} Gruppen bleiben ohne Community)")
+        afterDissolved(id, by = myKey, publish = true)
+        return true
+    }
+
+    /**
+     * Nach dem Auflösen (hier bzw. empfangen): Gruppen ohne Community (als ihr Admin mit neuem Stand, wenn [publish], sonst nur
+     * hier), die Ankündigungsgruppe beendet samt Hinweis, Einladungen weg.
+     */
+    private suspend fun afterDissolved(id: String, by: String?, publish: Boolean) {
+        val conv = get(id) ?: return
+        val a = announcementOf(id)
+        for (g in conversations.childrenOf(id)) {
+            if (g.type != ConversationType.GROUP || g.id == a) continue
+            val signed = publish && g.active && g.selfKey == null && repo.isAdmin(g.id) && GroupStateCodec.isSignedId(g.id)
+            if (signed && repo.setGroupCommunity(g.id, null)) continue
+            conversations.get(g.id)?.let { conversations.upsert(it.copy(parentId = null)) }
+        }
+        a?.let { announcement ->
+            conversations.get(announcement)?.takeIf { it.type == ConversationType.GROUP }?.let { ann ->
+                if (ann.active || ann.groupVersion <= 0) conversations.upsert(ann.copy(active = false, announce = true, parentId = id))
+                val name = conv.title.orEmpty()
+                val who = by?.takeIf { it != myKey }?.let { k -> contacts.get(k)?.displayName()?.takeIf { it.isNotBlank() } ?: groups.members(id).firstOrNull { it.memberKey == k }?.name }
+                val text = when {
+                    by == myKey -> Strings.get(R.string.data_sys_community_dissolved_you, name)
+                    !who.isNullOrBlank() -> Strings.get(R.string.data_sys_community_dissolved_by, who, name)
+                    else -> Strings.get(R.string.data_sys_community_dissolved, name)
+                }
+                repo.addSystemMessage(announcement, text)
+            }
+        }
+        runCatching { invites?.dissolved(id) }.onFailure { Log.w(TAG, "Einladungen nicht aufgeräumt", it) }
+    }
+
+    /**
+     * Aufgelöste Community [id] aus dem Reiter „Communitys“ nehmen. Der Eintrag bleibt als Grabstein (so holt kein älterer Stand
+     * sie zurück); die beendete Ankündigungsgruppe bleibt als Chat, bis man sie löscht.
+     */
+    suspend fun dismiss(id: String) {
+        val conv = get(id)?.takeIf { !it.active } ?: return
+        conversations.upsert(conv.copy(archived = true))
     }
 
     // ---------------------------------------------------------------- Einladen und beitreten
 
     /** Community-Link (nur Admins der Community): das Einladungsgeheimnis ihrer Ankündigungsgruppe. */
     suspend fun invite(id: String): CommunityInvite? {
-        val conv = get(id) ?: return null
+        val conv = alive(id) ?: return null
         if (!isAdmin(id)) return null
         val a = announcementOf(id) ?: return null
         val g = repo.invite(a) ?: return null
@@ -314,6 +452,7 @@ class MeshCommunities(
      * nicht in der Community).
      */
     suspend fun joinGroup(id: String, groupId: String): Boolean {
+        if (alive(id) == null) return false
         val entry = dao.groups(id).firstOrNull { it.groupId == groupId && !it.announcement } ?: return false
         val a = announcementOf(id) ?: return false
         if (!isMember(id)) return false
@@ -360,7 +499,12 @@ class MeshCommunities(
      * dann die Ankündigungsgruppe verlassen und mit [alsoGroups] auch alle Gruppen der Community. Hier ist sie danach weg.
      */
     suspend fun leave(id: String, alsoGroups: Boolean) {
-        get(id) ?: return
+        val conv = get(id) ?: return
+        // Aufgelöst: nichts mehr zu verlassen – nur aus dem Reiter nehmen (Grabstein bleibt).
+        if (!conv.active) {
+            dismiss(id)
+            return
+        }
         val a = announcementOf(id)
         if (a != null && isAdmin(id) && repo.isAdmin(a)) {
             val admins = groups.members(id).filter { it.admin }.map { it.memberKey }
@@ -384,6 +528,8 @@ class MeshCommunities(
 
     /** Community [id] hier vergessen (verlassen – auch auf einem anderen eigenen Gerät). */
     private suspend fun forget(id: String) {
+        val thumbs = dao.groups(id).filter { !it.announcement }.map { it.groupId }
+        withContext(Dispatchers.IO) { thumbs.forEach { media.deleteAvatar(thumbOwner(id, it)) } }
         lock.withLock {
             db.withWriteTransaction {
                 dao.deleteGroups(id)
@@ -432,11 +578,35 @@ class MeshCommunities(
             version = conv.groupVersion,
             admins = groups.members(id).filter { it.admin }.sortedBy { it.memberKey }.map { GroupMember(it.memberKey.hexToBytes(), it.name) },
             announcement = announcement,
-            groups = entries.filter { !it.announcement }.sortedBy { it.position }
-                .map { CommunityGroupInfo(it.groupId, it.name, it.adminKeys.map { k -> k.hexToBytes() }, it.members) },
+            groups = if (!conv.active) {
+                emptyList()
+            } else {
+                entries.filter { !it.announcement }.sortedBy { it.position }
+                    .map { CommunityGroupInfo(it.groupId, it.name, it.adminKeys.map { k -> k.hexToBytes() }, it.members, avatarHash = it.avatarHash?.hexToBytes()) }
+            },
             description = conv.description,
             avatarHash = conv.avatarHash?.hexToBytes(),
+            dissolved = !conv.active,
         )
+    }
+
+    /**
+     * Stand [state] mit Bildern: das Bild der Community und die Vorschaubilder der Gruppen (die es hier gibt, zusammen höchstens
+     * [CommunityCodec.MAX_GROUP_THUMBS_TOTAL] – der Rest nur mit Hash).
+     */
+    private suspend fun withImages(id: String, state: Payload.CommunityUpdate): Payload.CommunityUpdate {
+        val conv = get(id) ?: return state
+        val paths = dao.groups(id).associate { it.groupId to it.avatarPath }
+        return withContext(Dispatchers.IO) {
+            var budget = CommunityCodec.MAX_GROUP_THUMBS_TOTAL
+            val groups = state.groups.map { g ->
+                val hash = g.avatarHash ?: return@map g
+                val bytes = media.read(paths[g.groupId])?.takeIf { it.size <= budget && MediaFiles.avatarHash(it) == hash.toHex() } ?: return@map g
+                budget -= bytes.size
+                g.copy(avatar = bytes)
+            }
+            state.copy(avatar = media.read(conv.avatarPath), groups = groups)
+        }
     }
 
     /**
@@ -475,8 +645,9 @@ class MeshCommunities(
         val id = group.parentId ?: return null
         val conv = get(id) ?: return null
         if (dao.groups(id).none { it.groupId == group.id }) return null
+        if (!conv.active) return null
         val state = lock.withLock { signedState(id) } ?: return null
-        return state.copy(avatar = media.read(conv.avatarPath))
+        return withImages(id, state)
     }
 
     /**
@@ -489,17 +660,17 @@ class MeshCommunities(
             Log.w(TAG, "Community ${id.take(8)}: kein signierter Stand – nichts verteilt")
             return
         }
-        val avatar = media.read(conv.avatarPath)
+        val withImages = if (imagesChanged || imagesFor.isNotEmpty()) withImages(id, state) else state
         val a = announcementOf(id)
         val recipients = (a?.let { groups.members(it) }.orEmpty().filter { !it.anonymous }.map { it.memberKey } + extra)
             .distinct().filter { !repo.identities.isMine(it) }
         val ids = mutableListOf<String>()
         for (r in recipients) {
-            val payload = if (imagesChanged || r in imagesFor) state.copy(avatar = avatar) else state
+            val payload = if (imagesChanged || r in imagesFor) withImages else state
             ids += runCatching { outbox.sealWithProfile(r, payload, sender = repo.identities.main).all }.getOrDefault(emptyList())
         }
-        // Eigene Geräte: mit Bild (falls neu) und den Vertrauensdaten – dort zählt nur die Version.
-        ids += runCatching { outbox.syncOwn(id, if (imagesChanged) state.copy(avatar = avatar) else state) }.getOrDefault(emptyList())
+        // Eigene Geräte: mit Bildern (falls neu) und den Vertrauensdaten – dort zählt nur die Version.
+        ids += runCatching { outbox.syncOwn(id, if (imagesChanged) withImages else state) }.getOrDefault(emptyList())
         outbox.announce(ids)
     }
 
@@ -513,7 +684,7 @@ class MeshCommunities(
     suspend fun groupChanged(groupId: String) {
         val g = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return
         val id = g.parentId ?: return
-        get(id) ?: return
+        alive(id) ?: return
         val entry = dao.groups(id).firstOrNull { it.groupId == groupId } ?: return
         if (entry.announcement) {
             syncAdmins(id, groupId)
@@ -521,14 +692,14 @@ class MeshCommunities(
         }
         if (!isAdmin(id)) return
         val fresh = entryOf(id, groupId, entry.position) ?: return
-        if (fresh.name != entry.name || fresh.admins != entry.admins) {
+        if (fresh.name != entry.name || fresh.admins != entry.admins || fresh.avatarHash != entry.avatarHash) {
             lock.withLock {
                 db.withWriteTransaction {
                     dao.upsertGroups(listOf(fresh))
                     bump(id)
                 }
             }
-            broadcast(id)
+            broadcast(id, imagesChanged = fresh.avatarHash != entry.avatarHash && fresh.avatarHash != null)
         } else if (fresh.members != entry.members) {
             // Nur die Zahl: hier merken, mit dem nächsten Stand geht sie mit (sonst ein Stand an alle je Beitritt).
             dao.upsertGroups(listOf(fresh))
@@ -599,7 +770,8 @@ class MeshCommunities(
      */
     suspend fun checkJoin(target: ConversationEntity, requester: String, r: Payload.JoinRequest): CommunityRules.Join {
         val id = r.community
-        val community = id?.let { get(it) }
+        // Aufgelöst: Über eine aufgelöste Community tritt niemand mehr bei (wie unbekannt – NOT_IN_COMMUNITY).
+        val community = id?.let { alive(it) }
         val entries = if (community != null) dao.groups(community.id) else emptyList()
         val announcement = entries.firstOrNull { it.announcement }?.groupId
         val linked = entries.filter { !it.announcement }.map { it.groupId }.toSet()
@@ -633,11 +805,13 @@ class MeshCommunities(
     suspend fun onUpdate(senderKey: String, c: Payload.CommunityUpdate, own: Boolean = false, intro: String? = null) {
         if (!CommunityCodec.isValidId(c.communityId) || !GroupInvite.isValidGroupId(c.announcement)) return
         val now = System.currentTimeMillis()
-        lock.withLock {
+        val dissolvedNow = lock.withLock {
             val existing = conversations.get(c.communityId)
             if (existing != null && existing.type != ConversationType.COMMUNITY) return
             val trust = repo.groupTrust(c.communityId) ?: GroupTrust()
-            val known = existing?.let { CommunityRules.Known(it.groupVersion, groups.members(it.id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet()) }
+            val known = existing?.let {
+                CommunityRules.Known(it.groupVersion, groups.members(it.id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet(), dissolved = !it.active)
+            }
             val announcement = conversations.get(c.announcement)
             val welcome = intro != null || (announcement?.type == ConversationType.GROUP && (announcement.active || announcement.groupVersion == 0L))
             val decision = withContext(Dispatchers.Default) { CommunityRules.decide(c, known, own, welcome, now, repo::isRevokedDevice) }
@@ -647,8 +821,14 @@ class MeshCommunities(
                 return
             }
             apply(c, existing, trust, now)
+            c.dissolved
         }
-        Log.i(TAG, "Community ${c.communityId.take(8)} Version ${c.version} übernommen${if (own) " (eigenes Gerät)" else ""}")
+        Log.i(TAG, "Community ${c.communityId.take(8)} Version ${c.version} übernommen${if (own) " (eigenes Gerät)" else ""}${if (dissolvedNow) " – aufgelöst" else ""}")
+        if (dissolvedNow) {
+            // Ein anderes eigenes Gerät hat aufgelöst bzw. es schon verarbeitet: dort gingen die Stände der Gruppen schon hinaus.
+            afterDissolved(c.communityId, by = c.auth?.by?.toHex(), publish = !own)
+            return
+        }
         // Eingeladen und inzwischen drin (angenommen, hier oder auf einem anderen eigenen Gerät): die Einladung ist erledigt.
         if (isMember(c.communityId)) runCatching { invites?.joined(c.communityId) }.onFailure { Log.w(TAG, "Einladungen nicht aufgeräumt", it) }
         // Wer schon in Gruppen der Community ist, aber nicht in ihrer Ankündigungsgruppe: jetzt beitreten.
@@ -662,14 +842,28 @@ class MeshCommunities(
         val (avatarPath, avatarHash) = withContext(Dispatchers.IO) { image(id, c.avatarHash, c.avatar, existing?.avatarPath, existing?.avatarHash) }
         val admins = c.admins.filter { it.key.size == GroupStateCodec.KEY_SIZE }.distinctBy { it.key.toHex() }
         val adminHex = admins.map { it.key.toHex() }.toSet()
+        val before = dao.groups(id).associateBy { it.groupId }
+        val linked = if (c.dissolved) {
+            emptyList()
+        } else {
+            c.groups.take(CommunityCodec.MAX_GROUPS).filter { GroupStateCodec.isSignedId(it.groupId) && it.groupId != c.announcement }.distinctBy { it.groupId }
+        }
         val entries = buildList {
             add(CommunityGroupEntity(id, c.announcement, cleanName(c.name) ?: "", adminHex.sorted().joinToString(","), 0, announcement = true, position = 0))
-            c.groups.take(CommunityCodec.MAX_GROUPS).filter { GroupStateCodec.isSignedId(it.groupId) && it.groupId != c.announcement }
-                .distinctBy { it.groupId }.forEachIndexed { i, g ->
-                    val keys = g.admins.filter { it.size == GroupStateCodec.KEY_SIZE }.map { it.toHex() }.take(CommunityCodec.MAX_GROUP_ADMINS)
-                    add(CommunityGroupEntity(id, g.groupId, g.name.take(ChatRepository.MAX_NAME), keys.joinToString(","), g.members.coerceIn(0, 100_000), announcement = false, position = i + 1))
-                }
+            linked.forEachIndexed { i, g ->
+                val keys = g.admins.filter { it.size == GroupStateCodec.KEY_SIZE }.map { it.toHex() }.take(CommunityCodec.MAX_GROUP_ADMINS)
+                val (thumbPath, thumbHash) = withContext(Dispatchers.IO) { thumb(id, g, before[g.groupId]) }
+                add(
+                    CommunityGroupEntity(
+                        id, g.groupId, g.name.take(ChatRepository.MAX_NAME), keys.joinToString(","), g.members.coerceIn(0, 100_000), announcement = false,
+                        position = i + 1, avatarHash = thumbHash, avatarPath = thumbPath,
+                    ),
+                )
+            }
         }
+        // Gruppen, die der Stand nicht mehr nennt: ihr Vorschaubild weg.
+        val gone = before.keys - linked.map { it.groupId }.toSet() - c.announcement
+        if (gone.isNotEmpty()) withContext(Dispatchers.IO) { gone.forEach { media.deleteAvatar(thumbOwner(id, it)) } }
         // Zahl der Mitglieder der Ankündigungsgruppe kennt jedes Mitglied selbst.
         val announcementCount = groups.members(c.announcement).size
         val adopted = trust.adopt(id, c.auth, adminHex, GroupAuth.Domain.COMMUNITY)
@@ -680,7 +874,9 @@ class MeshCommunities(
                     title = cleanName(c.name) ?: Strings.get(R.string.community_title),
                     description = c.description?.let { cleanDescription(it) },
                     groupVersion = c.version,
-                    active = true,
+                    // Aufgelöst: Grabstein (active = false), im Reiter mit Hinweis, bis man ihn entfernt (archived).
+                    active = !c.dissolved,
+                    archived = false,
                     avatarPath = avatarPath,
                     avatarHash = avatarHash,
                 ),
@@ -691,6 +887,21 @@ class MeshCommunities(
             dao.upsertGroups(entries.map { if (it.announcement) it.copy(members = announcementCount) else it })
             groups.upsertTrust(GroupTrustEntity(id, adopted.copy(lastBy = c.auth?.by?.toHex() ?: adopted.lastBy, state = keep).encode(), now))
         }
+    }
+
+    /**
+     * Vorschaubild der Gruppe [g] im Stand der Community [id]: Hash null = keins; derselbe Hash wie bisher = bleibt; ein neues nur
+     * mit passenden Bytes (sonst Hash ohne Bild – es kommt mit dem nächsten Stand mit Bildern).
+     */
+    private fun thumb(id: String, g: CommunityGroupInfo, old: CommunityGroupEntity?): Pair<String?, String?> {
+        val hash = g.avatarHash?.takeIf { it.size == GroupAuth.GROUP_THUMB_HASH_SIZE }?.toHex()
+        if (hash == null) {
+            if (old?.avatarPath != null) media.deleteAvatar(thumbOwner(id, g.groupId))
+            return null to null
+        }
+        if (hash == old?.avatarHash && old.avatarPath != null && java.io.File(old.avatarPath).exists()) return old.avatarPath to hash
+        val bytes = g.avatar?.takeIf { it.size <= CommunityCodec.MAX_GROUP_THUMB_BYTES && MediaFiles.avatarHash(it) == hash } ?: return null to hash
+        return media.saveAvatar(thumbOwner(id, g.groupId), bytes).first to hash
     }
 
     /** Bild der Community: Hash null = entfernt; ein neues nur mit passenden Bytes (wie bei Gruppen). */
@@ -707,6 +918,9 @@ class MeshCommunities(
 
     companion object {
         private const val TAG = "MeshCommunities"
+
+        /** Unter diesem Namen liegt das Vorschaubild der Gruppe [groupId] im Stand der Community [id] (MediaFiles.saveAvatar). */
+        fun thumbOwner(id: String, groupId: String): String = "cg_${id}_$groupId"
 
         /** Längster Name einer MeshUp-Community (wie Gruppen). */
         const val MAX_NAME = ChatRepository.MAX_NAME

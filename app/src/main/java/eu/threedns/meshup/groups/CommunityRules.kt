@@ -15,14 +15,15 @@ object CommunityRules {
     /** Höchstens so viele Mitglieder in der Ankündigungsgruppe: Jede Ankündigung geht einzeln an jedes (Fan-out). */
     const val MAX_MEMBERS = 256
 
-    /** Was dieses Gerät über die Community weiß. Schlüssel als Hex. */
-    data class Known(val version: Long, val admins: Set<String>)
+    /** Was dieses Gerät über die Community weiß. Schlüssel als Hex; [dissolved] = hier schon aufgelöst (endgültig). */
+    data class Known(val version: Long, val admins: Set<String>, val dissolved: Boolean = false)
 
     /**
      * Stand [c] für die eigene Identität. [known] = null, wenn die Community hier unbekannt ist; [own] = von einem eigenen Gerät
      * (nur die Version zählt); [welcome] = eine unbekannte Community darf kommen – man ist Mitglied ihrer Ankündigungsgruppe bzw.
      * wartet dort auf Aufnahme, oder der Stand lag einem eben übernommenen Gruppenstand bei, der dieselbe Community nennt. Wer
-     * zustellt, ist egal: Es zählt die Signatur eines Admins (beim ersten Stand mit Kette bis zum Gründer).
+     * zustellt, ist egal: Es zählt die Signatur eines Admins (beim ersten Stand mit Kette bis zum Gründer). Ist die Community hier
+     * schon aufgelöst ([Known.dissolved]), gilt kein Stand mehr.
      */
     fun decide(
         c: Payload.CommunityUpdate,
@@ -35,6 +36,8 @@ object CommunityRules {
         if (!CommunityCodec.isValidId(c.communityId)) return GroupStateRules.Decision.Reject("Community-ID")
         if (!GroupInvite.isValidGroupId(c.announcement)) return GroupStateRules.Decision.Reject("Ankündigungsgruppe")
         if (c.version > now + GroupStateRules.MAX_VERSION_SKEW_MS) return GroupStateRules.Decision.Reject("Version in der Zukunft")
+        // Aufgelöst bleibt aufgelöst: Kein späterer Stand (auch nicht von einem eigenen Gerät) holt die Community zurück.
+        if (known?.dissolved == true) return GroupStateRules.Decision.Reject("aufgelöst")
         val first = known == null
         if (own) {
             if (known != null && c.version <= known.version) return GroupStateRules.Decision.Reject("nicht neuer")

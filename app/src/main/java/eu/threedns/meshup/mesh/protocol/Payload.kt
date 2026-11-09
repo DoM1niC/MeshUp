@@ -263,6 +263,11 @@ sealed class Payload {
      * sehen Mitglieder auch Gruppen, in denen sie nicht sind, und wissen, an welche Admins eine Beitrittsanfrage geht. Bild wie
      * bei Gruppen: Hash immer, Bytes nur bei Änderung und für neue Mitglieder. Ältere Versionen kennen den Typ nicht und verwerfen
      * ihn still.
+     *
+     * Format 2 (seit DB 55, [CommunityCodec.stateMessage2], zweite Signatur [GroupAuthInfo.sig2]): [dissolved] – ein Admin hat die
+     * Community aufgelöst (endgültig: danach nimmt kein Gerät mehr einen Stand an; die Ankündigungsgruppe endet, die Gruppen
+     * bleiben als gewöhnliche Gruppen) – und je Gruppe [CommunityGroupInfo.avatarHash] (Vorschaubild für Mitglieder, die nicht in
+     * der Gruppe sind). Versionen davor prüfen nur [GroupAuthInfo.sig] über Format 1 und überlesen beides.
      */
     @Serializable
     @SerialName("community")
@@ -279,6 +284,8 @@ sealed class Payload {
         val avatarHash: ByteArray? = null,
         @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
         val auth: GroupAuthInfo? = null,
+        /** Format 2: aufgelöst (docs/communities-meshup.md „Löschen“) – ohne Gruppen, endgültig. */
+        val dissolved: Boolean = false,
     ) : Payload()
 
     /**
@@ -1696,7 +1703,10 @@ data class GroupMember(
 
 /**
  * Eine Gruppe im Community-Stand ([Payload.CommunityUpdate.groups]): so, wie der Community-Admin sie zuletzt kannte – [admins]
- * bekommen Beitrittsanfragen über die Community, [members] = Zahl der Mitglieder (0 = unbekannt).
+ * bekommen Beitrittsanfragen über die Community, [members] = Zahl der Mitglieder (0 = unbekannt). Format 2: [avatarHash] =
+ * Prüfsumme (MediaFiles.avatarHash, 16 Byte) eines kleinen Vorschaubilds der Gruppe (JPEG, höchstens
+ * [CommunityCodec.MAX_GROUP_THUMB_BYTES]) für Mitglieder, die nicht in der Gruppe sind; [avatar] = die Bytes dazu, nur bei Änderung
+ * und für neue Mitglieder (wie das Bild der Community; nicht signiert, geprüft über den Hash).
  */
 @Serializable
 data class CommunityGroupInfo(
@@ -1704,6 +1714,8 @@ data class CommunityGroupInfo(
     val name: String,
     val admins: List<ByteArray> = emptyList(),
     val members: Int = 0,
+    val avatarHash: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
 )
 
 /**

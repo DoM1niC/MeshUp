@@ -99,6 +99,20 @@ class CommunityRulesTest {
         accepted(CommunityRules.decide(community(), known = null, own = true, welcome = false, now = now))
     }
 
+    @Test
+    fun dissolvedIsFinal() {
+        // Die Auflösung selbst kommt wie jeder neuere Stand eines Admins an …
+        val dissolved = signed(community(version = now + 5).copy(groups = emptyList(), dissolved = true))
+        accepted(CommunityRules.decide(dissolved, known(), own = false, welcome = false, now = now))
+        // … danach gilt kein Stand mehr – auch kein neuerer eines Admins und keiner vom eigenen Gerät.
+        val gone = known(now + 5).copy(dissolved = true)
+        assertEquals("aufgelöst", rejected(CommunityRules.decide(signed(community(version = now + 9)), gone, own = false, welcome = true, now = now)).reason)
+        assertEquals("aufgelöst", rejected(CommunityRules.decide(community(version = now + 9), gone, own = true, welcome = true, now = now)).reason)
+        // Aufgelöst ohne gültige zweite Signatur (jemand hat „aufgelöst“ eingesetzt): verdächtig.
+        val forged = signed(community(version = now + 5)).copy(dissolved = true)
+        assertTrue(rejected(CommunityRules.decide(forged, known(), own = false, welcome = false, now = now)).suspicious)
+    }
+
     // ---------------------------------------------------------------- Beitritt über die Community
 
     /** Stand der Gruppe [id] (Gründer [founder]), signiert von [admin], mit [members], Community [community]. */

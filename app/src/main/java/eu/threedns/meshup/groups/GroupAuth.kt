@@ -35,6 +35,9 @@ import eu.threedns.meshup.mesh.protocol.SignedDeviceList
  */
 object GroupAuth {
     const val MAX_CERTS = 128
+
+    /** Länge der Prüfsumme eines Vorschaubilds im Community-Stand (MediaFiles.avatarHash: 16 Byte). */
+    const val GROUP_THUMB_HASH_SIZE = 16
     const val MAX_LISTS = 8
     const val MAX_CHAIN = 16
     const val MAX_CHECKS = 64
@@ -84,11 +87,18 @@ object GroupAuth {
         }
     }
 
-    /** Prüft Stand [c] einer Community (wie [verify]). */
+    /**
+     * Prüft Stand [c] einer Community (wie [verify]). Format 2: Ist sie aufgelöst, trägt sie Vorschaubilder der Gruppen oder
+     * [GroupAuthInfo.sig2], muss auch sig2 stimmen.
+     */
     fun verifyCommunity(c: Payload.CommunityUpdate, chain: Boolean, isRevokedDevice: (String) -> Boolean = { false }): Check {
         val a = c.auth
+        val format2 = CommunityCodec.needsFormat2(c)
         return verifyCore(Domain.COMMUNITY, c.communityId, a, c.admins.map { it.key }, { communityStructureProblem(c) }, chain, isRevokedDevice) { by ->
-            listOf(a?.sig to CommunityCodec.stateMessage(c, by))
+            buildList {
+                add(a?.sig to CommunityCodec.stateMessage(c, by))
+                if (format2) add(a?.sig2 to CommunityCodec.stateMessage2(c, by))
+            }
         }
     }
 
@@ -162,6 +172,7 @@ object GroupAuth {
         if (ids.toSet().size != ids.size || c.announcement in ids) return "Gruppe doppelt"
         if (ids.any { !GroupStateCodec.isSignedId(it) }) return "Gruppen-ID"
         if (c.groups.any { g -> g.admins.size > CommunityCodec.MAX_GROUP_ADMINS || g.admins.any { it.size != GroupStateCodec.KEY_SIZE } }) return "Admins einer Gruppe"
+        if (c.groups.any { g -> g.avatarHash != null && g.avatarHash.size != GROUP_THUMB_HASH_SIZE }) return "Vorschaubild einer Gruppe"
         c.description?.let { if (it.length > GroupStateCodec.MAX_DESCRIPTION) return "Beschreibung zu lang" }
         return null
     }
@@ -236,8 +247,11 @@ object GroupAuth {
     ): SignedCommunity? {
         if (!CommunityCodec.isValidId(c.communityId)) return null
         val parts = signCore(Domain.COMMUNITY, c.communityId, c.admins.map { it.key }, founder, nonce, signer, known, lists, isRevokedDevice, random) ?: return null
-        val sig = CommunityCodec.signState(c.copy(auth = null), signer.by, signer.keys, random())
-        return SignedCommunity(c.copy(auth = parts.auth.copy(sig = sig)), parts.certs, parts.lists, parts.unchained)
+        // Format 1 für ältere Versionen, Format 2 (aufgelöst, Vorschaubilder der Gruppen) für neue.
+        val bare = c.copy(auth = null)
+        val sig = CommunityCodec.signState(bare, signer.by, signer.keys, random())
+        val sig2 = CommunityCodec.signState2(bare, signer.by, signer.keys, random())
+        return SignedCommunity(c.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2)), parts.certs, parts.lists, parts.unchained)
     }
 
     private fun signCore(

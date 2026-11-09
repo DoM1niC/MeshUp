@@ -331,6 +331,10 @@ interface ConversationDao {
     @Query(CHAT_LIST)
     fun observeList(): Flow<List<ChatListRow>>
 
+    /** Chats, deren Community bzw. Space [parentId] ist (MeshUp-Communitys: Gruppen und Ankündigungsgruppe). */
+    @Query("SELECT * FROM conversations WHERE parentId = :parentId")
+    suspend fun childrenOf(parentId: String): List<ConversationEntity>
+
     /** Wie [observeList], einmal – für die geteilte, gedrosselte Chatliste (data.ChatListSource), die selbst beobachtet. */
     @Query(CHAT_LIST)
     suspend fun list(): List<ChatListRow>

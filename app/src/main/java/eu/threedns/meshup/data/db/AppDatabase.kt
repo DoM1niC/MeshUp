@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 54
+const val DB_VERSION = 55
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -608,6 +608,17 @@ val MIGRATION_NET_WA_EXTRAS = Migration(53, 54) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netThreadReplies` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 54 → 55: Lücken bei Communitys (docs/communities-meshup.md „Löschen“, „Bilder der Gruppen“) – community_groups.avatarHash und
+ * avatarPath: Vorschaubilder der Gruppen einer MeshUp-Community für Mitglieder, die nicht darin sind. Aufgelöste Communitys
+ * brauchen keine Spalte (conversations.active = 0 bei type 4). Nur neue Spalten ohne Vorgabe (null); in sich geschlossen, damit
+ * sie sich beim Zusammenführen umnummerieren lässt (CommunityGapsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_COMMUNITY_GAPS = Migration(54, 55) { connection ->
+    connection.execSQL("ALTER TABLE `community_groups` ADD COLUMN `avatarHash` TEXT")
+    connection.execSQL("ALTER TABLE `community_groups` ADD COLUMN `avatarPath` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -724,6 +735,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_MEMBER_ROLES,
                     MIGRATION_COMMUNITY_INVITES,
                     MIGRATION_NET_WA_EXTRAS,
+                    MIGRATION_COMMUNITY_GAPS,
                 )
                 .build()
     }

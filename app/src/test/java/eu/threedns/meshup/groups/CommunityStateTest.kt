@@ -137,4 +137,49 @@ class CommunityStateTest {
         val doubled = state().copy(groups = listOf(CommunityGroupInfo(announcement, "Doppelt")))
         assertTrue(check(sign(doubled, anna)!!.update) is GroupAuth.Check.Invalid)
     }
+
+    // ---------------------------------------------------------------- Format 2: aufgelöst, Vorschaubilder der Gruppen
+
+    @Test
+    fun dissolvedStateIsSignedInFormat2AndCannotBeUndoneByStripping() {
+        val dissolved = sign(state(version = now + 5).copy(groups = emptyList(), dissolved = true), anna)!!.update
+        assertTrue(dissolved.auth?.sig2 != null)
+        assertEquals(GroupAuth.Check.Valid(anna.hex, chained = true), check(dissolved))
+        val decoded = Codec.decodePayload(Codec.encodePayload(dissolved)) as Payload.CommunityUpdate
+        assertTrue(decoded.dissolved)
+        assertEquals(GroupAuth.Check.Valid(anna.hex, chained = true), check(decoded))
+        // Wer „aufgelöst“ wegnimmt, fällt durch sig2 – wer sig2 wegnimmt, ebenso (aufgelöst verlangt Format 2).
+        assertTrue(check(dissolved.copy(dissolved = false)) is GroupAuth.Check.Invalid)
+        assertTrue(check(dissolved.copy(auth = dissolved.auth!!.copy(sig2 = null))) is GroupAuth.Check.Invalid)
+        // Ältere Versionen prüfen nur sig über Format 1 – sie stimmt auch für den aufgelösten Stand (dort ohne Gruppen).
+        assertTrue(CommunityCodec.stateMessage(dissolved, anna.key).contentEquals(CommunityCodec.stateMessage(dissolved.copy(dissolved = false), anna.key)))
+    }
+
+    @Test
+    fun groupThumbnailHashesAreSignedTheBytesAreNot() {
+        val hash = ByteArray(GroupAuth.GROUP_THUMB_HASH_SIZE) { 7 }
+        val c = state().copy(groups = listOf(CommunityGroupInfo(sport, "Fußball", listOf(anna.key), 12, avatarHash = hash, avatar = byteArrayOf(1, 2, 3))))
+        val signed = sign(c, anna)!!.update
+        assertTrue(check(signed) is GroupAuth.Check.Valid)
+        // Bytes wegnehmen bzw. ändern: gültig (geprüft wird gegen den Hash), den Hash tauschen bzw. entfernen: ungültig.
+        assertTrue(check(CommunityCodec.bare(signed)) is GroupAuth.Check.Valid)
+        assertNull(CommunityCodec.bare(signed).groups[0].avatar)
+        assertTrue(check(signed.copy(groups = listOf(signed.groups[0].copy(avatarHash = ByteArray(16) { 9 })))) is GroupAuth.Check.Invalid)
+        assertTrue(check(signed.copy(groups = listOf(signed.groups[0].copy(avatarHash = null)))) is GroupAuth.Check.Invalid)
+        // Falsche Länge des Hashs: Aufbau ungültig.
+        val wrong = sign(state().copy(groups = listOf(CommunityGroupInfo(sport, "Fußball", listOf(anna.key), 12, avatarHash = ByteArray(32)))), anna)!!.update
+        assertTrue(check(wrong) is GroupAuth.Check.Invalid)
+    }
+
+    @Test
+    fun format1StaysReadableForOlderVersions() {
+        // Ohne Felder von Format 2 genügt sig (ein Stand einer älteren Version ohne sig2 bleibt gültig).
+        val signed = sign(state(), anna)!!.update
+        val older = signed.copy(auth = signed.auth!!.copy(sig2 = null))
+        assertTrue(check(older) is GroupAuth.Check.Valid)
+        // Die Signatur über Format 1 ist dieselbe, ob der Stand Vorschaubilder trägt oder nicht (ältere Versionen sehen nur sie).
+        val withThumb = state().copy(groups = listOf(CommunityGroupInfo(sport, "Fußball", listOf(anna.key), 12, avatarHash = ByteArray(16) { 1 })))
+        assertTrue(CommunityCodec.stateMessage(withThumb, anna.key).contentEquals(CommunityCodec.stateMessage(state(), anna.key)))
+        assertTrue(!CommunityCodec.stateMessage2(withThumb, anna.key).contentEquals(CommunityCodec.stateMessage2(state(), anna.key)))
+    }
 }

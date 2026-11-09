@@ -60,6 +60,8 @@ object CommunityInviteRules {
         if (GroupAuth.verifyCommunity(state, chain = true, isRevokedDevice = isRevokedDevice) !is GroupAuth.Check.Valid) return Check.Invalid("Signatur")
         if (state.admins.none { it.key.toHex() == sender }) return Check.Invalid("Absender kein Admin")
         if (known != null && sender !in known.admins) return Check.Invalid("laut eigenem Stand kein Admin")
+        // Aufgelöst (hier bekannt bzw. laut Stand der Einladung): Einer aufgelösten Community tritt niemand mehr bei.
+        if (known?.dissolved == true || state.dissolved) return Check.Invalid("aufgelöst")
         if (member) return Check.Invalid("schon Mitglied")
         return Check.Valid
     }

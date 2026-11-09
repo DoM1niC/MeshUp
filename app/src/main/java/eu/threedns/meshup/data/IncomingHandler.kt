@@ -1465,9 +1465,17 @@ class IncomingHandler(
         notifyAdopted(u.groupId, self)
     }
 
-    /** Community laut Stand [u] (Format 2): nur in Gruppen mit signierter ID – dort hat GroupAuth die zweite Signatur geprüft. */
-    private fun communityOf(u: Payload.GroupUpdate): String? =
-        u.communityId?.takeIf { GroupStateCodec.isSignedId(u.groupId) && CommunityCodec.isValidId(it) && it != u.groupId }
+    /**
+     * Community laut Stand [u] (Format 2): nur in Gruppen mit signierter ID – dort hat GroupAuth die zweite Signatur geprüft. Ist
+     * sie hier aufgelöst (docs/communities-meshup.md „Löschen“), gehört die Gruppe zu keiner mehr – nur die beendete
+     * Ankündigungsgruppe behält sie (für den Hinweis im Chat).
+     */
+    private suspend fun communityOf(u: Payload.GroupUpdate): String? {
+        val id = u.communityId?.takeIf { GroupStateCodec.isSignedId(u.groupId) && CommunityCodec.isValidId(it) && it != u.groupId } ?: return null
+        val c = conversations.get(id)
+        if (c != null && c.type == ConversationType.COMMUNITY && !c.active && communities?.announcementOf(id) != u.groupId) return null
+        return id
+    }
 
     /**
      * Widersprüchlicher Gruppenstand (groups.GroupStateRules): [senderKey] ist laut eigenem Stand kein Admin, laut seinem schon,

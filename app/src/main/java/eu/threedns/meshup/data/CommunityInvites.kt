@@ -357,6 +357,17 @@ class CommunityInvites(
         }
     }
 
+    /** Die Community [communityId] wurde aufgelöst (MeshCommunities): alle Einladungen dazu – ein- wie ausgehend – sind weg. */
+    suspend fun dissolved(communityId: String) {
+        val rows = dao.invitesOf(communityId, outgoing = false) + dao.invitesOf(communityId, outgoing = true)
+        if (rows.isEmpty()) return
+        lock.withLock { rows.forEach { dao.deleteInvite(it.id) } }
+        rows.forEach {
+            forgetImage(it)
+            if (!it.outgoing) notifier.cancelCommunityInvite(it.id)
+        }
+    }
+
     /** Beitritt zur Ankündigungsgruppe [groupId] abgelehnt (IncomingHandler.onJoinRejected): die angenommene Einladung ist weg. */
     suspend fun joinRejected(groupId: String) {
         val rows = dao.invites().filter { !it.outgoing && it.announcement == groupId && it.state == CommunityInviteState.ACCEPTED }
