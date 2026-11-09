@@ -462,7 +462,9 @@ Reiter – die Übersicht hängt nur an `NetCommunity.Block`, nicht am Netz; ihr
 - **Nur Admins**: In Gruppen mit `announce` (jede Ankündigungsgruppe) steht für Nicht-Admins statt der Eingabe „Nur Admins
   können Nachrichten senden“. Die Netz-Info zeigt die Beschreibung, die Community der Gruppe und für Admins die Schalter
   „Nur Admins dürfen senden“ (nicht an der Ankündigungsgruppe) und „Nur Admins dürfen die Gruppeninfo ändern“
-  (`group_settings`); am Mitglied „Zum Admin machen“ bzw. „Als Admin entfernen“ (`member` mit `promote`/`demote`).
+  (`group_settings`); am Mitglied „Zum Admin machen“ bzw. „Als Admin entfernen“ (`member` mit `promote`/`demote`), bei Matrix
+  seit Bridge-Link 1.30 auch „Zum Moderator machen“ bzw. „Als Moderator entfernen“ (`moderator`/`unmoderator`, Stufe 50; nur
+  wo `communityCmds` die Namen nennt – [communities.md](communities.md#moderatoren-ernennen-bridge-link-130-member-moderatorunmoderator)).
 - Fehler: `not_admin` („Das dürfen nur Admins“), `rate_limited` (WhatsApp bremst), `too_large` (Bild), sonst die Meldung
   der Bridge.
 - **Mitglieder** (seit Bridge-Link 1.26, `communitymembers.v1`, `caps.communityMembers`; Vertrag in

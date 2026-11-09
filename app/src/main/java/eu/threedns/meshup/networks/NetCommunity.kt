@@ -89,11 +89,18 @@ object NetCommunity {
      */
     const val REMOVE = "remove"
 
+    /**
+     * Bridge-Link 1.30: Moderatoren ernennen bzw. absetzen („member“ moderator/unmoderator, in Gruppen und am space) – nur, wo
+     * `communityCmds` die Namen nennt (Matrix, Stufe 50); ohne Liste nicht (WhatsApp und Signal kennen nur Admins).
+     */
+    const val MODERATOR = "moderator"
+    const val UNMODERATOR = "unmoderator"
+
     /** Alle Befehle, die `caps.communityCmds` nennen kann. */
-    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE, INVITE, INVITE_LINK, REMOVE)
+    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE, INVITE, INVITE_LINK, REMOVE, MODERATOR, UNMODERATOR)
 
     /** Befehle, die ein Netz ohne `caps.communityCmds` nicht kann (sonst gilt dann alles). */
-    private val OPT_IN = setOf(JOIN, REMOVE)
+    private val OPT_IN = setOf(JOIN, REMOVE, MODERATOR, UNMODERATOR)
 
     const val KIND_SPACE = "space"
     private const val KIND_GROUP = "group"

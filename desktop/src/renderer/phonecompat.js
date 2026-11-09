@@ -250,6 +250,9 @@
  *      communities: true („Nachrichten in Communitys“). Ältere Handys: ohne diese Gruppen, Treffer filtert der Computer selbst
  *  58  Admins einer Community ernennen bzw. absetzen: „community“ members trägt je Mitglied roles (promote/demote), „community“
  *      memberRole {chat, member, admin} setzt es (communities.js communityMemberMenu). Ältere Handys: kein Eintrag im Menü
+ *  60  Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, nur Matrix): „chatInfo“ nennt in memberActions
+ *      moderator/unmoderator und an Mitgliedern moderator: true; „netMember“ nimmt die Aktionen (panels.js netMemberMenu);
+ *      „community“ members nennt sie in roles, memberRole nimmt {moderator} (communities.js). Ältere Handys: ohne
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -259,7 +262,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 58;
+  const API_LEVEL = 60;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -461,6 +464,8 @@
     communitySearch: 57,
     // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
     communityRoles: 58,
+    // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
+    netModerators: 60,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

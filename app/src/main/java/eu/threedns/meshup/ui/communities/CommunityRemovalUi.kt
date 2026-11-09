@@ -124,12 +124,15 @@ internal fun rememberCommunityRoles(space: ConversationEntity?, native: Boolean,
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
     var netCan by remember { mutableStateOf(false) }
+    var netMods by remember { mutableStateOf(false) }
     LaunchedEffect(space?.id, native, admin) {
         netCan = !native && admin && space != null && container.networks.communities.can(space, NetCommunity.PROMOTE)
+        // Bridge-Link 1.30: Moderatoren nur, wo communityCmds „moderator“ nennt (Matrix-Spaces).
+        netMods = !native && admin && space != null && container.networks.communities.can(space, NetCommunity.MODERATOR)
     }
     val usable = space != null && space.active && (!native || announcement != null)
     return CommunityRoles(
-        actions = { m -> if (usable) CommunityMembers.roleActions(m, admin, native, netCan) else emptyList() },
+        actions = { m -> if (usable) CommunityMembers.roleActions(m, admin, native, netCan, netMods) else emptyList() },
         run = { m, action ->
             val s = space
             if (s != null) {
@@ -140,8 +143,14 @@ internal fun rememberCommunityRoles(space: ConversationEntity?, native: Boolean,
                         container.repository.setAdmin(group, m.key, promote)
                         onMessage(Strings.get(if (promote) R.string.community_member_promoted else R.string.community_member_demoted, m.name))
                     } else {
+                        val done = when (action) {
+                            NetMembers.SET_MODERATOR -> R.string.community_member_moderated
+                            NetMembers.UNSET_MODERATOR -> R.string.community_member_unmoderated
+                            NetMembers.PROMOTE -> R.string.community_member_promoted
+                            else -> R.string.community_member_demoted
+                        }
                         container.networks.memberAction(s, m.key, action)
-                            .onSuccess { onMessage(Strings.get(if (promote) R.string.community_member_promoted else R.string.community_member_demoted, m.name)) }
+                            .onSuccess { onMessage(Strings.get(done, m.name)) }
                             .onFailure { onMessage(container.networks.memberFailedText(action, m.name, it.message)) }
                     }
                 }

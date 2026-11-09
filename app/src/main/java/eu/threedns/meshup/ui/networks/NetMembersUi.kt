@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.AlertDialog
@@ -112,10 +113,17 @@ fun NetMemberRow(
     busy: Boolean,
     actions: List<String>,
     modifier: Modifier = Modifier,
+    /** Moderator laut Bridge (Matrix, Stufe 50 bis unter 100): Kennzeichen „Moderator“ statt „Admin“. */
+    moderator: Boolean = false,
     onInfo: () -> Unit,
     onMessage: () -> Unit,
     onAction: (String) -> Unit,
 ) {
+    val roleLabel = when {
+        moderator -> stringResource(R.string.community_member_moderator)
+        admin -> stringResource(R.string.net_info_admin)
+        else -> null
+    }
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     Box {
@@ -138,13 +146,13 @@ fun NetMemberRow(
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             when {
                 busy -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                admin -> Text(stringResource(R.string.net_info_admin), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                roleLabel != null -> Text(roleLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         if (menu) {
             MemberSheet(
                 name = name,
-                subtitle = if (admin) stringResource(R.string.net_info_admin) else null,
+                subtitle = roleLabel,
                 picture = picture,
                 colorKey = colorKey,
                 actions = buildList {
@@ -156,6 +164,13 @@ fun NetMemberRow(
                     }
                     if (NetMembers.DEMOTE in actions) {
                         add(MemberSheetAction(stringResource(R.string.net_member_demote), Icons.Filled.RemoveModerator, enabled = !busy) { onAction(NetMembers.DEMOTE) })
+                    }
+                    // Bridge-Link 1.30: Moderatoren (Matrix, Stufe 50) – entfernen, bannen, Nachrichten löschen, ohne Rechte zu vergeben.
+                    if (NetMembers.SET_MODERATOR in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_moderator), Icons.Filled.Shield, enabled = !busy) { onAction(NetMembers.SET_MODERATOR) })
+                    }
+                    if (NetMembers.UNSET_MODERATOR in actions) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_unmoderator), Icons.Filled.RemoveModerator, enabled = !busy) { onAction(NetMembers.UNSET_MODERATOR) })
                     }
                     if (NetMembers.KICK in actions) {
                         add(MemberSheetAction(stringResource(R.string.net_member_kick), Icons.Filled.PersonRemove, enabled = !busy) { onAction(NetMembers.KICK) })

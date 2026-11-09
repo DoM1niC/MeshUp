@@ -55,6 +55,8 @@
   const MESH_MAX_NAME = 64;
 
   const list = (x) => (Array.isArray(x) ? x : []);
+  /** Befehle, die ein Netz ohne caps.communityCmds nicht kann (sonst gilt dann alles). */
+  const OPT_IN = Object.freeze(['community_join', 'remove', 'moderator', 'unmoderator']);
 
   /** Ist der Chat eine Community (netKind „space“ eines Netzes bzw. ab Stufe 47 eine MeshUp-Community)? */
   function isSpace(c) {
@@ -75,8 +77,9 @@
     if (isMesh(c) || (!c.network && c.group)) return true;
     if (c.netCaps?.community !== true) return false;
     const cmds = c.netCaps?.communityCmds;
-    // Ohne Liste alles außer community_join und (seit Bridge-Link 1.29) remove – das nennen nur Netze, die es können (Matrix).
-    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join' && cmd !== 'remove';
+    // Ohne Liste alles außer community_join, (seit Bridge-Link 1.29) remove und (seit 1.30) moderator/unmoderator – das nennen
+    // nur Netze, die es können (Matrix).
+    return Array.isArray(cmds) ? cmds.includes(cmd) : !OPT_IN.includes(cmd);
   }
 
   /** Chatliste vom Handy → {chats ohne Communitys, spaces}. */
@@ -1485,9 +1488,10 @@ function communityMemberMenu(space, m, anchor) {
         ? h('button', { class: 'danger community-invite-revoke', onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? 'community_invite_hide' : 'community_invite_revoke'))
         : null,
       // Stufe 58: Admins – „Zum Admin machen“ bzw. „Als Admin entfernen“ (was geht, sagt das Handy in roles).
-      ...(canUse('communityRoles') && Array.isArray(m.roles) ? m.roles : []).map((action) =>
-        h('button', { class: `community-member-${action}`, onclick: () => setCommunityMemberRole(space, m, action === 'promote') }, t(action === 'promote' ? 'community_member_promote' : 'community_member_demote')),
-      ),
+      // Stufe 60: bei Matrix-Spaces auch „Zum Moderator machen“ bzw. „Als Moderator entfernen“.
+      ...(canUse('communityRoles') && Array.isArray(m.roles) ? m.roles : [])
+        .filter((action) => ROLE_ACTIONS[action] && (!ROLE_ACTIONS[action].moderator || canUse('netModerators')))
+        .map((action) => h('button', { class: `community-member-${action}`, onclick: () => setCommunityMemberRole(space, m, action) }, t(ROLE_ACTIONS[action].label))),
       // Stufe 53: Admins – „Aus Community entfernen“ (MeshUp; Netze mit remove, Bridge-Link 1.29).
       canUse('communityRemove') && MeshCommunities.memberRemovable(space, COMM.members.get(space.id)?.r, m)
         ? h('button', { class: 'danger community-member-remove', onclick: () => communityRemoveMemberDialog(space, m) }, t('community_remove_member'))
@@ -1498,14 +1502,27 @@ function communityMemberMenu(space, m, anchor) {
   );
 }
 
-/** Stufe 58: Mitglied zum Admin der Community machen bzw. als Admin entfernen; die neue Rolle kommt mit dem nächsten Stand. */
-async function setCommunityMemberRole(space, m, admin) {
+/**
+ * Rollen am Mitglied der Community (roles vom Handy): Text im Menü, Feld von memberRole (admin bzw. seit Stufe 60 moderator) und
+ * die Meldungen danach.
+ */
+const ROLE_ACTIONS = Object.freeze({
+  promote: { label: 'community_member_promote', field: 'admin', on: true, done: 'community_member_promoted', failed: 'community_member_promote_failed' },
+  demote: { label: 'community_member_demote', field: 'admin', on: false, done: 'community_member_demoted', failed: 'community_member_demote_failed' },
+  moderator: { label: 'net_member_moderator', field: 'moderator', on: true, done: 'community_member_moderated', failed: 'net_member_moderator_failed', moderator: true },
+  unmoderator: { label: 'net_member_unmoderator', field: 'moderator', on: false, done: 'community_member_unmoderated', failed: 'net_member_unmoderator_failed', moderator: true },
+});
+
+/** Stufe 58/60: Rolle eines Mitglieds der Community ändern (action aus roles); die neue Rolle kommt mit dem nächsten Stand. */
+async function setCommunityMemberRole(space, m, action) {
   closeFloating();
+  const r0 = ROLE_ACTIONS[action];
+  if (!r0) return;
   try {
-    const r = await api.rpc('community', { action: 'memberRole', chat: space.id, member: m.key, admin });
-    toast(r?.pending ? t('community_member_role_pending') : t(admin ? 'community_member_promoted' : 'community_member_demoted', { name: m.name }));
+    const r = await api.rpc('community', { action: 'memberRole', chat: space.id, member: m.key, [r0.field]: r0.on });
+    toast(r?.pending ? t('community_member_role_pending') : t(r0.done, { name: m.name }));
   } catch (e) {
-    toast(t(admin ? 'community_member_promote_failed' : 'community_member_demote_failed', { name: m.name, reason: errorText(e) }));
+    toast(t(r0.failed, { name: m.name, reason: errorText(e) }));
   }
   loadCommunityMembers(space.id);
 }

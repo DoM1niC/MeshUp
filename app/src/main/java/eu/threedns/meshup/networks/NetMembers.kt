@@ -30,6 +30,13 @@ object NetMembers {
     const val PROMOTE = "promote"
     const val DEMOTE = "demote"
 
+    /**
+     * Zum Moderator machen bzw. die Rolle entziehen (Bridge-Link 1.30, über community.v1 wie [PROMOTE]) – nur Netze mit echter
+     * Moderatoren-Rolle (Matrix: Stufe 50), erkennbar an beiden Namen in `caps.communityCmds` ([NetCommunity.MODERATOR]).
+     */
+    const val SET_MODERATOR = "moderator"
+    const val UNSET_MODERATOR = "unmoderator"
+
     /** In member_actions: Einladungen zurückziehen – geht als [KICK] an das eingeladene Mitglied. */
     const val REVOKE_INVITE = "revoke_invite"
 
@@ -42,7 +49,10 @@ object NetMembers {
     /** Mitgliedschaft „eingeladen“ (Matrix: noch nicht beigetreten) – zählt nicht als Mitglied. */
     const val MEMBERSHIP_INVITE = "invite"
 
-    private val ACTIONS = setOf(KICK, BAN, UNBAN, INVITE, PROMOTE, DEMOTE)
+    private val ACTIONS = setOf(KICK, BAN, UNBAN, INVITE, PROMOTE, DEMOTE, SET_MODERATOR, UNSET_MODERATOR)
+
+    /** Rollen ändern – ohne Rückfrage (wie bei WhatsApp), anders als Entfernen und Bannen. */
+    val ROLE_ACTIONS = setOf(PROMOTE, DEMOTE, SET_MODERATOR, UNSET_MODERATOR)
 
     fun isAction(action: String?): Boolean = action in ACTIONS
 
@@ -102,8 +112,10 @@ object NetMembers {
         val revoke: Boolean = false,
         /** Admins ernennen bzw. absetzen ([PROMOTE], [DEMOTE]) – mit community.v1 der Bridge bzw. „promote“ in member_actions. */
         val admins: Boolean = false,
+        /** Moderatoren ernennen bzw. absetzen ([SET_MODERATOR], [UNSET_MODERATOR]; Bridge-Link 1.30, nur Matrix). */
+        val moderators: Boolean = false,
     ) {
-        val any: Boolean get() = kick || ban || unban || invite || revoke || admins
+        val any: Boolean get() = kick || ban || unban || invite || revoke || admins || moderators
 
         /** Ein Grund lässt sich nur in Netzen mit Bann mitgeben (Matrix) – WhatsApp kennt keinen. */
         val reason: Boolean get() = ban
@@ -112,7 +124,7 @@ object NetMembers {
         fun list(): List<String> =
             listOfNotNull(
                 KICK.takeIf { kick }, BAN.takeIf { ban }, UNBAN.takeIf { unban }, INVITE.takeIf { invite }, REVOKE.takeIf { revoke },
-                PROMOTE.takeIf { admins }, DEMOTE.takeIf { admins },
+                PROMOTE.takeIf { admins }, DEMOTE.takeIf { admins }, SET_MODERATOR.takeIf { moderators }, UNSET_MODERATOR.takeIf { moderators },
             )
 
         companion object {
@@ -129,8 +141,10 @@ object NetMembers {
      * zurückziehen nicht mit [Role.MEMBER] (ich darf es sicher nicht), mit [Role.UNKNOWN] schon (die Bridge sagt sonst
      * not_allowed). [community] = die Bridge kann Admins ernennen (community.v1, [NetCommunity.FEATURE]) – dann, wie „promote“
      * bzw. „demote“ in member_actions, Admins ernennen und absetzen (nicht mit [Role.MEMBER]); die Bridge sagt sonst not_admin.
+     * [moderators] = die Bridge kann im Netz Moderatoren ernennen (Bridge-Link 1.30, `moderator` in caps.communityCmds) – ebenso
+     * nicht mit [Role.MEMBER].
      */
-    fun options(supported: Boolean, group: Boolean, active: Boolean, caps: NetCaps, role: Role, community: Boolean = false): Options {
+    fun options(supported: Boolean, group: Boolean, active: Boolean, caps: NetCaps, role: Role, community: Boolean = false, moderators: Boolean = false): Options {
         if (!supported || !group || !active) return Options.NONE
         val a = caps.memberActions
         val manage = role != Role.MEMBER
@@ -143,19 +157,28 @@ object NetMembers {
             invite = INVITE in a,
             revoke = manage && (REVOKE_INVITE in a || KICK in a),
             admins = admins,
+            moderators = manage && moderators,
         )
     }
 
     /**
      * Aktionen am Mitglied: nie bei mir selbst, bei Gebannten nur Entbannen, bei Eingeladenen nur Zurückziehen ([KICK]), sonst
-     * Entfernen und Bannen.
+     * Entfernen und Bannen. [admin] = das Mitglied hat Rechte (auch ein Moderator), [moderator] = es ist Moderator (Matrix):
+     * dann „Zum Admin machen“ und „Als Moderator entfernen“ statt „Als Admin entfernen“; ein Mitglied ohne Rolle bekommt dazu
+     * „Zum Moderator machen“.
      */
-    fun actionsFor(o: Options, mine: Boolean, banned: Boolean, invited: Boolean = false, admin: Boolean = false): List<String> = when {
+    fun actionsFor(o: Options, mine: Boolean, banned: Boolean, invited: Boolean = false, admin: Boolean = false, moderator: Boolean = false): List<String> = when {
         mine -> emptyList()
         banned -> listOfNotNull(UNBAN.takeIf { o.unban })
         invited -> listOfNotNull(KICK.takeIf { o.revoke })
         // Wie bei WhatsApp: „Zum Admin machen“ bzw. „Als Admin entfernen“ vor dem Entfernen.
-        else -> listOfNotNull((if (admin) DEMOTE else PROMOTE).takeIf { o.admins }, KICK.takeIf { o.kick }, BAN.takeIf { o.ban })
+        moderator && o.moderators -> listOfNotNull(PROMOTE.takeIf { o.admins }, UNSET_MODERATOR, KICK.takeIf { o.kick }, BAN.takeIf { o.ban })
+        else -> listOfNotNull(
+            (if (admin) DEMOTE else PROMOTE).takeIf { o.admins },
+            SET_MODERATOR.takeIf { o.moderators && !admin },
+            KICK.takeIf { o.kick },
+            BAN.takeIf { o.ban },
+        )
     }
 
     /** Grund: ohne Leerraum außen, höchstens [MAX_REASON] Zeichen, leer = keiner. */
@@ -173,14 +196,24 @@ object NetMembers {
      * Ist die Aktion im Stand des Chats angekommen? [joined] = Mitglieder (x:-IDs), [banned] = Gebannte, [invited] =
      * Eingeladene, [admins] = Admins. Entfernen (auch eine Einladung zurückziehen) und Bannen: weder Mitglied noch eingeladen;
      * Entbannen: nicht mehr gebannt; Einladen: Mitglied bzw. eingeladen (Matrix); zum Admin machen bzw. absetzen: Admin bzw.
-     * nicht mehr.
+     * nicht mehr; zum Moderator machen bzw. die Rolle entziehen: in [moderators] bzw. nicht mehr.
      */
-    fun settled(action: String, member: String, joined: Set<String>, banned: Set<String>, invited: Set<String> = emptySet(), admins: Set<String> = emptySet()): Boolean = when (action) {
+    fun settled(
+        action: String,
+        member: String,
+        joined: Set<String>,
+        banned: Set<String>,
+        invited: Set<String> = emptySet(),
+        admins: Set<String> = emptySet(),
+        moderators: Set<String> = emptySet(),
+    ): Boolean = when (action) {
         KICK, BAN -> member !in joined && member !in invited
         UNBAN -> member !in banned
         INVITE -> member in joined || member in invited
-        PROMOTE -> member in admins
+        PROMOTE -> member in admins && member !in moderators
         DEMOTE -> member !in admins
+        SET_MODERATOR -> member in moderators
+        UNSET_MODERATOR -> member !in moderators
         else -> true
     }
 
@@ -212,6 +245,8 @@ object NetMembers {
         REVOKE -> R.string.net_member_revoke_failed
         PROMOTE -> R.string.net_member_promote_failed
         DEMOTE -> R.string.net_member_demote_failed
+        SET_MODERATOR -> R.string.net_member_moderator_failed
+        UNSET_MODERATOR -> R.string.net_member_unmoderator_failed
         else -> R.string.net_member_kick_failed
     }
 }

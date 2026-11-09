@@ -91,8 +91,8 @@ const COMMAND_FEATURES = {
   join_invite: 'groupinvite.v1',
 };
 
-/** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23). */
-const COMMUNITY_MEMBER_ACTIONS = new Set(['promote', 'demote']);
+/** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23; moderator/unmoderator seit 1.30). */
+const COMMUNITY_MEMBER_ACTIONS = new Set(['promote', 'demote', 'moderator', 'unmoderator']);
 
 /**
  * Befehle, deren Antwort länger dauern darf als REQUEST_TIMEOUT_MS (30 s): Die Bridge wartet dafür auf das Netz und
@@ -141,7 +141,8 @@ function chatFeature(t, body = {}, kindOf = () => null) {
 }
 
 /**
- * Name des Befehls wie in caps.communityCmds (Bridge-Link 1.23): member → promote/demote (args.action), sonst cmd
+ * Name des Befehls wie in caps.communityCmds (Bridge-Link 1.23): member → promote/demote bzw. seit 1.30 moderator/unmoderator
+ * (args.action), sonst cmd
  * (create_group, community_create …). null = kein Community-Befehl.
  */
 function communityCmdName(body = {}) {

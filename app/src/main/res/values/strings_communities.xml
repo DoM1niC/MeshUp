@@ -75,6 +75,10 @@
     <string name="net_member_demote">Dismiss as admin</string>
     <string name="net_member_promote_failed">%1$s couldn’t be made admin: %2$s</string>
     <string name="net_member_demote_failed">%1$s couldn’t be dismissed as admin: %2$s</string>
+    <string name="net_member_moderator">Make moderator</string>
+    <string name="net_member_unmoderator">Dismiss as moderator</string>
+    <string name="net_member_moderator_failed">%1$s couldn’t be made moderator: %2$s</string>
+    <string name="net_member_unmoderator_failed">%1$s couldn’t be dismissed as moderator: %2$s</string>
     <string name="community_error_members">Choose at least one member</string>
     <string name="community_error_too_large">The picture is too large</string>
     <string name="community_not_joined_hint">Not joined · join on your phone in %1$s</string>
@@ -93,4 +97,6 @@
     <string name="community_search_groups_none">No groups found</string>
     <string name="community_member_promoted">%1$s is now an admin of the community</string>
     <string name="community_member_demoted">%1$s is no longer an admin of the community</string>
+    <string name="community_member_moderated">%1$s is now a moderator of the community</string>
+    <string name="community_member_unmoderated">%1$s is no longer a moderator of the community</string>
 </resources>

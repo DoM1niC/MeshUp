@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.RemoveModerator
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
@@ -229,12 +230,15 @@ internal fun CommunityMemberRow(
                     }
                 }
                 // Admins: „Zum Admin machen“ bzw. „Als Admin entfernen“ (MeshUp über die Ankündigungsgruppe, Netze mit „promote“).
+                // Bridge-Link 1.30: bei Matrix-Spaces auch „Zum Moderator machen“ bzw. „Als Moderator entfernen“.
                 roles?.actions?.invoke(member)?.forEach { action ->
-                    if (action == NetMembers.PROMOTE) {
-                        add(MemberSheetAction(stringResource(R.string.net_member_promote), Icons.Filled.AdminPanelSettings) { roles.run(member, action) })
-                    } else {
-                        add(MemberSheetAction(stringResource(R.string.net_member_demote), Icons.Filled.RemoveModerator) { roles.run(member, action) })
+                    val (label, icon) = when (action) {
+                        NetMembers.PROMOTE -> R.string.net_member_promote to Icons.Filled.AdminPanelSettings
+                        NetMembers.SET_MODERATOR -> R.string.net_member_moderator to Icons.Filled.Shield
+                        NetMembers.UNSET_MODERATOR -> R.string.net_member_unmoderator to Icons.Filled.RemoveModerator
+                        else -> R.string.net_member_demote to Icons.Filled.RemoveModerator
                     }
+                    add(MemberSheetAction(stringResource(label), icon) { roles.run(member, action) })
                 }
                 // Admins: „Aus Community entfernen“ (MeshUp; Netze, die es können – Bridge-Link 1.29), mit Rückfrage.
                 if (removal != null && removal.offered(member)) {

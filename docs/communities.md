@@ -401,6 +401,35 @@ machen“ bzw. „Als Admin entfernen“ (Matrix-Moderatoren beides) – nie bei
 (`networks.CommunityMembers.roleActions`). Die neue Rolle kommt mit dem nächsten `NetChat` des `space`. MeshUp-Communitys:
 [communities-meshup.md](communities-meshup.md#admins-ernennen).
 
+## Moderatoren ernennen (Bridge-Link 1.30, `member` moderator/unmoderator)
+
+Seit 2026-11-10 (Bridge-Link 1.30, ohne eigenes Feature; Bridge `docs/bridge-link.md` §5.28). Admins machen ein Mitglied zum
+Moderator bzw. nehmen ihm die Rolle – in Netz-Gruppen (Netz-Info) und an der Community selbst (Mitgliederliste der Community).
+Moderatoren dürfen im Netz entfernen, bannen und Nachrichten löschen, soweit die Stufen des Raums es zulassen, aber keine Rechte
+vergeben und nichts an Name, Beschreibung oder Bild ändern.
+
+| | |
+|---|---|
+| Fähigkeit | `NetHello.networks[].caps.communityCmds` nennt `moderator` und `unmoderator`. **Fehlt die Liste, gilt es nicht** (wie `remove`) |
+| Befehl | `NetCommand member {chatId, member, action: "moderator" \| "unmoderator"}` → `{chatId}`; braucht wie promote/demote `community.v1`, bis 60 s; der neue Stand kommt als `NetChat` (`members[].role` `moderator`) |
+| Fehler | `unsupported` (Netz ohne Moderatoren, Raum einer anderen Bridge), `not_admin` (eigene Stufe zu niedrig bzw. nicht über der des Mitglieds), `bad_request` (das Mitglied ist Admin – erst „Als Admin entfernen“) |
+
+| Netz | Moderatoren |
+|---|---|
+| Matrix | ja – Stufe 50 (über `users_default`); „Zum Admin machen“ vergibt seit 1.30 Stufe 100 (vorher 50, was in MeshUp als Moderator erschien). Einen Admin auf der eigenen Stufe kann man in Matrix nicht absetzen |
+| WhatsApp, Signal | nein – nur Admin und Mitglied |
+| Telegram | nein (vorerst) – mautrix-telegram setzt keine Admin-Rechte; ein „Moderator“ als Admin mit einzelnen Rechten ginge nur mit eigenem Patch |
+| Discord | nein – Rollen gelten serverweit |
+| LinkedIn, Snapchat | nein – Gruppen ohne Rollen |
+| Steam | nein – nur Einzelchats verbunden |
+
+App: In der Netz-Info hat das Blatt eines Mitglieds für Admins „Zum Moderator machen“ (Mitglied ohne Rolle) bzw. „Als Moderator
+entfernen“ (Moderator), ein Moderator dazu „Zum Admin machen“ (statt „Als Admin entfernen“); Kennzeichen „Moderator“ statt „Admin“.
+Dasselbe in der Mitgliederliste einer Matrix-Community (`CommunityMembers.roleActions` mit `netModerators`). Ohne Rückfrage wie
+„Zum Admin machen“. Computer ab Funktionsstufe 60: „chatInfo“ `memberActions` mit `moderator`/`unmoderator`, Mitglieder mit
+`moderator: true`, „community“ `members` mit `roles`, `memberRole {chat, member, moderator}`. Code: `networks/NetMembers.kt`,
+`networks/NetCommunity.kt`, `ui/networks/NetMembersUi.kt`, `ui/communities/CommunityRemovalUi.kt`.
+
 ## Bilder nicht beigetretener Gruppen (Bridge-Link 1.29)
 
 `community_groups` trägt seit 1.29 je Gruppe, in der ich **nicht** bin und die ein Bild hat, `avatar` – die Medien-URI der Bridge

@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 29;
+const MINOR = 30;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -99,6 +99,10 @@ const MINOR = 29;
  * caps.communityCmds „remove“ nennt; sonst antwortet die Bridge unsupported) und community_groups mit avatar (Medien-URI des
  * Bilds einer nicht beigetretenen Gruppe – das Gateway merkt sich die Bridge dazu für NetCommand avatar, gateway.js requestVia;
  * docs/communities.md „Mitglieder entfernen“, „Bilder nicht beigetretener Gruppen“).
+ * Bridge-Link 1.30 (ohne eigenes Feature): net.cmd member mit moderator bzw. unmoderator (Mitglied zum Moderator machen bzw. ihm
+ * die Rolle nehmen – in Gruppen und am space; braucht wie promote/demote community.v1, bis 60 s, bridges.js
+ * COMMUNITY_MEMBER_ACTIONS). Die App bietet es nur, wo caps.communityCmds beide Namen nennt (Matrix: Machtstufe 50); promote
+ * vergibt bei Matrix seitdem 100 (docs/communities.md „Moderatoren ernennen“).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',

@@ -493,18 +493,19 @@ fun NetInfoScreen(id: String) {
                         picture = memberPictures[m.memberKey],
                         colorKey = m.memberKey,
                         admin = m.admin,
+                        moderator = m.moderator,
                         mine = mine,
                         busy = m.memberKey in running || opening == m.memberKey,
-                        actions = NetMembers.actionsFor(options, mine, banned = false, admin = m.admin),
+                        actions = NetMembers.actionsFor(options, mine, banned = false, admin = m.admin, moderator = m.moderator),
                         // Erst nach kurzem Hinsehen: Wer schnell durch eine große Gruppe wischt, holt nicht alle Bilder.
                         modifier = Modifier.onVisibilityChanged(minDurationMs = MEMBER_SEEN_MS, viewportBounds = viewport) { visible ->
                             shownMembers.update { if (visible) it + m.memberKey else it - m.memberKey }
                         },
                         onInfo = { nav.open(NetInfo(m.memberKey)) },
                         onMessage = { openChatWith(m.memberKey, name) },
-                        // Zum Admin machen bzw. absetzen ohne Rückfrage (wie bei WhatsApp), Entfernen und Bannen mit.
+                        // Rollen (Admin, Moderator) ohne Rückfrage (wie bei WhatsApp), Entfernen und Bannen mit.
                         onAction = { action ->
-                            if (action == NetMembers.PROMOTE || action == NetMembers.DEMOTE) runAction(action, m.memberKey, name) else confirm = NetMemberConfirm(action, m.memberKey, name)
+                            if (action in NetMembers.ROLE_ACTIONS) runAction(action, m.memberKey, name) else confirm = NetMemberConfirm(action, m.memberKey, name)
                         },
                     )
                 }
