@@ -270,6 +270,29 @@ function communityAvatar(space, size) {
   return el;
 }
 
+/**
+ * Bild im Kopf der Community-Seite: mit Bild anklickbar und groß in derselben Ansicht wie Profilbilder (openAvatarViewer,
+ * wie heroAvatar in der Kontakt- und Gruppeninfo) – per Maus, Enter bzw. Leertaste.
+ */
+function communityHeroAvatar(space, size) {
+  const el = communityAvatar(space, size);
+  if (!space?.avatarId) return el;
+  const open = () => openAvatarViewer(space.avatarId, communityName(space));
+  el.classList.add('zoomable');
+  el.title = t('photo_view');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', t('photo_view'));
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      open();
+    }
+  });
+  return el;
+}
+
 /** „Ankündigungen“: Megafon auf getönter Fläche in der Form des Community-Bilds. */
 function announcementIcon(size = 40) {
   const i = icon('broadcast');
@@ -384,7 +407,7 @@ function communityPageEls(id) {
       h(
         'div',
         { class: 'community-hero' },
-        communityAvatar(space, 120),
+        communityHeroAvatar(space, 120),
         h('h2', {}, communityName(space)),
         h('div', { class: 'set-sub' }, t('community_subtitle', { count })),
         space.netLabel ? h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: space.netLabel }))) : null,

@@ -210,6 +210,28 @@ async function main() {
     const pageText = await page.eval("document.querySelector('.community-page')?.textContent || ''");
     check('Seite: Beschreibung und „Gruppen in dieser Community“', /Training, Termine und Fahrten/.test(pageText) && /Gruppen in dieser Community/.test(pageText));
     check('Seite: fragt die Gruppen der Community ab (groups)', last('groups')?.chat === SPACE);
+    // Bild der Community groß wie ein Profilbild (openAvatarViewer): nur mit Bild anklickbar, per Klick und Enter.
+    const zoom = await page.eval(`(() => {
+      const plain = document.querySelector('.community-hero .avatar');
+      const before = { role: plain.getAttribute('role'), zoomable: plain.classList.contains('zoomable') };
+      const space = S.spaces.find((s) => s.id === '${SPACE}');
+      space.avatarId = 'bild-der-community';
+      COMM.sig = null;
+      renderSidebar();
+      const calls = [];
+      const real = window.openAvatarViewer;
+      window.openAvatarViewer = (id, name) => calls.push([id, name]);
+      const av = document.querySelector('.community-hero .avatar');
+      av.click();
+      av.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      window.openAvatarViewer = real;
+      delete space.avatarId;
+      COMM.sig = null;
+      renderSidebar();
+      return { before, role: av.getAttribute('role'), title: av.title, calls };
+    })()`);
+    check('Seite: Bild ohne Foto nicht anklickbar', zoom.before.role === null && !zoom.before.zoomable, JSON.stringify(zoom.before));
+    check('Seite: Bild mit Foto öffnet die Bildansicht (Klick und Enter)', zoom.role === 'button' && zoom.title === 'Foto ansehen' && zoom.calls.length === 2 && zoom.calls.every(([id, name]) => id === 'bild-der-community' && name === 'Sportverein Nord'), JSON.stringify(zoom));
     check('Seite: nicht beigetretene Gruppe nur angezeigt – „am Handy in WhatsApp beitreten“', /Zeltlager 2027/.test(pageText) && /Nicht beigetreten · am Handy in WhatsApp beitreten/.test(pageText) && (await page.eval("!document.querySelector('.community-page .community-join')")));
     check('Seite: Admin sieht „Gruppen hinzufügen“ und „Community bearbeiten“', /Gruppen hinzufügen/.test(pageText) && /Community bearbeiten/.test(pageText));
     await page.shot(shots, 'community-02-seite');

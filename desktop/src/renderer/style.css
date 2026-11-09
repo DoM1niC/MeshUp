@@ -14187,6 +14187,16 @@ label.set-row {
   text-align: center;
 }
 
+/* Bild der Community mit Foto: anklickbar wie das Profilbild in der Info (groß in der Bildansicht). */
+.community-hero .avatar.zoomable {
+  cursor: pointer;
+}
+
+.community-hero .avatar.zoomable:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .community-hero h2 {
   margin: 8px 0 0;
   font-size: 20px;
