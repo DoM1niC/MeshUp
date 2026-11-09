@@ -14187,6 +14187,16 @@ label.set-row {
   text-align: center;
 }
 
+/* Bild der Community mit Foto: anklickbar wie das Profilbild in der Info (groß in der Bildansicht). */
+.community-hero .avatar.zoomable {
+  cursor: pointer;
+}
+
+.community-hero .avatar.zoomable:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .community-hero h2 {
   margin: 8px 0 0;
   font-size: 20px;
@@ -14241,7 +14251,7 @@ label.set-row {
 }
 
 .community-dialog textarea.field,
-.community-dialog select.field {
+.community-dialog .mesh-select {
   box-sizing: border-box;
   width: 100%;
   margin-top: 8px;
@@ -14265,6 +14275,70 @@ label.set-row {
 .community-picture-face img {
   border-radius: 28%;
   object-fit: cover;
+}
+
+/* ------------------------------------------------------------ Auswahlfeld im Stil der Menüs (meshselect.js) */
+
+.mesh-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mesh-select-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mesh-select .mesh-select-chevron {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+  transition: transform var(--motion-fast) var(--ease);
+}
+
+.mesh-select.open .mesh-select-chevron {
+  transform: rotate(180deg);
+}
+
+/* Die Liste liegt über Dialogen (80) und dem Sticker-Editor samt seiner Emoji-Auswahl (95). */
+.menu.select-menu {
+  z-index: 96;
+  max-height: min(320px, calc(100vh - 32px));
+  overflow-y: auto;
+}
+
+.menu.select-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.menu.select-menu button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu.select-menu button.selected {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.menu.select-menu .mesh-select-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
 }
 
 

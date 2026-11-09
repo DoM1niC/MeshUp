@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+94e39336 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+6293464d – nachgeladen */
 
 // ---- src/renderer/stickereditor.js ----
 'use strict';
@@ -804,7 +804,13 @@ const MeshStickerEditor = (() => {
           .catch(() => {});
       };
       paintEmojis();
-      const target = h('select', { class: 'se-target', 'aria-label': t('sticker_target') }, h('option', { value: 'fav' }, t('sticker_favorites')), h('option', { value: 'new' }, t('sticker_pack_new')));
+      // Ziel als Auswahl im Stil der Menüs (meshselect.js) – die Liste von <select> zeichnete das System hell.
+      const targetOptions = (packs = []) => [
+        { value: 'fav', label: t('sticker_favorites') },
+        ...packs.map((p) => ({ value: `pack:${p.id}`, label: p.name || t('stickers') })),
+        { value: 'new', label: t('sticker_pack_new') },
+      ];
+      const target = meshSelect({ options: targetOptions(), value: 'fav', ariaLabel: t('sticker_target'), className: 'se-target', field: false });
       const packName = h('input', { class: 'se-pack-name', type: 'text', maxlength: '64', placeholder: t('sticker_pack_name'), 'aria-label': t('sticker_pack_name'), hidden: true });
       target.onchange = () => {
         packName.hidden = target.value !== 'new';
@@ -814,7 +820,7 @@ const MeshStickerEditor = (() => {
       MeshLazy.load('stickers')
         .then(() => MeshStickerPanel.sets())
         .then((sets) => {
-          for (const p of sets.packs) target.insertBefore(h('option', { value: `pack:${p.id}` }, p.name || t('stickers')), target.lastChild);
+          target.setOptions(targetOptions(sets.packs));
         })
         .catch(() => {});
       stage.replaceChildren(
