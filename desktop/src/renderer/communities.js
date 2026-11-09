@@ -1365,8 +1365,10 @@ function communityInfoParts(c, info) {
     );
   }
   const gs = info.groupSettings;
-  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – dann gar keine Gruppe.
-  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false)) {
+  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – ab Stufe 56 aber
+  // „Gruppenanrufe“ (canCalls, MeshUp-Gruppen); ohne alles gar keine Gruppe.
+  const callsToggle = gs?.canCalls === true && canUse('groupCalls');
+  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false || callsToggle)) {
     const set = async (key, value) => {
       try {
         await communityRpc({ action: 'settings', chat: c.id, [key]: value });
@@ -1382,6 +1384,8 @@ function communityInfoParts(c, info) {
         gs.canAnnounce !== false ? setToggle({ title: t('community_setting_announce'), sub: t('community_setting_announce_sub'), checked: !!gs.announce, cls: 'community-announce', onChange: (v) => set('announce', v) }) : null,
         // MeshUp-Gruppen kennen „nur Admins ändern die Info“ nicht (canLock: false).
         gs.canLock !== false ? setToggle({ title: t('community_setting_locked'), sub: t('community_setting_locked_sub'), checked: !!gs.locked, cls: 'community-locked', onChange: (v) => set('locked', v) }) : null,
+        // Gruppenanrufe ein/aus (Stufe 56, MeshUp-Gruppen; in Ankündigungsgruppen zunächst aus) – aus gilt auch für Admins.
+        callsToggle ? setToggle({ title: t('group_calls_title'), sub: t('group_calls_sub'), checked: gs.calls !== false, cls: 'group-calls', onChange: (v) => set('calls', v) }) : null,
       ),
     );
   }

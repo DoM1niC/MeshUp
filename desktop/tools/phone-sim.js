@@ -2201,6 +2201,15 @@ class DemoMeshCommunities {
     this.sent = [];
     // Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen.
     this.gapsApi = false;
+    // Stufe 56: Gruppenanrufe ein/aus (callsOff an „chats“, groupSettings.calls/canCalls, settings {calls}).
+    this.callsApi = false;
+  }
+
+  /** Stufe 56 einschalten: wie ein Handy ab DB 56 – die Ankündigungsgruppe hat Gruppenanrufe aus, die übrigen an. */
+  enableGroupCalls() {
+    this.callsApi = true;
+    for (const c of this.groups.concat(this.berg)) c.callsOff = c.defaultSub === true;
+    this.changed();
   }
 
   /** Stufe 51: Ereignis „communityInvites“ wie DesktopApi.pushCommunityInvites. */
@@ -2234,7 +2243,10 @@ class DemoMeshCommunities {
     return {
       group: true, title: c.title, avatarId: null, bannerId: null, active: true, admin: !!c.selfAdmin, anonymous: false, disappearing: 0,
       topic: c.topic, community,
-      groupSettings: { announce: !!c.announce, locked: false, canChange: !!c.selfAdmin, canAnnounce: !c.defaultSub, canLock: false },
+      groupSettings: {
+        announce: !!c.announce, locked: false, canChange: !!c.selfAdmin, canAnnounce: !c.defaultSub, canLock: false,
+        ...(this.callsApi ? { calls: c.callsOff !== true, canCalls: true } : {}),
+      },
       members: [{ key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: !!c.selfAdmin, anonymous: false, avatarId: null }],
     };
   }
@@ -2263,7 +2275,16 @@ class DemoMeshCommunities {
       const c = this.chatOf(req.chat);
       if (!c?.selfAdmin) this.fail('Nicht erlaubt');
       if (req.announce === false && c.defaultSub) this.fail('Nicht erlaubt');
-      c.announce = req.announce === true;
+      if (typeof req.announce !== 'boolean' && typeof req.calls !== 'boolean') this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+      if (typeof req.announce === 'boolean') {
+        // Wie ChatRepository.setAnnounce: „nur Admins senden“ an schaltet auch Gruppenanrufe aus (Stufe 56).
+        if (req.announce && !c.announce && this.callsApi) c.callsOff = true;
+        c.announce = req.announce;
+      }
+      if (typeof req.calls === 'boolean') {
+        if (!this.callsApi) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        c.callsOff = !req.calls;
+      }
       this.changed();
       return {};
     }

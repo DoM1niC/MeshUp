@@ -2113,6 +2113,8 @@ data class CallRow(
     /** Anruf in einem Netz-Chat ([CallEntity.groupId]): das Netz („whatsapp“) und die Art des Chats (dm, group …). */
     val network: String? = null,
     val netKind: String? = null,
+    /** Gruppenanruf: In der Gruppe sind Gruppenanrufe inzwischen aus (ConversationEntity.callsOff) – dann ohne Rückruf-Knopf. */
+    val groupCallsOff: Boolean = false,
 )
 
 @Dao
@@ -2123,7 +2125,8 @@ interface CallDao {
     @Query(
         """
         SELECT c.*, COALESCE(p.name, x.name) AS name, p.alias AS alias, COALESCE(p.avatarPath, x.avatarPath) AS avatarPath,
-            g.title AS groupTitle, g.avatarPath AS groupAvatarPath, g.network AS network, g.netKind AS netKind
+            g.title AS groupTitle, g.avatarPath AS groupAvatarPath, g.network AS network, g.netKind AS netKind,
+            COALESCE(g.callsOff, 0) AS groupCallsOff
         FROM calls c LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN ext_contacts x ON x.id = c.peerKey
         LEFT JOIN conversations g ON c.groupId IS NOT NULL AND g.id = c.groupId

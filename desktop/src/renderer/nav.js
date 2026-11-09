@@ -1,7 +1,7 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
+   startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
    COMM, showCommunities, communitiesSidebar, openCommunityInvites */
 
 /*
@@ -756,7 +756,8 @@ function callRow(c) {
   const chat = callChat(c);
   // Anrufe über MeshUp in MeshUp-Chats (keine Broadcast-Listen); Netz-Einzelchats nur, wenn das Handy sie anrufbar meldet
   // (canCall, Stufe 25) – dort nur Sprache.
-  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy();
+  // Gruppen mit Gruppenanrufen aus (callsOff, Stufe 56): kein „Erneut anrufen“.
+  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy() && !groupCallsOff(chat);
   const video = !c.network && !!c.video;
   const again = (e) => {
     e.stopPropagation();

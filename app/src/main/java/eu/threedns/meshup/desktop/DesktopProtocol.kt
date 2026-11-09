@@ -379,13 +379,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *     „chatFilterOrder“ ordnet sie mit, „chatFilterHide“ blendet auch einen Netz-Chip aus (nur den Chip, die Chats bleiben
  *     unter „Alle“). Ältere Handys: die Netze fest hinter den Listen (phonecompat.js, `chatNetFilters`); ältere Computer
  *     überlesen die Netz-Schlüssel, die Netze behalten dann ihren Platz.
+ * 56. Gruppenanrufe ein/aus in MeshUp-Gruppen (Format 3 des Gruppenstands, data.ChatRepository.setGroupCalls): MeshUp-Gruppen in
+ *     „chats“ tragen `callsOff` ([DesktopCommunities.meshGroupFields]) – dann kein Gruppenanruf-Knopf (auch nicht für Admins);
+ *     „chatInfo“ nennt in `groupSettings` zusätzlich `calls` (erlaubt) und `canCalls`; „community“ [DesktopCommunities.SETTINGS]
+ *     nimmt für MeshUp-Gruppen `calls` (true/false, nur Admins) neben bzw. statt `announce`. Ein Gruppenanruf in einer Gruppe mit
+ *     Gruppenanrufen aus scheitert mit der Meldung des Handys. Ältere Handys: kein Schalter, Knöpfe wie bisher (phonecompat.js,
+ *     `groupCalls`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 55
+    const val API_LEVEL = 56
     const val VERSION = 1
     const val CALLS = 1
 

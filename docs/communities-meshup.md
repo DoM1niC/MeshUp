@@ -7,7 +7,8 @@ Stand 2026-11-08: DB 50 (Migration 49 → 50), Desktop-Stufe 47, Fähigkeit `Hel
 [Mitglieder](#mitglieder) sehen und einladen (Desktop-Stufe 50), Einladungen als Anfrage (DB 53, Desktop-Stufe 51,
 `Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)); seit DB 55 Format 2 des Community-Stands:
 [Löschen](#löschen), [Mitglieder entfernen](#mitglieder-entfernen), [Bilder der Gruppen](#bilder-der-gruppen)
-(Desktop-Stufe 53). Übersicht für Nutzer: [Funktionen](funktionen.md#communitys).
+(Desktop-Stufe 53); seit DB 56 Format 3 des Gruppenstands: [Gruppenanrufe ein/aus](#format-3-gruppenanrufe-einaus)
+(Desktop-Stufe 56). Übersicht für Nutzer: [Funktionen](funktionen.md#communitys).
 
 Code: `mesh/protocol/GroupState.kt` (Format 2 des Gruppenstands), `mesh/protocol/CommunityState.kt` (Community-Stand),
 `groups/GroupAuth.kt` (Prüfen und Signieren für beide), `groups/CommunityRules.kt` (wann ein Gerät einen Community-Stand
@@ -16,6 +17,7 @@ Code: `mesh/protocol/GroupState.kt` (Format 2 des Gruppenstands), `mesh/protocol
 die WhatsApp-Communities), Computer `desktop/DesktopCommunities.kt` und `desktop/src/renderer/communities.js`.
 
 **Inhalt:** [Überblick](#überblick) · [Format 2 des Gruppenstands](#format-2-des-gruppenstands) ·
+[Format 3: Gruppenanrufe ein/aus](#format-3-gruppenanrufe-einaus) ·
 [Community-Stand](#community-stand) · [Abläufe](#abläufe) · [„Nur Admins senden“](#nur-admins-senden) ·
 [Mehrere Geräte](#mehrere-geräte) · [Ältere Versionen](#ältere-versionen) · [Daten](#daten-db-50) ·
 [Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Einladungen](#einladungen) · [Format 2 des Community-Stands](#format-2-des-community-stands) ·
@@ -57,6 +59,40 @@ auch `sig2` stimmen. Ein Stand mit neuen Feldern ohne `sig2` ist ungültig. Wegl
 Stände gelten nur vom Admin, der sie signiert hat) – und das tut nur eine ältere Version, die die Felder ohnehin nicht kennt.
 Gruppen mit zufälliger ID (Version 4, unsigniert) tragen Beschreibung und `announce` unsigniert wie bisher `pinAdminsOnly`;
 eine Community nehmen nur signierte Gruppen auf.
+
+## Format 3: Gruppenanrufe ein/aus
+
+Seit DB 56 (Desktop-Stufe 56) können Admins einer MeshUp-Gruppe Gruppenanrufe ausschalten – in Ankündigungsgruppen sind sie
+von Anfang an aus (wer nur liest, soll nicht die ganze Community anrufen). `Payload.GroupUpdate` bekommt dafür ein weiteres
+signiertes Feld:
+
+| Feld | Bedeutung |
+|---|---|
+| `calls: Boolean?` | Gruppenanrufe erlaubt (true) bzw. aus (false). Neue Versionen schicken es **immer**; null = Stand einer älteren Version – dann bleibt es hier, wie es ist (wie `announce`) |
+
+Signiert wird dazu ein **drittes** Mal – `sig` und `sig2` bleiben, damit Versionen mit Format 1 bzw. 2 den Stand weiter
+annehmen (sie überlesen `calls`):
+
+    sig3  = XEdDSA(B bzw. ein Gerät von B, "MeshUp-group-state/3" ‖ body3)
+    body3 = kanonisches CBOR {format: 3, …alle Felder von Format 2…, calls}
+
+Trägt ein Stand `calls` oder `GroupAuthInfo.sig3`, muss auch `sig3` stimmen (`GroupStateCodec.needsFormat3`, `GroupAuth.verify`).
+Das Etikett ist kein Anfang eines anderen.
+
+Regeln (`ConversationEntity.callsOff`, `ChatRepository.setGroupCalls`, `call.CallManager`):
+
+- **Aus** heißt: niemand startet in der Gruppe einen Gruppenanruf – auch Admins nicht (sie schalten bei Bedarf wieder ein). Der
+  Knopf im Chatkopf, „Zurückrufen“ aus dem Verlauf und aus der Anrufliste fehlen bzw. melden „Gruppenanrufe sind in dieser
+  Gruppe ausgeschaltet“; `startGroupCall` lehnt ab.
+- Eingehend klingelt ein neuer Gruppenanruf in einer Gruppe mit Anrufen aus nicht (etwa von einer älteren Version): kein
+  verpasster Anruf, kein „läuft“-Hinweis. Einen Anruf, in dem man schon ist, lässt das Umschalten weiterlaufen.
+- Neue Gruppen mit `announce` (Ankündigungsgruppen) haben Anrufe aus. Schaltet ein Admin „Nur Admins senden“ ein, gehen im
+  selben Stand auch die Anrufe aus (wieder einschalten geht danach); Ausschalten von `announce` lässt sie, wie sie sind. Ein
+  Stand einer Version mit Format 2, der `announce` neu einschaltet, schaltet sie hier ebenso aus.
+- Migration 55 → 56 schaltet sie in bestehenden Gruppen mit `announce` aus – auf jedem Gerät gleich, weil `announce` überall
+  gleich steht.
+- Mehrere Geräte: eigener Eintrag `g.calls` im Gruppen-Abgleich (`devices.GroupSync`).
+- Netz-Chats betrifft das nicht – dort ruft MeshUp ohnehin nur Einzelchats an.
 
 ## Community-Stand
 
@@ -181,7 +217,8 @@ nur für Admins von C. Er nutzt das Einladungsgeheimnis von A: Wer ihn öffnet, 
 |---|---|
 | ohne Signaturen (vor 256) | Gruppen wie bisher; Beschreibung, `announce`, Community unbekannt. In A kann sie schreiben – neuere Mitglieder verwerfen das |
 | mit Signaturen, ohne Communitys (256, ohne 512) | nimmt Stände an (Format-1-Signatur), sieht A und Gᵢ als normale Gruppen ohne Beschreibung; Community-Stände (`community`) kennt sie nicht und verwirft sie still; Community-Links öffnet sie nicht. Als Admin schickt sie Stände ohne `sig2` – neuere behalten dann Beschreibung, `announce` und Community |
-| mit Communitys (512) | alles |
+| mit Communitys (512), vor DB 56 | alles außer „Gruppenanrufe ein/aus“: Stände nimmt sie an (Format 1 und 2), `calls` überliest sie und zeigt den Gruppenanruf-Knopf weiter; ihre Anrufe klingeln bei neueren Mitgliedern in Gruppen mit Anrufen aus nicht. Als Admin schickt sie Stände ohne `calls` – neuere behalten dann die Einstellung |
+| ab DB 56 | alles |
 
 `FEATURE_COMMUNITIES` sagt anderen, dass das Gerät Communitys versteht; die App schickt Community-Stände trotzdem allen
 Mitgliedern (ältere verwerfen sie still).
@@ -208,6 +245,9 @@ Mitgliedern (ältere verwerfen sie still).
   das Handy) und `leave` (`{chat, groups}`). Verlassen der Ankündigungen über „group“ `leave` heißt Community verlassen.
 - Ältere Handys: Die Leiste zeigt nur Netz-Communitys, MeshUp ist bei „Neue Community“ gesperrt (phonecompat.js
   `meshCommunities: 47`).
+- Stufe 56: MeshUp-Gruppen in „chats“ tragen `callsOff` (dann kein Gruppenanruf-Knopf), „chatInfo“ nennt in `groupSettings`
+  `calls` und `canCalls`, `settings` nimmt `calls` (neben bzw. statt `announce`). Ältere Handys: kein Schalter (phonecompat.js
+  `groupCalls: 56`).
 
 ## Mitglieder
 

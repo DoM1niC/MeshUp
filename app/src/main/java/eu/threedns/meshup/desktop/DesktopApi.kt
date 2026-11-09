@@ -3985,7 +3985,11 @@ internal class DesktopApi(
         return arrayOf(
             "topic" to conv.description,
             "community" to community?.let { obj("id" to it.id, "title" to it.title) },
-            "groupSettings" to obj("announce" to conv.announce, "locked" to false, "canChange" to (conv.active && admin), "canAnnounce" to !announcement, "canLock" to false),
+            // Stufe 56: Gruppenanrufe ein/aus (Format 3) – ältere Computer überlesen `calls`/`canCalls`.
+            "groupSettings" to obj(
+                "announce" to conv.announce, "locked" to false, "canChange" to (conv.active && admin), "canAnnounce" to !announcement, "canLock" to false,
+                "calls" to !conv.callsOff, "canCalls" to true,
+            ),
         )
     }
 
@@ -4016,12 +4020,16 @@ internal class DesktopApi(
         if (action == DesktopCommunities.NETWORKS) return null
         val target = request.str("chat")?.let { repo.getConversation(it) } ?: return null
         if (action == DesktopCommunities.SETTINGS && target.type == ConversationType.GROUP) {
-            // „Nur Admins senden“ für MeshUp-Gruppen (auch ohne Community); die Ankündigungsgruppe bleibt immer an.
+            // „Nur Admins senden“ für MeshUp-Gruppen (auch ohne Community); die Ankündigungsgruppe bleibt immer an. Stufe 56:
+            // „Gruppenanrufe“ (calls) – eins von beiden muss dabei sein.
             if (target.locked) fail(R.string.desktop_error_chat_not_found)
             if (!target.active || !repo.isAdmin(target.id)) fail(R.string.desktop_error_not_allowed)
-            val announce = DesktopCommunities.flag(request, "announce") ?: fail(R.string.desktop_error_bad_request)
-            if (!announce && mesh.isAnnouncement(target.id)) fail(R.string.desktop_error_not_allowed)
-            repo.setAnnounce(target.id, announce)
+            val announce = DesktopCommunities.flag(request, "announce")
+            val calls = DesktopCommunities.flag(request, "calls")
+            if (announce == null && calls == null) fail(R.string.desktop_error_bad_request)
+            if (announce == false && mesh.isAnnouncement(target.id)) fail(R.string.desktop_error_not_allowed)
+            announce?.let { repo.setAnnounce(target.id, it) }
+            calls?.let { repo.setGroupCalls(target.id, it) }
             return obj()
         }
         if (target.type != ConversationType.COMMUNITY) return null

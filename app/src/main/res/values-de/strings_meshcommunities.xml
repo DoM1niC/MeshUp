@@ -51,4 +51,11 @@
     <string name="group_description_hint">Worum geht es in dieser Gruppe?</string>
     <string name="group_announce_sub">Mitglieder können lesen, aber nicht schreiben</string>
     <string name="group_announce_always">In den Ankündigungen einer Community immer an</string>
+    <string name="data_sys_group_calls_on_you">Du hast Gruppenanrufe eingeschaltet</string>
+    <string name="data_sys_group_calls_off_you">Du hast Gruppenanrufe ausgeschaltet</string>
+    <string name="data_sys_group_calls_on">%1$s hat Gruppenanrufe eingeschaltet</string>
+    <string name="data_sys_group_calls_off">%1$s hat Gruppenanrufe ausgeschaltet</string>
+    <string name="group_calls_title">Gruppenanrufe</string>
+    <string name="group_calls_sub">Alle in der Gruppe können Gruppenanrufe starten</string>
+    <string name="group_calls_off_hint">Gruppenanrufe sind in dieser Gruppe ausgeschaltet</string>
 </resources>

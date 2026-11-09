@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 55
+const val DB_VERSION = 56
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -619,6 +619,17 @@ val MIGRATION_COMMUNITY_GAPS = Migration(54, 55) { connection ->
     connection.execSQL("ALTER TABLE `community_groups` ADD COLUMN `avatarPath` TEXT")
 }
 
+/**
+ * 55 → 56: Gruppenanrufe ein/aus (Format 3 des Gruppenstands, Payload.GroupUpdate.calls) – conversations.callsOff. Bestehende
+ * MeshUp-Gruppen, in denen nur Admins senden (Ankündigungsgruppen), bekommen Anrufe aus – wie neue; das gilt auf jedem Gerät
+ * gleich, weil announce dort überall gleich steht. In sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (GroupCallsOffMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_GROUP_CALLS_OFF = Migration(55, 56) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `callsOff` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("UPDATE `conversations` SET `callsOff` = 1 WHERE `type` = 1 AND `announce` = 1")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -736,6 +747,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_COMMUNITY_INVITES,
                     MIGRATION_NET_WA_EXTRAS,
                     MIGRATION_COMMUNITY_GAPS,
+                    MIGRATION_GROUP_CALLS_OFF,
                 )
                 .build()
     }

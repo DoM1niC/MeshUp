@@ -1452,6 +1452,8 @@ class IncomingHandler(
             description = if (u.announce != null) u.description?.trim()?.take(GroupStateCodec.MAX_DESCRIPTION)?.ifBlank { null } else existing?.description,
             announce = u.announce ?: existing?.announce ?: false,
             parentId = if (u.announce != null) communityOf(u) else existing?.parentId,
+            // Format 3: Gruppenanrufe. Ohne (ältere Version) bleibt es – nur „nur Admins senden“ neu an schaltet sie wie hier aus.
+            callsOff = eu.threedns.meshup.groups.GroupCalls.offAfter(u.calls, u.announce, existing?.callsOff, existing?.announce),
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)
@@ -1532,6 +1534,9 @@ class IncomingHandler(
         }
         if (existing.announce != conv.announce) {
             repo.addSystemMessage(u.groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on else R.string.data_sys_group_announce_off, by), senderKey)
+        }
+        if (existing.callsOff != conv.callsOff) {
+            repo.addSystemMessage(u.groupId, Strings.get(if (conv.callsOff) R.string.data_sys_group_calls_off else R.string.data_sys_group_calls_on, by), senderKey)
         }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
@@ -1615,6 +1620,9 @@ class IncomingHandler(
         }
         if (existing.announce != conv.announce) {
             repo.addSystemMessage(groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on_you else R.string.data_sys_group_announce_off_you))
+        }
+        if (existing.callsOff != conv.callsOff) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.callsOff) R.string.data_sys_group_calls_off_you else R.string.data_sys_group_calls_on_you))
         }
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         val added = newMembers.keys - oldKeys
@@ -1821,6 +1829,8 @@ class IncomingHandler(
             description = if (format2) u.description?.take(GroupStateCodec.MAX_DESCRIPTION) else existing?.description,
             announce = u.announce ?: existing?.announce,
             communityId = if (format2) communityOf(u) else existing?.parentId,
+            // Format 3; von einer älteren eigenen Version (calls null) bleibt es hier, wie es ist.
+            calls = u.calls ?: existing?.let { !it.callsOff },
             members = u.members.filter { it.key.size == 32 }.associate {
                 val key = it.key.toHex()
                 key to GroupSync.Member(it.name.take(ChatRepository.MAX_NAME), key in admins, key in anonymousKeys)
@@ -1852,6 +1862,7 @@ class IncomingHandler(
             description = m.description?.ifBlank { null },
             announce = m.announce ?: existing?.announce ?: false,
             parentId = m.communityId,
+            callsOff = eu.threedns.meshup.groups.GroupCalls.offAfterSync(m.calls, m.announce, existing?.callsOff),
         )
         conversations.upsert(conv)
         groups.deleteAll(u.groupId)

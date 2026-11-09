@@ -242,6 +242,10 @@
  *      sie mit („Nach links/rechts“ am Netz-Chip), „chatFilterHide“ blendet einen Netz-Chip aus bzw. ein (nur den Chip, die
  *      Chats bleiben unter „Alle“; ein gewählter ausgeblendeter gilt als „Alle“). Keine neue Anfrage. Ältere Handys: die Netze
  *      fest hinter den Listen, ohne Menü
+ *  56  Gruppenanrufe ein/aus in MeshUp-Gruppen (Format 3 des Gruppenstands): MeshUp-Gruppen in „chats“ tragen callsOff – dann
+ *      kein Gruppenanruf-Knopf im Chatkopf und kein „Erneut anrufen“ in der Anrufliste (call.js, nav.js); „chatInfo“ nennt in
+ *      groupSettings calls und canCalls, „community“ settings {chat, calls} schaltet sie als Admin um (communities.js). Ältere
+ *      Handys: kein Schalter, Knöpfe wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -251,7 +255,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 55;
+  const API_LEVEL = 56;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -447,6 +451,8 @@
     chatFilters: 54,
     // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
     chatNetFilters: 55,
+    // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
+    groupCalls: 56,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

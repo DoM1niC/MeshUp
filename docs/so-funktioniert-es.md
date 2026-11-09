@@ -122,6 +122,7 @@ nicht gegenüber jemandem, der die Gruppe noch gar nicht kennt –, sind Stände
 | Admin-Nachweis | Ernennungen XEdDSA(`MeshUp-group-admin/1` ‖ ID ‖ Admin ‖ Ernennender), eine Kette bis zum Gründer; jeder Stand bringt sie für alle seine Admins mit, fehlt einem eine, ernennt ihn der Signierende |
 | Mehrere Geräte | ein Zweitgerät signiert mit seinem Geräteschlüssel und legt die vom Konto signierte Geräteliste bei (hier als widerrufen bekannte Geräte zählen nicht); das Hauptgerät ersetzt solche Ernennungen später durch eigene. Pseudonyme signieren mit ihrem eigenen Schlüssel, ohne Geräteliste |
 | Format 2 | Beschreibung, „nur Admins senden“ und Community der Gruppe: zweite Signatur über `MeshUp-group-state/2` ‖ Stand samt der neuen Felder; die erste (Format 1) bleibt, damit ältere Versionen den Stand weiter annehmen |
+| Format 3 | Gruppenanrufe ein/aus (`calls`): dritte Signatur über `MeshUp-group-state/3` ‖ Stand samt aller Felder; die ersten beiden bleiben, damit ältere Versionen den Stand weiter annehmen |
 | Communitys | eigener signierter Stand (`MeshUp-community-state/1`, Ernennungen `MeshUp-community-admin/1`, ID aus `MeshUp-community-id/1`) mit Ankündigungsgruppe und Gruppen – [MeshUp-Communitys](communities-meshup.md) |
 
 Angenommen wird ein Stand in einer neuen Gruppe nur mit gültiger Signatur des Admins, der ihn auch

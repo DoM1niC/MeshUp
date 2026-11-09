@@ -261,6 +261,13 @@ sealed class Payload {
          * sie die Community, bevor ihr eigener Stand kommt (groups.CommunityRules, Einführung über eine Gruppe).
          */
         val community: CommunityUpdate? = null,
+        // ---- Format 3 ([GroupStateCodec.body3]): signiert mit [GroupAuthInfo.sig3]; ältere Versionen überlesen es.
+        /**
+         * Gruppenanrufe erlaubt (true) bzw. aus (false – niemand startet in der Gruppe einen Gruppenanruf; Standard in
+         * Ankündigungsgruppen). Neue Versionen schicken es immer; null = Stand einer älteren Version: Dann bleibt es beim
+         * Empfänger, wie es ist.
+         */
+        val calls: Boolean? = null,
     ) : Payload()
 
     /**

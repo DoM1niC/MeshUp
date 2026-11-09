@@ -51,6 +51,14 @@ import kotlinx.serialization.cbor.Cbor
  *     body2 = kanonisches CBOR {format: 2, …Felder von Format 1…, description, announce, communityId}
  *
  * Trägt ein Stand eins der neuen Felder oder [GroupAuthInfo.sig2], muss sig2 stimmen ([needsFormat2]).
+ *
+ * Format 3 (Gruppenanrufe ein/aus, [Payload.GroupUpdate.calls]): ebenso eine dritte Signatur [GroupAuthInfo.sig3] über
+ *
+ *     sig3  = XEdDSA(B bzw. ein Gerät von B, "MeshUp-group-state/3" ‖ body3)
+ *     body3 = kanonisches CBOR {format: 3, …Felder von Format 2…, calls}
+ *
+ * sig und sig2 bleiben – Versionen mit Format 2 nehmen den Stand weiter an und überlesen calls. Trägt ein Stand calls oder
+ * [GroupAuthInfo.sig3], muss sig3 stimmen ([needsFormat3]).
  */
 @Serializable
 data class GroupAuthInfo(
@@ -73,6 +81,8 @@ data class GroupAuthInfo(
     val lists: List<SignedDeviceList> = emptyList(),
     /** Format 2: XEdDSA über [GroupStateCodec.stateMessage2] (nur Gruppenstände; ältere Versionen überlesen es). */
     @ByteString val sig2: ByteArray? = null,
+    /** Format 3: XEdDSA über [GroupStateCodec.stateMessage3] (nur Gruppenstände; ältere Versionen überlesen es). */
+    @ByteString val sig3: ByteArray? = null,
 )
 
 /** [by] (Admin, Konto bzw. Pseudonym) ernennt [admin] in einer Gruppe – siehe [GroupStateCodec.certMessage]. */
@@ -126,9 +136,31 @@ internal data class GroupStateBody2(
     val communityId: String?,
 )
 
+/** Was Format 3 signiert – Format 2 und „Gruppenanrufe“ ([GroupStateCodec.body3]). */
+@Serializable
+internal data class GroupStateBody3(
+    val format: Int,
+    val groupId: String,
+    val version: Long,
+    val by: ByteArray,
+    val name: String,
+    val members: List<GroupStateMember>,
+    val admins: List<ByteArray>,
+    val anonymous: List<ByteArray>,
+    val banned: List<GroupStateMember>,
+    val avatarHash: ByteArray?,
+    val bannerHash: ByteArray?,
+    val pinAdminsOnly: Boolean?,
+    val description: String?,
+    val announce: Boolean?,
+    val communityId: String?,
+    val calls: Boolean?,
+)
+
 object GroupStateCodec {
     const val FORMAT = 1
     const val FORMAT_2 = 2
+    const val FORMAT_3 = 3
     const val NONCE_SIZE = 16
     const val KEY_SIZE = 32
 
@@ -138,6 +170,7 @@ object GroupStateCodec {
     private val ID_LABEL = "MeshUp-group-id/1".toByteArray(Charsets.UTF_8)
     private val STATE_LABEL = "MeshUp-group-state/1".toByteArray(Charsets.UTF_8)
     private val STATE_LABEL_2 = "MeshUp-group-state/2".toByteArray(Charsets.UTF_8)
+    private val STATE_LABEL_3 = "MeshUp-group-state/3".toByteArray(Charsets.UTF_8)
     private val ADMIN_LABEL = "MeshUp-group-admin/1".toByteArray(Charsets.UTF_8)
 
     private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -228,6 +261,39 @@ object GroupStateCodec {
     /** Was [GroupAuthInfo.sig2] signiert. */
     fun stateMessage2(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL_2 + body2(u, by)
 
+    /** Trägt [u] Felder von Format 3 (dann braucht er [GroupAuthInfo.sig3])? */
+    fun hasFormat3Fields(u: Payload.GroupUpdate): Boolean = u.calls != null
+
+    /** Muss [u] auch nach Format 3 signiert sein? Mit „Gruppenanrufe“ bzw. sobald [GroupAuthInfo.sig3] dabei ist. */
+    fun needsFormat3(u: Payload.GroupUpdate): Boolean = hasFormat3Fields(u) || u.auth?.sig3 != null
+
+    /** Kanonischer Body nach Format 3: wie [body2], dazu „Gruppenanrufe“. */
+    fun body3(u: Payload.GroupUpdate, by: ByteArray): ByteArray {
+        val order = Comparator<ByteArray>(DeviceListCodec::compareBytes)
+        val body = GroupStateBody3(
+            format = FORMAT_3,
+            groupId = u.groupId,
+            version = u.version,
+            by = by,
+            name = u.name,
+            members = u.members.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            admins = u.admins.sortedWith(order),
+            anonymous = u.anonymous.sortedWith(order),
+            banned = u.banned.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            avatarHash = u.avatarHash,
+            bannerHash = u.bannerHash,
+            pinAdminsOnly = u.pinAdminsOnly,
+            description = u.description,
+            announce = u.announce,
+            communityId = u.communityId,
+            calls = u.calls,
+        )
+        return cbor.encodeToByteArray(GroupStateBody3.serializer(), body)
+    }
+
+    /** Was [GroupAuthInfo.sig3] signiert. */
+    fun stateMessage3(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL_3 + body3(u, by)
+
     /** Was [AdminCert.sig] signiert: feste Länge (Etikett, 16 + 32 + 32 Byte). */
     fun certMessage(groupId: String, admin: ByteArray, by: ByteArray): ByteArray {
         require(admin.size == KEY_SIZE && by.size == KEY_SIZE) { "Schlüssel 32 Byte" }
@@ -241,6 +307,10 @@ object GroupStateCodec {
     /** Wie [signState], nach Format 2 ([GroupAuthInfo.sig2]). */
     fun signState2(u: Payload.GroupUpdate, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
         XEdDSA.sign(keys.privateKey, stateMessage2(u, by), random)
+
+    /** Wie [signState], nach Format 3 ([GroupAuthInfo.sig3]). */
+    fun signState3(u: Payload.GroupUpdate, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
+        XEdDSA.sign(keys.privateKey, stateMessage3(u, by), random)
 
     /** [by] ernennt [admin] – signiert mit [keys] (by selbst oder ein Gerät von by, das dann in [AdminCert.signer] steht). */
     fun cert(groupId: String, admin: ByteArray, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): AdminCert =

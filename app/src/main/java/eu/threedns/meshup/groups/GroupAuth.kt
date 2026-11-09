@@ -75,14 +75,17 @@ object GroupAuth {
      * Prüft Stand [u] einer Gruppe mit signierter ID. [chain] = auch die Kette der Ernennungen bis zum Gründer verlangen (für
      * Geräte, die die Gruppe noch nicht kennen); [isRevokedDevice] = hier als widerrufen bekannte Geräteschlüssel (Hex).
      * Format 2: Trägt der Stand Beschreibung, „nur Admins senden“, Community oder [GroupAuthInfo.sig2], muss auch sig2 stimmen.
+     * Format 3: ebenso sig3 bei „Gruppenanrufe“ bzw. [GroupAuthInfo.sig3].
      */
     fun verify(u: Payload.GroupUpdate, chain: Boolean, isRevokedDevice: (String) -> Boolean = { false }): Check {
         val a = u.auth
         val format2 = GroupStateCodec.needsFormat2(u)
+        val format3 = GroupStateCodec.needsFormat3(u)
         return verifyCore(Domain.GROUP, u.groupId, a, u.admins, { structureProblem(u) }, chain, isRevokedDevice) { by ->
             buildList {
                 add(a?.sig to GroupStateCodec.stateMessage(u, by))
                 if (format2) add(a?.sig2 to GroupStateCodec.stateMessage2(u, by))
+                if (format3) add(a?.sig3 to GroupStateCodec.stateMessage3(u, by))
             }
         }
     }
@@ -227,11 +230,12 @@ object GroupAuth {
     ): Signed? {
         if (!GroupStateCodec.isSignedId(u.groupId)) return null
         val parts = signCore(Domain.GROUP, u.groupId, u.admins, founder, nonce, signer, known, lists, isRevokedDevice, random) ?: return null
-        // Format 1 für ältere Versionen, Format 2 (mit Beschreibung, „nur Admins senden“, Community) für neue.
+        // Format 1 für ältere Versionen, Format 2 (mit Beschreibung, „nur Admins senden“, Community) und 3 („Gruppenanrufe“) für neue.
         val bare = u.copy(auth = null)
         val sig = GroupStateCodec.signState(bare, signer.by, signer.keys, random())
         val sig2 = GroupStateCodec.signState2(bare, signer.by, signer.keys, random())
-        return Signed(u.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2)), parts.certs, parts.lists, parts.unchained)
+        val sig3 = GroupStateCodec.signState3(bare, signer.by, signer.keys, random())
+        return Signed(u.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2, sig3 = sig3)), parts.certs, parts.lists, parts.unchained)
     }
 
     /** Community-Stand [c] als Admin signieren – wie [sign], mit den Ernennungen der Community. */

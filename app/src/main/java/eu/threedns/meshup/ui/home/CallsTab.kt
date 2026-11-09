@@ -251,7 +251,8 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit, selection: Set<Stri
                 }) {
                     Icon(Icons.Outlined.Call, stringResource(R.string.net_call_action, network.orEmpty()))
                 }
-                if (network == null && selection.isEmpty()) IconButton(onClick = {
+                // Gruppen, in denen Gruppenanrufe inzwischen aus sind: ohne Rückruf-Knopf (Tippen auf die Zeile öffnet den Chat).
+                if (network == null && selection.isEmpty() && !(groupId != null && row.groupCallsOff)) IconButton(onClick = {
                     if (groupId != null) {
                         nav.open(Chat(groupId))
                         return@IconButton

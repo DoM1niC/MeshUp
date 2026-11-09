@@ -3365,7 +3365,8 @@ class ChatRepository(
 
     /**
      * Neue Gruppe [name] mit [memberKeys]. MeshUp-Communitys: [communityId] = gehört gleich zu dieser Community (parentId, im
-     * signierten Stand), [announce] = nur Admins senden (Ankündigungsgruppe), [description] = Beschreibung.
+     * signierten Stand), [announce] = nur Admins senden (Ankündigungsgruppe; dann auch Gruppenanrufe aus), [description] =
+     * Beschreibung.
      */
     suspend fun createGroup(
         name: String,
@@ -3398,6 +3399,7 @@ class ChatRepository(
                     inviteSecret = Crypto.randomBytes(16).toHex(),
                     parentId = communityId,
                     announce = announce,
+                    callsOff = eu.threedns.meshup.groups.GroupCalls.offForNew(announce),
                     description = description?.trim()?.take(GroupStateCodec.MAX_DESCRIPTION)?.ifBlank { null },
                 ),
             )
@@ -3423,15 +3425,30 @@ class ChatRepository(
 
     /**
      * „Nur Admins senden“ ein- bzw. ausschalten (nur Admins, Format 2). In der Ankündigungsgruppe einer Community bleibt es immer
-     * an ([MeshCommunities.isAnnouncement]).
+     * an ([MeshCommunities.isAnnouncement]). Einschalten schaltet im selben Stand auch Gruppenanrufe aus (wer nur liest, ruft
+     * nicht die ganze Gruppe an) – der Admin kann sie danach wieder einschalten; Ausschalten lässt sie, wie sie sind.
      */
     suspend fun setAnnounce(groupId: String, announce: Boolean) {
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
         if (conv.announce == announce || !isAdmin(groupId)) return
         if (!announce && communities?.isAnnouncement(groupId) == true) return
         val before = groupSyncState(groupId)
-        conversations.upsert(conv.copy(announce = announce, groupVersion = nextVersion(conv)))
+        conversations.upsert(conv.copy(announce = announce, callsOff = conv.callsOff || announce, groupVersion = nextVersion(conv)))
         addSystemMessage(groupId, Strings.get(if (announce) R.string.data_sys_group_announce_on_you else R.string.data_sys_group_announce_off_you))
+        if (announce && !conv.callsOff) addSystemMessage(groupId, Strings.get(R.string.data_sys_group_calls_off_you))
+        broadcastGroup(groupId, before = before, touch = true)
+    }
+
+    /**
+     * Gruppenanrufe ein- bzw. ausschalten (nur Admins, Format 3). Aus = niemand startet in der Gruppe einen Gruppenanruf, auch
+     * Admins nicht; eingehende klingeln nicht (call.CallManager). Laufende Anrufe bleiben.
+     */
+    suspend fun setGroupCalls(groupId: String, allowed: Boolean) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        if (conv.callsOff == !allowed || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
+        conversations.upsert(conv.copy(callsOff = !allowed, groupVersion = nextVersion(conv)))
+        addSystemMessage(groupId, Strings.get(if (allowed) R.string.data_sys_group_calls_on_you else R.string.data_sys_group_calls_off_you))
         broadcastGroup(groupId, before = before, touch = true)
     }
 
@@ -3780,6 +3797,8 @@ class ChatRepository(
         description = conv.description,
         announce = conv.announce,
         communityId = conv.parentId?.takeIf { GroupStateCodec.isSignedId(conv.id) },
+        // Format 3: immer mit „Gruppenanrufe“.
+        calls = !conv.callsOff,
     )
 
     /** Vertrauensdaten der Gruppe [groupId] (groups.GroupTrust); null = keine gespeichert. */
@@ -3866,6 +3885,7 @@ class ChatRepository(
             description = conv.description,
             announce = conv.announce,
             communityId = conv.parentId,
+            calls = !conv.callsOff,
         )
     }
 

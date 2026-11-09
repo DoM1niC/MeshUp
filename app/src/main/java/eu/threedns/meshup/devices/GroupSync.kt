@@ -91,6 +91,9 @@ object GroupSync {
     const val DESCRIPTION = "g.desc"
     const val ANNOUNCE = "g.announce"
     const val COMMUNITY = "g.community"
+
+    /** Format 3: Gruppenanrufe erlaubt („1“) bzw. aus („0“). */
+    const val CALLS = "g.calls"
     private const val MEMBER = "g.m."
     private const val BAN = "g.b."
 
@@ -105,7 +108,7 @@ object GroupSync {
     /** Ein bekannter Eintragsname? */
     fun validItem(item: String): Boolean = when {
         item == NAME || item == AVATAR || item == BANNER || item == PIN || item == INVITE -> true
-        item == DESCRIPTION || item == ANNOUNCE || item == COMMUNITY -> true
+        item == DESCRIPTION || item == ANNOUNCE || item == COMMUNITY || item == CALLS -> true
         item.startsWith(MEMBER) -> KEY.matches(item.removePrefix(MEMBER))
         item.startsWith(BAN) -> KEY.matches(item.removePrefix(BAN))
         else -> false
@@ -126,6 +129,8 @@ object GroupSync {
         val description: String? = null,
         val announce: Boolean? = null,
         val communityId: String? = null,
+        /** Format 3: Gruppenanrufe erlaubt; null = nicht gesetzt (bzw. von einer älteren Version). */
+        val calls: Boolean? = null,
     ) {
         /**
          * Die Einträge mit ihrem Wert. Namen von Mitgliedern und Sperren zählen nicht als Widerspruch (sie kommen vom
@@ -141,6 +146,7 @@ object GroupSync {
             description?.let { map[DESCRIPTION] = it }
             announce?.let { map[ANNOUNCE] = if (it) "1" else "0" }
             communityId?.let { map[COMMUNITY] = it }
+            calls?.let { map[CALLS] = if (it) "1" else "0" }
             members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else "m") + (if (m.anonymous) "x" else "") }
             bans.keys.forEach { map[ban(it)] = "1" }
             return map
@@ -174,6 +180,7 @@ object GroupSync {
             description = values[DESCRIPTION],
             announce = values[ANNOUNCE]?.let { it == "1" },
             communityId = values[COMMUNITY],
+            calls = values[CALLS]?.let { it == "1" },
         )
     }
 
