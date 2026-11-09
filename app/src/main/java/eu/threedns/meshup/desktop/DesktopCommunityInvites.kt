@@ -14,8 +14,9 @@ import kotlinx.serialization.json.contentOrNull
  * Matrix-Spaces über die Bridge (Bridge-Link 1.27). Ohne Android, damit es sich testen lässt; beantwortet in [DesktopApi].
  *
  *  - Ereignis `{t: "event", e: "communityInvites", invites: [...]}` gleich beim Verbinden und bei jeder Änderung (nur an Computer
- *    ab [API]); je Einladung [json]: `{id, community, name, description, avatarId, members, from, fromName, network, state}` –
- *    `state` "open" bzw. "accepted" (Beitritt angefragt), `network` null = MeshUp, `members` 0 = unbekannt.
+ *    ab [API]); je Einladung [json]: `{id, community, name, description, avatarId, members, from, fromName, network,
+ *    networkLabel, state}` – `state` "open" bzw. "accepted" (Beitritt angefragt), `network` null = MeshUp (dann auch
+ *    `networkLabel`; sonst der Name des Netzes laut Bridge), `members` 0 = unbekannt.
  *  - „community“ [INVITES] `{}` → `{invites}` (dasselbe wie das Ereignis, falls die Oberfläche es verpasst hat), [ANSWER]
  *    `{invite, accept}` → `{}` (Fehler NET_SETTING mit der Meldung, wenn es nicht ging) und [REVOKE]
  *    `{chat, member}` → `{}`: eigene Einladung zurückziehen bzw. „Abgelehnt“ ausblenden (nur MeshUp-Communitys).
@@ -46,7 +47,12 @@ internal object DesktopCommunityInvites {
     fun stateName(state: Int): String = if (state == CommunityInviteState.ACCEPTED) "accepted" else "open"
 
     /** Die Einladungen für das Ereignis: [nameOf] = Name des Einladenden, [avatarId] = Kennung des Bildes für den Computer. */
-    fun json(rows: List<CommunityInviteEntity>, nameOf: (CommunityInviteEntity) -> String, avatarId: (String?) -> String?): JsonArray = JsonArray(
+    fun json(
+        rows: List<CommunityInviteEntity>,
+        nameOf: (CommunityInviteEntity) -> String,
+        avatarId: (String?) -> String?,
+        networkLabel: (String) -> String? = { null },
+    ): JsonArray = JsonArray(
         rows.map { r ->
             obj(
                 "id" to r.id,
@@ -58,6 +64,7 @@ internal object DesktopCommunityInvites {
                 "from" to r.peerKey.ifBlank { null },
                 "fromName" to nameOf(r),
                 "network" to r.network,
+                "networkLabel" to r.network?.let(networkLabel),
                 "state" to stateName(r.state),
             )
         },

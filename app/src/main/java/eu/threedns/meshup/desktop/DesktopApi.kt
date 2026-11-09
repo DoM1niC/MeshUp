@@ -3845,6 +3845,7 @@ internal class DesktopApi(
             eu.threedns.meshup.groups.CommunityInviteRules.shown(rows, System.currentTimeMillis()),
             nameOf = { r -> byKey[r.peerKey]?.displayName()?.takeIf { it.isNotBlank() } ?: r.peerName },
             avatarId = { path -> path?.let(session::register) },
+            networkLabel = { n -> repo.networks?.networkNames?.value?.get(n)?.takeIf { it.isNotBlank() } },
         )
     }
 

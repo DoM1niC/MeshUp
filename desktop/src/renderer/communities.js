@@ -469,7 +469,7 @@ function communityInviteCard(inv) {
         { class: 'set-text' },
         h('span', { class: 'set-title community-invite-title' }, t('community_invites_title', { name: inv.name || t('community') })),
         sub ? h('span', { class: 'set-sub' }, sub) : null,
-        inv.network ? h('span', { class: 'chip community-invite-net' }, icon('bridge'), t('via_network', { name: inv.network })) : null,
+        inv.network ? h('span', { class: 'chip community-invite-net' }, icon('bridge'), t('via_network', { name: inv.networkLabel || inv.network })) : null,
       ),
     ),
     inv.description ? h('p', { class: 'community-invite-text' }, inv.description) : null,
