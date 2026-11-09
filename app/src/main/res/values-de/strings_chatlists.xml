@@ -56,7 +56,7 @@
     <string name="chatlists_removed">Aus „%1$s“ entfernt</string>
     <string name="desktop_error_list_not_found">Diese Liste gibt es nicht mehr</string>
     <string name="chatlists_order">Listen ordnen</string>
-    <string name="chatlists_order_hint">Ziehe einen Filter oder eine Liste am Griff an seinen Platz; mit dem Auge blendest du Ungelesen, Favoriten oder Gruppen aus. „Alle“ steht immer vorn, die Netze dahinter. Reihenfolge und Ausgeblendetes gelten auf allen deinen Handys und am Computer.</string>
+    <string name="chatlists_order_hint">Ziehe einen Filter, ein Netz oder eine Liste am Griff an seinen Platz; mit dem Auge blendest du Ungelesen, Favoriten, Gruppen oder ein Netz aus. Bei einem Netz verschwindet nur der Chip – seine Chats bleiben unter „Alle“. „Alle“ steht immer vorn. Reihenfolge und Ausgeblendetes gelten auf allen deinen Handys und am Computer.</string>
     <string name="chatlists_order_handle">„%1$s“ verschieben</string>
     <string name="chatlists_order_up">Nach oben</string>
     <string name="chatlists_order_down">Nach unten</string>
@@ -64,9 +64,17 @@
     <string name="chatlists_order_hidden">Ausgeblendet</string>
     <string name="chatlists_order_show">„%1$s“ anzeigen</string>
     <string name="chatlists_hide">Ausblenden</string>
+    <string name="chatlists_order_network">Netz</string>
+    <string name="chatlists_order_net_hidden">Ausgeblendet – Chats unter „Alle“</string>
+    <string name="chatlists_hidden_done">„%1$s“ ausgeblendet</string>
+    <string name="chatlists_hidden_net_done">„%1$s“ ausgeblendet – die Chats bleiben unter „Alle“</string>
     <string name="chatlists_chip_menu">Optionen</string>
     <plurals name="chatlists_order_count">
         <item quantity="one">%d Chat</item>
         <item quantity="other">%d Chats</item>
+    </plurals>
+    <plurals name="chatlists_order_net_count">
+        <item quantity="one">Netz · %d Chat</item>
+        <item quantity="other">Netz · %d Chats</item>
     </plurals>
 </resources>

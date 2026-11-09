@@ -56,7 +56,7 @@
     <string name="chatlists_removed">Removed from “%1$s”</string>
     <string name="desktop_error_list_not_found">This list no longer exists</string>
     <string name="chatlists_order">Reorder lists</string>
-    <string name="chatlists_order_hint">Drag a filter or list by its handle to where you want it; the eye hides Unread, Favorites or Groups. “All” always comes first, networks after. Order and hidden filters apply on all your phones and on your computer.</string>
+    <string name="chatlists_order_hint">Drag a filter, network or list by its handle to where you want it; the eye hides Unread, Favorites, Groups or a network. For a network only the chip goes away – its chats stay under “All”. “All” always comes first. Order and hidden filters apply on all your phones and on your computer.</string>
     <string name="chatlists_order_handle">Move %1$s</string>
     <string name="chatlists_order_up">Move up</string>
     <string name="chatlists_order_down">Move down</string>
@@ -64,9 +64,17 @@
     <string name="chatlists_order_hidden">Hidden</string>
     <string name="chatlists_order_show">Show “%1$s”</string>
     <string name="chatlists_hide">Hide</string>
+    <string name="chatlists_order_network">Network</string>
+    <string name="chatlists_order_net_hidden">Hidden – chats stay in “All”</string>
+    <string name="chatlists_hidden_done">“%1$s” hidden</string>
+    <string name="chatlists_hidden_net_done">“%1$s” hidden – its chats stay under “All”</string>
     <string name="chatlists_chip_menu">Options</string>
     <plurals name="chatlists_order_count">
         <item quantity="one">%d chat</item>
         <item quantity="other">%d chats</item>
+    </plurals>
+    <plurals name="chatlists_order_net_count">
+        <item quantity="one">Network · %d chat</item>
+        <item quantity="other">Network · %d chats</item>
     </plurals>
 </resources>

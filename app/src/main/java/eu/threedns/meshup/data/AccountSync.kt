@@ -10,8 +10,9 @@ import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
  * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht, ob andere ihn speichern dürfen
  * und welche Status stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
  * Dazu die Filter-Chips über der Chatliste (devices.ChatFilterOrder): Reihenfolge und „ausgeblendet“ je eingebautem Filter
- * (`chatFilterPos:@unread`, `chatFilterHidden:@groups` …) – je Filter ein Eintrag, so gelten gleichzeitige Änderungen an
- * verschiedenen Filtern beide; die Reihenfolge der eigenen Listen gleicht data.ChatLists ab.
+ * und je Netz-Chip (`chatFilterPos:@unread`, `chatFilterHidden:@groups`, `chatFilterPos:@net:whatsapp` …) – je Chip ein
+ * Eintrag, so gelten gleichzeitige Änderungen an verschiedenen Chips beide; die Reihenfolge der eigenen Listen gleicht
+ * data.ChatLists ab. Ein Netz ohne gespeicherte Zahl schickt keine (es steht überall hinten).
  *
  * Je Gerät bleiben bewusst: Transporte und Weiterleiten, Hintergrundbetrieb und Push, Benachrichtigungen und ihr Ton,
  * Design und Hintergrund, Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer, Entwürfe, Funkgerät und Notruf –
@@ -37,22 +38,24 @@ object AccountSync {
     /** Status eines Kontakts stummgeschaltet: „storyMuted:<Schlüssel>“ = "1" bzw. "0". */
     const val STORY_MUTED_PREFIX = "storyMuted:"
 
-    /** Reihenfolge eines eingebauten Filter-Chips: „chatFilterPos:@unread“ = Zahl (devices.ChatFilterOrder). */
+    /** Reihenfolge eines eingebauten bzw. Netz-Chips: „chatFilterPos:@unread“, „chatFilterPos:@net:signal“ = Zahl (devices.ChatFilterOrder). */
     const val FILTER_POS_PREFIX = "chatFilterPos:"
 
-    /** Eingebauter Filter-Chip ausgeblendet: „chatFilterHidden:@unread“ = "1" bzw. "0". */
+    /** Eingebauter bzw. Netz-Chip ausgeblendet: „chatFilterHidden:@unread“, „chatFilterHidden:@net:signal“ = "1" bzw. "0". */
     const val FILTER_HIDDEN_PREFIX = "chatFilterHidden:"
 
     fun filterPosKey(filter: String) = FILTER_POS_PREFIX + filter
 
     fun filterHiddenKey(filter: String) = FILTER_HIDDEN_PREFIX + filter
 
-    /** Alle Namen der Filter-Chips (je eingebautem Filter Reihenfolge und „ausgeblendet“). */
+    /** Die festen Namen der Filter-Chips (je eingebautem Filter Reihenfolge und „ausgeblendet“; die der Netze kommen je Netz dazu). */
     val FILTER_KEYS: List<String> = ChatFilterOrder.BUILTIN.flatMap { listOf(filterPosKey(it), filterHiddenKey(it)) }
 
-    /** Eingebauter Filter hinter [prefix] in [key] – oder null. */
+    /** Eingebauter Filter bzw. Netz-Chip hinter [prefix] in [key] – oder null. */
     private fun filterOf(key: String, prefix: String): String? =
-        key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { ChatFilterOrder.isBuiltin(it) }
+        key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { ChatFilterOrder.isFixed(it) }
+
+    private fun isFilter(key: String): Boolean = filterOf(key, FILTER_POS_PREFIX) != null || filterOf(key, FILTER_HIDDEN_PREFIX) != null
 
     /** Alle festen Namen (ohne die je Kontakt). */
     val KEYS: List<String> = listOf(
@@ -71,7 +74,7 @@ object AccountSync {
     fun storyMutedKey(contact: String) = STORY_MUTED_PREFIX + contact
 
     /** Gehört [key] zu den abgeglichenen Einstellungen? */
-    fun isSynced(key: String): Boolean = key in KEYS || key in FILTER_KEYS || isStoryMuted(key)
+    fun isSynced(key: String): Boolean = key in KEYS || isFilter(key) || isStoryMuted(key)
 
     private fun isStoryMuted(key: String): Boolean =
         key.startsWith(STORY_MUTED_PREFIX) && key.removePrefix(STORY_MUTED_PREFIX).let { KEY.matches(it) || NET_CONTACT.matches(it) }
@@ -97,8 +100,10 @@ object AccountSync {
             val pos = filterOf(key, FILTER_POS_PREFIX)
             val hidden = filterOf(key, FILTER_HIDDEN_PREFIX)
             when {
-                // Nie verschoben: die Standardzahl – so steht auf jedem Gerät dasselbe.
-                pos != null -> ChatFilterOrder.positions(s.chatFilterPositions).getValue(pos).toString()
+                // Eingebauter nie verschoben: die Standardzahl – so steht auf jedem Gerät dasselbe. Ein Netz ohne Zahl: nichts
+                // (es steht überall hinten).
+                pos != null && ChatFilterOrder.isBuiltin(pos) -> ChatFilterOrder.positions(s.chatFilterPositions).getValue(pos).toString()
+                pos != null -> s.chatFilterPositions[pos]?.toString()
                 hidden != null -> bool(hidden in s.chatFiltersHidden)
                 isStoryMuted(key) -> bool(key.removePrefix(STORY_MUTED_PREFIX) in s.storyMuted)
                 else -> null

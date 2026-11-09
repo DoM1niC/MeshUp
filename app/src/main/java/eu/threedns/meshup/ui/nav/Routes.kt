@@ -76,8 +76,8 @@ data object ArchivedChats : NavKey
 data class ChatListEdit(val listId: String? = null, val preselect: List<String> = emptyList()) : NavKey
 
 /**
- * „Listen ordnen“ (ui.home.ChatListOrderScreen) – Reihenfolge aller Filter-Chips nach „Alle“ (eingebaute und eigene Listen),
- * eingebaute ausblenden; auf allen eigenen Geräten gleich.
+ * „Listen ordnen“ (ui.home.ChatListOrderScreen) – Reihenfolge aller Filter-Chips nach „Alle“ (eingebaute, Netze und eigene
+ * Listen), eingebaute und Netze ausblenden; auf allen eigenen Geräten gleich.
  */
 @Serializable
 data object ChatListOrder : NavKey

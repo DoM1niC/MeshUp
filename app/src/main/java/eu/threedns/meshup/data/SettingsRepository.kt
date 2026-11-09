@@ -229,8 +229,9 @@ data class AppSettings(
      */
     val primaryPushEndpoint: String? = null,
     /**
-     * Filter-Chips über der Chatliste (devices.ChatFilterOrder): gespeicherte Reihenfolge der eingebauten („@unread“ → Zahl,
-     * fehlt = Standard) und ausgeblendete eingebaute – Konto-Einstellung, auf allen eigenen Handys gleich (AccountSync).
+     * Filter-Chips über der Chatliste (devices.ChatFilterOrder): gespeicherte Reihenfolge der eingebauten und Netze („@unread“,
+     * „@net:whatsapp“ → Zahl; fehlt = Standard bzw. Netz hinten) und ausgeblendete eingebaute und Netze – Konto-Einstellung,
+     * auf allen eigenen Handys gleich (AccountSync).
      */
     val chatFilterPositions: Map<String, Long> = emptyMap(),
     val chatFiltersHidden: Set<String> = emptySet(),
@@ -780,16 +781,16 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         changed(AccountSync.MAP_PREVIEWS)
     }
 
-    /** Gespeicherte Reihenfolge der eingebauten Filter-Chips, frisch aus der Datei (nicht erst über [settings]). */
+    /** Gespeicherte Reihenfolge der eingebauten Filter- und Netz-Chips, frisch aus der Datei (nicht erst über [settings]). */
     suspend fun chatFilterPositions(): Map<String, Long> =
         eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(store.data.first()[Keys.chatFilterPositions])
 
     /**
-     * Eingebaute Filter-Chips neu einsortiert ([moves]: „@unread“ → Zahl, devices.ChatFilterOrder.reorder) – auf allen eigenen
-     * Handys (je Filter ein Name mit eigener Uhr).
+     * Eingebaute Filter- bzw. Netz-Chips neu einsortiert ([moves]: „@unread“, „@net:whatsapp“ → Zahl,
+     * devices.ChatFilterOrder.reorder) – auf allen eigenen Handys (je Chip ein Name mit eigener Uhr).
      */
     suspend fun setChatFilterPositions(moves: Map<String, Long>) {
-        val valid = moves.filterKeys { eu.threedns.meshup.devices.ChatFilterOrder.isBuiltin(it) }
+        val valid = moves.filterKeys { eu.threedns.meshup.devices.ChatFilterOrder.isFixed(it) }
         if (valid.isEmpty()) return
         edit {
             val now = eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(it[Keys.chatFilterPositions])
@@ -798,9 +799,12 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         changed(*valid.keys.map { AccountSync.filterPosKey(it) }.toTypedArray())
     }
 
-    /** Eingebauten Filter-Chip [filter] („@unread“ …) aus- bzw. wieder einblenden – auf allen eigenen Handys. */
+    /**
+     * Eingebauten Filter-Chip („@unread“ …) bzw. Netz-Chip („@net:whatsapp“) [filter] aus- bzw. wieder einblenden – auf allen
+     * eigenen Handys. Beim Netz nur den Chip, die Chats bleiben unter „Alle“.
+     */
     suspend fun setChatFilterHidden(filter: String, hidden: Boolean) {
-        if (!eu.threedns.meshup.devices.ChatFilterOrder.isBuiltin(filter)) return
+        if (!eu.threedns.meshup.devices.ChatFilterOrder.isFixed(filter)) return
         edit {
             val now = it[Keys.chatFiltersHidden] ?: emptySet()
             it[Keys.chatFiltersHidden] = if (hidden) now + filter else now - filter

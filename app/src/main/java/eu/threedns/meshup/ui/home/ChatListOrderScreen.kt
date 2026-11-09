@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -77,11 +78,13 @@ private fun builtinIcon(filter: ChatFilter): ImageVector = when (filter) {
 
 /**
  * „Listen ordnen“ wie bei WhatsApp (langes Drücken auf einen Chip außer „Alle“, ⋮-Menü der Chatliste): alle Chips nach
- * „Alle“ untereinander – „Ungelesen“, „Favoriten“, „Gruppen“ und die eigenen Listen in ihrer gemeinsamen Reihenfolge
- * (devices.ChatFilterOrder), rechts je ein Ziehgriff. Gezogen folgt die Zeile dem Finger, die anderen weichen aus; beim
- * Loslassen gilt die neue Reihenfolge sofort – hier, auf den anderen eigenen Handys und am Computer (data.ChatLists.reorderFilters,
- * nur die verschobenen bekommen eine neue Zahl). Die eingebauten tragen ein Auge zum Aus- und Einblenden; ausgeblendete stehen
- * blass hier, aber nicht über der Chatliste. Mit TalkBack gehen „Nach oben“ und „Nach unten“ als Aktionen der Zeile.
+ * „Alle“ untereinander – „Ungelesen“, „Favoriten“, „Gruppen“, die Netze mit Chats (WhatsApp, Signal … – neutrales Netz-Symbol,
+ * keine fremden Logos) und die eigenen Listen in ihrer gemeinsamen Reihenfolge (devices.ChatFilterOrder), rechts je ein
+ * Ziehgriff. Gezogen folgt die Zeile dem Finger, die anderen weichen aus; beim Loslassen gilt die neue Reihenfolge sofort –
+ * hier, auf den anderen eigenen Handys und am Computer (data.ChatLists.reorderFilters, nur die verschobenen bekommen eine neue
+ * Zahl). Eingebaute und Netze tragen ein Auge zum Aus- und Einblenden; ausgeblendete stehen blass hier, aber nicht über der
+ * Chatliste – beim Netz nur der Chip, seine Chats bleiben unter „Alle“. Mit TalkBack gehen „Nach oben“ und „Nach unten“ als
+ * Aktionen der Zeile.
  */
 @Composable
 fun ChatListOrderScreen() {
@@ -92,20 +95,31 @@ fun ChatListOrderScreen() {
     val settings by container.settings.settings.collectAsStateWithLifecycle()
     val members by remember { container.chatLists.members }.collectAsStateWithLifecycle(emptyList())
     val counts = remember(members) { members.groupingBy { it.listId }.eachCount() }
+    // Netze mit Chats (nur sie haben einen Chip), ihre Namen und je Netz die Zahl der Chats in der Chatliste (ohne gesperrte und
+    // archivierte).
+    val networks by remember { container.chatLists.networks }.collectAsStateWithLifecycle(null)
+    val networkNames by container.networks.networkNames.collectAsStateWithLifecycle()
+    val rows by remember { container.repository.sharedChatList }.collectAsStateWithLifecycle(emptyList())
+    val netCounts = remember(rows) {
+        rows.filter { it.conversation.type == eu.threedns.meshup.data.db.ConversationType.NETWORK && !it.conversation.locked && !it.conversation.archived }
+            .groupingBy { it.conversation.network.orEmpty() }.eachCount()
+    }
     val hidden = settings.chatFiltersHidden
     // Reihenfolge hier – während des Ziehens bzw. bis Datenbank und Einstellungen nachziehen, gilt sie statt der gespeicherten.
     var order by remember { mutableStateOf<List<String>>(emptyList()) }
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val slot = with(LocalDensity.current) { (RowHeight + RowGap).toPx() }
-    val fresh = remember(lists, settings.chatFilterPositions) {
-        lists?.let { l -> ChatFilterOrder.order(l.map { it.id to it.position }, settings.chatFilterPositions) }
+    val fresh = remember(lists, settings.chatFilterPositions, networks) {
+        val l = lists
+        val n = networks
+        if (l == null || n == null) null else ChatFilterOrder.order(l.map { it.id to it.position }, settings.chatFilterPositions, n)
     }
     LaunchedEffect(fresh) {
         if (fresh != null && dragId == null) order = fresh
     }
     val byId = remember(lists) { lists.orEmpty().associateBy { it.id } }
-    val shownOrder = order.filter { it in byId || ChatFilterOrder.isBuiltin(it) }
+    val shownOrder = order.filter { key -> key in byId || ChatFilterOrder.isBuiltin(key) || ChatFilterOrder.networkOf(key)?.let { it in networks.orEmpty() } == true }
 
     fun commit(next: List<String>) {
         order = next
@@ -146,8 +160,9 @@ fun ChatListOrderScreen() {
             SettingsGroup(footer = stringResource(R.string.chatlists_order_hint)) {
                 shownOrder.forEachIndexed { index, id ->
                     val builtin = ChatFilter.ofKey(id)
+                    val network = ChatFilterOrder.networkOf(id)
                     val list = byId[id]
-                    if (builtin == null && list == null) return@forEachIndexed
+                    if (builtin == null && network == null && list == null) return@forEachIndexed
                     key(id) {
                         val dragged = index == start
                         val shift = when {
@@ -160,8 +175,13 @@ fun ChatListOrderScreen() {
                         val lift by animateDpAsState(if (dragged) 6.dp else 0.dp, label = "lift")
                         val up = stringResource(R.string.chatlists_order_up)
                         val down = stringResource(R.string.chatlists_order_down)
-                        val name = if (builtin != null) stringResource(builtin.label) else list!!.name
-                        val off = builtin != null && id in hidden
+                        val name = when {
+                            builtin != null -> stringResource(builtin.label)
+                            network != null -> networkNames[network] ?: network.replaceFirstChar { it.titlecase() }
+                            else -> list!!.name
+                        }
+                        val fixed = builtin != null || network != null
+                        val off = fixed && id in hidden
                         Row(
                             // Verschieben VOR der Fläche (settingsItemSurface schneidet mit clip auf die Zeile zu): sonst blieb
                             // die Fläche stehen und der verschobene Inhalt wurde an der alten Stelle abgeschnitten – beim Ziehen
@@ -189,6 +209,8 @@ fun ChatListOrderScreen() {
                                 Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
                                     when {
                                         builtin != null -> Icon(builtinIcon(builtin), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        // Neutrales Netz-Symbol wie am Chip – keine fremden Logos.
+                                        network != null -> Icon(Icons.Outlined.Hub, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         list!!.emoji.isNullOrBlank() -> ChatListDot(chatListColor(list.color), size = 12)
                                         else -> Text(list.emoji, style = MaterialTheme.typography.titleMedium)
                                     }
@@ -198,17 +220,25 @@ fun ChatListOrderScreen() {
                                     Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         when {
+                                            // Beim Netz klar sagen: nur der Chip ist weg, die Chats nicht.
+                                            off && network != null -> stringResource(R.string.chatlists_order_net_hidden)
                                             off -> stringResource(R.string.chatlists_order_hidden)
                                             builtin != null -> stringResource(R.string.chatlists_order_preset)
+                                            network != null -> (netCounts[network] ?: 0).let { n ->
+                                                if (n > 0) pluralStringResource(R.plurals.chatlists_order_net_count, n, n) else stringResource(R.string.chatlists_order_network)
+                                            }
                                             else -> (counts[id] ?: 0).let { n -> pluralStringResource(R.plurals.chatlists_order_count, n, n) }
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        // Eine Zeile: Die Zeilen sind gleich hoch (das Ziehen rechnet damit).
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
-                            // Auge: eingebaute aus- bzw. einblenden (eigene Listen löscht man über ihr Menü).
-                            if (builtin != null) {
+                            // Auge: eingebaute und Netze aus- bzw. einblenden (eigene Listen löscht man über ihr Menü).
+                            if (fixed) {
                                 IconToggleButton(
                                     checked = !off,
                                     onCheckedChange = { show -> scope.launch { container.chatLists.setFilterHidden(id, !show) } },

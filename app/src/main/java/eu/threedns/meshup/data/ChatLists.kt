@@ -16,6 +16,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -33,15 +34,15 @@ import java.util.UUID
  * data.OwnGapStore) nach, was ein Gerät verpasst hat. Beim Koppeln kommen Tabellen und Uhren mit dem Schnappschuss. Ohne weitere
  * eigene Geräte entsteht nichts – kein Umschlag, keine Uhr.
  *
- * Filter-Chips: Die Listen stehen mit „Ungelesen“, „Favoriten“ und „Gruppen“ in einer gemeinsamen Reihenfolge
- * (devices.ChatFilterOrder – [filterOrder], [reorderFilters]); deren Zahlen und „ausgeblendet“ liegen in den Konto-Einstellungen
- * ([settings], abgeglichen über data.AccountSync), die der Listen wie bisher hier.
+ * Filter-Chips: Die Listen stehen mit „Ungelesen“, „Favoriten“, „Gruppen“ und den Netz-Chips (WhatsApp, Signal …) in einer
+ * gemeinsamen Reihenfolge (devices.ChatFilterOrder – [filterOrder], [reorderFilters]); deren Zahlen und „ausgeblendet“ liegen in
+ * den Konto-Einstellungen ([settings], abgeglichen über data.AccountSync), die der Listen wie bisher hier.
  */
 class ChatLists(
     private val db: AppDatabase,
     private val outbox: Outbox,
     private val devices: DeviceLists,
-    /** Konto-Einstellungen mit Reihenfolge und „ausgeblendet“ der eingebauten Filter; null = keine (Tests). */
+    /** Konto-Einstellungen mit Reihenfolge und „ausgeblendet“ der eingebauten Filter und Netze; null = keine (Tests). */
     private val settings: SettingsRepository? = null,
 ) {
     private val dao = db.chatLists()
@@ -54,16 +55,20 @@ class ChatLists(
     /** Alle Zuordnungen Liste → Chat der nicht gelöschten Listen. */
     val members: Flow<List<ChatListMemberEntity>> = dao.observeMembers()
 
-    private val builtinPositions: Flow<Map<String, Long>> =
+    /** Netze, in denen es Chats gibt – nur sie haben einen Chip (wie die Chatliste, ui.home.HomeViewModel.chatNetworks). */
+    val networks: Flow<List<String>> = db.net().observeChatNetworks().distinctUntilChanged()
+
+    private val fixedPositions: Flow<Map<String, Long>> =
         settings?.settings?.map { it.chatFilterPositions }?.distinctUntilChanged() ?: flowOf(emptyMap())
 
     /**
-     * Alle sortierbaren Filter-Chips in ihrer Reihenfolge – eingebaute („@unread“ …) und eigene Listen (ID), ausgeblendete
-     * eingeschlossen (devices.ChatFilterOrder.order).
+     * Alle sortierbaren Filter-Chips in ihrer Reihenfolge – eingebaute („@unread“ …), Netze mit Chats („@net:whatsapp“ …) und
+     * eigene Listen (ID), ausgeblendete eingeschlossen (devices.ChatFilterOrder.order).
      */
-    val filterOrder: Flow<List<String>> = combine(lists, builtinPositions) { l, p -> ChatFilterOrder.order(l.map { it.id to it.position }, p) }
+    val filterOrder: Flow<List<String>> =
+        combine(lists, fixedPositions, networks) { l, p, n -> ChatFilterOrder.order(l.map { it.id to it.position }, p, n) }
 
-    /** Ausgeblendete eingebaute Filter-Chips. */
+    /** Ausgeblendete Filter-Chips (eingebaute und Netze). */
     val hiddenFilters: Flow<Set<String>> = settings?.settings?.map { it.chatFiltersHidden }?.distinctUntilChanged() ?: flowOf(emptySet())
 
     /** Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. */
@@ -84,7 +89,8 @@ class ChatLists(
         val payload = lock.withLock {
             if (dao.countAll() >= ChatListSync.MAX_LISTS) return null
             val now = System.currentTimeMillis()
-            // Hinter allen Chips – auch hinter einem eingebauten Filter, den jemand ans Ende geschoben hat.
+            // Hinter allen Chips – auch hinter einem eingebauten Filter oder Netz, das jemand ans Ende geschoben hat (Netze ohne
+            // gespeicherte Zahl stehen ohnehin dahinter).
             val position = ChatFilterOrder.newPosition(now, dao.all().map { it.position }, settings?.chatFilterPositions().orEmpty())
             val state = ChatListSync.State(
                 name = clean,
@@ -155,26 +161,30 @@ class ChatLists(
     }
 
     /**
-     * Gemeinsame Reihenfolge der Filter-Chips („Listen ordnen“ mit „Ungelesen“, „Favoriten“, „Gruppen“; am Computer ab Stufe 54
-     * „Nach links/rechts“ an jedem Chip): [order] = Schlüssel (eingebaute „@unread“ … und IDs der Listen) in der gewünschten
-     * Reihenfolge; fehlende bleiben dahinter, unbekannte fallen weg. Verschobene Listen gehen wie bei [reorder] an die anderen
-     * eigenen Geräte, verschobene eingebaute als Konto-Einstellung (data.AccountSync).
+     * Gemeinsame Reihenfolge der Filter-Chips („Listen ordnen“ mit „Ungelesen“, „Favoriten“, „Gruppen“ und den Netzen; am
+     * Computer ab Stufe 54 „Nach links/rechts“ an jedem Chip, ab Stufe 55 auch an Netz-Chips): [order] = Schlüssel (eingebaute
+     * „@unread“ …, Netze „@net:whatsapp“ … und IDs der Listen) in der gewünschten Reihenfolge; fehlende Listen und eingebaute
+     * bleiben dahinter, fehlende Netze an ihrem Platz, unbekannte fallen weg. Verschobene Listen gehen wie bei [reorder] an die
+     * anderen eigenen Geräte, verschobene eingebaute und Netze als Konto-Einstellung (data.AccountSync).
      */
     suspend fun reorderFilters(order: List<String>) {
         val payloads = lock.withLock {
             val stored = settings?.chatFilterPositions().orEmpty()
-            val moves = ChatFilterOrder.reorder(dao.all().map { it.id to it.position }, stored, order)
+            val moves = ChatFilterOrder.reorder(dao.all().map { it.id to it.position }, stored, order, networks.first())
             if (moves.isEmpty()) return
-            Log.i(TAG, "Filter-Chips neu geordnet (${moves.lists.size} Listen, ${moves.builtin.size} eingebaute verschoben)")
-            settings?.setChatFilterPositions(moves.builtin)
+            Log.i(TAG, "Filter-Chips neu geordnet (${moves.lists.size} Listen, ${moves.fixed.size} eingebaute bzw. Netze verschoben)")
+            settings?.setChatFilterPositions(moves.fixed)
             move(moves.lists)
         }
         payloads.forEach { send(it) }
     }
 
-    /** Eingebauten Filter-Chip [filter] („@unread“ …) aus- bzw. einblenden – auf allen eigenen Handys und am Computer. */
+    /**
+     * Eingebauten Filter-Chip („@unread“ …) bzw. Netz-Chip („@net:whatsapp“) [filter] aus- bzw. einblenden – auf allen eigenen
+     * Handys und am Computer. Beim Netz nur den Chip: Seine Chats bleiben unter „Alle“.
+     */
     suspend fun setFilterHidden(filter: String, hidden: Boolean) {
-        if (!ChatFilterOrder.isBuiltin(filter)) return
+        if (!ChatFilterOrder.isFixed(filter)) return
         settings?.setChatFilterHidden(filter, hidden)
     }
 

@@ -143,6 +143,11 @@ fun ChatsTab(
     onToggleSelect: (String) -> Unit,
     /** Archivieren bzw. zurückholen – mit „Rückgängig“ in der Snackbar des Startbildschirms. */
     onArchive: (Set<String>, Boolean) -> Unit,
+    /**
+     * Filter-Chip ausgeblendet (Name, Netz-Chip?, Rückgängig) – Hinweis in der Snackbar des Startbildschirms; beim Netz-Chip mit
+     * dem Zusatz, dass seine Chats unter „Alle“ bleiben.
+     */
+    onChipHidden: (String, Boolean, () -> Unit) -> Unit = { _, _, _ -> },
 ) {
     val nav = LocalNavigator.current
     val chats by vm.chats.collectAsStateWithLifecycle()
@@ -173,26 +178,29 @@ fun ChatsTab(
     val chatLists by remember(listsSource) { listsSource.lists }.collectAsStateWithLifecycle(null)
     // Gemerkte Liste gilt nur, solange es sie gibt – gelöscht (auch anderswo) fällt die Auswahl auf „Alle“ zurück.
     val activeList = listFilter?.takeIf { id -> chatLists?.any { it.id == id } == true }
-    // Alle Chips nach „Alle“ in einer Reihenfolge wie bei WhatsApp (devices.ChatFilterOrder): eingebaute und eigene Listen,
-    // ausgeblendete eingebaute nicht. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
+    // Netze mit Chats: je ein Chip (WhatsApp, Signal …).
+    val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
+    val networkNames by vm.networkNames.collectAsStateWithLifecycle()
+    // Alle Chips nach „Alle“ in einer Reihenfolge wie bei WhatsApp (devices.ChatFilterOrder): eingebaute, Netze und eigene
+    // Listen, ausgeblendete eingebaute und Netze nicht. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
     val hiddenFilters = settings.chatFiltersHidden
-    val chipOrder = remember(chatLists, settings.chatFilterPositions, hiddenFilters) {
-        val order = eu.threedns.meshup.devices.ChatFilterOrder.order(chatLists.orEmpty().map { it.id to it.position }, settings.chatFilterPositions)
+    val chipOrder = remember(chatLists, settings.chatFilterPositions, hiddenFilters, chatNetworks) {
+        val order = eu.threedns.meshup.devices.ChatFilterOrder.order(chatLists.orEmpty().map { it.id to it.position }, settings.chatFilterPositions, chatNetworks)
         eu.threedns.meshup.devices.ChatFilterOrder.visible(order, hiddenFilters)
     }
-    val shownFilter = filter.takeIf { eu.threedns.meshup.devices.ChatFilterOrder.effective(it.key, hiddenFilters) != null } ?: ChatFilter.ALL
+    // Ausgeblendeter gewählter Netz-Chip: „Alle“ (nicht der Filter darunter); nur der Chip ist weg, die Chats stehen unter „Alle“.
+    val netHidden = netFilter?.let { eu.threedns.meshup.devices.ChatFilterOrder.netKey(it) in hiddenFilters } == true
+    val shownFilter = filter.takeIf { !netHidden && eu.threedns.meshup.devices.ChatFilterOrder.effective(it.key, hiddenFilters) != null } ?: ChatFilter.ALL
     val listsById = remember(chatLists) { chatLists.orEmpty().associateBy { it.id } }
     val chipScope = androidx.compose.runtime.rememberCoroutineScope()
     var deleteList by remember { mutableStateOf<eu.threedns.meshup.data.db.ChatListEntity?>(null) }
     // Heutiger Tag: Um Mitternacht wird aus der Uhrzeit „Gestern“.
     val today = eu.threedns.meshup.ui.components.rememberToday()
-    val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
-    val networkNames by vm.networkNames.collectAsStateWithLifecycle()
     val netTyping by vm.netTyping.collectAsStateWithLifecycle()
     val netPresence by vm.netPresence.collectAsStateWithLifecycle()
     // Gemerkter Netz-Filter gilt erst, wenn das Netz (wieder) Chats hat – die Liste ist beim Start kurz leer, deshalb nicht
-    // vergessen, nur nicht anwenden.
-    val activeNet = netFilter?.takeIf { it in chatNetworks }.takeIf { activeList == null }
+    // vergessen, nur nicht anwenden. Ausgeblendet gilt er nicht (gemerkt bleibt er).
+    val activeNet = netFilter?.takeIf { it in chatNetworks && !netHidden }.takeIf { activeList == null }
     fun choose(f: ChatFilter, network: String?) {
         filter = f
         netFilter = network
@@ -298,19 +306,39 @@ fun ChatsTab(
                         ),
                     )
                 }
-                // Danach „Ungelesen“, „Favoriten“, „Gruppen“ und die eigenen Listen in ihrer gemeinsamen Reihenfolge. Langes Drücken:
-                // „Listen ordnen“ (bei eingebauten dazu „Ausblenden“, bei Listen bearbeiten und löschen).
+                // Danach „Ungelesen“, „Favoriten“, „Gruppen“, die Netze und die eigenen Listen in ihrer gemeinsamen Reihenfolge.
+                // Langes Drücken: „Listen ordnen“ (bei eingebauten und Netzen dazu „Ausblenden“, bei Listen bearbeiten und löschen).
                 items(chipOrder, key = { "chip-$it" }) { key ->
                     val builtin = ChatFilter.ofKey(key)
+                    val network = eu.threedns.meshup.devices.ChatFilterOrder.networkOf(key)
                     if (builtin != null) {
                         // „Ungelesen“ mit der Zahl.
                         val count = if (builtin == ChatFilter.UNREAD) unreadCounts.first else 0
+                        val name = stringResource(builtin.label)
                         BuiltinFilterChip(
-                            label = if (count > 0) stringResource(builtin.label) + " " + count else stringResource(builtin.label),
+                            label = if (count > 0) "$name $count" else name,
                             selected = shownFilter == builtin && activeNet == null && activeList == null,
                             onClick = { choose(builtin, null) },
                             onOrder = { nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
-                            onHide = { chipScope.launch { listsSource.setFilterHidden(key, true) } },
+                            onHide = {
+                                chipScope.launch { listsSource.setFilterHidden(key, true) }
+                                onChipHidden(name, false) { chipScope.launch { listsSource.setFilterHidden(key, false) } }
+                            },
+                        )
+                    } else if (network != null) {
+                        // Netz-Chip mit der Zahl seiner ungelesenen Chats; neutrales Symbol (keine fremden Logos).
+                        val count = unreadCounts.second[network] ?: 0
+                        val name = networkNames[network] ?: network.replaceFirstChar { it.titlecase() }
+                        BuiltinFilterChip(
+                            label = if (count > 0) "$name $count" else name,
+                            selected = activeNet == network,
+                            onClick = { choose(shownFilter, if (activeNet == network) null else network) },
+                            onOrder = { nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
+                            onHide = {
+                                chipScope.launch { listsSource.setFilterHidden(key, true) }
+                                onChipHidden(name, true) { chipScope.launch { listsSource.setFilterHidden(key, false) } }
+                            },
+                            icon = Icons.Outlined.Hub,
                         )
                     } else {
                         listsById[key]?.let { l ->
@@ -324,23 +352,6 @@ fun ChatsTab(
                             )
                         }
                     }
-                }
-                items(chatNetworks) { n ->
-                    val count = unreadCounts.second[n] ?: 0
-                    val name = networkNames[n] ?: n.replaceFirstChar { it.titlecase() }
-                    FilterChip(
-                        selected = activeNet == n,
-                        onClick = { choose(shownFilter, if (activeNet == n) null else n) },
-                        label = { Text(if (count > 0) "$name $count" else name) },
-                        leadingIcon = { Icon(if (activeNet == n) Icons.Filled.Check else Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
-                        shape = RoundedCornerShape(50),
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    )
                 }
                 // „+“: „Neue Liste erstellen“.
                 item(key = "new-list") { NewChatListChip { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit()) } }

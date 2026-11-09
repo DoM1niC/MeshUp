@@ -122,13 +122,20 @@ fun ChatListDot(color: Color, modifier: Modifier = Modifier, size: Int = 10) {
 }
 
 /**
- * Eingebauter Filter-Chip („Ungelesen“, „Favoriten“, „Gruppen“) wie ein FilterChip (M3 Expressive: gewählt mit Haken), aber mit
- * langem Drücken: „Listen ordnen“ (alle Chips nach „Alle“ gemeinsam, devices.ChatFilterOrder) und „Ausblenden“ – wieder
- * einblenden lässt er sich auf der Seite „Listen ordnen“.
+ * Eingebauter Filter-Chip („Ungelesen“, „Favoriten“, „Gruppen“) bzw. Netz-Chip (WhatsApp, Signal … – mit [icon], einem neutralen
+ * Netz-Symbol) wie ein FilterChip (M3 Expressive: gewählt mit Haken), aber mit langem Drücken: „Listen ordnen“ (alle Chips nach
+ * „Alle“ gemeinsam, devices.ChatFilterOrder) und „Ausblenden“ – wieder einblenden lässt er sich auf der Seite „Listen ordnen“.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun BuiltinFilterChip(label: String, selected: Boolean, onClick: () -> Unit, onOrder: () -> Unit, onHide: () -> Unit) {
+internal fun BuiltinFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onOrder: () -> Unit,
+    onHide: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Surface(
@@ -146,9 +153,9 @@ internal fun BuiltinFilterChip(label: String, selected: Boolean, onClick: () -> 
                 }
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.chatlists_chip_menu)),
         ) {
-            Row(Modifier.padding(start = if (selected) 8.dp else 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (selected) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(16.dp))
+            Row(Modifier.padding(start = if (selected || icon != null) 8.dp else 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected || icon != null) {
+                    Icon(if (selected) Icons.Filled.Check else icon!!, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)

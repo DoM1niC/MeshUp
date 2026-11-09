@@ -401,6 +401,16 @@ fun HomeScreen() {
                             selection = selection,
                             onToggleSelect = { id -> selection = if (id in selection) selection - id else selection + id },
                             onArchive = ::archive,
+                            onChipHidden = { name, network, undo ->
+                                scope.launch {
+                                    val result = snackbar.showSnackbar(
+                                        eu.threedns.meshup.util.Strings.get(if (network) R.string.chatlists_hidden_net_done else R.string.chatlists_hidden_done, name),
+                                        actionLabel = eu.threedns.meshup.util.Strings.get(R.string.home_undo),
+                                        duration = androidx.compose.material3.SnackbarDuration.Short,
+                                    )
+                                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+                                }
+                            },
                         )
                         Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
                         Tab.COMMUNITIES -> {

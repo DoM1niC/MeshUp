@@ -28,7 +28,7 @@ class ChatFilterOrderTest {
     /** Reihenfolge nach dem Anwenden von [moves]. */
     private fun after(lists: List<Pair<String, Long>>, stored: Map<String, Long>, moves: ChatFilterOrder.Moves): List<String> {
         val l = lists.map { (id, p) -> id to (moves.lists[id] ?: p) }
-        return ChatFilterOrder.order(l, stored + moves.builtin)
+        return ChatFilterOrder.order(l, stored + moves.fixed)
     }
 
     @Test
@@ -45,7 +45,7 @@ class ChatFilterOrderTest {
         val one = listOf(family to 1_700_000_000_000L)
         val moves = ChatFilterOrder.reorder(one, emptyMap(), listOf(family, unread, favorites, groups))
         assertEquals(setOf(family), moves.lists.keys)
-        assertTrue(moves.builtin.isEmpty())
+        assertTrue(moves.fixed.isEmpty())
         assertTrue(moves.lists.getValue(family) < ChatFilterOrder.defaultPosition(unread))
         assertEquals(listOf(family, unread, favorites, groups), after(one, emptyMap(), moves))
     }
@@ -56,7 +56,7 @@ class ChatFilterOrderTest {
         assertEquals(listOf(favorites, family, unread, work, groups), after(lists, emptyMap(), moves))
         // Die Listen bleiben, wo sie sind (ältere Geräte sehen dieselbe Reihenfolge der Listen).
         assertTrue(moves.lists.isEmpty())
-        assertEquals(setOf(unread, groups), moves.builtin.keys)
+        assertEquals(setOf(unread, groups), moves.fixed.keys)
         // Schon so: nichts.
         assertTrue(ChatFilterOrder.reorder(lists, emptyMap(), listOf(unread, favorites, groups, family, work)).isEmpty())
     }
