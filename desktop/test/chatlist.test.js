@@ -186,3 +186,59 @@ test('Stufe 53: Listen ordnen – „Nach links“ bzw. „Nach rechts“ am Chi
   assert.equal(LS.moved(LISTS, 'gibts-nicht', 1), null);
   assert.equal(LS.moved([], FAMILY, 1), null);
 });
+
+// ------------------------------------------------------------ Stufe 54: alle Filter-Chips sortierbar (devices.ChatFilterOrder)
+
+test('Stufe 54: „chatFilterOrder“ und „chatFilterHide“ – ältere Handys ordnen nur die Listen', () => {
+  assert.ok(C.API_LEVEL >= 54);
+  assert.equal(C.FEATURE_LEVEL.chatFilters, 54);
+  assert.equal(C.requiredLevel('chatFilterOrder'), 54);
+  assert.equal(C.requiredLevel('chatFilterHide'), 54);
+  assert.ok(!C.supports(53, 'chatFilters') && C.supports(54, 'chatFilters'));
+  assert.equal(L.keyOf('unread'), '@unread');
+  assert.equal(L.keyOf('all'), null, '„Alle“ steht immer vorn');
+  assert.equal(L.builtinOf('@groups'), 'groups');
+  assert.equal(L.builtinOf('@archiv'), null);
+  assert.equal(L.builtinOf(FAMILY), null);
+});
+
+test('Reihenfolge vom Handy: eingebaute und Listen gemeinsam; ohne filters wie bisher', () => {
+  const keys = (entries) => entries.map((e) => e.key);
+  // Ältere Handys (keine filters): eingebaute vorn, dann die Listen.
+  assert.deepEqual(LS.fullOrder(LISTS, null), ['@unread', '@favorites', '@groups', FAMILY, WORK]);
+  // Die Liste vor „Ungelesen“, „Gruppen“ zwischen den Listen.
+  const filters = { order: [FAMILY, '@unread', '@favorites', WORK, '@groups'], hidden: [] };
+  const entries = LS.chipOrder(LISTS, filters);
+  assert.deepEqual(keys(entries), [FAMILY, '@unread', '@favorites', WORK, '@groups']);
+  assert.equal(entries[0].list.name, 'Familie');
+  assert.equal(entries[1].builtin, 'unread');
+  // Unbekannte und doppelte fallen weg; was fehlt: eingebaute vorn, Listen hinten.
+  assert.deepEqual(LS.fullOrder(LISTS, { order: [WORK, 'gibts-nicht', WORK, '@groups'] }), ['@unread', '@favorites', WORK, '@groups', FAMILY]);
+});
+
+test('Ausgeblendete eingebaute: kein Chip, gewählt gilt „Alle“ (gemerkt bleibt er)', () => {
+  const filters = { order: ['@unread', '@favorites', '@groups', FAMILY, WORK], hidden: ['@groups', '@favorites', FAMILY, '@archiv'] };
+  assert.deepEqual(LS.hiddenOf(filters), ['@favorites', '@groups'], 'nur eingebaute');
+  assert.deepEqual(
+    LS.chipOrder(LISTS, filters).map((e) => e.key),
+    ['@unread', FAMILY, WORK],
+  );
+  assert.equal(L.activeFilter('groups', LISTS, LS.hiddenOf(filters)), 'all');
+  assert.equal(L.activeFilter('unread', LISTS, LS.hiddenOf(filters)), 'unread');
+  assert.equal(L.activeFilter(`list:${FAMILY}`, LISTS, LS.hiddenOf(filters)), `list:${FAMILY}`, 'Listen blendet man nicht aus');
+  assert.equal(L.activeFilter('groups', LISTS), 'groups', 'ohne hidden wie bisher');
+  assert.deepEqual(LS.hiddenOf(null), []);
+});
+
+test('„Nach links/rechts“ an jedem Chip: springt am sichtbaren Nachbarn vorbei, am Rand gesperrt', () => {
+  const order = ['@unread', '@favorites', '@groups', FAMILY];
+  assert.deepEqual(LS.movedKey(order, [], FAMILY, -1), ['@unread', '@favorites', FAMILY, '@groups']);
+  // Die einzige Liste mit einem Schritt vor „Ungelesen“, wenn Favoriten und Gruppen ausgeblendet sind.
+  assert.deepEqual(LS.movedKey(order, ['@favorites', '@groups'], FAMILY, -1), [FAMILY, '@unread', '@favorites', '@groups']);
+  assert.deepEqual(LS.movedKey(order, [], '@unread', 1), ['@favorites', '@unread', '@groups', FAMILY]);
+  assert.equal(LS.movedKey(order, [], '@unread', -1), null, 'vor „Alle“ geht nichts');
+  assert.equal(LS.movedKey(order, [], FAMILY, 1), null, 'schon hinten');
+  assert.equal(LS.movedKey(order, ['@groups'], '@groups', -1), null, 'ausgeblendet');
+  assert.equal(LS.movedKey(order, [], 'gibts-nicht', 1), null);
+  assert.deepEqual(LS.BUILTIN_KEYS, ['@unread', '@favorites', '@groups']);
+});

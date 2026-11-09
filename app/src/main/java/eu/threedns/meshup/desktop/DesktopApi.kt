@@ -434,7 +434,7 @@ internal class DesktopApi(
         }
         "chatSet" -> chatSet(request)
         // Stufe 45: eigene Listen der Chatliste (DesktopChatLists, data.ChatLists) – wie die Chips über der Chatliste der App.
-        DesktopChatLists.REQUEST -> obj("lists" to chatListsJson())
+        DesktopChatLists.REQUEST -> obj("lists" to chatListsJson(), "filters" to chatFiltersJson())
         DesktopChatLists.SET -> chatListSet(request)
         DesktopChatLists.DELETE -> {
             if (!chatListsOrFail().delete(request.str(DesktopChatLists.FIELD) ?: fail(R.string.desktop_error_bad_request))) fail(R.string.desktop_error_list_not_found)
@@ -444,6 +444,16 @@ internal class DesktopApi(
         // Stufe 53: Reihenfolge der Listen („Nach links/rechts“ am Chip).
         DesktopChatLists.ORDER -> {
             chatListsOrFail().reorder(DesktopChatLists.order(request) ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
+        // Stufe 54: alle Filter-Chips gemeinsam ordnen, eingebaute aus- bzw. einblenden (devices.ChatFilterOrder).
+        DesktopChatLists.FILTER_ORDER -> {
+            chatListsOrFail().reorderFilters(DesktopChatLists.filterOrder(request) ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
+        DesktopChatLists.FILTER_HIDE -> {
+            val (filter, hidden) = DesktopChatLists.filterHide(request) ?: fail(R.string.desktop_error_bad_request)
+            chatListsOrFail().setFilterHidden(filter, hidden)
             obj()
         }
         // Stufe 14: Menü zum Chat in der Chatliste (DesktopChatActions).
@@ -956,6 +966,12 @@ internal class DesktopApi(
         return DesktopChatLists.json(lists.all(), db.chatLists().members(), desktopChatIds())
     }
 
+    /** Stufe 54: Reihenfolge aller sortierbaren Filter-Chips und die ausgeblendeten eingebauten. */
+    private suspend fun chatFiltersJson(): JsonObject {
+        val lists = chatListsOrFail()
+        return DesktopChatLists.filtersJson(lists.filterOrder.first(), lists.hiddenFilters.first())
+    }
+
     /**
      * Stufe 45: Liste anlegen (ohne `list`) bzw. ändern – Name, Emoji, Farbe und auf Wunsch genau diese Chats. Was der Computer
      * nicht sieht (gesperrte Chats, solche, die es hier noch nicht gibt), bleibt in der Liste (devices.ChatListSync.keepHidden).
@@ -985,14 +1001,21 @@ internal class DesktopApi(
         return obj()
     }
 
-    /** Stufe 45: Listen an den Computer – gleich beim Verbinden und bei jeder Änderung (auch wenn ein Chat dazukommt oder geht). */
+    /**
+     * Stufe 45: Listen an den Computer – gleich beim Verbinden und bei jeder Änderung (auch wenn ein Chat dazukommt oder geht);
+     * seit Stufe 54 mit `filters` (Reihenfolge aller Filter-Chips, ausgeblendete eingebaute).
+     */
     suspend fun pushChatLists(session: Session) {
         val lists = chatLists ?: return
-        combine(lists.lists, lists.members, repo.sharedChatList) { l, m, rows -> Triple(l, m, rows) }
+        val filters = combine(lists.filterOrder, lists.hiddenFilters) { order, hidden -> order to hidden }
+        combine(lists.lists, lists.members, repo.sharedChatList, filters) { l, m, rows, f -> Triple(l, m, rows) to f }
             .paced()
-            .map { (l, m, rows) -> DesktopChatLists.json(l, m, rows.filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }) }
+            .map { (t, f) ->
+                val (l, m, rows) = t
+                DesktopChatLists.json(l, m, rows.filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }) to DesktopChatLists.filtersJson(f.first, f.second)
+            }
             .distinctUntilChanged()
-            .collect { session.send(event(DesktopChatLists.EVENT, "lists" to it)) }
+            .collect { (l, f) -> session.send(event(DesktopChatLists.EVENT, "lists" to l, "filters" to f)) }
     }
 
     // ---------------------------------------------------------------- Ereignisse

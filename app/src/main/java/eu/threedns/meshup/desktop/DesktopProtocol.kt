@@ -368,13 +368,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `communityCmds` `remove`, Bridge-Link 1.29), Bilder nicht beigetretener Gruppen in `groups` (`avatarId`)
  *     ([DesktopCommunities]). Ältere Handys: nichts davon (phonecompat.js, `chatListOrder`, `communityDissolve`,
  *     `communityRemove`, `communityGroupAvatars`).
+ * 54. Alle Filter-Chips sortierbar wie bei WhatsApp ([DesktopChatLists], devices.ChatFilterOrder): „chatLists“ und das Ereignis
+ *     tragen `filters` {order, hidden} – „Ungelesen“, „Favoriten“, „Gruppen“ (`@unread`, `@favorites`, `@groups`) und die
+ *     Listen in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute; „chatFilterOrder“ {order} ordnet alle gemeinsam,
+ *     „chatFilterHide“ {filter, hidden} blendet einen eingebauten aus bzw. ein. Ältere Handys: nur die Listen lassen sich
+ *     ordnen (Stufe 53), die eingebauten stehen vorn (phonecompat.js, `chatFilters`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 53
+    const val API_LEVEL = 54
     const val VERSION = 1
     const val CALLS = 1
 

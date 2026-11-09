@@ -2,6 +2,7 @@ package eu.threedns.meshup.desktop
 
 import eu.threedns.meshup.data.db.ChatListEntity
 import eu.threedns.meshup.data.db.ChatListMemberEntity
+import eu.threedns.meshup.devices.ChatFilterOrder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +23,12 @@ import kotlinx.serialization.json.contentOrNull
  *  - [ADD] `{list, chat, on}` → `{}` nimmt einen Chat auf bzw. heraus („Zu Liste hinzufügen“ im Menü zum Chat).
  *  - [ORDER] `{lists: [ID…]}` → `{}` (seit Stufe [ORDER_API]): neue Reihenfolge der Chips („Nach links/rechts“); fehlende
  *    Listen bleiben dahinter, unbekannte fallen weg (data.ChatLists.reorder) – gilt auch auf den anderen eigenen Handys.
+ *  - Seit Stufe [FILTERS_API] (alle Filter-Chips sortierbar wie bei WhatsApp, devices.ChatFilterOrder): Antwort und Ereignis
+ *    tragen dazu `filters` {order: [Schlüssel…], hidden: [Schlüssel…]} ([filtersJson]) – `order` = eingebaute (`@unread`,
+ *    `@favorites`, `@groups`) und IDs der Listen in der Reihenfolge der Chips nach „Alle“ (ausgeblendete eingeschlossen),
+ *    `hidden` = ausgeblendete eingebaute. [FILTER_ORDER] `{order: [Schlüssel…]}` → `{}` ordnet alle gemeinsam
+ *    (data.ChatLists.reorderFilters), [FILTER_HIDE] `{filter, hidden}` → `{}` blendet einen eingebauten aus bzw. ein. Ältere
+ *    Computer überlesen `filters` und zeigen die eingebauten vorn.
  *
  * Die Liste heißt in Anfragen und Antworten `list`, nicht `id` – `id` ist die Kennung der Anfrage selbst (DesktopProtocol).
  *
@@ -40,6 +47,12 @@ internal object DesktopChatLists {
 
     /** Ab dieser Stufe kennt das Handy [ORDER] (phonecompat.js, Funktion `chatListOrder`). */
     const val ORDER_API = 53
+
+    const val FILTER_ORDER = "chatFilterOrder"
+    const val FILTER_HIDE = "chatFilterHide"
+
+    /** Ab dieser Stufe: `filters`, [FILTER_ORDER] und [FILTER_HIDE] (phonecompat.js, Funktion `chatFilters`). */
+    const val FILTERS_API = 54
     const val EVENT = "chatLists"
 
     /** Feld mit der ID der Liste in Anfragen und Antworten. */
@@ -62,6 +75,26 @@ internal object DesktopChatLists {
                 )
             },
         )
+    }
+
+    /** `filters` für den Computer: alle sortierbaren Chips in ihrer Reihenfolge und die ausgeblendeten eingebauten. */
+    fun filtersJson(order: List<String>, hidden: Set<String>): JsonObject = obj(
+        "order" to JsonArray(order.map { JsonPrimitive(it) }),
+        "hidden" to JsonArray(ChatFilterOrder.BUILTIN.filter { it in hidden }.map { JsonPrimitive(it) }),
+    )
+
+    /** Schlüssel für „chatFilterOrder“ in der gewünschten Reihenfolge; null = unbrauchbar. */
+    fun filterOrder(request: JsonObject): List<String>? {
+        val raw = request["order"] as? JsonArray ?: return null
+        if (raw.size > eu.threedns.meshup.devices.ChatListSync.MAX_LISTS + ChatFilterOrder.BUILTIN.size) return null
+        return raw.map { (it as? JsonPrimitive)?.contentOrNull?.takeIf { key -> ChatFilterOrder.validKey(key) } ?: return null }
+    }
+
+    /** Filter und „ausgeblendet“ für „chatFilterHide“; null = unbrauchbar (nur eingebaute lassen sich ausblenden). */
+    fun filterHide(request: JsonObject): Pair<String, Boolean>? {
+        val filter = request.str("filter")?.takeIf { ChatFilterOrder.isBuiltin(it) } ?: return null
+        val hidden = request.bool("hidden") ?: return null
+        return filter to hidden
     }
 
     /** Was „chatListSet“ will; null = unbrauchbar (BAD_REQUEST). `chats` null = unverändert. */

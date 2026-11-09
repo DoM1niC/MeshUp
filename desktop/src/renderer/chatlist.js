@@ -11,6 +11,8 @@
  *    Ungelesen-Zahl). Ein gewählter Netz-Chip gilt statt des Filters; ein zweiter Klick nimmt ihn zurück.
  *  - Eigene Listen (Stufe 45, chatlists.js): nach „Gruppen“ ein Chip je Liste; gewählt ist der Filter „list:<ID>“ (gemerkt wie
  *    die übrigen) – er zeigt die Chats, deren lists die ID nennt. Gibt es die Liste nicht (mehr), gilt „Alle“ ([activeFilter]).
+ *  - Ab Stufe 54 stehen Ungelesen, Favoriten, Gruppen und die Listen in einer Reihenfolge vom Handy (chatlists.js chipOrder);
+ *    eingebaute lassen sich ausblenden – ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
  */
 (function (root, factory) {
   const rules = factory();
@@ -21,6 +23,10 @@
   const FILTERS = Object.freeze(['all', 'unread', 'favorites', 'groups']);
   /** Filter einer eigenen Liste: „list:“ und ihre ID. */
   const LIST_PREFIX = 'list:';
+  /** Schlüssel der eingebauten Filter in der Reihenfolge vom Handy (Stufe 54, devices.ChatFilterOrder): „unread“ → „@unread“. */
+  const keyOf = (filter) => (FILTERS.includes(filter) && filter !== 'all' ? `@${filter}` : null);
+  /** Umkehrung: „@unread“ → „unread“ (oder null). */
+  const builtinOf = (key) => (typeof key === 'string' && key.startsWith('@') && keyOf(key.slice(1)) === key ? key.slice(1) : null);
 
   /** ID der Liste im Filter (oder null). */
   function listOf(filter) {
@@ -34,11 +40,12 @@
 
   /**
    * Filter, der wirklich gilt: Eine Liste nur, solange es sie gibt (lists = Listen vom Handy; null = noch nicht geladen – dann
-   * bleibt sie, die Chats tragen ihre Listen ohnehin), sonst „Alle“.
+   * bleibt sie, die Chats tragen ihre Listen ohnehin), ein eingebauter nur, solange er nicht ausgeblendet ist (hidden =
+   * Schlüssel wie „@groups“, Stufe 54), sonst „Alle“.
    */
-  function activeFilter(filter, lists) {
+  function activeFilter(filter, lists, hidden = []) {
     const id = listOf(filter);
-    if (!id) return FILTERS.includes(filter) ? filter : 'all';
+    if (!id) return FILTERS.includes(filter) && !(Array.isArray(hidden) && hidden.includes(keyOf(filter))) ? filter : 'all';
     if (lists == null) return filter;
     return (Array.isArray(lists) ? lists : []).some((l) => l?.id === id) ? filter : 'all';
   }
@@ -111,5 +118,5 @@
     return net && networks(chats).some((n) => n.network === net) ? net : null;
   }
 
-  return Object.freeze({ FILTERS, LIST_PREFIX, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+  return Object.freeze({ FILTERS, LIST_PREFIX, keyOf, builtinOf, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
 });

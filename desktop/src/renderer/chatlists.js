@@ -10,6 +10,10 @@
  *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“, ab Stufe 53 „Nach links“ und „Nach
  *    rechts“ (Reihenfolge der Chips, „chatListOrder“ – gilt auf allen eigenen Handys) und „Liste löschen“ (mit Rückfrage).
  *    Gewählt ist der Filter „list:<ID>“ (chatlist.js), gemerkt wie die übrigen in localStorage chatFilter.
+ *  - Ab Stufe 54 wie bei WhatsApp alle Chips nach „Alle“ sortierbar (devices.ChatFilterOrder auf dem Handy): Ungelesen,
+ *    Favoriten, Gruppen und die Listen stehen in der Reihenfolge vom Handy (filters.order, [chipOrder]); „Nach links/rechts“
+ *    an jedem dieser Chips ordnet alle gemeinsam („chatFilterOrder“), eingebaute lassen sich über ihr Menü ausblenden
+ *    („chatFilterHide“) – das Menü eines eingebauten und das von „Alle“ blenden sie wieder ein.
  *  - „Neue Liste erstellen“ bzw. „Liste bearbeiten“ in der Seitenleiste (S.sideMode 'listEdit', Gruppenstil der
  *    Einstellungen): Listenname mit Emoji-Knopf und Farbpunkt (zehn feste Farben), „Vorschläge“ (nur beim Erstellen),
  *    „Enthalten“ mit „Personen oder Gruppen hinzufügen“ (alle Chats der Liste) und den gewählten Chats; unten „Liste erstellen“
@@ -93,6 +97,53 @@
     return { ...(draft.id ? { list: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
   }
 
+  /** Eingebaute Filter in ihrer Standard-Reihenfolge (Schlüssel wie auf dem Handy, devices.ChatFilterOrder). */
+  const BUILTIN_KEYS = Object.freeze(['@unread', '@favorites', '@groups']);
+
+  /** Ausgeblendete eingebaute laut Handy (filters.hidden; ohne filters: keine). */
+  function hiddenOf(filters) {
+    return Array.isArray(filters?.hidden) ? BUILTIN_KEYS.filter((k) => filters.hidden.includes(k)) : [];
+  }
+
+  /**
+   * Alle sortierbaren Chips nach „Alle“ (Schlüssel, ausgeblendete eingeschlossen): die Reihenfolge vom Handy (filters.order,
+   * Stufe 54); was darin fehlt, wie bisher – eingebaute vorn, Listen hinten. Ohne filters (ältere Handys) die eingebauten,
+   * dann die Listen in ihrer Reihenfolge.
+   */
+  function fullOrder(lists, filters) {
+    const ids = (Array.isArray(lists) ? lists : []).map((l) => l.id);
+    const known = new Set([...BUILTIN_KEYS, ...ids]);
+    const out = [];
+    for (const k of Array.isArray(filters?.order) ? filters.order : []) if (known.has(k) && !out.includes(k)) out.push(k);
+    return [...BUILTIN_KEYS.filter((k) => !out.includes(k)), ...out, ...ids.filter((k) => !out.includes(k))];
+  }
+
+  /** Chips nach „Alle“ ohne die ausgeblendeten: [{key, builtin: 'unread'}] bzw. [{key, list}]. */
+  function chipOrder(lists, filters) {
+    const byId = new Map((Array.isArray(lists) ? lists : []).map((l) => [l.id, l]));
+    const hidden = hiddenOf(filters);
+    return fullOrder(lists, filters)
+      .filter((k) => !hidden.includes(k))
+      .map((k) => (BUILTIN_KEYS.includes(k) ? { key: k, builtin: k.slice(1) } : { key: k, list: byId.get(k) }));
+  }
+
+  /**
+   * „Nach links“ (delta -1) bzw. „Nach rechts“ (+1) für den Chip key (Stufe 54): die ganze neue Reihenfolge (order = alle
+   * Schlüssel, ausgeblendete eingeschlossen) – der Chip springt am sichtbaren Nachbarn vorbei; null = geht nicht (am Rand,
+   * ausgeblendet, unbekannt).
+   */
+  function movedKey(order, hidden, key, delta) {
+    const full = Array.isArray(order) ? order : [];
+    const off = new Set(Array.isArray(hidden) ? hidden : []);
+    const shown = full.filter((k) => !off.has(k));
+    const from = shown.indexOf(key);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= shown.length || to === from) return null;
+    const rest = full.filter((k) => k !== key);
+    rest.splice(rest.indexOf(shown[to]) + (delta > 0 ? 1 : 0), 0, key);
+    return rest;
+  }
+
   /** Reihenfolge nach „Nach links“ (delta -1) bzw. „Nach rechts“ (+1) für Liste id: IDs aller Listen; null = geht nicht (am Rand). */
   function moved(lists, id, delta) {
     const ids = (Array.isArray(lists) ? lists : []).map((l) => l.id);
@@ -103,7 +154,29 @@
     return ids;
   }
 
-  return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request, moved });
+  return Object.freeze({
+    COLORS,
+    COLOR_NAMES,
+    DEFAULT_COLOR,
+    MAX_NAME,
+    SUGGESTIONS,
+    BUILTIN_KEYS,
+    colorOf,
+    colorName,
+    cleanName,
+    label,
+    nextColor,
+    suggestions,
+    draftOf,
+    canSave,
+    inList,
+    request,
+    moved,
+    hiddenOf,
+    fullOrder,
+    chipOrder,
+    movedKey,
+  });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
@@ -117,6 +190,8 @@ function addChatListIcons() {
     boxOff: 'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z',
     listLeft: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
     listRight: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+    eyeOff:
+      'M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78 3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z',
   });
 }
 
@@ -131,15 +206,20 @@ function hTint(color, tag, attrs, ...children) {
 async function loadChatLists() {
   if (!canUse('chatLists')) return;
   try {
-    onChatListsEvent((await api.rpc('chatLists')).lists);
+    const r = await api.rpc('chatLists');
+    onChatListsEvent(r.lists, r.filters);
   } catch {
     // Beim nächsten Ereignis „chatLists“ bzw. Verbinden noch einmal.
   }
 }
 
-/** Listen vom Handy (Antwort bzw. Ereignis „chatLists“): Chips und Liste nachziehen; die offene Seite einer gelöschten schließt. */
-function onChatListsEvent(lists) {
+/**
+ * Listen vom Handy (Antwort bzw. Ereignis „chatLists“): Chips und Liste nachziehen; die offene Seite einer gelöschten schließt.
+ * filters (ab Stufe 54): Reihenfolge aller Chips nach „Alle“ und ausgeblendete eingebaute – ältere Handys schicken keine.
+ */
+function onChatListsEvent(lists, filters = null) {
   S.chatLists = Array.isArray(lists) ? lists : [];
+  S.chatFilters = filters && typeof filters === 'object' ? filters : null;
   if (S.sideMode === 'listEdit' && S.listDraft?.id && !S.chatLists.some((l) => l.id === S.listDraft.id)) {
     closeChatListEditor();
     return;
@@ -152,27 +232,39 @@ function shownChatLists() {
   return canUse('chatLists') && Array.isArray(S.chatLists) ? S.chatLists : [];
 }
 
-/** Chips der eigenen Listen; on = gewählt (Filter „list:<ID>“). */
-function chatListChips(active) {
-  return shownChatLists().map((l) => {
-    const on = active === MeshChatList.LIST_PREFIX + l.id;
-    return hTint(
-      MeshChatLists.colorOf(l.color),
-      'button',
-      {
-        class: `chip list-chip${on ? ' on' : ''}`,
-        'aria-pressed': String(on),
-        'data-list': l.id,
-        onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
-        oncontextmenu: (e) => {
-          e.preventDefault();
-          openChatListChipMenu(l, e);
-        },
+/** Kann das Handy alle Chips gemeinsam ordnen und eingebaute ausblenden (Stufe 54)? */
+const canOrderAllChips = () => canUse('chatFilters') && canUse('chatLists');
+
+/** Reihenfolge aller Chips nach „Alle“ und die ausgeblendeten – wie die Chips sie gerade zeigen. */
+function chatFiltersNow() {
+  const filters = canOrderAllChips() ? S.chatFilters : null;
+  return { order: MeshChatLists.fullOrder(shownChatLists(), filters), hidden: MeshChatLists.hiddenOf(filters) };
+}
+
+/** Chips nach „Alle“ (chatlist.js/app.js filterChips): eingebaute und Listen in ihrer Reihenfolge, ohne ausgeblendete. */
+function chatFilterEntries() {
+  return MeshChatLists.chipOrder(shownChatLists(), canOrderAllChips() ? S.chatFilters : null);
+}
+
+/** Chip einer eigenen Liste; active = gewählter Filter (on bei „list:<ID>“). */
+function chatListChip(l, active) {
+  const on = active === MeshChatList.LIST_PREFIX + l.id;
+  return hTint(
+    MeshChatLists.colorOf(l.color),
+    'button',
+    {
+      class: `chip list-chip${on ? ' on' : ''}`,
+      'aria-pressed': String(on),
+      'data-list': l.id,
+      onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
+      oncontextmenu: (e) => {
+        e.preventDefault();
+        openChatListChipMenu(l, e);
       },
-      on ? icon('check', 'chip-icon') : l.emoji ? null : h('span', { class: 'list-dot' }),
-      h('span', {}, MeshChatLists.label(l)),
-    );
-  });
+    },
+    on ? icon('check', 'chip-icon') : l.emoji ? null : h('span', { class: 'list-dot' }),
+    h('span', {}, MeshChatLists.label(l)),
+  );
 }
 
 /** „+“ am Ende der Chips: „Neue Liste“ (gesperrt mit Hinweis, solange das Handy keine Listen kennt). */
@@ -182,37 +274,27 @@ function newChatListChip() {
   return h('button', { class: 'chip chip-add', id: 'chip-new-list', title, 'aria-label': title, disabled: !ok || !S.app?.connected, onclick: () => openChatListEditor() }, icon('add', 'chip-icon'));
 }
 
-/** Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, nach links bzw. rechts (Stufe 53), löschen. */
-function openChatListChipMenu(list, e) {
-  closeFloating();
-  addChatListIcons();
-  const item = (iconName, label, run, danger = false, off = false) =>
-    h(
-      'button',
-      {
-        role: 'menuitem',
-        class: danger ? 'danger' : null,
-        disabled: !S.app?.connected || off,
-        onclick: () => {
-          closeFloating();
-          run();
-        },
+/** Eintrag eines Chip-Menüs (schließt das Menü und führt run aus); off = gesperrt. */
+function chipMenuItem(iconName, label, run, { danger = false, off = false, action = null } = {}) {
+  return h(
+    'button',
+    {
+      role: 'menuitem',
+      class: danger ? 'danger' : null,
+      'data-action': action,
+      disabled: !S.app?.connected || off,
+      onclick: () => {
+        closeFloating();
+        run();
       },
-      icon(iconName),
-      h('span', {}, label),
-    );
-  const menu = h(
-    'div',
-    { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
-    item('edit', t('list_edit'), () => openChatListEditor(list.id)),
-    ...(canUse('chatListOrder') && shownChatLists().length > 1
-      ? [
-          item('listLeft', t('list_move_left'), () => moveChatList(list.id, -1), false, !MeshChatLists.moved(shownChatLists(), list.id, -1)),
-          item('listRight', t('list_move_right'), () => moveChatList(list.id, 1), false, !MeshChatLists.moved(shownChatLists(), list.id, 1)),
-        ]
-      : []),
-    item('delete', t('list_delete'), () => confirmDeleteChatList(list), true),
+    },
+    icon(iconName),
+    h('span', {}, label),
   );
+}
+
+/** Menü an einem Chip zeigen: am Mauszeiger (Rechtsklick) bzw. unter dem Chip anchor; Escape schließt. */
+function showChipMenu(menu, e, anchor) {
   menu.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
       ev.preventDefault();
@@ -220,17 +302,93 @@ function openChatListChipMenu(list, e) {
     }
   });
   if (e && e.button === 2) placeAtPoint(menu, { x: e.clientX, y: e.clientY });
-  else placeNear(menu, e?.currentTarget || document.querySelector(`.list-chip[data-list="${list.id}"]`), false);
+  else placeNear(menu, e?.currentTarget || anchor, false);
   menu.focus({ preventScroll: true });
+}
+
+/** „Nach links“ und „Nach rechts“ für den Chip key (Stufe 54: alle Chips nach „Alle“ gemeinsam). */
+function chipMoveItems(key) {
+  const now = chatFiltersNow();
+  return [
+    chipMenuItem('listLeft', t('list_move_left'), () => moveChatFilter(key, -1), { off: !MeshChatLists.movedKey(now.order, now.hidden, key, -1), action: 'left' }),
+    chipMenuItem('listRight', t('list_move_right'), () => moveChatFilter(key, 1), { off: !MeshChatLists.movedKey(now.order, now.hidden, key, 1), action: 'right' }),
+  ];
+}
+
+/** „„Gruppen“ einblenden“ je ausgeblendetem eingebauten Filter (Stufe 54). */
+function chipShowItems() {
+  return chatFiltersNow().hidden.map((k) =>
+    chipMenuItem('eye', t('filter_show', { name: t(`filter_${MeshChatList.builtinOf(k)}`) }), () => setChatFilterHidden(k, false), { action: `show:${k}` }),
+  );
+}
+
+/**
+ * Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, nach links bzw. rechts (Stufe 53 unter den Listen, ab
+ * Stufe 54 unter allen Chips nach „Alle“), löschen.
+ */
+function openChatListChipMenu(list, e) {
+  closeFloating();
+  addChatListIcons();
+  let moves = [];
+  if (canOrderAllChips()) moves = chipMoveItems(list.id);
+  else if (canUse('chatListOrder') && shownChatLists().length > 1) {
+    moves = [
+      chipMenuItem('listLeft', t('list_move_left'), () => moveChatList(list.id, -1), { off: !MeshChatLists.moved(shownChatLists(), list.id, -1), action: 'left' }),
+      chipMenuItem('listRight', t('list_move_right'), () => moveChatList(list.id, 1), { off: !MeshChatLists.moved(shownChatLists(), list.id, 1), action: 'right' }),
+    ];
+  }
+  const menu = h(
+    'div',
+    { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
+    chipMenuItem('edit', t('list_edit'), () => openChatListEditor(list.id), { action: 'edit' }),
+    ...moves,
+    chipMenuItem('delete', t('list_delete'), () => confirmDeleteChatList(list), { danger: true, action: 'delete' }),
+  );
+  showChipMenu(menu, e, document.querySelector(`.list-chip[data-list="${list.id}"]`));
+}
+
+/**
+ * Rechtsklick auf „Ungelesen“, „Favoriten“ bzw. „Gruppen“ (ab Stufe 54; ältere Handys: kein Menü): nach links bzw. rechts,
+ * ausblenden und – falls andere ausgeblendet sind – diese wieder einblenden.
+ */
+function openFilterChipMenu(key, e) {
+  if (!canOrderAllChips()) return;
+  e?.preventDefault();
+  closeFloating();
+  addChatListIcons();
+  const builtin = MeshChatList.builtinOf(key);
+  const shows = chipShowItems();
+  const menu = h(
+    'div',
+    { class: 'menu with-icons filter-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': t(`filter_${builtin}`), 'data-filter': builtin },
+    ...chipMoveItems(key),
+    chipMenuItem('eyeOff', t('filter_hide'), () => setChatFilterHidden(key, true), { action: 'hide' }),
+    shows.length ? h('div', { class: 'menu-sep', role: 'separator' }) : null,
+    ...shows,
+  );
+  showChipMenu(menu, e, document.querySelector(`#chat-filters .chip[data-filter="${builtin}"]`));
+}
+
+/** Rechtsklick auf „Alle“ (ab Stufe 54): ausgeblendete eingebaute wieder einblenden – ohne ausgeblendete kein Menü. */
+function openAllChipMenu(e) {
+  if (!canOrderAllChips()) return;
+  const shows = chipShowItems();
+  if (!shows.length) return;
+  e?.preventDefault();
+  closeFloating();
+  addChatListIcons();
+  const menu = h('div', { class: 'menu with-icons filter-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': t('filter_all'), 'data-filter': 'all' }, ...shows);
+  showChipMenu(menu, e, document.querySelector('#chat-filters .chip[data-filter="all"]'));
 }
 
 /**
  * Liste eine Stelle nach links bzw. rechts (Stufe 53, „chatListOrder“): gleich hier umgestellt, das Handy bestätigt mit dem
- * Ereignis „chatLists“ (und gleicht die anderen eigenen Handys ab).
+ * Ereignis „chatLists“ (und gleicht die anderen eigenen Handys ab). Ab Stufe 54 wie jeder Chip ([moveChatFilter]).
  */
 async function moveChatList(id, delta) {
+  if (canOrderAllChips()) return moveChatFilter(id, delta);
   const order = MeshChatLists.moved(shownChatLists(), id, delta);
-  if (!order) return;
+  if (!order) return undefined;
   const before = S.chatLists;
   S.chatLists = order.map((x) => before.find((l) => l.id === x)).filter(Boolean);
   renderChatList();
@@ -238,6 +396,45 @@ async function moveChatList(id, delta) {
     await api.rpc('chatListOrder', { lists: order });
   } catch (e) {
     S.chatLists = before;
+    renderChatList();
+    toast(errorText(e));
+  }
+  return undefined;
+}
+
+/**
+ * Chip key (eingebauter „@unread“ … bzw. ID einer Liste) eine Stelle nach links bzw. rechts (Stufe 54, „chatFilterOrder“ mit
+ * der ganzen Reihenfolge): gleich hier umgestellt, das Handy bestätigt mit „chatLists“ und gleicht die anderen Handys ab.
+ */
+async function moveChatFilter(key, delta) {
+  const now = chatFiltersNow();
+  const order = MeshChatLists.movedKey(now.order, now.hidden, key, delta);
+  if (!order) return;
+  const before = S.chatFilters;
+  S.chatFilters = { order, hidden: now.hidden };
+  renderChatList();
+  try {
+    await api.rpc('chatFilterOrder', { order });
+  } catch (e) {
+    S.chatFilters = before;
+    renderChatList();
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Eingebauten Filter key aus- bzw. einblenden (Stufe 54, „chatFilterHide“) – auf allen eigenen Handys. Ist er gerade gewählt,
+ * gilt „Alle“ (chatlist.js activeFilter).
+ */
+async function setChatFilterHidden(key, hidden) {
+  const now = chatFiltersNow();
+  const before = S.chatFilters;
+  S.chatFilters = { order: now.order, hidden: hidden ? [...new Set([...now.hidden, key])] : now.hidden.filter((k) => k !== key) };
+  renderChatList();
+  try {
+    await api.rpc('chatFilterHide', { filter: key, hidden });
+  } catch (e) {
+    S.chatFilters = before;
     renderChatList();
     toast(errorText(e));
   }

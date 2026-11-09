@@ -232,6 +232,11 @@
  *      Communitys in „chats“ mit dissolved), removeInfo {chat, member} und removeMember {chat, member, groups?, ban?} (aus der
  *      Community entfernen; members mit canRemove), avatarId an groups (Bilder nicht beigetretener Gruppen). Ältere Handys:
  *      nichts davon
+ *  54  Alle Filter-Chips sortierbar wie bei WhatsApp (chatlists.js, chatlist.js; devices.ChatFilterOrder): „chatLists“ und das
+ *      Ereignis tragen filters {order, hidden} – Ungelesen, Favoriten, Gruppen (@unread, @favorites, @groups) und die Listen
+ *      in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute; „chatFilterOrder“ {order} ordnet alle gemeinsam
+ *      („Nach links/rechts“ an jedem Chip außer „Alle“), „chatFilterHide“ {filter, hidden} blendet einen eingebauten aus bzw.
+ *      ein (Menü am Chip, „Alle“ zeigt die ausgeblendeten). Ältere Handys: die eingebauten vorn, nur Listen ordnen (Stufe 53)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -241,7 +246,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 53;
+  const API_LEVEL = 54;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -282,6 +287,7 @@
   const LEVEL_46 = 'community';
   const LEVEL_52 = 'joinInvite';
   const LEVEL_53 = 'chatListOrder';
+  const LEVEL_54 = 'chatFilterOrder chatFilterHide';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -318,6 +324,7 @@
       ...LEVEL_46.split(' ').map((t) => [t, 46]),
       ...LEVEL_52.split(' ').map((t) => [t, 52]),
       ...LEVEL_53.split(' ').map((t) => [t, 53]),
+      ...LEVEL_54.split(' ').map((t) => [t, 54]),
     ]),
   );
 
@@ -431,6 +438,8 @@
     communityRemove: 53,
     // Bilder nicht beigetretener Gruppen auf der Seite einer Community (avatarId an „community“ groups).
     communityGroupAvatars: 53,
+    // Alle Filter-Chips ordnen (auch Ungelesen, Favoriten, Gruppen) und eingebaute ausblenden („chatFilterOrder“, „chatFilterHide“).
+    chatFilters: 54,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

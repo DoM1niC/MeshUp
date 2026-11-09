@@ -12,6 +12,11 @@
  *  - Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“ (Titel, „Speichern“, mit id) und „Liste löschen“ (Rückfrage), danach
  *    fällt der Filter auf „Alle“ zurück – auch, wenn die Liste anderswo gelöscht wird,
  *  - Stufe 53: „Nach links“ bzw. „Nach rechts“ am Listen-Chip („chatListOrder“ mit der neuen Reihenfolge, am Rand gesperrt),
+ *    eingebaute Chips ohne Menü, keine Anfrage der Stufe 54,
+ *  - Stufe 54 (alle Chips sortierbar wie bei WhatsApp): Chips in der Reihenfolge vom Handy (filters), die einzige Liste per
+ *    „Nach links“ vor „Ungelesen“ („chatFilterOrder“ mit allen Schlüsseln), Menü an „Ungelesen“/„Gruppen“ (nach links/rechts,
+ *    „Ausblenden“ → „chatFilterHide“), ausgeblendet kein Chip und der gewählte Filter fällt auf „Alle“ zurück, „Alle“ und die
+ *    übrigen eingebauten blenden ihn wieder ein,
  *  - Menü zum Chat: „Zu Liste hinzufügen“ mit Häkchen („chatListAdd“) und „Neue Liste“ mit dem Chat – auch im Archiv,
  *  - ein Handy mit Stufe 44: keine Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“.
  *
@@ -155,11 +160,13 @@ class Page {
 
 const WA = { network: 'whatsapp', netLabel: 'WhatsApp', peerKey: null };
 const FAMILY = '0b8a9c1e-1111-4222-8333-944445555666';
+/** Eingebaute Filter (devices.ChatFilterOrder) in ihrer Standard-Reihenfolge. */
+const BUILTIN = ['@unread', '@favorites', '@groups'];
 const COLORS = ['green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'amber', 'brown'];
 
 /**
  * Handy, das Listen und Chats wie DesktopApi.kt führt: chatLists, chatListSet, chatListDelete, chatListAdd (Stufe 45),
- * chatListOrder (Stufe 53) –
+ * chatListOrder (Stufe 53), ab Stufe 54 (state.api) filters, chatFilterOrder und chatFilterHide (data.ChatLists.reorderFilters) –
  * Chats tragen lists. Nach jeder Änderung kommen „chatLists“ und die Chatliste als Ereignis. Jede Anfrage landet in rpcs.
  */
 function simPhone() {
@@ -170,6 +177,10 @@ function simPhone() {
   const state = {
     rpcs: [],
     push: null,
+    api: 53,
+    // Stufe 54: alle Chips nach „Alle“ in einer Reihenfolge (eingebaute und Listen), ausgeblendete eingebaute.
+    order: [...BUILTIN, FAMILY],
+    hidden: [],
     lists: [{ id: FAMILY, name: 'Familie', emoji: '👪', color: 'pink' }],
     chats: [
       chat('g1', 'Schweden 2026', 3, { group: true, pinned: true, unread: 2, lists: [FAMILY] }),
@@ -182,6 +193,18 @@ function simPhone() {
   };
   const sorted = () => [...state.chats].sort((a, b) => b.pinned - a.pinned || b.lastTime - a.lastTime);
   const listsJson = () => state.lists.map((l) => ({ ...l, chats: state.chats.filter((c) => (c.lists || []).includes(l.id)).map((c) => c.id).sort() }));
+  // Wie ChatFilterOrder.order: was es gibt, in der Reihenfolge; fehlende Listen hinten.
+  const filtersJson = () => {
+    const ids = state.lists.map((l) => l.id);
+    const order = state.order.filter((k) => BUILTIN.includes(k) || ids.includes(k));
+    return { order: [...order, ...ids.filter((id) => !order.includes(id))], hidden: BUILTIN.filter((k) => state.hidden.includes(k)) };
+  };
+  // Listen in der Reihenfolge der Chips (wie die Datenbank nach position).
+  const syncLists = () => {
+    const order = filtersJson().order;
+    state.lists.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  };
+  const listsEvent = () => ({ t: 'event', e: 'chatLists', lists: listsJson(), ...(state.api >= 54 ? { filters: filtersJson() } : {}) });
   const setIn = (c, id, on) => {
     const ids = new Set(c.lists || []);
     if (on) ids.add(id);
@@ -191,7 +214,7 @@ function simPhone() {
   };
   const changed = () =>
     setTimeout(() => {
-      state.push?.({ t: 'event', e: 'chatLists', lists: listsJson() });
+      state.push?.(listsEvent());
       state.push?.({ t: 'event', e: 'chats', chats: sorted() });
     }, 120);
   const coded = (message, code) => Object.assign(new Error(message), { code });
@@ -201,6 +224,7 @@ function simPhone() {
     return l;
   };
   state.listsJson = listsJson;
+  state.listsEvent = listsEvent;
   state.sorted = sorted;
   /** Anderswo (anderes Handy) gelöscht: Liste weg, Ereignisse wie vom Handy. */
   state.deleteElsewhere = (id) => {
@@ -214,7 +238,7 @@ function simPhone() {
       case 'chats':
         return { chats: sorted() };
       case 'chatLists':
-        return { lists: listsJson() };
+        return { lists: listsJson(), ...(state.api >= 54 ? { filters: filtersJson() } : {}) };
       case 'chatListSet': {
         const name = String(req.name ?? '').trim();
         if (!name) throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
@@ -238,9 +262,29 @@ function simPhone() {
         return {};
       }
       case 'chatListOrder': {
-        // Wie data.ChatLists.reorder: die genannten in dieser Reihenfolge, fehlende dahinter, unbekannte fallen weg.
+        // Wie data.ChatLists.reorder: die genannten in dieser Reihenfolge, fehlende dahinter, unbekannte fallen weg – die
+        // eingebauten behalten ihren Platz.
         const wanted = (req.lists || []).map((id) => state.lists.find((l) => l.id === id)).filter(Boolean);
         state.lists = [...wanted, ...state.lists.filter((l) => !wanted.includes(l))];
+        const next = state.lists.map((l) => l.id);
+        state.order = filtersJson().order.map((k) => (BUILTIN.includes(k) ? k : next.shift()));
+        changed();
+        return {};
+      }
+      case 'chatFilterOrder': {
+        if (state.api < 54) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        // Wie data.ChatLists.reorderFilters: alle Schlüssel gemeinsam, fehlende dahinter, unbekannte fallen weg.
+        const known = filtersJson().order;
+        const wanted = (req.order || []).filter((k) => known.includes(k));
+        state.order = [...new Set([...wanted, ...known])];
+        syncLists();
+        changed();
+        return {};
+      }
+      case 'chatFilterHide': {
+        if (state.api < 54) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        if (!BUILTIN.includes(req.filter) || typeof req.hidden !== 'boolean') throw coded('Ungültige Anfrage', 'BAD_REQUEST');
+        state.hidden = req.hidden ? [...new Set([...state.hidden, req.filter])] : state.hidden.filter((k) => k !== req.filter);
         changed();
         return {};
       }
@@ -297,7 +341,7 @@ async function answerDialog(page, confirm) {
 
 // ------------------------------------------------------------------ Ablauf
 
-async function run(page, state, shots, reconnectOld) {
+async function run(page, state, shots, reconnect) {
   await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 6"), 15000);
   await waitFor('Listen geladen', () => page.eval("Array.isArray(S.chatLists) && S.chatLists.length === 1 && !!document.querySelector('.list-chip')"), 8000);
 
@@ -543,9 +587,111 @@ async function run(page, state, shots, reconnectOld) {
   state.push?.({ t: 'event', e: 'chats', chats: state.sorted() });
   await waitFor('wieder da', async () => (await rows(page)).length === 6, 3000).catch(() => null);
 
+  // ------------------------------------------------------------ Stufe 53: eingebaute ohne Menü, nichts von Stufe 54
+  await page.eval('closeFloating()');
+  await clickOn(page, '#chat-filters .chip[data-filter="unread"]', 'right');
+  await sleep(300);
+  check('Stufe 53: Rechtsklick auf „Ungelesen“ öffnet kein Menü', !(await page.eval("!!document.querySelector('.menu.filter-chip-menu:not(.leaving)')")));
+  check('… keine Anfrage der Stufe 54 ans Handy der Stufe 53', !state.rpcs.some((r) => /^chatFilter/.test(r.t)), state.rpcs.filter((r) => /^chatFilter/.test(r.t)).map((r) => r.t).join(' '));
+
+  // ------------------------------------------------------------ Stufe 54: alle Chips sortierbar wie bei WhatsApp
+  await reconnect(54);
+  await waitFor('verbunden (Stufe 54)', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 54'), 15000);
+  await waitFor('Reihenfolge vom Handy', () => page.eval('Array.isArray(S.chatFilters?.order)'), 8000);
+  await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 6"), 8000);
+  const texts = async () => (await chips(page)).map((x) => (x.add ? '+' : x.text));
+  check('Stufe 54: Chips in der Reihenfolge vom Handy (zunächst wie bisher)', JSON.stringify(await texts()) === JSON.stringify(['Alle', 'Ungelesen1', 'Favoriten', 'Gruppen', '👪 Familie', 'WhatsApp', '+']), (await texts()).join(' | '));
+  // Die einzige eigene Liste vor „Ungelesen“ – der Fall vom Testhandy.
+  await clickOn(page, `.list-chip[data-list="${FAMILY}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  let menuState = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => [b.textContent.trim(), b.disabled])");
+  check(
+    '… auch mit nur einer Liste: „Nach links“ (an), „Nach rechts“ (aus – sie steht hinten)',
+    JSON.stringify(menuState) === JSON.stringify([['Liste bearbeiten', false], ['Nach links', false], ['Nach rechts', true], ['Liste löschen', false]]),
+    JSON.stringify(menuState),
+  );
+  from = state.rpcs.length;
+  await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button[data-action=\"left\"]').click()");
+  for (let i = 0; i < 2; i++) {
+    await waitFor(
+      'Chip-Menü',
+      async () => {
+        await clickOn(page, `.list-chip[data-list="${FAMILY}"]`, 'right');
+        return page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving) button[data-action=\"left\"]:not([disabled])')");
+      },
+      3000,
+    );
+    await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button[data-action=\"left\"]').click()");
+  }
+  await waitFor('vor Ungelesen', async () => (await texts())[1] === '👪 Familie', 3000).catch(() => null);
+  const ordered = lastRpc(state, 'chatFilterOrder', from);
+  check('„Nach links“ schickt „chatFilterOrder“ mit allen Schlüsseln (eingebaute und Liste)', JSON.stringify(ordered?.order) === JSON.stringify([FAMILY, '@unread', '@favorites', '@groups']), JSON.stringify(ordered));
+  check('… „Familie“ steht jetzt vor „Ungelesen“, „Alle“ bleibt vorn', JSON.stringify(await texts()) === JSON.stringify(['Alle', '👪 Familie', 'Ungelesen1', 'Favoriten', 'Gruppen', 'WhatsApp', '+']), (await texts()).join(' | '));
+  check('… keine „chatListOrder“ mehr (das Handy ordnet alle gemeinsam)', !lastRpc(state, 'chatListOrder', from));
+  if (shots) await page.shots(shots, 'chips-geordnet');
+  await clickOn(page, `.list-chip[data-list="${FAMILY}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  menuState = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => b.disabled)");
+  check('… vorn: „Nach links“ gesperrt (vor „Alle“ geht nichts)', menuState[1] === true && menuState[2] === false, JSON.stringify(menuState));
+  await page.key('Escape', 'Escape', 27);
+
+  // Eingebaute: Menü mit nach links/rechts und „Ausblenden“.
+  await clickOn(page, '#chat-filters .chip[data-filter="groups"]');
+  await waitFor('Gruppen gewählt', async () => JSON.stringify(await rows(page)) === JSON.stringify(['g1']), 3000).catch(() => null);
+  await clickOn(page, '#chat-filters .chip[data-filter="groups"]', 'right');
+  await waitFor('Filter-Menü', () => page.eval("!!document.querySelector('.menu.filter-chip-menu:not(.leaving)')"), 3000);
+  menuState = await page.eval("[...document.querySelectorAll('.menu.filter-chip-menu:not(.leaving) button')].map((b) => [b.textContent.trim(), b.disabled])");
+  check(
+    'Rechtsklick auf „Gruppen“: „Nach links“, „Nach rechts“ (aus – hinten), „Ausblenden“',
+    JSON.stringify(menuState) === JSON.stringify([['Nach links', false], ['Nach rechts', true], ['Ausblenden', false]]),
+    JSON.stringify(menuState),
+  );
+  if (shots) await page.shots(shots, 'filter-menue');
+  from = state.rpcs.length;
+  await page.eval("document.querySelector('.menu.filter-chip-menu:not(.leaving) button[data-action=\"hide\"]').click()");
+  await waitFor('ausgeblendet', () => !!lastRpc(state, 'chatFilterHide', from), 3000);
+  const hid = lastRpc(state, 'chatFilterHide', from);
+  check('„Ausblenden“ schickt „chatFilterHide“ {filter: @groups, hidden: true}', hid?.filter === '@groups' && hid?.hidden === true, JSON.stringify(hid));
+  await waitFor('Chip weg', async () => !(await texts()).includes('Gruppen'), 3000).catch(() => null);
+  c = await chips(page);
+  check('… kein Chip „Gruppen“ mehr, der gewählte Filter fällt auf „Alle“ zurück', !c.some((x) => x.text === 'Gruppen') && c.find((x) => x.text === 'Alle').on && (await rows(page)).length === 6, (await texts()).join(' | '));
+  check('… gemerkt bleibt „Gruppen“ (kommt er wieder, gilt er wieder)', (await page.eval("localStorage.getItem('chatFilter')")) === 'groups');
+  await clickOn(page, '#chat-filters .chip[data-filter="unread"]', 'right');
+  await waitFor('Filter-Menü', () => page.eval("!!document.querySelector('.menu.filter-chip-menu:not(.leaving)')"), 3000);
+  const unreadMenu = await page.eval("[...document.querySelectorAll('.menu.filter-chip-menu:not(.leaving) button')].map((b) => b.textContent.trim())");
+  check('Menü an „Ungelesen“: dazu „„Gruppen“ einblenden“', JSON.stringify(unreadMenu) === JSON.stringify(['Nach links', 'Nach rechts', 'Ausblenden', '„Gruppen“ einblenden']), unreadMenu.join(' | '));
+  await page.key('Escape', 'Escape', 27);
+  await clickOn(page, '#chat-filters .chip[data-filter="all"]', 'right');
+  await waitFor('Menü an „Alle“', () => page.eval("!!document.querySelector('.menu.filter-chip-menu[data-filter=\"all\"]:not(.leaving)')"), 3000);
+  const allMenu = await page.eval("[...document.querySelectorAll('.menu.filter-chip-menu:not(.leaving) button')].map((b) => b.textContent.trim())");
+  check('Rechtsklick auf „Alle“: nur „„Gruppen“ einblenden“', JSON.stringify(allMenu) === JSON.stringify(['„Gruppen“ einblenden']), allMenu.join(' | '));
+  if (shots) await page.shots(shots, 'alle-menue');
+  from = state.rpcs.length;
+  await page.eval("document.querySelector('.menu.filter-chip-menu:not(.leaving) button[data-action=\"show:@groups\"]').click()");
+  await waitFor('eingeblendet', () => !!lastRpc(state, 'chatFilterHide', from), 3000);
+  const shown = lastRpc(state, 'chatFilterHide', from);
+  check('… schickt „chatFilterHide“ {hidden: false}', shown?.filter === '@groups' && shown?.hidden === false, JSON.stringify(shown));
+  await waitFor('Chip wieder da', async () => (await texts()).includes('Gruppen'), 3000).catch(() => null);
+  c = await chips(page);
+  check(
+    '… „Gruppen“ wieder an seinem Platz und – weil gemerkt – wieder gewählt',
+    JSON.stringify(c.map((x) => (x.add ? '+' : x.text))) === JSON.stringify(['Alle', '👪 Familie', 'Ungelesen1', 'Favoriten', 'Gruppen', 'WhatsApp', '+']) && c.find((x) => x.text === 'Gruppen')?.on,
+    (await texts()).join(' | '),
+  );
+  await clickOn(page, '#chat-filters .chip[data-filter="all"]');
+  await waitFor('alle', async () => (await rows(page)).length === 6, 3000);
+  // Anderswo (anderes Handy) ausgeblendet: kommt mit dem Ereignis.
+  state.hidden = ['@favorites'];
+  state.push?.(state.listsEvent());
+  await waitFor('Favoriten weg', async () => !(await texts()).includes('Favoriten'), 3000).catch(() => null);
+  check('Anderswo ausgeblendet („chatLists“ mit filters): der Chip geht', !(await texts()).includes('Favoriten'), (await texts()).join(' | '));
+  state.hidden = [];
+  state.push?.(state.listsEvent());
+  await waitFor('Favoriten wieder', async () => (await texts()).includes('Favoriten'), 3000).catch(() => null);
+
   // ------------------------------------------------------------ Älteres Handy (Stufe 44)
   await page.eval(`localStorage.setItem('chatFilter', 'list:${FAMILY}'); S.filter = 'list:${FAMILY}'; renderChatList();`);
-  await reconnectOld();
+  await reconnect(44);
   await waitFor('verbunden (Stufe 44)', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 44'), 15000);
   await waitFor('Chatliste', () => page.eval("document.querySelectorAll('#chat-list .chat-row').length >= 6"), 8000);
   c = await chips(page);
@@ -595,11 +741,12 @@ async function main() {
     const identity = KeyPair.generate();
     const { state, handler } = simPhone();
     const connect = async (secret, api) => {
+      state.api = api;
       phone = await connectPhone({ address: `127.0.0.1:${port}`, desktopKey: link.key, identity, secret, name: 'Simuliertes Handy', handler, features: { calls: 1, api, appVersion: `0.1.sim${api}` } });
       state.push = (m) => phone.send(m);
-      // Wie DesktopBridge: Chatliste beim Verbinden, Listen nur an Computer ab Stufe 45 – vom Handy ab Stufe 45.
+      // Wie DesktopBridge: Chatliste beim Verbinden, Listen nur an Computer ab Stufe 45 – vom Handy ab Stufe 45 (ab 54 mit filters).
       phone.send({ t: 'event', e: 'chats', chats: state.sorted() });
-      if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: state.listsJson() });
+      if (api >= 45) phone.send(state.listsEvent());
     };
     await connect(link.secret, 53);
     page = await Page.open(debugPort);
@@ -608,13 +755,13 @@ async function main() {
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 53'), 15000);
-    await run(page, state, shots, async () => {
+    await run(page, state, shots, async (api) => {
       phone.close();
       await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);
-      // Das ältere Handy kennt keine Listen: Chats ohne lists.
-      for (const ch of state.chats) delete ch.lists;
+      // Ein älteres Handy kennt keine Listen: Chats ohne lists.
+      if (api < 45) for (const ch of state.chats) delete ch.lists;
       state.oldFrom = state.rpcs.length;
-      await connect(null, 44);
+      await connect(null, api);
     });
   } finally {
     phone?.close();
