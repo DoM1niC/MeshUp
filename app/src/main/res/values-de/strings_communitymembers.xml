@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mitglieder einer Community sehen und einladen (docs/communities.md „Mitglieder sehen und einladen“, Bridge-Link 1.26). -->
+<resources>
+    <plurals name="community_members_count">
+        <item quantity="one">%1$d Mitglied</item>
+        <item quantity="other">%1$d Mitglieder</item>
+    </plurals>
+    <string name="community_members">Mitglieder</string>
+    <string name="community_members_all">Alle ansehen</string>
+    <string name="community_members_search">Mitglieder suchen</string>
+    <string name="community_members_none">Noch keine Mitglieder bekannt</string>
+    <string name="community_members_partial">%1$s nennt hier nur einen Teil der Mitglieder – die Bridge braucht ein Update.</string>
+    <string name="community_member_admin">Admin</string>
+    <string name="community_member_moderator">Moderator</string>
+    <string name="community_member_invited">Eingeladen</string>
+    <string name="community_member_anonymous">Anonymes Mitglied</string>
+    <string name="community_member_chat_failed">Chat mit %1$s ließ sich nicht öffnen</string>
+    <string name="community_invite_section">Mitglieder einladen</string>
+    <string name="community_invite_contacts">Kontakte hinzufügen</string>
+    <string name="community_invite_contacts_sub">Sie kommen in die Ankündigungen der Community</string>
+    <string name="community_invite_contacts_net_sub">Aus deinen Kontakten bei %1$s</string>
+    <string name="community_invite_link">Einladungslink</string>
+    <string name="community_invite_link_sub">Link oder QR-Code teilen</string>
+    <string name="community_invite_link_text">Wer den Link öffnet, kann der Community beitreten.</string>
+    <string name="community_invite_link_invite_only">Über diesen Link kommt nur hinein, wer eingeladen wurde.</string>
+    <string name="community_invite_link_failed">Einladungslink nicht verfügbar: %1$s</string>
+    <string name="community_invite_link_copied">Einladungslink kopiert</string>
+    <string name="community_invite_admins_only">Nur Admins der Community können Mitglieder einladen.</string>
+</resources>

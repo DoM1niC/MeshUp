@@ -490,6 +490,7 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.Community> { eu.threedns.meshup.ui.communities.CommunityScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.NewCommunity> { eu.threedns.meshup.ui.communities.NewCommunityScreen() }
                     entry<eu.threedns.meshup.ui.nav.CommunityAddGroups> { eu.threedns.meshup.ui.communities.CommunityAddGroupsScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.CommunityMembers> { eu.threedns.meshup.ui.communities.CommunityMembersScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.NewCommunityGroup> { eu.threedns.meshup.ui.communities.NewCommunityGroupScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen(it.start) }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }

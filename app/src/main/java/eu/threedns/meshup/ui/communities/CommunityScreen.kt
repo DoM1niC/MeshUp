@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,9 @@ import eu.threedns.meshup.ui.components.rememberToday
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.CommunityAddGroups
+import eu.threedns.meshup.ui.nav.CommunityMembers
+import eu.threedns.meshup.ui.nav.NetAddMembers
+import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -177,6 +182,32 @@ fun CommunityScreen(id: String) {
     val canJoin = if (native) member else canJoinNet
     val untitled = stringResource(R.string.home_group)
     val entries = remember(block, remote, untitled) { block?.let { NetCommunity.entries(it, remote, untitled) { r -> r.title() } }.orEmpty() }
+    // Mitglieder (Bridge-Link 1.26 bzw. MeshUp: die der Ankündigungsgruppe) und „Mitglieder einladen“.
+    val announcementId = if (native) meshGroups.firstOrNull { it.communityId == id && it.announcement }?.groupId else null
+    val memberState = rememberCommunityMembers(space, native, announcementId)
+    val openMemberChat = rememberOpenMemberChat(native) { scope.launch { snackbar.showSnackbar(it) } }
+    val inviteOffered = if (native) admin && announcementId != null else supported && NetCommunity.inviteOffered(space?.network, admin)
+    val inviteContacts = inviteOffered && can(NetCommunity.INVITE)
+    val inviteByLink = inviteOffered && can(NetCommunity.INVITE_LINK)
+    var netLink by remember { mutableStateOf<NetCommunity.InviteLink?>(null) }
+    var linkBusy by remember { mutableStateOf(false) }
+    fun openNetLink(reset: Boolean) {
+        val s = space ?: return
+        if (linkBusy) return
+        linkBusy = true
+        scope.launch {
+            communities.inviteLink(s, reset)
+                .onSuccess {
+                    netLink = it
+                    if (reset) snackbar.showSnackbar(Strings.get(R.string.group_link_reset))
+                }
+                .onFailure { e ->
+                    if ((e as? Networks.CommandFailed)?.unsupported == true) reload++
+                    snackbar.showSnackbar(Strings.get(R.string.community_invite_link_failed, e.message.orEmpty()))
+                }
+            linkBusy = false
+        }
+    }
     val name = space?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.community_title)
     val groupCount = maxOf(entries.size, (block?.groups?.size ?: 0) + if (block?.announcements != null) 1 else 0)
     val joinedGroups = block?.groups?.size ?: 0
@@ -285,15 +316,37 @@ fun CommunityScreen(id: String) {
                         if (native || can(NetCommunity.INFO)) {
                             SettingsRow(stringResource(R.string.community_edit), icon = Icons.Filled.Edit, enabled = supported, onClick = { editing = true })
                         }
-                        if (native) {
+                    }
+                }
+            }
+            // Mitglieder einladen (Bridge-Link 1.26 bzw. MeshUp): Kontakte hinzufügen, Einladungslink – nur, was das Netz kann.
+            if (inviteContacts || inviteByLink) {
+                item(key = "invite") {
+                    SettingsGroup(title = stringResource(R.string.community_invite_section)) {
+                        if (inviteContacts) {
                             SettingsRow(
-                                stringResource(R.string.community_invite),
-                                subtitle = stringResource(R.string.community_invite_sub),
-                                icon = Icons.Filled.Link,
+                                stringResource(R.string.community_invite_contacts),
+                                subtitle = if (native) stringResource(R.string.community_invite_contacts_sub) else stringResource(R.string.community_invite_contacts_net_sub, networkName),
+                                icon = Icons.Outlined.PersonAdd,
                                 onClick = {
-                                    scope.launch {
-                                        invite = mesh.invite(id)
-                                        if (invite == null) snackbar.showSnackbar(Strings.get(R.string.community_invite_failed))
+                                    if (native) announcementId?.let { nav.open(SelectMembers(addToGroup = it)) } else nav.open(NetAddMembers(id))
+                                },
+                            )
+                        }
+                        if (inviteByLink) {
+                            SettingsRow(
+                                stringResource(R.string.community_invite_link),
+                                subtitle = stringResource(if (native) R.string.community_invite_sub else R.string.community_invite_link_sub),
+                                icon = Icons.Filled.Link,
+                                enabled = !linkBusy,
+                                onClick = {
+                                    if (native) {
+                                        scope.launch {
+                                            invite = mesh.invite(id)
+                                            if (invite == null) snackbar.showSnackbar(Strings.get(R.string.community_invite_failed))
+                                        }
+                                    } else {
+                                        openNetLink(reset = false)
                                     }
                                 },
                             )
@@ -386,6 +439,45 @@ fun CommunityScreen(id: String) {
                     )
                 }
             }
+            // Mitglieder: Zahl, die ersten fünf (ich, Admins, Moderatoren), „Alle ansehen“.
+            item(key = "members-title") {
+                SettingsGroupTitle(
+                    if (memberState.count > 0) pluralStringResource(R.plurals.community_members_count, memberState.count, memberState.count) else stringResource(R.string.community_members),
+                )
+            }
+            val preview = memberState.list.take(eu.threedns.meshup.networks.CommunityMembers.PREVIEW)
+            val more = eu.threedns.meshup.networks.CommunityMembers.hasMore(memberState.list, memberState.count)
+            val rowsShown = preview.size + if (more) 1 else 0
+            if (memberState.ready && preview.isEmpty()) {
+                item(key = "members-none") {
+                    Text(
+                        stringResource(R.string.community_members_none),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            itemsIndexed(preview, key = { _, m -> "m:" + m.key }) { index, m ->
+                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat) }
+            }
+            if (more) {
+                item(key = "members-all") {
+                    SettingsSegment(preview.size, rowsShown) {
+                        SettingsRow(stringResource(R.string.community_members_all), icon = Icons.Outlined.Groups, onClick = { nav.open(CommunityMembers(id)) })
+                    }
+                }
+            }
+            if (memberState.partial) {
+                item(key = "members-partial") {
+                    Text(
+                        stringResource(R.string.community_members_partial, networkName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+                    )
+                }
+            }
             if (native) {
                 item(key = "leave") {
                     SettingsGroup {
@@ -459,6 +551,15 @@ fun CommunityScreen(id: String) {
             },
             onCopied = { scope.launch { snackbar.showSnackbar(Strings.get(R.string.group_link_copied)) } },
             onDismiss = { invite = null },
+        )
+    }
+    netLink?.let { link ->
+        NetInviteLinkDialog(
+            link = link,
+            avatarPath = space?.avatarPath,
+            onReset = if (link.resettable) ({ openNetLink(reset = true) }) else null,
+            onCopied = { scope.launch { snackbar.showSnackbar(Strings.get(R.string.community_invite_link_copied)) } },
+            onDismiss = { netLink = null },
         )
     }
     if (leaving) {

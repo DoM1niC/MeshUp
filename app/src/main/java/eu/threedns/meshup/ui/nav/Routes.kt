@@ -192,6 +192,10 @@ data object NewCommunity : NavKey
 @Serializable
 data class CommunityAddGroups(val id: String) : NavKey
 
+/** Alle Mitglieder der Community [id] mit Suche (ui.communities.CommunityMembersScreen, Bridge-Link 1.26 bzw. MeshUp). */
+@Serializable
+data class CommunityMembers(val id: String) : NavKey
+
 /** „Neue Gruppe“ in der Community [id]: Name und Mitglieder aus dem Netz (create_group mit parent). */
 @Serializable
 data class NewCommunityGroup(val id: String) : NavKey
