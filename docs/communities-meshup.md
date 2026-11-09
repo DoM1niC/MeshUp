@@ -14,7 +14,7 @@ die WhatsApp-Communities), Computer `desktop/DesktopCommunities.kt` und `desktop
 **Inhalt:** [Überblick](#überblick) · [Format 2 des Gruppenstands](#format-2-des-gruppenstands) ·
 [Community-Stand](#community-stand) · [Abläufe](#abläufe) · [„Nur Admins senden“](#nur-admins-senden) ·
 [Mehrere Geräte](#mehrere-geräte) · [Ältere Versionen](#ältere-versionen) · [Daten](#daten-db-50) ·
-[Computer](#computer-stufe-47) · [Grenzen](#grenzen)
+[Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Grenzen](#grenzen)
 
 ## Überblick
 
@@ -196,6 +196,23 @@ Mitgliedern (ältere verwerfen sie still).
 - Ältere Handys: Die Leiste zeigt nur Netz-Communitys, MeshUp ist bei „Neue Community“ gesperrt (phonecompat.js
   `meshCommunities: 47`).
 
+## Mitglieder
+
+Seit 2026-11-09 (mit Bridge-Link 1.26 `communitymembers.v1` für Netz-Communitys, [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1);
+Computer ab Stufe 50). Kein neues Protokoll: Die Mitglieder einer MeshUp-Community **sind** die Mitglieder ihrer
+Ankündigungsgruppe A.
+
+- **Sehen**: Die Community-Seite zeigt die Gruppe „Mitglieder“ mit der Zahl (Mitglieder von A laut eigenem Stand) und den ersten
+  fünf – ich zuerst, dann die Admins (= Admins von A und C, Kennzeichen „Admin“), dann nach Namen; „Alle ansehen“ öffnet die
+  Liste mit Suche. Antippen wie in der Gruppeninfo von A (Profil, Nachricht; anonyme Mitglieder nur mit Namen). Moderatoren gibt
+  es bei MeshUp nicht. Wer nur in einer Gruppe Gᵢ ist und (noch) nicht in A, zählt nicht mit.
+- **Einladen** (Admins von C):
+  - „Kontakte hinzufügen“: MeshUp-Kontakte auswählen (ohne die, die schon in A bzw. dort gesperrt sind) – sie kommen als
+    Mitglieder in A (`addMembers` als Admin von A, Stand von A mit beigelegtem Stand von C, wie beim Hinzufügen in einer Gruppe).
+    Höchstens bis zur Grenze von A (256); was darüber ginge, fällt weg (Hinweis).
+  - „Einladungslink“: der vorhandene Community-Link mit QR-Code ([Einladen](#einladen)), „Link zurücksetzen“ wie bisher.
+- Nicht-Admins sehen die Mitglieder, aber keine Einladen-Gruppe (wie bei WhatsApp).
+
 ## Netz-Communitys: was das Netz kann (`communityCmds`)
 
 Nicht jedes Netz kann alles (etwa Matrix-Spaces über die Matrix-Bridge). Die Bridge nennt daher optional in
@@ -206,6 +223,10 @@ alles außer `community_join`** (so verhält sich WhatsApp heute). `community_jo
 steht – das ersetzt das bisherige `caps.communityJoin`. Antwortet ein einzelner Chat trotzdem mit `unsupported` (etwa ein
 verbrückter Raum), zeigt die App „Geht bei diesem Netz nicht“ und bietet die Aktion für diesen Chat nicht mehr an. Der Computer
 bekommt die Liste als `netCaps.communityCmds` (null = Standard) und rechnet gleich.
+
+Seit Bridge-Link 1.26 (`communitymembers.v1`, `caps.communityMembers`) kommen `invite` und `community_invite_link` dazu – ohne
+Liste kann sie ein Netz mit `communityMembers` (WhatsApp), ohne `communityMembers` keins (siehe
+[communities.md](communities.md#feature-und-fähigkeiten)).
 
 ## Grenzen
 

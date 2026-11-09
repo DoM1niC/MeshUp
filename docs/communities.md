@@ -10,7 +10,8 @@ Code: Gateway `relay/src/gateway/bridges.js` (Feature je Befehl, Fristen, Chat-I
 Bridge-Link `docs/bridge-link.md` §5.19.
 
 **Inhalt:** [Feature](#feature) · [Anzeige](#anzeige-netchat) · [Befehle](#befehle) · [Fehler](#fehler) ·
-[Bild der Gruppe](#bild-der-gruppe-group_info-avatar) · [Beispiele](#beispiele) · [Grenzen](#grenzen)
+[Bild der Gruppe](#bild-der-gruppe-group_info-avatar) · [Beispiele](#beispiele) · [Grenzen](#grenzen) ·
+[Mitglieder sehen und einladen](#mitglieder-sehen-und-einladen-communitymembersv1) (Bridge-Link 1.26)
 
 ## Feature
 
@@ -54,7 +55,8 @@ Die Felder kommen bei jeder Änderung neu – wie immer als vollständiger `NetC
 gesperrt/frei, Gruppe der Community hinzugefügt bzw. aus ihr entfernt (`parent` neu bzw. weg), ich zum Admin gemacht bzw.
 nicht mehr Admin (`selfAdmin`, dazu `members[].role`) – egal ob am Handy, von anderen oder aus MeshUp.
 
-`members[].role` bleibt `admin`/`member` (Admin = Stufe ≥ 50; der Ersteller einer WhatsApp-Gruppe ist auch `admin`).
+`members[].role` bleibt `admin`/`member` (Admin = Stufe ≥ 50; der Ersteller einer WhatsApp-Gruppe ist auch `admin`); seit 1.26 bei
+Matrix auch `moderator` ([Rollen](#rollen-admin-moderator-member)).
 
 ## Befehle
 
@@ -181,6 +183,138 @@ App ← NetResult  {id: "c7", ok: false, error: {code: "not_admin", message: "Nu
   nur Beitritt per Einladungslink). Die Bridge antwortet `unsupported` („… am Handy beitreten“); die App zeigt solche
   Gruppen (`joined: false`) nur an.
 - Community **löschen** bzw. verlassen: nicht Teil von `community.v1` (Verlassen einer Gruppe weiter mit `leave`).
-- Beitrittsanfragen, Einladungslinks, „Mitglieder dürfen Gruppen hinzufügen“: nicht Teil von `community.v1`.
+- Beitrittsanfragen, „Mitglieder dürfen Gruppen hinzufügen“: nicht Teil von `community.v1`. Mitglieder der Community sehen,
+  einladen und den Einladungslink gibt es seit Bridge-Link 1.26 ([`communitymembers.v1`](#mitglieder-sehen-und-einladen-communitymembersv1)).
 - WhatsApp (direkte Bridge) und Matrix (Spaces; WhatsApp über mautrix-whatsapp nur Name, Thema, Bild und Mitglieder).
   Andere Netze (Discord-Server …) zeigen ihre `space`s weiter nur an.
+
+## Mitglieder sehen und einladen (`communitymembers.v1`)
+
+Seit Bridge-Link 1.26 (Stand 2026-11-09). Eine Community hat Mitglieder – bei WhatsApp alle Teilnehmer ihrer Gruppen (die
+Ankündigungsgruppe eingeschlossen), bei Matrix die Mitglieder des Space. MeshUp-eigene Communitys:
+[communities-meshup.md](communities-meshup.md#mitglieder).
+
+**Feature-Name.** `communitymembers.v1` statt `community.v2`: Es ergänzt `community.v1` nur um Mitglieder (Liste, Einladen,
+Link) und ersetzt nichts – ein Gateway bzw. eine App, die nur `community.v1` kennt, verwaltet Communities weiter wie bisher.
+Ein eigener Name lässt das Gateway `community_invite_link` getrennt sperren und sagt der App, dass `members` am `space`
+die Mitglieder der Community sind (vorher: nur, wen der Connector zufällig kannte – bei WhatsApp meist die Admins).
+
+### Feature und Fähigkeiten
+
+- `communitymembers.v1` im `hello` der Bridge (netzabhängig wie `community.v1`: WhatsApp und Matrix) und – sobald eine
+  verbundene Bridge es nennt – in `NetHello.features`. Welches Netz es kann, sagt `NetHello.networks[].caps`
+  `"communityMembers": true` (die Features gelten für alle Bridges zusammen).
+- `caps.communityCmds` (falls vorhanden) nennt zusätzlich, was das Netz davon grundsätzlich kann: `invite` (Mitglieder zur
+  Community einladen, `member` mit `invite` am `space`) und `community_invite_link`. **Fehlt die Liste, kann ein Netz mit
+  `communityMembers` beides** (WhatsApp). Ohne `communityMembers` gilt keins davon, auch wenn die Liste fehlt (eine Bridge vor
+  1.26 kennt sie nicht).
+- Antwortet ein einzelner Chat trotzdem `unsupported` (Matrix: Space einer anderen Bridge beim Einladungslink), bietet die App
+  den Befehl dort nicht mehr an – wie bei `community.v1`.
+
+### Mitglieder (`NetChat` des `space`)
+
+Kein neuer Befehl: Die Mitglieder einer Community stehen wie bei Gruppen in `NetChat.members` des `space`, die Gesamtzahl in
+`NetChat.memberCount`. Nur an ein Gateway mit `communitymembers.v1`; sonst bleibt der `space` wie bisher.
+
+| Feld | Bedeutung am `space` |
+|---|---|
+| `members[]` | Mitglieder der Community, **höchstens 1000** (wie `member_list_limit` bei Matrix-Räumen; die App nimmt höchstens 1024): das eigene Konto, dann Admins und Moderatoren, dann nach Namen. `role` siehe [Rollen](#rollen-admin-moderator-member). `membership` `join`, bei Matrix auch `invite` (eingeladen, noch nicht beigetreten) |
+| `memberCount` | alle Mitglieder (beigetreten und eingeladen), auch wenn `members` gekürzt ist; 0 = unbekannt |
+
+- **WhatsApp**: whatsmeow `GetLinkedGroupsParticipants` an der Community – alle Teilnehmer aller Gruppen der Community
+  (mautrix-whatsapp gibt am `space` nur die Teilnehmer der Community-Gruppe selbst weiter, meist Admins). Admins kommen aus
+  den `power_levels` des `space` (mautrix-whatsapp). Die Bridge fragt das Netz ab, wenn der `space` zum ersten Mal hinausgeht,
+  danach höchstens alle 30 Minuten bei einer Meldung des `space`, beim Öffnen der Community (`community_groups`, höchstens
+  einmal je Minute) und kurz nach einem Einladen; ändert sich etwas, geht der `space` neu hinaus. Die Liste bleibt über
+  einen Neustart der Bridge erhalten. Namen: Kontakte der Bridge bzw. das Adressbuch von WhatsApp.
+- **Matrix**: die Mitglieder des Space-Raums (die Bridge holt die vollständige Liste einmal wie bei Gruppen, `/members` bzw.
+  über 5000 `/joined_members`); `memberCount` aus der Zusammenfassung des `/sync`.
+- **Matrix, Space einer anderen Bridge** (mautrix-whatsapp): nur, wen diese Bridge in den Space einträgt (meist die Admins);
+  `memberCount` laut Matrix.
+
+### Rollen (`admin`, `moderator`, `member`)
+
+In Communities und Ankündigungsgruppen schreiben nur Admins bzw. Moderatoren – die Mitgliederliste unterscheidet deshalb drei
+Rollen in `members[].role` (an jedem `NetChat`, nicht nur am `space`):
+
+| `role` | WhatsApp | Matrix |
+|---|---|---|
+| `admin` | Admin bzw. Ersteller (Superadmin) – Stufe 50 bzw. 75 bei mautrix-whatsapp | Stufe ≥ 100 |
+| `moderator` | – (gibt es bei WhatsApp nicht) | Stufe ≥ 50 und < 100 |
+| `member` | sonst | sonst |
+
+- `moderator` schickt die Bridge nur an ein Gateway mit `communitymembers.v1`; einem älteren bleibt es bei `admin` ab Stufe 50
+  (wie bisher). Ältere Apps zählen `moderator` ohnehin zu den Rollen, die verwalten dürfen (wie `admin`) – für sie ändert sich
+  nichts.
+- `selfAdmin` bleibt „Stufe ≥ 50“ (auch Moderatoren dürfen bei Matrix meist Einstellungen und Mitglieder verwalten); die Bridge
+  prüft Rechte weiter nach den `power_levels`.
+- MeshUp-Communitys kennen nur Admins und Mitglieder.
+- Die App zeigt „Admin“ bzw. „Moderator“ am Mitglied, Admins und Moderatoren stehen oben. Sonst (Gruppeninfo, Rechte) zählt ein
+  Moderator wie bisher wie ein Admin.
+
+### Einladen (`member` mit `invite` am `space`)
+
+`NetCommand member {chatId, member, action: "invite"}` mit `chatId` = Community (`space`) und `member` = Ghost-ID (aus
+`net.cmd contacts` bzw. `resolve_identifier`) → `{chatId}`; bis 60 s (das Gateway wartet wie bei `community.v1`). Der neue
+Stand kommt als `NetChat` des `space`.
+
+| Netz | Was passiert |
+|---|---|
+| WhatsApp | Die Person wird **direkt hinzugefügt** (whatsmeow `UpdateGroupParticipants` `add` an der Community über mautrix-whatsapp – sie landet in der Ankündigungsgruppe). Nur Admins der Community (vorher geprüft bzw. von WhatsApp abgelehnt: `not_admin`). Lässt ihre Privatsphäre das nicht zu: `not_allowed` („… nur per Einladungslink“) |
+| Matrix | Einladung in den Space (`/invite`, danach `membership: invite`); nötig ist die Stufe für Einladungen im Space (sonst `not_admin` mit nötiger und eigener Stufe) |
+| Matrix, Space von mautrix-whatsapp | Matrix-Einladung des WhatsApp-Kontakts in den Space – mautrix-whatsapp fügt ihn bei WhatsApp hinzu (wie oben, Rechte prüft WhatsApp) |
+
+- Schon Mitglied bzw. schon eingeladen: Erfolg ohne Netz. Das eigene Konto: `bad_request`. Gebannt (Matrix): `bad_request`.
+- `kick`, `ban`, `unban` am `space`: weiter `unsupported` (Mitglieder entfernt man aus den Gruppen der Community).
+- Ohne `communitymembers.v1` bei der Bridge antwortet schon das Gateway auf `invite` am `space` mit `unsupported`
+  (eine ältere Bridge täte es selbst).
+
+### Einladungslink (`community_invite_link`)
+
+| `cmd` | `args` | `data` bei Erfolg |
+|---|---|---|
+| `community_invite_link` | `{chatId, reset?}` – `chatId` = Community (`space`), `reset: true` = neuen Link erzeugen (der alte gilt danach nicht mehr) | `{link, resettable, joinRule?}` |
+
+- **WhatsApp**: whatsmeow `GetGroupInviteLink` an der Community → `https://chat.whatsapp.com/…` (wer ihn öffnet, tritt der
+  Community bei); `resettable: true`. Nur Admins (`not_admin`).
+- **Matrix**: `https://matrix.to/#/<Adresse>` – die kanonische Adresse des Space (`#name:server`), sonst die Raum-ID mit
+  `?via=<eigener Server>`; `resettable: false` (`reset: true` → `unsupported`, eine Matrix-Adresse lässt sich nicht
+  zurücksetzen). `joinRule` = Beitrittsregel des Space (`public`, `knock`, `restricted`, `invite`): Bei `invite` kommt über
+  den Link nur hinein, wer eingeladen ist – die App sagt das dazu.
+- **Matrix, Space von mautrix-whatsapp**: `unsupported` („Bei WhatsApp über Matrix nicht möglich – den Einladungslink gibt es
+  am Handy.“).
+- Fehler wie oben ([Fehler](#fehler)); ohne `communitymembers.v1` bei der Bridge antwortet das Gateway mit `unsupported`
+  („… (communitymembers.v1)“).
+
+### Beispiele
+
+```text
+App ← NetChat    {chatId: "!space1:…", kind: "space", name: "Sportverein", memberCount: 214, members: [
+        {id: "@a_…:meshup.local", membership: "join", role: "admin"},
+        {id: "@whatsapp_lid-111:meshup.local", name: "Anna Schmidt", membership: "join", role: "admin"},
+        {id: "@whatsapp_lid-222:meshup.local", name: "Ben", membership: "join", role: "member"}, …], selfAdmin: true, …}
+
+App ← NetChat    {chatId: "!mxspace:…", kind: "space", name: "Verein", memberCount: 3, members: [
+        {id: "@a_…:meshup.local", membership: "join", role: "admin"},
+        {id: "@matrix_c:example.org", name: "Carla", membership: "join", role: "moderator"},
+        {id: "@matrix_d:example.org", name: "Dora", membership: "invite", role: "member"}], …}
+
+App → NetCommand {id: "m1", cmd: "member", args: "{\"chatId\":\"!space1:meshup.local\",\"member\":\"@whatsapp_4915112345678:meshup.local\",\"action\":\"invite\"}"}
+App ← NetResult  {id: "m1", ok: true, data: "{\"chatId\":\"!space1:meshup.local\"}"}
+
+App → NetCommand {id: "m2", cmd: "community_invite_link", args: "{\"chatId\":\"!space1:meshup.local\"}"}
+App ← NetResult  {id: "m2", ok: true, data: "{\"link\":\"https://chat.whatsapp.com/AbCdEf123456\",\"resettable\":true}"}
+
+App → NetCommand {id: "m3", cmd: "community_invite_link", args: "{\"chatId\":\"!mxspace:meshup.local\"}"}
+App ← NetResult  {id: "m3", ok: true, data: "{\"link\":\"https://matrix.to/#/#verein:example.org\",\"resettable\":false,\"joinRule\":\"invite\"}"}
+```
+
+### Oberfläche
+
+- Community-Seite (App und Computer): Gruppe **„Mitglieder“** mit der Zahl (`memberCount`, sonst die Länge der Liste), den
+  ersten fünf (ich zuerst, dann Admins und Moderatoren, je mit Kennzeichen „Admin“ bzw. „Moderator“) und „Alle ansehen“ →
+  Liste mit Suche. Antippen wie in der
+  Gruppeninfo (Profil, Nachricht).
+- **„Mitglieder einladen“** (nur, was das Netz kann): „Kontakte hinzufügen“ (Kontakte des Netzes, je Person `member invite`)
+  und „Einladungslink“ (Link kopieren, teilen, als QR-Code; „Zurücksetzen“ nur mit `resettable`). Bei WhatsApp nur für Admins
+  der Community; bei Matrix laut Stufe (die Bridge sagt sonst `not_admin`).
