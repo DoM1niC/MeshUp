@@ -804,6 +804,16 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Nachrichten senden“, „Nur Admins und Moderatoren …“, bei Matrix „Schreiben erst ab Stufe … – du hast …“, sonst „Du darfst
   in diesem Chat nicht schreiben“. Alle Hinweise statt der Eingabe (auch blockiert, kein Mitglied mehr) stehen als Pille an
   der Stelle des Eingabefelds. Am Computer ab Funktionsstufe 49; Einzelheiten unter [netze.md](netze.md#schreibrechte)
+- **Kommentare in WhatsApp-Ankündigungsgruppen** (Bridge-Link 1.28): In der Ankündigungsgruppe einer Community steht ohne
+  Admin-Rechte in der Haupt-Timeline weiter „Nur Admins …“, im Thread einer Ankündigung aber die Eingabe – die Antwort kommt
+  bei WhatsApp als Kommentar an. Am Computer ab Funktionsstufe 52
+- **Einladungen in WhatsApp-Gruppen als Karte** (Bridge-Link 1.28): Bild der Gruppe, Name, „Einladung zur WhatsApp-Gruppe“,
+  Text, Ablauf und „Beitreten“ – danach öffnet sich der Chat der Gruppe; abgelaufene und eigene Einladungen gesperrt. Unter
+  Nachrichten mit einem Einladungslink (chat.whatsapp.com) steht „Gruppe beitreten“. Am Computer ab Funktionsstufe 52;
+  Einzelheiten unter [netze.md](netze.md#communitys)
+- **Einmal-Ansichten aus WhatsApp**: WhatsApp schickt sie nur ans Handy – MeshUp zeigt statt des englischen Hinweises eine Zeile
+  im Stil der Einmal-Ansicht: „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. „Von einem anderen Gerät gesendet“
+  (Bridge-Link 1.28, am Computer ab Funktionsstufe 52)
 - **MeshUp-Communitys** ohne Server, im Reiter „Communitys“ neben den WhatsApp-Communities und mit denselben Bausteinen:
   „Neue Community“ (zuerst MeshUp, darunter Netze) legt eine Ankündigungsgruppe an, in der nur Admins schreiben; Admins
   erstellen Gruppen darin bzw. fügen eigene hinzu, bearbeiten Name, Beschreibung und Bild, laden per Link bzw. QR-Code ein.

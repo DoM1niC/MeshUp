@@ -259,6 +259,13 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Ereignis-ID, es entsteht keine zweite; sie bleibt eine gesendete Einmal-Ansicht, die man selbst nicht öffnen kann. Andere
   eigene Geräte bekommen das Echo als eigene Einmal-Ansicht (nicht von selbst geladen). `net.receipt` mit `opened` eines
   Kontakts → im Einzelchat „Geöffnet“ und das eigene Medium ist weg (wie bei MeshUp-Kontakten; in Gruppen nach 14 Tagen).
+- **Einmal ansehen nur am Handy** (Bridge-Link 1.28, `viewonceunavailable.v1`; Spalte `messages.netViewOnceElsewhere` seit
+  DB 54): WhatsApp schickt Einmal-Ansichten nicht an verknüpfte Geräte; statt des englischen Hinweises von mautrix-whatsapp
+  („You received a view once message …“) kommt ein `NetNotice` mit `kind: view_once_unavailable`. Die App zeigt dann eine
+  Zeile vom Absender im Stil der Einmal-Ansicht (gestricheltes Eins-Symbol, `ui/chat/ViewOnceUi.kt`
+  `ViewOnceElsewhereContent`): „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. bei eigenen, am Handy verschickten
+  (`fromMe`) „Von einem anderen Gerät gesendet“; sie zählt wie eine Nachricht (ungelesen, Benachrichtigung). Ältere Apps
+  zeigen den englischen Hinweis als Systemzeile wie bisher.
 - **Einmal ansehen empfangen** (Bridge-Link 1.21, `viewonce.v1` – Signal und Telegram, WhatsApp schon vorher mit
   `NetContent.viewOnce`): Das Gateway legt das vorbereitete Medium wie bei MeshUp-Kontakten in `Message.viewOnce`
   (`ViewOnceMedia`, ohne Vorschaubild und Bildunterschrift; im Text nur der Hinweis für ältere Apps, die das Medium so nie zu
@@ -469,6 +476,24 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
   mehr still an – sie stehen oben im Reiter „Communitys“ als Anfrage („Annehmen“ = `community_invite_accept`, „Ablehnen“ =
   `community_invite_decline`), mit Benachrichtigung im Kanal „Einladungen“. Räume bleiben bei `auto_accept_invites`. WhatsApp
   fügt ohne Zustimmung hinzu (keine Anfrage möglich).
+- **Einladungen in Gruppen** (seit Bridge-Link 1.28, `groupinvite.v1`, netzabhängig: WhatsApp; `docs/bridge-link.md` §5.24 der
+  Bridge; App: `networks/NetGroupInvites.kt`, `ui/chat/NetInviteUi.kt`, Spalte `messages.netInvite` seit DB 54): Eine Einladung,
+  die jemand in einem WhatsApp-Chat schickt (`GroupInviteMessage`), kommt als `Payload.Message.groupInvite` (`GroupInviteInfo`:
+  `jid`, `code`, `expiresAt` in ms, `name`, `inviter`, `parent` = Community, `caption`, `thumbnail` – das Gateway holt das Bild
+  der Gruppe wie das einer Linkvorschau, auch im Verlauf). Die Blase zeigt eine Karte: Bild bzw. Platzhalter, Name, „Einladung
+  zur WhatsApp-Gruppe“ bzw. „… -Community“, Text des Einladenden, „Gültig bis …“ und „Beitreten“. Abgelaufene („Abgelaufen –
+  bitte um eine neue Einladung“) und eigene („Deine Einladung“) sind gesperrt. „Beitreten“ = `NetCommand join_invite` mit
+  `{chatId, jid, code, expiresAt, inviter}` (chatId = Chat der Einladung, bestimmt den Login); Antwort `{chatId}` → die App
+  legt den Chat vorläufig an und öffnet ihn, `{pending: true}` → „Beitrittsanfrage gestellt – ein Admin muss dich freigeben.“
+  Fehler mit der Meldung der Bridge (abgelaufen, zurückgezogen, voll, von einem Admin entfernt …). Text der Nachricht (Chatliste,
+  Suche, Zitate, Benachrichtigung): „Einladung zur WhatsApp-Gruppe „Name““ und der Text. Ältere Apps zeigen den Hinweis der
+  Bridge („… Reply to this message with !wa accept …“).
+- **Einladungslinks** (dasselbe Feature, `networks[].caps.inviteLinks`, bei WhatsApp `https://chat.whatsapp.com/`): Unter einer
+  eingehenden Textnachricht mit so einem Link steht „Gruppe beitreten“ – `join_invite {chatId, link}`; bei Gruppen mit
+  Beitrittsanfragen kommt `pending`.
+- **Kommentare in Ankündigungsgruppen** (seit Bridge-Link 1.28, `threadreplies.v1`, siehe [Schreibrechte](#schreibrechte)):
+  Mitglieder dürfen Ankündigungen im Thread kommentieren – im Thread steht die Eingabe, in der Haupt-Timeline weiter „Nur
+  Admins …“.
 
 ## Schreibrechte
 
@@ -490,6 +515,16 @@ Wo das eigene Konto in einem Netz-Chat nicht schreiben darf, steht statt der Ein
   Eingabeleiste, Schloss vorn, M3 Expressive) – ohne Anhängen, Kamera, Aufnahme und Emoji. Dieselbe Pille zeigen jetzt alle
   Hinweise statt der Eingabe (blockiert, kein Mitglied mehr, Beitritt abgelehnt, Warten auf Aufnahme, MeshUp-Gruppen mit
   „nur Admins senden“), mit eigenem Symbol. Reagieren und Umfrage-Stimmen bleiben wie bisher – darüber entscheidet das Netz.
+- **Antworten im Thread trotz `readOnly`** (seit Bridge-Link 1.28, `threadreplies.v1`; Spalte `conversations.netThreadReplies`
+  seit DB 54): In der Ankündigungsgruppe einer WhatsApp-Community ohne Admin-Rechte meldet die Bridge neben `readOnly: true`
+  (`sendRole: admin`) auch `NetChat.threadReplies: true` – nur, wenn der Chat Threads kann (`caps.thread` ≥ 1, bei
+  mautrix-whatsapp 2). `NetWriteAccess.notice(c, inThread)` gibt dann in der Thread-Ansicht keinen Hinweis: Dort steht die
+  Eingabe, eine Antwort geht als `NetSend` mit `thread` = Ankündigung und wird bei WhatsApp ein **Kommentar** (mautrix-whatsapp
+  verschlüsselt sie mit `EncryptComment`; ohne Thread ginge sie als Ankündigung und scheiterte). Grenzen: Die Ankündigung muss
+  der Bridge bekannt sein (älter als der Verlauf → scheitert); eine echte Antwort im Thread verliert ihr Zitat (WhatsApp kennt
+  in Ankündigungsgruppen keine Antworten); Kontakte, Termine, Videonotizen, Sticker, Einmal-Ansichten, Alben und große Medien
+  gehen am Connector vorbei und lehnt die Bridge im Kommentar ab („Als Kommentar zu einer Ankündigung gehen nur Text, Fotos,
+  Videos, Dateien, Sprachnachrichten, Standorte und Umfragen.“). Live noch nicht erprobt.
 - **Je Netz**: verlässlich bei Matrix (echte Stufen), WhatsApp (Gruppen mit „nur Admins senden“, Ankündigungsgruppen,
   Kanäle) und Signal; Telegram weitgehend (Kanäle, Gruppen mit gesperrtem Senden; eigene Einschränkungen nicht immer);
   Discord nur in Server-Kanälen und erst mit dem nächsten Melden des Chats; LinkedIn, Snapchat und Steam kennen keine
@@ -665,6 +700,13 @@ Netz-Chats in „chats“ tragen `readOnly` (das Handy entscheidet wie `NetWrite
 `true` `writeNotice` (`admins`, `moderators`, `level`, `denied`), bei `level` dazu `sendLevel` und `ownLevel`. Der Computer
 zeigt statt der Eingabe denselben Text wie die App und schaltet bei neuem Stand im offenen Chat um. Mit älterem Handy (ohne
 `readOnly`) wie bisher „Nur Admins …“ bei `announce` ohne `selfAdmin`. Prüfung: `tools/readonly-e2e.js`.
+
+Stufe 52: WhatsApp-Erweiterungen aus Bridge-Link 1.28 (`desktop/DesktopNetInvites.kt`, `renderer/netinvite.js`) – Einladung in
+eine Gruppe als Karte (Nachricht mit `netInvite` {name, parent, caption, expiresAt, expired, joinable, image}, Bild über „media“
+{message, thumb}), „Beitreten“ = „joinInvite“ {message} (→ {chat} öffnet den Chat der Gruppe bzw. {pending}), unter
+Einladungslinks „Gruppe beitreten“ („joinInvite“ {chat, link}; `netCaps.joinInvite`/`inviteLinks`), Einmal-Ansicht nur am
+Handy (`viewOnceElsewhere`) und in der Ankündigungsgruppe mit `threadReplies` im Thread die Eingabe. Mit älterem Handy nur der
+Text. Prüfung: `tools/netinvite-e2e.js`.
 
 ## Was noch fehlt
 
