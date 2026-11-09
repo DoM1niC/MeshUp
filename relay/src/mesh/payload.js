@@ -110,6 +110,8 @@ const CLASSES = {
   // Quelle eines Cookie-Login-Felds: type cookie, local_storage, request_header, request_body oder special.
   NetLoginSource: [f('type', 'string'), f('name', 'string'), f('cookieDomain', 'string', null), f('requestUrlRegex', 'string', null)],
   NetMember: [f('id', 'string'), f('name', 'string', null), f('membership', 'string', 'join'), f('role', 'string', null)],
+  // Einladung in einen Space (Payload.NetInvite, Bridge-Link 1.27 spaceinvite.v1): wer (Ghost-ID), sein Name, wann.
+  NetInvite: [f('by', 'string', null), f('byName', 'string', null), f('at', 'long', 0)],
   NetUserLocal: [
     f('pinned', 'bool', false),
     f('archived', 'bool', false),
@@ -368,6 +370,8 @@ const PAYLOADS = {
     f('sendRole', 'string', null),
     f('sendLevel', 'int', null),
     f('ownLevel', 'int', null),
+    // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – eine Anfrage, keine Community.
+    f('invite', 'NetInvite', null),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [

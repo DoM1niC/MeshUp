@@ -372,7 +372,7 @@ test('WhatsApp und Matrix mit community.v1: community_create ohne network geht a
 
 /** Vektoren der Bridge (Bridge-Link 1.23, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
 // Ohne die von 1.26 (communitymembers.v1 – gateway-communitymembers.test.js).
-const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name) && !/^1\.26/.test(v.comment));
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name) && !/^1\.2[67]/.test(v.comment));
 
 test('Vektoren der Bridge: net.chat mit den Feldern von community.v1 kommt 1:1 als NetChat an', () => {
   const chats = BRIDGE.filter((v) => v.type === 'net.chat');

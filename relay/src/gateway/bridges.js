@@ -83,6 +83,9 @@ const COMMAND_FEATURES = {
   // Seit Bridge-Link 1.26: Einladungslink einer Community ({chatId, reset?} → {link, resettable, joinRule?}). Dazu braucht
   // member mit invite an einer Community communitymembers.v1 (chatFeature, nach der Art des Chats im Spiegel).
   community_invite_link: 'communitymembers.v1',
+  // Seit Bridge-Link 1.27: Einladung in einen Space annehmen bzw. ablehnen ({chatId} der Einladung → {}).
+  community_invite_accept: 'spaceinvite.v1',
+  community_invite_decline: 'spaceinvite.v1',
 };
 
 /** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23). */
@@ -106,6 +109,9 @@ const COMMAND_TIMEOUTS = {
   group_info: 60000,
   // Seit Bridge-Link 1.26 (communitymembers.v1).
   community_invite_link: 60000,
+  // Seit Bridge-Link 1.27 (spaceinvite.v1): Beitreten bzw. Ablehnen im Netz.
+  community_invite_accept: 60000,
+  community_invite_decline: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */

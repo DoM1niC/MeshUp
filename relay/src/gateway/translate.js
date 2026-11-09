@@ -1139,6 +1139,21 @@ function netChat(c) {
     // moderator) und – nur bei Netzen mit echten Stufen (Matrix) – sendLevel und ownLevel, nur zusammen.
     readOnly: typeof c.readOnly === 'boolean' ? c.readOnly : null,
     ...readOnlyDetail(c),
+    // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – der Chat ist eine Anfrage, keine
+    // Community. Nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES (gateway.js); fehlt = kein Einladungs-Chat.
+    invite: inviteOf(c),
+  };
+}
+
+/** Einladung eines net.chat (Bridge-Link 1.27) für Payload.NetInvite – Unbrauchbares fällt weg; null = keine. */
+function inviteOf(c) {
+  const i = c.invite;
+  if (!i || typeof i !== 'object' || c.kind !== 'space') return null;
+  const at = Number.isInteger(i.at) && i.at > 0 ? i.at : 0;
+  return {
+    by: typeof i.by === 'string' && i.by ? i.by : null,
+    byName: typeof i.byName === 'string' && i.byName.trim() ? i.byName.trim().slice(0, 100) : null,
+    at,
   };
 }
 

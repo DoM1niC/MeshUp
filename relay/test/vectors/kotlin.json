@@ -2107,6 +2107,24 @@
             }
         },
         {
+            "name": "net-chat-invite",
+            "hex": "9f686e65742d63686174bf66636861744964782d696e766974653a40646f6d696e69633a6578616d706c652e6f72677c21727573743a6578616d706c652e6f7267676e6574776f726b666d6174726978646b696e64657370616365656c6f67696e7440646f6d696e69633a6578616d706c652e6f72676872656d6f746549647121727573743a6578616d706c652e6f7267646e616d656a527573742d547265666666696e76697465bf626279782f406d61747269785f626f623d33616578616d706c652e6f72673a6272696467652e6d65736875702e696e76616c69646662794e616d6563426f626261741b0000019a66208a80ffffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "invite:@dominic:example.org|!rust:example.org",
+                "network": "matrix",
+                "kind": "space",
+                "login": "@dominic:example.org",
+                "remoteId": "!rust:example.org",
+                "name": "Rust-Treff",
+                "invite": {
+                    "by": "@matrix_bob=3aexample.org:bridge.meshup.invalid",
+                    "byName": "Bob",
+                    "at": 1762650000000
+                }
+            }
+        },
+        {
             "name": "net-chat-gone",
             "hex": "9f6d6e65742d636861742d676f6e65bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c65746564ffff",
             "json": {

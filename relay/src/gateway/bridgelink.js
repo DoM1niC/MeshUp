@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 26;
+const MINOR = 27;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -86,6 +86,10 @@ const MINOR = 26;
  * Community, members[].role moderator, net.cmd member mit invite am space und community_invite_link → {link, resettable,
  * joinRule?} – beides nur an eine Bridge, die es nennt, bis 60 s; caps.communityMembers des Netzes; bridges.js chatFeature,
  * docs/communities.md).
+ * Bridge-Link 1.27: spaceinvite.v1 (Einladungen in Spaces als Anfrage: net.chat der Einladung mit invite {by, byName, at} →
+ * Payload.NetChat.invite nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES, net.cmd community_invite_accept bzw.
+ * community_invite_decline nur an eine Bridge, die es nennt, bis 60 s; net.chat.gone erledigt sie – gateway.js, translate.js
+ * inviteOf, docs/communities.md).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
@@ -105,6 +109,8 @@ const FEATURES = [
   'readonly.v1',
   // Bridge-Link 1.26: Mitglieder einer Community sehen und einladen.
   'communitymembers.v1',
+  // Bridge-Link 1.27: Einladungen in Spaces als Anfrage.
+  'spaceinvite.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

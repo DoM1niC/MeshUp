@@ -24,6 +24,11 @@ const FEATURE_NETWORKS = 32;
 const FEATURE_NET_BATCH = 128;
 /** Netz-Anrufe über eine Bridge (Stufe 3, Call-Link): nur solche Geräte bekommen CALL_SIGNAL/CALL_AUDIO vom Gateway. */
 const FEATURE_NET_CALLS = 64;
+/**
+ * Einladungen zu Communitys als Anfrage (Payload.NetChat.invite, Bridge-Link 1.27 spaceinvite.v1): nur solche Geräte bekommen
+ * den net.chat einer Einladung – ältere zeigten ihn als Community.
+ */
+const FEATURE_COMMUNITY_INVITES = 1024;
 
 const KEY = /^[0-9a-f]{64}$/;
 /** „Zuletzt da“ eines Geräts höchstens so oft eigens schreiben. */
@@ -194,6 +199,11 @@ class Owner {
     return ((this.info(key)?.features ?? 0) & FEATURE_NET_BATCH) !== 0;
   }
 
+  /** Nennt das Gerät alle Merkmale in bits (Hello.features)? 0 = keine nötig. */
+  supports(key, bits) {
+    return !bits || ((this.info(key)?.features ?? 0) & bits) === bits;
+  }
+
   bumpProfile() {
     this.data.profileVersion = (this.data.profileVersion || 1) + 1;
     this.json.save();
@@ -201,4 +211,4 @@ class Owner {
   }
 }
 
-module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS, FEATURE_NET_CALLS, FEATURE_NET_BATCH };
+module.exports = { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_NETWORKS, FEATURE_NET_CALLS, FEATURE_NET_BATCH, FEATURE_COMMUNITY_INVITES };

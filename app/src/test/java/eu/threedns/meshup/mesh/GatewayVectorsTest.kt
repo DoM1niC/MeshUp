@@ -430,6 +430,21 @@ class GatewayVectorsTest {
             ),
         )
         add(payload("net-chat-readonly-false", Payload.NetChat(chatId = "!dm:bridge.meshup.invalid", network = "matrix", kind = "dm", readOnly = false)))
+        // Bridge-Link 1.27: Einladung in einen Space (spaceinvite.v1) – eine Anfrage, keine Community.
+        add(
+            payload(
+                "net-chat-invite",
+                Payload.NetChat(
+                    chatId = "invite:@dominic:example.org|!rust:example.org",
+                    network = "matrix",
+                    kind = "space",
+                    login = "@dominic:example.org",
+                    remoteId = "!rust:example.org",
+                    name = "Rust-Treff",
+                    invite = eu.threedns.meshup.mesh.protocol.NetInvite(by = "@matrix_bob=3aexample.org:bridge.meshup.invalid", byName = "Bob", at = 1762650000000),
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

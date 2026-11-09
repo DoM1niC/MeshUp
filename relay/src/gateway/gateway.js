@@ -55,7 +55,7 @@ const devicelist = require('../mesh/devicelist');
 const { FrameType } = require('../mesh/securelink');
 const { EnvelopeQueue } = require('./queue');
 const { SendTrace } = require('./sendtrace');
-const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
+const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_COMMUNITY_INVITES } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES, LINK_ONLY } = require('./bridgelink');
 const { NetCallSwitch } = require('./calls');
@@ -603,7 +603,7 @@ class Gateway {
    * Umschläge an die Geräte des Besitzers. forNet/forCompat: Payload für Geräte mit bzw. ohne Net*-Payloads (null = für
    * diese nichts); all: für alle gleich. only: nur an diese Geräte. wake: darf wecken. ttl: Lebensdauer.
    */
-  deliver({ all = null, forNet = all, forCompat = all, only = null, wake = false, ttl = envelope.TTL_MS, kind = '', ref = null }) {
+  deliver({ all = null, forNet = all, forCompat = all, only = null, wake = false, ttl = envelope.TTL_MS, kind = '', ref = null, needs = 0 }) {
     if (this.stopped) return [];
     const targets = this.owner.targets();
     if (!targets) return [];
@@ -612,6 +612,8 @@ class Gateway {
     const encoded = new Map();
     for (const device of targets.keys) {
       if (only && !only.includes(device)) continue;
+      // Nur an Geräte, die das Nötige kennen (needs: Hello-Merkmale, etwa FEATURE_COMMUNITY_INVITES für Einladungen).
+      if (needs && !this.owner.supports(device, needs)) continue;
       const p = this.speaksNet(device) ? forNet : forCompat;
       if (!p) continue;
       let bytes = encoded.get(p);
@@ -804,7 +806,9 @@ class Gateway {
     const only = [device];
     const items = [this.netHello()];
     for (const s of Object.values(st.logins)) if (this.bridges.visibleLogin(s.login)) items.push(translate.netState(this.loginState(s)));
-    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId)) items.push(translate.netChat(c));
+    // Einladungen in Spaces (Bridge-Link 1.27) nur an Geräte, die sie als Anfrage zeigen (Hello.FEATURE_COMMUNITY_INVITES).
+    const invites = this.owner.supports(device, FEATURE_COMMUNITY_INVITES);
+    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId) && (invites || !c.invite)) items.push(translate.netChat(c));
     for (const g of Object.values(st.ghosts)) items.push(translate.netGhost(g));
     if (this.owner.takesBatches(device)) {
       for (const batch of batchPayloads(items.map((p) => payload.encodePayload(p)), BATCH_BYTES)) {
@@ -820,12 +824,26 @@ class Gateway {
     }
   }
 
+  /** Offene Einladungen in Spaces (Bridge-Link 1.27) an ein Gerät, das sie eben erst versteht – still wie der Schnappschuss. */
+  sendInvites(device) {
+    const st = this.state.data;
+    for (const c of Object.values(st.chats)) {
+      if (c.invite && this.bridges.visibleChat(c.chatId)) this.deliver({ forNet: translate.netChat(c), forCompat: null, only: [device], kind: 'snapshot' });
+    }
+  }
+
   // ---------------------------------------------------------------- Verbindungen
 
   onSession(s) {
     const device = s.key;
     if (this.owner.isOwnerDevice(device)) {
+      const couldInvites = this.owner.supports(device, FEATURE_COMMUNITY_INVITES);
       this.owner.setFeatures(device, s.hello.features || 0, { fromHello: true });
+      // Neu mit Einladungen als Anfrage (App aktualisiert, Bridge-Link 1.27): die offenen Einladungen gleich nachreichen –
+      // der Schnappschuss kam schon früher, ohne sie.
+      if (!couldInvites && this.owner.supports(device, FEATURE_COMMUNITY_INVITES) && this.speaksNet(device) && this.owner.info(device)?.snapshotAt) {
+        this.sendInvites(device);
+      }
       this.owner.seen(device);
       this.o.hooks?.onActivity?.();
       this.waker.connected(device);
@@ -1947,7 +1965,8 @@ class Gateway {
         this.noteAvatar(b.avatar, conn);
         if (JSON.stringify(old) === JSON.stringify(b)) break;
         this.state.save('mirror');
-        this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net' });
+        // Einladung in einen Space (Bridge-Link 1.27): nur an Geräte, die sie als Anfrage zeigen – ältere sähen eine Community.
+        this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net', needs: b.invite ? FEATURE_COMMUNITY_INVITES : 0 });
         break;
       }
       case 'net.chat.gone':
