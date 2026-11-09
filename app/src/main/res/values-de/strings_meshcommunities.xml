@@ -58,4 +58,5 @@
     <string name="group_calls_title">Gruppenanrufe</string>
     <string name="group_calls_sub">Alle in der Gruppe können Gruppenanrufe starten</string>
     <string name="group_calls_off_hint">Gruppenanrufe sind in dieser Gruppe ausgeschaltet</string>
+    <string name="group_calls_off_by_admins">Von den Admins ausgeschaltet</string>
 </resources>

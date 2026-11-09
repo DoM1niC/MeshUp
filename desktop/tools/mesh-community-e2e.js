@@ -465,6 +465,19 @@ async function main() {
     await page.eval('closePanel()');
     await waitFor('Knopf weg', () => page.eval("document.querySelectorAll('#call-btns button').length === 0"), 4000).catch(() => false);
     check('Gruppenanrufe aus: Knopf weg (auch für Admins)', (await page.eval("document.querySelectorAll('#call-btns button').length")) === 0);
+    // Wer nicht Admin ist, sieht statt des Schalters den Hinweis „Von den Admins ausgeschaltet“.
+    cm.berg.selfAdmin = false;
+    cm.changed();
+    await page.eval("openPanel('info')");
+    await waitFor('Hinweis Gruppenanrufe aus', () => page.eval("!!document.querySelector('#panel .group-calls-off')"), 6000).catch(() => false);
+    check(
+      'Nicht-Admin: Hinweis „Von den Admins ausgeschaltet“ statt Schalter',
+      (await page.eval("document.querySelector('#panel .group-calls-off')?.textContent || ''")).includes('Von den Admins ausgeschaltet') && !(await page.eval("!!document.querySelector('#panel .group-calls input')")),
+      await page.eval("document.querySelector('#panel .group-calls-off')?.textContent || ''"),
+    );
+    await page.eval('closePanel()');
+    cm.berg.selfAdmin = true;
+    cm.changed();
     // Wie vorher (Stufe 47, ohne callsOff), damit spätere Prüfungen unverändert laufen.
     cm.callsApi = false;
     for (const c of cm.groups.concat(cm.berg)) delete c.callsOff;

@@ -1,7 +1,7 @@
 'use strict';
 /* global S, api, h, t, icon, avatar, toast, errorText, dialog, canUse, lockTitle, renderSidebar, renderConversation, openChat,
    chatTime, tickIcon, previewNodes, KIND, sectionHead, subHead, setToggle, placeNear, closeFloating, toggledShut, menuButton,
-   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail, setChildren */
+   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail, setChildren, groupCallsOff */
 
 /*
  * Communitys am Computer (Funktionsstufe 46 des Handys, DesktopCommunities.kt) – wie der Reiter „Communitys“ der App
@@ -1504,6 +1504,11 @@ function communityInfoParts(c, info) {
         callsToggle ? setToggle({ title: t('group_calls_title'), sub: t('group_calls_sub'), checked: gs.calls !== false, cls: 'group-calls', onChange: (v) => set('calls', v) }) : null,
       ),
     );
+  }
+  // Gruppenanrufe aus (Stufe 56): Wer sie nicht schalten darf, sieht es hier statt nur am fehlenden Knopf.
+  const togglesShown = !!gs?.canChange && canUse('communities') && callsToggle;
+  if (!togglesShown && canUse('groupCalls') && (groupCallsOff(c) || gs?.calls === false)) {
+    out.push(infoGroup(null, h('div', { class: 'group-calls-off' }, infoLine('call', t('group_calls_title'), t('group_calls_off_by_admins')))));
   }
   // infoGroup liefert je Gruppe [Titel, Karte] – h() macht nur eine Ebene flach.
   return out.flat();

@@ -546,6 +546,14 @@ fun GroupInfoScreen(groupId: String) {
                         stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
                         onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
                     )
+                    // Gruppenanrufe aus (Format 3): Nicht-Admins sehen es hier statt nur am fehlenden Knopf; Admins schalten es unten.
+                    if (!iAmAdmin && conversation?.callsOff == true) {
+                        eu.threedns.meshup.ui.contacts.InfoRow(
+                            Icons.Outlined.Call,
+                            stringResource(R.string.group_calls_title),
+                            stringResource(R.string.group_calls_off_by_admins),
+                        )
+                    }
                     // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
                     eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
                     eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
