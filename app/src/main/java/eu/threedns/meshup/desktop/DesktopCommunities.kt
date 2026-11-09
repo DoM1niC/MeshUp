@@ -45,6 +45,19 @@ import kotlinx.serialization.json.contentOrNull
  *    [CONTACTS] (gespeicherte MeshUp-Kontakte), [CREATE_GROUP] `{chat, name, members}` (Schlüssel, auch leer), [INFO] `{chat,
  *    name?, description?, avatar?}` (Base64 wie oben), [SETTINGS] `{chat, announce}` auch für gewöhnliche MeshUp-Gruppen, neu
  *    [INVITE] `{chat}` → `{link}`, [INVITE_RESET] `{chat}` → `{link}` und [LEAVE] `{chat, groups}` → `{}`.
+ *
+ * Stufe 50 – Mitglieder sehen und einladen (docs/communities.md „Mitglieder sehen und einladen“, Bridge-Link 1.26; MeshUp: die
+ * Mitglieder der Ankündigungsgruppe), für Netz- und MeshUp-Communitys:
+ *  - [MEMBERS] `{chat}` → `{members: [{key, name, role ("admin"|"moderator"|"member"), mine, invited, anonymous, avatarId}],
+ *    count, partial, canInvite, canInviteLink}` – Reihenfolge wie in der App (ich, Admins, Moderatoren, Namen, Eingeladene),
+ *    count = alle (memberCount der Bridge), partial = die Bridge kennt nur einen Teil (ohne communitymembers.v1), canInvite bzw.
+ *    canInviteLink = „Kontakte hinzufügen“ bzw. „Einladungslink“ anbieten.
+ *  - [ADD_MEMBERS] `{chat, members: [Schlüssel bzw. x:-IDs]}` → `{added, failed: [{key, reason}]}` (Netz: je Person `member
+ *    invite`, dauert es länger als [WAIT_MS]: `{pending: true}`; MeshUp: in die Ankündigungsgruppe). [CONTACTS] liefert dafür die
+ *    Kontakte (bei Netzen auch für Nicht-Admins, wo das Netz es zulässt – Matrix).
+ *  - [INVITE_LINK] `{chat, reset?}` → `{link, resettable, joinRule, text}` (Netz: community_invite_link; MeshUp: der Community-Link
+ *    wie [INVITE] bzw. [INVITE_RESET]).
+ *  - [MEMBER_CHAT] `{chat, member}` → `{chat}`: Einzelchat mit dem Mitglied (wird bei Bedarf angelegt).
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
@@ -72,7 +85,32 @@ internal object DesktopCommunities {
     const val INVITE_RESET = "inviteReset"
     const val LEAVE = "leave"
 
-    private val ACTIONS = setOf(NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO, INVITE, INVITE_RESET, LEAVE)
+    /** Stufe 50 (Netz und MeshUp): Mitglieder, hinzufügen, Einladungslink, Chat mit einem Mitglied. */
+    const val MEMBERS = "members"
+    const val ADD_MEMBERS = "addMembers"
+    const val INVITE_LINK = "inviteLink"
+    const val MEMBER_CHAT = "memberChat"
+
+    /** Mitglieder ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communityMembers“). */
+    const val API_MEMBERS = 50
+
+    private val ACTIONS = setOf(
+        NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO, INVITE, INVITE_RESET, LEAVE,
+        MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT,
+    )
+
+    /** Mitglieder ([MEMBERS] …) nur für Computer ab [API_MEMBERS] – ältere kennen die Anfragen nicht. */
+    fun wantedMembers(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_MEMBERS
+
+    /** Ist [action] eine der Mitglieder-Anfragen von Stufe 50? */
+    fun membersAction(action: String): Boolean = action in setOf(MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT)
+
+    /** Rolle für den Computer. */
+    fun roleName(role: eu.threedns.meshup.networks.CommunityMembers.Role): String = when (role) {
+        eu.threedns.meshup.networks.CommunityMembers.Role.ADMIN -> "admin"
+        eu.threedns.meshup.networks.CommunityMembers.Role.MODERATOR -> "moderator"
+        eu.threedns.meshup.networks.CommunityMembers.Role.MEMBER -> "member"
+    }
 
     /** So lange wartet eine Antwort höchstens auf die Bridge (der Computer gibt nach 20 s auf), danach `pending`. */
     const val WAIT_MS = 15_000L
@@ -134,6 +172,16 @@ internal object DesktopCommunities {
 
     /** `announce` bzw. `locked` einer Anfrage [SETTINGS]: true/false, sonst null (so lassen). */
     fun flag(request: JsonObject, key: String): Boolean? = (request[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+
+    /**
+     * Mitglieder für [ADD_MEMBERS] (Stufe 50): MeshUp-Schlüssel bzw. x:-IDs, ohne doppelte, höchstens [MAX_MEMBERS]; null = keine
+     * bzw. leere Liste (BAD_REQUEST).
+     */
+    fun memberKeys(request: JsonObject): List<String>? {
+        val list = request["members"] as? kotlinx.serialization.json.JsonArray ?: return null
+        return list.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull?.trim()?.takeIf { k -> k.isNotEmpty() && k.length <= 512 } }
+            .distinct().take(MAX_MEMBERS).takeIf { it.isNotEmpty() }
+    }
 
     /** Mitglieder für [CREATE_GROUP]: x:-IDs, ohne doppelte, höchstens [MAX_MEMBERS]; null = keine Liste (BAD_REQUEST). */
     fun members(request: JsonObject): List<String>? {

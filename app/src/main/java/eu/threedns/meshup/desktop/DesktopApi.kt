@@ -3555,6 +3555,8 @@ internal class DesktopApi(
      * networks.NetCommunities, verwalten nur als Admin der Community bzw. Gruppe und mit community.v1 der Bridge (NOT_ALLOWED).
      */
     private suspend fun community(session: Session, request: JsonObject): JsonObject {
+        // Stufe 50: Mitglieder sehen und einladen – Netz- und MeshUp-Communitys.
+        communityMembers(session, request)?.let { return it }
         // Stufe 47: MeshUp-Communitys ohne Bridge (data.MeshCommunities) – auch ohne gekoppelte Bridge.
         meshCommunity(session, request)?.let { return it }
         val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
@@ -3619,7 +3621,11 @@ internal class DesktopApi(
             }
             DesktopCommunities.CONTACTS -> {
                 val space = spaceOf(request)
-                manageable(space)
+                // Stufe 50: auch zum Einladen – bei Matrix dürfen das oft alle (NetCommunity.inviteOffered).
+                val inviting = DesktopCommunities.wantedMembers(session.remoteApiLevel) &&
+                    eu.threedns.meshup.networks.NetCommunity.inviteOffered(space.network, space.netSelfAdmin) &&
+                    communities.can(space, eu.threedns.meshup.networks.NetCommunity.INVITE)
+                if (!inviting) manageable(space)
                 val bridgeKey = space.bridgeKey ?: fail(R.string.desktop_error_chat_not_allowed)
                 val network = space.network.orEmpty()
                 val contacts = withTimeoutOrNull(DesktopNetMembers.WAIT_MS) { networks.contacts(bridgeKey, network) }
@@ -3667,6 +3673,112 @@ internal class DesktopApi(
                 }
             }
             else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    // ---------------------------------------------------------------- Mitglieder einer Community (Stufe 50)
+
+    /**
+     * Stufe 50 ([DesktopCommunities.MEMBERS], [DesktopCommunities.ADD_MEMBERS], [DesktopCommunities.INVITE_LINK],
+     * [DesktopCommunities.MEMBER_CHAT]): Mitglieder einer Netz- bzw. MeshUp-Community wie auf ihrer Seite in der App
+     * (networks.CommunityMembers); null = keine dieser Anfragen.
+     */
+    private suspend fun communityMembers(session: Session, request: JsonObject): JsonObject? {
+        val action = DesktopCommunities.action(request) ?: return null
+        if (!DesktopCommunities.membersAction(action)) return null
+        if (!DesktopCommunities.wantedMembers(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        val target = repo.getConversation(chatOf(request))?.takeIf { !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+        val native = target.type == ConversationType.COMMUNITY
+        val mesh = repo.communities
+        if (native && mesh == null) fail(R.string.desktop_error_chat_not_found)
+        if (!native && !eu.threedns.meshup.networks.NetCommunity.isSpace(target)) fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks
+        if (!native && networks == null) fail(R.string.desktop_error_chat_not_allowed)
+        val members = eu.threedns.meshup.networks.CommunityMembers
+        val nc = eu.threedns.meshup.networks.NetCommunity
+        val admin = if (native) mesh!!.isAdmin(target.id) else target.netSelfAdmin
+        val announcement = if (native) mesh!!.announcementOf(target.id) else null
+        suspend fun canInvite(cmd: String): Boolean =
+            if (native) admin && announcement != null else nc.inviteOffered(target.network, admin) && networks!!.communities.can(target, cmd)
+        return when (action) {
+            DesktopCommunities.MEMBERS -> {
+                val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
+                val invited = if (native) emptyList() else networks!!.invited.value[target.id].orEmpty().map { it.key to it.name }
+                val contacts = if (native) repo.savedContacts().first().associateBy { it.key } else emptyMap()
+                val ext = if (native) emptyMap() else stored.map { it.memberKey }.plus(invited.map { it.first }).mapNotNull { db.net().extContact(it) }.associateBy { it.id }
+                val profile = settings.profile.value
+                val list = members.list(stored, invited.map { (k, n) -> k to n.ifBlank { ext[k]?.name.orEmpty() } }, repo.myKey) { m ->
+                    when {
+                        m.memberKey == repo.myKey || repo.identities.isMine(m.memberKey) -> Strings.get(R.string.group_you)
+                        m.anonymous -> m.name.ifBlank { Strings.get(R.string.community_member_anonymous) }
+                        native -> contacts[m.memberKey]?.displayName()?.takeIf { it.isNotBlank() } ?: m.name.ifBlank { Strings.get(R.string.net_member_add_someone) }
+                        else -> ext[m.memberKey]?.name?.takeIf { it.isNotBlank() } ?: m.name.ifBlank { Strings.get(R.string.net_member_add_someone) }
+                    }
+                }
+                fun picture(m: eu.threedns.meshup.networks.CommunityMembers.Member): String? = when {
+                    m.mine -> profile.avatarPath
+                    m.anonymous -> null
+                    native -> contacts[m.key]?.avatarPath
+                    else -> ext[m.key]?.avatarPath
+                }
+                obj(
+                    "members" to JsonArray(
+                        list.take(DesktopCommunities.MAX_MEMBERS).map { m ->
+                            obj(
+                                "key" to m.key, "name" to m.name, "role" to DesktopCommunities.roleName(m.role), "mine" to m.mine,
+                                "invited" to m.invited, "anonymous" to m.anonymous, "avatarId" to picture(m)?.let(session::register),
+                            )
+                        },
+                    ),
+                    "count" to members.count(if (native) 0 else target.netMemberCount, list.count { !it.invited }),
+                    "partial" to (!native && !networks!!.communities.membersSupported(target)),
+                    "canInvite" to canInvite(nc.INVITE),
+                    "canInviteLink" to canInvite(nc.INVITE_LINK),
+                )
+            }
+            DesktopCommunities.ADD_MEMBERS -> {
+                if (!canInvite(nc.INVITE)) fail(R.string.desktop_error_not_allowed)
+                val keys = DesktopCommunities.memberKeys(request) ?: fail(R.string.desktop_error_bad_request)
+                if (native) {
+                    val added = mesh!!.addMembers(target.id, keys.filter { NetIds.isKey(it) })
+                    if (added < 0) fail(R.string.desktop_error_not_allowed)
+                    return obj("added" to added, "failed" to JsonArray(emptyList()))
+                }
+                communityWait({
+                    val failed = mutableListOf<JsonObject>()
+                    var added = 0
+                    for (key in keys) {
+                        networks!!.memberAction(target, key, eu.threedns.meshup.networks.NetMembers.INVITE, awaitState = false)
+                            .onSuccess { added++ }
+                            .onFailure { failed += obj("key" to key, "reason" to it.message) }
+                    }
+                    Result.success(added to failed.toList())
+                }) { (added, failed) -> obj("added" to added, "failed" to JsonArray(failed)) }
+            }
+            DesktopCommunities.INVITE_LINK -> {
+                if (!canInvite(nc.INVITE_LINK)) fail(R.string.desktop_error_not_allowed)
+                val reset = (request["reset"] as? JsonPrimitive)?.booleanOrNull == true
+                if (native) {
+                    if (reset) mesh!!.resetInvite(target.id)
+                    val link = mesh!!.invite(target.id) ?: fail(R.string.desktop_error_not_allowed)
+                    return obj("link" to link.toUri(), "resettable" to true, "joinRule" to null, "text" to link.toInvitation())
+                }
+                communityWait({ networks!!.communities.inviteLink(target, reset) }) { l ->
+                    obj("link" to l.link, "resettable" to l.resettable, "joinRule" to l.joinRule, "text" to l.link)
+                }
+            }
+            DesktopCommunities.MEMBER_CHAT -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_bad_request)
+                if (native) {
+                    if (!NetIds.isKey(member)) fail(R.string.desktop_error_bad_request)
+                    obj("chat" to repo.startChat(member))
+                } else {
+                    val chat = networks!!.directChatWith(member) ?: fail(R.string.desktop_error_chat_not_found)
+                    obj("chat" to chat)
+                }
+            }
+            else -> null
         }
     }
 

@@ -163,3 +163,23 @@ test('Netz-Befehle nach netCaps.communityCmds (ohne Liste alles außer community
   assert.ok(M.can({ id: 'g', group: true }, 'group_settings'), 'MeshUp-Gruppe');
   assert.ok(!M.can(null, 'group_info'));
 });
+
+test('Stufe 50: Mitglieder einer Community – Vorschau, Kennzeichen, wen man hinzufügen kann', () => {
+  assert.ok(C.API_LEVEL >= 50);
+  assert.ok(!C.supports(49, 'communityMembers'));
+  assert.ok(C.supports(50, 'communityMembers'));
+  const members = ['me', 'a', 'm', 'b', 'c', 'd', 'e'].map((key, i) => ({ key, name: key, role: i === 1 ? 'admin' : i === 2 ? 'moderator' : 'member', mine: i === 0 }));
+  const p = M.memberPreview(members, members.length);
+  assert.deepEqual(p.list.map((m) => m.key), ['me', 'a', 'm', 'b', 'c']);
+  assert.equal(p.more, true);
+  assert.deepEqual(M.memberPreview(members.slice(0, 3), 3), { list: members.slice(0, 3), more: false });
+  assert.equal(M.memberPreview(members.slice(0, 3), 900).more, true, 'das Handy kennt mehr, als es schickt');
+  assert.deepEqual(M.memberPreview(null, 0), { list: [], more: false });
+  assert.equal(M.MEMBER_PREVIEW, 5);
+  assert.equal(M.roleKey('admin'), 'community_member_admin');
+  assert.equal(M.roleKey('moderator'), 'community_member_moderator');
+  assert.equal(M.roleKey('member'), null);
+  const contacts = [{ key: 'a', name: 'A' }, { key: 'x', name: 'X' }, { name: 'ohne' }];
+  assert.deepEqual(M.addable(contacts, members).map((c) => c.key), ['x']);
+  assert.deepEqual(M.addable(contacts, null).map((c) => c.key), ['a', 'x']);
+});

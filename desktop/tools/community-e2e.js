@@ -296,6 +296,56 @@ async function main() {
     check('… neuer Name auf der Seite', await waitFor('Name neu', () => page.eval("document.querySelector('.community-page h2')?.textContent === 'Sportverein Nord e. V.'"), 4000).catch(() => false));
     await page.shot(shots, 'community-03-verwaltet');
 
+    // Stufe 50: Mitglieder sehen und einladen.
+    await page.eval(`(() => { S.app.phoneApi = 50; openCommunity('${SPACE}'); return true; })()`);
+    const memberRows = () => page.eval("[...document.querySelectorAll('.community-page .community-members .community-member')].map((r) => r.querySelector('.set-title')?.textContent)");
+    await waitFor('Mitglieder', async () => (await memberRows()).length === 5, 4000).catch(() => false);
+    check('Mitglieder: members abgefragt', last('members')?.chat === SPACE, JSON.stringify(last('members')));
+    const mText = await page.eval("document.querySelector('.community-page')?.textContent || ''");
+    check('Mitglieder: „214 Mitglieder“, die ersten fünf, „Alle ansehen“', /214 Mitglieder/.test(mText) && (await memberRows()).join('|') === 'Du|Paul Kern|Mara Moder|Bea Brandt|Cem Arslan' && /Alle ansehen/.test(mText), (await memberRows()).join('|'));
+    const roles = await page.eval("[...document.querySelectorAll('.community-page .community-members .community-role')].map((e) => e.textContent)");
+    check('Mitglieder: Kennzeichen „Admin“ und „Moderator“', roles.join('|') === 'Admin|Admin|Moderator', roles.join('|'));
+    check('„Mitglieder einladen“: Kontakte hinzufügen und Einladungslink', /Mitglieder einladen/.test(mText) && /Kontakte hinzufügen/.test(mText) && /Einladungslink/.test(mText));
+    await page.shot(shots, 'community-06-mitglieder');
+    // Alle ansehen, mit Suche.
+    await page.eval("document.querySelector('.community-page .community-members-all').click()");
+    const allRows = () => page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-members-all-list .community-member')].length");
+    check('Alle ansehen: alle sieben', (await waitFor('Liste', async () => (await allRows()) === 7, 3000).catch(() => false)) === true, String(await allRows()));
+    check('… mit „… und 207 weitere Mitglieder“', /und 207 weitere Mitglieder/.test(await page.eval("document.querySelector('.overlay:not(.leaving) .community-members-all-list')?.textContent || ''")));
+    await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-members-search'); i.value = 'mara'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    check('Suche „mara“: nur Mara', (await allRows()) === 1);
+    await page.shot(shots, 'community-07-alle-mitglieder');
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('Dialog zu', () => page.eval("!document.querySelector('.overlay:not(.leaving) .community-members-all-list')"), 3000).catch(() => false);
+    // Kontakte hinzufügen: nur wer noch nicht Mitglied ist.
+    await page.eval("document.querySelector('.community-page .community-add-members').click()");
+    const addPick = await waitFor('Auswahl', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.pick') ? [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-title')].map((e) => e.firstChild.textContent) : null"), 4000);
+    check('Kontakte hinzufügen: ohne die, die schon Mitglied sind', addPick.join(',') === 'Lea Vogt', addPick.join(','));
+    await page.eval("(() => { document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-row input').click(); document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-footer button').click(); return true; })()");
+    await waitFor('hinzugefügt', () => last('addMembers'), 4000).catch(() => false);
+    check('Kontakte hinzufügen: addMembers mit Lea', JSON.stringify(last('addMembers')) === JSON.stringify({ action: 'addMembers', chat: SPACE, members: [LEA] }), JSON.stringify(last('addMembers')));
+    check('… danach „215 Mitglieder“', await waitFor('neu geladen', () => page.eval("/215 Mitglieder/.test(document.querySelector('.community-page')?.textContent || '')"), 4000).catch(() => false));
+    // Einladungslink: kopieren, zurücksetzen.
+    await page.eval("document.querySelector('.community-page .community-invite-link-row').click()");
+    const linkValue = () => page.eval("document.querySelector('.overlay:not(.leaving) .community-invite-link')?.value");
+    check('Einladungslink: chat.whatsapp.com', (await waitFor('Link', linkValue, 3000).catch(() => null)) === 'https://chat.whatsapp.com/AbCdEf123456', String(await linkValue()));
+    check('… mit Hinweis und „Link zurücksetzen“', /Wer den Link öffnet/.test(await page.eval("document.querySelector('.overlay:not(.leaving) .community-dialog')?.textContent || ''")) && (await page.eval("!!document.querySelector('.overlay:not(.leaving) .community-invite-reset')")));
+    await page.shot(shots, 'community-08-einladungslink');
+    await page.eval("document.querySelector('.overlay:not(.leaving) .community-invite-reset').click()");
+    check('Zurücksetzen: inviteLink mit reset, neuer Link', (await waitFor('neuer Link', async () => (await linkValue()) === 'https://chat.whatsapp.com/NeuerCode999', 3000).catch(() => false)) === true && last('inviteLink')?.reset === true);
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await waitFor('Dialog zu', () => page.eval("!document.querySelector('.overlay:not(.leaving) .community-invite-link')"), 3000).catch(() => false);
+    // Mitglied anklicken: Nachricht.
+    const mItems = await page.eval("(() => { const r = [...document.querySelectorAll('.community-page .community-member')].find((x) => x.textContent.includes('Mara Moder')); r.click(); return [...document.querySelectorAll('.menu.community-member-menu button')].map((b) => b.textContent); })()");
+    check('Mitglied: „Nachricht an …“ und „Info anzeigen“', mItems.join('|') === 'Nachricht an Mara Moder|Info anzeigen', mItems.join('|'));
+    await page.eval("document.querySelector('.menu.community-member-menu button').click()");
+    await waitFor('Chat', () => last('memberChat'), 3000).catch(() => false);
+    check('Nachricht: memberChat und der Einzelchat ist offen', last('memberChat')?.member === 'x:ac8bed5d:whatsapp:lid-5' && (await waitFor('offen', () => page.eval("S.open === 'x:ac8bed5d:dm-lid-5'"), 3000).catch(() => false)));
+    // Ältere Handys (unter Stufe 50): keine Mitglieder auf der Seite.
+    await page.eval(`(() => { S.app.phoneApi = 46; openCommunity('${SPACE}'); return true; })()`);
+    await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page')"), 3000);
+    check('Handy unter Stufe 50: keine Mitglieder', await page.eval("!document.querySelector('.community-page .community-members, .community-page .community-invite-card')"));
+
     // „Nur Admins können Nachrichten senden“.
     await page.eval(`openChat('${TRAINING}')`);
     const bar = await waitFor('Hinweis statt Eingabe', () => page.eval("document.querySelector('#composer .community-locked-bar')?.textContent"), 3000).catch(() => null);

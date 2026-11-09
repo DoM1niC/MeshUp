@@ -249,6 +249,26 @@ async function main() {
     check('Link zurücksetzen: inviteReset, neuer Link im Feld', !!last('inviteReset') && (await waitFor('Feld neu', () => page.eval("/BBBB/.test(document.querySelector('.overlay:not(.leaving) .community-invite-link')?.value || '')"), 3000).catch(() => false)));
     await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
 
+    // Stufe 50: Mitglieder (= Ankündigungsgruppe) sehen und einladen.
+    await page.eval(`(() => { S.app.phoneApi = 50; openCommunity('${COMMUNITY}'); return true; })()`);
+    const meshRows = () => page.eval("[...document.querySelectorAll('.community-page .community-members .community-member')].map((r) => r.querySelector('.set-title')?.textContent)");
+    await waitFor('Mitglieder', async () => (await meshRows()).length === 2, 4000).catch(() => false);
+    const meshText = await page.eval("document.querySelector('.community-page')?.textContent || ''");
+    check('MeshUp-Mitglieder: „2 Mitglieder“, ich (Admin) und Kai', /2 Mitglieder/.test(meshText) && (await meshRows()).join('|') === 'Du|Kai Brunner' && !/Alle ansehen/.test(meshText), (await meshRows()).join('|'));
+    check('MeshUp: Einladen nur noch unter „Mitglieder einladen“', !(await page.eval("!!document.querySelector('.community-manage .community-invite')")) && /Mitglieder einladen/.test(meshText));
+    await page.eval("document.querySelector('.community-page .community-add-members').click()");
+    const meshPick = await waitFor('Auswahl', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.pick') ? [...document.querySelectorAll('.overlay:not(.leaving) .dialog.pick .pick-title')].map((e) => e.firstChild.textContent) : null"), 4000);
+    check('Kontakte hinzufügen: MeshUp-Kontakte ohne Mitglieder', meshPick.join(',') === 'Mia Hofer', meshPick.join(','));
+    await page.eval("(() => { document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-row input').click(); document.querySelector('.overlay:not(.leaving) .dialog.pick .pick-footer button').click(); return true; })()");
+    await waitFor('hinzugefügt', () => last('addMembers'), 4000).catch(() => false);
+    check('… addMembers mit Mia, danach drei Mitglieder', last('addMembers')?.members?.[0] === 'c2'.repeat(32) && (await waitFor('drei', async () => (await meshRows()).length === 3, 4000).catch(() => false)), JSON.stringify(last('addMembers')));
+    await page.eval("document.querySelector('.community-page .community-invite-link-row').click()");
+    const meshLink = await waitFor('Link', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-invite-link')?.value"), 3000).catch(() => null);
+    check('Einladungslink: der Community-Link (inviteLink)', last('inviteLink')?.chat === COMMUNITY && /^meshup:\/\/community\?c=/.test(String(meshLink)), String(meshLink));
+    await page.shot(shots, 'meshcommunity-03b-mitglieder');
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click()");
+    await page.eval('(() => { S.app.phoneApi = 47; return true; })()');
+
     // Nur Admins senden – MeshUp-Gruppe.
     await page.eval(`openChat('${SONNTAG}')`);
     const bar = await waitFor('Hinweis statt Eingabe', () => page.eval("document.querySelector('#composer .community-locked-bar')?.textContent"), 3000).catch(() => null);

@@ -1939,6 +1939,16 @@ class DemoCommunities {
       ]],
     ]);
     chats.unshift(this.space, ...this.groups, this.grill);
+    // Stufe 50: Mitglieder der Community wie DesktopApi.communityMembers (ich, Admins, Moderatoren, Namen; memberCount 214).
+    this.roster = [
+      { key: 'ab'.repeat(32), name: 'Du', role: 'admin', mine: true, invited: false, anonymous: false, avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', role: 'admin', mine: false, invited: false, anonymous: false, avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-5', name: 'Mara Moder', role: 'moderator', mine: false, invited: false, anonymous: false, avatarId: null },
+      ...['Bea Brandt', 'Cem Arslan', 'Dana Voss', 'Eli Hahn'].map((name, i) => ({ key: `x:ac8bed5d:whatsapp:lid-${10 + i}`, name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null })),
+    ];
+    this.memberCount = 214;
+    this.inviteCode = 'AbCdEf123456';
+    this.dms = [];
   }
 
   changed() {
@@ -2034,6 +2044,34 @@ class DemoCommunities {
       }
       case 'contacts':
         return { contacts: this.contacts.map((c) => ({ ...c })) };
+      // Stufe 50: Mitglieder sehen und einladen.
+      case 'members':
+        return { members: this.roster.map((m) => ({ ...m })), count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature };
+      case 'addMembers': {
+        let added = 0;
+        for (const key of req.members || []) {
+          const c = this.contacts.find((x) => x.key === key);
+          if (!c || this.roster.some((m) => m.key === key)) continue;
+          this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          this.memberCount++;
+          added++;
+        }
+        return { added, failed: [] };
+      }
+      case 'inviteLink':
+        if (req.reset) this.inviteCode = 'NeuerCode999';
+        return { link: `https://chat.whatsapp.com/${this.inviteCode}`, resettable: true, joinRule: null, text: `https://chat.whatsapp.com/${this.inviteCode}` };
+      case 'memberChat': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!m) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        const id = `x:ac8bed5d:dm-${m.key.split(':').at(-1)}`;
+        if (!this.chatOf(id)) {
+          this.chats.push({ ...this.make(id, m.name, { netKind: 'dm', group: false, lastTime: now }), peerKey: m.key });
+          this.dms.push(id);
+          this.changed();
+        }
+        return { chat: id };
+      }
       case 'createGroup': {
         const id = `x:ac8bed5d:gruppe${this.commands.length}`;
         this.chats.push(this.make(id, req.name, { parent: DemoCommunities.SPACE, selfAdmin: true, lastTime: now }));
@@ -2104,6 +2142,11 @@ class DemoMeshCommunities {
       { key: 'c2'.repeat(32), name: 'Mia Hofer', about: null, avatarId: null },
     ];
     chats.unshift(this.community, ...this.groups, this.berg);
+    // Stufe 50: Mitglieder = Mitglieder der Ankündigungsgruppe (ich Admin, Kai Mitglied).
+    this.roster = [
+      { key: 'ab'.repeat(32), name: 'Du', role: 'admin', mine: true, invited: false, anonymous: false, avatarId: null },
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', role: 'member', mine: false, invited: false, anonymous: false, avatarId: null },
+    ];
   }
 
   changed() {
@@ -2212,6 +2255,22 @@ class DemoMeshCommunities {
       }
       case 'invite':
         return { link: this.link, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
+      // Stufe 50: Mitglieder sehen und einladen.
+      case 'members':
+        return { members: this.roster.map((m) => ({ ...m })), count: this.roster.length, partial: false, canInvite: true, canInviteLink: true };
+      case 'addMembers': {
+        let added = 0;
+        for (const key of req.members || []) {
+          const c = this.contacts.find((x) => x.key === key);
+          if (!c || this.roster.some((m) => m.key === key)) continue;
+          this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          added++;
+        }
+        return { added, failed: [] };
+      }
+      case 'inviteLink':
+        if (req.reset) this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');
+        return { link: this.link, resettable: true, joinRule: null, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
       case 'inviteReset':
         this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');
         return { link: this.link, text: this.link };

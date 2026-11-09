@@ -217,6 +217,11 @@
  *      „chats“ tragen readOnly (true = Hinweis statt Eingabe) und dann writeNotice (admins, moderators, level, denied), bei
  *      level sendLevel und ownLevel – das Handy entscheidet (DesktopWriteAccess.kt). Keine neue Anfrage. Ältere Handys:
  *      kein readOnly, dann wie bisher „Nur Admins …“ bei announce ohne selfAdmin
+ *  50  Mitglieder einer Community sehen und einladen (communities.js, Bridge-Link 1.26 communitymembers.v1; MeshUp: die
+ *      Mitglieder der Ankündigungsgruppe): „community“ mit members (→ {members: [{key, name, role, mine, invited, anonymous,
+ *      avatarId}], count, partial, canInvite, canInviteLink}), addMembers {chat, members} (→ {added, failed}), inviteLink
+ *      {chat, reset?} (→ {link, resettable, joinRule, text}) und memberChat {chat, member} (→ {chat}). Ältere Handys: keine
+ *      Mitglieder auf der Seite einer Community
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -226,7 +231,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 49;
+  const API_LEVEL = 50;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -397,6 +402,8 @@
     viewOnceSend: 48,
     // Schreibrechte in Netz-Chats: readOnly und writeNotice an „chats“ (nur Felder) – Hinweis statt Eingabe wie in der App.
     writeNotice: 49,
+    // Mitglieder einer Community: Liste, „Alle ansehen“, Kontakte hinzufügen, Einladungslink („community“ members …).
+    communityMembers: 50,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
