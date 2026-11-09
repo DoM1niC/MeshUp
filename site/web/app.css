@@ -14279,6 +14279,19 @@ label.set-row {
   overflow-wrap: anywhere;
 }
 
+/* Suche und Filter-Chips über der Übersicht (communities.js fillCommunityList): Chips scrollen seitlich wie in der Chatliste. */
+.community-filters {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.community-search-none {
+  margin: 0;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-2);
+}
+
 .community-empty {
   display: flex;
   flex-direction: column;
