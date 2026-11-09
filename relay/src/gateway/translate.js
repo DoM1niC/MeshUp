@@ -1134,6 +1134,25 @@ function netChat(c) {
     locked: c.locked === true,
     defaultSub: c.defaultSub === true,
     selfAdmin: c.selfAdmin === true,
+    // Seit Bridge-Link 1.25 (readonly.v1, docs/netze.md): Darf das eigene Konto hier nicht schreiben? true bzw. false; fehlt =
+    // unbekannt (null – die App bleibt dann bei announce/selfAdmin). Nur bei readOnly true wegen der Stufen: sendRole (admin,
+    // moderator) und – nur bei Netzen mit echten Stufen (Matrix) – sendLevel und ownLevel, nur zusammen.
+    readOnly: typeof c.readOnly === 'boolean' ? c.readOnly : null,
+    ...readOnlyDetail(c),
+  };
+}
+
+/** Rolle und Stufen zu readOnly (Bridge-Link 1.25) – nur bei readOnly true, Unbrauchbares fällt weg. */
+function readOnlyDetail(c) {
+  const ro = c.readOnly === true;
+  const level = (n) => (Number.isInteger(n) && Math.abs(n) <= 2 ** 31 - 1 ? n : null);
+  const send = ro ? level(c.sendLevel) : null;
+  const own = ro ? level(c.ownLevel) : null;
+  const both = send !== null && own !== null;
+  return {
+    sendRole: ro && (c.sendRole === 'admin' || c.sendRole === 'moderator') ? c.sendRole : null,
+    sendLevel: both ? send : null,
+    ownLevel: both ? own : null,
   };
 }
 

@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 24;
+const MINOR = 25;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -80,6 +80,8 @@ const MINOR = 24;
  * viewOnce: true, nur an eine Bridge, die es nennt, in Netzen mit caps.viewOnceSend und der Art in caps.viewOnceKinds, nicht in
  * Chats mit caps.viewOnceSend: false; Echo als Payload.Message.viewOnce – gateway.js netSend, translate.js viewOnceToContent,
  * docs/viewonce-send.md).
+ * Bridge-Link 1.25: readonly.v1 (Schreibrechte: net.chat readOnly samt sendRole, sendLevel und ownLevel → Payload.NetChat;
+ * die App ersetzt die Eingabeleiste dann durch einen Hinweis – translate.js netChat, docs/netze.md).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
@@ -95,6 +97,8 @@ const FEATURES = [
   'community.v1',
   // Bridge-Link 1.24: „Einmal ansehen“ senden.
   'viewoncesend.v1',
+  // Bridge-Link 1.25: Schreibrechte je Chat.
+  'readonly.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

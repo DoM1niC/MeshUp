@@ -362,6 +362,12 @@ const PAYLOADS = {
     f('locked', 'bool', false),
     f('defaultSub', 'bool', false),
     f('selfAdmin', 'bool', false),
+    // Seit Bridge-Link 1.25 (readonly.v1, docs/netze.md): darf ich hier nicht schreiben (null = unbekannt), wer darf (admin,
+    // moderator) und bei Matrix die nötige und die eigene Stufe.
+    f('readOnly', 'bool', null),
+    f('sendRole', 'string', null),
+    f('sendLevel', 'int', null),
+    f('ownLevel', 'int', null),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [
