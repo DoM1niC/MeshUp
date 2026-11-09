@@ -114,8 +114,8 @@ Geräte weiter, nicht ins Netz) –, Kontakte mit
 Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, gesperrt, archiviert (seit DB 47), geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
 [Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die
-Konto-Einstellungen, die auch beim Koppeln mitkommen (dazu Reihenfolge und „ausgeblendet“ der eingebauten Filter-Chips,
-siehe [Eigene Listen](#eigene-listen-der-chatliste)); je Wert gewinnt die letzte Änderung nach einer logischen Uhr.
+Konto-Einstellungen, die auch beim Koppeln mitkommen (dazu Reihenfolge und „ausgeblendet“ der eingebauten Filter- und der
+Netz-Chips, siehe [Eigene Listen](#eigene-listen-der-chatliste)); je Wert gewinnt die letzte Änderung nach einer logischen Uhr.
 
 Einen Live-Standort misst nur das Gerät, das ihn begonnen hat, die anderen zeigen ihn mit, „Beenden“
 geht von jedem. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
@@ -178,6 +178,18 @@ erscheint, sobald es ihn gibt. Wird ein Chat gelöscht, fällt er auf jedem Ger�
   Ältere Versionen ordnen nur die Listen untereinander; deren Reihenfolge bleibt überall gültig, die eingebauten
   behalten ihre Zahl. Neue Listen kommen hinter alle Chips. Der Computer bekommt Reihenfolge und Ausgeblendetes ab Stufe 54
   (`filters` an „chatLists“) und ändert sie über das Handy („chatFilterOrder“, „chatFilterHide“).
+- **Netz-Chips** (WhatsApp, Signal, Telegram, Matrix …) gehören zur selben Reihenfolge: fester Schlüssel je Netz
+  `@net:<Netz>` (die Netz-Kennung der Chats, etwa `@net:whatsapp`), abgeglichen wie die eingebauten –
+  `setting:chatFilterPos:@net:whatsapp` = Zahl, `setting:chatFilterHidden:@net:signal` = 0/1, beim Koppeln in
+  `AccountSettings` (höchstens 64 Netze). Anders als die eingebauten hat ein Netz keine Standardzahl: Ohne gespeicherte Zahl
+  steht es wie bisher hinter allen anderen (in der Reihenfolge, in der die Chatliste die Netze nennt), und nichts geht in
+  den Abgleich. Eine Zahl bekommt es erst, wenn es selbst verschoben wird – oder wenn etwas zwischen bzw. hinter die Netze
+  ohne Zahl rückt; dann bekommen diese alle zugleich ihre gedachte Zahl, damit sie so stehen bleiben. Einen Netz-Chip gibt
+  es nur, solange es Chats in dem Netz gibt; die Zahl eines Netzes ohne Chats bleibt gespeichert und gilt wieder, sobald
+  es Chats hat. Ausgeblendet verschwindet nur der Chip – die Chats bleiben unter „Alle“; ein gewählter ausgeblendeter
+  Netz-Chip gilt als „Alle“ (gemerkt bleibt er je Gerät). Ältere Versionen überlesen die Namen (unbekannter Schlüssel) und
+  zeigen die Netze hinten. Der Computer bekommt die Netz-Schlüssel ab Stufe 55 in `filters`; ein Computer der Stufe 54
+  überliest sie und schickt „chatFilterOrder“ ohne Netze – dann behalten die Netze ihren Platz.
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
 

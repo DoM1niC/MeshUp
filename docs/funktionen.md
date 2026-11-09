@@ -51,8 +51,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 ### Chatliste
 
 - **Aufbau wie bei WhatsApp, im Stil von M3 Expressive:** große Titelleiste, die beim Scrollen einklappt; Filter-Chips mit
-  Haken und Zahlen – „Alle“ vorn, dann „Ungelesen“, „Favoriten“, „Gruppen“ und die eigenen Listen in frei wählbarer
-  Reihenfolge (siehe unten), dahinter je verbundenem Netz ein Chip und am Ende „+“ für eine neue Liste. Der schwebende Knopf
+  Haken und Zahlen – „Alle“ vorn, dann „Ungelesen“, „Favoriten“, „Gruppen“, je Netz mit Chats ein Chip (WhatsApp, Signal …)
+  und die eigenen Listen in frei wählbarer Reihenfolge (siehe unten; Netze zunächst hinter den Listen), am Ende „+“ für eine
+  neue Liste. Der schwebende Knopf
   unten öffnet ein Menü (Neuer Chat, Neue Gruppe, Broadcast, Kontakt). Netz-Chats tragen das Symbol ihres Netzes am
   Profilbild
 - **Wischen** auf einem Chat: nach rechts gelesen bzw. ungelesen, nach links archivieren bzw. aus dem Archiv holen (mit
@@ -74,14 +75,19 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   gewählt wie die übrigen Filter (gelöscht: wieder „Alle“), gelöschte Chats fallen aus allen Listen. Listen gelten auf allen
   eigenen Handys ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer (Funktionsstufe 45, ordnen ab
   53), nie in einem Netz (DB 48)
-- **Alle Filter-Chips ordnen** wie bei WhatsApp: „Alle“ bleibt vorn, „Ungelesen“, „Favoriten“, „Gruppen“ und die eigenen
-  Listen stehen in einer gemeinsamen, frei wählbaren Reihenfolge (etwa die eigene Liste vor „Ungelesen“), die Netz-Chips
-  und „+“ dahinter. Langes Drücken auf jeden Chip außer „Alle“ – auch mit nur einer eigenen Liste – bietet „Listen
-  ordnen“ (bei „Ungelesen“, „Favoriten“, „Gruppen“ dazu „Ausblenden“, bei Listen bearbeiten und löschen), ebenso das
-  ⋮-Menü der Chatliste. Die Seite „Listen ordnen“ zeigt alle diese Chips mit Ziehgriff (TalkBack: „Nach oben“/„Nach
-  unten“), die eingebauten mit Symbol und einem Auge zum Aus- und Einblenden, die Listen mit Emoji bzw. Farbe und Zahl der
-  Chats. Ausgeblendete erscheinen nicht über der Chatliste; war einer gewählt, gilt „Alle“. Reihenfolge und Ausgeblendetes
-  gelten auf allen eigenen Handys ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer (Funktionsstufe 54)
+- **Alle Filter-Chips ordnen** wie bei WhatsApp: „Alle“ bleibt vorn, „+“ hinten; „Ungelesen“, „Favoriten“, „Gruppen“, die
+  Netz-Chips (WhatsApp, Signal, Telegram, Matrix …) und die eigenen Listen stehen dazwischen in einer gemeinsamen, frei
+  wählbaren Reihenfolge (etwa die eigene Liste vor „Ungelesen“ oder WhatsApp ganz vorn). Ein Netz, das noch nie verschoben
+  wurde, steht wie bisher hinter den Listen; einen Netz-Chip gibt es weiterhin nur, solange es Chats in dem Netz gibt.
+  Langes Drücken auf jeden Chip außer „Alle“ – auch mit nur einer eigenen Liste – bietet „Listen ordnen“ (bei „Ungelesen“,
+  „Favoriten“, „Gruppen“ und den Netzen dazu „Ausblenden“, bei Listen bearbeiten und löschen), ebenso das ⋮-Menü der
+  Chatliste. Die Seite „Listen ordnen“ zeigt alle diese Chips mit Ziehgriff (TalkBack: „Nach oben“/„Nach unten“), die
+  eingebauten mit Symbol, die Netze mit neutralem Netz-Symbol (keine fremden Logos), Namen und Zahl ihrer Chats, beide mit
+  einem Auge zum Aus- und Einblenden, die Listen mit Emoji bzw. Farbe und Zahl der Chats. Ausgeblendete erscheinen nicht
+  über der Chatliste; war einer gewählt, gilt „Alle“ (gemerkt bleibt er). **Ein ausgeblendetes Netz verliert nur seinen
+  Chip** – seine Chats bleiben unter „Alle“ (Unterzeile „Ausgeblendet – Chats unter „Alle““, nach dem Ausblenden ein
+  Hinweis mit „Rückgängig“). Reihenfolge und Ausgeblendetes gelten auf allen eigenen Handys
+  ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer (Funktionsstufe 54, Netz-Chips ab 55)
 - Communitys stehen nicht in der Chatliste, sondern im eigenen Reiter (siehe [Communitys](#communitys)); ihre Gruppen und
   Ankündigungen schon
 
@@ -1054,7 +1060,7 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md). Was eine neuere App auf dem Handy braucht, steht mit ihrer Funktionsstufe
-dabei (aktuell Stufe 54); mit älterer App ist es gesperrt und sagt warum.
+dabei (aktuell Stufe 55); mit älterer App ist es gesperrt und sagt warum.
 
 - Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
@@ -1087,7 +1093,9 @@ dabei (aktuell Stufe 54); mit älterer App ist es gesperrt und sagt warum.
   dann „Ungelesen“, „Favoriten“, „Gruppen“ und die Listen gemischt, ausgeblendete nicht. „Nach links“/„Nach rechts“ am
   Rechtsklick-Menü jedes dieser Chips (auch mit nur einer Liste), an „Ungelesen“/„Favoriten“/„Gruppen“ dazu „Ausblenden“;
   ausgeblendete blendet das Menü der übrigen eingebauten bzw. von „Alle“ wieder ein. War ein ausgeblendeter Filter
-  gewählt, gilt „Alle“. Mit einer Handy-App der Stufe 53 lassen sich nur die Listen untereinander ordnen
+  gewählt, gilt „Alle“. Ab Funktionsstufe 55 gehören die Netz-Chips dazu: an ihrem Platz vom Handy, mit „Nach
+  links“/„Nach rechts“ und „Ausblenden“ (nur der Chip – die Chats bleiben unter „Alle“, Hinweis mit „Rückgängig“). Mit
+  einer Handy-App der Stufe 54 stehen die Netze fest hinten, mit Stufe 53 lassen sich nur die Listen untereinander ordnen
 - **Communitys** in der Leiste links nach „Anrufe“ (Netz-Communitys ab Funktionsstufe 46, MeshUp-Communitys ab 47):
   Übersicht und Seite einer Community wie in der App, das Bild per Klick groß; Admins legen an, fügen Gruppen hinzu bzw.
   entfernen sie und bearbeiten Name, Beschreibung und Bild. Mitglieder sehen und einladen ab Stufe 50, Einladungen als

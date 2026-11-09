@@ -133,7 +133,8 @@ Was geht:
 - **Eigene Listen** (Handy ab Stufe 45, `src/renderer/chatlists.js`): nach „Gruppen“ ein Chip je Liste (Emoji, Listenfarbe),
   am Ende „+“ für „Neue Liste erstellen“ in der Seitenleiste (Name mit Emoji, zehn Farben, Vorschläge, „Personen oder
   Gruppen hinzufügen“); Rechtsklick bzw. langes Drücken auf eine Liste: bearbeiten bzw. löschen, „Zu Liste hinzufügen“ im
-  Menü zum Chat (ordnen ab Stufe 53, alle Filter-Chips ab Stufe 54 – siehe unten). Gespeichert auf dem Handy und auf allen
+  Menü zum Chat (ordnen ab Stufe 53, alle Filter-Chips ab Stufe 54, auch die Netz-Chips ab Stufe 55 – siehe unten).
+  Gespeichert auf dem Handy und auf allen
   eigenen Handys gleich ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste))
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
@@ -186,6 +187,15 @@ Was geht:
   mit allen Schlüsseln), an eingebauten „Ausblenden“ („chatFilterHide“ {filter, hidden}); deren Menü und das von „Alle“
   blenden Ausgeblendete wieder ein. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er). Handys der
   Stufe 53 schicken keine `filters`: eingebaute vorn, nur Listen ordnen („chatListOrder“). E2E: `tools/lists-e2e.js`
+- **Netz-Chips ordnen und ausblenden** (ab Funktionsstufe 55 des Handys, Funktion `chatNetFilters`): `filters.order` nennt
+  auch die Netze mit Chats (fester Schlüssel `@net:<Netz>`, etwa `@net:whatsapp`) an ihrem Platz, `filters.hidden` auch
+  ausgeblendete Netze. Der Computer stellt seine Netz-Chips (Netze mit Chats in der Liste) dorthin; ein Netz ohne Platz
+  steht wie bisher hinten. Rechtsklick auf einen Netz-Chip: „Nach links“/„Nach rechts“ (dieselbe „chatFilterOrder“ mit
+  den Netz-Schlüsseln) und „Ausblenden“ („chatFilterHide“ {filter: „@net:…“}) – nur der Chip geht, die Chats bleiben unter
+  „Alle“ (Hinweis mit „Rückgängig“); „Alle“ und die Menüs der übrigen blenden ihn wieder ein. Ein gewählter ausgeblendeter
+  Netz-Chip gilt als „Alle“ (gemerkt bleibt er); ein gemerkter Netz-Chip gilt wie bisher nur, solange das Netz Chats hat.
+  Keine neue Anfrage. Mit Handy-Stufe 54 stehen die Netze fest hinter den Listen, ohne Menü; ein Computer der Stufe 54
+  überliest die Netz-Schlüssel, das Handy lässt die Netze dann an ihrem Platz. E2E: `tools/lists-e2e.js` (Stufe 54 und 55)
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -1096,12 +1106,13 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     bleiben; mit anders angezeigten Namen rücken die Bereiche mit), groß wie Emoji-only und in Reaktionen; fehlt das Bild,
     steht wieder der Kurzname da. Ältere Handys schicken nichts davon, ältere Computer überlesen die Felder (Funktion
     `customEmoji` in `phonecompat.js`)
-  - Stufen 42–54 (aktuell 54, `DesktopProtocol.API_LEVEL` bzw. `API_LEVEL` in `phonecompat.js`) stehen bei ihrer Funktion:
+  - Stufen 42–55 (aktuell 55, `DesktopProtocol.API_LEVEL` bzw. `API_LEVEL` in `phonecompat.js`) stehen bei ihrer Funktion:
     42 Blockieren und Nutzersuche im Netz, 43 Umfrageergebnisse über die Bridge, 46 Netz-Communitys, 48 „Einmal ansehen“
     senden, 49 Schreibrechte, 50 Mitglieder einer Community, 51 Einladungen zu Communitys, 52 WhatsApp-Einladungen,
     Einmal-Ansicht nur am Handy und Kommentare – alle in [Netze › Computer](../docs/netze.md#computer); 44 Chatliste im
-    M3-Stil und Archiv (`archived` an „chats“, „chatSet“ mit `archived`), 45 eigene Listen, 53 Listen ordnen und 54 alle
-    Filter-Chips ordnen bzw. ausblenden ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste)), 47 MeshUp-Communitys
+    M3-Stil und Archiv (`archived` an „chats“, „chatSet“ mit `archived`), 45 eigene Listen, 53 Listen ordnen, 54 alle
+    Filter-Chips ordnen bzw. ausblenden und 55 auch die Netz-Chips
+    ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste)), 47 MeshUp-Communitys
     ([MeshUp-Communitys](../docs/communities-meshup.md#computer-stufe-47)), 53 außerdem Community löschen, aus der Community
     entfernen und Bilder nicht beigetretener Gruppen ([Löschen](../docs/communities-meshup.md#löschen),
     [Mitglieder entfernen](../docs/communities-meshup.md#mitglieder-entfernen)); zusammengefasst auch oben unter „Was geht“

@@ -64,7 +64,10 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 
 ## Netz-Chats
 
-- **Chatliste:** gemischt mit den MeshUp-Chats, mit Plakette; Filter je Netz. Status-Sammelchat und
+- **Chatliste:** gemischt mit den MeshUp-Chats, mit Plakette; Filter-Chip je Netz mit Chats (neutrales Netz-Symbol, keine
+  fremden Logos) – frei sortierbar zwischen „Ungelesen“, „Favoriten“, „Gruppen“ und den eigenen Listen und ausblendbar (nur
+  der Chip, die Chats bleiben unter „Alle“), auf allen eigenen Handys gleich und am Computer ab Stufe 55
+  ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)). Status-Sammelchat und
   Communities stehen nicht in der Liste (die Status stehen im Tab „Aktuelles“, siehe [Status](#status)). WhatsApp-Communities
   verwalten (anlegen, Gruppen hinzufügen und lösen, „nur Admins senden“, Gruppeninfo, Admins): Bridge-Link 1.23
   `community.v1`, Vertrag in [communities.md](communities.md).
@@ -732,7 +735,8 @@ Text. Prüfung: `tools/netinvite-e2e.js`.
 Stufe 53: am Mitglied einer Netz-Community „Aus Community entfernen“ („community“ `removeInfo`, `removeMember` – nur mit
 `remove` in `netCaps.communityCmds`, Bridge-Link 1.29) und Bilder nicht beigetretener Gruppen (`avatarId` an `groups`); dazu für
 MeshUp-Communitys Löschen und Entfernen ([communities-meshup.md](communities-meshup.md#löschen)) und Listen ordnen. Stufe 54
-(alle Filter-Chips ordnen, ohne Netz-Bezug) steht unter [Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste).
+(alle Filter-Chips ordnen) und Stufe 55 (auch die Netz-Chips ordnen und ausblenden, Schlüssel `@net:<Netz>`) stehen unter
+[Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste).
 
 ## Was noch fehlt
 
