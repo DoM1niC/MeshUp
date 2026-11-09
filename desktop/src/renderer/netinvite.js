@@ -1,5 +1,5 @@
 'use strict';
-/* global api, S, h, t, icon, toast, errorText, currentChat, openChat, canUse, lazyImage, loadMedia, metaSpace, MeshI18n, MeshNetInvite */
+/* global api, S, h, t, icon, toast, errorText, currentChat, openChat, openCommunity, canUse, lazyImage, loadMedia, metaSpace, MeshI18n, MeshNetInvite */
 
 /*
  * WhatsApp-Erweiterungen aus Bridge-Link 1.28 am Computer (Funktionsstufe 52 des Handys, DesktopNetInvites.kt) – wie in der App
@@ -78,15 +78,19 @@ function netInviteDateText(ms) {
   return netInviteDate.format(new Date(ms));
 }
 
-/** Ergebnis von „joinInvite“: den Chat öffnen bzw. „Beitrittsanfrage gestellt“; Fehler mit dem Text der Bridge. */
-async function joinNetInvite(params, button) {
+/**
+ * Ergebnis von „joinInvite“: den Chat öffnen (bei einer Community [community] ihre Seite) bzw. „Beitrittsanfrage gestellt“; Fehler
+ * mit dem Text der Bridge.
+ */
+async function joinNetInvite(params, button, community = false) {
   if (button) {
     button.disabled = true;
     button.textContent = t('net_invite_joining');
   }
   try {
     const r = MeshNetInvite.result(await api.rpc('joinInvite', params));
-    if (r?.open) await openChat(r.open);
+    if (r?.open && community && typeof openCommunity === 'function') openCommunity(r.open);
+    else if (r?.open) await openChat(r.open);
     else toast(t('net_invite_pending'));
     return true;
   } catch (err) {
@@ -119,7 +123,7 @@ function netInviteEl(m) {
   button.onclick = async (e) => {
     e.stopPropagation();
     if (button.disabled) return;
-    await joinNetInvite({ message: m.id }, button);
+    await joinNetInvite({ message: m.id }, button, inv.parent === true);
     ready();
   };
   ready();

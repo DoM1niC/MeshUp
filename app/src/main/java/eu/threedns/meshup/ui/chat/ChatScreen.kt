@@ -1798,7 +1798,7 @@ fun ChatScreen(
                                                         onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
                                                         onThread = { item.thread?.let { t -> nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, t.root)) } },
                                                         onNotice = { text -> scope.launch { snackbar.showSnackbar(text) } },
-                                                        onOpenChat = { id -> nav.openChat(id) },
+                                                        onOpenChat = { id, community -> if (community) nav.open(eu.threedns.meshup.ui.nav.Community(id)) else nav.openChat(id) },
                                                         inviteLinkPrefixes = inviteLinkPrefixes,
                                                     ),
                                                 )

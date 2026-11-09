@@ -509,8 +509,11 @@ data class BubbleActions(
     val onThread: () -> Unit = {},
     /** Kurze Meldung unter dem Chat (etwa „Sticker-Paket hinzugefügt“). */
     val onNotice: (String) -> Unit = {},
-    /** Einen Chat öffnen (App-ID) – etwa nach „Beitreten“ einer Einladung in eine Gruppe (Bridge-Link 1.28). */
-    val onOpenChat: (String) -> Unit = {},
+    /**
+     * Nach „Beitreten“ einer Einladung (Bridge-Link 1.28) den Chat der Gruppe öffnen (App-ID) – bei einer Community ([community])
+     * ihre Seite statt eines Chats.
+     */
+    val onOpenChat: (id: String, community: Boolean) -> Unit = { _, _ -> },
     /**
      * Netz-Chat mit groupinvite.v1: Anfänge der Einladungslinks des Netzes (caps.inviteLinks, etwa „https://chat.whatsapp.com/“) –
      * unter einer eingehenden Textnachricht mit so einem Link steht „Gruppe beitreten“. Leer = keiner.

@@ -90,7 +90,7 @@ internal fun NetInviteContent(row: MessageRow, invite: NetGroupInvites.Invite, a
             val result = if (conv == null) Result.failure(IllegalStateException(Strings.get(R.string.net_error_unknown))) else container.networks.joinInvite(conv, invite)
             busy = false
             result.fold(
-                onSuccess = { id -> if (id != null) actions.onOpenChat(id) else actions.onNotice(Strings.get(R.string.net_invite_pending)) },
+                onSuccess = { id -> if (id != null) actions.onOpenChat(id, invite.parent) else actions.onNotice(Strings.get(R.string.net_invite_pending)) },
                 onFailure = { actions.onNotice(it.message ?: Strings.get(R.string.net_error_unknown)) },
             )
         }
@@ -198,7 +198,7 @@ internal fun NetInviteLinkButton(row: MessageRow, link: String, actions: BubbleA
             val result = if (conv == null) Result.failure(IllegalStateException(Strings.get(R.string.net_error_unknown))) else container.networks.joinInvite(conv, null, link)
             busy = false
             result.fold(
-                onSuccess = { id -> if (id != null) actions.onOpenChat(id) else actions.onNotice(Strings.get(R.string.net_invite_pending)) },
+                onSuccess = { id -> if (id != null) actions.onOpenChat(id, false) else actions.onNotice(Strings.get(R.string.net_invite_pending)) },
                 onFailure = { actions.onNotice(it.message ?: Strings.get(R.string.net_error_unknown)) },
             )
         }
