@@ -673,6 +673,17 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   50, wie `contacts`) zurück; `chatId` eines schon bestehenden Einzelchats übersetzt das Gateway wie jede Chat-ID. Netze mit
   `networks[].caps.search`. Frist 60 s. Ohne `block.v1` bzw. `search.v1` bei der Bridge antwortet das Gateway selbst mit
   `unsupported`.
+- **Bridge-Link 1.22 bis 1.29** (das Gateway spricht 1.29, `MINOR` in `src/gateway/bridgelink.js`): 1.22 `editmedia.v1`
+  (HD-Fassung bzw. neues Medium per Bearbeitung), 1.23 `community.v1` (Communitys verwalten; Befehle ohne Chat gehen an eine
+  Bridge, deren Netz sie laut `caps.communityCmds` kann – [docs/communities.md](../docs/communities.md)), 1.24
+  `viewoncesend.v1` („Einmal ansehen“ senden – [docs/viewonce-send.md](../docs/viewonce-send.md)), 1.25 `readonly.v1`
+  (Schreibrechte), 1.26 `communitymembers.v1` (Mitglieder einer Community sehen und einladen), 1.27 `spaceinvite.v1`
+  (Einladungen in Spaces als Anfrage), 1.28 `groupinvite.v1`, `viewonceunavailable.v1` und `threadreplies.v1` (WhatsApp:
+  Einladungen in Gruppen als Karte mit `join_invite`, Einmal-Ansicht nur am Handy, Kommentare in Ankündigungsgruppen), 1.29
+  ohne eigenes Feature (`remove` in `caps.communityCmds`, Bilder nicht beigetretener Gruppen in `community_groups`). Befehle,
+  deren Feature die Bridge des Chats nicht nennt, beantwortet das Gateway
+  selbst mit `unsupported` (Tabelle in `src/gateway/bridges.js`); Einzelheiten in [docs/netze.md](../docs/netze.md) und
+  [docs/communities.md](../docs/communities.md).
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
 

@@ -28,13 +28,13 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
   beim Mesh-Node landen davon nur Prüfsummen.
 - **Ohne Google-Dienste:** läuft ohne Google-Play-Dienste; Standort direkt über Android, Karten von
   OpenStreetMap.
-- **Ein ganzer Messenger:** Einzel- und Gruppenchats, Sprach- und Videoanrufe (auch in Gruppen),
-  Status, Fotos, Videos und Dateien bis 2 GB, Standort und Live-Standort, Umfragen, Funkgerät und
-  Notruf.
+- **Ein ganzer Messenger:** Einzel- und Gruppenchats, Communitys mit Ankündigungen (ohne Server, bis 256 Mitglieder),
+  Sprach- und Videoanrufe (auch in Gruppen), Status, Fotos, Videos und Dateien bis 2 GB, Standort und Live-Standort,
+  Umfragen, Funkgerät und Notruf.
 - **Wie gewohnt chatten:** Antworten, Reaktionen, Erwähnungen, Bearbeiten und Löschen für alle,
   Threads wie bei Element (ein Unterchat zu einer Nachricht, kompatibel mit Matrix), Sticker – auch
-  selbst erstellt, das Motiv freigestellt direkt auf dem Gerät –, selbstlöschende Nachrichten und
-  Direktantwort aus der Benachrichtigung.
+  selbst erstellt, das Motiv freigestellt direkt auf dem Gerät –, selbstlöschende Nachrichten,
+  Direktantwort aus der Benachrichtigung sowie eigene Listen und Archiv in der Chatliste.
 - **Privatsphäre:** Wer Profilbild, Info und „zuletzt online“ sieht, legt man selbst fest; einzelne
   Chats lassen sich hinter Fingerabdruck oder PIN sperren. Blockierte sehen wie bei WhatsApp weder
   Profilbild noch Info, Online-Status oder Status-Updates, ihre Nachrichten bleiben bei einem Haken –
@@ -45,7 +45,7 @@ Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.
   WhatsApp, Signal, Matrix, Telegram, Discord, Snapchat, LinkedIn und Steam in MeshUp – samt Medien,
   Status und WhatsApp-Anrufen; die MeshUp-Verschlüsselung reicht bis zur eigenen Bridge, das ist
   ehrlich gekennzeichnet ([Verbundene Netze](docs/netze.md)).
-- **Am Computer:** MeshUp Desktop für Linux und Windows, mit dem Handy per QR-Code gekoppelt – auch
+- **Am Computer:** MeshUp Desktop für Linux, Windows und macOS, mit dem Handy per QR-Code gekoppelt – auch
   hier ohne Server ([desktop/README.md](desktop/README.md)).
 - **Im Browser ohne Installation:** dieselbe Oberfläche unter https://meshup.3xd.eu/web/, das Handy
   verbindet sich durch einen Tunnel über den Mesh-Node, Ende-zu-Ende-verschlüsselt
@@ -61,7 +61,7 @@ Alle Funktionen im Einzelnen: [docs/funktionen.md](docs/funktionen.md).
 ## Download
 
 📦 **Aktuelle Nightly:** [meshup-nightly.apk](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk)
-💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
+💻 **Am Computer (Nightly):** [Linux – AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage) · [Windows – Installer](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe) · [macOS – Apple Silicon](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg) · [macOS – Intel](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg), aktualisieren sich selbst ([mehr](desktop/README.md#download-nightly))
 🗂 **Alle Releases:** [git.3dns.eu/dom1nic/meshup/releases](https://git.3dns.eu/dom1nic/meshup/releases)
 
 Nightlies werden von Hand gebaut (App und Computer getrennt, siehe [docs/bauen.md](docs/bauen.md#nightly-gitea-actions)), sind mit dem Release-Keystore signiert und ersetzen eine bestehende
@@ -87,15 +87,18 @@ in [docs/bauen.md](docs/bauen.md). Den Desktop-Client startet man nach
 
 ## Dokumentation
 
-- [Funktionen](docs/funktionen.md) – alles, was die App kann: Chats, Status, Anrufe, Funkgerät,
-  Notruf, Kontakte, Gruppen, Datenschutz, Backup, Am Computer, Netz, Updates
+- [Funktionen](docs/funktionen.md) – alles, was die App kann: Chatliste und Chats, Status, Anrufe, Funkgerät,
+  Notruf, Kontakte, Gruppen, Communitys, Datenschutz, Backup, Am Computer, Netz, Updates
+- [MeshUp-Communitys](docs/communities-meshup.md) – Communitys ohne Server: signierter Stand, Ankündigungen, Einladungen,
+  Grenzen
 - [So funktioniert es](docs/so-funktioniert-es.md) – Zustellwege, Schlüssel und Verschlüsselung,
   Transporte, Mesh-Weiterleitung, Protokoll
 - [Push und Hintergrund](docs/push-und-hintergrund.md) – Weckruf per UnifiedPush oder FCM,
   Vordergrunddienst, Akku, eigenes Firebase-Projekt
 - [Mehrere Geräte](docs/mehrgeraete.md) – ein Konto auf mehreren Handys und Tablets
 - [Verbundene Netze](docs/netze.md) – WhatsApp, Signal, Matrix & Co. über eine eigene Bridge:
-  Koppeln, Logins, Netz-Chats, Medien, Status; Anrufe über die Bridge in [call-link.md](docs/call-link.md)
+  Koppeln, Logins, Netz-Chats, Medien, Status; Anrufe über die Bridge in [call-link.md](docs/call-link.md),
+  Communitys in [communities.md](docs/communities.md), „Einmal ansehen“ senden in [viewonce-send.md](docs/viewonce-send.md)
 - [Bauen und testen](docs/bauen.md) – Varianten, Signatur, Versionen, Nightly (CI), Tests,
   Demodaten und Bildschirmfotos
 - [Grenzen und Hinweise](docs/grenzen.md) – was MeshUp nicht kann und wer welche Metadaten sieht

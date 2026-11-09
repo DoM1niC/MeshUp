@@ -122,6 +122,19 @@ Was geht:
   stummschalten, anheften, als gelesen bzw. ungelesen markieren, Favorit, blockieren, Gruppe
   verlassen, leeren, löschen (mit Rückfrage); bei Chats über eine Bridge nur, was dorthin geht
   (dazu „Archivieren“ im anderen Netz). Ungelesen und Archivieren brauchen Stufe 14 auf dem Handy
+- **Chatliste wie in der App** (Handy ab Stufe 44, `src/renderer/chatlist.js`): Filter-Chips mit Haken und Zahlen, dazu je
+  Netz ein Chip; „Archiviert“ oben mit eigener Ansicht („Archivierte Chats bleiben archiviert, auch wenn neue Nachrichten
+  kommen“), „Archivieren“ bzw. „Aus dem Archiv holen“ im Menü zum Chat mit „Rückgängig“ – in MeshUp, auch bei Netz-Chats,
+  unabhängig von „In … archivieren“ im Netz; „+“ als Menü (Neuer Chat, Gruppe, Broadcast)
+- **Vorschau eines Chats** wie in der App (`src/renderer/app.js`): Kurz mit der Maus auf Profilbild, Name oder letzter
+  Nachricht verweilen zeigt die letzten Nachrichten als kleine Blasen neben der Zeile, ohne den Chat zu öffnen – „more“ liest
+  nur, nichts gilt als gelesen, der offene Chat am Handy bleibt; darunter „Chat öffnen“. Am Touchscreen langes Drücken aufs
+  Bild; Uhrzeit, Zähler und ⌄ lösen sie nicht aus
+- **Eigene Listen** (Handy ab Stufe 45, `src/renderer/chatlists.js`): nach „Gruppen“ ein Chip je Liste (Emoji, Listenfarbe),
+  am Ende „+“ für „Neue Liste erstellen“ in der Seitenleiste (Name mit Emoji, zehn Farben, Vorschläge, „Personen oder
+  Gruppen hinzufügen“); Rechtsklick bzw. langes Drücken auf eine Liste: bearbeiten bzw. löschen, „Zu Liste hinzufügen“ im
+  Menü zum Chat (ordnen ab Stufe 53, alle Filter-Chips ab Stufe 54 – siehe unten). Gespeichert auf dem Handy und auf allen
+  eigenen Handys gleich ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste))
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
@@ -136,6 +149,13 @@ Was geht:
   erst ab Stufe … – du hast …“, sonst „Du darfst in diesem Chat nicht schreiben“ (ab Funktionsstufe 49 des Handys:
   `readOnly`, `writeNotice`, `sendLevel`, `ownLevel` an „chats“; Bridge-Link 1.25 `readonly.v1`). Ältere Handys: wie
   bisher „Nur Admins …“ in Gruppen mit `announce`
+- **Communitys** (ab Funktionsstufe 46 des Handys, MeshUp-Communitys ab 47, `src/renderer/communities.js`): Leiste
+  „Communitys“ nach „Anrufe“ mit Übersicht wie in der App (je Community Kopf mit eckigem Bild, „Ankündigungen“, bis zu drei
+  Gruppen, „Alle ansehen“) und der Seite einer Community (Beschreibung, alle Gruppen, Klick aufs Bild zeigt es groß wie ein
+  Profilbild). „Neue Community“ oben und im Menü ⋮ – zuerst MeshUp, darunter Netze, die es können; Admins fügen Gruppen
+  hinzu (neu mit Kontakten bzw. vorhanden), entfernen sie und bearbeiten Bild, Name und Beschreibung. In Gruppen, in denen
+  nur Admins senden, steht statt der Eingabe der Hinweis; die Gruppeninfo hat die Schalter und am Mitglied „Zum Admin
+  machen“/„Als Admin entfernen“. Ältere Handys: Leiste gesperrt bzw. ohne MeshUp-Communitys
 - **Mitglieder einer Community** (ab Funktionsstufe 50 des Handys, `src/renderer/communities.js`): auf der Seite der
   Community „Mitglieder einladen“ (Kontakte hinzufügen, Einladungslink kopieren bzw. zurücksetzen – nur, was das Netz
   kann) und „N Mitglieder“ mit Kennzeichen „Admin“/„Moderator“ und „Alle ansehen“ mit Suche; Klick auf ein Mitglied →
@@ -196,7 +216,11 @@ Was geht:
   App einen Ring mit „Wird hochgeladen … %“ bzw. „Wird gesendet … %“. Lädt ein Foto-Status noch, steht die Zeit still
   (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt
   schon vorher. Die Übersicht wie in der App: ein Bogen je Status ums Profilbild (ungesehene im Farbverlauf, gesehene
-  grau), Chips „Alle“, „MeshUp“ und je Netz, sobald Status aus einem anderen Netz da sind
+  grau), Chips „Alle“, „MeshUp“ und je Netz, sobald Status aus einem anderen Netz da sind. **Ziehen & Ablegen:** Fotos und
+  Videos auf die Status-Übersicht (bzw. die leere Seite daneben, solange kein Chat offen ist) ziehen zeigt „Fotos oder
+  Videos hier ablegen für einen neuen Status“ und öffnet beim Ablegen dieselbe Ansicht wie „Fotos & Videos“ (mehrere werden
+  je ein Status, Videos ab Stufe 18); andere Dateien nur mit dem Hinweis „Nur Fotos und Videos können ein Status werden“.
+  Ein offener Chat daneben nimmt Dateien weiter selbst an
 - **Status-Editor wie in der App** (Handy ab Stufe 40, `renderer/storyeditor.js`, Maße in `renderer/storylayers.js`):
   Foto- und Video-Status schwarz und groß, oben rechts runde Werkzeuge – **Emojis und Sticker** (Reiter „Sticker“ wählt aus
   der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“: Umrandung in drei Stärken oder Hintergrund, Farbe
@@ -249,13 +273,17 @@ Was geht:
 - **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
   sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
 - **Aufbau wie WhatsApp Web** (`renderer/nav.js`): links eine Leiste mit Chats (Zahl der Chats mit Ungelesenem),
-  Status (Punkt bei neuen) und Anrufe (Zahl neuer verpasster), unten Einstellungen und das eigene Profilbild – im
+  Status (Punkt bei neuen), Anrufe (Zahl neuer verpasster) und Communitys (Zahl offener Einladungen), unten Einstellungen
+  und das eigene Profilbild – im
   schmalen Fenster wird sie zur Leiste unten wie in der App. Beim Start ein **Ladebildschirm** (`renderer/boot.js`:
   Logo, „Deine Chats werden geladen …“ bzw. „Verbinde mit …“, Fortschritt, „Ende-zu-Ende-verschlüsselt“), bis die
   Chatliste vom Handy da ist – höchstens 9 s, dann erklärt der Hinweis links, worauf MeshUp wartet. Farben wie die App
   (`ui/theme/Theme.kt`, hell und dunkel), Schrift Roboto wie die App (mitgeliefert in `renderer/fonts/`, siehe
   Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, Name und runde
-  Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
+  Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems). **Auswahlfelder** (etwa das Netz bei
+  „Neue Community“, das Ziel im Sticker-Editor) zeichnet MeshUp selbst statt der Systemliste von `<select>`
+  (`renderer/meshselect.js`): Feld wie die Eingabefelder, Liste im Stil der Menüs mit Haken am gewählten Eintrag, auch über
+  Dialogen, hell wie dunkel lesbar; Tastatur wie bei `<select>` (Pfeile, Pos1/Ende, Enter, Escape schließt nur die Liste)
 - **Einstellungen** (Leiste links): **Design** als eigener Punkt oben (System, Hell, Dunkel – darunter steht, was
   gerade gilt; bis 2026-10 unter „Chats“), Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
@@ -1068,6 +1096,15 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     bleiben; mit anders angezeigten Namen rücken die Bereiche mit), groß wie Emoji-only und in Reaktionen; fehlt das Bild,
     steht wieder der Kurzname da. Ältere Handys schicken nichts davon, ältere Computer überlesen die Felder (Funktion
     `customEmoji` in `phonecompat.js`)
+  - Stufen 42–54 (aktuell 54, `DesktopProtocol.API_LEVEL` bzw. `API_LEVEL` in `phonecompat.js`) stehen bei ihrer Funktion:
+    42 Blockieren und Nutzersuche im Netz, 43 Umfrageergebnisse über die Bridge, 46 Netz-Communitys, 48 „Einmal ansehen“
+    senden, 49 Schreibrechte, 50 Mitglieder einer Community, 51 Einladungen zu Communitys, 52 WhatsApp-Einladungen,
+    Einmal-Ansicht nur am Handy und Kommentare – alle in [Netze › Computer](../docs/netze.md#computer); 44 Chatliste im
+    M3-Stil und Archiv (`archived` an „chats“, „chatSet“ mit `archived`), 45 eigene Listen, 53 Listen ordnen und 54 alle
+    Filter-Chips ordnen bzw. ausblenden ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste)), 47 MeshUp-Communitys
+    ([MeshUp-Communitys](../docs/communities-meshup.md#computer-stufe-47)), 53 außerdem Community löschen, aus der Community
+    entfernen und Bilder nicht beigetretener Gruppen ([Löschen](../docs/communities-meshup.md#löschen),
+    [Mitglieder entfernen](../docs/communities-meshup.md#mitglieder-entfernen)); zusammengefasst auch oben unter „Was geht“
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

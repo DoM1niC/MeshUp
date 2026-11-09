@@ -93,8 +93,10 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
 - **Benachrichtigungen** im eigenen Kanal „Netze (über Bridge)“, angelegt erst mit der ersten Bridge;
   stumme Chats wecken nicht. Mit dem Profilbild des Kontakts bzw. der Gruppe.
 - **Stumm, Anheften, Archiv** gehen als `NetCommand` (`mute`, `pin`, `archive`) ins Netz und kommen mit `NetChat`
-  auf alle eigenen Geräte; scheitert es, gilt wieder der alte Stand und der Chat sagt warum. MeshUp kennt kein
-  Archiv – „In WhatsApp archiviert“ steht in der Netz-Info, der Chat bleibt in der Liste.
+  auf alle eigenen Geräte; scheitert es, gilt wieder der alte Stand und der Chat sagt warum. Das Archiv im Netz
+  (`netArchived`, „In WhatsApp archiviert“ in der Netz-Info) ist unabhängig vom Archiv der MeshUp-Chatliste (seit DB 47,
+  `conversations.archived`, nur in MeshUp und auf den eigenen Geräten): Ein nur im Netz archivierter Chat bleibt in der
+  Liste, ein in MeshUp archivierter bleibt im Netz, wie er ist.
 - **Favoriten** sind eine MeshUp-Einstellung wie bei jedem Chat (Filter „Favoriten“) und gleichen sich mit den
   eigenen anderen Geräten ab (`OwnChat`); WhatsApps eigene Favoritenliste (App-State „favorites“) übernimmt die
   Bridge nicht – mautrix und whatsmeow werten sie nicht aus. Kontakte ohne Chat lassen sich nicht favorisieren
@@ -428,9 +430,11 @@ Bridge-Link 1.3 (Feature `rich.v1`, P7). Was die App aus einem Netz bekommt, sie
 
 ## Communitys
 
-WhatsApp-Communities über die Bridge (Vertrag `community.v1`, Bridge-Link 1.23, `docs/communities.md` des Gateways;
-App: `networks/NetCommunity.kt` für die Regeln, `NetCommunities.kt` für die Befehle, Oberfläche in `ui/communities/`).
-MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `NetCommunity.Block`, nicht am Netz.
+WhatsApp-Communities und Matrix-Spaces über die Bridge (Vertrag `community.v1`, Bridge-Link 1.23,
+[communities.md](communities.md); App: `networks/NetCommunity.kt` für die Regeln, `NetCommunities.kt` für die Befehle,
+Oberfläche in `ui/communities/`). MeshUp-eigene Communitys ohne Bridge (DB 50, Computer ab Stufe 47) stehen im selben
+Reiter – die Übersicht hängt nur an `NetCommunity.Block`, nicht am Netz; ihr Vertrag steht in
+[communities-meshup.md](communities-meshup.md), die Übersicht für Nutzer unter [Funktionen](funktionen.md#communitys).
 
 - **Anzeige** (auch ohne `community.v1`): Eine Community ist ein `NetChat` mit `kind: space` (Name, `topic` =
   Beschreibung, Bild), ihre Gruppen tragen `parent`. Die Chatliste zeigt die Gruppen und die Ankündigungen normal (wie bei
@@ -443,7 +447,8 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
 - **Seite einer Community**: Bild, Name, Beschreibung, „Community · N Gruppen“ und „Gruppen in dieser Community“ –
   beigetretene und (über `community_groups`) die übrigen. Beitreten geht bei WhatsApp über die Bridge nicht (whatsmeow nur
   per Einladungslink, `community_join` antwortet `unsupported`): Solche Gruppen stehen mit „am Handy in WhatsApp
-  beitreten“ da; „Beitreten“ erscheint nur, wo ein Netz `caps.communityJoin` meldet.
+  beitreten“ da; „Beitreten“ erscheint nur, wo das Netz `community_join` in `caps.communityCmds` nennt (früher
+  `caps.communityJoin`, siehe [communities.md](communities.md#feature)).
 - **Verwalten** – nur mit `community.v1` im NetHello und `caps.community` des Netzes, als Admin (`selfAdmin`): „Neue
   Community“ (FAB bzw. ⋮; Name, bei WhatsApp höchstens 25 Zeichen laut whatsmeow, Beschreibung, bei mehreren Netzen bzw.
   Nummern mit `network`/`login`), „Gruppen hinzufügen“ (neue Gruppe mit mindestens einem Kontakt aus dem Netz:
@@ -494,6 +499,12 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
 - **Kommentare in Ankündigungsgruppen** (seit Bridge-Link 1.28, `threadreplies.v1`, siehe [Schreibrechte](#schreibrechte)):
   Mitglieder dürfen Ankündigungen im Thread kommentieren – im Thread steht die Eingabe, in der Haupt-Timeline weiter „Nur
   Admins …“.
+- **Aus der Community entfernen und Bilder nicht beigetretener Gruppen** (seit Bridge-Link 1.29, ohne eigenes Feature; Vertrag
+  in [communities.md](communities.md#mitglieder-entfernen-bridge-link-129)): „Aus Community entfernen“ am Mitglied nur, wo das
+  Netz `remove` in `caps.communityCmds` nennt (Matrix-Spaces: `member` mit `kick` am Space); WhatsApp-Communities nicht.
+  `community_groups` trägt je nicht beigetretener Gruppe mit Bild `avatar`
+  ([Bilder](communities.md#bilder-nicht-beigetretener-gruppen-bridge-link-129), bei WhatsApp nicht – dort der Platzhalter).
+  MeshUp-Communitys lassen sich außerdem löschen ([communities-meshup.md](communities-meshup.md#löschen), DB 55).
 
 ## Schreibrechte
 
@@ -605,7 +616,14 @@ Linkvorschau eines Status (aus MeshUp wie aus dem Netz). DB 44 (`MIGRATION_CUSTO
 `reactions.emojiImage` – eigene Emoji der Netze (siehe [Eigene Emoji](#eigene-emoji-custom-emoji)). DB 46
 (`MIGRATION_NET_BLOCKED`): `conversations.netBlocked` – Kontakt eines Netz-Einzelchats im Netz blockiert (Bridge-Link 1.21).
 DB 49 (`MIGRATION_COMMUNITIES`): `conversations.netAnnounce`, `netLocked`, `netDefaultSub`, `netSelfAdmin`, `netTopic` –
-Communitys (siehe oben).
+Communitys (siehe oben). DB 51 (`MIGRATION_NET_READ_ONLY`): `conversations.netReadOnly`, `netSendRole`, `netSendLevel`,
+`netOwnLevel` – [Schreibrechte](#schreibrechte) (Bridge-Link 1.25). DB 52 (`MIGRATION_MEMBER_ROLES`):
+`group_members.moderator` – Rollen der Mitglieder einer Community (Bridge-Link 1.26). DB 53 (`MIGRATION_COMMUNITY_INVITES`):
+Tabelle `community_invites` – Einladungen zu MeshUp-Communitys und in Matrix-Spaces (Bridge-Link 1.27, Spalten in
+[communities-meshup.md](communities-meshup.md#daten-db-53)). DB 54 (`MIGRATION_NET_WA_EXTRAS`): `messages.netInvite`,
+`messages.netViewOnceElsewhere`, `conversations.netThreadReplies` – Einladungen in Gruppen, Einmal-Ansicht nur am Handy,
+Kommentare (Bridge-Link 1.28). DB 55 (`MIGRATION_COMMUNITY_GAPS`): `community_groups.avatarHash`, `avatarPath` – Bilder nicht
+beigetretener Gruppen (MeshUp und Bridge-Link 1.29). DB 50 (MeshUp-Communitys) betrifft keine Netze.
 Chat-IDs
 `x:<b8>:<raum>`, Kontakte `x:<b8>:<netz>:<id>` (`networks/NetIds.kt`), Teilnehmer in
 `group_members` mit `x:`-IDs bzw. dem eigenen Konto.
@@ -672,6 +690,22 @@ sie ab), Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAd
 mit networks, create, groups, join, link, unlink, linkable, contacts, createGroup, settings, info; was länger als 15 s
 dauert, antwortet mit `pending`. Mit älterem Handy ist die Leiste gesperrt. Prüfung: `tools/community-e2e.js`.
 
+Stufe 47: MeshUp-Communitys ohne Bridge in derselben Leiste (`community: true` in „chats“, „community“ mit `mesh: true`) –
+siehe [communities-meshup.md](communities-meshup.md#computer-stufe-47).
+
+Stufe 48: „Einmal ansehen“ vom Computer senden (`desktop/DesktopViewOnce.kt`, `renderer/sendview.js`, `renderer/netcaps.js`) –
+die Eins rechts in der Bildunterschrift der Sendeansicht, nur für ein einzelnes Foto bzw. Video; in MeshUp-Chats immer, in
+Netz-Chats nur, wenn deren `netCaps` `viewOnce: true` nennen (`viewOnceKinds` = welche Arten, wie `caps.viewOnceKinds`). An:
+Bildunterschrift gesperrt, Hinweis darüber, „Original“ gesperrt. „sendMedia“ und „scheduleMedia“ tragen dann `viewOnce:
+true`; das Handy sendet ohne Bildunterschrift, Fotos in „Hoch“, und lehnt ab, was nicht geht (Fehler VIEW_ONCE). Mit älterem
+Handy fehlt der Schalter. Prüfung: `tools/viewonce-e2e.js`.
+
+Stufe 49: Schreibrechte (`desktop/DesktopWriteAccess.kt`, `renderer/communities.js` `writeNotice`, Bridge-Link 1.25) –
+Netz-Chats in „chats“ tragen `readOnly` (das Handy entscheidet wie `NetWriteAccess`, auch für Bridges ohne `readOnly`) und bei
+`true` `writeNotice` (`admins`, `moderators`, `level`, `denied`), bei `level` dazu `sendLevel` und `ownLevel`. Der Computer
+zeigt statt der Eingabe denselben Text wie die App und schaltet bei neuem Stand im offenen Chat um. Mit älterem Handy (ohne
+`readOnly`) wie bisher „Nur Admins …“ bei `announce` ohne `selfAdmin`. Prüfung: `tools/readonly-e2e.js`.
+
 Stufe 50: Mitglieder einer Community (`desktop/DesktopCommunities.kt`, `renderer/communities.js`) – auf der Seite der Community
 „Mitglieder einladen“ (Kontakte hinzufügen, Einladungslink kopieren bzw. zurücksetzen) und „N Mitglieder“ mit Kennzeichen
 „Admin“/„Moderator“, „Alle ansehen“ mit Suche, Klick auf ein Mitglied: „Nachricht an …“ bzw. „Info anzeigen“ (über den
@@ -688,19 +722,6 @@ mit „Ablehnen“/„Annehmen“, angenommen „Beitritt angefragt“; Zähler 
 (`members` mit `declined`), ihr Menü zieht die Einladung zurück bzw. blendet „Abgelehnt“ aus. MeshUp und Matrix-Spaces
 (Bridge-Link 1.27). Mit älterem Handy nichts davon. Prüfung: `tools/mesh-community-e2e.js`.
 
-Stufe 48: „Einmal ansehen“ vom Computer senden (`desktop/DesktopViewOnce.kt`, `renderer/sendview.js`, `renderer/netcaps.js`) –
-die Eins rechts in der Bildunterschrift der Sendeansicht, nur für ein einzelnes Foto bzw. Video; in MeshUp-Chats immer, in
-Netz-Chats nur, wenn deren `netCaps` `viewOnce: true` nennen (`viewOnceKinds` = welche Arten, wie `caps.viewOnceKinds`). An:
-Bildunterschrift gesperrt, Hinweis darüber, „Original“ gesperrt. „sendMedia“ und „scheduleMedia“ tragen dann `viewOnce:
-true`; das Handy sendet ohne Bildunterschrift, Fotos in „Hoch“, und lehnt ab, was nicht geht (Fehler VIEW_ONCE). Mit älterem
-Handy fehlt der Schalter. Prüfung: `tools/viewonce-e2e.js`.
-
-Stufe 49: Schreibrechte (`desktop/DesktopWriteAccess.kt`, `renderer/communities.js` `writeNotice`, Bridge-Link 1.25) –
-Netz-Chats in „chats“ tragen `readOnly` (das Handy entscheidet wie `NetWriteAccess`, auch für Bridges ohne `readOnly`) und bei
-`true` `writeNotice` (`admins`, `moderators`, `level`, `denied`), bei `level` dazu `sendLevel` und `ownLevel`. Der Computer
-zeigt statt der Eingabe denselben Text wie die App und schaltet bei neuem Stand im offenen Chat um. Mit älterem Handy (ohne
-`readOnly`) wie bisher „Nur Admins …“ bei `announce` ohne `selfAdmin`. Prüfung: `tools/readonly-e2e.js`.
-
 Stufe 52: WhatsApp-Erweiterungen aus Bridge-Link 1.28 (`desktop/DesktopNetInvites.kt`, `renderer/netinvite.js`) – Einladung in
 eine Gruppe als Karte (Nachricht mit `netInvite` {name, parent, caption, expiresAt, expired, joinable, image}, Bild über „media“
 {message, thumb}), „Beitreten“ = „joinInvite“ {message} (→ {chat} öffnet den Chat der Gruppe bzw. {pending}), unter
@@ -708,10 +729,16 @@ Einladungslinks „Gruppe beitreten“ („joinInvite“ {chat, link}; `netCaps.
 Handy (`viewOnceElsewhere`) und in der Ankündigungsgruppe mit `threadReplies` im Thread die Eingabe. Mit älterem Handy nur der
 Text. Prüfung: `tools/netinvite-e2e.js`.
 
+Stufe 53: am Mitglied einer Netz-Community „Aus Community entfernen“ („community“ `removeInfo`, `removeMember` – nur mit
+`remove` in `netCaps.communityCmds`, Bridge-Link 1.29) und Bilder nicht beigetretener Gruppen (`avatarId` an `groups`); dazu für
+MeshUp-Communitys Löschen und Entfernen ([communities-meshup.md](communities-meshup.md#löschen)) und Listen ordnen. Stufe 54
+(alle Filter-Chips ordnen, ohne Netz-Bezug) steht unter [Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste).
+
 ## Was noch fehlt
 
-Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei Communitys Beitreten über die Bridge
-(whatsmeow kann einer Gruppe einer WhatsApp-Community nur per Einladungslink beitreten), Community löschen bzw. verlassen,
-Beitrittsanfragen und Mitglieder aus der Community entfernen (Einladungslinks und Einladen gibt es seit Bridge-Link 1.26, siehe
-[communities.md](communities.md)). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
+Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei WhatsApp-Communities Beitreten über die
+Community (whatsmeow kann einer Gruppe einer WhatsApp-Community nur per Einladungslink beitreten – dafür gibt es seit
+Bridge-Link 1.28 die Einladungskarte und „Gruppe beitreten“ unter Links), Community löschen bzw. verlassen, Beitrittsanfragen und
+Mitglieder aus der Community entfernen (bei Matrix-Spaces geht Entfernen seit Bridge-Link 1.29; Einladungslinks und Einladen
+seit 1.26, siehe [communities.md](communities.md)). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
 (WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.

@@ -4,9 +4,10 @@ Plan und Vertrag für Communitys im MeshUp-Gruppenprotokoll – wie die WhatsApp
 ([communities.md](communities.md)), nur ohne Gateway: eine Community ist ein **signierter Stand** wie eine Gruppe, ihre
 Mitglieder sind die Mitglieder ihrer **Ankündigungsgruppe** (einer gewöhnlichen MeshUp-Gruppe, in der nur Admins senden).
 Stand 2026-11-08: DB 50 (Migration 49 → 50), Desktop-Stufe 47, Fähigkeit `Hello.FEATURE_COMMUNITIES = 512`; seit 2026-11-09
-Einladungen als Anfrage (DB 53, Desktop-Stufe 51, `Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)); seit DB 55
-Format 2 des Community-Stands: [Löschen](#löschen), [Mitglieder entfernen](#mitglieder-entfernen), [Bilder der Gruppen](#bilder-der-gruppen)
-(Desktop-Stufe 53).
+[Mitglieder](#mitglieder) sehen und einladen (Desktop-Stufe 50), Einladungen als Anfrage (DB 53, Desktop-Stufe 51,
+`Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)); seit DB 55 Format 2 des Community-Stands:
+[Löschen](#löschen), [Mitglieder entfernen](#mitglieder-entfernen), [Bilder der Gruppen](#bilder-der-gruppen)
+(Desktop-Stufe 53). Übersicht für Nutzer: [Funktionen](funktionen.md#communitys).
 
 Code: `mesh/protocol/GroupState.kt` (Format 2 des Gruppenstands), `mesh/protocol/CommunityState.kt` (Community-Stand),
 `groups/GroupAuth.kt` (Prüfen und Signieren für beide), `groups/CommunityRules.kt` (wann ein Gerät einen Community-Stand
@@ -225,7 +226,7 @@ Ankündigungsgruppe A.
   - „Einladungslink“: der vorhandene Community-Link mit QR-Code ([Einladen](#einladen)), „Link zurücksetzen“ wie bisher.
 - Nicht-Admins sehen die Mitglieder, aber keine Einladen-Gruppe (wie bei WhatsApp).
 - App: `networks/CommunityMembers.kt` (Reihenfolge, Zahl, Suche), `data/MeshCommunities.members`/`addMembers`,
-  `ui/communities/CommunityMembersUi.kt`; „Kontakte hinzufügen“ öffnet die Auswahl wie „Mitglieder hinzufügen“ der
+  `ui/communities/CommunityMembersUi.kt`; „Kontakte einladen“ öffnet die Auswahl wie „Mitglieder hinzufügen“ der
   Ankündigungsgruppe. Computer ab Stufe 50: „community“ `members`, `addMembers`, `inviteLink`, `memberChat` (DesktopCommunities.kt).
   Der bisherige Eintrag „Zur Community einladen“ steht seitdem unter „Mitglieder einladen“.
 

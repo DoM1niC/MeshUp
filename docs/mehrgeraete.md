@@ -111,7 +111,7 @@ verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht a
 letzten Mal eine Nachricht geweckt hat; die App räumt die Benachrichtigung dann still weg; ohne Lesebestätigungen schickt
 die App `net-read` mit `mirrorOnly` – das Gateway (Merkmal `readmirror.v1` im NetHello) gibt es dann nur an die eigenen
 Geräte weiter, nicht ins Netz) –, Kontakte mit
-Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
+Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, gesperrt, archiviert (seit DB 47), geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
 [Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die
 Konto-Einstellungen, die auch beim Koppeln mitkommen (dazu Reihenfolge und „ausgeblendet“ der eingebauten Filter-Chips,
@@ -149,7 +149,7 @@ benutzt“ bleibt je Gerät.
 
 ## Eigene Listen der Chatliste
 
-Eigene Listen („Neue Liste“ über der Chatliste, `data/ChatLists.kt`, Regeln in `devices/ChatListSync.kt`) sind auf allen
+Eigene Listen („Neue Liste“ über der Chatliste, seit DB 48, `data/ChatLists.kt`, Regeln in `devices/ChatListSync.kt`) sind auf allen
 eigenen Handys dieselben: Jede Änderung geht vollständig als `own-chat-list` (Name, Emoji, Farbe, Reihenfolge, die Chats
 darin, gelöscht) an die anderen Geräte. Je Eintrag – Name, Emoji, Farbe, Reihenfolge, je Chat „drin“ – gewinnt die letzte
 Änderung nach der logischen Uhr (`own_clocks`: `list:<ID>:l.name`, `…:l.m.<Chat>` usw.); benennt ein Gerät um, während das
