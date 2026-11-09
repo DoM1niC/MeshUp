@@ -446,7 +446,8 @@ internal class DesktopApi(
             chatListsOrFail().reorder(DesktopChatLists.order(request) ?: fail(R.string.desktop_error_bad_request))
             obj()
         }
-        // Stufe 54: alle Filter-Chips gemeinsam ordnen, eingebaute aus- bzw. einblenden (devices.ChatFilterOrder).
+        // Stufe 54: alle Filter-Chips gemeinsam ordnen, eingebaute aus- bzw. einblenden (devices.ChatFilterOrder); seit Stufe 55
+        // auch die Netz-Chips („@net:whatsapp“ – ausgeblendet nur der Chip, die Chats bleiben unter „Alle“).
         DesktopChatLists.FILTER_ORDER -> {
             chatListsOrFail().reorderFilters(DesktopChatLists.filterOrder(request) ?: fail(R.string.desktop_error_bad_request))
             obj()
@@ -966,7 +967,7 @@ internal class DesktopApi(
         return DesktopChatLists.json(lists.all(), db.chatLists().members(), desktopChatIds())
     }
 
-    /** Stufe 54: Reihenfolge aller sortierbaren Filter-Chips und die ausgeblendeten eingebauten. */
+    /** Stufe 54: Reihenfolge aller sortierbaren Filter-Chips und die ausgeblendeten eingebauten (seit Stufe 55 auch die Netze). */
     private suspend fun chatFiltersJson(): JsonObject {
         val lists = chatListsOrFail()
         return DesktopChatLists.filtersJson(lists.filterOrder.first(), lists.hiddenFilters.first())
@@ -1003,7 +1004,7 @@ internal class DesktopApi(
 
     /**
      * Stufe 45: Listen an den Computer – gleich beim Verbinden und bei jeder Änderung (auch wenn ein Chat dazukommt oder geht);
-     * seit Stufe 54 mit `filters` (Reihenfolge aller Filter-Chips, ausgeblendete eingebaute).
+     * seit Stufe 54 mit `filters` (Reihenfolge aller Filter-Chips, ausgeblendete eingebaute; seit Stufe 55 mit den Netz-Chips).
      */
     suspend fun pushChatLists(session: Session) {
         val lists = chatLists ?: return

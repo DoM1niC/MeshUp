@@ -29,6 +29,11 @@ import kotlinx.serialization.json.contentOrNull
  *    `hidden` = ausgeblendete eingebaute. [FILTER_ORDER] `{order: [Schlüssel…]}` → `{}` ordnet alle gemeinsam
  *    (data.ChatLists.reorderFilters), [FILTER_HIDE] `{filter, hidden}` → `{}` blendet einen eingebauten aus bzw. ein. Ältere
  *    Computer überlesen `filters` und zeigen die eingebauten vorn.
+ *  - Seit Stufe [NETS_API] gehören die Netz-Chips dazu (fester Schlüssel `@net:<Netz>`, etwa `@net:whatsapp`): `order` nennt
+ *    die Netze, in denen es Chats gibt, an ihrem Platz (ohne gespeicherte Zahl hinten), `hidden` auch ausgeblendete Netze
+ *    (nach den eingebauten, nach Namen); [FILTER_ORDER] nimmt sie mit, [FILTER_HIDE] blendet auch einen Netz-Chip aus – nur den
+ *    Chip, die Chats bleiben unter „Alle“. Ein Computer der Stufe 54 überliest die Netz-Schlüssel und schickt die Reihenfolge
+ *    ohne sie – die Netze bleiben dann an ihrem Platz (devices.ChatFilterOrder.reorder).
  *
  * Die Liste heißt in Anfragen und Antworten `list`, nicht `id` – `id` ist die Kennung der Anfrage selbst (DesktopProtocol).
  *
@@ -53,6 +58,9 @@ internal object DesktopChatLists {
 
     /** Ab dieser Stufe: `filters`, [FILTER_ORDER] und [FILTER_HIDE] (phonecompat.js, Funktion `chatFilters`). */
     const val FILTERS_API = 54
+
+    /** Ab dieser Stufe auch die Netz-Chips in `filters`, [FILTER_ORDER] und [FILTER_HIDE] (phonecompat.js, Funktion `chatNetFilters`). */
+    const val NETS_API = 55
     const val EVENT = "chatLists"
 
     /** Feld mit der ID der Liste in Anfragen und Antworten. */
@@ -77,22 +85,25 @@ internal object DesktopChatLists {
         )
     }
 
-    /** `filters` für den Computer: alle sortierbaren Chips in ihrer Reihenfolge und die ausgeblendeten eingebauten. */
+    /**
+     * `filters` für den Computer: alle sortierbaren Chips in ihrer Reihenfolge (seit Stufe [NETS_API] mit den Netzen) und die
+     * ausgeblendeten – eingebaute in ihrer festen Reihenfolge, dann Netze nach Namen.
+     */
     fun filtersJson(order: List<String>, hidden: Set<String>): JsonObject = obj(
         "order" to JsonArray(order.map { JsonPrimitive(it) }),
-        "hidden" to JsonArray(ChatFilterOrder.BUILTIN.filter { it in hidden }.map { JsonPrimitive(it) }),
+        "hidden" to JsonArray((ChatFilterOrder.BUILTIN.filter { it in hidden } + hidden.filter { ChatFilterOrder.isNetwork(it) }.sorted()).map { JsonPrimitive(it) }),
     )
 
     /** Schlüssel für „chatFilterOrder“ in der gewünschten Reihenfolge; null = unbrauchbar. */
     fun filterOrder(request: JsonObject): List<String>? {
         val raw = request["order"] as? JsonArray ?: return null
-        if (raw.size > eu.threedns.meshup.devices.ChatListSync.MAX_LISTS + ChatFilterOrder.BUILTIN.size) return null
+        if (raw.size > eu.threedns.meshup.devices.ChatListSync.MAX_LISTS + ChatFilterOrder.BUILTIN.size + ChatFilterOrder.MAX_NETWORKS) return null
         return raw.map { (it as? JsonPrimitive)?.contentOrNull?.takeIf { key -> ChatFilterOrder.validKey(key) } ?: return null }
     }
 
-    /** Filter und „ausgeblendet“ für „chatFilterHide“; null = unbrauchbar (nur eingebaute lassen sich ausblenden). */
+    /** Filter und „ausgeblendet“ für „chatFilterHide“; null = unbrauchbar (nur eingebaute und Netze lassen sich ausblenden). */
     fun filterHide(request: JsonObject): Pair<String, Boolean>? {
-        val filter = request.str("filter")?.takeIf { ChatFilterOrder.isBuiltin(it) } ?: return null
+        val filter = request.str("filter")?.takeIf { ChatFilterOrder.isFixed(it) } ?: return null
         val hidden = request.bool("hidden") ?: return null
         return filter to hidden
     }

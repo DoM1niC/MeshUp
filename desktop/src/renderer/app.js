@@ -11,7 +11,8 @@
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
-   chatListChip, chatFilterEntries, chatFiltersNow, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists, onChatListsEvent, closeChatListEditor, openChatListEditor */
+   chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
+   onChatListsEvent, closeChatListEditor, openChatListEditor */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -993,12 +994,16 @@ function renderSidebar() {
 
 /**
  * Filter-Chips über der Chatliste wie in der App (M3 Expressive, chatlist.js): der gewählte mit Haken, „Ungelesen“ mit der
- * Zahl ungelesener Chats, danach je Netz mit Chats ein Chip mit seiner Ungelesen-Zahl (gewählt statt des Filters).
+ * Zahl ungelesener Chats, je Netz mit Chats ein Chip mit seiner Ungelesen-Zahl (gewählt statt des Filters) – ab Stufe 55 an
+ * seinem Platz in der Reihenfolge vom Handy (mit Menü, ausblendbar), sonst fest hinter den Listen.
  */
 function filterChips() {
-  const net = MeshChatList.activeNet(S.chats, S.netFilter);
+  const net = chatNetNow();
   const unread = MeshChatList.unreadCount(S.chats);
   const filter = chatFilterNow();
+  const nets = MeshChatList.networks(S.chats);
+  const byNet = new Map(nets.map((n) => [n.network, n]));
+  const netsInOrder = canOrderNetChips();
   const chip = (on, label, count, onclick, iconName = null, attrs = {}) =>
     h(
       'button',
@@ -1007,20 +1012,27 @@ function filterChips() {
       h('span', {}, label),
       count > 0 ? h('span', { class: 'chip-count' }, count > 99 ? '99+' : String(count)) : null,
     );
+  // Netz-Chip: gewählt statt des Filters, ein zweiter Klick nimmt ihn zurück; ab Stufe 55 mit Menü (chatlists.js).
+  const netChip = (n) =>
+    chip(net === n.network, n.label, n.unread, () => setChatFilter(MeshChatList.listOf(filter) ? 'all' : filter, net === n.network ? null : n.network), 'bridge', {
+      'data-net': n.network,
+      oncontextmenu: netsInOrder ? (ev) => openFilterChipMenu(MeshChatList.netKey(n.network), ev) : null,
+    });
   return [
     // „Alle“ immer vorn; Rechtsklick blendet ausgeblendete wieder ein (Stufe 54, chatlists.js).
     chip(filter === 'all' && !net, t('filter_all'), 0, () => setChatFilter('all'), null, { 'data-filter': 'all', oncontextmenu: (e) => openAllChipMenu(e) }),
-    // Danach Ungelesen, Favoriten, Gruppen und die eigenen Listen (Stufe 45) – ab Stufe 54 in der Reihenfolge vom Handy, ohne
-    // ausgeblendete; Rechtsklick: nach links/rechts, ausblenden (chatlists.js). Am Ende „+“ („Neue Liste“).
-    ...chatFilterEntries().map((e) =>
-      e.list
-        ? chatListChip(e.list, net ? null : filter)
-        : chip(filter === e.builtin && !net, t(`filter_${e.builtin}`), e.builtin === 'unread' ? unread : 0, () => setChatFilter(e.builtin), null, {
-            'data-filter': e.builtin,
-            oncontextmenu: (ev) => openFilterChipMenu(e.key, ev),
-          }),
-    ),
-    ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(MeshChatList.listOf(filter) ? 'all' : filter, net === n.network ? null : n.network), 'bridge')),
+    // Danach Ungelesen, Favoriten, Gruppen, ab Stufe 55 die Netze und die eigenen Listen (Stufe 45) – ab Stufe 54 in der
+    // Reihenfolge vom Handy, ohne ausgeblendete; Rechtsklick: nach links/rechts, ausblenden (chatlists.js). Am Ende „+“.
+    ...chatFilterEntries().map((e) => {
+      if (e.list) return chatListChip(e.list, net ? null : filter);
+      if (e.net) return byNet.has(e.net) ? netChip(byNet.get(e.net)) : null;
+      return chip(filter === e.builtin && !net, t(`filter_${e.builtin}`), e.builtin === 'unread' ? unread : 0, () => setChatFilter(e.builtin), null, {
+        'data-filter': e.builtin,
+        oncontextmenu: (ev) => openFilterChipMenu(e.key, ev),
+      });
+    }),
+    // Handy vor Stufe 55: die Netze fest hinter den Listen, ohne Menü.
+    ...(netsInOrder ? [] : nets.map(netChip)),
     newChatListChip(),
   ];
 }
@@ -1030,7 +1042,15 @@ function filterChips() {
  * (vor Stufe 45) kennen keine Listen.
  */
 function chatFilterNow() {
-  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : [], chatFiltersNow().hidden);
+  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : [], chatFiltersNow().hidden, S.netFilter);
+}
+
+/**
+ * Gewählter Netz-Chip, wie er gilt (chatlist.js activeNet): nur solange das Netz Chats hat und – ab Stufe 55 – sein Chip nicht
+ * ausgeblendet ist; ausgeblendet gilt „Alle“ ([chatFilterNow]), gemerkt bleibt er.
+ */
+function chatNetNow() {
+  return MeshChatList.activeNet(S.chats, S.netFilter, chatFiltersNow().hidden);
 }
 
 /** Chips nur neu bauen, wenn sich ihr Stand ändert (Zahlen, Netze) – die Chatliste kommt bei jedem Ereignis. */
@@ -1039,7 +1059,7 @@ function refreshFilterChips() {
   if (!box) return;
   const sig = JSON.stringify([
     chatFilterNow(),
-    MeshChatList.activeNet(S.chats, S.netFilter),
+    chatNetNow(),
     MeshChatList.unreadCount(S.chats),
     MeshChatList.networks(S.chats),
     // Stufe 45: die eigenen Listen, ob das Handy sie kann und ob es verbunden ist („+“); Stufe 54: Reihenfolge, ausgeblendete.
@@ -1147,7 +1167,7 @@ function leaveArchive() {
  * ungelesenen in der Akzentfarbe, sonst alle. Nur ohne Suche und Filter und wenn es Archiviertes gibt.
  */
 function archivedEntryEl() {
-  if (S.query.trim() || chatFilterNow() !== 'all' || MeshChatList.activeNet(S.chats, S.netFilter)) return null;
+  if (S.query.trim() || chatFilterNow() !== 'all' || chatNetNow()) return null;
   const n = MeshChatList.archiveCount(MeshChatList.archiveSummary(S.chats));
   if (!n) return null;
   const label = n.unread ? t('archived_unread', { count: n.count }) : t('archived_count', { count: n.count });
@@ -1394,7 +1414,7 @@ function confirmUnlink() {
 /** Filter der Chatliste wählen und für den nächsten Start merken. */
 /** Filter über der Chatliste wählen; ein gewählter Netz-Chip geht dabei weg (wie in der App). net: Netz-Chip statt Filter. */
 function setChatFilter(key, net = null) {
-  const active = MeshChatList.activeNet(S.chats, S.netFilter);
+  const active = chatNetNow();
   if (chatFilterNow() === key && S.filter === key && active === net) return;
   S.filter = key;
   S.netFilter = net;
@@ -1414,7 +1434,7 @@ function visibleChats() {
   return MeshChatList.visible(S.chats, {
     query: S.sideMode === 'archived' ? '' : S.query,
     filter: chatFilterNow(),
-    net: MeshChatList.activeNet(S.chats, S.netFilter),
+    net: chatNetNow(),
     archive: S.sideMode === 'archived',
     // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
     matches: (c, q) => c.title.toLowerCase().includes(q) || MeshTextFormat.matches(c.lastText || '', q),

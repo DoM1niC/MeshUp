@@ -13,6 +13,8 @@
  *    die übrigen) – er zeigt die Chats, deren lists die ID nennt. Gibt es die Liste nicht (mehr), gilt „Alle“ ([activeFilter]).
  *  - Ab Stufe 54 stehen Ungelesen, Favoriten, Gruppen und die Listen in einer Reihenfolge vom Handy (chatlists.js chipOrder);
  *    eingebaute lassen sich ausblenden – ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
+ *  - Ab Stufe 55 gehören die Netz-Chips dazu (Schlüssel „@net:<Netz>“, [netKey]) und lassen sich ebenso ausblenden – nur der
+ *    Chip, die Chats bleiben unter „Alle“. Ein ausgeblendeter gewählter Netz-Chip gilt als „Alle“ ([activeNet], [activeFilter]).
  */
 (function (root, factory) {
   const rules = factory();
@@ -27,6 +29,14 @@
   const keyOf = (filter) => (FILTERS.includes(filter) && filter !== 'all' ? `@${filter}` : null);
   /** Umkehrung: „@unread“ → „unread“ (oder null). */
   const builtinOf = (key) => (typeof key === 'string' && key.startsWith('@') && keyOf(key.slice(1)) === key ? key.slice(1) : null);
+  /** Schlüssel eines Netz-Chips (Stufe 55, wie auf dem Handy): „whatsapp“ → „@net:whatsapp“. */
+  const NET_PREFIX = '@net:';
+  const NETWORK = /^[a-z0-9]{1,32}$/;
+  const netKey = (net) => NET_PREFIX + net;
+  /** Umkehrung: „@net:whatsapp“ → „whatsapp“ (oder null). */
+  const netOf = (key) => (typeof key === 'string' && key.startsWith(NET_PREFIX) && NETWORK.test(key.slice(NET_PREFIX.length)) ? key.slice(NET_PREFIX.length) : null);
+  /** Ist der Netz-Chip net ausgeblendet (hidden = Schlüssel vom Handy)? */
+  const netHidden = (net, hidden) => !!net && Array.isArray(hidden) && hidden.includes(netKey(net));
 
   /** ID der Liste im Filter (oder null). */
   function listOf(filter) {
@@ -41,9 +51,11 @@
   /**
    * Filter, der wirklich gilt: Eine Liste nur, solange es sie gibt (lists = Listen vom Handy; null = noch nicht geladen – dann
    * bleibt sie, die Chats tragen ihre Listen ohnehin), ein eingebauter nur, solange er nicht ausgeblendet ist (hidden =
-   * Schlüssel wie „@groups“, Stufe 54), sonst „Alle“.
+   * Schlüssel wie „@groups“, Stufe 54), sonst „Alle“. Ist der gewählte Netz-Chip net ausgeblendet (Stufe 55), gilt „Alle“ –
+   * nicht der Filter darunter.
    */
-  function activeFilter(filter, lists, hidden = []) {
+  function activeFilter(filter, lists, hidden = [], net = null) {
+    if (netHidden(net, hidden)) return 'all';
     const id = listOf(filter);
     if (!id) return FILTERS.includes(filter) && !(Array.isArray(hidden) && hidden.includes(keyOf(filter))) ? filter : 'all';
     if (lists == null) return filter;
@@ -113,10 +125,31 @@
     return [...out.values()];
   }
 
-  /** Gemerkter Netz-Filter gilt nur, solange das Netz Chats hat (sonst wieder der Filter darunter). */
-  function activeNet(chats, net) {
-    return net && networks(chats).some((n) => n.network === net) ? net : null;
+  /**
+   * Gemerkter Netz-Filter gilt nur, solange das Netz Chats hat (sonst wieder der Filter darunter) und sein Chip nicht
+   * ausgeblendet ist (hidden = Schlüssel vom Handy, Stufe 55 – dann „Alle“, [activeFilter]); gemerkt bleibt er.
+   */
+  function activeNet(chats, net, hidden = []) {
+    return net && !netHidden(net, hidden) && networks(chats).some((n) => n.network === net) ? net : null;
   }
 
-  return Object.freeze({ FILTERS, LIST_PREFIX, keyOf, builtinOf, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+  return Object.freeze({
+    FILTERS,
+    LIST_PREFIX,
+    NET_PREFIX,
+    keyOf,
+    builtinOf,
+    netKey,
+    netOf,
+    listOf,
+    isFilter,
+    activeFilter,
+    visible,
+    archiveSummary,
+    archiveCount,
+    unreadCount,
+    railUnread,
+    networks,
+    activeNet,
+  });
 });

@@ -242,3 +242,81 @@ test('„Nach links/rechts“ an jedem Chip: springt am sichtbaren Nachbarn vorb
   assert.equal(LS.movedKey(order, [], 'gibts-nicht', 1), null);
   assert.deepEqual(LS.BUILTIN_KEYS, ['@unread', '@favorites', '@groups']);
 });
+
+// ------------------------------------------------------------ Stufe 55: Netz-Chips ordnen und ausblenden (devices.ChatFilterOrder)
+
+const WA = '@net:whatsapp';
+const TG = '@net:telegram';
+const NETS = ['whatsapp', 'telegram'];
+
+test('Stufe 55: Netz-Chips gehören zur Reihenfolge – keine neue Anfrage, ältere Handys: Netze fest hinten', () => {
+  assert.ok(C.API_LEVEL >= 55);
+  assert.equal(C.FEATURE_LEVEL.chatNetFilters, 55);
+  assert.ok(!C.supports(54, 'chatNetFilters') && C.supports(55, 'chatNetFilters'));
+  assert.equal(C.requiredLevel('chatFilterOrder'), 54, 'dieselben Anfragen wie Stufe 54');
+  assert.equal(L.netKey('whatsapp'), WA);
+  assert.equal(L.netOf(WA), 'whatsapp');
+  assert.equal(LS.netOf(TG), 'telegram');
+  for (const bad of ['@net:', '@net:WhatsApp', '@net:a b', 'net:whatsapp', '@unread', FAMILY]) {
+    assert.equal(L.netOf(bad), null, bad);
+    assert.equal(LS.netOf(bad), null, bad);
+  }
+  // Handy-Stufe 54 (ohne nets): Netz-Schlüssel in filters werden überlesen, die Netze gehören nicht dazu.
+  const filters = { order: [WA, FAMILY, '@unread', '@favorites', '@groups', WORK], hidden: ['@groups', WA] };
+  assert.deepEqual(LS.fullOrder(LISTS, filters), [FAMILY, '@unread', '@favorites', '@groups', WORK]);
+  assert.deepEqual(LS.hiddenOf(filters), ['@groups']);
+  assert.deepEqual(
+    LS.chipOrder(LISTS, filters).map((e) => e.key),
+    [FAMILY, '@unread', '@favorites', WORK],
+  );
+});
+
+test('Reihenfolge mit Netzen vom Handy; Netze ohne Platz hinten, nur Netze mit Chats', () => {
+  const filters = { order: ['@unread', WA, FAMILY, '@favorites', '@groups', WORK], hidden: [] };
+  // Telegram hat (noch) keinen Platz vom Handy: hinter allem.
+  assert.deepEqual(LS.fullOrder(LISTS, filters, NETS), ['@unread', WA, FAMILY, '@favorites', '@groups', WORK, TG]);
+  const entries = LS.chipOrder(LISTS, filters, NETS);
+  assert.deepEqual(
+    entries.map((e) => e.net || e.builtin || e.list.name),
+    ['unread', 'whatsapp', 'Familie', 'favorites', 'groups', 'Arbeit', 'telegram'],
+  );
+  // Ein Netz ohne Chats hier (Signal) hat keinen Chip, auch wenn das Handy es nennt.
+  assert.deepEqual(LS.fullOrder(LISTS, { order: ['@net:signal', WA], hidden: [] }, ['whatsapp']), ['@unread', '@favorites', '@groups', WA, FAMILY, WORK]);
+  // Ohne filters: eingebaute, Listen, Netze – wie bisher.
+  assert.deepEqual(LS.fullOrder(LISTS, null, NETS), ['@unread', '@favorites', '@groups', FAMILY, WORK, WA, TG]);
+  // Doppelte und kaputte Netze fallen weg.
+  assert.deepEqual(LS.fullOrder([], null, ['whatsapp', 'whatsapp', 'Bad!']), ['@unread', '@favorites', '@groups', WA]);
+});
+
+test('„Nach links/rechts“ am Netz-Chip: ganze Reihenfolge mit Netzen', () => {
+  const order = LS.fullOrder(LISTS, { order: ['@unread', '@favorites', '@groups', FAMILY, WORK, WA, TG], hidden: [] }, NETS);
+  assert.deepEqual(LS.movedKey(order, [], WA, -1), ['@unread', '@favorites', '@groups', FAMILY, WA, WORK, TG]);
+  assert.deepEqual(LS.movedKey(order, [], TG, -1), ['@unread', '@favorites', '@groups', FAMILY, WORK, TG, WA]);
+  assert.equal(LS.movedKey(order, [], TG, 1), null, 'schon hinten – „+“ bleibt dahinter');
+  // Am ausgeblendeten Gruppen-Chip vorbei; ein ausgeblendetes Netz bewegt sich nicht.
+  assert.deepEqual(LS.movedKey(order, ['@groups'], FAMILY, -1), ['@unread', FAMILY, '@favorites', '@groups', WORK, WA, TG]);
+  assert.equal(LS.movedKey(order, [WA], WA, -1), null);
+  assert.deepEqual(LS.movedKey(order, [WA], TG, -1), ['@unread', '@favorites', '@groups', FAMILY, TG, WORK, WA]);
+});
+
+test('Ausgeblendeter Netz-Chip: kein Chip, die Chats bleiben unter „Alle“, gewählt gilt „Alle“ (gemerkt bleibt er)', () => {
+  const filters = { order: ['@unread', '@favorites', '@groups', FAMILY, WORK, WA, TG], hidden: [WA, '@favorites', WA, '@net:Bad', FAMILY] };
+  const hidden = LS.hiddenOf(filters, true);
+  assert.deepEqual(hidden, ['@favorites', WA], 'eingebaute, dann Netze; Listen und Kaputtes nie');
+  assert.deepEqual(
+    LS.chipOrder(LISTS, filters, NETS).map((e) => e.key),
+    ['@unread', '@groups', FAMILY, WORK, TG],
+  );
+  // Gewählt war WhatsApp (darunter „Ungelesen“): ausgeblendet „Alle“ – nicht der Filter darunter.
+  assert.equal(L.activeNet(CHATS, 'whatsapp', hidden), null);
+  assert.equal(L.activeFilter('unread', LISTS, hidden, 'whatsapp'), 'all');
+  assert.equal(L.activeNet(CHATS, 'telegram', hidden), 'telegram');
+  assert.equal(L.activeFilter('unread', LISTS, hidden, 'telegram'), 'unread');
+  // Ohne hidden wie bisher; ohne Chats im Netz gilt der Filter darunter.
+  assert.equal(L.activeNet(CHATS, 'whatsapp'), 'whatsapp');
+  assert.equal(L.activeNet(CHATS, 'signal', hidden), null);
+  assert.equal(L.activeFilter('unread', LISTS, hidden, 'signal'), 'unread');
+  // Unter „Alle“ stehen die WhatsApp-Chats weiterhin.
+  const shown = L.visible(CHATS, { filter: L.activeFilter('all', LISTS, hidden, 'whatsapp'), net: L.activeNet(CHATS, 'whatsapp', hidden) });
+  assert.ok(ids(shown).includes('tom'));
+});
