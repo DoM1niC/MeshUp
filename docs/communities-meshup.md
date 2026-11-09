@@ -209,9 +209,13 @@ Ankündigungsgruppe A.
 - **Einladen** (Admins von C):
   - „Kontakte hinzufügen“: MeshUp-Kontakte auswählen (ohne die, die schon in A bzw. dort gesperrt sind) – sie kommen als
     Mitglieder in A (`addMembers` als Admin von A, Stand von A mit beigelegtem Stand von C, wie beim Hinzufügen in einer Gruppe).
-    Höchstens bis zur Grenze von A (256); was darüber ginge, fällt weg (Hinweis).
+    Höchstens bis zur Grenze von A (256); was darüber ginge, fällt still weg (wie beim Hinzufügen in A selbst).
   - „Einladungslink“: der vorhandene Community-Link mit QR-Code ([Einladen](#einladen)), „Link zurücksetzen“ wie bisher.
 - Nicht-Admins sehen die Mitglieder, aber keine Einladen-Gruppe (wie bei WhatsApp).
+- App: `networks/CommunityMembers.kt` (Reihenfolge, Zahl, Suche), `data/MeshCommunities.members`/`addMembers`,
+  `ui/communities/CommunityMembersUi.kt`; „Kontakte hinzufügen“ öffnet die Auswahl wie „Mitglieder hinzufügen“ der
+  Ankündigungsgruppe. Computer ab Stufe 50: „community“ `members`, `addMembers`, `inviteLink`, `memberChat` (DesktopCommunities.kt).
+  Der bisherige Eintrag „Zur Community einladen“ steht seitdem unter „Mitglieder einladen“.
 
 ## Netz-Communitys: was das Netz kann (`communityCmds`)
 

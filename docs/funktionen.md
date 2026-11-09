@@ -811,6 +811,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   neu in eine Gruppe der Community kommt, kommt von selbst in die Ankündigungen. „Community verlassen“ (auf Wunsch samt
   Gruppen); auf allen eigenen Geräten und am Computer ab Funktionsstufe 47. Vertrag und Grenzen:
   [MeshUp-Communitys](communities-meshup.md)
+- **Mitglieder einer Community** (MeshUp, WhatsApp und Matrix-Spaces): „N Mitglieder“ auf der Seite der Community mit Admins
+  und Moderatoren oben (Kennzeichen „Admin“ bzw. „Moderator“), „Alle ansehen“ mit Suche, Antippen öffnet Nachricht bzw. Info;
+  „Mitglieder einladen“ mit „Kontakte hinzufügen“ und „Einladungslink“ (QR-Code, teilen, bei WhatsApp und MeshUp
+  zurücksetzbar) – bei Netzen über die Bridge (Bridge-Link 1.26), am Computer ab Funktionsstufe 50. Vertrag:
+  [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1),
+  [MeshUp-Communitys](communities-meshup.md#mitglieder)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar

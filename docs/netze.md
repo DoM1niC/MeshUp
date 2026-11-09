@@ -450,6 +450,19 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
   (`group_settings`); am Mitglied „Zum Admin machen“ bzw. „Als Admin entfernen“ (`member` mit `promote`/`demote`).
 - Fehler: `not_admin` („Das dürfen nur Admins“), `rate_limited` (WhatsApp bremst), `too_large` (Bild), sonst die Meldung
   der Bridge.
+- **Mitglieder** (seit Bridge-Link 1.26, `communitymembers.v1`, `caps.communityMembers`; Vertrag in
+  [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1); App: `networks/CommunityMembers.kt`,
+  `ui/communities/CommunityMembersUi.kt`): Die Seite einer Community zeigt „N Mitglieder“ (`memberCount` des space) mit den
+  ersten fünf – ich, Admins, Moderatoren (Matrix: Stufe 50 bis unter 100, `members[].role` `moderator`, gespeichert in
+  `group_members.moderator`, DB 51), dann nach Namen – und „Alle ansehen“ (Liste mit Suche; Eingeladene bei Matrix zuletzt).
+  Antippen: „Nachricht an …“ bzw. „Info anzeigen“ wie in der Gruppeninfo. Bei WhatsApp kommen die Mitglieder aller Gruppen der
+  Community (die Bridge fragt `GetLinkedGroupsParticipants` ab), bei Matrix die des Space; ohne das Feature kennt die Bridge
+  nur einen Teil (meist die Admins) – dann steht ein Hinweis da.
+- **Mitglieder einladen** (nur, was das Netz kann; WhatsApp nur Admins, Matrix nach der Stufe im Space): „Kontakte
+  hinzufügen“ (Kontakte des Netzes, je Person `member` mit `invite` am space – WhatsApp fügt direkt hinzu, Matrix lädt ein)
+  und „Einladungslink“ (`community_invite_link`: QR-Code, kopieren, teilen; „Zurücksetzen“ nur bei WhatsApp; Matrix gibt die
+  matrix.to-Adresse des Space und sagt dazu, wenn nur Eingeladene hineinkommen). MeshUp-Communitys: Mitglieder der
+  Ankündigungsgruppe, Kontakte hinzufügen und der Community-Link ([communities-meshup.md](communities-meshup.md#mitglieder)).
 
 ## Schreibrechte
 
@@ -618,6 +631,13 @@ sie ab), Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAd
 mit networks, create, groups, join, link, unlink, linkable, contacts, createGroup, settings, info; was länger als 15 s
 dauert, antwortet mit `pending`. Mit älterem Handy ist die Leiste gesperrt. Prüfung: `tools/community-e2e.js`.
 
+Stufe 50: Mitglieder einer Community (`desktop/DesktopCommunities.kt`, `renderer/communities.js`) – auf der Seite der Community
+„Mitglieder einladen“ (Kontakte hinzufügen, Einladungslink kopieren bzw. zurücksetzen) und „N Mitglieder“ mit Kennzeichen
+„Admin“/„Moderator“, „Alle ansehen“ mit Suche, Klick auf ein Mitglied: „Nachricht an …“ bzw. „Info anzeigen“ (über den
+Einzelchat). „community“ mit `members` (→ {members, count, partial, canInvite, canInviteLink}), `addMembers`, `inviteLink` und
+`memberChat`; für Netz- und MeshUp-Communitys. Mit älterem Handy keine Mitglieder. Prüfung: `tools/community-e2e.js`,
+`tools/mesh-community-e2e.js`.
+
 Stufe 48: „Einmal ansehen“ vom Computer senden (`desktop/DesktopViewOnce.kt`, `renderer/sendview.js`, `renderer/netcaps.js`) –
 die Eins rechts in der Bildunterschrift der Sendeansicht, nur für ein einzelnes Foto bzw. Video; in MeshUp-Chats immer, in
 Netz-Chats nur, wenn deren `netCaps` `viewOnce: true` nennen (`viewOnceKinds` = welche Arten, wie `caps.viewOnceKinds`). An:
@@ -635,5 +655,6 @@ zeigt statt der Eingabe denselben Text wie die App und schaltet bei neuem Stand 
 
 Kontakte zusammenführen, Optionen der Bridge und QR-Login am Computer (P8); bei Communitys Beitreten über die Bridge
 (whatsmeow kann einer Gruppe einer WhatsApp-Community nur per Einladungslink beitreten), Community löschen bzw. verlassen,
-Einladungslinks und Beitrittsanfragen (nicht Teil von `community.v1`, siehe [communities.md](communities.md)). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
+Beitrittsanfragen und Mitglieder aus der Community entfernen (Einladungslinks und Einladen gibt es seit Bridge-Link 1.26, siehe
+[communities.md](communities.md)). Nicht möglich: eigenen Live-Standort senden, laufende Positionen eines Live-Standorts empfangen
 (WhatsApp schickt sie nicht an verknüpfte Geräte), Umfragen mit Laufzeit.
