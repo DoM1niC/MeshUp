@@ -840,6 +840,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Beschreibung** und **„Nur Admins dürfen senden“** (Admins, Gruppeninfo): Mitglieder sehen dann statt der Eingabe „Nur
   Admins können Nachrichten senden“; Nachrichten anderer verwerfen neuere Versionen auch beim Empfang (Reaktionen und
   Umfrage-Stimmen bleiben erlaubt)
+- **„Gruppenanrufe“ ein/aus** (Admins, Gruppeninfo, seit DB 56): Aus heißt, niemand startet in der Gruppe einen Gruppenanruf
+  (auch Admins nicht) – kein Anrufknopf, eingehende klingeln nicht. In Ankündigungsgruppen ist es von Anfang an aus, „Nur Admins
+  dürfen senden“ schaltet es mit aus (wieder einschalten geht); am Computer ab Stufe 56
 - **Ohne Schreibrecht in Netz-Chats** (über die eigene Bridge, Bridge-Link 1.25): Wo das eigene Konto nicht schreiben darf –
   WhatsApp-Gruppen mit „nur Admins senden“, Ankündigungen und Kanäle, Signal, Telegram-Kanäle, Matrix-Räume mit hoher
   Schreibstufe oder Stummschaltung, Discord-Kanäle ohne Senderecht –, steht statt der Eingabe ein Hinweis: „Nur Admins können
@@ -889,6 +892,8 @@ Matrix-Spaces über die eigene Bridge) mit denselben Bausteinen.
 - **Nur Admins senden:** In den Ankündigungen schreiben nur Admins; alle anderen sehen statt der Eingabe „Nur Admins können
   Nachrichten senden“ und dürfen weiter reagieren und abstimmen. In jeder MeshUp-Gruppe lässt sich das in der Gruppeninfo
   einschalten (siehe [Gruppen](#gruppen)), in Netz-Chats gilt, was das Netz erlaubt ([Schreibrechte](netze.md#schreibrechte))
+- **Keine Gruppenanrufe in Ankündigungen** (MeshUp): standardmäßig aus, Admins können sie in der Gruppeninfo einschalten
+  ([Gruppen](#gruppen))
 - **Reaktionen und Stimmen in Ankündigungen** (MeshUp): Mitglieder schicken ihre Reaktion bzw. Umfrage-Stimme nur an die
   Admins; der Verfasser verteilt einen Stand mit Zählern ohne Namen („N weitere Mitglieder“, bis zu einer Minute verzögert),
   Admins sehen weiter die Namen, die eigene Reaktion ist sofort da. Am Computer ebenso. Einzelheiten:
@@ -1060,7 +1065,7 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
 [desktop/README.md](../desktop/README.md). Was eine neuere App auf dem Handy braucht, steht mit ihrer Funktionsstufe
-dabei (aktuell Stufe 55); mit älterer App ist es gesperrt und sagt warum.
+dabei (aktuell Stufe 56); mit älterer App ist es gesperrt und sagt warum.
 
 - Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,

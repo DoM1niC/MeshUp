@@ -196,6 +196,11 @@ Was geht:
   Netz-Chip gilt als „Alle“ (gemerkt bleibt er); ein gemerkter Netz-Chip gilt wie bisher nur, solange das Netz Chats hat.
   Keine neue Anfrage. Mit Handy-Stufe 54 stehen die Netze fest hinter den Listen, ohne Menü; ein Computer der Stufe 54
   überliest die Netz-Schlüssel, das Handy lässt die Netze dann an ihrem Platz. E2E: `tools/lists-e2e.js` (Stufe 54 und 55)
+- **Gruppenanrufe ein/aus** (ab Funktionsstufe 56 des Handys, Funktion `groupCalls`): MeshUp-Gruppen in „chats“ tragen
+  `callsOff` – dann kein Gruppenanruf-Knopf im Chatkopf (auch für Admins) und kein „Erneut anrufen“ in der Anrufliste.
+  Admins sehen in der Gruppeninfo unter „Gruppeneinstellungen“ den Schalter „Gruppenanrufe“ (auch in Ankündigungsgruppen,
+  dort zunächst aus; „chatInfo“ `groupSettings.calls`/`canCalls`, „community“ `settings {chat, calls}`). Ältere Handys: kein
+  Schalter, Knöpfe wie bisher. E2E: `tools/mesh-community-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
