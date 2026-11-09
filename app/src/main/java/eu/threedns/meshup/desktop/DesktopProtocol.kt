@@ -56,7 +56,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * 14. Menü zum Chat in der Chatliste ([DesktopChatActions], desktop/src/renderer/chatmenu.js): `{t: "chatUnread", chat,
  *     unread}` markiert als ungelesen (Zähler mindestens 1, bis der Chat gelesen wird) bzw. als gelesen – Netz-Chats auch
  *     im Netz (NetCommand „mark_unread“); `{t: "netArchive", chat, archived}` archiviert einen Netz-Chat im Netz bzw. holt
- *     ihn zurück (MeshUp selbst kennt kein Archiv). Netz-Chats tragen in der Chatliste `netArchived`. Fehler
+ *     ihn zurück (damals kannte MeshUp selbst kein Archiv – das eigene kam mit Stufe 44, siehe dort). Netz-Chats tragen
+ *     in der Chatliste `netArchived`. Fehler
  *     CHAT_NOT_ALLOWED (falsche Art Chat) bzw. NET_SETTING (im Netz nicht übernommen). Stumm, Anheften, Favorit, Leeren,
  *     Löschen, Blockieren und Verlassen laufen wie bisher über „chatSet“, „clearChat“, „deleteChat“, „block“, „group“.
  * 15. Weiterleiten auch an Kontakte ohne Chat, wie in der App: `{t: "forwardTargets", query}` liefert die Auswahl
