@@ -163,4 +163,59 @@ class ChatListSyncTest {
         assertFalse(DeviceRouting.bridgeable(event))
         assertFalse(DeviceRouting.relayable(event))
     }
+
+    // ---------------------------------------------------------------- Listen ordnen
+
+    private fun ordered(current: List<Pair<String, Long>>, moves: Map<String, Long>): List<String> =
+        current.map { (id, p) -> id to (moves[id] ?: p) }.sortedWith(compareBy({ it.second }, { it.first })).map { it.first }
+
+    @Test
+    fun movingOneListChangesOnlyThatOne() {
+        val now = listOf("a" to 1_000L, "b" to 2_000L, "c" to 3_000L, "d" to 4_000L)
+        // „d“ nach vorn: nur d bekommt eine neue Zahl, vor a.
+        val front = ChatListSync.reorder(now, listOf("d", "a", "b", "c"))
+        assertEquals(setOf("d"), front.keys)
+        assertEquals(listOf("d", "a", "b", "c"), ordered(now, front))
+        // „a“ zwischen c und d: zwischen 3000 und 4000.
+        val middle = ChatListSync.reorder(now, listOf("b", "c", "a", "d"))
+        assertEquals(mapOf("a" to 3_500L), middle)
+        // Schon so: nichts.
+        assertTrue(ChatListSync.reorder(now, listOf("a", "b", "c", "d")).isEmpty())
+    }
+
+    @Test
+    fun withoutRoomAllAreRenumbered() {
+        val now = listOf("a" to 10L, "b" to 11L, "c" to 12L, "d" to 13L)
+        val moves = ChatListSync.reorder(now, listOf("a", "c", "b", "d"))
+        assertEquals(listOf("a", "c", "b", "d"), ordered(now, moves))
+        // Kein Platz zwischen 12 und 13: alle neu nummeriert im Abstand POSITION_STEP.
+        assertEquals(ChatListSync.POSITION_STEP * 2, moves["c"])
+        assertEquals(4, moves.size)
+    }
+
+    @Test
+    fun unknownIdsFallAwayAndMissingOnesStayBehind() {
+        val now = listOf("a" to 100L, "b" to 200L, "c" to 300L)
+        val moves = ChatListSync.reorder(now, listOf("c", "zz"))
+        assertEquals(listOf("c", "a", "b"), ordered(now, moves))
+        assertEquals(setOf("c"), moves.keys)
+        // Gleiche Zahlen (zwei Listen im selben Augenblick angelegt): die Reihenfolge wird eindeutig.
+        val tie = listOf("a" to 5L, "b" to 5L)
+        assertEquals(listOf("b", "a"), ordered(tie, ChatListSync.reorder(tie, listOf("b", "a"))))
+    }
+
+    @Test
+    fun theNewOrderReachesTheOtherPhoneAndTheLaterMoveWins() {
+        val a = Device(null)
+        val b = Device(null)
+        b.receive(a.change(1_000) { list("Arbeit", carl) })
+        // Auf beiden Handys verschoben – je Liste gilt die spätere Zahl (eigene Uhr für l.pos).
+        val first = a.change(2_000) { it!!.copy(position = 50) }
+        val later = b.change(3_000) { it!!.copy(position = 70) }
+        a.receive(later)
+        b.receive(first)
+        assertEquals(70L, a.state!!.position)
+        assertEquals(70L, b.state!!.position)
+        assertEquals(setOf(ChatListSync.POSITION), ChatListSync.changedItems(list("Arbeit", carl), list("Arbeit", carl).copy(position = 9)))
+    }
 }

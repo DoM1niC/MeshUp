@@ -55,4 +55,14 @@
     <string name="chatlists_added">Zu „%1$s“ hinzugefügt</string>
     <string name="chatlists_removed">Aus „%1$s“ entfernt</string>
     <string name="desktop_error_list_not_found">Diese Liste gibt es nicht mehr</string>
+    <string name="chatlists_order">Listen ordnen</string>
+    <string name="chatlists_order_hint">Ziehe eine Liste am Griff an ihren Platz. Die Reihenfolge gilt auf allen deinen Handys und am Computer.</string>
+    <string name="chatlists_order_handle">„%1$s“ verschieben</string>
+    <string name="chatlists_order_up">Nach oben</string>
+    <string name="chatlists_order_down">Nach unten</string>
+    <string name="chatlists_order_none">Noch keine Listen</string>
+    <plurals name="chatlists_order_count">
+        <item quantity="one">%d Chat</item>
+        <item quantity="other">%d Chats</item>
+    </plurals>
 </resources>

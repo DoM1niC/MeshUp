@@ -173,3 +173,16 @@ test('Menü zum Chat: „Zu Liste hinzufügen“ nach dem Favoriten, nur wenn da
   assert.ok(entries(chat('n', { network: 'whatsapp' }), { lists: true }).includes('addToList'));
   assert.ok(entries(chat('b', { broadcast: true }), { lists: true }).includes('addToList'));
 });
+
+test('Stufe 53: Listen ordnen – „Nach links“ bzw. „Nach rechts“ am Chip, am Rand gesperrt', () => {
+  assert.ok(C.API_LEVEL >= 53);
+  assert.equal(C.FEATURE_LEVEL.chatListOrder, 53);
+  assert.equal(C.requiredLevel('chatListOrder'), 53);
+  assert.ok(!C.supports(52, 'chatListOrder') && C.supports(53, 'chatListOrder'));
+  assert.deepEqual(LS.moved(LISTS, WORK, -1), [WORK, FAMILY]);
+  assert.deepEqual(LS.moved(LISTS, FAMILY, 1), [WORK, FAMILY]);
+  assert.equal(LS.moved(LISTS, FAMILY, -1), null, 'schon vorn');
+  assert.equal(LS.moved(LISTS, WORK, 1), null, 'schon hinten');
+  assert.equal(LS.moved(LISTS, 'gibts-nicht', 1), null);
+  assert.equal(LS.moved([], FAMILY, 1), null);
+});

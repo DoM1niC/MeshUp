@@ -47,7 +47,8 @@ import kotlinx.coroutines.launch
 
 /**
  * „Archiviert“ wie bei WhatsApp: archivierte Chats (ohne gesperrte), oben der Hinweis, dass sie archiviert bleiben. Nach links
- * wischen holt einen Chat zurück, nach rechts gelesen/ungelesen; langes Drücken wählt aus (Leiste unten wie in der Chatliste).
+ * wischen holt einen Chat zurück, nach rechts gelesen/ungelesen; langes Drücken wählt aus (Leiste unten wie in der Chatliste,
+ * im Menü „Zu Liste hinzufügen“).
  */
 @Composable
 fun ArchivedChatsScreen() {
@@ -63,6 +64,7 @@ fun ArchivedChatsScreen() {
     val today = eu.threedns.meshup.ui.components.rememberToday()
     var selection by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var addToList by remember { mutableStateOf<Set<String>?>(null) }
     var peek by remember { mutableStateOf<eu.threedns.meshup.data.db.ChatListRow?>(null) }
     // Ausgewählte, die es nicht mehr gibt bzw. nicht mehr archiviert sind, fallen weg.
     val shown = selection.filterTo(HashSet()) { id -> archived.any { it.conversation.id == id } }
@@ -168,10 +170,19 @@ fun ArchivedChatsScreen() {
                         selection = emptySet()
                     },
                     onDelete = { confirmDelete = true },
+                    // Wie in der Chatliste: „Zu Liste hinzufügen“ – auch archivierte Chats stehen in eigenen Listen.
+                    menu = { close ->
+                        SelectionMenuItem(stringResource(R.string.chatlists_add_to_list)) {
+                            close()
+                            addToList = shown
+                        }
+                    },
                 )
             }
         }
     }
+
+    addToList?.let { ids -> AddToChatListSheet(ids, onDismiss = { addToList = null; selection = emptySet() }) }
 
     peek?.let { row ->
         ChatPeekDialog(row, onOpen = { peek = null; nav.open(Chat(row.conversation.id)) }, onDismiss = { peek = null })

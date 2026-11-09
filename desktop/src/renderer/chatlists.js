@@ -7,7 +7,8 @@
  * ChatListEditScreen.kt; data.ChatLists auf dem Handy – nur in MeshUp, auf allen eigenen Handys gleich):
  *
  *  - Chips nach „Gruppen“: je Liste Name (Emoji davor) und dezent ihre Farbe (Punkt, gewählt eine Fläche darin); am Ende „+“
- *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“ und „Liste löschen“ (mit Rückfrage).
+ *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“, ab Stufe 53 „Nach links“ und „Nach
+ *    rechts“ (Reihenfolge der Chips, „chatListOrder“ – gilt auf allen eigenen Handys) und „Liste löschen“ (mit Rückfrage).
  *    Gewählt ist der Filter „list:<ID>“ (chatlist.js), gemerkt wie die übrigen in localStorage chatFilter.
  *  - „Neue Liste erstellen“ bzw. „Liste bearbeiten“ in der Seitenleiste (S.sideMode 'listEdit', Gruppenstil der
  *    Einstellungen): Listenname mit Emoji-Knopf und Farbpunkt (zehn feste Farben), „Vorschläge“ (nur beim Erstellen),
@@ -92,7 +93,17 @@
     return { ...(draft.id ? { list: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
   }
 
-  return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request });
+  /** Reihenfolge nach „Nach links“ (delta -1) bzw. „Nach rechts“ (+1) für Liste id: IDs aller Listen; null = geht nicht (am Rand). */
+  function moved(lists, id, delta) {
+    const ids = (Array.isArray(lists) ? lists : []).map((l) => l.id);
+    const from = ids.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length || to === from) return null;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    return ids;
+  }
+
+  return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request, moved });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
@@ -104,6 +115,8 @@ function addChatListIcons() {
     listAdd: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
     boxOn: 'M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
     boxOff: 'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z',
+    listLeft: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+    listRight: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
   });
 }
 
@@ -169,16 +182,17 @@ function newChatListChip() {
   return h('button', { class: 'chip chip-add', id: 'chip-new-list', title, 'aria-label': title, disabled: !ok || !S.app?.connected, onclick: () => openChatListEditor() }, icon('add', 'chip-icon'));
 }
 
-/** Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, löschen. */
+/** Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, nach links bzw. rechts (Stufe 53), löschen. */
 function openChatListChipMenu(list, e) {
   closeFloating();
-  const item = (iconName, label, run, danger = false) =>
+  addChatListIcons();
+  const item = (iconName, label, run, danger = false, off = false) =>
     h(
       'button',
       {
         role: 'menuitem',
         class: danger ? 'danger' : null,
-        disabled: !S.app?.connected,
+        disabled: !S.app?.connected || off,
         onclick: () => {
           closeFloating();
           run();
@@ -191,6 +205,12 @@ function openChatListChipMenu(list, e) {
     'div',
     { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
     item('edit', t('list_edit'), () => openChatListEditor(list.id)),
+    ...(canUse('chatListOrder') && shownChatLists().length > 1
+      ? [
+          item('listLeft', t('list_move_left'), () => moveChatList(list.id, -1), false, !MeshChatLists.moved(shownChatLists(), list.id, -1)),
+          item('listRight', t('list_move_right'), () => moveChatList(list.id, 1), false, !MeshChatLists.moved(shownChatLists(), list.id, 1)),
+        ]
+      : []),
     item('delete', t('list_delete'), () => confirmDeleteChatList(list), true),
   );
   menu.addEventListener('keydown', (ev) => {
@@ -202,6 +222,25 @@ function openChatListChipMenu(list, e) {
   if (e && e.button === 2) placeAtPoint(menu, { x: e.clientX, y: e.clientY });
   else placeNear(menu, e?.currentTarget || document.querySelector(`.list-chip[data-list="${list.id}"]`), false);
   menu.focus({ preventScroll: true });
+}
+
+/**
+ * Liste eine Stelle nach links bzw. rechts (Stufe 53, „chatListOrder“): gleich hier umgestellt, das Handy bestätigt mit dem
+ * Ereignis „chatLists“ (und gleicht die anderen eigenen Handys ab).
+ */
+async function moveChatList(id, delta) {
+  const order = MeshChatLists.moved(shownChatLists(), id, delta);
+  if (!order) return;
+  const before = S.chatLists;
+  S.chatLists = order.map((x) => before.find((l) => l.id === x)).filter(Boolean);
+  renderChatList();
+  try {
+    await api.rpc('chatListOrder', { lists: order });
+  } catch (e) {
+    S.chatLists = before;
+    renderChatList();
+    toast(errorText(e));
+  }
 }
 
 /** „„Familie“ löschen?“ – die Chats bleiben, nur die Liste geht (auch auf den Handys). */

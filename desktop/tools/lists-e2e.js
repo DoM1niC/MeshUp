@@ -11,7 +11,8 @@
  *    hinzufügen“ (alle Chats), Entfernen, „Liste erstellen“ schickt „chatListSet“ und wählt die neue Liste,
  *  - Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“ (Titel, „Speichern“, mit id) und „Liste löschen“ (Rückfrage), danach
  *    fällt der Filter auf „Alle“ zurück – auch, wenn die Liste anderswo gelöscht wird,
- *  - Menü zum Chat: „Zu Liste hinzufügen“ mit Häkchen („chatListAdd“) und „Neue Liste“ mit dem Chat,
+ *  - Stufe 53: „Nach links“ bzw. „Nach rechts“ am Listen-Chip („chatListOrder“ mit der neuen Reihenfolge, am Rand gesperrt),
+ *  - Menü zum Chat: „Zu Liste hinzufügen“ mit Häkchen („chatListAdd“) und „Neue Liste“ mit dem Chat – auch im Archiv,
  *  - ein Handy mit Stufe 44: keine Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“.
  *
  * Mit --shots legt er Bildschirmfotos ab (hell und dunkel: Chips, Seite, Menü).
@@ -157,7 +158,8 @@ const FAMILY = '0b8a9c1e-1111-4222-8333-944445555666';
 const COLORS = ['green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'amber', 'brown'];
 
 /**
- * Handy, das Listen und Chats wie DesktopApi.kt führt: chatLists, chatListSet, chatListDelete, chatListAdd (Stufe 45) –
+ * Handy, das Listen und Chats wie DesktopApi.kt führt: chatLists, chatListSet, chatListDelete, chatListAdd (Stufe 45),
+ * chatListOrder (Stufe 53) –
  * Chats tragen lists. Nach jeder Änderung kommen „chatLists“ und die Chatliste als Ereignis. Jede Anfrage landet in rpcs.
  */
 function simPhone() {
@@ -235,6 +237,19 @@ function simPhone() {
         changed();
         return {};
       }
+      case 'chatListOrder': {
+        // Wie data.ChatLists.reorder: die genannten in dieser Reihenfolge, fehlende dahinter, unbekannte fallen weg.
+        const wanted = (req.lists || []).map((id) => state.lists.find((l) => l.id === id)).filter(Boolean);
+        state.lists = [...wanted, ...state.lists.filter((l) => !wanted.includes(l))];
+        changed();
+        return {};
+      }
+      case 'chatSet':
+        if (typeof req.archived === 'boolean') {
+          state.chats.find((x) => x.id === req.chat).archived = req.archived;
+          changed();
+        }
+        return {};
       case 'open':
         return { chat: req.chat, messages: [] };
       case 'close':
@@ -296,7 +311,7 @@ async function run(page, state, shots, reconnectOld) {
   const fam = c.find((x) => x.list === FAMILY);
   check('… die Liste in ihrer Farbe, mit Emoji ohne Punkt', fam && fam.color === '#d9508e' && !fam.dot, JSON.stringify(fam));
   const plus = c.find((x) => x.add);
-  check('… „+“ heißt „Neue Liste“ und geht (Stufe 45)', plus && plus.title === 'Neue Liste' && !plus.disabled, JSON.stringify(plus));
+  check('… „+“ heißt „Neue Liste“ und geht (ab Stufe 45)', plus && plus.title === 'Neue Liste' && !plus.disabled, JSON.stringify(plus));
   if (shots) await page.shots(shots, 'chips');
 
   await clickOn(page, `.list-chip[data-list="${FAMILY}"]`);
@@ -384,8 +399,40 @@ async function run(page, state, shots, reconnectOld) {
   await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
   await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
   const chipMenu = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => b.textContent.trim())");
-  check('Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“ und „Liste löschen“', JSON.stringify(chipMenu) === JSON.stringify(['Liste bearbeiten', 'Liste löschen']), chipMenu.join(' | '));
+  check(
+    'Rechtsklick auf einen Listen-Chip: „Liste bearbeiten“, „Nach links“, „Nach rechts“ (Stufe 53) und „Liste löschen“',
+    JSON.stringify(chipMenu) === JSON.stringify(['Liste bearbeiten', 'Nach links', 'Nach rechts', 'Liste löschen']),
+    chipMenu.join(' | '),
+  );
+  const offRight = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => b.disabled)");
+  check('… die letzte Liste: „Nach rechts“ gesperrt, „Nach links“ nicht', offRight[2] === true && offRight[1] === false, JSON.stringify(offRight));
   if (shots) await page.shots(shots, 'chip-menue');
+  // ------------------------------------------------------------ Nach links / Nach rechts (Stufe 53)
+  from = state.rpcs.length;
+  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[1].click()");
+  await waitFor('geordnet', () => !!lastRpc(state, 'chatListOrder', from), 3000);
+  check('„Nach links“ schickt „chatListOrder“ mit der neuen Reihenfolge', JSON.stringify(lastRpc(state, 'chatListOrder', from)?.lists) === JSON.stringify([work.id, FAMILY]), JSON.stringify(lastRpc(state, 'chatListOrder', from)));
+  await waitFor('Chips getauscht', async () => {
+    const x = await chips(page);
+    return x.findIndex((y) => y.list === work.id) < x.findIndex((y) => y.list === FAMILY);
+  }, 3000).catch(() => null);
+  c = await chips(page);
+  check('… der Chip steht jetzt vor „Familie“', c.findIndex((x) => x.list === work.id) < c.findIndex((x) => x.list === FAMILY), c.map((x) => x.text).join(' | '));
+  if (shots) await page.shots(shots, 'nach-links');
+  await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
+  const offLeft = await page.eval("[...document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')].map((b) => b.disabled)");
+  check('… vorn: „Nach links“ gesperrt', offLeft[1] === true && offLeft[2] === false, JSON.stringify(offLeft));
+  from = state.rpcs.length;
+  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[2].click()");
+  await waitFor('zurück geordnet', () => !!lastRpc(state, 'chatListOrder', from), 3000);
+  check('„Nach rechts“ stellt die alte Reihenfolge wieder her', JSON.stringify(lastRpc(state, 'chatListOrder', from)?.lists) === JSON.stringify([FAMILY, work.id]));
+  await waitFor('Chips zurück', async () => {
+    const x = await chips(page);
+    return x.findIndex((y) => y.list === FAMILY) < x.findIndex((y) => y.list === work.id);
+  }, 3000).catch(() => null);
+  await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
+  await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
   await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button').click()");
   await waitFor('Bearbeiten', async () => (await sideMode(page)) === 'listEdit', 3000);
   check(
@@ -411,13 +458,13 @@ async function run(page, state, shots, reconnectOld) {
   // ------------------------------------------------------------ Löschen
   await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
   await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
-  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[1].click()");
+  await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button.danger').click()");
   from = state.rpcs.length;
   let text = await answerDialog(page, false);
   check('„Liste löschen“ fragt nach („„Büro“ löschen?“) – Abbrechen schickt nichts', /„Büro“ löschen\?/.test(text) && !lastRpc(state, 'chatListDelete', from), text.split('\n')[0]);
   await clickOn(page, `.list-chip[data-list="${work.id}"]`, 'right');
   await waitFor('Chip-Menü', () => page.eval("!!document.querySelector('.menu.list-chip-menu:not(.leaving)')"), 3000);
-  await page.eval("document.querySelectorAll('.menu.list-chip-menu:not(.leaving) button')[1].click()");
+  await page.eval("document.querySelector('.menu.list-chip-menu:not(.leaving) button.danger').click()");
   text = await answerDialog(page, true);
   await waitFor('gelöscht', async () => !(await chips(page)).some((x) => x.list === work.id), 3000).catch(() => null);
   check('… Bestätigen schickt „chatListDelete“, der Chip geht', lastRpc(state, 'chatListDelete', from)?.list === work.id && !(await chips(page)).some((x) => x.list === work.id));
@@ -472,6 +519,29 @@ async function run(page, state, shots, reconnectOld) {
   await page.key('Escape', 'Escape', 27);
   await waitFor('zurück', async () => (await sideMode(page)) === 'chats', 3000).catch(() => null);
   check('… Escape schließt die Seite ohne Speichern', (await sideMode(page)) === 'chats' && state.lists.length === 1);
+
+  // ------------------------------------------------------------ Archiv: „Zu Liste hinzufügen“
+  state.chats.find((x) => x.id === 'cc33').archived = true;
+  state.push?.({ t: 'event', e: 'chats', chats: state.sorted() });
+  await waitFor('archiviert', () => page.eval("!!document.querySelector('.archived-entry') && !document.querySelector('#chat-list .chat-row[data-chat=\"cc33\"]')"), 3000);
+  await page.eval('openArchive()');
+  await waitFor('Archiv', () => page.eval("S.sideMode === 'archived' && !!document.querySelector('#chat-list .chat-row[data-chat=\"cc33\"]')"), 3000);
+  await clickOn(page, '#chat-list .chat-row[data-chat="cc33"]', 'right');
+  await waitFor('Menü im Archiv', () => page.eval("!!document.querySelector('.menu.chat-list-menu:not(.leaving)')"), 3000);
+  const archActions = await page.eval("[...document.querySelectorAll('.menu.chat-list-menu:not(.leaving) button')].map((b) => b.dataset.action)");
+  check('Archiv: Menü zum Chat mit „Zu Liste hinzufügen“', archActions.includes('addToList') && archActions.includes('unarchiveChat'), archActions.join(' '));
+  await page.eval("document.querySelector('.menu.chat-list-menu:not(.leaving) button[data-action=\"addToList\"]').click()");
+  await waitFor('Listen-Menü im Archiv', () => page.eval("!!document.querySelector('.menu.add-to-list-menu:not(.leaving)')"), 3000);
+  from = state.rpcs.length;
+  await page.eval(`document.querySelector('.menu.add-to-list-menu:not(.leaving) button[data-list="${FAMILY}"]').click()`);
+  await waitFor('im Archiv aufgenommen', () => !!lastRpc(state, 'chatListAdd', from), 3000);
+  check('… nimmt den archivierten Chat in die Liste auf („chatListAdd“)', lastRpc(state, 'chatListAdd', from)?.chat === 'cc33' && lastRpc(state, 'chatListAdd', from)?.on === true);
+  if (shots) await page.shots(shots, 'archiv-zu-liste');
+  await page.eval('closeFloating(); leaveArchive()');
+  state.chats.find((x) => x.id === 'cc33').archived = false;
+  for (const ch of state.chats) if (ch.id === 'cc33') delete ch.lists;
+  state.push?.({ t: 'event', e: 'chats', chats: state.sorted() });
+  await waitFor('wieder da', async () => (await rows(page)).length === 6, 3000).catch(() => null);
 
   // ------------------------------------------------------------ Älteres Handy (Stufe 44)
   await page.eval(`localStorage.setItem('chatFilter', 'list:${FAMILY}'); S.filter = 'list:${FAMILY}'; renderChatList();`);
@@ -531,13 +601,13 @@ async function main() {
       phone.send({ t: 'event', e: 'chats', chats: state.sorted() });
       if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: state.listsJson() });
     };
-    await connect(link.secret, 45);
+    await connect(link.secret, 53);
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await page.scheme(false);
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 720, deviceScaleFactor: 1, mobile: false });
-    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 45'), 15000);
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true && S.app?.phoneApi === 53'), 15000);
     await run(page, state, shots, async () => {
       phone.close();
       await waitFor('getrennt', () => page.eval('S.app?.connected === false'), 15000);

@@ -282,7 +282,7 @@ fun ChatsTab(
                         ),
                     )
                 }
-                // Eigene Listen nach „Gruppen“ (Emoji davor, dezent in der Listenfarbe); langes Drücken: bearbeiten, löschen.
+                // Eigene Listen nach „Gruppen“ (Emoji davor, dezent in der Listenfarbe); langes Drücken: bearbeiten, ordnen, löschen.
                 items(chatLists.orEmpty(), key = { "list-" + it.id }) { l ->
                     ChatListChip(
                         l,
@@ -290,6 +290,7 @@ fun ChatsTab(
                         onClick = { chooseList(if (activeList == l.id) null else l.id) },
                         onEdit = { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit(l.id)) },
                         onDelete = { deleteList = l },
+                        onOrder = if (chatLists.orEmpty().size > 1) ({ nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) }) else null,
                     )
                 }
                 items(chatNetworks) { n ->

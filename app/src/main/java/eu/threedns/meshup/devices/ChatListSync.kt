@@ -159,6 +159,84 @@ object ChatListSync {
         return (before.keys + after.keys).filterTo(LinkedHashSet()) { before[it] != after[it] }
     }
 
+    /** Abstand der Reihenfolge, wenn alle Listen neu nummeriert werden müssen ([reorder]). */
+    const val POSITION_STEP = 1024L
+
+    /**
+     * Neue Reihenfolge der Chips („Listen ordnen“): [current] = Listen mit ihrer Reihenfolge jetzt, [wanted] = die IDs in der
+     * gewünschten Reihenfolge (fehlende stehen danach wie bisher, unbekannte fallen weg). Liefert nur die Listen, deren
+     * [State.position] sich ändert – so wenige wie möglich: Die längste Folge, die schon richtig steht, bleibt, die übrigen
+     * bekommen eine Zahl zwischen ihren Nachbarn. Reicht der Platz dazwischen nicht, werden alle neu nummeriert
+     * ([POSITION_STEP]). Jede geänderte Reihenfolge ist ein eigener Eintrag mit eigener Uhr ([POSITION]) – ordnen zwei eigene
+     * Geräte gleichzeitig, gilt je Liste die spätere Zahl.
+     */
+    fun reorder(current: List<Pair<String, Long>>, wanted: List<String>): Map<String, Long> {
+        val pos = current.toMap()
+        val seen = LinkedHashSet<String>()
+        wanted.filterTo(seen) { it in pos }
+        current.sortedWith(compareBy({ it.second }, { it.first })).forEach { seen += it.first }
+        val order = seen.toList()
+        if (order.size < 2) return emptyMap()
+        val values = order.map { pos.getValue(it) }
+        val keep = longestIncreasing(values)
+        val out = LinkedHashMap<String, Long>()
+        var i = 0
+        while (i < order.size) {
+            if (i in keep) {
+                i++
+                continue
+            }
+            // Lauf ohne festen Platz: von i bis vor den nächsten, der bleibt.
+            var end = i
+            while (end < order.size && end !in keep) end++
+            val lo = if (i > 0) values[i - 1].let { prev -> out[order[i - 1]] ?: prev } else null
+            val hi = if (end < order.size) values[end] else null
+            val count = end - i
+            val slots = between(lo, hi, count) ?: return renumber(order, pos)
+            for (k in 0 until count) out[order[i + k]] = slots[k]
+            i = end
+        }
+        return out.filter { (id, p) -> pos[id] != p }
+    }
+
+    /** [count] Zahlen streng zwischen [lo] und [hi] (null = offen), gleichmäßig verteilt; null = kein Platz. */
+    private fun between(lo: Long?, hi: Long?, count: Int): List<Long>? = when {
+        lo == null && hi == null -> List(count) { it * POSITION_STEP }
+        lo == null -> List(count) { hi!! - (count - it) * POSITION_STEP }
+        hi == null -> List(count) { lo + (it + 1) * POSITION_STEP }
+        hi - lo - 1 < count -> null
+        else -> {
+            val gap = (hi - lo) / (count + 1)
+            List(count) { lo + (it + 1) * gap }
+        }
+    }
+
+    /** Alle neu nummerieren (nur die geänderten zurück). */
+    private fun renumber(order: List<String>, pos: Map<String, Long>): Map<String, Long> =
+        order.mapIndexed { i, id -> id to (i + 1) * POSITION_STEP }.filter { (id, p) -> pos[id] != p }.toMap()
+
+    /** Indizes einer längsten streng steigenden Teilfolge von [values]. */
+    private fun longestIncreasing(values: List<Long>): Set<Int> {
+        val n = values.size
+        val len = IntArray(n) { 1 }
+        val prev = IntArray(n) { -1 }
+        for (i in 0 until n) {
+            for (j in 0 until i) {
+                if (values[j] < values[i] && len[j] + 1 > len[i]) {
+                    len[i] = len[j] + 1
+                    prev[i] = j
+                }
+            }
+        }
+        var best = (0 until n).maxByOrNull { len[it] } ?: return emptySet()
+        val out = HashSet<Int>()
+        while (best >= 0) {
+            out += best
+            best = prev[best]
+        }
+        return out
+    }
+
     /**
      * Chats beim Speichern ([chosen]) aus der Sicht eines Bildschirms, der nur [shown] kennt (etwa am Computer ohne gesperrte
      * Chats, oder Chats, die es hier noch nicht gibt): Was er nicht sehen konnte, bleibt in der Liste.

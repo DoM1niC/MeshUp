@@ -116,6 +116,25 @@ class ChatLists(
         return true
     }
 
+    /**
+     * Reihenfolge der Chips („Listen ordnen“, am Computer „Nach links/rechts“): [order] = IDs in der gewünschten Reihenfolge
+     * (fehlende bleiben dahinter, unbekannte fallen weg). Nur die Listen, deren Reihenfolge sich ändert, bekommen eine neue Zahl
+     * (ChatListSync.reorder) und gehen an die anderen eigenen Geräte – meist nur die verschobene.
+     */
+    suspend fun reorder(order: List<String>) {
+        val payloads = lock.withLock {
+            val moves = ChatListSync.reorder(dao.all().map { it.id to it.position }, order)
+            if (moves.isNotEmpty()) Log.i(TAG, "Listen neu geordnet (${moves.size} verschoben)")
+            moves.mapNotNull { (id, position) ->
+                val (entity, before) = current(id) ?: return@mapNotNull null
+                val state = before.copy(position = position)
+                write(id, before, state, entity.createdAt)
+                stamp(id, before, state, entity.createdAt)
+            }
+        }
+        payloads.forEach { send(it) }
+    }
+
     /** Liste löschen (bleibt als Grabstein ohne Chats). false = gibt es nicht (mehr). */
     suspend fun delete(id: String): Boolean {
         val payload = lock.withLock {

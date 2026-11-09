@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
@@ -121,11 +122,12 @@ fun ChatListDot(color: Color, modifier: Modifier = Modifier, size: Int = 10) {
 
 /**
  * Chip einer eigenen Liste wie die übrigen Filter-Chips (M3 Expressive: gewählt mit Haken), dazu dezent in der Listenfarbe:
- * Punkt davor (ohne Emoji), gewählt eine Fläche in der Farbe. Langes Drücken öffnet „Liste bearbeiten“ und „Liste löschen“.
+ * Punkt davor (ohne Emoji), gewählt eine Fläche in der Farbe. Langes Drücken öffnet „Liste bearbeiten“, „Listen ordnen“ (mit
+ * [onOrder], ab zwei Listen) und „Liste löschen“.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ChatListChip(list: ChatListEntity, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+internal fun ChatListChip(list: ChatListEntity, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onOrder: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     val color = chatListColor(list.color)
     val container = if (selected) {
@@ -166,6 +168,13 @@ internal fun ChatListChip(list: ChatListEntity, selected: Boolean, onClick: () -
                 leadingIcon = { Icon(Icons.Outlined.Edit, null) },
                 onClick = { menu = false; onEdit() },
             )
+            if (onOrder != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chatlists_order)) },
+                    leadingIcon = { Icon(Icons.Filled.DragHandle, null) },
+                    onClick = { menu = false; onOrder() },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chatlists_delete), color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },

@@ -75,6 +75,10 @@ data object ArchivedChats : NavKey
 @Serializable
 data class ChatListEdit(val listId: String? = null, val preselect: List<String> = emptyList()) : NavKey
 
+/** „Listen ordnen“ (ui.home.ChatListOrderScreen) – Reihenfolge der eigenen Listen, auf allen eigenen Geräten gleich. */
+@Serializable
+data object ChatListOrder : NavKey
+
 /** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
 @Serializable
 data class ChatWallpaper(val conversationId: String, val title: String) : NavKey

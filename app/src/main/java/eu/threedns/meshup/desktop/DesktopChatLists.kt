@@ -20,6 +20,8 @@ import kotlinx.serialization.json.contentOrNull
  *    (fehlt = unverändert). Was der Computer nicht sieht (gesperrte Chats, Chats, die es noch nicht gibt), bleibt darin.
  *  - [DELETE] `{list}` → `{}` löscht die Liste (auch auf den anderen eigenen Handys).
  *  - [ADD] `{list, chat, on}` → `{}` nimmt einen Chat auf bzw. heraus („Zu Liste hinzufügen“ im Menü zum Chat).
+ *  - [ORDER] `{lists: [ID…]}` → `{}` (seit Stufe [ORDER_API]): neue Reihenfolge der Chips („Nach links/rechts“); fehlende
+ *    Listen bleiben dahinter, unbekannte fallen weg (data.ChatLists.reorder) – gilt auch auf den anderen eigenen Handys.
  *
  * Die Liste heißt in Anfragen und Antworten `list`, nicht `id` – `id` ist die Kennung der Anfrage selbst (DesktopProtocol).
  *
@@ -34,6 +36,10 @@ internal object DesktopChatLists {
     const val SET = "chatListSet"
     const val DELETE = "chatListDelete"
     const val ADD = "chatListAdd"
+    const val ORDER = "chatListOrder"
+
+    /** Ab dieser Stufe kennt das Handy [ORDER] (phonecompat.js, Funktion `chatListOrder`). */
+    const val ORDER_API = 53
     const val EVENT = "chatLists"
 
     /** Feld mit der ID der Liste in Anfragen und Antworten. */
@@ -66,6 +72,13 @@ internal object DesktopChatLists {
         val name = request.str("name") ?: return null
         val chats = if (request["chats"] is JsonArray) request.array("chats").map { (it as? JsonPrimitive)?.contentOrNull ?: return null } else null
         return Wish(id, name, request.str("emoji"), request.str("color"), chats)
+    }
+
+    /** IDs der Listen für „chatListOrder“ in der gewünschten Reihenfolge; null = unbrauchbar. */
+    fun order(request: JsonObject): List<String>? {
+        val raw = request["lists"] as? JsonArray ?: return null
+        if (raw.size > eu.threedns.meshup.devices.ChatListSync.MAX_LISTS) return null
+        return raw.map { (it as? JsonPrimitive)?.contentOrNull?.takeIf { id -> eu.threedns.meshup.devices.ChatListSync.validId(id) } ?: return null }
     }
 
     /** Liste und Chat für „chatListAdd“; null = unbrauchbar. */

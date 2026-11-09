@@ -440,6 +440,11 @@ internal class DesktopApi(
             obj()
         }
         DesktopChatLists.ADD -> chatListAdd(request)
+        // Stufe 53: Reihenfolge der Listen („Nach links/rechts“ am Chip).
+        DesktopChatLists.ORDER -> {
+            chatListsOrFail().reorder(DesktopChatLists.order(request) ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
         // Stufe 14: Menü zum Chat in der Chatliste (DesktopChatActions).
         DesktopChatActions.UNREAD -> markUnread(request)
         DesktopChatActions.NET_ARCHIVE -> netArchive(request)
