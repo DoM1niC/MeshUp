@@ -459,6 +459,8 @@ class IncomingHandler(
             // Was der Umschlag über den Absender verrät: Fähigkeiten (versteht er „mdd“?) und die Push-Adresse seines Geräts.
             // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
             learnFeatures(senderKey, features)
+            // Ankündigung, deren Verfasser den Stand der Reaktionen verteilt (data.Tallies): merken – auch ohne direkte Verbindung.
+            if (content is Payload.Message && content.tally && content.groupId != null) learnFeatures(senderKey, Hello.FEATURE_ANNOUNCE_TALLY)
             if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
         } else {
             // Mehrgeräte Phase 7: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
@@ -580,6 +582,7 @@ class IncomingHandler(
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, content, recipientKey, quiet)
             is Payload.Vote -> onVote(senderKey, content, recipientKey)
+            is Payload.Tally -> if (!pseudonym) onTally(senderKey, content, recipientKey)
             // Antwort auf eine eigene Bitte um den Live-Standort – nur zwischen Hauptidentitäten (Einzelchat).
             is Payload.LocationRequestAnswer -> if (!pseudonym) onLocationRequestAnswer(senderKey, content)
             // Endstand einer Umfrage: senderKey ist schon das Konto (bzw. Pseudonym) – verglichen wird mit dem Ersteller.
@@ -1142,6 +1145,8 @@ class IncomingHandler(
         val reactions = db.reactions()
         val existing = reactions.get(m.id, senderKey)
         if (existing != null && existing.at > r.at) return
+        // Ankündigungsgruppe, eigene Nachricht: Stand entprellt an alle (data.Tallies).
+        if (Tallies.distributes(conv.announce, m.outgoing, local.isPrimary, conv.selfKey != null)) repo.tallyChanged(m.id)
         if (r.emoji.isEmpty()) {
             reactions.delete(m.id, senderKey)
             return
@@ -1179,6 +1184,42 @@ class IncomingHandler(
             val at = minOf(v.at, now)
             if (existing != null && existing.at >= at) return@withWriteTransaction
             db.polls().upsertVote(PollVoteEntity(m.id, senderKey, Polls.encodeChoices(v.choices), at))
+        }
+        // Ankündigungsgruppe, eigene Umfrage: Stand entprellt an alle (data.Tallies).
+        if (Tallies.distributes(conv.announce, m.outgoing, local.isPrimary, conv.selfKey != null)) repo.tallyChanged(m.id)
+    }
+
+    /**
+     * Stand einer Ankündigung (data.Tallies, Payload.Tally): nur vom Verfasser der Nachricht, der dort Admin ist, nur in einer Gruppe
+     * mit „nur Admins senden“ und nur, wenn man selbst kein Admin ist (Admins bekommen die Reaktionen selbst, mit Namen). Ersetzt die
+     * Reaktionen bzw. Stimmen der anderen durch Platzhalter; die eigene bleibt (und zählt nicht doppelt). Ältere Stände nicht.
+     */
+    private suspend fun onTally(senderKey: String, t: Payload.Tally, self: String) {
+        if (!MESSAGE_ID.matches(t.messageId) || t.reactions.size > MAX_TALLY_EMOJI || t.votes.size > Polls.MAX_OPTIONS) return
+        val m = messages.get(t.messageId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${t.messageId}~${senderKey.take(8)}") ?: return
+        if (m.deleted || m.outgoing || m.senderKey != senderKey) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type != ConversationType.GROUP || !conv.announce || t.groupId != conv.id || conv.selfKey != null || repo.selfOf(conv) != self) return
+        val members = groups.members(conv.id)
+        if (members.none { it.memberKey == senderKey && it.admin } || members.any { it.memberKey == self && it.admin }) return
+        val limit = members.size.coerceIn(1, Tallies.MAX_ROWS)
+        val now = System.currentTimeMillis()
+        db.withWriteTransaction<Unit> {
+            val reactions = db.reactions()
+            val last = maxOf(reactions.tallyAt(m.id) ?: 0L, db.polls().tallyAt(m.id) ?: 0L)
+            if (!Tallies.newer(t, last, now)) return@withWriteTransaction
+            val mine = reactions.get(m.id, self)
+            reactions.deleteOthers(m.id, self)
+            reactions.upsertAll(Tallies.reactionRows(m.id, t, mine, limit))
+            if (m.kind == MessageKind.POLL) {
+                val poll = db.polls().get(m.id)
+                // Beendet: Der Endstand (PollClose, mit Namen) gilt.
+                if (poll != null && poll.closedAt == 0L) {
+                    val own = db.polls().vote(m.id, self)
+                    db.polls().deleteOtherVotes(m.id, self)
+                    db.polls().insertVotes(Tallies.voteRows(m.id, t, own, poll.optionList().size, poll.multiple, limit))
+                }
+            }
         }
     }
 
@@ -1938,6 +1979,9 @@ class IncomingHandler(
 
         /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
         private const val MAX_POLL_VOTES = 1024
+
+        /** Höchstens so viele Emoji im Stand einer Ankündigung (data.Tallies). */
+        private const val MAX_TALLY_EMOJI = 64
 
         /** Endstände von Umfragen, die vor der Umfrage kamen (PendingPollCloses). */
         private const val POLL_CLOSES_FILE = "pending-poll-closes.json"

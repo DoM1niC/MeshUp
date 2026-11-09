@@ -249,6 +249,10 @@
         <item quantity="one">%1$d reaction</item>
         <item quantity="other">%1$d reactions</item>
     </plurals>
+    <plurals name="chat_reactions_others">
+        <item quantity="one">%1$d other member</item>
+        <item quantity="other">%1$d other members</item>
+    </plurals>
     <string name="chat_tap_to_remove">Tap to remove</string>
     <string name="chat_react">React</string>
 

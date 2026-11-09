@@ -593,8 +593,11 @@ class ChatRepository(
         messageId: String? = null,
         ttlMillis: Long = eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS,
         sync: Boolean = true,
+        /** Nur an diese (etwa die Admins einer Ankündigungsgruppe, data.Tallies); null = alle im Chat. */
+        only: List<String>? = null,
     ): List<String> {
-        val ids = outbox.sealToChat(if (sync) syncChatOf(conv) else null, recipientsOf(conv), payload, messageId, sender, ttlMillis).all
+        val recipients = only?.filter { !identities.isMine(it) } ?: recipientsOf(conv)
+        val ids = outbox.sealToChat(if (sync) syncChatOf(conv) else null, recipients, payload, messageId, sender, ttlMillis).all
         // Anonyme Gruppe: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
         if (sync) conv.selfKey?.let { pseudonyms?.mirror(it, conv.id, payload) }
         return ids
@@ -786,7 +789,7 @@ class ChatRepository(
         // Zeitstempel wie gespeichert (logische Uhr): so gewinnt die neueste Stimme auch zwischen den eigenen Geräten.
         val at = polls.vote(messageId, me)?.at ?: now
         val payload = Payload.Vote(messageId.substringBefore('~'), choices.sorted(), conv.id.takeIf { conv.type == ConversationType.GROUP }, at)
-        outbox.announce(sealToChat(conv, payload, sender))
+        outbox.announce(sealToChat(conv, payload, sender, only = tallyRecipients(conv, m)))
     }
 
     /**
@@ -1734,6 +1737,14 @@ class ChatRepository(
             if (!ok) messages.setStatus(messageId, MessageStatus.FAILED)
             return ok
         }
+        // Ankündigungsgruppe: Als Admin sammeln wir Reaktionen und Stimmen zu eigenen Nachrichten und verteilen den Stand
+        // (data.Tallies) – die Markierung sagt es den Mitgliedern (ältere überlesen sie).
+        @Suppress("NAME_SHADOWING")
+        val payload = if (conv.type == ConversationType.GROUP && conv.announce && conv.selfKey == null && !payload.tally && isAdmin(conv.id)) {
+            payload.copy(tally = true)
+        } else {
+            payload
+        }
         // Mehrgeräte: Auch ohne Empfänger (Gruppe nur mit mir) bekommen die eigenen anderen Geräte die Nachricht – in einer
         // anonymen Gruppe die mit demselben Pseudonym (Phase 7).
         val chat = syncChatOf(conv).takeIf { sync }
@@ -2439,7 +2450,54 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return
         // Eingegangene Nachrichten mit doppelter ID liegen lokal als „id~absender“ — die anderen kennen nur die ID.
         val payload = Payload.Reaction(messageId.substringBefore('~'), value, conv.id.takeIf { conv.type == ConversationType.GROUP }, now)
-        outbox.announce(sealToChat(conv, payload, sender))
+        outbox.announce(sealToChat(conv, payload, sender, only = tallyRecipients(conv, m)))
+    }
+
+    /**
+     * Ankündigungsgruppe (data.Tallies): Reaktion bzw. Stimme auf die Nachricht [m] nur an die Admins – wenn ihr Verfasser den Stand
+     * verteilt. null = wie bisher an alle.
+     */
+    private suspend fun tallyRecipients(conv: ConversationEntity, m: MessageEntity): List<String>? {
+        if (conv.type != ConversationType.GROUP || !conv.announce) return null
+        val members = groups.members(conv.id)
+        val me = selfOf(conv)
+        val author = m.senderKey ?: return null
+        val features = contacts.get(author)?.features ?: 0
+        if (!Tallies.routeToAdmins(conv.announce, members.any { it.memberKey == me && it.admin }, conv.selfKey != null, m.outgoing, features)) return null
+        return members.filter { it.admin }.map { it.memberKey }.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Verfasser einer Ankündigung (data.Tallies.distributes): Reaktionen bzw. Stimmen zu [messageId] haben sich geändert – den Stand
+     * entprellt an alle schicken.
+     */
+    fun tallyChanged(messageId: String) = tallyDebounce.changed(messageId)
+
+    private val tallyDebounce = Tallies.Debounce(
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+    ) { id -> sendTally(id) }
+
+    /** Stand zu eigener Nachricht [messageId] an alle Mitglieder (Sammel-Ablage, ohne Weckruf-Sonderweg – wie jede Gruppennachricht). */
+    private suspend fun sendTally(messageId: String) {
+        val m = messages.get(messageId) ?: return
+        if (!m.outgoing || m.deleted) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type != ConversationType.GROUP || !conv.active || !conv.announce || conv.selfKey != null) return
+        val poll = if (m.kind == MessageKind.POLL) polls.get(messageId) else null
+        val (votes, voters) = poll?.let { Tallies.voteCounts(polls.votes(messageId), it.optionList().size) } ?: (emptyList<Int>() to 0)
+        val tally = Payload.Tally(
+            messageId = messageId,
+            groupId = conv.id,
+            at = System.currentTimeMillis(),
+            reactions = Tallies.reactionCounts(reactions.forMessage(messageId)),
+            votes = votes,
+            voters = voters,
+        )
+        val sender = senderOf(conv) ?: return
+        // An die Mitglieder ohne Admin-Rolle – Admins bekommen die Reaktionen selbst und behalten die Namen.
+        val members = groups.members(conv.id).filter { !it.admin }.map { it.memberKey }
+        if (members.isEmpty()) return
+        outbox.announce(sealToChat(conv, tally, sender, sync = false, only = members))
     }
 
     // ---------------------------------------------------------------- Markierte Nachrichten

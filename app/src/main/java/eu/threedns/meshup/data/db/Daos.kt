@@ -1247,6 +1247,17 @@ interface ReactionDao {
     @Query("DELETE FROM reactions WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)
 
+    /** Stand einer Ankündigung (data.Tallies): alle Reaktionen außer der eigenen [keep] weg – der Stand ersetzt sie. */
+    @Query("DELETE FROM reactions WHERE messageId = :messageId AND reactorKey != :keep")
+    suspend fun deleteOthers(messageId: String, keep: String)
+
+    @Upsert
+    suspend fun upsertAll(reactions: List<ReactionEntity>)
+
+    /** Zeit des zuletzt angenommenen Stands (Platzhalter „#t:…“, data.Tallies); null = keiner. */
+    @Query("SELECT MAX(at) FROM reactions WHERE messageId = :messageId AND reactorKey LIKE '#t:%'")
+    suspend fun tallyAt(messageId: String): Long?
+
     @Query("DELETE FROM reactions WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
     suspend fun deleteForConversation(conversationId: String)
 
@@ -1396,6 +1407,14 @@ interface PollDao {
 
     @Query("DELETE FROM poll_votes WHERE messageId = :messageId")
     suspend fun deleteVotes(messageId: String)
+
+    /** Stand einer Ankündigung (data.Tallies): alle Stimmen außer der eigenen [keep] weg – der Stand ersetzt sie. */
+    @Query("DELETE FROM poll_votes WHERE messageId = :messageId AND voterKey != :keep")
+    suspend fun deleteOtherVotes(messageId: String, keep: String)
+
+    /** Zeit des zuletzt angenommenen Stands (Platzhalter „#t:…“, data.Tallies); null = keiner. */
+    @Query("SELECT MAX(at) FROM poll_votes WHERE messageId = :messageId AND voterKey LIKE '#t:%'")
+    suspend fun tallyAt(messageId: String): Long?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVotes(votes: List<PollVoteEntity>)

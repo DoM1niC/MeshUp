@@ -246,7 +246,9 @@ fun ReactionsSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            reactions.sortedByDescending { isMine(it.reactorKey) }.forEach { r ->
+            // Ankündigungsgruppe (data.Tallies): Reaktionen der anderen kommen nur als Zähler – je Emoji eine Zeile „N weitere“.
+            val (others, named) = reactions.partition { eu.threedns.meshup.data.Tallies.isSynthetic(it.reactorKey) }
+            named.sortedByDescending { isMine(it.reactorKey) }.forEach { r ->
                 val mine = isMine(r.reactorKey)
                 val (name, avatar) = people[r.reactorKey] ?: ("…" to null)
                 Row(
@@ -264,6 +266,16 @@ fun ReactionsSheet(
                     }
                     // Eigenes Emoji eines Netzes als Bild (CustomEmojiViews), sonst das Emoji.
                     ReactionGlyph(r.emoji, r.emojiImage, 24.sp)
+                }
+            }
+            others.groupBy { it.emoji }.forEach { (emoji, list) ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        pluralStringResource(R.plurals.chat_reactions_others, list.size, list.size),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ReactionGlyph(emoji, null, 24.sp)
                 }
             }
         }

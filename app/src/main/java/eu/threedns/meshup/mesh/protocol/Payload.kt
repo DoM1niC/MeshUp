@@ -115,6 +115,12 @@ sealed class Payload {
          * überlesen das Feld. Nur vom Gateway (aus Netz-Chats); die App schickt es nie.
          */
         val groupInvite: GroupInviteInfo? = null,
+        /**
+         * Ankündigungsgruppe (docs/plan-sender-keys.md Etappe 2, data.Tallies): Der Verfasser (Admin) sammelt Reaktionen und Stimmen
+         * zu dieser Nachricht und verteilt den Stand ([Tally]) – Mitglieder schicken sie dann nur an die Admins. false = wie bisher
+         * an alle; ältere Versionen überlesen das Feld.
+         */
+        val tally: Boolean = false,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -658,6 +664,23 @@ sealed class Payload {
      * Zustellweg mit diesem Geheimnis – so verwirft ihn der Absender wie nach jeder Quittung (✓✓). Nur an Geräte, deren
      * Postfach-Hinweis [MailboxHint.shared] nennt; ältere Versionen sehen es nie (sie verwürfen es still und quittierten).
      */
+    /**
+     * Stand der Reaktionen und Stimmen zu Nachricht [messageId] in Ankündigungsgruppe [groupId] (docs/plan-sender-keys.md Etappe 2,
+     * data.Tallies): vom Verfasser (Admin) gesammelt und entprellt an alle Mitglieder – Zähler je Emoji ([reactions]), je Antwort
+     * einer Umfrage ([votes]) und die Zahl der Abstimmenden ([voters]), ohne Namen. [at] in der Uhr des Verfassers ordnet Stände.
+     * Ersetzt beim Empfänger die Reaktionen bzw. Stimmen der anderen. Ältere Versionen verwerfen den Typ still.
+     */
+    @Serializable
+    @SerialName("tally")
+    data class Tally(
+        val messageId: String,
+        val groupId: String,
+        val at: Long,
+        val reactions: List<TallyCount> = emptyList(),
+        val votes: List<Int> = emptyList(),
+        val voters: Int = 0,
+    ) : Payload()
+
     @Serializable
     @SerialName("shared")
     data class Shared(
@@ -1718,6 +1741,10 @@ data class PollInfo(
 @Serializable
 data class PollVoteInfo(@ByteString val voter: ByteArray, val choices: List<Int>, val at: Long)
 
+/** Ein Zähler im Stand einer Ankündigung ([Payload.Tally]): so viele haben mit [emoji] reagiert. */
+@Serializable
+data class TallyCount(val emoji: String, val n: Int)
+
 @Serializable
 data class GroupMember(
     val key: ByteArray,
@@ -1908,10 +1935,17 @@ data class Hello(
          */
         const val FEATURE_SHARED_CONTENT = 2048
 
+        /**
+         * Reaktionen und Stimmen in Ankündigungsgruppen (docs/plan-sender-keys.md Etappe 2): Als Admin markiert diese Version ihre
+         * Nachrichten ([Payload.Message.tally]) und verteilt den Stand ([Payload.Tally]); als Mitglied schickt sie an Verfasser mit
+         * diesem Merkmal nur an die Admins. Gelernt auch aus markierten Nachrichten (ohne direkte Verbindung).
+         */
+        const val FEATURE_ANNOUNCE_TALLY = 4096
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
             FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES or
-            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT
+            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT or FEATURE_ANNOUNCE_TALLY
     }
 }
 

@@ -251,7 +251,8 @@ fun PollContent(
                     count = count,
                     fraction = if (voters == 0) 0f else (count / voters.toFloat()).coerceIn(0f, 1f),
                     // Über die Bridge kommen keine einzelnen Stimmen: ohne Profilbilder („anonym“).
-                    voters = if (net != null) emptyList() else chosenBy.take(3).map { person(it.voterKey) },
+                    // Platzhalter aus dem Stand einer Ankündigung (data.Tallies) zählen mit, haben aber kein Gesicht.
+                    voters = if (net != null) emptyList() else chosenBy.filter { !eu.threedns.meshup.data.Tallies.isSynthetic(it.voterKey) }.take(3).map { person(it.voterKey) },
                     meta = meta,
                     enabled = !ended,
                     leading = index in leading,
@@ -582,7 +583,7 @@ private fun OptionVotes(option: String, votes: List<PollVoteEntity>, leading: Bo
                 color = scheme.onSurfaceVariant,
             )
         }
-        votes.forEach { vote ->
+        votes.filter { !eu.threedns.meshup.data.Tallies.isSynthetic(it.voterKey) }.forEach { vote ->
             val p = person(vote.voterKey)
             Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(p.avatarPath, 36.dp, name = p.avatarName, colorKey = p.colorKey)
