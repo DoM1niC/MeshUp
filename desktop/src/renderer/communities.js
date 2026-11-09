@@ -108,10 +108,12 @@
   /**
    * Statt der Eingabe ein Hinweis? {kind, need?, own?} bzw. null. Ab Stufe 49 entscheidet das Handy für Netz-Chats (readOnly,
    * writeNotice, bei „level“ sendLevel und ownLevel – Bridge-Link 1.25, auch Matrix-Stufen); sonst (MeshUp-Gruppen, ältere
-   * Handys) wie bisher „Nur Admins …“ bei sendLocked.
+   * Handys) wie bisher „Nur Admins …“ bei sendLocked. Seit Stufe 52 (Bridge-Link 1.28): im Thread ([inThread]) eines Chats mit
+   * threadReplies (Kommentare in der Ankündigungsgruppe einer WhatsApp-Community) die Eingabe.
    */
-  function writeNotice(c) {
+  function writeNotice(c, { inThread = false } = {}) {
     if (!c) return null;
+    if (inThread && c.readOnly === true && c.threadReplies === true) return null;
     if (typeof c.readOnly === 'boolean') {
       if (!c.readOnly) return null;
       const kind = WRITE_NOTICES.has(c.writeNotice) ? c.writeNotice : 'denied';
@@ -123,7 +125,7 @@
 
   /** Vergleichswert für „Hinweis bzw. Eingabe hat sich geändert“ (app.js, neuer Stand der Chats). */
   function writeSignature(c) {
-    return JSON.stringify(writeNotice(c));
+    return JSON.stringify([writeNotice(c), c?.threadReplies === true]);
   }
 
   /** Kann ich die Community verwalten? Als ihr Admin – bei Netzen mit community.v1 der Bridge (netCaps.community). */

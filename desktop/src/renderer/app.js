@@ -1,6 +1,6 @@
 'use strict';
 /* global onLiveMapEvent, loadLiveMap, openMapView, openLiveMap, liveRunning, MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
-   callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
+   callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, viewOnceElsewhereEl, netInviteEl, inviteLinkEl, MeshNetInvite, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
@@ -3303,6 +3303,14 @@ function bubbleEl(m, showSender) {
   };
   if (m.deleted) {
     add(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), metaSpace()), metaEl(m));
+  } else if (m.viewOnceElsewhere) {
+    // Einmal-Ansicht, die nur am Handy aufgeht (Stufe 52, Bridge-Link 1.28; extras.js).
+    add(viewOnceElsewhereEl(m), metaEl(m));
+  } else if (m.netInvite) {
+    // Einladung in eine Gruppe eines Netzes als Karte (Stufe 52, Bridge-Link 1.28; extras.js); ältere Handys schicken nur den Text.
+    bubble.classList.add('card-bubble');
+    metaPad();
+    add(netInviteEl(m), metaEl(m));
   } else if (m.viewOnce) {
     // „Einmal ansehen“ (extras.js): nur ein Platzhalter, geöffnet wird auf dem Handy.
     add(viewOnceEl(m), metaEl(m));
@@ -3356,7 +3364,9 @@ function bubbleEl(m, showSender) {
     add(stickerPackEl(m), metaEl(m));
   } else {
     if (m.link) add(linkCardEl(m));
-    add(caption(m.text || ''), metaEl(m));
+    // Einladungslink des Netzes (Stufe 52, netCaps.inviteLinks): darunter „Gruppe beitreten“ (extras.js).
+    const inviteLink = !m.outgoing && m.kind === KIND.TEXT ? MeshNetInvite.linkIn(m.text, currentChat()?.netCaps?.inviteLinks) : null;
+    add(caption(m.text || ''), inviteLink ? inviteLinkEl(m, inviteLink) : null, metaEl(m));
   }
   return bubble;
 }
@@ -4350,7 +4360,8 @@ function renderComposer() {
   }
   // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis; seit Stufe 49
   // in Netz-Chats ohne Schreibrecht wie in der App – wer schreiben darf bzw. die Stufen (communities.js writeNotice).
-  const notice = chat && !recording ? MeshCommunities.writeNotice(chat) : null;
+  // Seit Stufe 52: im Thread einer Ankündigungsgruppe mit threadReplies die Eingabe (Kommentare, Bridge-Link 1.28).
+  const notice = chat && !recording ? MeshCommunities.writeNotice(chat, { inThread: !!threadRootNow() }) : null;
   if (notice) {
     const old = document.getElementById('input');
     if (old && !S.editing) saveDraftOf(draftKey(), old);

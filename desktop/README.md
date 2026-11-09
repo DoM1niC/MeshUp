@@ -146,6 +146,13 @@ Was geht:
   Bridge-Link 1.27), Zähler am Symbol; „Kontakte einladen“ einer MeshUp-Community schickt Einladungen, Eingeladene stehen mit
   „Eingeladen“/„Abgelehnt“ in den Mitgliedern (Menü: zurückziehen bzw. ausblenden). Ereignis „communityInvites“, „community“
   mit `invites`, `inviteAnswer`, `inviteRevoke`
+- **WhatsApp-Einladungen, Einmalansicht und Kommentare** (ab Funktionsstufe 52 des Handys, `src/renderer/netinvite.js`,
+  Bridge-Link 1.28): Einladung in eine WhatsApp-Gruppe bzw. -Community als Karte (Bild der Gruppe, Name, „Einladung zur
+  WhatsApp-Gruppe“, Text, „Gültig bis …“, „Beitreten“ – öffnet danach den Chat; abgelaufene und eigene gesperrt), unter
+  eingehenden Nachrichten mit Einladungslink „Gruppe beitreten“ („joinInvite“ {message} bzw. {chat, link}); Einmal-Ansichten,
+  die WhatsApp nur ans Handy schickt, als Zeile „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. „Von einem anderen
+  Gerät gesendet“; in der Ankündigungsgruppe einer Community ohne Admin-Rechte im Thread die Eingabe (Kommentare,
+  `threadReplies`), in der Haupt-Timeline weiter „Nur Admins …“. Prüfung: `tools/netinvite-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

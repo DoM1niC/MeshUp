@@ -1312,6 +1312,23 @@
     threads_empty: 'No threads yet.',
     threads_empty_hint: 'Right-click a message and choose “Reply in thread”.',
     threads_empty_mine: 'You haven’t taken part in a thread yet.',
+    // Stufe 52 (Bridge-Link 1.28): Einladungen in Gruppen als Karte, Einmal-Ansicht nur am Handy (netinvite.js).
+    net_invite_group: 'Invitation to a {network} group',
+    net_invite_community: 'Invitation to a {network} community',
+    net_invite_network: 'the network',
+    net_invite_unnamed: 'Group',
+    net_invite_until: 'Valid until {date}',
+    net_invite_expired: 'Expired – ask for a new invitation',
+    net_invite_expired_button: 'Expired',
+    net_invite_own: 'Your invitation',
+    net_invite_join: 'Join',
+    net_invite_joining: 'Joining …',
+    net_invite_link_join: 'Join group',
+    net_invite_pending: 'Join request sent – an admin has to approve it.',
+    net_invite_failed: 'Couldn’t join: {error}',
+    net_vo_elsewhere_title: 'View once',
+    net_vo_elsewhere_sub: 'Can only be opened in {network} on the phone',
+    net_vo_elsewhere_sub_own: 'Sent from another device',
   };
 
   const de = {
@@ -2606,6 +2623,23 @@
     threads_empty: 'Noch keine Threads.',
     threads_empty_hint: 'Klicke mit der rechten Maustaste auf eine Nachricht und wähle „Im Thread antworten“.',
     threads_empty_mine: 'Du hast noch in keinem Thread geschrieben.',
+    // Stufe 52 (Bridge-Link 1.28): Einladungen in Gruppen als Karte, Einmal-Ansicht nur am Handy (netinvite.js).
+    net_invite_group: 'Einladung zur {network}-Gruppe',
+    net_invite_community: 'Einladung zur {network}-Community',
+    net_invite_network: 'Netz',
+    net_invite_unnamed: 'Gruppe',
+    net_invite_until: 'Gültig bis {date}',
+    net_invite_expired: 'Abgelaufen – bitte um eine neue Einladung',
+    net_invite_expired_button: 'Abgelaufen',
+    net_invite_own: 'Deine Einladung',
+    net_invite_join: 'Beitreten',
+    net_invite_joining: 'Trete bei …',
+    net_invite_link_join: 'Gruppe beitreten',
+    net_invite_pending: 'Beitrittsanfrage gestellt – ein Admin muss dich freigeben.',
+    net_invite_failed: 'Beitreten fehlgeschlagen: {error}',
+    net_vo_elsewhere_title: 'Einmalansicht',
+    net_vo_elsewhere_sub: 'Nur am Handy in {network} zu öffnen',
+    net_vo_elsewhere_sub_own: 'Von einem anderen Gerät gesendet',
   };
 
   const system = String(navigator.language || 'en');

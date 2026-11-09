@@ -222,6 +222,11 @@
  *      avatarId}], count, partial, canInvite, canInviteLink}), addMembers {chat, members} (→ {added, failed}), inviteLink
  *      {chat, reset?} (→ {link, resettable, joinRule, text}) und memberChat {chat, member} (→ {chat}). Ältere Handys: keine
  *      Mitglieder auf der Seite einer Community
+ *  52  WhatsApp-Erweiterungen aus Bridge-Link 1.28 (netinvite.js): Nachrichten mit netInvite {name, parent, caption, expiresAt,
+ *      expired, joinable, image} als Karte mit „Beitreten“ („joinInvite“ {message} bzw. {chat, link} → {chat} bzw. {pending};
+ *      Bild über „media“ {message, thumb}), „Gruppe beitreten“ unter Einladungslinks (netCaps.inviteLinks), viewOnceElsewhere
+ *      (Einmal-Ansicht nur am Handy) und threadReplies an Netz-Chats (im Thread die Eingabe trotz readOnly). Ältere Handys:
+ *      nichts davon – der Text bleibt
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -231,7 +236,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 51;
+  const API_LEVEL = 52;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -270,6 +275,7 @@
   const LEVEL_43 = 'pollResults';
   const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
   const LEVEL_46 = 'community';
+  const LEVEL_52 = 'joinInvite';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -304,6 +310,7 @@
       ...LEVEL_43.split(' ').map((t) => [t, 43]),
       ...LEVEL_45.split(' ').map((t) => [t, 45]),
       ...LEVEL_46.split(' ').map((t) => [t, 46]),
+      ...LEVEL_52.split(' ').map((t) => [t, 52]),
     ]),
   );
 
@@ -406,6 +413,9 @@
     communityMembers: 50,
     // Einladungen zu Communitys als Anfrage: oben in der Leiste „Communitys“, „Eingeladen“/„Abgelehnt“ (Ereignis communityInvites).
     communityInvites: 51,
+    // WhatsApp-Erweiterungen (Bridge-Link 1.28): Einladung als Karte mit „Beitreten“ („joinInvite“), Einmal-Ansicht nur am Handy,
+    // Eingabe im Thread einer Ankündigungsgruppe (threadReplies an „chats“).
+    netInvites: 52,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
