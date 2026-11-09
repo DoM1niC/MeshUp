@@ -3554,7 +3554,7 @@ class ChatRepository(
      * Beitritt über einen Einladungslink. [anonymous] erzeugt ein Pseudonym nur
      * für diese Gruppe; [name] ist der Name, den die Gruppe sieht.
      */
-    suspend fun joinGroup(invite: GroupInvite, name: String, anonymous: Boolean): String {
+    suspend fun joinGroup(invite: GroupInvite, name: String, anonymous: Boolean, inviteId: String? = null): String {
         require(GroupInvite.isValidGroupId(invite.groupId)) { "Ungültige Gruppen-ID" }
         val existing = conversations.get(invite.groupId)
         if (existing != null && existing.type != ConversationType.GROUP) error("Konversations-ID-Konflikt")
@@ -3588,7 +3588,9 @@ class ChatRepository(
             invite.groupId,
             if (anonymous) Strings.get(R.string.data_sys_join_requested_anonymous, shownName) else Strings.get(R.string.data_sys_join_requested),
         )
-        val request = Payload.JoinRequest(invite.groupId, invite.secret.hexToBytes(), shownName, anonymous)
+        // [inviteId]: angenommene Einladung in eine Community (data.CommunityInvites) – der Einladende nimmt damit auch nach
+        // „Link zurücksetzen“ auf.
+        val request = Payload.JoinRequest(invite.groupId, invite.secret.hexToBytes(), shownName, anonymous, invite = inviteId?.takeIf { !anonymous })
         val (_, ids) = outbox.sealWithProfile(invite.adminKey, request, sender = sender)
         outbox.announce(ids)
         return invite.groupId

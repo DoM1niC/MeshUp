@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 52
+const val DB_VERSION = 53
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -578,6 +578,23 @@ val MIGRATION_MEMBER_ROLES = Migration(51, 52) { connection ->
     connection.execSQL("ALTER TABLE `group_members` ADD COLUMN `moderator` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 52 → 53: Einladungen zu Communitys (docs/communities-meshup.md „Einladungen“, data.CommunityInvites) – die Tabelle
+ * community_invites (eingehende und ausgehende MeshUp-Einladungen, eingehende in Matrix-Spaces über die Bridge) samt Index. In
+ * sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (CommunityInvitesMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_COMMUNITY_INVITES = Migration(52, 53) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `community_invites` (`id` TEXT NOT NULL, `communityId` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, " +
+            "`peerKey` TEXT NOT NULL, `peerName` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `avatarPath` TEXT, " +
+            "`members` INTEGER NOT NULL, `announcement` TEXT, `secret` TEXT, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, " +
+            "`avatarUri` TEXT, `state` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `until` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`id`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_invites_communityId` ON `community_invites` (`communityId`)")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -625,6 +642,7 @@ val MIGRATION_MEMBER_ROLES = Migration(51, 52) { connection ->
         ChatListEntity::class,
         ChatListMemberEntity::class,
         CommunityGroupEntity::class,
+        CommunityInviteEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -691,6 +709,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_MESH_COMMUNITIES,
                     MIGRATION_NET_READ_ONLY,
                     MIGRATION_MEMBER_ROLES,
+                    MIGRATION_COMMUNITY_INVITES,
                 )
                 .build()
     }

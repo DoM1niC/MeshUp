@@ -71,6 +71,14 @@ object NetCommunity {
     const val INVITE = "invite"
     const val INVITE_LINK = "community_invite_link"
 
+    /**
+     * Einladungen in Spaces als Anfrage (Bridge-Link 1.27, data.CommunityInvites): NetChat mit `invite`, [INVITE_ACCEPT] bzw.
+     * [INVITE_DECLINE] `{chatId}` → `{}` (danach NetChatGone der Einladung; angenommen kommt der Space als eigener Chat).
+     */
+    const val FEATURE_INVITES = "spaceinvite.v1"
+    const val INVITE_ACCEPT = "community_invite_accept"
+    const val INVITE_DECLINE = "community_invite_decline"
+
     /** Befehle von [FEATURE_MEMBERS]: ohne das Feature und `caps.communityMembers` nie – auch nicht, wenn communityCmds fehlt. */
     val MEMBER_COMMANDS = setOf(INVITE, INVITE_LINK)
 

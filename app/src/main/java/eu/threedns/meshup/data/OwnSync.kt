@@ -87,6 +87,10 @@ class OwnSync(
     private val community: suspend (Payload.CommunityUpdate) -> Unit = {},
     /** Ein eigenes Gerät hat Gruppe [String] verlassen – war es die Ankündigungsgruppe einer Community, ist die hier auch weg. */
     private val groupLeft: suspend (String) -> Unit = {},
+    /** Einladung in eine Community, die ein eigenes Gerät an [String] (den Eingeladenen) schickte (data.CommunityInvites.ownSent). */
+    private val communityInvite: suspend (String?, Payload.Message) -> Unit = { _, _ -> },
+    /** Auf einem eigenen Gerät angenommen, abgelehnt bzw. zurückgezogen (data.CommunityInvites.onAnswer). */
+    private val communityInviteAnswer: suspend (Payload.CommunityInviteAnswer) -> Unit = {},
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -151,7 +155,12 @@ class OwnSync(
     ) {
         if (self != myKey && !eu.threedns.meshup.devices.PseudonymRules.mirrorable(inner)) return
         when (inner) {
-            is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
+            // Einladung in eine Community: keine Nachricht im Chat, sondern „Eingeladen“ (data.CommunityInvites).
+            is Payload.Message -> if (inner.communityInvite != null && self == myKey && inner.groupId == null) {
+                communityInvite(chat, inner)
+            } else {
+                mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
+            }
             is Payload.Edit -> mirrorEdit(inner)
             is Payload.Delete -> mirrorDelete(inner)
             is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false, remember = true)
@@ -188,6 +197,7 @@ class OwnSync(
             is Payload.OwnChatList -> if (self == myKey) chatList(inner)
             // MeshUp-Communitys – nur mit dem Konto.
             is Payload.CommunityUpdate -> if (self == myKey) community(inner)
+            is Payload.CommunityInviteAnswer -> if (self == myKey) communityInviteAnswer(inner)
             else -> Unit
         }
     }

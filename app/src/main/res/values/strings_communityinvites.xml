@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Invitations to communities as a request (docs/communities-meshup.md "Einladungen", data.CommunityInvites). -->
+<resources>
+    <string name="community_invites_section">Invitations</string>
+    <string name="community_invites_title">Invitation to %1$s</string>
+    <string name="community_invites_from">from %1$s</string>
+    <string name="community_invites_accept">Accept</string>
+    <string name="community_invites_decline">Decline</string>
+    <string name="community_invites_accepted">Join requested – waiting for %1$s</string>
+    <string name="community_invites_accepted_net">Joining …</string>
+    <string name="community_invites_gone">This invitation is no longer valid</string>
+    <string name="community_invites_failed">That didn’t work – please try again</string>
+    <string name="community_invites_declined_done">Invitation declined</string>
+    <string name="community_invites_none_sent">Everyone you picked is already a member or invited</string>
+    <plurals name="community_invites_sent">
+        <item quantity="one">%1$d invitation sent</item>
+        <item quantity="other">%1$d invitations sent</item>
+    </plurals>
+    <string name="community_invite_sent_to">Invitation sent to %1$s</string>
+    <string name="community_invite_contacts_mesh">Invite contacts</string>
+    <string name="community_member_declined">Declined</string>
+    <string name="community_invite_revoke">Withdraw invitation</string>
+    <string name="community_invite_hide">Remove from list</string>
+    <!-- Text for older MeshUp versions, which show the invitation as a message: %1$s = community, %2$s = link. -->
+    <string name="community_invite_message">I’m inviting you to my MeshUp community “%1$s”. Open the link to join:\n%2$s</string>
+    <string name="notif_channel_invites">Invitations</string>
+    <string name="notif_channel_invites_desc">Invitations to communities</string>
+    <string name="notif_invite_text">%1$s invites you to join</string>
+    <string name="notif_invite_hidden">New invitation</string>
+    <string name="notif_invite_hidden_text">Open MeshUp to see it</string>
+</resources>

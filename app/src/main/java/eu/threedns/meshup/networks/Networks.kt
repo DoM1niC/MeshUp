@@ -20,6 +20,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.BridgeEntity
+import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
@@ -160,6 +161,9 @@ class Networks(
     private val receipts = db.receipts()
     private val myKey get() = repo.myKey
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Einladungen in Spaces als Anfrage (Bridge-Link 1.27, data.CommunityInvites); setzt der AppContainer. */
+    var invites: eu.threedns.meshup.data.CommunityInvites? = null
 
     /** Schlüssel der Bridges (auch noch nicht bestätigter Kopplungen) – für Frames im Netzwerk-Thread. */
     private val bridgeKeys = ConcurrentHashMap.newKeySet<String>()
@@ -547,7 +551,11 @@ class Networks(
             is Payload.NetState -> onState(b, p)
             is Payload.NetLoginStep -> onLoginStep(b, p)
             is Payload.NetChat -> onChat(b, p)
-            is Payload.NetChatGone -> repo.deleteChat(NetIds.chat(b.key, p.chatId), sync = false)
+            is Payload.NetChatGone -> {
+                // Einladung in einen Space erledigt (angenommen, abgelehnt, zurückgezogen – Bridge-Link 1.27).
+                invites?.netGone(NetIds.chat(b.key, p.chatId))
+                repo.deleteChat(NetIds.chat(b.key, p.chatId), sync = false)
+            }
             is Payload.NetGhost -> onGhost(b, p)
             is Payload.NetEvent -> onEvent(b, p, backfill = false)
             is Payload.NetBackfill -> {
@@ -663,6 +671,11 @@ class Networks(
     }
 
     private suspend fun onChat(b: BridgeEntity, c: Payload.NetChat) {
+        // Einladung in einen Space (Bridge-Link 1.27, spaceinvite.v1): kein Chat, sondern eine Anfrage im Reiter „Communitys“.
+        c.invite?.let { inv ->
+            onSpaceInvite(b, c, inv)
+            return
+        }
         val id = NetIds.chat(b.key, c.chatId)
         val existing = conversations.get(id)
         if (existing != null && existing.type != ConversationType.NETWORK) return
@@ -793,6 +806,49 @@ class Networks(
         } else if (peer != null) {
             net.extContact(peer)?.let { ensureAvatar(it) }
         }
+    }
+
+    /**
+     * Einladung [inv] in den Space [c] (Bridge-Link 1.27): als Anfrage speichern (data.CommunityInvites.netInvite), ihr Bild holen.
+     * Räume (keine Spaces) meldet die Bridge nie so; gibt es den Chat schon, ist es keine Einladung mehr.
+     */
+    private suspend fun onSpaceInvite(b: BridgeEntity, c: Payload.NetChat, inv: eu.threedns.meshup.mesh.protocol.NetInvite) {
+        val store = invites ?: return
+        if (c.kind != NetCommunity.KIND_SPACE) return
+        val id = NetIds.chat(b.key, c.chatId)
+        if (conversations.get(id) != null) return
+        val now = System.currentTimeMillis()
+        val inviter = inv.by?.takeIf { it.isNotBlank() && !NetIds.isOwner(it, b.remoteOwner) }?.let { NetIds.ghost(b.key, c.network, it) }
+        val name = inv.byName?.trim()?.takeIf { it.isNotEmpty() }?.take(ChatRepository.MAX_NAME) ?: inviter?.let { net.extContact(it)?.name }.orEmpty()
+        val row = store.netInvite(
+            CommunityInviteEntity(
+                id = id, communityId = id, outgoing = false, peerKey = inviter.orEmpty(), peerName = name,
+                name = c.name?.trim()?.takeIf { it.isNotEmpty() }?.take(ChatRepository.MAX_NAME) ?: Strings.get(R.string.community_title),
+                description = c.topic?.trim()?.takeIf { it.isNotEmpty() }?.take(NetCommunity.MAX_TOPIC),
+                members = c.memberCount.coerceAtLeast(0), network = c.network, bridgeKey = b.key, remoteChatId = c.chatId,
+                avatarUri = c.avatar?.takeIf { it.startsWith("mxc://") }, sentAt = inv.at.takeIf { it in 1..now } ?: now, until = 0, updatedAt = now,
+            ),
+        )
+        val uri = row.avatarUri
+        if (uri != null && (row.avatarPath == null || !java.io.File(row.avatarPath).exists())) {
+            fetchAvatar(b.key, uri, eu.threedns.meshup.data.CommunityInvites.owner(id)) { path -> store.setNetAvatar(id, uri, path) }
+        }
+    }
+
+    /**
+     * Einladung in einen Space annehmen bzw. ablehnen (data.CommunityInvites.accept/decline): Befehl an die Bridge. "" = ging,
+     * sonst die Meldung.
+     */
+    suspend fun answerSpaceInvite(row: CommunityInviteEntity, accept: Boolean): String {
+        val bridge = row.bridgeKey ?: return errorText(null)
+        val chat = row.remoteChatId ?: return errorText(null)
+        val r = command(
+            bridge,
+            if (accept) NetCommunity.INVITE_ACCEPT else NetCommunity.INVITE_DECLINE,
+            buildJsonObject { put("chatId", chat) },
+            timeoutMs = NetCommunities.TIMEOUT_MS,
+        )
+        return if (r?.ok == true) "" else errorText(r?.error)
     }
 
     private suspend fun onGhost(b: BridgeEntity, g: Payload.NetGhost) {

@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.graphics.drawable.IconCompat
 import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.MainActivity
 import eu.threedns.meshup.location.LiveShare
@@ -253,7 +254,11 @@ class Notifier(
             description = Strings.get(R.string.sos_status_channel_desc)
         }
         // In Gruppen wie in den Einstellungen (Nachrichten, Anrufe, Notfall und Standort, Hintergrund).
-        ChannelGroups.create(nm, listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
+        // Einladungen zu Communitys (data.CommunityInvites): eigener Kanal, mittlere Wichtigkeit – eine Anfrage, kein Chat.
+        val invites = NotificationChannel(CHANNEL_INVITES, Strings.get(R.string.notif_channel_invites), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = Strings.get(R.string.notif_channel_invites_desc)
+        }
+        ChannelGroups.create(nm, listOf(direct, groups, reactions, invites, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
         eu.threedns.meshup.util.StartupStamps.remember(context, CHANNELS_STAMP, eu.threedns.meshup.util.StartupStamps.stamp())
     }
 
@@ -1177,6 +1182,53 @@ class Notifier(
         post(id, builder.build())
     }
 
+    // ---------------------------------------------------------------- Einladungen zu Communitys
+
+    /**
+     * Einladung zu einer Community (data.CommunityInvites, MeshUp bzw. Matrix-Space über die Bridge): „Einladung zu Sportverein“ –
+     * „Anna lädt dich ein“ mit dem Bild der Community und „Ablehnen“/„Annehmen“; Antippen öffnet den Reiter „Communitys“. Eigener
+     * Kanal „Einladungen“. Mit verborgenen Inhalten (App-Sperre) ohne Namen, Bild und Knöpfe.
+     */
+    suspend fun notifyCommunityInvite(invite: CommunityInviteEntity) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost() || invite.outgoing) return
+        val id = communityInviteId(invite.id)
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_COMMUNITIES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hidden = s.hideNotificationContent
+        val who = invite.peerName.ifBlank { contactName(invite.peerKey) }
+        val title = if (hidden) Strings.get(R.string.notif_invite_hidden) else Strings.get(R.string.community_invites_title, invite.name)
+        val builder = NotificationCompat.Builder(context, CHANNEL_INVITES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(if (hidden) Strings.get(R.string.notif_invite_hidden_text) else Strings.get(R.string.notif_invite_text, who))
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+        if (!hidden) {
+            builder.setLargeIcon(AvatarBitmaps.person(invite.name, invite.communityId, invite.avatarPath))
+            builder.addAction(0, Strings.get(R.string.community_invites_decline), inviteAction(NotificationActionReceiver.ACTION_DECLINE_INVITE, invite.id, id))
+            builder.addAction(0, Strings.get(R.string.community_invites_accept), inviteAction(NotificationActionReceiver.ACTION_ACCEPT_INVITE, invite.id, id))
+        }
+        post(id, builder.build())
+    }
+
+    fun cancelCommunityInvite(inviteId: String) = cancel(communityInviteId(inviteId))
+
+    private fun inviteAction(action: String, inviteId: String, requestBase: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        requestBase xor action.hashCode(),
+        Intent(context, NotificationActionReceiver::class.java).setAction(action).putExtra(EXTRA_INVITE, inviteId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private suspend fun contactName(key: String): String = when {
         // Kontakt in einem anderen Netz (x:…): Name laut Bridge.
         eu.threedns.meshup.networks.NetIds.isExternal(key) -> db.net().extContact(key)?.name?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_unknown_contact)
@@ -1542,6 +1594,9 @@ class Notifier(
         /** Netze über eine Bridge (siehe [ensureNetworkChannel]). */
         const val CHANNEL_NETWORKS = "messages_networks"
         const val CHANNEL_REACTIONS = "reactions"
+
+        /** Einladungen zu Communitys ([notifyCommunityInvite]). */
+        const val CHANNEL_INVITES = "community_invites"
         const val CHANNEL_LIVE_LOCATION = "live_location"
         const val CHANNEL_CALLS = "calls_incoming"
         const val CHANNEL_ONGOING_CALL = "calls_ongoing"
@@ -1681,6 +1736,12 @@ class Notifier(
 
         const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
 
+        /** Reiter „Communitys“ öffnen ([notifyCommunityInvite]). */
+        const val ACTION_OPEN_COMMUNITIES = "eu.threedns.meshup.OPEN_COMMUNITIES"
+
+        /** ID der Einladung an „Annehmen“/„Ablehnen“ ([notifyCommunityInvite]). */
+        const val EXTRA_INVITE = "invite"
+
         /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
         const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"
         const val EXTRA_STORY_AUTHOR = "story_author"
@@ -1714,6 +1775,9 @@ class Notifier(
         /** „Ben hat abgelehnt“ (Bitte um den Live-Standort), je Chat eine. */
         fun locationAnswerId(conversationId: String): Int = ("l:" + conversationId).hashCode()
         fun storyMentionId(storyId: String): Int = ("sm:" + storyId).hashCode()
+
+        /** Je Einladung zu einer Community eine. */
+        fun communityInviteId(inviteId: String): Int = ("ci:" + inviteId).hashCode()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)

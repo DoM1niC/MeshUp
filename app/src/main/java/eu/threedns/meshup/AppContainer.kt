@@ -291,6 +291,17 @@ class AppContainer(val app: Application) {
         // Status in beide Richtungen über eine Bridge (P6): eigene auch ins Netz, „gesehen“ für die von dort.
         .also { stories.net = it }
 
+    /**
+     * Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“): MeshUp-Einladungen und – über die Bridge
+     * (Bridge-Link 1.27) – Einladungen in Matrix-Spaces, oben im Reiter „Communitys“, als Benachrichtigung und am Computer.
+     */
+    val communityInvites = eu.threedns.meshup.data.CommunityInvites(db, repository, outbox, media, settings, meshCommunities, notifier).also {
+        incoming.invites = it
+        meshCommunities.invites = it
+        networks.invites = it
+        it.netAnswer = { row, accept -> networks.answerSpaceInvite(row, accept) }
+    }
+
     /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */
     val netContactBook = eu.threedns.meshup.networks.NetContactBook(networks, appScope)
 

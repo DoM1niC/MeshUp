@@ -102,6 +102,13 @@ sealed class Payload {
          * Netz-Chats); die App schickt es nie. Leer = keine, wird dann nicht kodiert (dieselben Bytes wie bisher).
          */
         val emojis: List<CustomEmoji> = emptyList(),
+        /**
+         * Einladung in eine MeshUp-Community (docs/communities-meshup.md „Einladungen“, data.CommunityInvites): Der Empfänger
+         * sieht sie als Anfrage im Reiter „Communitys“ statt als Nachricht. [text] ist der Hinweis für ältere Versionen samt
+         * Community-Link – sie überlesen das Feld und zeigen eine gewöhnliche Textnachricht (wer Communitys kennt, kann den Link
+         * öffnen). Nur in Einzelchats zwischen Hauptidentitäten.
+         */
+        val communityInvite: CommunityInvitation? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -283,6 +290,11 @@ sealed class Payload {
         val anonymous: Boolean,
         val community: String? = null,
         val proof: GroupUpdate? = null,
+        /**
+         * Angenommene Einladung in eine MeshUp-Community ([CommunityInvitation.id]): Der Einladende nimmt auch dann auf, wenn das
+         * Geheimnis inzwischen nicht mehr gilt („Link zurücksetzen“), solange die Einladung bei ihm offen ist. Ältere überlesen es.
+         */
+        val invite: String? = null,
     ) : Payload()
 
     /** Antwort des Admins auf eine abgelehnte Beitrittsanfrage. */
@@ -298,6 +310,22 @@ sealed class Payload {
 
             /** Über die Community: nicht nachweisbar Mitglied (bzw. die Community ist dem Admin unbekannt). */
             const val NOT_IN_COMMUNITY = 4
+        }
+    }
+
+    /**
+     * Antwort auf eine Einladung in eine MeshUp-Community ([Message.communityInvite], data.CommunityInvites): [id] = die
+     * Einladung, [answer] = [DECLINED] (vom Eingeladenen an den Einladenden), [REVOKED] (vom Einladenden an den Eingeladenen)
+     * bzw. – nur an die eigenen Geräte im Abgleich – auch [ACCEPTED]. Angenommen wird eine Einladung mit der
+     * Beitrittsanfrage ([JoinRequest.invite]), nicht hiermit. Ältere Versionen kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("community-invite-answer")
+    data class CommunityInviteAnswer(val id: String, val communityId: String, val answer: Int, val at: Long) : Payload() {
+        companion object {
+            const val ACCEPTED = 1
+            const val DECLINED = 2
+            const val REVOKED = 3
         }
     }
 
@@ -1039,6 +1067,12 @@ sealed class Payload {
         val sendRole: String? = null,
         val sendLevel: Int? = null,
         val ownLevel: Int? = null,
+        /**
+         * Einladung in einen Space (Bridge-Link 1.27, spaceinvite.v1, data.CommunityInvites): kein Chat, sondern eine Anfrage im
+         * Reiter „Communitys“; [chatId] ist die ID der Einladung (nach dem Annehmen kommt der Space als eigener Chat, die Einladung
+         * geht mit NetChatGone). Das Gateway schickt sie nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES.
+         */
+        val invite: NetInvite? = null,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */
@@ -1259,6 +1293,13 @@ data class NetLoginFieldSource(
 /** Mitglied eines Netz-Chats ([membership] join, invite, leave …; [role] admin, member). */
 @Serializable
 data class NetMember(val id: String, val name: String? = null, val membership: String = "join", val role: String? = null)
+
+/**
+ * Einladung in einen Space ([Payload.NetChat.invite], Bridge-Link 1.27): [by] = Ghost-ID des Einladenden (fehlt, wenn unbekannt),
+ * [byName] = sein Name laut Netz, [at] = wann eingeladen (0 = unbekannt).
+ */
+@Serializable
+data class NetInvite(val by: String? = null, val byName: String? = null, val at: Long = 0)
 
 /**
  * Nutzerbezogener Stand eines Netz-Chats; [mutedUntil] -1 = für immer. [favorite] (Bridge-Link 1.6, favorites.v1): steht in
@@ -1630,6 +1671,25 @@ data class CommunityGroupInfo(
     val members: Int = 0,
 )
 
+/**
+ * Einladung in eine MeshUp-Community ([Payload.Message.communityInvite], docs/communities-meshup.md „Einladungen“): trägt, was der
+ * Community-Link trägt (Community [communityId], Ankündigungsgruppe [announcement], deren Einladungsgeheimnis [secret]; Admin ist
+ * der Absender), dazu zum Anzeigen und als Nachweis den signierten Stand der Community [state] (mit Bild) und die Zahl der
+ * Mitglieder laut Absender ([members], unsigniert, 0 = unbekannt). Gültig nur, wenn [state] gültig signiert ist (Kette bis zum
+ * Gründer) und den Absender als Admin nennt; [until] = Ablauf in der Uhr des Absenders (beim Empfänger zählt die Restlaufzeit ab
+ * Empfang). Im Abgleich der eigenen Geräte des Einladenden fehlen [state] und [secret].
+ */
+@Serializable
+data class CommunityInvitation(
+    val id: String,
+    val communityId: String,
+    val announcement: String,
+    @ByteString val secret: ByteArray? = null,
+    val until: Long,
+    val state: Payload.CommunityUpdate? = null,
+    val members: Int = 0,
+)
+
 /** Manifest einer großen Datei: wer es hat, kann die Blöcke anfordern und entschlüsseln. */
 @Serializable
 data class FileOffer(
@@ -1759,9 +1819,18 @@ data class Hello(
          */
         const val FEATURE_COMMUNITIES = 512
 
+        /**
+         * Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“): versteht
+         * [Payload.Message.communityInvite], [Payload.CommunityInviteAnswer] und [Payload.JoinRequest.invite] – und Einladungen in
+         * Matrix-Spaces über eine Bridge (Payload.NetChat.invite, Bridge-Link 1.27): Das Gateway schickt sie nur an Geräte mit
+         * diesem Merkmal. Ältere Versionen sehen eine MeshUp-Einladung als Textnachricht mit dem Community-Link.
+         */
+        const val FEATURE_COMMUNITY_INVITES = 1024
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES
+            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES or
+            FEATURE_COMMUNITY_INVITES
     }
 }
 

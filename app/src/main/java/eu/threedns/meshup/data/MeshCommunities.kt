@@ -59,6 +59,9 @@ class MeshCommunities(
     /** Änderungen am Community-Stand nacheinander (Version, Signatur, Verteilen). */
     private val lock = Mutex()
 
+    /** Einladungen als Anfrage (data.CommunityInvites); kommen nach dem Aufbau dazu (AppContainer). */
+    var invites: CommunityInvites? = null
+
     // ---------------------------------------------------------------- Lesen
 
     /** Communitys, in denen man ist (Ankündigungsgruppe oder eine ihrer Gruppen). */
@@ -82,6 +85,10 @@ class MeshCommunities(
     /** Die Community, deren Ankündigungsgruppe [groupId] ist; null = keine (hier bekannte). */
     suspend fun communityOfAnnouncement(groupId: String): String? =
         dao.entriesOf(groupId).firstOrNull { it.announcement && get(it.communityId) != null }?.communityId
+
+    /** Was dieses Gerät über die Community [id] weiß (Version, Admins) – für Stände und Einladungen; null = unbekannt. */
+    suspend fun known(id: String): CommunityRules.Known? =
+        get(id)?.let { CommunityRules.Known(it.groupVersion, groups.members(id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet()) }
 
     /** Mitglied der Ankündigungsgruppe (= der Community)? */
     suspend fun isMember(id: String): Boolean {
@@ -253,17 +260,23 @@ class MeshCommunities(
     suspend fun members(id: String): List<GroupMemberEntity> = announcementOf(id)?.let { groups.members(it) }.orEmpty()
 
     /**
-     * Kontakte [keys] in die Community [id] holen (nur ihre Admins, die auch Admin der Ankündigungsgruppe sind): als Mitglieder der
-     * Ankündigungsgruppe – ihr Stand geht mit beigelegtem Stand der Community an sie (wie beim Hinzufügen in einer Gruppe), höchstens
-     * bis CommunityRules.MAX_MEMBERS. Liefert, wie viele neu dazukamen (-1 = geht nicht).
+     * Kontakte [keys] in die Community [id] einladen (nur ihre Admins, die auch Admin der Ankündigungsgruppe sind): seit DB 53 als
+     * Einladung, die sie annehmen oder ablehnen (data.CommunityInvites, docs/communities-meshup.md „Einladungen“) – nicht mehr
+     * direkt in die Ankündigungsgruppe. Liefert, wie viele Einladungen hinausgingen (-1 = geht nicht).
      */
     suspend fun addMembers(id: String, keys: List<String>): Int {
         if (get(id) == null || !isAdmin(id)) return -1
-        val a = announcementOf(id) ?: return -1
-        if (!repo.isAdmin(a)) return -1
-        val before = groups.members(a).mapTo(HashSet()) { it.memberKey }
-        repo.addMembers(a, keys)
-        return groups.members(a).count { it.memberKey !in before }
+        return invites?.send(id, keys) ?: -1
+    }
+
+    /**
+     * Stand der Community [id] für eine Einladung: frisch signiert (bzw. der zuletzt angenommene) mit Bild – Nachweis, dass der
+     * Einladende Admin ist, und alles, was die Karte zeigt. null = kein signierter Stand.
+     */
+    suspend fun inviteState(id: String): Payload.CommunityUpdate? {
+        val conv = get(id) ?: return null
+        val state = lock.withLock { signedState(id) } ?: return null
+        return state.copy(avatar = withContext(Dispatchers.IO) { media.read(conv.avatarPath) })
     }
 
     // ---------------------------------------------------------------- Einladen und beitreten
@@ -287,10 +300,10 @@ class MeshCommunities(
      * Über den Community-Link beitreten: Beitrittsanfrage für die Ankündigungsgruppe an den Admin aus dem Link (wie ein
      * Gruppenlink, nie anonym). Der Stand der Community kommt mit dem ersten Stand der Ankündigungsgruppe. Liefert ihre ID.
      */
-    suspend fun join(invite: CommunityInvite, name: String): String {
+    suspend fun join(invite: CommunityInvite, name: String, inviteId: String? = null): String {
         val existing = get(invite.communityId)
         if (existing != null && isMember(invite.communityId)) return invite.groupId
-        val id = repo.joinGroup(invite.group, name, anonymous = false)
+        val id = repo.joinGroup(invite.group, name, anonymous = false, inviteId = inviteId)
         conversations.get(id)?.takeIf { it.type == ConversationType.GROUP && it.groupVersion <= 0 }?.let { conversations.upsert(it.copy(parentId = invite.communityId)) }
         return id
     }
@@ -636,6 +649,8 @@ class MeshCommunities(
             apply(c, existing, trust, now)
         }
         Log.i(TAG, "Community ${c.communityId.take(8)} Version ${c.version} übernommen${if (own) " (eigenes Gerät)" else ""}")
+        // Eingeladen und inzwischen drin (angenommen, hier oder auf einem anderen eigenen Gerät): die Einladung ist erledigt.
+        if (isMember(c.communityId)) runCatching { invites?.joined(c.communityId) }.onFailure { Log.w(TAG, "Einladungen nicht aufgeräumt", it) }
         // Wer schon in Gruppen der Community ist, aber nicht in ihrer Ankündigungsgruppe: jetzt beitreten.
         conversations.get(c.communityId)?.let { _ ->
             c.groups.forEach { g -> if (conversations.get(g.groupId)?.let { it.active && it.parentId == c.communityId } == true) maybeJoinAnnouncement(c.communityId, g.groupId) }

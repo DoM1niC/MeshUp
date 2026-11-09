@@ -98,6 +98,9 @@ class IncomingHandler(
     /** MeshUp-Communitys (Payload.CommunityUpdate, Beitritt über die Community); kommen nach dem Aufbau dazu (AppContainer). */
     var communities: MeshCommunities? = null
 
+    /** Einladungen zu Communitys (Payload.Message.communityInvite, Payload.CommunityInviteAnswer); setzt der AppContainer. */
+    var invites: CommunityInvites? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -126,6 +129,8 @@ class IncomingHandler(
         chatList = { chatLists?.apply(it) },
         community = { communities?.onUpdate(myKey, it, own = true) },
         groupLeft = { communities?.ownLeft(it) },
+        communityInvite = { chat, m -> invites?.ownSent(chat, m) },
+        communityInviteAnswer = { invites?.onAnswer(myKey, it, own = true) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -528,6 +533,8 @@ class IncomingHandler(
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
             // MeshUp-Communitys: nur mit der Hauptidentität (anonym gibt es keine Community).
             is Payload.CommunityUpdate -> if (!pseudonym) communities?.onUpdate(senderKey, content)
+            // Einladung abgelehnt (vom Eingeladenen) bzw. zurückgezogen (vom Einladenden) – nur zwischen Hauptidentitäten.
+            is Payload.CommunityInviteAnswer -> if (!pseudonym) invites?.onAnswer(senderKey, content, own = false)
             is Payload.Delete -> onDelete(senderKey, content)
             is Payload.Edit -> onEdit(senderKey, content)
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
@@ -710,6 +717,15 @@ class IncomingHandler(
      * gesammelt, siehe [adoptHeld]). Liefert true, wenn die Nachricht gespeichert ist und benachrichtigen soll.
      */
     private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String, quiet: Boolean = false, notify: Boolean = true): Boolean {
+        // Einladung in eine MeshUp-Community (data.CommunityInvites): eine Anfrage im Reiter „Communitys“, keine Nachricht im
+        // Chat – nur im Einzelchat mit der Hauptidentität (sonst bleibt es der Text, wie ihn ältere Versionen zeigen).
+        if (raw.communityInvite != null && raw.groupId == null && self == myKey) {
+            val handler = invites
+            if (handler != null) {
+                handler.receive(senderKey, raw)
+                return false
+            }
+        }
         // „Einmal ansehen“: Medium aus seinem eigenen Feld holen; steckt nicht genau eins drin, verwerfen.
         val m = ViewOnce.unwrap(raw) ?: return false
         val viewOnce = raw.viewOnce != null
@@ -1619,12 +1635,18 @@ class IncomingHandler(
                 if (!isMember) return
             }
         } else {
-            val secret = conv.inviteSecret?.hexToBytes() ?: return
-            if (!Crypto.constantTimeEquals(secret, r.secret)) {
+            val secret = conv.inviteSecret?.hexToBytes()
+            val linkOk = secret != null && Crypto.constantTimeEquals(secret, r.secret)
+            // Angenommene Einladung in eine Community (data.CommunityInvites): gilt, solange sie hier offen ist – auch nach
+            // „Link zurücksetzen“.
+            val invited = !linkOk && self == myKey && !r.anonymous && invites?.admits(conv.id, senderKey, r.invite) == true
+            if (!linkOk && !invited) {
+                if (secret == null) return
                 Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
                 reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
                 return
             }
+            if (invited) Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} mit offener Einladung")
         }
         if (groups.bans(conv.id).any { it.memberKey == senderKey }) {
             Log.i(TAG, "Gesperrter Schlüssel ${senderKey.take(8)} wollte ${conv.id} beitreten")
@@ -1659,6 +1681,8 @@ class IncomingHandler(
         }
         repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey), before = before, touch = true, joined = listOf(senderKey))
         Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} angenommen")
+        // Eingeladen und jetzt drin: „Eingeladen“ in der Mitgliederliste ist erledigt.
+        if (self == myKey && !r.anonymous) runCatching { invites?.memberJoined(conv.id, senderKey) }
         // Schrieb der Neue schon (etwa an ein anderes eigenes Gerät, das ihn zuerst aufnahm): jetzt übernehmen.
         notifyAdopted(conv.id, self)
     }
@@ -1788,6 +1812,8 @@ class IncomingHandler(
         conversations.upsert(conv.copy(groupVersion = -1))
         repo.addSystemMessage(conv.id, text, senderKey)
         notifier.notifyConversation(conv.id, force = true, fallbackText = text)
+        // Aus einer angenommenen Einladung: die Karte „Beitritt angefragt“ ist weg.
+        if (self == myKey) runCatching { invites?.joinRejected(conv.id) }
     }
 
     private suspend fun onDelete(senderKey: String, d: Payload.Delete) {

@@ -29,6 +29,21 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 container.mediaPrep.cancelAll()
                 return
             }
+            // Einladung zu einer Community (data.CommunityInvites): annehmen bzw. ablehnen, die Benachrichtigung ist danach weg.
+            ACTION_ACCEPT_INVITE, ACTION_DECLINE_INVITE -> {
+                val id = intent.getStringExtra(Notifier.EXTRA_INVITE) ?: return
+                val pending = goAsync()
+                container.appScope.launch {
+                    try {
+                        val error = if (intent.action == ACTION_ACCEPT_INVITE) container.communityInvites.accept(id) else container.communityInvites.decline(id)
+                        container.notifier.cancelCommunityInvite(id)
+                        if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                    } finally {
+                        pending.finish()
+                    }
+                }
+                return
+            }
             ACTION_DISMISSED -> {
                 // Weggewischt: Zusammenfassung anpassen (die letzte offene steht dann wieder allein). Wird
                 // die ganze Gruppe weggewischt, entfernt die Systemoberfläche die Benachrichtigungen einzeln
@@ -88,6 +103,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_HANG_UP = "eu.threedns.meshup.HANG_UP"
         const val ACTION_DISMISSED = "eu.threedns.meshup.NOTIFICATION_DISMISSED"
         const val ACTION_CANCEL_PREPARATION = "eu.threedns.meshup.CANCEL_PREPARATION"
+        const val ACTION_ACCEPT_INVITE = "eu.threedns.meshup.ACCEPT_INVITE"
+        const val ACTION_DECLINE_INVITE = "eu.threedns.meshup.DECLINE_INVITE"
     }
 }
 
