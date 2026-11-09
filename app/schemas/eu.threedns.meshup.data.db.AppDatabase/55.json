@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 55,
-    "identityHash": "124f5539d048b991fc1e3374a573c7c6",
+    "identityHash": "9bd0683be932fb84008b9fbde2a2f27c",
     "entities": [
       {
         "tableName": "contacts",
@@ -115,7 +115,7 @@
       },
       {
         "tableName": "conversations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, `pinAdminsOnly` INTEGER NOT NULL DEFAULT 0, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, `netKind` TEXT, `parentId` TEXT, `capabilities` TEXT, `netArchived` INTEGER NOT NULL DEFAULT 0, `netLogin` TEXT, `netFavorite` INTEGER NOT NULL DEFAULT 0, `draftMentions` TEXT, `netMemberCount` INTEGER NOT NULL DEFAULT 0, `locked` INTEGER NOT NULL DEFAULT 0, `netBlocked` INTEGER NOT NULL DEFAULT 0, `archived` INTEGER NOT NULL DEFAULT 0, `netAnnounce` INTEGER NOT NULL DEFAULT 0, `netLocked` INTEGER NOT NULL DEFAULT 0, `netDefaultSub` INTEGER NOT NULL DEFAULT 0, `netSelfAdmin` INTEGER NOT NULL DEFAULT 0, `netTopic` TEXT, `description` TEXT, `announce` INTEGER NOT NULL DEFAULT 0, `netReadOnly` INTEGER, `netSendRole` TEXT, `netSendLevel` INTEGER, `netOwnLevel` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` INTEGER NOT NULL, `peerKey` TEXT, `title` TEXT, `createdAt` INTEGER NOT NULL, `lastActivity` INTEGER NOT NULL, `lastMessageId` TEXT, `unreadCount` INTEGER NOT NULL, `pinned` INTEGER NOT NULL, `muted` INTEGER NOT NULL, `draft` TEXT, `groupVersion` INTEGER NOT NULL, `active` INTEGER NOT NULL, `selfKey` TEXT, `inviteSecret` TEXT, `disappearingMs` INTEGER NOT NULL DEFAULT 0, `favorite` INTEGER NOT NULL DEFAULT 0, `avatarPath` TEXT, `avatarHash` TEXT, `bannerPath` TEXT, `bannerHash` TEXT, `pinAdminsOnly` INTEGER NOT NULL DEFAULT 0, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, `netKind` TEXT, `parentId` TEXT, `capabilities` TEXT, `netArchived` INTEGER NOT NULL DEFAULT 0, `netLogin` TEXT, `netFavorite` INTEGER NOT NULL DEFAULT 0, `draftMentions` TEXT, `netMemberCount` INTEGER NOT NULL DEFAULT 0, `locked` INTEGER NOT NULL DEFAULT 0, `netBlocked` INTEGER NOT NULL DEFAULT 0, `archived` INTEGER NOT NULL DEFAULT 0, `netAnnounce` INTEGER NOT NULL DEFAULT 0, `netLocked` INTEGER NOT NULL DEFAULT 0, `netDefaultSub` INTEGER NOT NULL DEFAULT 0, `netSelfAdmin` INTEGER NOT NULL DEFAULT 0, `netTopic` TEXT, `description` TEXT, `announce` INTEGER NOT NULL DEFAULT 0, `netReadOnly` INTEGER, `netSendRole` TEXT, `netSendLevel` INTEGER, `netOwnLevel` INTEGER, `netThreadReplies` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -388,6 +388,13 @@
             "fieldPath": "netOwnLevel",
             "columnName": "netOwnLevel",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "netThreadReplies",
+            "columnName": "netThreadReplies",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -467,7 +474,7 @@
       },
       {
         "tableName": "messages",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, `viewOnce` INTEGER NOT NULL DEFAULT 0, `viewedAt` INTEGER NOT NULL DEFAULT 0, `radio` INTEGER NOT NULL DEFAULT 0, `broadcastId` TEXT, `requestState` INTEGER NOT NULL DEFAULT 0, `requestUntil` INTEGER NOT NULL DEFAULT 0, `liveDevice` TEXT, `netTxn` TEXT, `netError` TEXT, `videoNote` INTEGER NOT NULL DEFAULT 0, `gif` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `mentionsMe` INTEGER NOT NULL DEFAULT 0, `sticker` TEXT, `threadRootId` TEXT, `replyFallback` INTEGER NOT NULL DEFAULT 0, `emojis` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderKey` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `kind` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `mediaWidth` INTEGER NOT NULL, `mediaHeight` INTEGER NOT NULL, `mediaDuration` INTEGER NOT NULL, `waveform` BLOB, `played` INTEGER NOT NULL, `fileId` TEXT, `replyToId` TEXT, `timestamp` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `status` INTEGER NOT NULL, `read` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, `forwarded` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `latitude` REAL, `longitude` REAL, `accuracy` REAL NOT NULL DEFAULT 0, `liveUntil` INTEGER NOT NULL DEFAULT 0, `locationUpdatedAt` INTEGER NOT NULL DEFAULT 0, `expiresAt` INTEGER NOT NULL DEFAULT 0, `editedAt` INTEGER NOT NULL DEFAULT 0, `storyId` TEXT, `albumId` TEXT, `albumIndex` INTEGER NOT NULL DEFAULT 0, `starredAt` INTEGER NOT NULL DEFAULT 0, `viewOnce` INTEGER NOT NULL DEFAULT 0, `viewedAt` INTEGER NOT NULL DEFAULT 0, `radio` INTEGER NOT NULL DEFAULT 0, `broadcastId` TEXT, `requestState` INTEGER NOT NULL DEFAULT 0, `requestUntil` INTEGER NOT NULL DEFAULT 0, `liveDevice` TEXT, `netTxn` TEXT, `netError` TEXT, `videoNote` INTEGER NOT NULL DEFAULT 0, `gif` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `mentionsMe` INTEGER NOT NULL DEFAULT 0, `sticker` TEXT, `threadRootId` TEXT, `replyFallback` INTEGER NOT NULL DEFAULT 0, `emojis` TEXT, `netInvite` TEXT, `netViewOnceElsewhere` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -776,6 +783,18 @@
             "fieldPath": "emojis",
             "columnName": "emojis",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "netInvite",
+            "columnName": "netInvite",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "netViewOnceElsewhere",
+            "columnName": "netViewOnceElsewhere",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -3622,7 +3641,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '124f5539d048b991fc1e3374a573c7c6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9bd0683be932fb84008b9fbde2a2f27c')"
     ]
   }
 }
