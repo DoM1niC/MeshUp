@@ -280,6 +280,50 @@ async function main() {
     await waitFor('Dialog', () => page.eval("document.querySelector('.overlay:not(.leaving) .community-dialog h3')?.textContent === 'Neue Community'"), 3000);
     const hint = await page.eval("document.querySelector('.overlay:not(.leaving) .community-new-hint')?.textContent || ''");
     check('Neue Community: MeshUp vorgewählt (Hinweis ohne Server)', /Ohne Server/.test(hint), hint);
+    // Auswahl des Netzes im Stil der Menüs (meshselect.js) statt <select>: über dem Dialog, Klick und Tastatur, Escape
+    // schließt nur die Liste. Ein zweites Netz (wie mit verbundener WhatsApp-Bridge) kommt erst jetzt dazu, damit die
+    // Auswahl erscheint: Dialog dafür einmal schließen und neu öffnen.
+    await page.eval("(() => { if (Array.isArray(COMM.networks) && COMM.networks.length === 1) COMM.networks.push({ bridge: 'b'.repeat(64), network: 'whatsapp', login: 'l1', label: 'WhatsApp', account: null, maxName: 25 }); document.querySelector('.overlay:not(.leaving)')?.remove(); document.querySelector('.community-new').click(); return true; })()");
+    await waitFor('Dialog mit Auswahl', () => page.eval("!!document.querySelector('.overlay:not(.leaving) .community-dialog .mesh-select')"), 3000).catch(() => false);
+    const sel = await page.eval(`(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const dlg = () => document.querySelector('.overlay:not(.leaving) .community-dialog');
+      const field = dlg().querySelector('.mesh-select');
+      if (!field) return { field: false, native: !!dlg().querySelector('select') };
+      const out = { field: true, native: !!dlg().querySelector('select'), label: field.textContent.trim() };
+      field.click();
+      await wait(50);
+      const menu = document.querySelector('.menu.select-menu:not(.leaving)');
+      out.items = [...menu.querySelectorAll('[role=option]')].map((b) => b.textContent.trim());
+      const r = menu.getBoundingClientRect();
+      out.onTop = !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.menu.select-menu');
+      out.checked = menu.querySelector('[aria-selected=true]')?.textContent.trim();
+      // Pfeil runter, dann Enter (Klick auf den fokussierten Eintrag) wählt den zweiten.
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      document.activeElement.click();
+      await wait(50);
+      out.afterKey = { value: field.value, label: field.textContent.trim(), menu: !!document.querySelector('.menu.select-menu:not(.leaving)'), hint: dlg().querySelector('.community-new-hint').textContent };
+      // Wieder öffnen, Escape: nur die Liste zu, der Dialog bleibt.
+      field.click();
+      await wait(50);
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await wait(50);
+      out.afterEscape = { menu: !!document.querySelector('.menu.select-menu:not(.leaving)'), dialog: !!dlg(), focus: document.activeElement === field };
+      // Zurück auf MeshUp per Klick.
+      field.click();
+      await wait(50);
+      document.querySelector('.menu.select-menu:not(.leaving) [role=option]').click();
+      await wait(50);
+      out.back = { value: field.value, hint: dlg().querySelector('.community-new-hint').textContent };
+      return out;
+    })()`);
+    check('Neue Community: Netz-Auswahl im Stil der Menüs, nicht <select>', sel.field && !sel.native && /MeshUp/.test(sel.label), JSON.stringify(sel));
+    if (sel.field) {
+      check('… Liste über dem Dialog, MeshUp mit Haken zuerst', sel.onTop && sel.items.length >= 2 && /MeshUp/.test(sel.items[0]) && /MeshUp/.test(sel.checked || ''), JSON.stringify({ onTop: sel.onTop, items: sel.items, checked: sel.checked }));
+      check('… Pfeil runter + Enter wählt das Netz (Liste zu, Hinweis wechselt)', sel.afterKey.value === '1' && !sel.afterKey.menu && !/Ohne Server/.test(sel.afterKey.hint), JSON.stringify(sel.afterKey));
+      check('… Escape schließt nur die Liste, der Dialog bleibt', !sel.afterEscape.menu && sel.afterEscape.dialog && sel.afterEscape.focus, JSON.stringify(sel.afterEscape));
+      check('… Klick wählt MeshUp wieder', sel.back.value === '0' && /Ohne Server/.test(sel.back.hint), JSON.stringify(sel.back));
+    }
     await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .community-dialog .community-field input'); i.value = 'Radgruppe'; i.dispatchEvent(new Event('input', { bubbles: true })); const d = document.querySelector('.overlay:not(.leaving) .community-dialog textarea'); d.value = 'Touren am Wochenende'; d.dispatchEvent(new Event('input', { bubbles: true })); [...document.querySelectorAll('.overlay:not(.leaving) .community-dialog .buttons button')].at(-1).click(); return true; })()");
     await waitFor('erstellt', () => last('create'), 4000).catch(() => false);
     check('Neue Community: create mit mesh, Name und Beschreibung', JSON.stringify(last('create')) === JSON.stringify({ action: 'create', mesh: true, name: 'Radgruppe', description: 'Touren am Wochenende' }), JSON.stringify(last('create')));

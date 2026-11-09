@@ -548,12 +548,13 @@ async function newCommunityDialog() {
   if (!Array.isArray(COMM.networks) || !COMM.networks.length) await loadCommunityNetworks();
   const nets = COMM.networks || [];
   if (!nets.length) return toast(t('community_new_locked'));
-  const select = h(
-    'select',
-    { class: 'field community-network', 'aria-label': t('community_network') },
-    // Stufe 47: MeshUp zuerst (mesh: true), darunter die Netze.
-    nets.map((n, i) => h('option', { value: String(i) }, n.mesh ? t('community_meshup') : n.account ? `${n.label} · ${n.account}` : n.label)),
-  );
+  // Stufe 47: MeshUp zuerst (mesh: true), darunter die Netze – als Auswahl im Stil der Menüs (meshselect.js), nicht <select>.
+  const select = meshSelect({
+    options: nets.map((n, i) => ({ value: String(i), label: n.mesh ? t('community_meshup') : n.account ? `${n.label} · ${n.account}` : n.label })),
+    value: '0',
+    ariaLabel: t('community_network'),
+    className: 'community-network',
+  });
   const net = () => nets[Number(select.value) || 0];
   const name = communityNameField('', net().maxName || MeshCommunities.maxName(net().network), t('community_name'));
   select.onchange = () => {
