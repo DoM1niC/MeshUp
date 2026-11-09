@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+6fabc57b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+0a646210 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 55;
+        const API_LEVEL = 56;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3403,7 +3403,9 @@
           // Alle Filter-Chips ordnen (auch Ungelesen, Favoriten, Gruppen) und eingebaute ausblenden („chatFilterOrder“, „chatFilterHide“).
           chatFilters: 54,
           // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
-          chatNetFilters: 55
+          chatNetFilters: 55,
+          // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
+          groupCalls: 56
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5998,7 +6000,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+6fabc57b" : "dev";
+  var VERSION = true ? "0.1.0+0a646210" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6553,6 +6555,9 @@
     community_setting_announce_sub: 'Members can read, but not write',
     community_setting_locked: 'Only admins can edit group info',
     community_setting_locked_sub: 'Name, description and picture',
+    group_calls_title: 'Group calls',
+    group_calls_sub: 'Everyone in the group can start group calls',
+    group_calls_off_hint: 'Group calls are turned off in this group',
     community_setting_failed: 'Setting not changed: {reason}',
     community_not_joined_hint: 'Not joined · join on your phone in {network}',
     community_picture_change: 'Change picture',
@@ -7895,6 +7900,9 @@
     community_setting_announce_sub: 'Mitglieder können lesen, aber nicht schreiben',
     community_setting_locked: 'Nur Admins dürfen die Gruppeninfo ändern',
     community_setting_locked_sub: 'Name, Beschreibung und Bild',
+    group_calls_title: 'Gruppenanrufe',
+    group_calls_sub: 'Alle in der Gruppe können Gruppenanrufe starten',
+    group_calls_off_hint: 'Gruppenanrufe sind in dieser Gruppe ausgeschaltet',
     community_setting_failed: 'Einstellung nicht geändert: {reason}',
     community_not_joined_hint: 'Nicht beigetreten · am Handy in {network} beitreten',
     community_picture_change: 'Bild ändern',
@@ -9721,6 +9729,10 @@
  *      sie mit („Nach links/rechts“ am Netz-Chip), „chatFilterHide“ blendet einen Netz-Chip aus bzw. ein (nur den Chip, die
  *      Chats bleiben unter „Alle“; ein gewählter ausgeblendeter gilt als „Alle“). Keine neue Anfrage. Ältere Handys: die Netze
  *      fest hinter den Listen, ohne Menü
+ *  56  Gruppenanrufe ein/aus in MeshUp-Gruppen (Format 3 des Gruppenstands): MeshUp-Gruppen in „chats“ tragen callsOff – dann
+ *      kein Gruppenanruf-Knopf im Chatkopf und kein „Erneut anrufen“ in der Anrufliste (call.js, nav.js); „chatInfo“ nennt in
+ *      groupSettings calls und canCalls, „community“ settings {chat, calls} schaltet sie als Admin um (communities.js). Ältere
+ *      Handys: kein Schalter, Knöpfe wie bisher
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -9730,7 +9742,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 55;
+  const API_LEVEL = 56;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -9926,6 +9938,8 @@
     chatFilters: 54,
     // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
     chatNetFilters: 55,
+    // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
+    groupCalls: 56,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -12131,8 +12145,10 @@ function communityInfoParts(c, info) {
     );
   }
   const gs = info.groupSettings;
-  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – dann gar keine Gruppe.
-  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false)) {
+  // Ankündigungen einer MeshUp-Community: weder „nur Admins senden“ (immer an) noch die Info-Sperre – ab Stufe 56 aber
+  // „Gruppenanrufe“ (canCalls, MeshUp-Gruppen); ohne alles gar keine Gruppe.
+  const callsToggle = gs?.canCalls === true && canUse('groupCalls');
+  if (gs?.canChange && canUse('communities') && (gs.canAnnounce !== false || gs.canLock !== false || callsToggle)) {
     const set = async (key, value) => {
       try {
         await communityRpc({ action: 'settings', chat: c.id, [key]: value });
@@ -12148,6 +12164,8 @@ function communityInfoParts(c, info) {
         gs.canAnnounce !== false ? setToggle({ title: t('community_setting_announce'), sub: t('community_setting_announce_sub'), checked: !!gs.announce, cls: 'community-announce', onChange: (v) => set('announce', v) }) : null,
         // MeshUp-Gruppen kennen „nur Admins ändern die Info“ nicht (canLock: false).
         gs.canLock !== false ? setToggle({ title: t('community_setting_locked'), sub: t('community_setting_locked_sub'), checked: !!gs.locked, cls: 'community-locked', onChange: (v) => set('locked', v) }) : null,
+        // Gruppenanrufe ein/aus (Stufe 56, MeshUp-Gruppen; in Ankündigungsgruppen zunächst aus) – aus gilt auch für Admins.
+        callsToggle ? setToggle({ title: t('group_calls_title'), sub: t('group_calls_sub'), checked: gs.calls !== false, cls: 'group-calls', onChange: (v) => set('calls', v) }) : null,
       ),
     );
   }
@@ -19424,6 +19442,17 @@ function menuButton(label, iconName, onClick, danger = false, feature = null) {
   );
 }
 
+/**
+ * Wo die Reaktionsleiste nach einem Rechtsklick erscheint: über der Blase der Nachricht. Reine Emojis, Sticker und Videonotizen
+ * haben keine Blase, Bilder eines Albums stehen als Kachel ([data-mid]) in dessen Zeile – dann über diesem Inhalt, notfalls
+ * über der Zeile. Bisher blieb die Leiste bei Nachrichten ohne Blase einfach aus.
+ */
+function reactionAnchor(m) {
+  const id = CSS.escape(m.id);
+  const row = document.querySelector(`.msg[data-id="${id}"]`);
+  return document.querySelector(`.msg [data-mid="${id}"]`) || row?.querySelector('.bubble, .big-emoji, .sticker, .vnote') || row;
+}
+
 /** Menü zu einer Nachricht – an einem Element oder an der Mausposition. */
 function openMessageMenu(m, anchor, point) {
   closeFloating();
@@ -19433,7 +19462,7 @@ function openMessageMenu(m, anchor, point) {
     const chat = currentChat();
     if (MeshNetCaps.allows(chat, 'reply')) items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || reactionAnchor(m))));
   }
   // „Im Thread antworten“ bzw. „Thread öffnen“ (Stufe 36, threadview.js) – nur, wo es Threads gibt; ältere Handys: gar nicht.
   const thread = threadActionFor(m);
@@ -23808,7 +23837,7 @@ function loadStoryMedia(s) {
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
+   startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
    COMM, showCommunities, communitiesSidebar, openCommunityInvites */
 
 /*
@@ -24563,7 +24592,8 @@ function callRow(c) {
   const chat = callChat(c);
   // Anrufe über MeshUp in MeshUp-Chats (keine Broadcast-Listen); Netz-Einzelchats nur, wenn das Handy sie anrufbar meldet
   // (canCall, Stufe 25) – dort nur Sprache.
-  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy();
+  // Gruppen mit Gruppenanrufen aus (callsOff, Stufe 56): kein „Erneut anrufen“.
+  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy() && !groupCallsOff(chat);
   const video = !c.network && !!c.video;
   const again = (e) => {
     e.stopPropagation();
@@ -31410,6 +31440,10 @@ async function startCall(chat, video, members = null) {
  */
 async function groupCallDialog(chat) {
   if (!chat?.group || callBusy() || !callsAvailable()) return;
+  if (groupCallsOff(chat)) {
+    toast(t('group_calls_off_hint'));
+    return;
+  }
   closeFloating();
   let info;
   try {
@@ -32453,6 +32487,8 @@ function callButtons(chat) {
   // Broadcast-Listen: keine Anrufe. Netz-Chats (über eine Bridge): nur Sprache, wenn das Handy sie anrufbar meldet.
   if (!chat || chat.broadcast) return [];
   if (chat.network) return netCallButtons(chat);
+  // Gruppenanrufe aus (Stufe 56, nur Admins schalten es um – in Ankündigungsgruppen zunächst aus): gar kein Knopf, auch für Admins.
+  if (groupCallsOff(chat)) return [];
   // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
   if (S.app?.connected && !canUse('calls')) {
     const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));
@@ -32479,6 +32515,11 @@ function netCallButtons(chat) {
   const out = chat.canVideo === true ? [btn('video', t('call_start_net_video', { network }), true)] : [];
   out.push(btn('call', t('call_start_net', { network }), false));
   return out;
+}
+
+/** MeshUp-Gruppe mit Gruppenanrufen aus (callsOff an „chats“, Stufe 56)? Ältere Handys schicken es nicht – dann nein. */
+function groupCallsOff(chat) {
+  return !!chat?.group && !chat.network && chat.callsOff === true;
 }
 
 /** Lässt sich der Netz-Chat bzw. Anruf-Eintrag [x] von hier anrufen (canCall vom Handy, Stufe 25)? */
@@ -35714,6 +35755,7 @@ function openReactions(m, anchor) {
     // Wie bei WhatsApp: „+“ öffnet die ganze Emoji-Auswahl (emojipicker.js).
     h('button', { class: 'more', title: t('emoji_more'), 'aria-label': t('emoji_more'), onclick: (e) => { e.stopPropagation(); openReactionPicker(m, anchor); } }, icon('add')),
   );
+  if (!anchor) return;
   anchor.closest('.msg')?.classList.add('menu-open');
   placeNear(pop, anchor, true);
 }
