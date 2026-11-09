@@ -862,6 +862,30 @@ Hilfsskript `meshup-gateway` (`pair`, `status`, `notify` als root über den Steu
 Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKEN=…`, 0600, Vorlage
 [deploy/gateway/meshup-gateway.env.example](deploy/gateway/meshup-gateway.env.example)).
 
+**Gateway-Code aktualisieren:** [deploy/gateway/deploy-src.sh](deploy/gateway/deploy-src.sh) spielt nur geänderte und
+neue Dateien aus `relay/src` ein – statt alles per `install.sh` zu kopieren:
+
+```bash
+relay/deploy/gateway/deploy-src.sh messenger --dry-run   # nur vergleichen und den Plan zeigen
+relay/deploy/gateway/deploy-src.sh messenger
+```
+
+1. Lokal muss `relay/src` committet sein (die Sicherung heißt nach dem Commit).
+2. sha256 aller Dateien unter `relay/src` und `/opt/meshup-gateway/src`; Sicherungsdateien auf dem Server (`*.bak*`,
+   `*.vor-*`) zählen nicht. Angezeigt werden geänderte, neue und Dateien, die nur auf dem Server liegen (bleiben liegen).
+   Die geänderten `.js`-Dateien prüft `node --check` lokal.
+3. Hochladen in einen Ordner unter `/root`, dort `node --check` mit dem Node des Servers – scheitert das, ändert sich nichts.
+4. Sicherung `/root/meshup-gateway.vor-<commit>-<zeit>.tar.gz` (ganzes `src`, 0600).
+5. Einspielen mit Eigentümer und Rechten der vorhandenen Datei (auf messenger `matrix:matrix 644`; neue wie
+   `src/index.js`), je Datei über eine temporäre Datei und Umbenennen.
+6. `systemctl restart meshup-gateway`, dann `is-active`, Fehlerzeilen (`journalctl -p err`) seit dem Neustart und bis zu
+   60 s warten, bis so viele „Bridge-Link … verbunden“ im Journal stehen, wie `MESHUP_GATEWAY_BRIDGE_SOCKET` in
+   `/etc/meshup-gateway.env` Sockets nennt. Scheitert eine Prüfung, endet das Skript mit 1 und nennt den Rückweg
+   (`tar -C /opt/meshup-gateway -xzf <Sicherung> && systemctl restart meshup-gateway`).
+
+Umgebung: `MESHUP_SSH`, `MESHUP_GATEWAY_BASE`, `MESHUP_GATEWAY_UNIT`, `MESHUP_BACKUP_DIR`, `MESHUP_WAIT` (Standardwerte
+im Kopf des Skripts). `package.json`, die Unit und `meshup-gateway` aktualisiert weiter `install.sh`.
+
 Zweite Bridge (Snapchat) auf `messenger` – nur Gateway-Seite, die Bridge-Instanz selbst kommt aus dem Bridge-Repo:
 
 1. Snapchat-Instanz der Bridge mit eigenem Socket `/run/meshup-bridge-snapchat/link.sock` (Modus 0660, Gruppe
