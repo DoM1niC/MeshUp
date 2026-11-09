@@ -1328,8 +1328,8 @@ function communityLeaveDialog(space, b) {
 
 /**
  * Statt der Eingabe (app.js renderComposer) der Hinweis aus MeshCommunities.writeNotice: „Nur Admins können Nachrichten senden“,
- * „Nur Admins und Moderatoren …“, „Schreiben erst ab Stufe … – du hast …“ bzw. „Du darfst in diesem Chat nicht schreiben“ –
- * dieselben Texte wie in der App, in der Pille an der Stelle des Eingabefelds.
+ * „Nur Admins und Moderatoren …“ bzw. „Kein Recht, hier zu schreiben“ (auch bei zu niedriger Matrix-Stufe – ohne Zahlen, Wunsch
+ * des Nutzers) – dieselben Texte wie in der App, in der Pille an der Stelle des Eingabefelds.
  */
 function communityLockedBar(notice = { kind: 'admins' }) {
   return h('div', { class: 'net-blocked-bar static community-locked-bar', role: 'note', 'data-notice': notice.kind }, writeNoticeText(notice));
@@ -1340,7 +1340,6 @@ function writeNoticeText(notice) {
     case 'moderators':
       return t('net_write_mods_only');
     case 'level':
-      return t('net_write_level', { need: notice.need, own: notice.own });
     case 'denied':
       return t('net_write_denied');
     default:

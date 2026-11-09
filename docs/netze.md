@@ -522,8 +522,8 @@ Wo das eigene Konto in einem Netz-Chat nicht schreiben darf, steht statt der Ein
   Admin-Rechte, verlassene bzw. entfernte Chats und bei Discord das Recht „Nachrichten senden“. Jede Änderung der Rechte
   kommt als neues `NetChat`.
 - **Texte** (en + de, wie am Computer): `sendRole` admin → „Nur Admins können Nachrichten senden“, moderator → „Nur Admins
-  und Moderatoren können Nachrichten senden“, mit Stufen ohne Rolle → „Schreiben erst ab Stufe {sendLevel} – du hast
-  {ownLevel}“, sonst „Du darfst in diesem Chat nicht schreiben“ (bei `announce` ohne `selfAdmin` notfalls „Nur Admins …“).
+  und Moderatoren können Nachrichten senden“, sonst (auch mit Stufen ohne Rolle, ohne Zahlen) „Kein Recht, hier zu
+  schreiben“ (bei `announce` ohne `selfAdmin` notfalls „Nur Admins …“).
   Ohne `readOnly` bleibt es beim bisherigen „Nur Admins …“ bei `announce` ohne `selfAdmin` (community.v1).
 - **Anzeige**: Der Hinweis steht als Pille an der Stelle des Eingabefelds (gleiche Fläche, Rundung und Höhe wie die
   Eingabeleiste, Schloss vorn, M3 Expressive) – ohne Anhängen, Kamera, Aufnahme und Emoji. Dieselbe Pille zeigen jetzt alle

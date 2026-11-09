@@ -29,10 +29,10 @@ object NetWriteAccess {
         /** „Nur Admins und Moderatoren können Nachrichten senden“ (Matrix: Schreibstufe 50). */
         data object AdminsAndModerators : Notice
 
-        /** „Schreiben erst ab Stufe [need] – du hast [own]“ (Matrix: andere Stufen, etwa 25 oder 75). */
+        /** Matrix: andere Stufe nötig (etwa 25 oder 75; [need], [own]) – angezeigt wie [NotAllowed], ohne Zahlen. */
         data class Level(val need: Int, val own: Int) : Notice
 
-        /** „Du darfst in diesem Chat nicht schreiben“ (verlassen, stummgeschaltet, Recht im Netz fehlt). */
+        /** „Kein Recht, hier zu schreiben“ (verlassen, stummgeschaltet, Recht im Netz fehlt). */
         data object NotAllowed : Notice
     }
 

@@ -2847,13 +2847,17 @@ private fun BottomNotice(text: String, icon: ImageVector = Icons.Outlined.Lock, 
     }
 }
 
-/** Text des Hinweises, wenn ich im Netz-Chat nicht schreiben darf (networks.NetWriteAccess, Bridge-Link 1.25). */
+/**
+ * Text des Hinweises, wenn ich im Netz-Chat nicht schreiben darf (networks.NetWriteAccess, Bridge-Link 1.25). Zu niedrige
+ * Matrix-Stufe schlicht als „Kein Recht, hier zu schreiben“ – ohne Zahlen.
+ */
 @Composable
 private fun writeNoticeText(n: eu.threedns.meshup.networks.NetWriteAccess.Notice): String = when (n) {
     eu.threedns.meshup.networks.NetWriteAccess.Notice.AdminsOnly -> stringResource(R.string.community_admins_only_notice)
     eu.threedns.meshup.networks.NetWriteAccess.Notice.AdminsAndModerators -> stringResource(R.string.net_write_mods_only)
-    is eu.threedns.meshup.networks.NetWriteAccess.Notice.Level -> stringResource(R.string.net_write_level, n.need, n.own)
-    eu.threedns.meshup.networks.NetWriteAccess.Notice.NotAllowed -> stringResource(R.string.net_write_denied)
+    is eu.threedns.meshup.networks.NetWriteAccess.Notice.Level,
+    eu.threedns.meshup.networks.NetWriteAccess.Notice.NotAllowed,
+    -> stringResource(R.string.net_write_denied)
 }
 
 /**

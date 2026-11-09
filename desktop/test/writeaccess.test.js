@@ -59,10 +59,8 @@ test('Texte wie in der App (de und en)', () => {
   const en = i18n('en-US');
   assert.equal(de('community_admins_only'), 'Nur Admins können Nachrichten senden');
   assert.equal(de('net_write_mods_only'), 'Nur Admins und Moderatoren können Nachrichten senden');
-  assert.equal(de('net_write_level', { need: 75, own: 25 }), 'Schreiben erst ab Stufe 75 – du hast 25');
-  assert.equal(de('net_write_denied'), 'Du darfst in diesem Chat nicht schreiben');
+  assert.equal(de('net_write_denied'), 'Kein Recht, hier zu schreiben');
   assert.equal(en('community_admins_only'), 'Only admins can send messages');
   assert.equal(en('net_write_mods_only'), 'Only admins and moderators can send messages');
-  assert.equal(en('net_write_level', { need: 0, own: -1 }), 'Sending needs power level 0 – you have -1');
-  assert.equal(en('net_write_denied'), 'You can’t send messages in this chat');
+  assert.equal(en('net_write_denied'), 'You don’t have permission to write here');
 });

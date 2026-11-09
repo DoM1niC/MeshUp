@@ -330,8 +330,7 @@
     community_admins_only: 'Only admins can send messages',
     // Stufe 49: Schreibrechte in Netz-Chats (Bridge-Link 1.25) – wie in der App.
     net_write_mods_only: 'Only admins and moderators can send messages',
-    net_write_level: 'Sending needs power level {need} – you have {own}',
-    net_write_denied: 'You can’t send messages in this chat',
+    net_write_denied: 'You don’t have permission to write here',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
     community_new_hint_mesh: 'Without a server: an announcement group for all members is created automatically – only admins post there. You can add groups afterwards.',
@@ -1675,8 +1674,7 @@
     community_admins_only: 'Nur Admins können Nachrichten senden',
     // Stufe 49: Schreibrechte in Netz-Chats (Bridge-Link 1.25) – wie in der App.
     net_write_mods_only: 'Nur Admins und Moderatoren können Nachrichten senden',
-    net_write_level: 'Schreiben erst ab Stufe {need} – du hast {own}',
-    net_write_denied: 'Du darfst in diesem Chat nicht schreiben',
+    net_write_denied: 'Kein Recht, hier zu schreiben',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
     community_new_hint_mesh: 'Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.',

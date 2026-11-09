@@ -10,8 +10,8 @@ import eu.threedns.meshup.networks.NetWriteAccess
  *
  * Netz-Chats in „chats“ tragen [chatFields]: `readOnly` (true = Hinweis statt Eingabe, false = Eingabe) und bei true
  * `writeNotice` – "admins" („Nur Admins können Nachrichten senden“), "moderators" („Nur Admins und Moderatoren …“), "level"
- * („Schreiben erst ab Stufe {sendLevel} – du hast {ownLevel}“, Matrix) bzw. "denied" („Du darfst in diesem Chat nicht
- * schreiben“) –, bei "level" dazu `sendLevel` und `ownLevel`. An anderen Chats fehlt alles (MeshUp-Gruppen: `announce` seit
+ * (Matrix, andere Stufe nötig) bzw. "denied" – beide zeigt der Computer als „Kein Recht, hier zu schreiben“ –, bei "level"
+ * dazu `sendLevel` und `ownLevel`. An anderen Chats fehlt alles (MeshUp-Gruppen: `announce` seit
  * Stufe 47). Ältere Handys schicken kein `readOnly` – der Computer bleibt dann bei `announce`/`selfAdmin` (Stufe 46).
  */
 internal object DesktopWriteAccess {

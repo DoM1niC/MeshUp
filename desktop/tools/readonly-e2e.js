@@ -8,8 +8,7 @@
  *
  *  - WhatsApp-Gruppe mit „nur Admins senden“ (writeNotice admins, announce): „Nur Admins können Nachrichten senden“,
  *  - Matrix-Raum mit Schreibstufe 50 (moderators): „Nur Admins und Moderatoren können Nachrichten senden“,
- *  - Matrix-Raum mit Schreibstufe 75 (level): „Schreiben erst ab Stufe 75 – du hast 25“,
- *  - Telegram-Kanal (denied): „Du darfst in diesem Chat nicht schreiben“,
+ *  - Matrix-Raum mit Schreibstufe 75 (level) und Telegram-Kanal (denied): schlicht „Kein Recht, hier zu schreiben“,
  *  - readOnly false trotz announce: die Eingabe; ein neuer Stand vom Handy schaltet live um (Hinweis ↔ Eingabe),
  *  - ältere Handy-App (Stufe 48, ohne readOnly): wie bisher „Nur Admins …“ bei announce ohne selfAdmin.
  *
@@ -229,10 +228,10 @@ async function main() {
     c = await open('x:ac8bed5d:mx-mod');
     check('Matrix Stufe 50: Admins und Moderatoren', noticeOnly(c, 'Nur Admins und Moderatoren können Nachrichten senden', 'moderators'), JSON.stringify(c));
     c = await open('x:ac8bed5d:mx-75');
-    check('Matrix Stufe 75: mit den Zahlen', noticeOnly(c, 'Schreiben erst ab Stufe 75 – du hast 25', 'level'), JSON.stringify(c));
+    check('Matrix Stufe 75: ohne Zahlen, schlicht kein Recht', noticeOnly(c, 'Kein Recht, hier zu schreiben', 'level'), JSON.stringify(c));
     await page.shot(shots, 'readonly-desktop-02-stufe');
     c = await open('x:ac8bed5d:tg-kanal');
-    check('Telegram-Kanal: allgemein', noticeOnly(c, 'Du darfst in diesem Chat nicht schreiben', 'denied'), JSON.stringify(c));
+    check('Telegram-Kanal: allgemein', noticeOnly(c, 'Kein Recht, hier zu schreiben', 'denied'), JSON.stringify(c));
     c = await open('x:ac8bed5d:mx-frei');
     check('readOnly false trotz announce: die Eingabe', c.notice === null && c.input, JSON.stringify(c));
 
