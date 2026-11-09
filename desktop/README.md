@@ -136,6 +136,11 @@ Was geht:
   erst ab Stufe … – du hast …“, sonst „Du darfst in diesem Chat nicht schreiben“ (ab Funktionsstufe 49 des Handys:
   `readOnly`, `writeNotice`, `sendLevel`, `ownLevel` an „chats“; Bridge-Link 1.25 `readonly.v1`). Ältere Handys: wie
   bisher „Nur Admins …“ in Gruppen mit `announce`
+- **Mitglieder einer Community** (ab Funktionsstufe 50 des Handys, `src/renderer/communities.js`): auf der Seite der
+  Community „Mitglieder einladen“ (Kontakte hinzufügen, Einladungslink kopieren bzw. zurücksetzen – nur, was das Netz
+  kann) und „N Mitglieder“ mit Kennzeichen „Admin“/„Moderator“ und „Alle ansehen“ mit Suche; Klick auf ein Mitglied →
+  „Nachricht an …“ bzw. „Info anzeigen“. MeshUp-, WhatsApp- und Matrix-Communitys (Bridge-Link 1.26
+  `communitymembers.v1`); „community“ mit `members`, `addMembers`, `inviteLink`, `memberChat`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
