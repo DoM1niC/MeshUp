@@ -180,7 +180,8 @@ async function main() {
     check('Übersicht: Ankündigungen zuerst, dann die Gruppe', titles.join('|') === 'Ankündigungen|Sonntagslauf', titles.join('|'));
     check('Übersicht: ungelesen an den Ankündigungen', (await page.eval(`document.querySelector('#community-list [data-chat="${ANN}"] .badge')?.textContent`)) === '2');
     await waitFor('Netze für „Neue Community“', () => last('networks'), 4000).catch(() => false);
-    check('„Neue Community“ aktiv (MeshUp geht immer)', await page.eval("document.querySelector('.community-new')?.disabled === false"));
+    // Die Antwort auf „networks“ kommt etwas nach der Anfrage – auf den neu gezeichneten Knopf warten.
+    check('„Neue Community“ aktiv (MeshUp geht immer)', await waitFor('Knopf aktiv', () => page.eval("document.querySelector('.community-new')?.disabled === false"), 3000).catch(() => false));
     await page.shot(shots, 'meshcommunity-01-uebersicht');
 
     // Seite der Community.
