@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -162,12 +163,17 @@ fun ChatListOrderScreen() {
                         val name = if (builtin != null) stringResource(builtin.label) else list!!.name
                         val off = builtin != null && id in hidden
                         Row(
-                            settingsItemSurface()
+                            // Verschieben VOR der Fläche (settingsItemSurface schneidet mit clip auf die Zeile zu): sonst blieb
+                            // die Fläche stehen und der verschobene Inhalt wurde an der alten Stelle abgeschnitten – beim Ziehen
+                            // standen nur leere Felder da.
+                            Modifier
                                 .zIndex(if (dragged) 1f else 0f)
                                 .graphicsLayer {
                                     translationY = if (dragged) dragOffset else shown
                                     shadowElevation = lift.toPx()
+                                    shape = RoundedCornerShape(4.dp)
                                 }
+                                .then(settingsItemSurface())
                                 .height(RowHeight)
                                 .semantics {
                                     customActions = buildList {
