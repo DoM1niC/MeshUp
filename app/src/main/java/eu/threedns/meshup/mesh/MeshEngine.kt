@@ -144,6 +144,8 @@ data class EnvelopeArrival(
     val expiresAt: Long = 0,
     val mailbox: Boolean = false,
     val ack: ByteArray? = null,
+    /** Sammel-Ablage: der Blob, der mit dem Umschlag aus dem Postfach kam (Payload.Shared, mesh.SharedContent). */
+    val blob: ByteArray? = null,
 )
 
 /** Was mit einem Umschlag aus dem Postfach geschieht ([MeshEngine.receiveFromMailbox]): bestätigen (der Node löscht) oder liegen lassen. */
@@ -331,6 +333,10 @@ class MeshEngine(
 
     /** Fremde Bytes des Tarnabrufs über Verbindungen, die nicht in der Nähe sind ([CoverRules.Budget]). */
     private val coverBudget = CoverRules.Budget()
+
+    /** Eben per Sammel-Ablage abgelegt (mesh.FanStore.recentlyFanned): vorerst nicht über einen Tunnel. Setzt der AppContainer. */
+    @Volatile
+    var deferRemote: (String) -> Boolean = { false }
 
     /** Läuft das Standardnetz gerade über eine getaktete Verbindung (Mobilfunk)? Setzt der AppContainer. */
     @Volatile
@@ -1197,8 +1203,11 @@ class MeshEngine(
         callbacks.presenceFor(s.key)?.let { s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), it)) }
         if (!s.link.initiator) s.send(FrameType.ABOUT, Codec.cbor.encodeToByteArray(AboutSignal.serializer(), callbacks.aboutFor(s.key)))
         val now = System.currentTimeMillis()
-        // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar.
-        val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
+        // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar. Über den Mesh-Node nicht, was
+        //    eben per Sammel-Ablage ins Postfach ging (der Empfänger holt es gerade dort, mesh.FanStore) – sonst trüge der Tunnel
+        //    den ganzen Inhalt doch noch einmal.
+        val direct = envelopes.idsForTag(s.tag, now).let { ids -> if (s.kind.nearby) ids else ids.filterNot(deferRemote) }
+            .take(DIRECT_PUSH_LIMIT).toSet()
         direct.forEach { sendEnvelope(s, it) }
         // 2. Inventar: Weiterleitende holen sich alles, die anderen nur, was an eines
         //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen). Fremde Umschläge (zum Weiterreichen) nur an
@@ -1488,7 +1497,7 @@ class MeshEngine(
      * öffnen, verarbeiten, quittieren (DONE an alle verbundenen Geräte; dem Absender bringt der Zustellweg die Quittung mit).
      * Liegen bleibt er nur, wenn die Verarbeitung gerade nicht geht ([MailboxIntake.HELD]).
      */
-    suspend fun receiveFromMailbox(bytes: ByteArray): MailboxIntake {
+    suspend fun receiveFromMailbox(bytes: ByteArray, blob: ByteArray? = null): MailboxIntake {
         val envelope = runCatching { Envelope.decode(bytes) }.getOrNull() ?: return MailboxIntake.INVALID
         val id = envelope.id.toHex()
         val now = System.currentTimeMillis()
@@ -1506,7 +1515,7 @@ class MeshEngine(
             val senderDevice = opened.senderKey.toHex()
             val arrival = EnvelopeArrival(
                 id, TransportKind.RELAY, fromSender = false, hops = envelope.hops, expiresAt = envelope.expiresAt,
-                mailbox = true, ack = opened.ackSecret,
+                mailbox = true, ack = opened.ackSecret, blob = blob,
             )
             val processed = runCatching { callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival) }
             if (processed.isFailure) {

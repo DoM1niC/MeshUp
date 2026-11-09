@@ -397,6 +397,12 @@ class AppContainer(val app: Application) {
      * Postfach auf dem Mesh-Node: Umschläge an nicht erreichbare Kontakte beim Node ihres Geräts ablegen, die eigenen beim eigenen
      * abholen (mesh.Mailbox, relay/src/mailbox.js).
      */
+    /**
+     * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): Inhalte an mehrere Geräte einmal verschlüsselt im Speicher – die Mailbox legt
+     * sie für nicht verbundene Geräte gesammelt ab (mbox-fan).
+     */
+    private val fans = eu.threedns.meshup.mesh.FanStore()
+
     val mailbox = eu.threedns.meshup.mesh.Mailbox(
         engine,
         relay,
@@ -405,6 +411,8 @@ class AppContainer(val app: Application) {
         repository.peerNodes,
         app.getSharedPreferences(eu.threedns.meshup.mesh.Mailbox.PREFS, android.content.Context.MODE_PRIVATE),
         appScope,
+        fans = fans,
+        sealShared = { ref -> outbox.sealShared(ref) },
     )
 
     /** „Zuletzt online“ beim Schließen in die Postfächer der Kontakte der letzten Einzelchats (data.SeenNotes). */
@@ -601,6 +609,11 @@ class AppContainer(val app: Application) {
             repository.announceNodes(eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes))
         }
         outbox.mailboxHints = { contact -> mailbox.hintsFor(contact) }
+        // Sammel-Ablage: Outbox merkt sich gemeinsame Inhalte, die Engine schickt eben Abgelegtes nicht noch über einen Tunnel.
+        outbox.fans = fans
+        engine.deferRemote = { id -> fans.recentlyFanned(id) }
+        repository.hintedAdmins = { mailbox.hintedAdmins() }
+        repository.markHinted = { keys -> mailbox.markHinted(keys) }
         incoming.mailboxAcks = { acks -> engine.confirmAcks(acks) }
         mailbox.start()
         // Push ohne „Dauerhaft verbunden“ verteilt jetzt auch die Adresse: einmal das Profil neu, damit Kontakte sie bekommen.

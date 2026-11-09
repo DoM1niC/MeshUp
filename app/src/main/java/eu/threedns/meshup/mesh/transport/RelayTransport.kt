@@ -181,7 +181,12 @@ class RelayTransport(
         val guest: Boolean,
         val session: Long,
         val slots: Boolean = false,
+        /** Sammel-Ablage (mbox.fan): Grenzen des Nodes; null = kann er nicht (ältere Nodes). */
+        val fan: FanLimits? = null,
     )
+
+    /** Grenzen einer Sammel-Ablage laut Node: Einträge je Anfrage, Blob, kleiner Umschlag, ganze Nachricht (Zeichen). */
+    class FanLimits(val items: Int, val blob: Int, val env: Int, val message: Int)
 
     private val _mailboxNodes = MutableStateFlow<Map<String, MailboxNode>>(emptyMap())
 
@@ -923,7 +928,13 @@ private fun RelayControl.mailboxNode(node: String, guest: Boolean, session: Long
     val slots = (mbox?.get("slots") as? JsonPrimitive)?.booleanOrNull == true
     val hosts = ((info["wake"] as? JsonObject)?.get("hosts") as? JsonArray)
         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }?.toSet().orEmpty()
-    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session, slots)
+    val fan = (mbox?.get("fan") as? JsonObject)?.let { f ->
+        fun int(k: String) = (f[k] as? JsonPrimitive)?.intOrNull ?: 0
+        // Nachrichten liest die App bis 1,25 MiB, der Node nimmt Sammel-Ablagen bis zu seiner Grenze an.
+        RelayTransport.FanLimits(int("items").coerceIn(0, 4096), int("blob").coerceIn(0, 768 * 1024), int("env"), int("message").coerceIn(0, 4 * 1024 * 1024))
+            .takeIf { it.items > 0 && it.blob > 0 && it.message > 0 }
+    }
+    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session, slots, fan)
 }
 
 /** Schreibweise der Nodes für das Postfach: wie in den Hinweisen der Gegenüber (mesh.NodeHints.normalize), sonst unverändert. */

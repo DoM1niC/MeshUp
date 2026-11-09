@@ -417,10 +417,15 @@ class IncomingHandler(
         }
         // Mehrgeräte-Hülle: Der Absender hat für jedes unserer Geräte einen eigenen Umschlag versiegelt – das ist
         // unserer, der Inhalt steckt darin.
-        val content = DeviceEnvelopes.unwrap(decoded) ?: run {
+        val unwrapped = DeviceEnvelopes.unwrap(decoded) ?: run {
             Log.w(TAG, "Unlesbarer Inhalt in Mehrgeräte-Hülle von ${senderDevice.take(8)}")
             return
         }
+        // Sammel-Ablage: Der Inhalt liegt im Blob, der mit dem Umschlag aus dem Postfach kam – er gilt wie direkt von diesem
+        // Absender; Zustellweg und Grabstein für den gewöhnlichen Umschlag, den er ersetzt.
+        val shared = (unwrapped as? Payload.Shared)?.let { openShared(it, arrival, senderDevice, pseudonym) ?: return }
+        val content = shared?.content ?: unwrapped
+        @Suppress("NAME_SHADOWING") val arrival = shared?.arrival ?: arrival
         // Eigenes Konto (andere eigene Geräte der aktuellen Liste): Geräteliste, Abmeldung eines Zweitgeräts, Abgleich
         // eigener Nachrichten und Brücke vom Hauptgerät. Nie für Pseudonyme.
         if (repo.identities.isMine(senderKey)) {
@@ -459,6 +464,34 @@ class IncomingHandler(
             // Mehrgeräte Phase 7: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
             pseudonymFanout?.forward(recipientKey, senderKey, content)
         }
+        // Erst nach der Verarbeitung: Kommt der gewöhnliche Umschlag noch direkt, geht nur die Quittung zurück.
+        shared?.replaced?.let { (id, ack) -> db.tombstones().insert(eu.threedns.meshup.data.db.TombstoneEntity(id, ack, System.currentTimeMillis(), arrival.expiresAt)) }
+    }
+
+    /** Geöffnete Sammel-Ablage: [content] aus dem Blob, [arrival] für den Zustellweg, [replaced] = ersetzter Umschlag (ID, Quittung). */
+    private class OpenedShared(val content: Payload, val arrival: EnvelopeArrival, val replaced: Pair<String, ByteArray>?)
+
+    /**
+     * Sammel-Ablage ([Payload.Shared], docs/plan-sender-keys.md Etappe 1): Blob prüfen (ID, Größe, Schlüssel) und öffnen. Ersetzt sie
+     * einen gewöhnlichen Umschlag, der schon da war (Grabstein), ist nichts mehr zu tun (null – der kleine wird trotzdem quittiert).
+     * Sonst meldet der Zustellweg den gewöhnlichen samt Quittungsgeheimnis: Der Absender verwirft ihn damit wie nach jeder Quittung.
+     * Nie für Pseudonyme, nie ohne Blob, nie verschachtelt.
+     */
+    private suspend fun openShared(s: Payload.Shared, arrival: EnvelopeArrival, senderDevice: String, pseudonym: Boolean): OpenedShared? {
+        if (pseudonym) return null
+        val blob = arrival.blob ?: run {
+            Log.w(TAG, "Sammel-Ablage von ${senderDevice.take(8)} ohne Blob – verworfen")
+            return null
+        }
+        val inner = eu.threedns.meshup.mesh.SharedContent.open(s, blob)?.let { eu.threedns.meshup.mesh.SharedContent.innerOf(it) } ?: run {
+            Log.w(TAG, "Blob der Sammel-Ablage von ${senderDevice.take(8)} passt nicht – verworfen")
+            return null
+        }
+        val replaces = s.replaces?.takeIf { it.size == 16 }?.toHex()
+        val ack = s.ack?.takeIf { it.size == 32 }
+        if (replaces == null || ack == null) return OpenedShared(inner, arrival, null)
+        if (db.tombstones().get(replaces) != null) return null
+        return OpenedShared(inner, arrival.copy(envelopeId = replaces, ack = ack), replaces to ack)
     }
 
     /**
@@ -568,6 +601,8 @@ class IncomingHandler(
             is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
             is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.OwnChatList, is Payload.PseudonymSync -> Unit
+            // Sammel-Ablage: schon in onEnvelopeOpened geöffnet – verschachtelt bzw. ohne Blob (Brücke, Abgleich) gilt sie nicht.
+            is Payload.Shared -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
@@ -1406,6 +1441,11 @@ class IncomingHandler(
         // Aus der Ankündigungsgruppe einer Community entfernt (MeshCommunities.removeMember): dann auch aus der Community.
         if (!own && !iAmMember && existing?.active == true && self == myKey) {
             runCatching { communities?.removedFrom(u.groupId) }.onFailure { Log.w(TAG, "Community nach dem Entfernen nicht aufgeräumt", it) }
+        }
+        // Sammel-Ablage: Die Admins brauchen unser Postfach (samt „shared“), um uns Ankündigungen und Stände gesammelt abzulegen –
+        // einmal je Admin, danach mit jeder Änderung (ChatRepository.shareMailboxWithAdmins). Nie unter Pseudonym.
+        if (!own && iAmMember && self == myKey) {
+            runCatching { repo.shareMailboxWithAdmins(admins) }.onFailure { Log.w(TAG, "Postfach an die Admins von ${u.groupId.take(8)}", it) }
         }
 
         val by = memberLabel(senderKey, newMembers, anonymous)

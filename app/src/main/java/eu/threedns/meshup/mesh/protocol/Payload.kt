@@ -646,6 +646,29 @@ sealed class Payload {
     data class Route(val entries: List<RouteInfo>) : Payload()
 
     /**
+     * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1, mesh.SharedContent): Derselbe Inhalt an viele Geräte liegt **einmal**
+     * verschlüsselt als Blob im Postfach des Mesh-Nodes; dieser kleine Inhalt im Umschlag an dieses Gerät nennt die Blob-ID
+     * ([blob], SHA-256 des Blobs, 16 Byte), seinen Schlüssel ([key], 32 Byte, gilt nur für diesen Blob) und die Größe. Der Blob
+     * kommt beim Abholen mit dem Umschlag (mbox-item.blob); sein Inhalt gilt als vom Absender dieses Umschlags – wie die Hülle
+     * selbst nie verschachtelt.
+     *
+     * [replaces] und [ack]: Der Absender hat denselben Inhalt auch als gewöhnlichen Umschlag an dieses Gerät im Postausgang (die
+     * Wahrheit, falls die Sammel-Ablage verloren geht) – dessen ID und Quittungsgeheimnis. Der Empfänger merkt ihn sich als
+     * zugestellt (Grabstein mit Geheimnis: kommt er später doch direkt, geht nur die Quittung zurück) und meldet ihn im
+     * Zustellweg mit diesem Geheimnis – so verwirft ihn der Absender wie nach jeder Quittung (✓✓). Nur an Geräte, deren
+     * Postfach-Hinweis [MailboxHint.shared] nennt; ältere Versionen sehen es nie (sie verwürfen es still und quittierten).
+     */
+    @Serializable
+    @SerialName("shared")
+    data class Shared(
+        @ByteString val blob: ByteArray,
+        @ByteString val key: ByteArray,
+        val size: Int,
+        @ByteString val replaces: ByteArray? = null,
+        @ByteString val ack: ByteArray? = null,
+    ) : Payload()
+
+    /**
      * Mehrgeräte Phase 3: Abgleich zwischen den eigenen Geräten. Gilt nur von Geräten der eigenen aktuellen Liste – nie
      * von Kontakten; ältere Versionen sehen es nie (eigene Geräte haben mindestens Phase 2 und verwerfen den unbekannten
      * Typ still).
@@ -1541,6 +1564,11 @@ data class MailboxHint(
     @ByteString val id: ByteArray,
     @ByteString val label: ByteArray,
     @ByteString val token: ByteArray,
+    /**
+     * Dieses Gerät nimmt in diesem Postfach Sammel-Ablagen an ([Payload.Shared], Blob beim Abholen) – nur dann legt der Absender
+     * dort per mbox-fan ab. Ältere Versionen nennen es nicht (false) und bekommen weiter gewöhnliche Umschläge.
+     */
+    val shared: Boolean = false,
 )
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
@@ -1874,10 +1902,16 @@ data class Hello(
          */
         const val FEATURE_COMMUNITY_INVITES = 1024
 
+        /**
+         * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): versteht [Payload.Shared] samt Blob aus dem Postfach. Maßgeblich für den
+         * Absender ist der Postfach-Hinweis des Geräts ([MailboxHint.shared]) – das Merkmal im Hello sagt es zusätzlich.
+         */
+        const val FEATURE_SHARED_CONTENT = 2048
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
             FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES or
-            FEATURE_COMMUNITY_INVITES
+            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT
     }
 }
 

@@ -282,3 +282,16 @@ test('Sammel-Ablage an 255 Postfächer: eine Anfrage, ein Blob – statt 255 Abl
   // Belegung am Node: ein Foto plus 255 kleine Umschläge (~0,5 KB) statt 255 × 250 KB.
   assert.ok(relay.mailbox.total < photo.length + 255 * 1024, `${relay.mailbox.total} Byte`);
 });
+
+test('Blob-ID wie in der App (gemeinsamer Vektor mit SharedContentTest.kt): SHA-256 des Blobs, gerechnet vom Node', async (t) => {
+  // App: ChaCha20-Poly1305, Schlüssel 32 × 0x01, Nonce 0, AD „MeshUp-shared/1“, Inhalt „MeshUp-shared-vector“.
+  const cipher = crypto.createCipheriv('chacha20-poly1305', Buffer.alloc(32, 1), Buffer.alloc(12), { authTagLength: 16 });
+  cipher.setAAD(Buffer.from('MeshUp-shared/1'));
+  const blob = Buffer.concat([cipher.update(Buffer.from('MeshUp-shared-vector')), cipher.final(), cipher.getAuthTag()]);
+  assert.equal(blob.toString('hex'), '4c423eb9bb223bb16c9a1be8ca892d378aff007d7dc5e2d071beeabf1cf025177d8910bb');
+  const { relay, port } = await start(t);
+  const sender = await client(t, port);
+  const [m] = await members(t, port, 1, sender);
+  await sender.request({ t: 'mbox-fan', blob: blob.toString('base64'), items: [item(m, sender).entry] });
+  assert.deepEqual([...relay.mailbox.blobs.keys()], ['136331057c609e3ef21db49e4a1d706e']);
+});

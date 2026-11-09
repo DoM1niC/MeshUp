@@ -684,7 +684,8 @@ class MeshCommunities(
         val ids = mutableListOf<String>()
         for (r in recipients) {
             val payload = if (imagesChanged || r in imagesFor) withImages else state
-            ids += runCatching { outbox.sealWithProfile(r, payload, sender = repo.identities.main).all }.getOrDefault(emptyList())
+            // Derselbe Stand an viele: für die Sammel-Ablage merken (mesh.FanStore).
+            ids += runCatching { outbox.sealWithProfile(r, payload, sender = repo.identities.main, fan = recipients.size >= eu.threedns.meshup.mesh.FanPlan.MIN_ITEMS).all }.getOrDefault(emptyList())
         }
         // Eigene Geräte: mit Bildern (falls neu) und den Vertrauensdaten – dort zählt nur die Version.
         ids += runCatching { outbox.syncOwn(id, if (imagesChanged) withImages else state) }.getOrDefault(emptyList())

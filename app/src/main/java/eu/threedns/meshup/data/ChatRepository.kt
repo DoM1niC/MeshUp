@@ -412,12 +412,52 @@ class ChatRepository(
         val bridges = db.net().bridges().mapTo(HashSet()) { it.key }
         val version = System.currentTimeMillis()
         val ids = mutableListOf<String>()
+        val done = HashSet<String>()
         for (c in contacts.observeAll().first()) {
             if (c.blocked || identities.isMine(c.key) || !NetIds.isKey(c.key) || c.key in bridges) continue
             if (!c.saved && c.profileSentVersion <= 0) continue
             // Mit den eigenen Postfächern samt Ablage-Token nur für ihn (mesh.Mailbox).
             ids += outbox.seal(c.key, Payload.Nodes(nodes, version, outbox.mailboxHintsFor(c.key)), messageId = Outbox.RECEIPT_TAG)
+            done += c.key
         }
+        // Admins unserer Gruppen, denen wir das Postfach genannt haben (shareMailboxWithAdmins): auch ohne Profil.
+        for (a in hintedAdmins()) {
+            if (a in done || identities.isMine(a) || !NetIds.isKey(a) || contacts.get(a)?.blocked == true) continue
+            ids += outbox.seal(a, Payload.Nodes(nodes, version, outbox.mailboxHintsFor(a)), messageId = Outbox.RECEIPT_TAG)
+        }
+        outbox.announce(ids)
+    }
+
+    /** Admins, denen wir unser Postfach genannt haben (mesh.Mailbox.hintedAdmins) – setzt der AppContainer. */
+    var hintedAdmins: () -> Set<String> = { emptySet() }
+    var markHinted: (Collection<String>) -> Unit = {}
+
+    /**
+     * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): Wer eine Gruppe verwaltet, legt Ankündigungen und Gruppenstände nur in
+     * Postfächer, deren Hinweis er hat – bisher nur von Mitgliedern, die ihm ihr Profil schickten (meist nur dem Admin, der sie
+     * aufnahm). Deshalb nennt ein Mitglied jedem Admin seiner Gruppen einmal seine Postfächer ([Payload.Nodes], als Bestätigung:
+     * ohne Weckruf); Änderungen bekommen sie danach mit [announceNodes]. Nicht an Blockierte, nicht mit ausgeschaltetem Postfach,
+     * nicht an Admins, die schon unser Profil (samt Hinweis) haben.
+     */
+    suspend fun shareMailboxWithAdmins(admins: Collection<String>) {
+        val s = settings.settings.value
+        if (!s.mailboxEnabled || !s.meshNodesEnabled) return
+        val known = hintedAdmins()
+        val nodes = eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes)
+        val version = System.currentTimeMillis()
+        val ids = mutableListOf<String>()
+        val sent = mutableListOf<String>()
+        for (a in admins.distinct()) {
+            if (a in known || identities.isMine(a) || !NetIds.isKey(a)) continue
+            val c = contacts.get(a)
+            if (c?.blocked == true || (c != null && c.profileSentVersion > 0)) continue
+            val hints = outbox.mailboxHintsFor(a)
+            if (hints.isNullOrEmpty()) continue
+            ids += outbox.seal(a, Payload.Nodes(nodes, version, hints), messageId = Outbox.RECEIPT_TAG)
+            sent += a
+        }
+        if (sent.isEmpty()) return
+        markHinted(sent)
         outbox.announce(ids)
     }
 
@@ -3637,7 +3677,9 @@ class ChatRepository(
                 update = listOf(update.copy(community = community), update.copy(community = community.copy(avatar = null)))
                     .firstOrNull { PayloadBudget.fits(it) } ?: update
             }
-            all += outbox.sealWithProfile(r, update, sender = sender).all
+            // Derselbe Stand an viele: für die Sammel-Ablage merken (mesh.FanStore) – Admins (Einladungsgeheimnis) und neue
+            // Mitglieder (Bilder) bekommen ihren eigenen.
+            all += outbox.sealWithProfile(r, update, sender = sender, fan = members.size > 2).all
         }
         // Die eigenen anderen Geräte sind als dasselbe Konto (bzw. Pseudonym) Mitglied – sie bekommen den Stand wie ein
         // Admin (mit Einladungsgeheimnis), neue Bilder mit.

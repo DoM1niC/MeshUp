@@ -61,8 +61,14 @@ import java.util.concurrent.ConcurrentHashMap
  * höchstens einmal; was doch noch direkt ankommt, verwirft der Empfänger über seine ID (Grabstein). Abgelegt = ✓ wie „an ein
  * Gerät übergeben“ ([onDeposited]).
  *
- * Gespeichert (SharedPreferences [prefs]): das Geheimnis, die eingerichteten Postfächer (Node → Schlüssel des Nodes, Kennung) und
- * was den Kontakten zuletzt gemeldet wurde. Ins Log kommen nur Anzahlen und Rechnernamen der Nodes, keine Schlüssel oder Kennungen.
+ * Sammel-Ablage ([fans], Node-Fähigkeit `fan`, docs/plan-sender-keys.md Etappe 1): Umschläge mit demselben Inhalt an mehrere
+ * Geräte (Gruppe, Stand), deren Postfach-Hinweis es erlaubt, gehen in **einer** Anfrage je Node (mbox-fan): einmal der Blob, je Gerät
+ * ein kleiner Umschlag ([Outbox.sealShared]) – und das sofort, nicht erst nach einer Minute: Wer am Node ist, hört „neu“ und holt
+ * gleich ab, statt dass ein Tunnel je Gerät den ganzen Inhalt trägt. Alles andere wie bisher einzeln. Abholen: Der Blob kommt mit dem
+ * Eintrag und geht samt Umschlag an die Engine ([MeshEngine.receiveFromMailbox]).
+ *
+ * Gespeichert (SharedPreferences [prefs]): das Geheimnis, die eingerichteten Postfächer (Node → Schlüssel des Nodes, Kennung),
+ * was den Kontakten zuletzt gemeldet wurde und welchen Gruppen-Admins wir unsere Postfächer genannt haben ([hintedAdmins]). Ins Log kommen nur Anzahlen und Rechnernamen der Nodes, keine Schlüssel oder Kennungen.
  */
 class Mailbox(
     private val engine: MeshEngine,
@@ -72,6 +78,10 @@ class Mailbox(
     private val peerNodes: PeerNodes,
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
+    /** Sammel-Ablage: Inhalte an mehrere Geräte (null = aus). */
+    private val fans: FanStore? = null,
+    /** Sammel-Ablage: kleiner Umschlag zu einem Verweis (data.Outbox.sealShared). */
+    private val sealShared: (suspend (FanStore.Ref) -> ByteArray?)? = null,
 ) {
     /** Umschlag liegt im Postfach – Häkchen und Zustellweg (IncomingHandler.onEnvelopeDeposited). */
     var onDeposited: (suspend (envelopeId: String, hops: Int) -> Unit)? = null
@@ -210,13 +220,16 @@ class Mailbox(
                         put("afterAt", at)
                     }
                 }
+                val blobs = HashMap<String, ByteArray>()
                 val done = relay.mailboxCall(node, message, "mbox-fetched") { m ->
                     if (m.str("t") != "mbox-item") return@mailboxCall
                     val id = m.str("id") ?: return@mailboxCall
                     val bytes = m.str("env")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() } ?: return@mailboxCall
+                    // Sammel-Ablage: der Blob kommt mit dem Eintrag.
+                    m.str("blob")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }?.let { blobs[id] = it }
                     items += Triple(id, m.long("at") ?: 0L, bytes)
                 } ?: break
-                val ack = items.filter { (_, _, bytes) -> engine.receiveFromMailbox(bytes) != MailboxIntake.HELD }.map { it.first }
+                val ack = items.filter { (id, _, bytes) -> engine.receiveFromMailbox(bytes, blobs[id]) != MailboxIntake.HELD }.map { it.first }
                 if (ack.isNotEmpty()) {
                     relay.mailboxCall(node, buildJsonObject {
                         put("t", "mbox-ack")
@@ -296,17 +309,21 @@ class Mailbox(
         val linked = engine.peers.value.mapTo(HashSet()) { it.key }
         val devices = peerNodes.keysWithMailboxes().filter { it !in linked }
         if (devices.isEmpty()) return 0
-        // „Zuletzt online“ nach allem anderen: Die Ablagen je Minute sind begrenzt, Nachrichten gehen vor.
+        // „Zuletzt online“ nach allem anderen: Die Ablagen je Minute sind begrenzt, Nachrichten gehen vor. Was per Sammel-Ablage
+        // gehen kann (Verweis in [fans]), ist sofort dran.
         val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, CANDIDATE_LIMIT) }
             .sortedWith(compareBy<eu.threedns.meshup.data.db.MailboxCandidate>({ it.messageId == eu.threedns.meshup.data.Outbox.SEEN_TAG }, { it.storedAt }))
-            .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep) }
+            .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep, shared = fans?.ref(it.id) != null) }
             .take(CANDIDATE_LIMIT)
         if (due.isEmpty()) return 0
         val hints = HashMap(peerNodes.mailboxesFor(due.map { it.device }))
         if (hints.isEmpty()) return 0
         val connected = nodes.keys.filterTo(HashSet()) { (pausedUntil[it] ?: 0) <= now }
-        var stored = 0
+        // Sammel-Ablagen zuerst; was dort nicht ging, kommt unten einzeln dran (sofern es so weit ist).
+        val fanned = fanOut(due, hints, nodes, connected, now)
+        var stored = fanned.size
         for (c in due) {
+            if (c.id in fanned || !MailboxRules.due(c, linked, now, beforeSleep)) continue
             // Mit Platz („zuletzt online“) nur an Nodes, die ihn kennen – sonst sammelten sich dort die Hinweise.
             val slot = MailboxRules.slot(c.messageId)
             val usable = if (slot == null) connected else connected.filterTo(HashSet()) { nodes[it]?.slots == true }
@@ -332,6 +349,7 @@ class Mailbox(
                 is MailboxRules.Outcome.Deposited -> {
                     envelopes.setMailbox(c.id, o.state)
                     retryAt.remove(c.id)
+                    fans?.done(c.id, viaFan = false)
                     stored++
                     runCatching { onDeposited?.invoke(c.id, entity.hops) }.onFailure { Log.w(TAG, "Häkchen nach dem Ablegen", it) }
                 }
@@ -350,6 +368,113 @@ class Mailbox(
         if (stored > 0) Log.i(TAG, "$stored Umschläge im Postfach abgelegt${if (beforeSleep) " (vor dem Einschlafen)" else ""}")
         if (retryAt.size > RETRY_MAX) retryAt.entries.removeIf { it.value <= now }
         stored
+    }
+
+    /**
+     * Sammel-Ablagen ([FanPlan]): je Inhalt und Node eine Anfrage (mbox-fan) – der Blob einmal, je Gerät der kleine Umschlag. Liefert,
+     * was abgelegt wurde (✓ wie bei einzelnen Ablagen); was nicht ging, legt [deposit] danach einzeln ab bzw. versucht es später.
+     */
+    private suspend fun fanOut(
+        due: List<eu.threedns.meshup.data.db.MailboxCandidate>,
+        hints: MutableMap<String, List<MailboxRules.Hint>>,
+        nodes: Map<String, RelayTransport.MailboxNode>,
+        connected: MutableSet<String>,
+        now: Long,
+    ): Set<String> {
+        val store = fans ?: return emptySet()
+        val seal = sealShared ?: return emptySet()
+        val fanNodes = connected.filterTo(HashSet()) { nodes[it]?.fan != null }
+        if (fanNodes.isEmpty()) return emptySet()
+        val byId = due.associateBy { it.id }
+        val picks = due.mapNotNull { c ->
+            if (MailboxRules.slot(c.messageId) != null) return@mapNotNull null
+            FanPlan.pick(c.id, c.device, store.ref(c.id), hints[c.device].orEmpty(), fanNodes)
+        }
+        val done = HashSet<String>()
+        for (group in FanPlan.groups(picks)) {
+            val nodeName = group.first().hint.node
+            if (nodeName !in connected) continue
+            val node = nodes[nodeName] ?: continue
+            val fan = node.fan ?: continue
+            val content = store.content(group.first().content) ?: continue
+            // Kleine Umschläge versiegeln – nur für Geräte, die gerade nicht direkt verbunden sind.
+            val entries = group.mapNotNull { p ->
+                if (engine.isOnline(p.device)) return@mapNotNull null
+                val ref = store.ref(p.envelopeId) ?: return@mapNotNull null
+                val env = runCatching { seal(ref) }.getOrNull() ?: return@mapNotNull null
+                if (fan.env > 0 && env.size > fan.env) return@mapNotNull null
+                val item = buildJsonObject {
+                    put("id", p.hint.id)
+                    put("label", p.hint.label)
+                    put("token", p.hint.token)
+                    put("env", Base64.getEncoder().encodeToString(env))
+                    put("wake", MailboxRules.wakes(byId[p.envelopeId]?.messageId))
+                }
+                Triple(p, ref, item)
+            }
+            if (entries.size < FanPlan.MIN_ITEMS) continue
+            if (fan.blob > 0 && content.blob.data.size > fan.blob) continue
+            val blob = Base64.getEncoder().encodeToString(content.blob.data)
+            val chunks = FanPlan.chunks(entries.map { it.third.toString().length }, blob.length, fan.message, fan.items)
+            var paused = false
+            for (range in chunks) {
+                if (paused) break
+                val part = entries.subList(range.first, range.last + 1)
+                val items = JsonArray(part.map { it.third })
+                suspend fun send(withData: Boolean) = relay.mailboxCall(nodeName, buildJsonObject {
+                    put("t", "mbox-fan")
+                    if (withData) put("blob", blob) else put("blobId", content.blob.id.toHex())
+                    put("items", items)
+                }, "mbox-fanned")
+                var reply = send(withData = nodeName !in content.nodes)
+                if (reply?.str("blob") == "missing") reply = send(withData = true)
+                if (reply == null) {
+                    pausedUntil[nodeName] = System.currentTimeMillis() + MailboxRules.RETRY_MS / 30
+                    connected -= nodeName
+                    break
+                }
+                val answer: JsonObject = reply
+                val blobStatus = answer.str("blob")
+                if (blobStatus == "stored" || blobStatus == "duplicate") content.nodes += nodeName
+                val status = (answer["status"] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                val wakes = (answer["wake"] as? JsonArray)?.map { (it as? JsonPrimitive)?.booleanOrNull == true }.orEmpty()
+                part.forEachIndexed { i, (p, ref, _) ->
+                    when (val o = MailboxRules.outcome(status.getOrNull(i), wakes.getOrNull(i) == true, System.currentTimeMillis(), answer.long("retryAfter"))) {
+                        is MailboxRules.Outcome.Deposited -> {
+                            envelopes.setMailbox(p.envelopeId, o.state)
+                            retryAt.remove(p.envelopeId)
+                            store.done(p.envelopeId, viaFan = true)
+                            done += p.envelopeId
+                            runCatching { onDeposited?.invoke(p.envelopeId, ref.hops) }.onFailure { Log.w(TAG, "Häkchen nach der Sammel-Ablage", it) }
+                        }
+                        // Zu groß bzw. vom Node nicht anzunehmen: dann eben einzeln (der Verweis fällt weg).
+                        is MailboxRules.Outcome.Retry -> if (o.at == Long.MAX_VALUE) store.done(p.envelopeId, viaFan = false) else retryAt[p.envelopeId] = o.at
+                        MailboxRules.Outcome.Forget -> {
+                            peerNodes.forgetMailbox(p.device, p.hint.node)
+                            hints[p.device] = hints[p.device].orEmpty().filter { it.node != p.hint.node }
+                        }
+                        is MailboxRules.Outcome.Pause -> {
+                            pausedUntil[nodeName] = o.at
+                            connected -= nodeName
+                            paused = true
+                        }
+                    }
+                }
+            }
+        }
+        if (done.isNotEmpty()) Log.i(TAG, "${done.size} Umschläge per Sammel-Ablage abgelegt")
+        return done
+    }
+
+    // ---------------------------------------------------------------- Admins der eigenen Gruppen
+
+    /** Gruppen-Admins, denen wir unsere Postfächer genannt haben (ChatRepository.shareMailboxWithAdmins) – sie bekommen Änderungen mit. */
+    fun hintedAdmins(): Set<String> = prefs.getStringSet(KEY_ADMINS, null).orEmpty()
+
+    fun markHinted(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val next = (hintedAdmins() + keys).toList().takeLast(MAX_ADMINS)
+        prefs.edit().putStringSet(KEY_ADMINS, HashSet(next)).apply()
     }
 
     // ---------------------------------------------------------------- Speicher
@@ -392,6 +517,8 @@ class Mailbox(
         private const val KEY_OPENED = "opened"
         private const val KEY_CLOSING = "closing"
         private const val KEY_ANNOUNCED = "announced"
+        private const val KEY_ADMINS = "admins"
+        private const val MAX_ADMINS = 2_000
 
         private const val COURIER_TICK_MS = 15_000L
         private const val ANNOUNCE_DELAY_MS = 10_000L
