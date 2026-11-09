@@ -1647,6 +1647,12 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         contactList.push({ key: member.key, name: member.mentionName, about: '', avatarId: null, shortId: member.key.slice(0, 16), verified: false, blocked: false });
         return { sent: true };
       }
+      case 'group': {
+        // Stufe 59: Gruppen der MeshUp-Community-Demo (Moderatoren).
+        const r = meshCommunities?.groupAction(req);
+        if (r) return r;
+        throw new Error('Nur auf dem Handy verfügbar');
+      }
       case 'chatInfo':
         if (meshCommunities?.info(req.chat)) return meshCommunities.info(req.chat);
         if (communities?.info(req.chat)) return communities.info(req.chat);
@@ -2223,6 +2229,31 @@ class DemoMeshCommunities {
     this.gapsApi = false;
     // Stufe 56: Gruppenanrufe ein/aus (callsOff an „chats“, groupSettings.calls/canCalls, settings {calls}).
     this.callsApi = false;
+    // Stufe 59: Moderatoren in MeshUp-Gruppen – weitere Mitglieder in „chatInfo“ (moderator je Mitglied, canModerators), „group“.
+    this.modApi = false;
+    this.selfModerator = false;
+    this.groupMembers = [
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', mentionName: 'Kai', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
+      { key: 'd4'.repeat(32), name: 'Lea Sommer', mentionName: 'Lea', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
+    ];
+  }
+
+  /** Stufe 59: „group“ {chat, action, …} an einer Gruppe der Demo (Moderatoren, aufnehmen, entfernen); null = nicht von hier. */
+  groupAction(req) {
+    const c = this.chatOf(req.chat);
+    if (!c || c.community || c.network || !this.groups.concat(this.berg).includes(c)) return null;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const m = this.groupMembers.find((x) => x.key === req.key);
+    if (req.action === 'moderator') {
+      if (!this.modApi || !c.selfAdmin || this.selfModerator || !m || m.admin) this.fail('Nicht erlaubt');
+      m.moderator = req.moderator === true;
+    } else if (req.action === 'remove') {
+      if (!m || (!c.selfAdmin && (!this.selfModerator || m.admin || m.moderator))) this.fail('Nicht erlaubt');
+      this.groupMembers = this.groupMembers.filter((x) => x !== m);
+    } else if (req.action === 'add') {
+      if (!c.selfAdmin && !this.selfModerator) this.fail('Nicht erlaubt');
+    }
+    return {};
   }
 
   /** Stufe 56 einschalten: wie ein Handy ab DB 56 – die Ankündigungsgruppe hat Gruppenanrufe aus, die übrigen an. */
@@ -2267,7 +2298,11 @@ class DemoMeshCommunities {
         announce: !!c.announce, locked: false, canChange: !!c.selfAdmin, canAnnounce: !c.defaultSub, canLock: false,
         ...(this.callsApi ? { calls: c.callsOff !== true, canCalls: true } : {}),
       },
-      members: [{ key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: !!c.selfAdmin, anonymous: false, avatarId: null }],
+      members: [
+        { key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: !!c.selfAdmin, anonymous: false, avatarId: null, ...(this.modApi ? { moderator: this.selfModerator } : {}) },
+        ...(this.modApi ? this.groupMembers.map((x) => ({ ...x })) : []),
+      ],
+      ...(this.modApi ? { moderator: this.selfModerator && !c.selfAdmin, canModerators: !!c.selfAdmin } : {}),
     };
   }
 

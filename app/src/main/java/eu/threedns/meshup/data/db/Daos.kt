@@ -520,6 +520,14 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId")
     suspend fun members(groupId: String): List<GroupMemberEntity>
 
+    /** Gruppen, in denen [me] Moderator ist (Format 4, kein Admin) – für „chats“ am Computer (Stufe 59). */
+    @Query("SELECT groupId FROM group_members WHERE memberKey = :me AND moderator = 1 AND admin = 0")
+    suspend fun moderatorGroups(me: String): List<String>
+
+    /** Gruppen mit mindestens einem Moderator (Hinweis „Nur Admins und Moderatoren …“ am Computer). */
+    @Query("SELECT DISTINCT groupId FROM group_members WHERE moderator = 1 AND admin = 0")
+    suspend fun groupsWithModerators(): List<String>
+
     /** Mitglieder aller Gruppen, in denen man mit der Hauptidentität noch ist – für die eigene Geräteliste (Mehrgeräte). */
     @Query(
         "SELECT DISTINCT memberKey FROM group_members WHERE anonymous = 0 AND groupId IN " +

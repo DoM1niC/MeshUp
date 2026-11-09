@@ -250,9 +250,13 @@
  *      communities: true („Nachrichten in Communitys“). Ältere Handys: ohne diese Gruppen, Treffer filtert der Computer selbst
  *  58  Admins einer Community ernennen bzw. absetzen: „community“ members trägt je Mitglied roles (promote/demote), „community“
  *      memberRole {chat, member, admin} setzt es (communities.js communityMemberMenu). Ältere Handys: kein Eintrag im Menü
+ *  59  Moderatoren in MeshUp-Gruppen: „chatInfo“ trägt moderator/canModerators und moderator je Mitglied, „group“ moderator
+ *      {chat, key, moderator} ernennt bzw. setzt ab; Moderatoren nehmen auf und entfernen normale Mitglieder (panels.js). Ältere
+ *      Handys: nichts davon
  *  60  Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, nur Matrix): „chatInfo“ nennt in memberActions
  *      moderator/unmoderator und an Mitgliedern moderator: true; „netMember“ nimmt die Aktionen (panels.js netMemberMenu);
  *      „community“ members nennt sie in roles, memberRole nimmt {moderator} (communities.js). Ältere Handys: ohne
+ *      Moderatoren-Einträge
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -464,6 +468,8 @@
     communitySearch: 57,
     // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
     communityRoles: 58,
+    // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
+    groupModerators: 59,
     // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
     netModerators: 60,
   });

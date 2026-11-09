@@ -394,7 +394,11 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `roles` (["promote"], ["demote"] bzw. beides bei Matrix-Moderatoren – leer, wo ich es nicht darf), [DesktopCommunities
  *     .MEMBER_ROLE] `{chat, member, admin}` → `{}` bzw. `{pending: true}` setzt es (MeshUp über die Ankündigungsgruppe, Netz per
  *     „member“ promote/demote am Space). Ältere Handys: kein Eintrag im Menü (phonecompat.js, `communityRoles`).
- * 59. (MeshUp-Gruppen: Moderatoren – eigener Eintrag.)
+ * 59. Moderatoren in MeshUp-Gruppen (docs/gruppen-moderatoren.md, Format 4): „chatInfo“ einer Gruppe trägt `moderator` (ich),
+ *     `canModerators` (ich darf ernennen) und je Mitglied `moderator`; „group“ `moderator` {chat, key, moderator} ernennt bzw.
+ *     setzt ab. Moderatoren nutzen „group“ `add`/`remove` (das Handy schickt dann eine Moderations-Aktion). MeshUp-Gruppen in
+ *     „chats“ tragen `selfModerator` und bei „Nur Admins senden“ `readOnly`/`writeNotice` („moderators“, sobald es welche gibt).
+ *     Ältere Handys: nichts davon (phonecompat.js, `groupModerators`).
  * 60. Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, nur wo `caps.communityCmds` „moderator“ nennt – Matrix):
  *     „chatInfo“ einer Netz-Gruppe nennt in `memberActions` dazu `moderator`/`unmoderator` und an Mitgliedern `moderator: true`
  *     („Moderator“ statt „Admin“); [DesktopNetMembers.MEMBER] nimmt die Aktionen. „community“ [DesktopCommunities.MEMBERS] nennt

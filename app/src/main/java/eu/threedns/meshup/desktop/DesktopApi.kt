@@ -77,6 +77,7 @@ import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.networks.NetAvatars
@@ -1247,6 +1248,9 @@ internal class DesktopApi(
         val netPresence = repo.networks?.presence?.value.orEmpty()
         val online = keys.filter { PresenceText.isOnline(it, presence, s) || eu.threedns.meshup.networks.NetPresenceRules.isOnline(netPresence[it], s) }.toSet()
         val admin = repo.adminGroups().first().mapTo(HashSet()) { it.id }
+        // Stufe 59: Moderatoren in MeshUp-Gruppen (Format 4).
+        val moderated = db.groups().moderatorGroups(repo.myKey).toHashSet()
+        val withModerators = db.groups().groupsWithModerators().toHashSet()
         // Wer in einer Gruppe tippt, tippt nicht im Einzelchat (wie in der Chatliste der App).
         val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
@@ -1263,7 +1267,10 @@ internal class DesktopApi(
         val netCaps = netCapsJson(rows.map { it.conversation })
         return JsonArray(
             rows.map {
-                chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id], meshInfo)
+                chatJson(
+                    session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping,
+                    netCaps[it.conversation.id], meshInfo.copy(moderatorOf = moderated, withModerators = withModerators),
+                )
             },
         ) to hint
     }
@@ -1440,7 +1447,7 @@ internal class DesktopApi(
             // Stufe 47: MeshUp-Communitys und ihre Gruppen (an Netz-Chats nichts davon).
             *when {
                 meshCommunity -> DesktopCommunities.meshCommunityFields(c, meshInfo)
-                c.type == ConversationType.GROUP && DesktopCommunities.wantedMesh(session.remoteApiLevel) -> DesktopCommunities.meshGroupFields(c, meshInfo, c.id in admin)
+                c.type == ConversationType.GROUP && DesktopCommunities.wantedMesh(session.remoteApiLevel) -> DesktopCommunities.meshGroupFields(c, meshInfo, c.id in admin, c.id in meshInfo.moderatorOf, c.id in meshInfo.withModerators)
                 else -> emptyArray()
             },
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
@@ -1811,6 +1818,17 @@ internal class DesktopApi(
             DesktopCards.forMessage(m, m.fileId?.let { files[it] }, transfers)?.let { cards[m.id] = it }
             DesktopCards.fallbackText(m)?.let { cardTexts[m.id] = it }
         }
+        // Moderation (docs/gruppen-moderatoren.md): fremde Nachrichten als Admin bzw. Moderator einer MeshUp-Gruppe für alle löschen –
+        // als `canRevoke` (wie eigene; „delete“ mit everyone prüft am Handy noch einmal, ChatRepository.moderateDelete).
+        val moderation = conv?.takeIf { it.type == ConversationType.GROUP && it.active }?.let { c ->
+            val members = db.groups().members(c.id)
+            val self = members.firstOrNull { it.memberKey == repo.selfOf(c) }
+            when {
+                self?.admin == true -> emptySet<String>()
+                self?.moderator == true && GroupStateCodec.isSignedId(c.id) -> members.filter { it.admin || it.moderator }.mapTo(HashSet()) { it.memberKey }
+                else -> null
+            }
+        }
         // Die Liste kommt neueste zuerst; der Chat am Computer will sie chronologisch („Medien, Links und Doks“ nicht).
         return JsonArray(
             (if (chronological) rows.reversed() else rows).map {
@@ -1837,7 +1855,16 @@ internal class DesktopApi(
                     val own = votes[m.id].orEmpty().firstOrNull { v -> v.voterKey == me }
                     mapOf("poll" to DesktopNetPolls.bubble(p, result, result?.let { r -> NetPollResults.view(r, own?.choiceSet(), own?.at ?: 0L) }))
                 }.orEmpty()
-                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty() && pollFields.isEmpty()) json else JsonObject(json + threadFields + packFields + readerFields + pollFields)
+                val revokeFields = if (moderation != null && !m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && m.senderKey !in moderation) {
+                    mapOf("canRevoke" to JsonPrimitive(true))
+                } else {
+                    emptyMap()
+                }
+                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty() && pollFields.isEmpty() && revokeFields.isEmpty()) {
+                    json
+                } else {
+                    JsonObject(json + threadFields + packFields + readerFields + pollFields + revokeFields)
+                }
             },
         )
     }
@@ -2976,6 +3003,9 @@ internal class DesktopApi(
                 "bannerId" to conv.bannerPath?.let(session::register),
                 "active" to conv.active,
                 "admin" to repo.isAdmin(conv.id),
+                // Stufe 59 (Format 4): Moderator – verwaltet normale Mitglieder; Admins ernennen Moderatoren (nur signierte Gruppen).
+                "moderator" to repo.isModerator(conv.id),
+                "canModerators" to (conv.active && repo.isAdmin(conv.id) && GroupStateCodec.isSignedId(conv.id)),
                 "anonymous" to (conv.selfKey != null),
                 "disappearing" to conv.disappearingMs,
                 // Stufe 47: Beschreibung, Community der Gruppe und „nur Admins senden“ (MeshUp-Communitys).
@@ -2988,6 +3018,7 @@ internal class DesktopApi(
                             "name" to (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() } ?: mm.name),
                             "about" to c?.about,
                             "admin" to mm.admin,
+                            "moderator" to (mm.moderator && !mm.admin),
                             "anonymous" to mm.anonymous,
                             "me" to repo.identities.isMine(mm.memberKey),
                             "avatarId" to c?.avatarPath?.let(session::register),
@@ -3200,6 +3231,8 @@ internal class DesktopApi(
             }
             "remove" -> repo.removeMember(chat, keyOf(request))
             "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
+            // Stufe 59: Moderator ernennen bzw. absetzen (nur Admins; ChatRepository prüft).
+            "moderator" -> repo.setModerator(chat, keyOf(request), request.bool("moderator") == true)
             // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin vorher ein Nachfolger).
             "leave" -> repo.communities?.communityOfAnnouncement(chat)?.let { repo.communities?.leave(it, alsoGroups = false) } ?: repo.leaveGroup(chat)
             else -> fail(R.string.desktop_error_unknown_request)

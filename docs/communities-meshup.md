@@ -441,6 +441,11 @@ nach (`groupChanged` → `syncAdmins` → neuer Stand an alle). Nicht: das eigen
 `networks.CommunityMembers.roleActions`; Oberfläche `ui/communities/CommunityRemovalUi.kt` (`rememberCommunityRoles`); Computer
 „community“ `members` mit `roles` je Mitglied und `memberRole` {chat, member, admin} → {}.
 
+**Moderatoren** (Format 4, [gruppen-moderatoren.md](gruppen-moderatoren.md)): Moderatoren von A stehen in der Mitgliederliste
+der Community als „Moderator“, dürfen in A schreiben und normale Mitglieder aus der Community entfernen
+(`MeshCommunities.canRemoveMembers`) – aber keine Rechte vergeben. „Zum Admin machen“ an einem Moderator macht ihn zum Admin
+von A (und damit von C); die Moderator-Rolle entfällt dabei.
+
 ## Bilder der Gruppen
 
 Mitglieder von C sehen auf der Seite der Community auch das Bild von Gruppen, in denen sie nicht sind:

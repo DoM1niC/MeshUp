@@ -938,7 +938,8 @@ function groupInfoEl(info) {
     c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
     h('div', { class: 'list-label' }, t('group_members', { count: info.members.length })),
-    info.admin && info.active
+    // Stufe 59: Moderatoren nehmen auf wie Admins (das Handy schickt dann eine Moderations-Aktion).
+    (info.admin || groupModerates(info)) && info.active
       ? h('div', { class: 'info-card' }, h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))))
       : null,
     // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
@@ -949,13 +950,15 @@ function groupInfoEl(info) {
         avatar(mm.avatarId, 40, mm.name, mm.key),
         h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
         mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+        mm.moderator && !mm.admin && canUse('groupModerators') ? h('span', { class: 'chip member-moderator' }, t('group_moderator')) : null,
       );
-      // Wie in der App: Admins bekommen ein Menü (Info, Admin, entfernen), alle anderen gleich die Info zum Mitglied.
-      const manage = info.admin && info.active && !mm.me;
+      // Wie in der App: Admins bekommen ein Menü (Info, Admin, Moderator, entfernen), Moderatoren (Stufe 59) an normalen
+      // Mitgliedern (Info, entfernen), alle anderen gleich die Info zum Mitglied.
+      const manage = info.active && !mm.me && (info.admin || (groupModerates(info) && !mm.admin && !mm.moderator));
       if (!manage && !memberInfoOpenable(mm)) return row;
       row.classList.add('clickable');
       row.tabIndex = 0;
-      const open = (anchor) => (manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm));
+      const open = (anchor) => (manage ? memberMenu(c, mm, anchor, info) : openMemberInfo(S.open, mm));
       row.onclick = (e) => {
         e.stopPropagation();
         open(e.currentTarget);
@@ -1103,15 +1106,26 @@ async function addRecipientsDialog(c, info) {
   }
 }
 
-function memberMenu(c, mm, anchor) {
+/** Stufe 59: Bin ich Moderator dieser MeshUp-Gruppe (Format 4)? Ältere Handys: nie. */
+function groupModerates(info) {
+  return canUse('groupModerators') && info?.moderator === true && info?.admin !== true;
+}
+
+function memberMenu(c, mm, anchor, info = null) {
   closeFloating();
   const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  // Moderatoren (Stufe 59) vergeben keine Rechte – nur Info und Entfernen.
+  const admin = info ? info.admin === true : true;
   placeNear(
     h(
       'div',
-      { class: 'menu' },
+      { class: 'menu member-menu' },
       memberInfoOpenable(mm) ? h('button', { onclick: () => openMemberInfo(S.open, mm) }, t('view_info')) : null,
-      h('button', { onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')),
+      admin ? h('button', { class: 'member-admin', onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')) : null,
+      // Stufe 59: Admins ernennen Moderatoren (nicht an Admins, nur in Gruppen mit signierter ID – canModerators).
+      admin && !mm.admin && info?.canModerators === true && canUse('groupModerators')
+        ? h('button', { class: 'member-moderator-toggle', onclick: () => { closeFloating(); run({ action: 'moderator', key: mm.key, moderator: !mm.moderator }); } }, mm.moderator ? t('dismiss_moderator') : t('make_moderator'))
+        : null,
       h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_member_title', { name: mm.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: mm.key }) }); } }, t('remove_member')),
     ),
     anchor,

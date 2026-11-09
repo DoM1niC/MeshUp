@@ -1904,8 +1904,11 @@ fun ChatScreen(
                     // darf bzw. bei Matrix die Stufen (networks.NetWriteAccess).
                     isNetwork && writeNotice != null -> BottomNotice(writeNoticeText(writeNotice))
                     // MeshUp-Gruppen mit „nur Admins senden“ (Ankündigungsgruppe einer Community bzw. eingeschaltet).
-                    isGroup && conversation?.announce == true && members.none { it.memberKey == vm.selfKey && it.admin } ->
-                        BottomNotice(stringResource(R.string.community_admins_only_notice))
+                    // Format 4: Moderatoren schreiben dort wie Admins; gibt es welche, sagt der Hinweis es.
+                    isGroup && conversation?.announce == true && members.none { it.memberKey == vm.selfKey && (it.admin || it.moderator) } ->
+                        BottomNotice(
+                            stringResource(if (members.any { it.moderator && !it.admin }) R.string.net_write_mods_only else R.string.community_admins_only_notice),
+                        )
                     else -> ChatInputBar(
                         input = input,
                         enterToSend = settings.enterToSend,
@@ -2575,12 +2578,23 @@ fun ChatScreen(
         )
     }
 
+    // Moderation (docs/gruppen-moderatoren.md): fremde Nachrichten, die ich als Admin bzw. Moderator für alle löschen darf.
+    var moderatable by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(deleteDialog, selection) {
+        moderatable = if (deleteDialog && isGroup) {
+            messages.filter { it.message.id in selection && !it.message.outgoing }.filter { vm.mayModerateDelete(it.message) }.map { it.message.id }.toSet()
+        } else {
+            emptySet()
+        }
+    }
     if (deleteDialog) {
         val selected = messages.filter { it.message.id in selection }
         val canForAll = selected.isNotEmpty() && selected.all {
-            it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM &&
-                // Netz-Chats: nur im Zeitfenster laut Fähigkeiten (bei WhatsApp 48 Stunden).
-                (!isNetwork || netCaps.canDelete(it.message.sentAt))
+            (
+                it.message.outgoing && !it.message.deleted && it.message.kind != MessageKind.CALL && it.message.kind != MessageKind.SYSTEM &&
+                    // Netz-Chats: nur im Zeitfenster laut Fähigkeiten (bei WhatsApp 48 Stunden).
+                    (!isNetwork || netCaps.canDelete(it.message.sentAt))
+                ) || it.message.id in moderatable
         }
         AlertDialog(
             onDismissRequest = { deleteDialog = false },

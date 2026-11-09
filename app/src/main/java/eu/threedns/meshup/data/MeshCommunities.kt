@@ -309,15 +309,27 @@ class MeshCommunities(
 
     /**
      * Gruppen der Community [id], aus denen ich [key] beim Entfernen mitnehmen kann: die Gruppen der Community (ohne
-     * Ankündigungsgruppe), in denen ich Admin bin (Hauptidentität) und [key] Mitglied ist.
+     * Ankündigungsgruppe), in denen ich Admin bin (Hauptidentität) und [key] Mitglied ist – bzw. Moderator und [key] dort ein
+     * normales Mitglied (docs/gruppen-moderatoren.md).
      */
     suspend fun removableGroups(id: String, key: String): List<ConversationEntity> =
         dao.groups(id).filter { !it.announcement }.mapNotNull { e ->
             conversations.get(e.groupId)?.takeIf { g ->
-                g.type == ConversationType.GROUP && g.active && g.selfKey == null && g.parentId == id && repo.isAdmin(g.id) &&
-                    groups.members(g.id).any { it.memberKey == key }
+                if (g.type != ConversationType.GROUP || !g.active || g.selfKey != null || g.parentId != id) return@takeIf false
+                val target = groups.members(g.id).firstOrNull { it.memberKey == key } ?: return@takeIf false
+                repo.isAdmin(g.id) || (repo.isModerator(g.id) && !target.admin && !target.moderator)
             }
         }
+
+    /**
+     * Darf ich Mitglieder aus der Community [id] entfernen? Ihre Admins (die auch Admin der Ankündigungsgruppe sind) und
+     * (Format 4) die Moderatoren der Ankündigungsgruppe.
+     */
+    suspend fun canRemoveMembers(id: String): Boolean {
+        if (alive(id) == null) return false
+        val a = announcementOf(id) ?: return false
+        return (isAdmin(id) && repo.isAdmin(a)) || repo.isModerator(a)
+    }
 
     /**
      * Mitglied [key] aus der Community [id] entfernen (nur ihre Admins, die auch Admin der Ankündigungsgruppe sind): aus der
@@ -328,11 +340,12 @@ class MeshCommunities(
      * Community).
      */
     suspend fun removeMember(id: String, key: String, alsoGroups: Boolean, ban: Boolean = false): Int {
-        if (alive(id) == null || !isAdmin(id) || repo.identities.isMine(key)) return -1
+        if (!canRemoveMembers(id) || repo.identities.isMine(key)) return -1
         val a = announcementOf(id) ?: return -1
-        if (!repo.isAdmin(a)) return -1
-        // Admins der Community setzt man erst ab (Gruppeninfo der Ankündigungen) – wie bei WhatsApp.
+        // Admins der Community setzt man erst ab (Gruppeninfo der Ankündigungen) – wie bei WhatsApp; Moderatoren nehmen nur
+        // normale Mitglieder heraus.
         if (groups.members(id).any { it.memberKey == key && it.admin }) return -1
+        if (!repo.isAdmin(a) && groups.members(a).any { it.memberKey == key && (it.admin || it.moderator) }) return -1
         var n = 0
         if (groups.members(a).any { it.memberKey == key }) {
             if (ban) repo.banMember(a, key) else repo.removeMember(a, key)

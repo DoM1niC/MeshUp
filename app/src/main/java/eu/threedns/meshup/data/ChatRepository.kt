@@ -2023,7 +2023,7 @@ class ChatRepository(
      * eingeschaltet) nur als Admin; sonst überall.
      */
     suspend fun mayPost(conv: ConversationEntity): Boolean =
-        conv.type != ConversationType.GROUP || !conv.announce || isAdmin(conv.id)
+        conv.type != ConversationType.GROUP || !conv.announce || isAdmin(conv.id) || isModerator(conv.id)
 
     /** Wie [mayPost] für den Chat [conversationId] (Computer, Oberfläche); unbekannt = ja. */
     suspend fun canPost(conversationId: String): Boolean = conversations.get(conversationId)?.let { mayPost(it) } ?: true
@@ -2818,6 +2818,8 @@ class ChatRepository(
      */
     suspend fun deleteForEveryone(ids: List<String>) {
         val requested = messages.getMany(ids)
+        // Fremde Nachrichten: nur als Admin bzw. Moderator einer MeshUp-Gruppe ([moderateDelete]).
+        requested.filter { !it.outgoing && !it.deleted }.takeIf { it.isNotEmpty() }?.let { moderateDelete(it) }
         val copies = requested.filter { it.outgoing && !it.deleted && it.broadcastId == it.id }.flatMap { copiesOf(it.id) }
         val own = (requested + copies).distinctBy { it.id }.filter { it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }
         if (own.isEmpty()) return
@@ -2838,6 +2840,41 @@ class ChatRepository(
         }
         applyDeletedForEveryone(mesh)
         outbox.announce(all)
+    }
+
+    /**
+     * Fremde Nachrichten [list] in MeshUp-Gruppen für alle löschen (docs/gruppen-moderatoren.md): Admins jede, Moderatoren (nur in
+     * Gruppen mit signierter ID) die normaler Mitglieder. Payload.Delete wie für eigene; die Empfänger prüfen gegen ihren Stand
+     * (IncomingHandler.onDelete), ältere Versionen nehmen nur eigene an. Liefert, wie viele gelöscht wurden.
+     */
+    suspend fun moderateDelete(list: List<MessageEntity>): Int {
+        var n = 0
+        val all = mutableListOf<String>()
+        list.filter { !it.outgoing && !it.deleted && it.kind != MessageKind.SYSTEM }.groupBy { it.conversationId }.forEach { (convId, msgs) ->
+            val conv = conversations.get(convId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return@forEach
+            val members = groups.members(convId)
+            val me = members.firstOrNull { it.memberKey == selfOf(conv) } ?: return@forEach
+            val privileged = members.filter { it.admin || it.moderator }.map { it.memberKey }.toSet()
+            val allowed = msgs.filter { m -> me.admin || (me.moderator && GroupStateCodec.isSignedId(convId) && m.senderKey !in privileged) }
+            if (allowed.isEmpty()) return@forEach
+            val sender = senderOf(conv) ?: return@forEach
+            all += sealToChat(conv, Payload.Delete(allowed.map { it.id }), sender)
+            applyDeletedByOthers(allowed)
+            n += allowed.size
+        }
+        outbox.announce(all)
+        return n
+    }
+
+    /** Darf ich die fremde Nachricht [m] (in einer MeshUp-Gruppe) für alle löschen? Admins jede, Moderatoren die normaler Mitglieder. */
+    suspend fun mayModerateDelete(m: MessageEntity): Boolean {
+        if (m.outgoing || m.deleted || m.kind == MessageKind.SYSTEM) return false
+        val conv = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return false
+        val members = groups.members(conv.id)
+        val me = members.firstOrNull { it.memberKey == selfOf(conv) } ?: return false
+        if (me.admin) return true
+        if (!me.moderator || !GroupStateCodec.isSignedId(conv.id)) return false
+        return members.none { it.memberKey == m.senderKey && (it.admin || it.moderator) }
     }
 
     /**
@@ -3482,12 +3519,19 @@ class ChatRepository(
 
     suspend fun addMembers(groupId: String, keys: List<String>) {
         val conv = conversations.get(groupId) ?: return
-        if (!isAdmin(groupId)) return
+        val admin = isAdmin(groupId)
+        if (!admin && !isModerator(groupId)) return
         val existing = groups.members(groupId).map { it.memberKey }.toSet()
         // Ankündigungsgruppe einer MeshUp-Community: höchstens CommunityRules.MAX_MEMBERS (Fan-out je Ankündigung).
         val room = if (communities?.isAnnouncement(groupId) == true) (eu.threedns.meshup.groups.CommunityRules.MAX_MEMBERS - existing.size).coerceAtLeast(0) else Int.MAX_VALUE
         val added = keys.distinct().filter { it !in existing && !identities.isMine(it) && NetIds.isKey(it) }.take(room)
         if (added.isEmpty()) return
+        if (!admin) {
+            // Moderatoren: Gesperrte nehmen sie nur zusammen mit dem Entsperren auf.
+            val banned = groups.bans(groupId).map { it.memberKey }.toSet()
+            moderate(groupId, add = added, unban = added.filter { it in banned })
+            return
+        }
         val before = groupSyncState(groupId)
         groups.upsertAll(added.map { GroupMemberEntity(groupId, it, contacts.get(it)?.displayName() ?: "", false) })
         added.forEach { groups.deleteBan(groupId, it) }
@@ -3538,7 +3582,12 @@ class ChatRepository(
     /** Entfernen („Kick"): Über den Einladungslink kann die Person wieder beitreten. */
     suspend fun removeMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
-        if (!isAdmin(groupId) || identities.isMine(key)) return
+        if (identities.isMine(key)) return
+        // Moderatoren: eigene, signierte Aktion statt eines Gruppenstands (nur normale Mitglieder).
+        if (!isAdmin(groupId)) {
+            moderate(groupId, remove = listOf(key))
+            return
+        }
         val before = groupSyncState(groupId)
         val name = memberName(groupId, key)
         groups.delete(groupId, key)
@@ -3551,7 +3600,11 @@ class ChatRepository(
     /** Sperren („Ban"): entfernen und Beitrittsanfragen dauerhaft ablehnen. */
     suspend fun banMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
-        if (!isAdmin(groupId) || identities.isMine(key)) return
+        if (identities.isMine(key)) return
+        if (!isAdmin(groupId)) {
+            moderate(groupId, ban = listOf(key))
+            return
+        }
         val before = groupSyncState(groupId)
         val name = memberName(groupId, key)
         val wasMember = groups.members(groupId).any { it.memberKey == key }
@@ -3565,7 +3618,10 @@ class ChatRepository(
 
     suspend fun unbanMember(groupId: String, key: String) {
         val conv = conversations.get(groupId) ?: return
-        if (!isAdmin(groupId)) return
+        if (!isAdmin(groupId)) {
+            moderate(groupId, unban = listOf(key))
+            return
+        }
         val ban = groups.bans(groupId).firstOrNull { it.memberKey == key } ?: return
         val before = groupSyncState(groupId)
         groups.deleteBan(groupId, key)
@@ -3583,7 +3639,8 @@ class ChatRepository(
         if (!isAdmin(groupId)) return
         val member = groups.members(groupId).firstOrNull { it.memberKey == key } ?: return
         val before = groupSyncState(groupId)
-        groups.upsertAll(listOf(member.copy(admin = admin)))
+        // Format 4: Admins sind keine Moderatoren (wer Admin wird, verliert die Rolle; zurückgestuft ist er normales Mitglied).
+        groups.upsertAll(listOf(member.copy(admin = admin, moderator = false)))
         conversations.upsert(
             conv.copy(
                 groupVersion = nextVersion(conv),
@@ -3639,10 +3696,171 @@ class ChatRepository(
         return groups.members(groupId).any { it.memberKey == me && it.admin }
     }
 
-    /** Einladungslink — nur für Admins. */
+    /**
+     * Ist die eigene Identität Moderator der MeshUp-Gruppe [groupId] (Format 4, docs/gruppen-moderatoren.md)? Nur in Gruppen
+     * mit signierter ID – nur dort gelten Moderations-Aktionen.
+     */
+    suspend fun isModerator(groupId: String): Boolean {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP } ?: return false
+        if (!GroupStateCodec.isSignedId(groupId)) return false
+        val me = selfOf(conv)
+        return groups.members(groupId).any { it.memberKey == me && it.moderator && !it.admin }
+    }
+
+    /** Admin oder Moderator: darf normale Mitglieder entfernen, sperren, aufnehmen und fremde Nachrichten für alle löschen. */
+    suspend fun canModerate(groupId: String): Boolean = isAdmin(groupId) || isModerator(groupId)
+
+    /**
+     * Mitglied [key] zum Moderator machen bzw. als Moderator entfernen (nur Admins, nur in Gruppen mit signierter ID; Admins
+     * und die eigene Identität nicht). Moderatoren bekommen das Einladungsgeheimnis mit – es entsteht hier, falls es fehlt.
+     */
+    suspend fun setModerator(groupId: String, key: String, on: Boolean) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        if (!GroupStateCodec.isSignedId(groupId) || !isAdmin(groupId) || identities.isMine(key)) return
+        val member = groups.members(groupId).firstOrNull { it.memberKey == key && !it.admin } ?: return
+        if (member.moderator == on) return
+        val before = groupSyncState(groupId)
+        groups.upsertAll(listOf(member.copy(moderator = on)))
+        conversations.upsert(conv.copy(groupVersion = nextVersion(conv), inviteSecret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex()))
+        val name = memberName(groupId, key)
+        addSystemMessage(groupId, Strings.get(if (on) R.string.data_sys_moderator_on_you else R.string.data_sys_moderator_off_you, name))
+        broadcastGroup(groupId, before = before, touch = true)
+    }
+
+    /**
+     * Moderations-Aktion als Moderator (docs/gruppen-moderatoren.md, groups.GroupModRules): signieren, hier übernehmen, an alle
+     * Mitglieder schicken – Entfernte bekommen sie auch, neue Mitglieder dazu den zuletzt angenommenen Admin-Stand (samt
+     * Bildern), Moderatoren das Einladungsgeheimnis. Die eigenen anderen Geräte bekommen den neuen Stand. false = nicht erlaubt.
+     */
+    private suspend fun moderate(
+        groupId: String,
+        remove: List<String> = emptyList(),
+        ban: List<String> = emptyList(),
+        unban: List<String> = emptyList(),
+        add: List<String> = emptyList(),
+        /** Namen der Aufgenommenen (sonst laut Kontakt) und wer davon anonym beitritt (Beitrittsanfrage per Link). */
+        names: Map<String, String> = emptyMap(),
+        anonymous: Set<String> = emptySet(),
+    ): Boolean {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return false
+        if (!isModerator(groupId)) return false
+        val keys = senderOf(conv) ?: return false
+        val self = selfOf(conv)
+        val members = groups.members(groupId)
+        val bans = groups.bans(groupId)
+        val known = eu.threedns.meshup.groups.GroupModRules.Known(
+            version = conv.groupVersion,
+            members = members.map { it.memberKey }.toSet(),
+            admins = members.filter { it.admin }.map { it.memberKey }.toSet(),
+            moderators = members.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet(),
+            banned = bans.map { it.memberKey }.toSet(),
+        )
+        val trust = groupTrust(groupId)
+        val base = trust?.adminState?.let { runCatching { Codec.decodePayload(it) as? Payload.GroupUpdate }.getOrNull() }?.takeIf { it.groupId == groupId }
+        val nodes = peerNodes.forKeys(add)
+        val unsigned = Payload.GroupModeration(
+            groupId = groupId,
+            base = base?.version ?: conv.groupVersion,
+            version = nextVersion(conv),
+            remove = remove.distinct().map { it.hexToBytes() },
+            ban = ban.distinct().map { GroupMember(it.hexToBytes(), memberName(groupId, it)) },
+            unban = unban.distinct().map { it.hexToBytes() },
+            // Anonyme ohne Nodes (sie könnten sie verraten).
+            add = add.distinct().map { GroupMember(it.hexToBytes(), names[it] ?: contacts.get(it)?.displayName() ?: "", if (it in anonymous) emptyList() else nodes[it].orEmpty()) },
+            anonymous = anonymous.filter { it in add }.map { it.hexToBytes() },
+            by = self.hexToBytes(),
+            sig = ByteArray(0),
+        )
+        eu.threedns.meshup.groups.GroupModRules.problem(unsigned, known)?.let {
+            android.util.Log.w("ChatRepository", "Moderation in ${groupId.take(8)} nicht erlaubt: $it")
+            return false
+        }
+        val deviceList = if (keys.publicKey.contentEquals(unsigned.by)) null else devices?.own?.signed
+        val m = withContext(Dispatchers.Default) { GroupAuth.signModeration(unsigned, keys, deviceList) } ?: return false
+        val changes = eu.threedns.meshup.groups.GroupModRules.changesOf(m, known)
+        // Hier übernehmen – wie bei einem Admin mit „Du hast …“.
+        val before = groupSyncState(groupId)
+        val now = System.currentTimeMillis()
+        db.withWriteTransaction {
+            changes.removed.forEach { groups.delete(groupId, it) }
+            if (changes.banned.isNotEmpty()) groups.upsertBans(changes.banned.map { (k, n) -> GroupBanEntity(groupId, k, n, now) })
+            changes.unbanned.forEach { groups.deleteBan(groupId, it) }
+            if (changes.added.isNotEmpty()) groups.upsertAll(changes.added.map { (k, a) -> GroupMemberEntity(groupId, k, a.name, false, anonymous = k in changes.anonymous) })
+            conversations.upsert(conv.copy(groupVersion = m.version))
+        }
+        val names = members.associate { it.memberKey to it.name.ifBlank { null } } + bans.associate { it.memberKey to it.name.ifBlank { null } }
+        suspend fun nameOf(k: String) = names[k] ?: displayName(k)
+        val removedOnly = changes.removed - changes.banned.keys
+        if (removedOnly.isNotEmpty()) addSystemMessage(groupId, Strings.get(R.string.data_sys_member_removed_you, removedOnly.map { nameOf(it) }.joinToString()))
+        changes.banned.keys.forEach { k ->
+            addSystemMessage(groupId, Strings.get(if (k in known.members) R.string.data_sys_member_removed_banned_you else R.string.data_sys_member_banned_you, nameOf(k)))
+        }
+        changes.unbanned.forEach { addSystemMessage(groupId, Strings.get(R.string.data_sys_member_unbanned_you, nameOf(it))) }
+        if (changes.added.isNotEmpty()) addSystemMessage(groupId, Strings.get(R.string.data_sys_members_added_you, changes.added.keys.map { displayName(it) }.joinToString()))
+        // Senden: an alle, die vorher Mitglied waren (auch die Entfernten), und die Neuen.
+        val moderatorKeys = known.moderators
+        val avatarBytes = media.read(conv.avatarPath)
+        val bannerBytes = media.read(conv.bannerPath)
+        val all = mutableListOf<String>()
+        (known.members + changes.added.keys).filter { !identities.isMine(it) }.forEach { r ->
+            var p = m
+            if (r in changes.added) {
+                // Neue kennen die Gruppe nicht: Stand eines Admins (Kette bis zum Gründer) mit den Bildern; ohne ihn wirkt die
+                // Aufnahme bei ihnen erst, wenn ein Admin-Gerät den nächsten Stand setzt.
+                base?.let { b ->
+                    val withImages = b.copy(
+                        avatar = avatarBytes.takeIf { b.avatarHash != null && conv.avatarHash == b.avatarHash.toHex() },
+                        banner = bannerBytes.takeIf { b.bannerHash != null && conv.bannerHash == b.bannerHash.toHex() },
+                    )
+                    p = listOf(p.copy(state = withImages), p.copy(state = b)).firstOrNull { PayloadBudget.fits(it) } ?: p.copy(state = b)
+                }
+                changes.added[r]?.let { a -> if (a.name.isNotBlank() && r !in changes.anonymous) ensureContact(r, a.name) }
+            }
+            if (r in moderatorKeys) conv.inviteSecret?.let { p = p.copy(invite = it.hexToBytes()) }
+            all += outbox.sealWithProfile(r, p, sender = keys).all
+        }
+        outbox.announce(all)
+        if (conv.selfKey == null) syncGroupToOwnDevices(groupId, before)
+        android.util.Log.i("ChatRepository", "Moderation in ${groupId.take(8)}: -${changes.removed.size} +${changes.added.size} Sperren ${changes.banned.size}/${changes.unbanned.size}")
+        return true
+    }
+
+    /**
+     * Beitrittsanfrage per Link, die ein Moderator annimmt (IncomingHandler.decideJoin): aufnehmen als Moderations-Aktion –
+     * der Neue bekommt den Admin-Stand beigelegt. false = nicht möglich (etwa ohne gemerkten Admin-Stand).
+     */
+    suspend fun acceptJoinAsModerator(groupId: String, key: String, name: String, anonymous: Boolean): Boolean {
+        val banned = groups.bans(groupId).any { it.memberKey == key }
+        if (banned) return false
+        if (groupTrust(groupId)?.adminState == null) return false
+        return moderate(groupId, add = listOf(key), names = mapOf(key to name), anonymous = if (anonymous) setOf(key) else emptySet())
+    }
+
+    /**
+     * Admin-Gerät nach einer angenommenen Moderations-Aktion (IncomingHandler): neuer, admin-signierter Stand mit dem Ergebnis –
+     * die Kette für neue Mitglieder bleibt so intakt, und ältere Versionen (kennen keine Moderation) holen auf. Nach Sperren
+     * gibt es wie beim Admin selbst ein neues Einladungsgeheimnis. Nur, wenn seitdem kein neuerer Stand kam ([version]).
+     */
+    suspend fun republishModerated(groupId: String, version: Long, removed: Collection<String>, added: Collection<String>, renewInvite: Boolean) {
+        val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return
+        if (conv.groupVersion != version || !isAdmin(groupId)) return
+        val before = groupSyncState(groupId)
+        conversations.upsert(conv.copy(groupVersion = nextVersion(conv), inviteSecret = if (renewInvite) Crypto.randomBytes(16).toHex() else conv.inviteSecret))
+        broadcastGroup(groupId, extraRecipients = removed.toList(), imagesFor = added, before = before, touch = true)
+    }
+
+    /**
+     * Einladungslink — für Admins und (Format 4) Moderatoren: Der Link nennt den, der ihn teilt; er nimmt die Anfragen an.
+     * Ein Moderator erzeugt kein neues Geheimnis (das ist Sache der Admins) – ohne bekanntes gibt es keinen Link.
+     */
     suspend fun invite(groupId: String): GroupInvite? {
         val conv = conversations.get(groupId) ?: return null
-        if (!conv.active || !isAdmin(groupId)) return null
+        if (!conv.active) return null
+        if (!isAdmin(groupId)) {
+            if (!isModerator(groupId)) return null
+            val secret = conv.inviteSecret ?: return null
+            return GroupInvite(groupId, secret, selfOf(conv), conv.title ?: Strings.get(R.string.data_group))
+        }
         val secret = conv.inviteSecret ?: Crypto.randomBytes(16).toHex().also {
             val before = groupSyncState(groupId)
             val p = conv.selfKey
@@ -3679,7 +3897,7 @@ class ChatRepository(
         if (existing != null && existing.type != ConversationType.GROUP) error("Konversations-ID-Konflikt")
         if (existing != null && existing.active && existing.groupVersion > 0) {
             // Schon drin — aber nur, wenn es wirklich die Gruppe dieses Links ist (Admin aus dem Link).
-            if (groups.members(existing.id).any { it.memberKey == invite.adminKey && it.admin }) return existing.id
+            if (groups.members(existing.id).any { it.memberKey == invite.adminKey && (it.admin || it.moderator) }) return existing.id
             // Sonst hat uns jemand eine gleichnamige Gruppen-ID untergeschoben: neu beitreten.
             groups.deleteAll(existing.id)
             groups.deleteTrust(existing.id)
@@ -3739,6 +3957,8 @@ class ChatRepository(
         val members = groups.members(groupId)
         val base = signGroupState(conv, groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members)))
         val adminKeys = members.filter { it.admin }.map { it.memberKey }.toSet()
+        // Moderatoren nehmen Beitrittsanfragen per Link an – sie bekommen das Einladungsgeheimnis wie Admins.
+        val inviteKeys = adminKeys + members.filter { it.moderator }.map { it.memberKey }
         val avatarBytes = media.read(conv.avatarPath)
         val bannerBytes = media.read(conv.bannerPath)
         val sender = senderOf(conv) ?: return
@@ -3749,7 +3969,7 @@ class ChatRepository(
             val member = members.firstOrNull { it.memberKey == r }
             if (member?.anonymous != true) ensureContact(r, member?.name ?: "")
             var update = base
-            if (r in adminKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+            if (r in inviteKeys) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
             if (imagesChanged || r in imagesFor) update = update.copy(avatar = avatarBytes, banner = bannerBytes)
             if (community != null && r in imagesFor) {
                 // Passt der Stand samt Bildern nicht mehr in einen Umschlag: erst ohne Bild der Community, dann ganz ohne.
@@ -3763,7 +3983,7 @@ class ChatRepository(
         // Die eigenen anderen Geräte sind als dasselbe Konto (bzw. Pseudonym) Mitglied – sie bekommen den Stand wie ein
         // Admin (mit Einladungsgeheimnis), neue Bilder mit.
         var own = base
-        if (selfOf(conv) in adminKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
+        if (selfOf(conv) in inviteKeys) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
         if (imagesChanged) own = own.copy(avatar = avatarBytes, banner = bannerBytes)
         val p = conv.selfKey
         if (p == null) {
@@ -3803,7 +4023,16 @@ class ChatRepository(
         communityId = conv.parentId?.takeIf { GroupStateCodec.isSignedId(conv.id) },
         // Format 3: immer mit „Gruppenanrufe“.
         calls = !conv.callsOff,
+        // Format 4: immer mit den Moderatoren (auch leer) – keine Admins.
+        moderators = members.filter { it.moderator && !it.admin }.map { it.memberKey.hexToBytes() },
     )
+
+    /**
+     * Admin-signierter Stand [u] zum Merken (GroupTrust.adminState) – ohne Bilder, Geheimnis und beigelegte Community; ein
+     * Moderator legt ihn neuen Mitgliedern bei (Payload.GroupModeration.state).
+     */
+    fun adminStateOf(u: Payload.GroupUpdate): ByteArray? =
+        u.takeIf { it.auth?.sig != null }?.let { runCatching { Codec.encodePayload(it.copy(invite = null, avatar = null, banner = null, community = null)) }.getOrNull() }
 
     /** Vertrauensdaten der Gruppe [groupId] (groups.GroupTrust); null = keine gespeichert. */
     suspend fun groupTrust(groupId: String): GroupTrust? = GroupTrust.decode(groups.trust(groupId)?.data)
@@ -3847,7 +4076,7 @@ class ChatRepository(
         val admins = u.admins.map { it.toHex() }.toSet()
         // Gruppe einer Community: der eigene Stand ist auch der Nachweis für Beitrittsanfragen über die Community.
         val state = if (u.communityId != null) Codec.encodePayload(eu.threedns.meshup.groups.CommunityRules.proofOf(signed.update)) else trust.state
-        saveGroupTrust(conv.id, trust.copy(certs = signed.certs, lists = signed.lists, lastBy = self, state = state).pruned(admins))
+        saveGroupTrust(conv.id, trust.copy(certs = signed.certs, lists = signed.lists, lastBy = self, state = state, adminState = adminStateOf(signed.update)).pruned(admins))
         return signed.update
     }
 
@@ -3871,7 +4100,7 @@ class ChatRepository(
         val members = groups.members(groupId)
         var update = groupUpdateOf(conv, members, groups.bans(groupId))
             .copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath), auth = groupTrust(groupId)?.info())
-        if (members.any { it.memberKey == selfOf(conv) && it.admin }) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+        if (members.any { it.memberKey == selfOf(conv) && (it.admin || it.moderator) }) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
         return update
     }
 
@@ -3884,7 +4113,7 @@ class ChatRepository(
             bannerHash = conv.bannerHash,
             pinAdminsOnly = conv.pinAdminsOnly,
             invite = conv.inviteSecret,
-            members = groups.members(groupId).associate { it.memberKey to GroupSync.Member(it.name, it.admin, it.anonymous) },
+            members = groups.members(groupId).associate { it.memberKey to GroupSync.Member(it.name, it.admin, it.anonymous, it.moderator && !it.admin) },
             bans = groups.bans(groupId).associate { it.memberKey to it.name },
             description = conv.description,
             announce = conv.announce,
@@ -3920,7 +4149,7 @@ class ChatRepository(
         val conv = conversations.get(groupId)?.takeIf { it.type == ConversationType.GROUP && it.selfKey == null } ?: return
         val members = groups.members(groupId)
         var own = groupUpdateOf(conv, members, groups.bans(groupId)).copy(auth = groupTrust(groupId)?.info())
-        if (members.any { it.memberKey == myKey && it.admin }) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
+        if (members.any { it.memberKey == myKey && (it.admin || it.moderator) }) conv.inviteSecret?.let { own = own.copy(invite = it.hexToBytes()) }
         outbox.announce(syncGroupState(conv, own, before, touch = before != null, rejected = rejected))
     }
 
@@ -3934,7 +4163,7 @@ class ChatRepository(
         val member = members.firstOrNull { it.memberKey == key } ?: return
         var update = signGroupState(conv, groupUpdateOf(conv, members, groups.bans(groupId), memberNodes(members)))
             .copy(avatar = media.read(conv.avatarPath), banner = media.read(conv.bannerPath))
-        if (member.admin) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
+        if (member.admin || member.moderator) conv.inviteSecret?.let { update = update.copy(invite = it.hexToBytes()) }
         val sender = senderOf(conv) ?: return
         if (!member.anonymous) ensureContact(key, member.name)
         outbox.announce(outbox.sealWithProfile(key, update, sender = sender).all)

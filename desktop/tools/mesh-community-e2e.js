@@ -480,6 +480,53 @@ async function main() {
     await page.eval('closeFloating()');
     cm.rolesApi = false;
     cm.gapsApi = false;
+
+    // Stufe 59: Moderatoren in MeshUp-Gruppen – Admins ernennen sie in der Gruppeninfo, Moderatoren verwalten normale Mitglieder.
+    await page.eval('closeCommunityPage(); closeFloating(); true');
+    check('Stufe 58: noch keine Moderatoren', !(await page.eval("canUse('groupModerators')")));
+    cm.modApi = true;
+    cm.changed();
+    await page.eval("(() => { S.app.phoneApi = 59; return true; })()");
+    await page.eval(`openChat('${BERG}')`);
+    await waitFor('Bergtour offen (59)', () => page.eval(`S.open === '${BERG}'`), 3000).catch(() => false);
+    await page.eval("openPanel('info')");
+    const memberRow = (name) => `[...document.querySelectorAll('#panel .member-row')].find((r) => r.textContent.includes('${name}'))`;
+    await waitFor('Mitglied Kai in der Info', () => page.eval(`!!(${memberRow('Kai Brunner')})`), 6000).catch(() => false);
+    await page.eval(`(${memberRow('Kai Brunner')}).click()`);
+    const modLabel = await waitFor('Menü Kai (59)', () => page.eval("document.querySelector('.menu.member-menu:not(.leaving) .member-moderator-toggle')?.textContent"), 3000).catch(() => null);
+    check('Admin: an Kai „Zum Moderator machen“', modLabel === 'Zum Moderator machen', String(modLabel));
+    await page.eval("document.querySelector('.menu.member-menu:not(.leaving) .member-moderator-toggle').click()");
+    await waitFor('group moderator', () => last('moderator'), 4000).catch(() => false);
+    check('… group moderator mit moderator: true', JSON.stringify(last('moderator')) === JSON.stringify({ chat: BERG, action: 'moderator', key: KAI, moderator: true }), JSON.stringify(last('moderator')));
+    check(
+      '… Kai trägt danach „Moderator“',
+      await waitFor('Chip Moderator', () => page.eval(`!!(${memberRow('Kai Brunner')})?.querySelector('.member-moderator')`), 4000).catch(() => false),
+    );
+    // Als Moderator: aufnehmen und normale Mitglieder entfernen, keine Rechte vergeben, Admins/Moderatoren nicht anfassen.
+    await page.eval('(() => { closePanel(); closeFloating(); return true; })()');
+    cm.berg.selfAdmin = false;
+    cm.selfModerator = true;
+    cm.groupMembers.find((x) => x.key === KAI).moderator = true;
+    cm.changed();
+    await page.eval("openPanel('info')");
+    await waitFor('Info als Moderator', () => page.eval(`!!(${memberRow('Lea Sommer')})`), 6000).catch(() => false);
+    check('Moderator: „Mitglieder hinzufügen“ da', await waitFor('Hinzufügen', () => page.eval("!!document.querySelector('#panel .member-row.add')"), 3000).catch(() => false));
+    await page.eval(`(${memberRow('Lea Sommer')}).click()`);
+    const leaMenu = await waitFor('Menü Lea', () => page.eval("(() => { const m = document.querySelector('.menu.member-menu:not(.leaving)'); return m ? [...m.querySelectorAll('button')].map((b) => b.className + '=' + b.textContent) : null; })()"), 3000).catch(() => null);
+    check(
+      'Moderator: an Lea nur Info und Entfernen (kein Admin, kein Moderator)',
+      Array.isArray(leaMenu) && leaMenu.some((x) => /Entfernen|entfernen/.test(x)) && !leaMenu.some((x) => /member-admin|member-moderator-toggle/.test(x)),
+      JSON.stringify(leaMenu),
+    );
+    await page.eval('closeFloating()');
+    await page.eval(`(${memberRow('Kai Brunner')}).click()`);
+    await sleep(300);
+    check('Moderator: an einem anderen Moderator kein Menü', !(await page.eval("!!document.querySelector('.menu.member-menu:not(.leaving)')")));
+    await page.eval('(() => { closePanel(); closeFloating(); return true; })()');
+    cm.berg.selfAdmin = true;
+    cm.selfModerator = false;
+    cm.modApi = false;
+    cm.changed();
     await page.eval('(() => { S.app.phoneApi = 47; COMM.members.clear(); return true; })()');
 
     // Nur Admins senden – MeshUp-Gruppe.

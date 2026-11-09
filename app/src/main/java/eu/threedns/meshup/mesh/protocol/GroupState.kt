@@ -52,6 +52,12 @@ import kotlinx.serialization.cbor.Cbor
  *
  * Trägt ein Stand eins der neuen Felder oder [GroupAuthInfo.sig2], muss sig2 stimmen ([needsFormat2]).
  *
+ * Format 3 ([body3], sig3): „Gruppenanrufe“. Format 4 ([body4], sig4, Etikett „MeshUp-group-state/4“): die Moderatoren
+ * ([Payload.GroupUpdate.moderators], docs/gruppen-moderatoren.md). Moderatoren setzen nie einen Stand, sondern signieren eigene
+ * Aktionen ([moderationMessage]: „MeshUp-group-mod/1“ ‖ CBOR {format: 1, groupId, base, version, by, remove, ban, unban, add,
+ * anonymous}).
+ * Kein Etikett ist Anfang eines anderen.
+ *
  * Format 3 (Gruppenanrufe ein/aus, [Payload.GroupUpdate.calls]): ebenso eine dritte Signatur [GroupAuthInfo.sig3] über
  *
  *     sig3  = XEdDSA(B bzw. ein Gerät von B, "MeshUp-group-state/3" ‖ body3)
@@ -83,6 +89,8 @@ data class GroupAuthInfo(
     @ByteString val sig2: ByteArray? = null,
     /** Format 3: XEdDSA über [GroupStateCodec.stateMessage3] (nur Gruppenstände; ältere Versionen überlesen es). */
     @ByteString val sig3: ByteArray? = null,
+    /** Format 4: XEdDSA über [GroupStateCodec.stateMessage4] (Moderatoren; ältere Versionen überlesen es). */
+    @ByteString val sig4: ByteArray? = null,
 )
 
 /** [by] (Admin, Konto bzw. Pseudonym) ernennt [admin] in einer Gruppe – siehe [GroupStateCodec.certMessage]. */
@@ -157,10 +165,48 @@ internal data class GroupStateBody3(
     val calls: Boolean?,
 )
 
+/** Was Format 4 signiert – Format 3 und die Moderatoren ([GroupStateCodec.body4]). */
+@Serializable
+internal data class GroupStateBody4(
+    val format: Int,
+    val groupId: String,
+    val version: Long,
+    val by: ByteArray,
+    val name: String,
+    val members: List<GroupStateMember>,
+    val admins: List<ByteArray>,
+    val anonymous: List<ByteArray>,
+    val banned: List<GroupStateMember>,
+    val avatarHash: ByteArray?,
+    val bannerHash: ByteArray?,
+    val pinAdminsOnly: Boolean?,
+    val description: String?,
+    val announce: Boolean?,
+    val communityId: String?,
+    val calls: Boolean?,
+    val moderators: List<ByteArray>?,
+)
+
+/** Was eine Moderations-Aktion signiert ([GroupStateCodec.moderationBody]). */
+@Serializable
+internal data class GroupModerationBody(
+    val format: Int,
+    val groupId: String,
+    val base: Long,
+    val version: Long,
+    val by: ByteArray,
+    val remove: List<ByteArray>,
+    val ban: List<GroupStateMember>,
+    val unban: List<ByteArray>,
+    val add: List<GroupStateMember>,
+    val anonymous: List<ByteArray>,
+)
+
 object GroupStateCodec {
     const val FORMAT = 1
     const val FORMAT_2 = 2
     const val FORMAT_3 = 3
+    const val FORMAT_4 = 4
     const val NONCE_SIZE = 16
     const val KEY_SIZE = 32
 
@@ -171,6 +217,8 @@ object GroupStateCodec {
     private val STATE_LABEL = "MeshUp-group-state/1".toByteArray(Charsets.UTF_8)
     private val STATE_LABEL_2 = "MeshUp-group-state/2".toByteArray(Charsets.UTF_8)
     private val STATE_LABEL_3 = "MeshUp-group-state/3".toByteArray(Charsets.UTF_8)
+    private val STATE_LABEL_4 = "MeshUp-group-state/4".toByteArray(Charsets.UTF_8)
+    private val MOD_LABEL = "MeshUp-group-mod/1".toByteArray(Charsets.UTF_8)
     private val ADMIN_LABEL = "MeshUp-group-admin/1".toByteArray(Charsets.UTF_8)
 
     private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -293,6 +341,72 @@ object GroupStateCodec {
 
     /** Was [GroupAuthInfo.sig3] signiert. */
     fun stateMessage3(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL_3 + body3(u, by)
+
+    /** Trägt [u] Felder von Format 4 (dann braucht er [GroupAuthInfo.sig4])? */
+    fun hasFormat4Fields(u: Payload.GroupUpdate): Boolean = u.moderators != null
+
+    /** Muss [u] auch nach Format 4 signiert sein? Mit Moderatoren bzw. sobald [GroupAuthInfo.sig4] dabei ist. */
+    fun needsFormat4(u: Payload.GroupUpdate): Boolean = hasFormat4Fields(u) || u.auth?.sig4 != null
+
+    /** Kanonischer Body nach Format 4: wie [body3], dazu die Moderatoren (sortiert). */
+    fun body4(u: Payload.GroupUpdate, by: ByteArray): ByteArray {
+        val order = Comparator<ByteArray>(DeviceListCodec::compareBytes)
+        val body = GroupStateBody4(
+            format = FORMAT_4,
+            groupId = u.groupId,
+            version = u.version,
+            by = by,
+            name = u.name,
+            members = u.members.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            admins = u.admins.sortedWith(order),
+            anonymous = u.anonymous.sortedWith(order),
+            banned = u.banned.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            avatarHash = u.avatarHash,
+            bannerHash = u.bannerHash,
+            pinAdminsOnly = u.pinAdminsOnly,
+            description = u.description,
+            announce = u.announce,
+            communityId = u.communityId,
+            calls = u.calls,
+            moderators = u.moderators?.sortedWith(order),
+        )
+        return cbor.encodeToByteArray(GroupStateBody4.serializer(), body)
+    }
+
+    /** Was [GroupAuthInfo.sig4] signiert. */
+    fun stateMessage4(u: Payload.GroupUpdate, by: ByteArray): ByteArray = STATE_LABEL_4 + body4(u, by)
+
+    /** Wie [signState], nach Format 4 ([GroupAuthInfo.sig4]). */
+    fun signState4(u: Payload.GroupUpdate, by: ByteArray, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
+        XEdDSA.sign(keys.privateKey, stateMessage4(u, by), random)
+
+    /**
+     * Kanonischer Body einer Moderations-Aktion [m] (ohne Signatur, Gerätelisten, beigelegten Stand und Geheimnis): alle Listen
+     * nach Schlüssel sortiert.
+     */
+    fun moderationBody(m: Payload.GroupModeration): ByteArray {
+        val order = Comparator<ByteArray>(DeviceListCodec::compareBytes)
+        val body = GroupModerationBody(
+            format = 1,
+            groupId = m.groupId,
+            base = m.base,
+            version = m.version,
+            by = m.by,
+            remove = m.remove.sortedWith(order),
+            ban = m.ban.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            unban = m.unban.sortedWith(order),
+            add = m.add.map { GroupStateMember(it.key, it.name, it.nodes) }.sortedWith { a, b -> order.compare(a.key, b.key) },
+            anonymous = m.anonymous.sortedWith(order),
+        )
+        return cbor.encodeToByteArray(GroupModerationBody.serializer(), body)
+    }
+
+    /** Was [Payload.GroupModeration.sig] signiert. */
+    fun moderationMessage(m: Payload.GroupModeration): ByteArray = MOD_LABEL + moderationBody(m)
+
+    /** Signiert die Aktion [m] (Signatur egal) als Moderator [Payload.GroupModeration.by] mit [keys] (er selbst bzw. ein Gerät). */
+    fun signModeration(m: Payload.GroupModeration, keys: KeyPair, random: ByteArray = Crypto.randomBytes(64)): ByteArray =
+        XEdDSA.sign(keys.privateKey, moderationMessage(m), random)
 
     /** Was [AdminCert.sig] signiert: feste Länge (Etikett, 16 + 32 + 32 Byte). */
     fun certMessage(groupId: String, admin: ByteArray, by: ByteArray): ByteArray {

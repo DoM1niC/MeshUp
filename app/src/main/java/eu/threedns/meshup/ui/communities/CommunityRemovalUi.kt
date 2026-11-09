@@ -47,10 +47,13 @@ internal fun rememberCommunityRemoval(space: ConversationEntity?, native: Boolea
     val scope = rememberCoroutineScope()
     val mesh = container.meshCommunities
     var netCan by remember { mutableStateOf(false) }
+    // Format 4: Moderatoren der Ankündigungsgruppe einer MeshUp-Community entfernen normale Mitglieder auch (docs/gruppen-moderatoren.md).
+    var meshModerator by remember { mutableStateOf(false) }
     LaunchedEffect(space?.id, native, admin) {
         netCan = !native && admin && space != null && container.networks.communities.can(space, NetCommunity.REMOVE)
+        meshModerator = native && !admin && space != null && mesh.canRemoveMembers(space.id)
     }
-    val usable = space != null && space.active && admin && (native || netCan)
+    val usable = space != null && space.active && ((admin && (native || netCan)) || meshModerator)
     var target by remember { mutableStateOf<CommunityMembers.Member?>(null) }
     val offered: (CommunityMembers.Member) -> Boolean = { m ->
         // Nie ich, keine Eingeladenen (dafür „Einladung zurückziehen“), bei MeshUp keine Admins der Community.

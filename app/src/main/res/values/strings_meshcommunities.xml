@@ -59,4 +59,7 @@
     <string name="group_calls_sub">Everyone in the group can start group calls</string>
     <string name="group_calls_off_hint">Group calls are turned off in this group</string>
     <string name="group_calls_off_by_admins">Turned off by the admins</string>
+    <string name="group_moderator">Moderator</string>
+    <string name="group_make_moderator">Make moderator</string>
+    <string name="group_dismiss_moderator">Dismiss as moderator</string>
 </resources>

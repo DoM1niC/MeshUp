@@ -114,7 +114,8 @@ object GroupSync {
         else -> false
     }
 
-    data class Member(val name: String, val admin: Boolean, val anonymous: Boolean)
+    /** Mitglied im Abgleich; [moderator] = Moderator (Format 4) – Eintrag „o“, ältere Versionen lesen ihn als „m“. */
+    data class Member(val name: String, val admin: Boolean, val anonymous: Boolean, val moderator: Boolean = false)
 
     /** Gruppenstand ohne Version und ohne Bild-Bytes. Schlüssel als Hex. */
     data class State(
@@ -147,7 +148,7 @@ object GroupSync {
             announce?.let { map[ANNOUNCE] = if (it) "1" else "0" }
             communityId?.let { map[COMMUNITY] = it }
             calls?.let { map[CALLS] = if (it) "1" else "0" }
-            members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else "m") + (if (m.anonymous) "x" else "") }
+            members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else if (m.moderator) "o" else "m") + (if (m.anonymous) "x" else "") }
             bans.keys.forEach { map[ban(it)] = "1" }
             return map
         }
@@ -164,7 +165,7 @@ object GroupSync {
             when {
                 item.startsWith(MEMBER) -> {
                     val key = item.removePrefix(MEMBER)
-                    members[key] = Member(nameOf(key), admin = value.startsWith("a"), anonymous = value.endsWith("x"))
+                    members[key] = Member(nameOf(key), admin = value.startsWith("a"), anonymous = value.endsWith("x"), moderator = value.startsWith("o"))
                 }
                 item.startsWith(BAN) -> item.removePrefix(BAN).let { bans[it] = nameOf(it) }
             }

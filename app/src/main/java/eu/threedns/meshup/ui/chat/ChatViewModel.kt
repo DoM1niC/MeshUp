@@ -1386,6 +1386,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
 
     // ---------------------------------------------------------------- Aktionen
 
+    /** Fremde Nachricht [m] als Admin bzw. Moderator der Gruppe für alle löschen dürfen? (ChatRepository.mayModerateDelete) */
+    suspend fun mayModerateDelete(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = repo.mayModerateDelete(m)
+
     fun delete(ids: Collection<String>, forEveryone: Boolean) {
         viewModelScope.launch {
             if (forEveryone) repo.deleteForEveryone(ids.toList()) else repo.deleteForMe(ids.toList())

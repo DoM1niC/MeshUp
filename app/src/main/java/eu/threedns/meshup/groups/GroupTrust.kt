@@ -35,6 +35,12 @@ data class GroupTrust(
      * Stand zum Weitergeben an neue Mitglieder, auch ohne selbst Admin zu sein. null = keiner.
      */
     @ByteString val state: ByteArray? = null,
+    /**
+     * Moderatoren (docs/gruppen-moderatoren.md): zuletzt angenommener, von einem Admin signierter Gruppenstand, kodiert (Codec,
+     * ohne Bilder, Geheimnis und beigelegte Community) – ein Moderator legt ihn neuen Mitgliedern bei, damit sie die Gruppe
+     * kennen (Payload.GroupModeration.state). null = keiner (ältere Version bzw. noch kein signierter Stand).
+     */
+    @ByteString val adminState: ByteArray? = null,
 ) {
     /** Gründer und Zufall passen zur ID [groupId] – die Gruppe (bzw. mit [domain] die Community) hat signierte Stände. */
     fun anchored(groupId: String, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): Boolean = domain.binds(groupId, founder, nonce)

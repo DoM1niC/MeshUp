@@ -88,7 +88,7 @@ class GroupFormat3Test {
     fun format2AdminWithoutCallsIsAccepted() {
         // Eine Version mit Communitys, aber ohne Format 3 kennt `calls` nicht und signiert nur Format 1 und 2.
         val signed = signed(state(calls = null))
-        val format2Version = signed.copy(auth = signed.auth!!.copy(sig3 = null))
+        val format2Version = signed.copy(auth = signed.auth!!.copy(sig3 = null, sig4 = null))
         valid(format2Version)
         assertFalse(GroupStateCodec.needsFormat3(format2Version))
     }
@@ -97,7 +97,7 @@ class GroupFormat3Test {
     fun format2VersionVerifiesItsSignatures() {
         // So prüft eine Version mit Format 2: Sie liest `calls` und sig3 nicht und rechnet Format 1 und 2 – der Stand bleibt gültig.
         val u = signed()
-        val seenByFormat2 = u.copy(calls = null, auth = u.auth!!.copy(sig3 = null))
+        val seenByFormat2 = u.copy(calls = null, auth = u.auth!!.copy(sig3 = null, sig4 = null))
         assertTrue(XEdDSA.verify(anna.key, GroupStateCodec.stateMessage(seenByFormat2, anna.key), u.auth!!.sig!!))
         assertTrue(XEdDSA.verify(anna.key, GroupStateCodec.stateMessage2(seenByFormat2, anna.key), u.auth!!.sig2!!))
         valid(seenByFormat2)

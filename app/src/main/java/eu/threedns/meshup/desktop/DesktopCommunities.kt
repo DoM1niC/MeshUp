@@ -199,6 +199,9 @@ internal object DesktopCommunities {
         val announcements: Set<String>,
         val adminOf: Set<String>,
         val unjoined: Map<String, List<eu.threedns.meshup.networks.NetCommunity.RemoteGroup>> = emptyMap(),
+        /** Stufe 59: MeshUp-Gruppen, in denen ich Moderator bin, bzw. mit mindestens einem Moderator. */
+        val moderatorOf: Set<String> = emptySet(),
+        val withModerators: Set<String> = emptySet(),
     ) {
         companion object {
             val NONE = MeshInfo(emptyMap(), emptySet(), emptySet())
@@ -221,13 +224,18 @@ internal object DesktopCommunities {
      * Felder einer MeshUp-Gruppe in „chats“ (Stufe 47); [admin] = ich bin dort Admin. Seit Stufe 56 `callsOff` (Gruppenanrufe aus –
      * ältere Computer überlesen es).
      */
-    fun meshGroupFields(c: ConversationEntity, info: MeshInfo, admin: Boolean): Array<Pair<String, Any?>> = arrayOf(
+    fun meshGroupFields(c: ConversationEntity, info: MeshInfo, admin: Boolean, moderator: Boolean = false, moderators: Boolean = false): Array<Pair<String, Any?>> = arrayOf(
         "parent" to info.communityOf[c.id]?.takeIf { it == c.parentId },
         "announce" to c.announce,
         "defaultSub" to (c.id in info.announcements),
         "selfAdmin" to admin,
         "topic" to c.description,
         "callsOff" to c.callsOff,
+        // Stufe 59 (Format 4, docs/gruppen-moderatoren.md): Moderator; in „Nur Admins senden“ schreiben auch Moderatoren – dann
+        // wie bei Netz-Chats readOnly/writeNotice („Nur Admins und Moderatoren …“, sobald es welche gibt; ältere Computer kennen beides).
+        "selfModerator" to moderator,
+        "readOnly" to (if (c.announce) !(admin || moderator) else null),
+        "writeNotice" to (if (c.announce && !(admin || moderator)) (if (moderators) "moderators" else "admins") else null),
     )
 
     /** Eine Community als Zeile von „chats“ (ohne letzte Nachricht). */

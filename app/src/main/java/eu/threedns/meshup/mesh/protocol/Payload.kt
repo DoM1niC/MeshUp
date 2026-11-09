@@ -268,6 +268,48 @@ sealed class Payload {
          * Empfänger, wie es ist.
          */
         val calls: Boolean? = null,
+        // ---- Format 4 ([GroupStateCodec.body4]): signiert mit [GroupAuthInfo.sig4]; ältere Versionen überlesen es.
+        /**
+         * Moderatoren der Gruppe (docs/gruppen-moderatoren.md): Mitglieder, die normale Mitglieder entfernen, sperren, entsperren
+         * und hinzufügen, fremde Nachrichten für alle löschen und in „Nur Admins senden“ schreiben dürfen – mit eigenen,
+         * signierten Moderations-Aktionen ([GroupModeration]), nie mit einem eigenen Gruppenstand. Keine Admins. Neue Versionen
+         * schicken die Liste immer (auch leer); null = Stand einer älteren Version: Dann bleibt sie beim Empfänger, wie sie ist.
+         */
+        val moderators: List<ByteArray>? = null,
+    ) : Payload()
+
+    /**
+     * Moderations-Aktion in einer Gruppe mit signierter ID (docs/gruppen-moderatoren.md, [GroupStateCodec.moderationMessage],
+     * groups.GroupModRules): Moderator [by] (selbst bzw. mit Gerät [signer] samt Geräteliste in [lists]) entfernt Mitglieder
+     * ([remove]), sperrt ([ban] – entfernt dabei) bzw. entsperrt ([unban]) und nimmt Mitglieder auf ([add]). Nur normale
+     * Mitglieder – nie Admins oder Moderatoren; nichts sonst am Stand. Empfänger, die die Gruppe kennen, prüfen gegen ihren
+     * zuletzt angenommenen Stand und übernehmen nur Mitglieder und Sperren mit Version [version]; [base] = Version des
+     * Admin-Stands, auf dem die Aktion aufsetzt.
+     *
+     * Neue Mitglieder kennen die Gruppe noch nicht: Sie bekommen [state] beigelegt – den zuletzt angenommenen, von einem Admin
+     * signierten Stand (mit Kette bis zum Gründer, ohne Einladungsgeheimnis; Bilder nur für sie), der [by] als Moderator nennt.
+     * Admin-Geräte, die eine Aktion übernehmen, setzen danach einen neuen signierten Stand mit dem Ergebnis – so holen auch
+     * ältere Versionen auf, die den Typ nicht kennen und ihn still verwerfen.
+     */
+    @Serializable
+    @SerialName("groupmod")
+    data class GroupModeration(
+        val groupId: String,
+        val base: Long,
+        val version: Long,
+        val remove: List<ByteArray> = emptyList(),
+        val ban: List<GroupMember> = emptyList(),
+        val unban: List<ByteArray> = emptyList(),
+        val add: List<GroupMember> = emptyList(),
+        /** Wer von [add] anonym (mit Pseudonym, über den Einladungslink) beitritt – wie [GroupUpdate.anonymous]. */
+        val anonymous: List<ByteArray> = emptyList(),
+        @ByteString val by: ByteArray,
+        @ByteString val signer: ByteArray? = null,
+        @ByteString val sig: ByteArray,
+        val lists: List<SignedDeviceList> = emptyList(),
+        val state: GroupUpdate? = null,
+        /** Nur für Moderatoren unter den Empfängern: Einladungsgeheimnis (wie [GroupUpdate.invite] für Admins). */
+        @ByteString val invite: ByteArray? = null,
     ) : Payload()
 
     /**
