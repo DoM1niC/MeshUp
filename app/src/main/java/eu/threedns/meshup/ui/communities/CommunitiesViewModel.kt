@@ -3,6 +3,8 @@ package eu.threedns.meshup.ui.communities
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.data.db.CommunityInviteEntity
+import eu.threedns.meshup.groups.CommunityInviteRules
 import eu.threedns.meshup.networks.NetCommunities
 import eu.threedns.meshup.networks.NetCommunity
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +13,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -34,6 +38,16 @@ class CommunitiesViewModel(c: AppContainer) : ViewModel() {
     /** Netze mit community.v1 und verbundenem Login – zusätzlich zu MeshUp unter „Neue Community“. */
     val targets: StateFlow<List<NetCommunities.Target>> = stateOf(
         combine(c.db.net().observeBridges(), c.db.net().observeLogins(), c.networks.networkNames) { b, l, names -> c.networks.communities.targets(b, l, names) },
+        emptyList(),
+    )
+
+    /**
+     * Einladungen oben im Reiter (data.CommunityInvites): eingehend, offen bzw. angenommen (Beitritt läuft), nicht abgelaufen – je
+     * Community die neueste. Beim ersten Abonnieren räumt es Abgelaufenes weg.
+     */
+    val invites: StateFlow<List<CommunityInviteEntity>> = stateOf(
+        c.communityInvites.observe().onStart { runCatching { c.communityInvites.purge() } }
+            .map { CommunityInviteRules.shown(it, System.currentTimeMillis()) }.flowOn(Dispatchers.Default),
         emptyList(),
     )
 

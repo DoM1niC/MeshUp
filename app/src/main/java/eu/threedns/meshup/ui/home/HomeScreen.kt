@@ -104,6 +104,9 @@ import kotlinx.coroutines.flow.map
 /** Anfragen von außen an die Startseite – aus der Dienst-Benachrichtigung: „In der Nähe“ mit dem Erklärblatt. */
 internal object HomeRequests {
     val relayInfo = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Benachrichtigung einer Einladung zu einer Community: zum Reiter „Communitys“. */
+    val communities = kotlinx.coroutines.flow.MutableStateFlow(false)
 }
 
 private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -128,6 +131,8 @@ fun HomeScreen() {
     val storiesVm: StoriesViewModel = viewModel { StoriesViewModel(container) }
     val storySections by storiesVm.sections.collectAsStateWithLifecycle()
     val communitiesVm: eu.threedns.meshup.ui.communities.CommunitiesViewModel = viewModel { eu.threedns.meshup.ui.communities.CommunitiesViewModel(container) }
+    val invitesShown by communitiesVm.invites.collectAsStateWithLifecycle()
+    val openInvites = invitesShown.count { it.state == eu.threedns.meshup.data.db.CommunityInviteState.OPEN }
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     // Das eigene Profilbild steht im Status, im Menü und in Chats: gleich in den Speicher, dann ist es dort sofort da.
     val ownAvatar by remember { container.settings.profile.map { it.avatarPath }.distinctUntilChanged() }
@@ -143,6 +148,13 @@ fun HomeScreen() {
             HomeRequests.relayInfo.value = false
             tab = Tab.NEARBY
             relaySheet = true
+        }
+    }
+    val communitiesRequest by HomeRequests.communities.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(communitiesRequest) {
+        if (communitiesRequest) {
+            HomeRequests.communities.value = false
+            tab = Tab.COMMUNITIES
         }
     }
     var selection by remember { mutableStateOf(setOf<String>()) }
@@ -281,7 +293,9 @@ fun HomeScreen() {
                     val badge = when (t) {
                         Tab.CHATS -> unread.takeIf { it > 0 }
                         Tab.NEARBY -> peers.size.takeIf { it > 0 }
-                        Tab.UPDATES, Tab.CALLS, Tab.COMMUNITIES -> null
+                        // Offene Einladungen zu Communitys (data.CommunityInvites).
+                        Tab.COMMUNITIES -> openInvites.takeIf { it > 0 }
+                        Tab.UPDATES, Tab.CALLS -> null
                     }
                     // Neue Status: nur ein Punkt, wie bei WhatsApp – stummgeschaltete zählen nicht.
                     val dot = t == Tab.UPDATES && storySections.hasNew
@@ -387,6 +401,7 @@ fun HomeScreen() {
                                 vm = communitiesVm,
                                 canCreate = true,
                                 onNew = { nav.open(eu.threedns.meshup.ui.nav.NewCommunity) },
+                                onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                             )
                         }
                         Tab.NEARBY -> NearbyTab(vm = vm, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onRelayInfo = { relaySheet = true })

@@ -325,7 +325,7 @@ fun CommunityScreen(id: String) {
                     SettingsGroup(title = stringResource(R.string.community_invite_section)) {
                         if (inviteContacts) {
                             SettingsRow(
-                                stringResource(R.string.community_invite_contacts),
+                                stringResource(if (native) R.string.community_invite_contacts_mesh else R.string.community_invite_contacts),
                                 subtitle = if (native) stringResource(R.string.community_invite_contacts_sub) else stringResource(R.string.community_invite_contacts_net_sub, networkName),
                                 icon = Icons.Outlined.PersonAdd,
                                 onClick = {
@@ -459,7 +459,7 @@ fun CommunityScreen(id: String) {
                 }
             }
             itemsIndexed(preview, key = { _, m -> "m:" + m.key }) { index, m ->
-                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat) }
+                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat, communityId = id) }
             }
             if (more) {
                 item(key = "members-all") {

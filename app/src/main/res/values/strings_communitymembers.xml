@@ -17,7 +17,7 @@
     <string name="community_member_chat_failed">Couldn’t open a chat with %1$s</string>
     <string name="community_invite_section">Invite members</string>
     <string name="community_invite_contacts">Add contacts</string>
-    <string name="community_invite_contacts_sub">They join the community’s announcements</string>
+    <string name="community_invite_contacts_sub">They get an invitation they can accept or decline</string>
     <string name="community_invite_contacts_net_sub">From your %1$s contacts</string>
     <string name="community_invite_link">Invite link</string>
     <string name="community_invite_link_sub">Share a link or QR code</string>

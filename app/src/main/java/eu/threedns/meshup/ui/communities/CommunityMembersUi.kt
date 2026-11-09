@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,8 +52,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.CommunityInviteState
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.groups.CommunityInviteRules
 import eu.threedns.meshup.networks.CommunityMembers
 import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.networks.NetCommunity
@@ -105,6 +108,9 @@ internal fun rememberCommunityMembers(space: ConversationEntity?, native: Boolea
     val stored by remember(source) { source?.let { container.repository.groupMembers(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(null)
     val invitedAll by networks.invited.collectAsStateWithLifecycle()
     val invited = if (native || space == null) emptyList() else invitedAll[space.id].orEmpty()
+    // MeshUp: eigene Einladungen (data.CommunityInvites) – „Eingeladen“ bzw. „Abgelehnt“, bis sie beitreten oder ablaufen.
+    val sentFlow = remember(space?.id, native) { if (native && space != null) container.communityInvites.observeSent(space.id) else flowOf(emptyList()) }
+    val sent by sentFlow.collectAsStateWithLifecycle(emptyList())
     val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     var partial by remember(space?.id) { mutableStateOf(false) }
@@ -120,8 +126,17 @@ internal fun rememberCommunityMembers(space: ConversationEntity?, native: Boolea
     val you = stringResource(R.string.group_you)
     val anonymous = stringResource(R.string.community_member_anonymous)
     val unnamed = stringResource(R.string.net_member_add_someone)
-    val list = remember(members, invited, contactByKey, personByKey, you) {
-        CommunityMembers.list(members, invited.map { it.key to it.name.ifBlank { personByKey[it.key]?.name.orEmpty() } }, container.myKey) { m ->
+    val meshInvited = remember(sent, members, native) {
+        if (!native) emptyList() else CommunityInviteRules.pending(sent, members.mapTo(HashSet()) { it.memberKey }, System.currentTimeMillis())
+    }
+    val list = remember(members, invited, meshInvited, contactByKey, personByKey, you) {
+        val pending = if (native) {
+            meshInvited.map { it.peerKey to (contactByKey[it.peerKey]?.displayName()?.takeIf { n -> n.isNotBlank() } ?: it.peerName.ifBlank { unnamed }) }
+        } else {
+            invited.map { it.key to it.name.ifBlank { personByKey[it.key]?.name.orEmpty() } }
+        }
+        val declined = meshInvited.filter { it.state == CommunityInviteState.DECLINED }.mapTo(HashSet()) { it.peerKey }
+        CommunityMembers.list(members, pending, container.myKey, declined) { m ->
             when {
                 m.memberKey == container.myKey || container.identities.isMine(m.memberKey) -> you
                 m.anonymous -> m.name.ifBlank { anonymous }
@@ -150,8 +165,16 @@ internal fun rememberCommunityMembers(space: ConversationEntity?, native: Boolea
  * Gruppeninfo ein Blatt mit „Nachricht an …“ und „Info anzeigen“ (nicht bei mir und anonymen Mitgliedern).
  */
 @Composable
-internal fun CommunityMemberRow(member: CommunityMembers.Member, picture: String?, native: Boolean, onOpenChat: (CommunityMembers.Member) -> Unit) {
+internal fun CommunityMemberRow(
+    member: CommunityMembers.Member,
+    picture: String?,
+    native: Boolean,
+    onOpenChat: (CommunityMembers.Member) -> Unit,
+    communityId: String? = null,
+) {
     val nav = LocalNavigator.current
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf(false) }
     val role = when (member.role) {
         CommunityMembers.Role.ADMIN -> stringResource(R.string.community_member_admin)
@@ -170,7 +193,11 @@ internal fun CommunityMemberRow(member: CommunityMembers.Member, picture: String
         Column(Modifier.weight(1f)) {
             Text(member.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (member.invited) {
-                Text(stringResource(R.string.community_member_invited), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(if (member.declined) R.string.community_member_declined else R.string.community_member_invited),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (member.declined) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         role?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
@@ -182,8 +209,20 @@ internal fun CommunityMemberRow(member: CommunityMembers.Member, picture: String
             picture = picture,
             colorKey = member.key,
             actions = buildList {
-                if (!member.invited) add(MemberSheetAction(stringResource(R.string.net_member_message, member.name), Icons.AutoMirrored.Outlined.Chat) { onOpenChat(member) })
+                if (!member.invited || native) add(MemberSheetAction(stringResource(R.string.net_member_message, member.name), Icons.AutoMirrored.Outlined.Chat) { onOpenChat(member) })
                 add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { nav.open(if (native) ContactInfo(member.key) else NetInfo(member.key)) })
+                // MeshUp: eigene Einladung zurückziehen bzw. „Abgelehnt“ ausblenden (data.CommunityInvites).
+                if (native && member.invited && communityId != null) {
+                    if (member.declined) {
+                        add(MemberSheetAction(stringResource(R.string.community_invite_hide), Icons.Outlined.PersonRemove) {
+                            scope.launch { container.communityInvites.hide(communityId, member.key) }
+                        })
+                    } else {
+                        add(MemberSheetAction(stringResource(R.string.community_invite_revoke), Icons.Outlined.PersonRemove) {
+                            scope.launch { container.communityInvites.revoke(communityId, member.key) }
+                        })
+                    }
+                }
             },
             onDismiss = { sheet = false },
         )
@@ -278,7 +317,7 @@ fun CommunityMembersScreen(id: String) {
             itemsIndexed(shown, key = { _, m -> m.key }) { index, m ->
                 // Bild erst holen, wenn die Zeile zu sehen ist (große Communitys hätten sonst Hunderte Abrufe).
                 if (!native) LaunchedEffect(m.key) { personByKey[m.key]?.let { networks.ensureAvatar(it) } }
-                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat) }
+                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat, communityId = id) }
             }
             // Nur ein Teil der Liste ist da (die Bridge schickt höchstens 1000): wie viele fehlen – nicht während einer Suche.
             val hidden = state.count - state.list.count { !it.invited }

@@ -128,6 +128,9 @@ sealed interface AppEvent {
 
     /** Dienst-Benachrichtigung mit „Nachrichten für andere“ angetippt: „In der Nähe“ mit dem Erklärblatt. */
     data object RelayInfo : AppEvent
+
+    /** Benachrichtigung einer Einladung zu einer Community angetippt: der Reiter „Communitys“ mit den Einladungen oben. */
+    data object OpenCommunities : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -279,6 +282,7 @@ class MainActivity : ComponentActivity() {
             }
             eu.threedns.meshup.backup.BackupNotifications.ACTION_OPEN_BACKUP ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
+            Notifier.ACTION_OPEN_COMMUNITIES -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenCommunities)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
@@ -398,6 +402,10 @@ private fun AppRoot(
                     AppEvent.RelayInfo -> {
                         navigator.resetTo(Home)
                         eu.threedns.meshup.ui.home.HomeRequests.relayInfo.value = true
+                    }
+                    AppEvent.OpenCommunities -> {
+                        navigator.resetTo(Home)
+                        eu.threedns.meshup.ui.home.HomeRequests.communities.value = true
                     }
                 }
             }

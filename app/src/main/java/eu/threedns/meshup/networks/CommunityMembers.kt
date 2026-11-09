@@ -18,7 +18,10 @@ object CommunityMembers {
 
     enum class Role { ADMIN, MODERATOR, MEMBER }
 
-    /** Ein Mitglied: [key] = MeshUp-Schlüssel bzw. x:-ID, [invited] = eingeladen, noch nicht beigetreten (Matrix). */
+    /**
+     * Ein Mitglied: [key] = MeshUp-Schlüssel bzw. x:-ID, [invited] = eingeladen, noch nicht beigetreten (Matrix; MeshUp: offene
+     * Einladung, data.CommunityInvites), [declined] = hat die Einladung abgelehnt (nur MeshUp, mit [invited]).
+     */
     data class Member(
         val key: String,
         val name: String,
@@ -26,6 +29,7 @@ object CommunityMembers {
         val mine: Boolean,
         val invited: Boolean = false,
         val anonymous: Boolean = false,
+        val declined: Boolean = false,
     )
 
     fun roleOf(m: GroupMemberEntity): Role = when {
@@ -38,13 +42,19 @@ object CommunityMembers {
      * Die Liste der Seite: [members] (gespeicherte Mitglieder des space bzw. der Ankündigungsgruppe), [invited] (Eingeladene, x:-ID
      * und Name), [myKey] = eigener Schlüssel, [nameOf] = angezeigter Name. Ohne doppelte Einträge.
      */
-    fun list(members: List<GroupMemberEntity>, invited: List<Pair<String, String>>, myKey: String, nameOf: (GroupMemberEntity) -> String): List<Member> {
+    fun list(
+        members: List<GroupMemberEntity>,
+        invited: List<Pair<String, String>>,
+        myKey: String,
+        declined: Set<String> = emptySet(),
+        nameOf: (GroupMemberEntity) -> String,
+    ): List<Member> {
         val joined = members.distinctBy { it.memberKey }.map { m ->
             Member(m.memberKey, nameOf(m), roleOf(m), mine = m.memberKey == myKey, anonymous = m.anonymous)
         }
         val known = joined.mapTo(HashSet()) { it.key }
         val pending = invited.filter { (key, _) -> key !in known && key != myKey }.distinctBy { it.first }
-            .map { (key, name) -> Member(key, name, Role.MEMBER, mine = false, invited = true) }
+            .map { (key, name) -> Member(key, name, Role.MEMBER, mine = false, invited = true, declined = key in declined) }
         return sorted(joined + pending)
     }
 

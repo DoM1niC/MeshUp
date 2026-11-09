@@ -23,6 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -33,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.db.CommunityInviteEntity
+import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.networks.NetCommunity
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.rememberToday
@@ -40,8 +45,11 @@ import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.Community
+import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.launch
 
 /**
  * Reiter „Communitys“ (Vorbild WhatsApp Web, im Gruppenstil der Einstellungen): je Community eine Gruppe – Kopf mit Bild (als
@@ -52,19 +60,51 @@ import eu.threedns.meshup.ui.theme.MeshTheme
  * [NetCommunity.Block], nicht am Netz.
  */
 @Composable
-fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Unit) {
+fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Unit, onMessage: (String) -> Unit = {}) {
     val nav = LocalNavigator.current
+    val container = LocalContainer.current
     val blocks by vm.overview.collectAsStateWithLifecycle()
     val paired by vm.anyPaired.collectAsStateWithLifecycle()
+    // Einladungen zu Communitys (data.CommunityInvites) oben – MeshUp und Matrix-Spaces über die Bridge.
+    val invites by vm.invites.collectAsStateWithLifecycle()
+    val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
+    val contactByKey = remember(contacts) { contacts.associateBy { it.key } }
+    val busy = remember { mutableStateOf(setOf<String>()) }
+    val scope = rememberCoroutineScope()
     val today = rememberToday()
-    if (blocks.isEmpty()) {
+    fun answer(invite: CommunityInviteEntity, accept: Boolean) {
+        if (invite.id in busy.value) return
+        busy.value = busy.value + invite.id
+        scope.launch {
+            val error = if (accept) container.communityInvites.accept(invite.id) else container.communityInvites.decline(invite.id)
+            busy.value = busy.value - invite.id
+            when {
+                error != null -> onMessage(error)
+                accept -> onMessage(Strings.get(R.string.community_join_requested, invite.name))
+                else -> onMessage(Strings.get(R.string.community_invites_declined_done))
+            }
+        }
+    }
+    if (blocks.isEmpty() && invites.isEmpty()) {
         EmptyCommunities(paired, canCreate, onNew)
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        if (invites.isNotEmpty()) {
+            item(key = "invites") {
+                CommunityInviteGroup(
+                    invites = invites,
+                    busy = busy.value,
+                    nameOf = { i -> contactByKey[i.peerKey]?.displayName()?.takeIf { it.isNotBlank() } ?: i.peerName },
+                    onAccept = { answer(it, accept = true) },
+                    onDecline = { answer(it, accept = false) },
+                )
+            }
+        }
         items(blocks, key = { it.space.id }) { block ->
             CommunityBlock(block, today, onOpen = { nav.open(Community(block.space.id)) }, onChat = { nav.open(Chat(it)) })
         }
+        if (blocks.isEmpty()) item(key = "empty") { EmptyCommunities(paired, canCreate, onNew) }
     }
 }
 

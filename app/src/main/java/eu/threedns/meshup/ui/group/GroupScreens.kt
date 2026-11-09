@@ -144,7 +144,20 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
     var name by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
-    val candidates = contacts.filter { it.key !in existingKeys && !it.blocked }
+    val context = LocalContext.current
+    // Ankündigungsgruppe einer MeshUp-Community: Einladungen, die sie annehmen, statt direkt hinzufügen (data.CommunityInvites) –
+    // offen Eingeladene stehen nicht zur Wahl.
+    var inviteTo by remember(addToGroup) { mutableStateOf<String?>(null) }
+    LaunchedEffect(addToGroup) {
+        inviteTo = addToGroup?.let { g -> container.meshCommunities.communityOfAnnouncement(g)?.takeIf { container.meshCommunities.isAdmin(it) } }
+    }
+    val sent by remember(inviteTo) { inviteTo?.let { container.communityInvites.observeSent(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
+        .collectAsStateWithLifecycle(emptyList())
+    val invitedKeys = remember(sent) {
+        val now = System.currentTimeMillis()
+        sent.filter { eu.threedns.meshup.groups.CommunityInviteRules.open(it, now) }.mapTo(HashSet()) { it.peerKey }
+    }
+    val candidates = contacts.filter { it.key !in existingKeys && !it.blocked && it.key !in invitedKeys }
     // Haken bzw. Enter im Namensfeld: Gruppe anlegen – nur einmal, auch wenn Enter gehalten oder doppelt gedrückt wird.
     var creating by remember { mutableStateOf(false) }
     fun create() {
@@ -169,6 +182,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                         Text(
                             stringResource(
                                 when {
+                                    inviteTo != null -> R.string.community_invite_section
                                     addToGroup != null -> R.string.group_add_members
                                     naming -> R.string.group_new_group
                                     else -> R.string.group_select_members
@@ -193,7 +207,14 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                     onClick = {
                         when {
                             addToGroup != null -> scope.launch {
-                                container.repository.addMembers(addToGroup, selected)
+                                val community = inviteTo
+                                if (community != null) {
+                                    val n = container.communityInvites.send(community, selected)
+                                    val text = if (n > 0) context.resources.getQuantityString(R.plurals.community_invites_sent, n, n) else Strings.get(R.string.community_invites_none_sent)
+                                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    container.repository.addMembers(addToGroup, selected)
+                                }
                                 nav.back()
                             }
                             !naming -> naming = true
