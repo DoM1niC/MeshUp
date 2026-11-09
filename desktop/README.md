@@ -131,6 +131,11 @@ Was geht:
   Funktionsstufe 48 des Handys aus der Sendeansicht: die Eins rechts in der Bildunterschrift (ein
   einzelnes Foto bzw. Video, ohne Bildunterschrift, nie im Original) – in Netz-Chats nur, wo `netCaps.viewOnce`
   es erlaubt (`viewOnceKinds`, Bridge-Link 1.24 `viewoncesend.v1`); `viewOnce: true` an „sendMedia“/„scheduleMedia“
+- **Ohne Schreibrecht:** In Netz-Chats, in denen das eigene Konto nicht schreiben darf, steht statt der Eingabe derselbe
+  Hinweis wie in der App – „Nur Admins können Nachrichten senden“, „Nur Admins und Moderatoren …“, bei Matrix „Schreiben
+  erst ab Stufe … – du hast …“, sonst „Du darfst in diesem Chat nicht schreiben“ (ab Funktionsstufe 49 des Handys:
+  `readOnly`, `writeNotice`, `sendLevel`, `ownLevel` an „chats“; Bridge-Link 1.25 `readonly.v1`). Ältere Handys: wie
+  bisher „Nur Admins …“ in Gruppen mit `announce`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist

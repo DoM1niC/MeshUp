@@ -798,6 +798,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Beschreibung** und **„Nur Admins dürfen senden“** (Admins, Gruppeninfo): Mitglieder sehen dann statt der Eingabe „Nur
   Admins können Nachrichten senden“; Nachrichten anderer verwerfen neuere Versionen auch beim Empfang (Reaktionen und
   Umfrage-Stimmen bleiben erlaubt)
+- **Ohne Schreibrecht in Netz-Chats** (über die eigene Bridge, Bridge-Link 1.25): Wo das eigene Konto nicht schreiben darf –
+  WhatsApp-Gruppen mit „nur Admins senden“, Ankündigungen und Kanäle, Signal, Telegram-Kanäle, Matrix-Räume mit hoher
+  Schreibstufe oder Stummschaltung, Discord-Kanäle ohne Senderecht –, steht statt der Eingabe ein Hinweis: „Nur Admins können
+  Nachrichten senden“, „Nur Admins und Moderatoren …“, bei Matrix „Schreiben erst ab Stufe … – du hast …“, sonst „Du darfst
+  in diesem Chat nicht schreiben“. Alle Hinweise statt der Eingabe (auch blockiert, kein Mitglied mehr) stehen als Pille an
+  der Stelle des Eingabefelds. Am Computer ab Funktionsstufe 49; Einzelheiten unter [netze.md](netze.md#schreibrechte)
 - **MeshUp-Communitys** ohne Server, im Reiter „Communitys“ neben den WhatsApp-Communities und mit denselben Bausteinen:
   „Neue Community“ (zuerst MeshUp, darunter Netze) legt eine Ankündigungsgruppe an, in der nur Admins schreiben; Admins
   erstellen Gruppen darin bzw. fügen eigene hinzu, bearbeiten Name, Beschreibung und Bild, laden per Link bzw. QR-Code ein.

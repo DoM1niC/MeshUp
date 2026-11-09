@@ -451,6 +451,31 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
 - Fehler: `not_admin` („Das dürfen nur Admins“), `rate_limited` (WhatsApp bremst), `too_large` (Bild), sonst die Meldung
   der Bridge.
 
+## Schreibrechte
+
+Wo das eigene Konto in einem Netz-Chat nicht schreiben darf, steht statt der Eingabeleiste ein Hinweis (Bridge-Link 1.25,
+`readonly.v1`, `docs/bridge-link.md` §5.21 der Bridge; App: `networks/NetWriteAccess.kt`, Spalten `netReadOnly`,
+`netSendRole`, `netSendLevel`, `netOwnLevel` seit DB 51).
+
+- **Vertrag**: `NetChat.readOnly` – `true`/`false` an Einzelchats und Gruppen, sobald Gateway und Bridge `readonly.v1`
+  kennen; `null` = unbekannt (ältere Bridge). Nur bei `readOnly: true` wegen der Stufen: `sendRole` (`admin`, `moderator`)
+  und bei Matrix `sendLevel`/`ownLevel`. Die Bridge rechnet streng aus den Stufen des Netzes – eigene Stufe unter der für
+  Nachrichten (ein Matrix-Moderator mit 50 schreibt in einem Raum mit Schreibstufe 50), dazu Ankündigungsgruppen ohne
+  Admin-Rechte, verlassene bzw. entfernte Chats und bei Discord das Recht „Nachrichten senden“. Jede Änderung der Rechte
+  kommt als neues `NetChat`.
+- **Texte** (en + de, wie am Computer): `sendRole` admin → „Nur Admins können Nachrichten senden“, moderator → „Nur Admins
+  und Moderatoren können Nachrichten senden“, mit Stufen ohne Rolle → „Schreiben erst ab Stufe {sendLevel} – du hast
+  {ownLevel}“, sonst „Du darfst in diesem Chat nicht schreiben“ (bei `announce` ohne `selfAdmin` notfalls „Nur Admins …“).
+  Ohne `readOnly` bleibt es beim bisherigen „Nur Admins …“ bei `announce` ohne `selfAdmin` (community.v1).
+- **Anzeige**: Der Hinweis steht als Pille an der Stelle des Eingabefelds (gleiche Fläche, Rundung und Höhe wie die
+  Eingabeleiste, Schloss vorn, M3 Expressive) – ohne Anhängen, Kamera, Aufnahme und Emoji. Dieselbe Pille zeigen jetzt alle
+  Hinweise statt der Eingabe (blockiert, kein Mitglied mehr, Beitritt abgelehnt, Warten auf Aufnahme, MeshUp-Gruppen mit
+  „nur Admins senden“), mit eigenem Symbol. Reagieren und Umfrage-Stimmen bleiben wie bisher – darüber entscheidet das Netz.
+- **Je Netz**: verlässlich bei Matrix (echte Stufen), WhatsApp (Gruppen mit „nur Admins senden“, Ankündigungsgruppen,
+  Kanäle) und Signal; Telegram weitgehend (Kanäle, Gruppen mit gesperrtem Senden; eigene Einschränkungen nicht immer);
+  Discord nur in Server-Kanälen und erst mit dem nächsten Melden des Chats; LinkedIn, Snapchat und Steam kennen keine
+  Schreibrechte.
+
 ## Status
 
 Die Status der Kontakte im Netz (bei WhatsApp das Sammel-Portal „WhatsApp Status Broadcast“ der Bridge, `NetChat` mit
@@ -599,6 +624,12 @@ Netz-Chats nur, wenn deren `netCaps` `viewOnce: true` nennen (`viewOnceKinds` = 
 Bildunterschrift gesperrt, Hinweis darüber, „Original“ gesperrt. „sendMedia“ und „scheduleMedia“ tragen dann `viewOnce:
 true`; das Handy sendet ohne Bildunterschrift, Fotos in „Hoch“, und lehnt ab, was nicht geht (Fehler VIEW_ONCE). Mit älterem
 Handy fehlt der Schalter. Prüfung: `tools/viewonce-e2e.js`.
+
+Stufe 49: Schreibrechte (`desktop/DesktopWriteAccess.kt`, `renderer/communities.js` `writeNotice`, Bridge-Link 1.25) –
+Netz-Chats in „chats“ tragen `readOnly` (das Handy entscheidet wie `NetWriteAccess`, auch für Bridges ohne `readOnly`) und bei
+`true` `writeNotice` (`admins`, `moderators`, `level`, `denied`), bei `level` dazu `sendLevel` und `ownLevel`. Der Computer
+zeigt statt der Eingabe denselben Text wie die App und schaltet bei neuem Stand im offenen Chat um. Mit älterem Handy (ohne
+`readOnly`) wie bisher „Nur Admins …“ bei `announce` ohne `selfAdmin`. Prüfung: `tools/readonly-e2e.js`.
 
 ## Was noch fehlt
 
