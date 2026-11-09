@@ -37,7 +37,11 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     try {
                         val error = if (intent.action == ACTION_ACCEPT_INVITE) container.communityInvites.accept(id) else container.communityInvites.decline(id)
                         container.notifier.cancelCommunityInvite(id)
-                        if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                        if (error != null) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     } finally {
                         pending.finish()
                     }
