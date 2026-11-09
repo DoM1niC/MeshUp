@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -121,9 +122,57 @@ fun ChatListDot(color: Color, modifier: Modifier = Modifier, size: Int = 10) {
 }
 
 /**
+ * Eingebauter Filter-Chip („Ungelesen“, „Favoriten“, „Gruppen“) wie ein FilterChip (M3 Expressive: gewählt mit Haken), aber mit
+ * langem Drücken: „Listen ordnen“ (alle Chips nach „Alle“ gemeinsam, devices.ChatFilterOrder) und „Ausblenden“ – wieder
+ * einblenden lässt er sich auf der Seite „Listen ordnen“.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BuiltinFilterChip(label: String, selected: Boolean, onClick: () -> Unit, onOrder: () -> Unit, onHide: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            // 48 dp Tippfläche wie die FilterChips daneben, der 32 dp hohe Chip mittig darin.
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .height(32.dp)
+                .clip(RoundedCornerShape(50))
+                .semantics {
+                    role = Role.Tab
+                    this.selected = selected
+                }
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.chatlists_chip_menu)),
+        ) {
+            Row(Modifier.padding(start = if (selected) 8.dp else 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selected) {
+                    Icon(Icons.Filled.Check, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+        MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chatlists_order)) },
+                leadingIcon = { Icon(Icons.Filled.DragHandle, null) },
+                onClick = { menu = false; onOrder() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chatlists_hide)) },
+                leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                onClick = { menu = false; onHide() },
+            )
+        }
+    }
+}
+
+/**
  * Chip einer eigenen Liste wie die übrigen Filter-Chips (M3 Expressive: gewählt mit Haken), dazu dezent in der Listenfarbe:
  * Punkt davor (ohne Emoji), gewählt eine Fläche in der Farbe. Langes Drücken öffnet „Liste bearbeiten“, „Listen ordnen“ (mit
- * [onOrder], ab zwei Listen) und „Liste löschen“.
+ * [onOrder] – alle Chips nach „Alle“, auch mit nur einer Liste) und „Liste löschen“.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -149,7 +198,7 @@ internal fun ChatListChip(list: ChatListEntity, selected: Boolean, onClick: () -
                     role = Role.Tab
                     this.selected = selected
                 }
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true }),
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.chatlists_chip_menu)),
         ) {
             Row(Modifier.padding(start = if (selected || list.emoji.isNullOrBlank()) 10.dp else 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (selected) {

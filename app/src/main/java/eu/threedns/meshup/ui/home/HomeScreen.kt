@@ -261,6 +261,13 @@ fun HomeScreen() {
                                     text = { Text(stringResource(R.string.star_title)) },
                                     onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.Starred()) },
                                 )
+                                // Alle Filter-Chips über der Chatliste ordnen und eingebaute aus- bzw. einblenden (wie bei WhatsApp).
+                                if (tab == Tab.CHATS) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chatlists_order)) },
+                                        onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
+                                    )
+                                }
                                 // Nur, solange jemand (auch ich) einen Live-Standort teilt: die Karte mit allen.
                                 val now = System.currentTimeMillis()
                                 val sharing = liveLocations.filter { it.message.liveUntil > now }

@@ -228,6 +228,12 @@ data class AppSettings(
      * Die eigene Adresse dieses Geräts geht je Gerät in der Absender-Hülle mit (Push je Gerät, Phase 3).
      */
     val primaryPushEndpoint: String? = null,
+    /**
+     * Filter-Chips über der Chatliste (devices.ChatFilterOrder): gespeicherte Reihenfolge der eingebauten („@unread“ → Zahl,
+     * fehlt = Standard) und ausgeblendete eingebaute – Konto-Einstellung, auf allen eigenen Handys gleich (AccountSync).
+     */
+    val chatFilterPositions: Map<String, Long> = emptyMap(),
+    val chatFiltersHidden: Set<String> = emptySet(),
 ) {
     /**
      * Push-Adresse, die Kontakte (und verknüpfte Computer) bekommen: wenn Push an ist – auch ohne „Im Hintergrund
@@ -357,6 +363,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val desktopKeepConnected = booleanPreferencesKey("desktop_keep_connected")
         val primaryPush = stringPreferencesKey("primary_push_endpoint")
         val ownDevices = stringPreferencesKey("own_devices")
+        val chatFilterPositions = stringSetPreferencesKey("chat_filter_positions")
+        val chatFiltersHidden = stringSetPreferencesKey("chat_filters_hidden")
     }
 
     private fun Preferences.toProfile() = MyProfile(
@@ -443,6 +451,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         gifAutoplay = this[Keys.gifAutoplay] ?: true,
         desktopKeepConnected = this[Keys.desktopKeepConnected] ?: true,
         primaryPushEndpoint = this[Keys.primaryPush],
+        chatFilterPositions = eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(this[Keys.chatFilterPositions]),
+        chatFiltersHidden = eu.threedns.meshup.devices.ChatFilterOrder.cleanHidden(this[Keys.chatFiltersHidden]),
     )
 
     // Einmal synchron laden, damit Start-Entscheidungen (Onboarding, Theme) nicht flackern.
@@ -500,6 +510,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             storyAllowSave = s.storyAllowSave,
             storyMuted = s.storyMuted,
             pushEndpoint = s.advertisedPushEndpoint,
+            chatFilterPositions = s.chatFilterPositions,
+            chatFiltersHidden = s.chatFiltersHidden,
         )
     }
 
@@ -533,6 +545,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         it[Keys.storyOnly] = a.storyOnly
         it[Keys.storyAllowSave] = a.storyAllowSave
         it[Keys.storyMuted] = a.storyMuted
+        it[Keys.chatFilterPositions] = eu.threedns.meshup.devices.ChatFilterOrder.encodePositions(a.chatFilterPositions)
+        it[Keys.chatFiltersHidden] = eu.threedns.meshup.devices.ChatFilterOrder.cleanHidden(a.chatFiltersHidden)
         setOrRemove(it, Keys.primaryPush, a.pushEndpoint)
         it[Keys.discoveryAsked] = true
         it[Keys.onboarded] = true
@@ -766,6 +780,34 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         changed(AccountSync.MAP_PREVIEWS)
     }
 
+    /** Gespeicherte Reihenfolge der eingebauten Filter-Chips, frisch aus der Datei (nicht erst über [settings]). */
+    suspend fun chatFilterPositions(): Map<String, Long> =
+        eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(store.data.first()[Keys.chatFilterPositions])
+
+    /**
+     * Eingebaute Filter-Chips neu einsortiert ([moves]: „@unread“ → Zahl, devices.ChatFilterOrder.reorder) – auf allen eigenen
+     * Handys (je Filter ein Name mit eigener Uhr).
+     */
+    suspend fun setChatFilterPositions(moves: Map<String, Long>) {
+        val valid = moves.filterKeys { eu.threedns.meshup.devices.ChatFilterOrder.isBuiltin(it) }
+        if (valid.isEmpty()) return
+        edit {
+            val now = eu.threedns.meshup.devices.ChatFilterOrder.decodePositions(it[Keys.chatFilterPositions])
+            it[Keys.chatFilterPositions] = eu.threedns.meshup.devices.ChatFilterOrder.encodePositions(now + valid)
+        }
+        changed(*valid.keys.map { AccountSync.filterPosKey(it) }.toTypedArray())
+    }
+
+    /** Eingebauten Filter-Chip [filter] („@unread“ …) aus- bzw. wieder einblenden – auf allen eigenen Handys. */
+    suspend fun setChatFilterHidden(filter: String, hidden: Boolean) {
+        if (!eu.threedns.meshup.devices.ChatFilterOrder.isBuiltin(filter)) return
+        edit {
+            val now = it[Keys.chatFiltersHidden] ?: emptySet()
+            it[Keys.chatFiltersHidden] = if (hidden) now + filter else now - filter
+        }
+        changed(AccountSync.filterHiddenKey(filter))
+    }
+
     /**
      * Mehrgeräte Phase 4: Konto-Einstellungen von einem anderen eigenen Gerät übernehmen – je Name nur die neuere Änderung
      * ([clocks] = gespeicherte Uhren der Namen, siehe [AccountSync.apply]). Liefert die Namen, die jetzt gelten, mit ihrer
@@ -796,7 +838,12 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
                     AccountSync.STORY_EXCEPT -> prefs[Keys.storyExcept] = a.storyExcept
                     AccountSync.STORY_ONLY -> prefs[Keys.storyOnly] = a.storyOnly
                     AccountSync.STORY_ALLOW_SAVE -> prefs[Keys.storyAllowSave] = a.storyAllowSave
-                    else -> prefs[Keys.storyMuted] = a.storyMuted
+                    else -> when {
+                        key.startsWith(AccountSync.FILTER_POS_PREFIX) ->
+                            prefs[Keys.chatFilterPositions] = eu.threedns.meshup.devices.ChatFilterOrder.encodePositions(a.chatFilterPositions)
+                        key.startsWith(AccountSync.FILTER_HIDDEN_PREFIX) -> prefs[Keys.chatFiltersHidden] = a.chatFiltersHidden
+                        else -> prefs[Keys.storyMuted] = a.storyMuted
+                    }
                 }
             }
             if ((AccountSync.PHOTO_VISIBILITY in won && a.profilePhotoVisibility != current.profilePhotoVisibility) ||

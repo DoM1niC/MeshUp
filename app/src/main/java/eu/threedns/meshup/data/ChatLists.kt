@@ -6,6 +6,7 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ChatListEntity
 import eu.threedns.meshup.data.db.ChatListMemberEntity
 import eu.threedns.meshup.data.db.OwnClockEntity
+import eu.threedns.meshup.devices.ChatFilterOrder
 import eu.threedns.meshup.devices.ChatListSync
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.ItemMerge
@@ -13,6 +14,10 @@ import eu.threedns.meshup.devices.LogicalClock
 import eu.threedns.meshup.mesh.protocol.OwnClockInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -27,11 +32,17 @@ import java.util.UUID
  * Eintrag stehen in own_clocks (`list:<ID>:…`, Regeln in devices.ChatListSync) – so bringt auch der Lückenfüller (Phase 5b,
  * data.OwnGapStore) nach, was ein Gerät verpasst hat. Beim Koppeln kommen Tabellen und Uhren mit dem Schnappschuss. Ohne weitere
  * eigene Geräte entsteht nichts – kein Umschlag, keine Uhr.
+ *
+ * Filter-Chips: Die Listen stehen mit „Ungelesen“, „Favoriten“ und „Gruppen“ in einer gemeinsamen Reihenfolge
+ * (devices.ChatFilterOrder – [filterOrder], [reorderFilters]); deren Zahlen und „ausgeblendet“ liegen in den Konto-Einstellungen
+ * ([settings], abgeglichen über data.AccountSync), die der Listen wie bisher hier.
  */
 class ChatLists(
     private val db: AppDatabase,
     private val outbox: Outbox,
     private val devices: DeviceLists,
+    /** Konto-Einstellungen mit Reihenfolge und „ausgeblendet“ der eingebauten Filter; null = keine (Tests). */
+    private val settings: SettingsRepository? = null,
 ) {
     private val dao = db.chatLists()
     private val own = db.ownState()
@@ -42,6 +53,18 @@ class ChatLists(
 
     /** Alle Zuordnungen Liste → Chat der nicht gelöschten Listen. */
     val members: Flow<List<ChatListMemberEntity>> = dao.observeMembers()
+
+    private val builtinPositions: Flow<Map<String, Long>> =
+        settings?.settings?.map { it.chatFilterPositions }?.distinctUntilChanged() ?: flowOf(emptyMap())
+
+    /**
+     * Alle sortierbaren Filter-Chips in ihrer Reihenfolge – eingebaute („@unread“ …) und eigene Listen (ID), ausgeblendete
+     * eingeschlossen (devices.ChatFilterOrder.order).
+     */
+    val filterOrder: Flow<List<String>> = combine(lists, builtinPositions) { l, p -> ChatFilterOrder.order(l.map { it.id to it.position }, p) }
+
+    /** Ausgeblendete eingebaute Filter-Chips. */
+    val hiddenFilters: Flow<Set<String>> = settings?.settings?.map { it.chatFiltersHidden }?.distinctUntilChanged() ?: flowOf(emptySet())
 
     /** Gibt es weitere eigene Geräte (ohne Computer)? Sonst gleicht nichts ab. */
     private fun hasOthers(): Boolean = devices.syncDevices().isNotEmpty()
@@ -61,7 +84,8 @@ class ChatLists(
         val payload = lock.withLock {
             if (dao.countAll() >= ChatListSync.MAX_LISTS) return null
             val now = System.currentTimeMillis()
-            val position = maxOf(now, (dao.all().maxOfOrNull { it.position } ?: 0) + 1)
+            // Hinter allen Chips – auch hinter einem eingebauten Filter, den jemand ans Ende geschoben hat.
+            val position = ChatFilterOrder.newPosition(now, dao.all().map { it.position }, settings?.chatFilterPositions().orEmpty())
             val state = ChatListSync.State(
                 name = clean,
                 emoji = ChatListSync.cleanEmoji(emoji).orEmpty(),
@@ -125,15 +149,43 @@ class ChatLists(
         val payloads = lock.withLock {
             val moves = ChatListSync.reorder(dao.all().map { it.id to it.position }, order)
             if (moves.isNotEmpty()) Log.i(TAG, "Listen neu geordnet (${moves.size} verschoben)")
-            moves.mapNotNull { (id, position) ->
-                val (entity, before) = current(id) ?: return@mapNotNull null
-                val state = before.copy(position = position)
-                write(id, before, state, entity.createdAt)
-                stamp(id, before, state, entity.createdAt)
-            }
+            move(moves)
         }
         payloads.forEach { send(it) }
     }
+
+    /**
+     * Gemeinsame Reihenfolge der Filter-Chips („Listen ordnen“ mit „Ungelesen“, „Favoriten“, „Gruppen“; am Computer ab Stufe 54
+     * „Nach links/rechts“ an jedem Chip): [order] = Schlüssel (eingebaute „@unread“ … und IDs der Listen) in der gewünschten
+     * Reihenfolge; fehlende bleiben dahinter, unbekannte fallen weg. Verschobene Listen gehen wie bei [reorder] an die anderen
+     * eigenen Geräte, verschobene eingebaute als Konto-Einstellung (data.AccountSync).
+     */
+    suspend fun reorderFilters(order: List<String>) {
+        val payloads = lock.withLock {
+            val stored = settings?.chatFilterPositions().orEmpty()
+            val moves = ChatFilterOrder.reorder(dao.all().map { it.id to it.position }, stored, order)
+            if (moves.isEmpty()) return
+            Log.i(TAG, "Filter-Chips neu geordnet (${moves.lists.size} Listen, ${moves.builtin.size} eingebaute verschoben)")
+            settings?.setChatFilterPositions(moves.builtin)
+            move(moves.lists)
+        }
+        payloads.forEach { send(it) }
+    }
+
+    /** Eingebauten Filter-Chip [filter] („@unread“ …) aus- bzw. einblenden – auf allen eigenen Handys und am Computer. */
+    suspend fun setFilterHidden(filter: String, hidden: Boolean) {
+        if (!ChatFilterOrder.isBuiltin(filter)) return
+        settings?.setChatFilterHidden(filter, hidden)
+    }
+
+    /** Neue Reihenfolge [moves] (ID → Zahl) schreiben; liefert, was an die anderen eigenen Geräte geht. */
+    private suspend fun move(moves: Map<String, Long>): List<Payload.OwnChatList> =
+        moves.mapNotNull { (id, position) ->
+            val (entity, before) = current(id) ?: return@mapNotNull null
+            val state = before.copy(position = position)
+            write(id, before, state, entity.createdAt)
+            stamp(id, before, state, entity.createdAt)
+        }
 
     /** Liste löschen (bleibt als Grabstein ohne Chats). false = gibt es nicht (mehr). */
     suspend fun delete(id: String): Boolean {

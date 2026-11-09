@@ -1,5 +1,6 @@
 package eu.threedns.meshup.data
 
+import eu.threedns.meshup.devices.ChatFilterOrder
 import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
 
 /**
@@ -8,6 +9,9 @@ import eu.threedns.meshup.mesh.protocol.OwnSettingInfo
  * „tippt …“, Sichtbarkeiten von Profilbild, Info, „zuletzt online“ und „online“, wer in Gruppen aufnehmen darf, Unbekannte
  * stummschalten, Standard-Nachrichtendauer, Link- und Kartenvorschauen, wer den Status sieht, ob andere ihn speichern dürfen
  * und welche Status stummgeschaltet sind (je Kontakt ein Eintrag, damit gleichzeitige Änderungen an verschiedenen Kontakten beide gelten).
+ * Dazu die Filter-Chips über der Chatliste (devices.ChatFilterOrder): Reihenfolge und „ausgeblendet“ je eingebautem Filter
+ * (`chatFilterPos:@unread`, `chatFilterHidden:@groups` …) – je Filter ein Eintrag, so gelten gleichzeitige Änderungen an
+ * verschiedenen Filtern beide; die Reihenfolge der eigenen Listen gleicht data.ChatLists ab.
  *
  * Je Gerät bleiben bewusst: Transporte und Weiterleiten, Hintergrundbetrieb und Push, Benachrichtigungen und ihr Ton,
  * Design und Hintergrund, Medienqualität, App-Sperre, Backup-Ordner, verknüpfte Computer, Entwürfe, Funkgerät und Notruf –
@@ -33,6 +37,23 @@ object AccountSync {
     /** Status eines Kontakts stummgeschaltet: „storyMuted:<Schlüssel>“ = "1" bzw. "0". */
     const val STORY_MUTED_PREFIX = "storyMuted:"
 
+    /** Reihenfolge eines eingebauten Filter-Chips: „chatFilterPos:@unread“ = Zahl (devices.ChatFilterOrder). */
+    const val FILTER_POS_PREFIX = "chatFilterPos:"
+
+    /** Eingebauter Filter-Chip ausgeblendet: „chatFilterHidden:@unread“ = "1" bzw. "0". */
+    const val FILTER_HIDDEN_PREFIX = "chatFilterHidden:"
+
+    fun filterPosKey(filter: String) = FILTER_POS_PREFIX + filter
+
+    fun filterHiddenKey(filter: String) = FILTER_HIDDEN_PREFIX + filter
+
+    /** Alle Namen der Filter-Chips (je eingebautem Filter Reihenfolge und „ausgeblendet“). */
+    val FILTER_KEYS: List<String> = ChatFilterOrder.BUILTIN.flatMap { listOf(filterPosKey(it), filterHiddenKey(it)) }
+
+    /** Eingebauter Filter hinter [prefix] in [key] – oder null. */
+    private fun filterOf(key: String, prefix: String): String? =
+        key.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { ChatFilterOrder.isBuiltin(it) }
+
     /** Alle festen Namen (ohne die je Kontakt). */
     val KEYS: List<String> = listOf(
         READ_RECEIPTS, TYPING, PHOTO_VISIBILITY, ABOUT_VISIBILITY, LAST_SEEN_VISIBILITY, ONLINE_VISIBILITY, GROUPS_ADD,
@@ -50,7 +71,10 @@ object AccountSync {
     fun storyMutedKey(contact: String) = STORY_MUTED_PREFIX + contact
 
     /** Gehört [key] zu den abgeglichenen Einstellungen? */
-    fun isSynced(key: String): Boolean = key in KEYS || (key.startsWith(STORY_MUTED_PREFIX) && key.removePrefix(STORY_MUTED_PREFIX).let { KEY.matches(it) || NET_CONTACT.matches(it) })
+    fun isSynced(key: String): Boolean = key in KEYS || key in FILTER_KEYS || isStoryMuted(key)
+
+    private fun isStoryMuted(key: String): Boolean =
+        key.startsWith(STORY_MUTED_PREFIX) && key.removePrefix(STORY_MUTED_PREFIX).let { KEY.matches(it) || NET_CONTACT.matches(it) }
 
     /** Wert von [key] in [s] als Text; null = kein abgeglichener Name. */
     fun encode(s: AppSettings, key: String): String? = when (key) {
@@ -69,7 +93,17 @@ object AccountSync {
         STORY_EXCEPT -> keys(s.storyExcept)
         STORY_ONLY -> keys(s.storyOnly)
         STORY_ALLOW_SAVE -> bool(s.storyAllowSave)
-        else -> if (isSynced(key)) bool(key.removePrefix(STORY_MUTED_PREFIX) in s.storyMuted) else null
+        else -> {
+            val pos = filterOf(key, FILTER_POS_PREFIX)
+            val hidden = filterOf(key, FILTER_HIDDEN_PREFIX)
+            when {
+                // Nie verschoben: die Standardzahl – so steht auf jedem Gerät dasselbe.
+                pos != null -> ChatFilterOrder.positions(s.chatFilterPositions).getValue(pos).toString()
+                hidden != null -> bool(hidden in s.chatFiltersHidden)
+                isStoryMuted(key) -> bool(key.removePrefix(STORY_MUTED_PREFIX) in s.storyMuted)
+                else -> null
+            }
+        }
     }
 
     /** [s] mit dem Wert [value] für [key]; null = unbekannter Name oder ungültiger Wert (dann bleibt alles, wie es ist). */
@@ -90,11 +124,18 @@ object AccountSync {
         STORY_EXCEPT -> keys(value)?.let { s.copy(storyExcept = it) }
         STORY_ONLY -> keys(value)?.let { s.copy(storyOnly = it) }
         STORY_ALLOW_SAVE -> bool(value)?.let { s.copy(storyAllowSave = it) }
-        else -> if (isSynced(key)) {
-            val contact = key.removePrefix(STORY_MUTED_PREFIX)
-            bool(value)?.let { muted -> s.copy(storyMuted = if (muted) s.storyMuted + contact else s.storyMuted - contact) }
-        } else {
-            null
+        else -> {
+            val pos = filterOf(key, FILTER_POS_PREFIX)
+            val hidden = filterOf(key, FILTER_HIDDEN_PREFIX)
+            when {
+                pos != null -> value.toLongOrNull()?.let { s.copy(chatFilterPositions = s.chatFilterPositions + (pos to it)) }
+                hidden != null -> bool(value)?.let { h -> s.copy(chatFiltersHidden = if (h) s.chatFiltersHidden + hidden else s.chatFiltersHidden - hidden) }
+                isStoryMuted(key) -> {
+                    val contact = key.removePrefix(STORY_MUTED_PREFIX)
+                    bool(value)?.let { muted -> s.copy(storyMuted = if (muted) s.storyMuted + contact else s.storyMuted - contact) }
+                }
+                else -> null
+            }
         }
     }
 
