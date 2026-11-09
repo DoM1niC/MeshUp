@@ -239,13 +239,15 @@ Rollen in `members[].role` (an jedem `NetChat`, nicht nur am `space`):
 
 | `role` | WhatsApp | Matrix |
 |---|---|---|
-| `admin` | Admin bzw. Ersteller (Superadmin) – Stufe 50 bzw. 75 bei mautrix-whatsapp | Stufe ≥ 100 |
-| `moderator` | – (gibt es bei WhatsApp nicht) | Stufe ≥ 50 und < 100 |
+| `admin` | Admin bzw. Ersteller (Superadmin) – Stufe 50 bzw. 75 bei mautrix-whatsapp | Stufe ≥ 100 (bzw. die höchste vergebene Stufe über 50, wenn niemand 100 hat) |
+| `moderator` | – (gibt es bei WhatsApp nicht) | Stufe ≥ 50 und < 100 (außer der höchsten vergebenen über 50) |
 | `member` | sonst | sonst |
 
 - `moderator` schickt die Bridge nur an ein Gateway mit `communitymembers.v1`; einem älteren bleibt es bei `admin` ab Stufe 50
   (wie bisher). Ältere Apps zählen `moderator` ohnehin zu den Rollen, die verwalten dürfen (wie `admin`) – für sie ändert sich
   nichts.
+- Dieselben Grenzen wie `sendRole` von `readonly.v1` (Bridge-Link 1.25, [netze.md](netze.md#schreibrechte)): Wo eine Gruppe
+  „nur Admins und Moderatoren“ schreiben lässt, tragen genau die Mitglieder mit diesen Kennzeichen das Schreibrecht.
 - `selfAdmin` bleibt „Stufe ≥ 50“ (auch Moderatoren dürfen bei Matrix meist Einstellungen und Mitglieder verwalten); die Bridge
   prüft Rechte weiter nach den `power_levels`.
 - MeshUp-Communitys kennen nur Admins und Mitglieder.

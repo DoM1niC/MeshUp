@@ -454,7 +454,7 @@ MeshUp-eigene Communitys kommen später dazu – die Übersicht hängt nur an `N
   [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1); App: `networks/CommunityMembers.kt`,
   `ui/communities/CommunityMembersUi.kt`): Die Seite einer Community zeigt „N Mitglieder“ (`memberCount` des space) mit den
   ersten fünf – ich, Admins, Moderatoren (Matrix: Stufe 50 bis unter 100, `members[].role` `moderator`, gespeichert in
-  `group_members.moderator`, DB 51), dann nach Namen – und „Alle ansehen“ (Liste mit Suche; Eingeladene bei Matrix zuletzt).
+  `group_members.moderator`, DB 52), dann nach Namen – und „Alle ansehen“ (Liste mit Suche; Eingeladene bei Matrix zuletzt).
   Antippen: „Nachricht an …“ bzw. „Info anzeigen“ wie in der Gruppeninfo. Bei WhatsApp kommen die Mitglieder aller Gruppen der
   Community (die Bridge fragt `GetLinkedGroupsParticipants` ab), bei Matrix die des Space; ohne das Feature kennt die Bridge
   nur einen Teil (meist die Admins) – dann steht ein Hinweis da.
