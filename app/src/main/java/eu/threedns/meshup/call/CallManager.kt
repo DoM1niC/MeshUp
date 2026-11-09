@@ -1339,6 +1339,8 @@ class CallManager(
         val conv = dir.getConversation(groupId)
         if (conv == null || conv.type != ConversationType.GROUP || !conv.active) return text(R.string.call_error_group_not_member)
         if (conv.selfKey != null) return text(R.string.call_error_group_pseudonym)
+        // Gruppenanrufe aus (Format 3 des Gruppenstands, nur Admins schalten es um): niemand startet hier einen – auch Admins nicht.
+        if (conv.callsOff) return text(R.string.group_calls_off_hint)
         val all = callableMembers(groupId)
         val selected = members?.toSet()?.intersect(all) ?: all
         if (selected.isEmpty()) return text(R.string.call_error_group_empty)
@@ -1703,6 +1705,12 @@ class CallManager(
         val member = if (mine) account in groupMembers else account in callableMembers(groupId)
         if (!member) {
             Log.w(TAG, "Gruppenanruf-Signal von Nicht-Mitglied ${device.take(8)} ignoriert")
+            return
+        }
+        // Gruppenanrufe aus: Neue Anrufe (etwa von einer älteren Version) klingeln nicht, kein verpasster Anruf, kein „läuft“-
+        // Hinweis (LEAVE räumt einen von vorher weiterhin ab). Einen Anruf, in dem ich schon bin, lässt das Umschalten weiterlaufen.
+        if (!mine && signal.type in ARRIVAL_TYPES && dir.getConversation(groupId)?.callsOff == true) {
+            if (signal.type == CallSignal.INVITE) Log.i(TAG, "Gruppenanruf ${signal.callId.take(8)} in ${groupId.take(8)} ignoriert: Gruppenanrufe aus")
             return
         }
         when (signal.type) {

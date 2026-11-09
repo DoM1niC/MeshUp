@@ -68,6 +68,9 @@ import kotlinx.serialization.json.contentOrNull
  *    aus der Ankündigungsgruppe, mit `groups` auch aus diesen Gruppen; Netz: „member“ kick am space, `{pending: true}` nach
  *    [WAIT_MS]). Admins einer MeshUp-Community und das eigene Konto: NOT_ALLOWED.
  *  - [GROUPS] trägt `avatarId` für Gruppen, in denen ich nicht bin (MeshUp: Vorschaubild aus dem Stand; Netz: Bild laut Bridge).
+ *
+ * Stufe 56 – Gruppenanrufe ein/aus (MeshUp-Gruppen): [meshGroupFields] trägt `callsOff`, „chatInfo“ in `groupSettings` `calls` und
+ * `canCalls`; [SETTINGS] `{chat, announce?, calls?}` (mindestens eins) setzt sie als Admin.
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
@@ -172,13 +175,17 @@ internal object DesktopCommunities {
         "dissolved" to (!c.active).takeIf { it },
     )
 
-    /** Felder einer MeshUp-Gruppe in „chats“ (Stufe 47); [admin] = ich bin dort Admin. */
+    /**
+     * Felder einer MeshUp-Gruppe in „chats“ (Stufe 47); [admin] = ich bin dort Admin. Seit Stufe 56 `callsOff` (Gruppenanrufe aus –
+     * ältere Computer überlesen es).
+     */
     fun meshGroupFields(c: ConversationEntity, info: MeshInfo, admin: Boolean): Array<Pair<String, Any?>> = arrayOf(
         "parent" to info.communityOf[c.id]?.takeIf { it == c.parentId },
         "announce" to c.announce,
         "defaultSub" to (c.id in info.announcements),
         "selfAdmin" to admin,
         "topic" to c.description,
+        "callsOff" to c.callsOff,
     )
 
     /** Eine Community als Zeile von „chats“ (ohne letzte Nachricht). */
@@ -198,7 +205,7 @@ internal object DesktopCommunities {
         "topic" to c.netTopic?.takeIf { network },
     )
 
-    /** `announce` bzw. `locked` einer Anfrage [SETTINGS]: true/false, sonst null (so lassen). */
+    /** `announce`, `locked` bzw. (MeshUp-Gruppen, Stufe 56) `calls` einer Anfrage [SETTINGS]: true/false, sonst null (so lassen). */
     fun flag(request: JsonObject, key: String): Boolean? = (request[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
     /**

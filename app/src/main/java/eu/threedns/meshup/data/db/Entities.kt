@@ -168,6 +168,12 @@ data class ConversationEntity(
     // ---- Kommentare in Ankündigungsgruppen (NetChat seit threadreplies.v1, Bridge-Link 1.28, networks.NetWriteAccess; MIGRATION_NET_WA_EXTRAS)
     /** Netz-Chat ohne Schreibrecht ([netReadOnly] true): In Threads darf ich trotzdem antworten (NetChat.threadReplies). */
     @ColumnInfo(defaultValue = "0") val netThreadReplies: Boolean = false,
+    // ---- Gruppenanrufe ein/aus (Format 3 des Gruppenstands, Payload.GroupUpdate.calls; MIGRATION_GROUP_CALLS_OFF)
+    /**
+     * MeshUp-Gruppe: Gruppenanrufe aus – niemand startet hier einen Gruppenanruf, eingehende klingeln nicht. Nur Admins schalten
+     * es um; in Ankündigungsgruppen (und beim Einschalten von [announce]) ist es zunächst an.
+     */
+    @ColumnInfo(defaultValue = "0") val callsOff: Boolean = false,
 )
 
 /**

@@ -19,6 +19,8 @@
  *  - Stufe 53: Bild einer nicht beigetretenen Gruppe (avatarId), „Aus Community entfernen“ am Mitglied (removeInfo,
  *    removeMember mit „Auch aus N Gruppen“ und „Sperren“), „Community löschen“ mit Rückfrage (dissolve), aufgelöste Seite und
  *    Übersicht, „Aus der Liste entfernen“ (dismiss),
+ *  - Stufe 56: Gruppenanrufe ein/aus – Ankündigungen ohne Gruppenanruf-Knopf, Schalter „Gruppenanrufe“ für Admins (auch in den
+ *    Ankündigungen), settings {calls}; mit Stufe 47 kein Schalter,
  *  - mit älterer Handy-App (Stufe 46) ist MeshUp gesperrt.
  *
  *   node tools/mesh-community-e2e.js [--dir <absoluter Datenordner>] [--port 47557] [--debug-port 9557] [--shots <Ordner>]
@@ -398,6 +400,50 @@ async function main() {
     check('Schalter: settings mit announce', JSON.stringify(last('settings')) === JSON.stringify({ action: 'settings', chat: BERG, announce: true }), JSON.stringify(last('settings')));
     await page.shot(shots, 'meshcommunity-04-gruppeninfo');
     await page.eval('closePanel()');
+
+    // Stufe 56: Gruppenanrufe ein/aus. Ältere Handys (Stufe 47) bekommen keinen Schalter – mit Stufe 56 sehen Admins ihn auch in
+    // den Ankündigungen (dort zunächst aus, ohne Gruppenanruf-Knopf).
+    await page.eval(`openChat('${BERG}')`);
+    await page.eval("openPanel('info')");
+    await waitFor('Info Bergtour (Stufe 47)', () => page.eval("!!document.querySelector('#panel .community-announce input')"), 6000).catch(() => false);
+    check('Stufe 47: kein Schalter „Gruppenanrufe“', !(await page.eval("!!document.querySelector('#panel .group-calls')")));
+    await page.eval('closePanel()');
+    await page.eval("(() => { S.app.phoneApi = 56; return true; })()");
+    cm.enableGroupCalls();
+    await page.eval(`openChat('${ANN}')`);
+    await waitFor('Ankündigungen offen', () => page.eval(`S.open === '${ANN}'`), 3000).catch(() => false);
+    await waitFor('callsOff angekommen', () => page.eval(`S.chats.find((c) => c.id === '${ANN}')?.callsOff === true`), 4000).catch(() => false);
+    await sleep(200);
+    check('Stufe 56: Ankündigungen ohne Gruppenanruf-Knopf (Gruppenanrufe aus)', (await page.eval("document.querySelectorAll('#call-btns button').length")) === 0, String(await page.eval("document.querySelectorAll('#call-btns button').length")));
+    await page.eval("openPanel('info')");
+    await waitFor('Info der Ankündigungen (Stufe 56)', () => page.eval("!!document.querySelector('#panel .group-calls input')"), 6000).catch(() => false);
+    check(
+      'Ankündigungen: nur der Schalter „Gruppenanrufe“ (aus), weiter ohne „nur Admins“/Info-Sperre',
+      (await page.eval("document.querySelector('#panel .group-calls input')?.checked === false")) &&
+        !(await page.eval("!!document.querySelector('#panel .community-announce')")) &&
+        !(await page.eval("!!document.querySelector('#panel .community-locked')")),
+    );
+    await page.eval('closePanel()');
+    await page.eval(`openChat('${BERG}')`);
+    await waitFor('Bergtour offen', () => page.eval(`S.open === '${BERG}'`), 3000).catch(() => false);
+    await sleep(200);
+    check('Gruppe mit Gruppenanrufen: Knopf da', (await page.eval("document.querySelectorAll('#call-btns button').length")) === 1);
+    await page.eval("openPanel('info')");
+    await waitFor('Info Bergtour (Stufe 56)', () => page.eval("!!document.querySelector('#panel .group-calls input')"), 6000).catch(() => false);
+    check('Bergtour: Schalter „Gruppenanrufe“', await page.eval("!!document.querySelector('#panel .group-calls input')"));
+    const callsBefore = cm.commands.filter((c) => c.action === 'settings').length;
+    const wasOn = await page.eval("document.querySelector('#panel .group-calls input')?.checked === true");
+    await page.eval("document.querySelector('#panel .group-calls input')?.click()");
+    await waitFor('Einstellung calls', () => cm.commands.filter((c) => c.action === 'settings').length > callsBefore, 4000).catch(() => false);
+    check('Schalter: settings mit calls', wasOn && JSON.stringify(last('settings')) === JSON.stringify({ action: 'settings', chat: BERG, calls: false }), JSON.stringify(last('settings')));
+    await page.eval('closePanel()');
+    await waitFor('Knopf weg', () => page.eval("document.querySelectorAll('#call-btns button').length === 0"), 4000).catch(() => false);
+    check('Gruppenanrufe aus: Knopf weg (auch für Admins)', (await page.eval("document.querySelectorAll('#call-btns button').length")) === 0);
+    // Wie vorher (Stufe 47, ohne callsOff), damit spätere Prüfungen unverändert laufen.
+    cm.callsApi = false;
+    for (const c of cm.groups.concat(cm.berg)) delete c.callsOff;
+    cm.changed();
+    await page.eval("(() => { S.app.phoneApi = 47; return true; })()");
 
     // Neue Community: MeshUp zuerst.
     await page.eval("document.querySelector('.rail-btn[data-section=communities]').click()");

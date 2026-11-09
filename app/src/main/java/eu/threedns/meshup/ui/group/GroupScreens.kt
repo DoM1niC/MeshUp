@@ -117,6 +117,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsGroupTitle
 import eu.threedns.meshup.ui.components.SettingsSwitch
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.ui.draw.clip
 import eu.threedns.meshup.ui.components.SettingsRow
@@ -548,7 +549,7 @@ fun GroupInfoScreen(groupId: String) {
                     eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
                     }
                 }
-                // Format 2: Beschreibung und „Nur Admins können senden“ (Admins; in Ankündigungsgruppen immer an).
+                // Format 2: Beschreibung und „Nur Admins können senden“ (Admins; in Ankündigungsgruppen immer an), Format 3: Gruppenanrufe.
                 if (iAmAdmin) {
                     item(key = "group-settings") {
                         SettingsGroup(title = stringResource(R.string.group_settings_section)) {
@@ -565,6 +566,13 @@ fun GroupInfoScreen(groupId: String) {
                                 enabled = !isAnnouncement,
                                 icon = Icons.Outlined.Campaign,
                             ) { on -> scope.launch { repo.setAnnounce(groupId, on) } }
+                            // Format 3: Gruppenanrufe (in Ankündigungsgruppen zunächst aus) – aus gilt auch für Admins.
+                            SettingsSwitch(
+                                title = stringResource(R.string.group_calls_title),
+                                subtitle = stringResource(R.string.group_calls_sub),
+                                checked = conversation?.callsOff == false,
+                                icon = Icons.Outlined.Call,
+                            ) { on -> scope.launch { repo.setGroupCalls(groupId, on) } }
                         }
                     }
                 }

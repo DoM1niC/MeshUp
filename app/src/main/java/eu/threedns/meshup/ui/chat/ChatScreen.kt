@@ -493,6 +493,8 @@ fun ChatScreen(
     }
 
     val isGroup = conversation?.type == ConversationType.GROUP
+    // Gruppenanrufe aus (Format 3, nur Admins schalten es um – in Ankündigungsgruppen zunächst aus): kein Knopf, kein Zurückrufen.
+    val groupCallsOff = isGroup && conversation?.callsOff == true
     val isBroadcast = conversation?.type == ConversationType.BROADCAST
     // Netz-Chat über eine Bridge: Fähigkeiten laut Bridge, Anrufe nur über die Bridge (netCallable), kein Funkgerät.
     val isNetwork = conversation?.type == ConversationType.NETWORK
@@ -868,7 +870,9 @@ fun ChatScreen(
                 joinMicPermission.launch(Manifest.permission.RECORD_AUDIO)
             }
         },
-        onStartGroup = { groupCallDialog = true },
+        onStartGroup = {
+            if (groupCallsOff) scope.launch { snackbar.showSnackbar(context.getString(R.string.group_calls_off_hint)) } else groupCallDialog = true
+        },
         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
     )
 
@@ -1336,7 +1340,7 @@ fun ChatScreen(
                                     Icon(Icons.Outlined.Call, stringResource(R.string.chat_voice_call), tint = callTint)
                                 }
                             }
-                        } else if (conversation?.active == true && !vm.isAnonymous) {
+                        } else if (conversation?.active == true && !vm.isAnonymous && !groupCallsOff) {
                             CallPill {
                                 IconButton(onClick = { groupCallDialog = true }) {
                                     Icon(Icons.Outlined.AddIcCall, stringResource(R.string.call_group_call))
@@ -1690,6 +1694,7 @@ fun ChatScreen(
                                                                     snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
                                                                 }
                                                                 !isGroup -> scope.launch { confirmCall = vm.wasVideoCall(m.id) }
+                                                                groupCallsOff -> scope.launch { snackbar.showSnackbar(context.getString(R.string.group_calls_off_hint)) }
                                                                 else -> groupCallDialog = true
                                                             }
                                                         },

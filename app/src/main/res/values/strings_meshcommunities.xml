@@ -51,4 +51,11 @@
     <string name="group_description_hint">What is this group about?</string>
     <string name="group_announce_sub">Members can read but not write</string>
     <string name="group_announce_always">Always on in the announcements of a community</string>
+    <string name="data_sys_group_calls_on_you">You turned on group calls</string>
+    <string name="data_sys_group_calls_off_you">You turned off group calls</string>
+    <string name="data_sys_group_calls_on">%1$s turned on group calls</string>
+    <string name="data_sys_group_calls_off">%1$s turned off group calls</string>
+    <string name="group_calls_title">Group calls</string>
+    <string name="group_calls_sub">Everyone in the group can start group calls</string>
+    <string name="group_calls_off_hint">Group calls are turned off in this group</string>
 </resources>

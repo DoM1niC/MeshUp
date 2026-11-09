@@ -275,6 +275,13 @@ test('Stufe 48: „Einmal ansehen“ senden – nur ein Feld an „sendMedia“/
   assert.ok(!Object.values(C.REQUEST_LEVEL).includes(48), 'keine neue Anfrage');
 });
 
+test('Stufe 56: Gruppenanrufe ein/aus – callsOff an „chats“, Schalter nur mit neuem Handy', () => {
+  assert.ok(C.API_LEVEL >= 56);
+  assert.equal(C.FEATURE_LEVEL.groupCalls, 56);
+  assert.ok(!C.supports(55, 'groupCalls'), 'ältere Handys kennen settings {calls} nicht – kein Schalter');
+  assert.ok(C.supports(56, 'groupCalls'));
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));
