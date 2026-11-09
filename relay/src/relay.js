@@ -42,7 +42,8 @@
  *   Node → Gerät: {t:"woken", ref, status, retryAfter?}
  *
  *   Postfach (nur wenn features "mbox" enthält, siehe mailbox.js): Umschläge für gerade nicht erreichbare Empfänger
- *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put.
+ *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put; mit Fähigkeit `fan` (mbox.fan) auch
+ *   Sammel-Ablagen (mbox-fan: ein Blob, viele Postfächer).
  *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
@@ -57,14 +58,14 @@ const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY } = require('./noise');
 const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
 const { WsServer } = require('./ws');
-const { Mailboxes } = require('./mailbox');
+const { Mailboxes, MAX_FAN_MESSAGE } = require('./mailbox');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
 const PROLOGUE = Buffer.from('MeshUp-relay/1');
 const CHUNK = 60000;
-// Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum.
-const MAX_MESSAGE = 1280 * 1024;
+// Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum; eine Sammel-Ablage (Blob samt Einträgen) bis 2 MiB.
+const MAX_MESSAGE = Math.max(1280 * 1024, MAX_FAN_MESSAGE);
 const HANDSHAKE_TIMEOUT_MS = 10000;
 const IDLE_TIMEOUT_MS = 90000;
 const PING_INTERVAL_MS = 30000;
@@ -595,6 +596,7 @@ class Relay extends EventEmitter {
       case 'mbox-fetch':
       case 'mbox-ack':
       case 'mbox-put':
+      case 'mbox-fan':
         // Inhalte, Kennungen und Absender protokolliert das Postfach nicht.
         if (this.mailbox) this.mailbox.handle(client, m);
         break;

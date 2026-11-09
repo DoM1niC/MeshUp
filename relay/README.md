@@ -126,9 +126,9 @@ und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht u
 `{t:"wake", push, ref}` → `{t:"woken", ref, status, retryAfter?}`, siehe
 [Weckrufe für den Browser](#weckrufe-für-den-browser). Ältere Nodes ignorieren die Nachricht.
 
-**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake, slots}`):
-`mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put`, siehe [Postfach](#postfach). Ältere Nodes
-ignorieren die Nachrichten, ältere Apps schicken sie nie.
+**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake, slots, fan}`):
+`mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put` und – mit `fan` – `mbox-fan`, siehe [Postfach](#postfach).
+Ältere Nodes ignorieren die Nachrichten, ältere Apps schicken sie nie.
 
 ## WebSocket (MeshUp im Browser)
 
@@ -202,9 +202,10 @@ verschlüsselt darin), keine Status. Große Dateien laufen weiter direkt zwische
 |---|---|
 | `{t:"mbox-open", id, key, push?, revoked?, ref}` – Postfach einrichten bzw. erneuern (bei jedem Verbinden) | `{t:"mbox-opened", ref, ok, count, bytes, wake, expires}` bzw. `{ok:false, error:"taken"\|"full"\|"invalid"}` |
 | `{t:"mbox-close", ref}` – eigenes Postfach samt Inhalt löschen | `{t:"mbox-closed", ref, removed}` |
-| `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
+| `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env, blob?}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
 | `{t:"mbox-ack", ids, ref}` – verarbeitet, sofort löschen | `{t:"mbox-acked", ref, removed}` |
 | `{t:"mbox-put", id, label, token, env, wake?, slot?, ref}` – Umschlag (Base64) ablegen | `{t:"mbox-stored", ref, status, wake?, retryAfter?}` |
+| `{t:"mbox-fan", blob?\|blobId?, items:[{id, label, token, env, wake?}], ref}` – Sammel-Ablage (siehe unten) | `{t:"mbox-fanned", ref, blob, status:[…], wake:[…], retryAfter?}` |
 | | `{t:"mbox-new", count}` – an den verbundenen Besitzer, sobald etwas abgelegt wurde |
 
 `status`: `stored`, `duplicate` (dieselbe Umschlag-ID liegt schon da), `denied` (Token falsch oder gesperrt), `gone`
@@ -219,6 +220,30 @@ desselben Absender-Labels mit demselben Platz – für Hinweise, von denen nur d
 `seen` für „zuletzt online“ (beim Schließen an die Kontakte der letzten Einzelchats, ohne Weckruf); so füllen die Hinweise
 das Postfach nicht. Was ersetzt wird, zählt für die Kontingente nicht mit. Ein ungültiger Platz heißt `invalid`; Nodes
 ohne `slots` bekommen solche Umschläge von der App nicht.
+
+**Sammel-Ablage** (`fan: {v, items, blob, env, message}` in `mbox`, [Plan](../docs/plan-sender-keys.md) Etappe 1): Geht
+derselbe Inhalt an viele Geräte (Ankündigung in einer Community, Gruppenstand nach einem Beitritt), verschlüsselt die App
+ihn **einmal** mit einem Schlüssel nur für diese Nachricht (der „Blob“, ChaCha20-Poly1305) und lädt ihn **einmal** hoch.
+Je Empfänger-Gerät kommt nur ein kleiner, gewöhnlicher Umschlag mit (Noise_X wie immer, ~0,5 KB), darin Schlüssel und
+Prüfsumme des Blobs – der Node kann ihn weder lesen noch tauschen. Der Node prüft jeden Eintrag wie `mbox-put` (Token,
+Sperren, Kontingente, Größe bis `env` = 16 KiB) und legt ihn in sein Postfach; den Blob liefert er beim Abholen gleich
+mit (`blob` in `mbox-item`). Die Blob-ID ist SHA-256(Blob)[0..16) – vom Node gerechnet; weitere Anfragen derselben
+Nachricht (mehr Einträge, als in eine Nachricht passen) nennen nur `blobId` (`missing`, wenn er nicht mehr da ist).
+`blob` in der Antwort: `stored`, `duplicate` (schon da), `unused` (kein Eintrag angenommen, nichts gespeichert),
+`missing`, `too-large`, `invalid`, `full`, `limited`; `status` und `wake` je Eintrag wie bei `mbox-put`. Höchstens
+`items` = 1024 Einträge und eine Nachricht von 2 MiB.
+
+- **Speicher:** Der Blob liegt einmal unter `blobs/` und wird mit dem letzten Eintrag gelöscht, der ihn nennt (abgeholt,
+  abgelaufen, Postfach geschlossen). Für das Tageskontingent der Adresse und den Gesamtspeicher zählt er **einmal**,
+  für jedes Postfach (und jeden Absender darin) aber mit – der Besitzer lädt ihn ja; ebenso beim Abholen in Runden
+  (1,5 MiB). Für die Ratenbremse zählt eine Sammel-Ablage wie eine Ablage je angefangene 32 Einträge.
+- **Was der Node mehr sieht:** in einer Anfrage, in welche Postfächer (Kennungen, Labels) eine Nachricht geht – nicht,
+  wem sie gehören; bei einzelnen Ablagen ließ sich das aus Zeit und Größe ebenso ableiten. Die App nutzt die
+  Sammel-Ablage nur mit eingeschaltetem Postfach und nur für Geräte, deren Postfach-Hinweis sie erlaubt (`shared`).
+- **Zahlen** (Foto 250 KB an 255 Mitglieder): bisher 255 Ablagen mit je dem ganzen Foto (~52 MB im Postfach, das
+  Tageskontingent fast voll), jetzt eine Anfrage mit ~0,6 MB, im Postfach ~0,4 MB (`test/mailbox-fan.test.js`).
+- **Ältere Nodes** nennen `fan` nicht – dort legt die App wie bisher einzeln ab; ältere Apps sehen nie einen Eintrag mit
+  Blob (die App legt nur für Geräte ab, deren Hinweis `shared` nennt).
 
 ### Postfach-Kennung und Ablage-Token
 
@@ -253,7 +278,9 @@ ohne `slots` bekommen solche Umschläge von der App nicht.
 | `--mailbox-boxes` | 10 000 | Postfächer |
 
 Dazu (in `src/mailbox.js`, nur im Speicher): 60 Ablagen und 60 Abholungen je Verbindung und Minute, 64 MB abgelegt je
-Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben. Ist etwas
+Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben;
+Sammel-Ablagen höchstens 1024 Einträge, ein Blob bis 768 KiB, ein Eintrag darin bis 16 KiB. Mit der Sammel-Ablage
+müssen die Grenzen nicht steigen: Ein Foto an 255 Mitglieder belegt ~0,4 MB statt ~52 MB. Ist etwas
 voll, antwortet der Node `full` und verdrängt nichts – der Umschlag bleibt beim Absender und geht direkt, sobald es geht.
 Postfächer ohne Erneuerung verfallen nach 30 Tagen samt Inhalt.
 
@@ -279,9 +306,11 @@ Datei, fsync, umbenennen):
 | Datei | Inhalt |
 |---|---|
 | `boxes.json` | je Postfach: Kennung, `owner` (HMAC des Schlüssels), Postfach-Schlüssel und Push-Adresse versiegelt (XOR bzw. ChaCha20-Poly1305 mit einem Schlüssel aus dem privaten Schlüssel des Nodes – die Datei allein verrät sie nicht), gesperrte Labels, Ablauf (auf Tage gerundet) |
-| `<Kennung>/<Umschlag-ID>.mbx` | ein Umschlag: `MBX1` ‖ u16 Länge ‖ Kopf als JSON (`at` Ablage, `exp` Löschung, `from` = HMAC des Labels, 8 Byte, nur für die Kontingente, `wake`) ‖ der Umschlag, wie die App ihn schickte |
+| `<Kennung>/<Umschlag-ID>.mbx` | ein Umschlag: `MBX1` ‖ u16 Länge ‖ Kopf als JSON (`at` Ablage, `exp` Löschung, `from` = HMAC des Labels, 8 Byte, nur für die Kontingente, `wake`, bei einer Sammel-Ablage `blob` = Blob-ID) ‖ der Umschlag, wie die App ihn schickte |
+| `blobs/<Blob-ID>.blob` | Blob einer Sammel-Ablage (Ende-zu-Ende-verschlüsselt), einmal für alle Einträge, die ihn nennen; weg mit dem letzten |
 
-Beim Start fallen Abgelaufenes, halb Geschriebenes (`.tmp`), Kaputtes und Verzeichnisse ohne Postfach weg; eine
+Beim Start fallen Abgelaufenes, halb Geschriebenes (`.tmp`), Kaputtes, Verzeichnisse ohne Postfach, Einträge ohne ihren
+Blob und Blobs ohne Eintrag weg; eine
 unlesbare `boxes.json` wird beiseitegelegt (ihre Umschläge sind dann verwaist). Andere Dateien im Ordner bleiben
 unberührt. Plattenbedarf höchstens `--mailbox-mb` plus wenige Kilobyte.
 

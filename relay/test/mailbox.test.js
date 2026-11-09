@@ -103,7 +103,14 @@ test('Ablegen, Abholen, Löschen nach Bestätigung – der Empfänger öffnet de
   const owner = await client(t, port);
   const sender = await client(t, port);
   assert.ok(owner.info.features.includes('mbox'));
-  assert.deepEqual(owner.info.mbox, { v: 1, max: 768 * 1024, days: 7, wake: false, slots: true });
+  assert.deepEqual(owner.info.mbox, {
+    v: 1,
+    max: 768 * 1024,
+    days: 7,
+    wake: false,
+    slots: true,
+    fan: { v: 1, items: 1024, blob: 768 * 1024, env: 16 * 1024, message: 2 * 1024 * 1024 },
+  });
 
   // Ein Gerät ohne Postfach-Unterstützung nutzt den Node wie bisher.
   const old = await client(t, port);
