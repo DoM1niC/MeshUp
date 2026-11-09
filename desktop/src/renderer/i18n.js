@@ -333,6 +333,9 @@
     net_write_denied: 'You don’t have permission to write here',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
+    community_search: 'Search communities',
+    community_search_none: 'No communities found',
+    community_filters: 'Filter communities',
     community_new_hint_mesh: 'Without a server: an announcement group for all members is created automatically – only admins post there. You can add groups afterwards.',
     community_invite: 'Invite to community',
     community_invite_text: 'Anyone with this link can join the community (its announcements). The QR code is on your phone.',
@@ -1677,6 +1680,9 @@
     net_write_denied: 'Kein Recht, hier zu schreiben',
     // Stufe 47: MeshUp-Communitys ohne Bridge.
     community_meshup: 'MeshUp',
+    community_search: 'Communitys suchen',
+    community_search_none: 'Keine Communitys gefunden',
+    community_filters: 'Communitys filtern',
     community_new_hint_mesh: 'Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.',
     community_invite: 'Zur Community einladen',
     community_invite_text: 'Wer diesen Link hat, kann der Community (ihren Ankündigungen) beitreten. Den QR-Code gibt es am Handy.',

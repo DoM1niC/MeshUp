@@ -1,6 +1,8 @@
 package eu.threedns.meshup.ui.communities
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,12 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,10 +34,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,10 +51,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.networks.CommunityFilter
 import eu.threedns.meshup.networks.NetCommunity
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.rememberToday
 import eu.threedns.meshup.ui.components.settingsItemSurface
+import eu.threedns.meshup.ui.home.SearchPill
 import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.Community
@@ -85,12 +100,61 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
             }
         }
     }
+    // Suche und Filter-Chips (networks.CommunityFilter): Suchtext und Chip bleiben beim Wechsel der Reiter erhalten.
+    var query by rememberSaveable { mutableStateOf("") }
+    var filterKey by rememberSaveable { mutableStateOf(CommunityFilter.ALL) }
+    val networkNames by vm.networkNames.collectAsStateWithLifecycle()
+    val netLabel = { n: String -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } }
+    val sources = remember(blocks, networkNames) { CommunityFilter.sources(blocks, netLabel) }
+    val active = CommunityFilter.active(filterKey, sources)
+    val shown = remember(blocks, active, query) { CommunityFilter.apply(blocks, active, query) { it.title() } }
+    val filtering = query.isNotBlank() || active != CommunityFilter.ALL
+    BackHandler(enabled = filtering) {
+        query = ""
+        filterKey = CommunityFilter.ALL
+    }
     if (blocks.isEmpty() && invites.isEmpty()) {
         EmptyCommunities(paired, canCreate, onNew)
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-        if (invites.isNotEmpty()) {
+        if (blocks.isNotEmpty()) {
+            item(key = "search") { SearchPill(query, onFocus = {}, hint = stringResource(R.string.community_search_hint)) { query = it } }
+        }
+        // Chips ab zwei Communitys: „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz einer.
+        if (blocks.size > 1) {
+            item(key = "filters") {
+                val description = stringResource(R.string.community_filters)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .semantics { contentDescription = description },
+                ) {
+                    item(key = CommunityFilter.ALL) {
+                        CommunityChip(stringResource(R.string.home_filter_all), active == CommunityFilter.ALL) { filterKey = CommunityFilter.ALL }
+                    }
+                    item(key = CommunityFilter.UNREAD) {
+                        val count = CommunityFilter.unreadCount(blocks)
+                        val name = stringResource(R.string.home_filter_unread)
+                        CommunityChip(if (count > 0) "$name $count" else name, active == CommunityFilter.UNREAD) {
+                            filterKey = if (active == CommunityFilter.UNREAD) CommunityFilter.ALL else CommunityFilter.UNREAD
+                        }
+                    }
+                    items(sources, key = { it }) { key ->
+                        val network = CommunityFilter.networkOf(key)
+                        CommunityChip(
+                            label = if (network != null) netLabel(network) else stringResource(R.string.community_filter_mesh),
+                            selected = active == key,
+                            icon = if (network != null) Icons.Outlined.Hub else Icons.Outlined.Groups,
+                        ) { filterKey = if (active == key) CommunityFilter.ALL else key }
+                    }
+                }
+            }
+        }
+        if (invites.isNotEmpty() && !filtering) {
             item(key = "invites") {
                 CommunityInviteGroup(
                     invites = invites,
@@ -101,11 +165,51 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
                 )
             }
         }
-        items(blocks, key = { it.space.id }) { block ->
+        items(shown, key = { it.space.id }) { block ->
             CommunityBlock(block, today, onOpen = { nav.open(Community(block.space.id)) }, onChat = { nav.open(Chat(it)) })
         }
-        if (blocks.isEmpty()) item(key = "empty") { EmptyCommunities(paired, canCreate, onNew) }
+        if (blocks.isEmpty()) {
+            item(key = "empty") { EmptyCommunities(paired, canCreate, onNew) }
+        } else if (shown.isEmpty()) {
+            item(key = "none") {
+                Text(
+                    stringResource(R.string.community_search_none),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                )
+            }
+        }
     }
+}
+
+/** Chip über der Übersicht wie „Alle“ in der Chatliste (M3 Expressive: gewählt mit Haken, sonst [icon]). */
+@Composable
+private fun CommunityChip(label: String, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = when {
+            selected -> {
+                { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }
+            }
+            icon != null -> {
+                { Icon(icon, null, Modifier.size(16.dp)) }
+            }
+            else -> null
+        },
+        shape = RoundedCornerShape(50),
+        border = null,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    )
 }
 
 @Composable

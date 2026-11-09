@@ -192,6 +192,32 @@ async function main() {
     check('„Neue Community“ aktiv (MeshUp geht immer)', await waitFor('Knopf aktiv', () => page.eval("document.querySelector('.community-new')?.disabled === false"), 3000).catch(() => false));
     await page.shot(shots, 'meshcommunity-01-uebersicht');
 
+    // Suche und Filter-Chips: dazu eine Community aus einem Netz (nur hier im Fenster).
+    await page.eval(`(() => {
+      S.spaces.push({ id: 'x:e2e:sport', title: 'Sportverein', group: true, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'space', lastKind: null, lastTime: 0, unread: 0, netCaps: { community: true }, topic: 'Fußball und Tennis' });
+      renderSidebar();
+    })()`);
+    const shownCards = () => page.eval(`[...document.querySelectorAll('#community-list .community-card .community-name')].map((e) => e.textContent)`);
+    const chipLabels = await page.eval(`[...document.querySelectorAll('#community-filters .chip')].map((b) => b.textContent)`);
+    check('Suche und Chips: Alle, Ungelesen (Zahl), MeshUp, WhatsApp', !!(await page.eval("!!document.getElementById('community-search')")) && chipLabels.join('|') === 'Alle|Ungelesen1|MeshUp|WhatsApp', chipLabels.join('|'));
+    await page.eval(`document.querySelector('#community-filters [data-filter="net:whatsapp"]').click()`);
+    check('Chip WhatsApp: nur deren Communitys', (await shownCards()).join('|') === 'Sportverein', (await shownCards()).join('|'));
+    await page.eval(`document.querySelector('#community-filters [data-filter="mesh"]').click()`);
+    check('Chip MeshUp: nur die eigenen', (await shownCards()).join('|') === 'Lauftreff Süd', (await shownCards()).join('|'));
+    await page.eval(`document.querySelector('#community-filters [data-filter="mesh"]').click()`);
+    check('Nochmal angeklickt: wieder alle', (await shownCards()).length === 2, (await shownCards()).join('|'));
+    const typeSearch = (text) =>
+      page.eval(`(() => { const i = document.getElementById('community-search'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return document.activeElement === i; })()`);
+    const kept = await typeSearch('tennis');
+    check('Suche in der Beschreibung, Fokus bleibt im Feld', (await shownCards()).join('|') === 'Sportverein' && kept && (await page.eval("document.activeElement?.id")) === 'community-search', (await shownCards()).join('|'));
+    await typeSearch('sonntag');
+    check('Suche im Gruppennamen', (await shownCards()).join('|') === 'Lauftreff Süd', (await shownCards()).join('|'));
+    await typeSearch('gibtsnicht');
+    check('Nichts gefunden: Hinweis', /Keine Communitys gefunden/.test(await page.eval("document.querySelector('.community-search-none')?.textContent || ''")));
+    await typeSearch('');
+    await page.eval(`(() => { S.spaces = S.spaces.filter((s) => s.id !== 'x:e2e:sport'); renderSidebar(); })()`);
+    check('Nur noch eine Community: keine Chips, Suche bleibt', !(await page.eval("!!document.getElementById('community-filters')")) && (await page.eval("!!document.getElementById('community-search')")));
+
     // Seite der Community.
     await page.eval(`openCommunity('${COMMUNITY}')`);
     await waitFor('Seite', () => page.eval("!!document.querySelector('.community-page')"), 3000);

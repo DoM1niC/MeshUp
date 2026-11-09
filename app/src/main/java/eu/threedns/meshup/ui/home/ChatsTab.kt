@@ -510,8 +510,9 @@ fun ChatListRow.title(): String = when (conversation.type) {
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
 }
 
+/** Suchfeld als Pille oben in einer Liste (Chats, Communitys); [hint] = Platzhalter. */
 @Composable
-private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (String) -> Unit) {
+internal fun SearchPill(query: String, onFocus: (Boolean) -> Unit, hint: String = stringResource(R.string.home_search_hint), onChange: (String) -> Unit) {
     Row(
         Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -524,7 +525,7 @@ private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (Str
         Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(stringResource(R.string.home_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 value = query,
                 onValueChange = onChange,

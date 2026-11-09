@@ -233,3 +233,29 @@ test('Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetret
   assert.notEqual(M.signature([mesh], []), M.signature([{ ...mesh, dissolved: true }], []));
 });
 
+
+test('Suche und Filter-Chips der Übersicht (wie networks.CommunityFilter der App)', () => {
+  const mesh = (id, title, o = {}) => ({ id, title, community: true, group: true, lastKind: null, lastTime: 0, unread: 0, ...o });
+  const spaces = [
+    space('s1', 'Sportverein', { topic: 'Fußball und Tennis' }),
+    space('s2', 'GrapheneOS', { network: 'matrix', netLabel: 'Matrix' }),
+    mesh('m1', 'Familie', { topic: 'Nur wir' }),
+  ];
+  const chats = [chat('g1', 's1', 5, 'Training', { unread: 2 }), chat('g2', 's2', 4, 'Releases', { network: 'matrix' }), chat('g3', 'm1', 3, 'Urlaubsplanung', { network: null })];
+  const blocks = M.overview(spaces, chats);
+  const sources = M.filterSources(blocks);
+  assert.deepEqual(sources.map((x) => x.key), ['mesh', 'net:matrix', 'net:whatsapp'], 'MeshUp zuerst, dann Netze nach Namen');
+  assert.deepEqual(M.filterSources(blocks.filter((b) => b.space.network === 'whatsapp')), [], 'eine Quelle: keine Chips');
+  const titles = (key, q = '') => M.filterBlocks(blocks, key, q).map((b) => b.space.title);
+  assert.deepEqual(titles('net:matrix'), ['GrapheneOS']);
+  assert.deepEqual(titles('mesh'), ['Familie']);
+  assert.deepEqual(titles('unread'), ['Sportverein']);
+  assert.equal(M.unreadBlocks(blocks), 1);
+  assert.deepEqual(titles('all', 'TENNIS'), ['Sportverein'], 'Beschreibung');
+  assert.deepEqual(titles('all', ' urlaub '), ['Familie'], 'Gruppenname');
+  assert.deepEqual(titles('all', 'graph'), ['GrapheneOS']);
+  assert.deepEqual(titles('net:matrix', 'training'), [], 'Filter und Suche zusammen');
+  assert.equal(M.activeFilter('net:telegram', sources), 'all', 'Netz ohne Community mehr');
+  assert.equal(M.activeFilter('mesh', []), 'all');
+  assert.equal(M.activeFilter('unread', []), 'unread');
+});

@@ -82,4 +82,9 @@
     <string name="community_picture_remove">Remove picture</string>
     <string name="community_picture_view">View picture</string>
     <string name="community_picture_failed">Picture not changed: %1$s</string>
+    <!-- Suche und Filter im Reiter „Communitys“ (networks.CommunityFilter) -->
+    <string name="community_search_hint">Search communities</string>
+    <string name="community_search_none">No communities found</string>
+    <string name="community_filter_mesh">MeshUp</string>
+    <string name="community_filters">Filter communities</string>
 </resources>

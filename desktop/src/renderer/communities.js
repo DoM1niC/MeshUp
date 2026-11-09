@@ -1,7 +1,7 @@
 'use strict';
 /* global S, api, h, t, icon, avatar, toast, errorText, dialog, canUse, lockTitle, renderSidebar, renderConversation, openChat,
    chatTime, tickIcon, previewNodes, KIND, sectionHead, subHead, setToggle, placeNear, closeFloating, toggledShut, menuButton,
-   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail */
+   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail, setChildren */
 
 /*
  * Communitys am Computer (Funktionsstufe 46 des Handys, DesktopCommunities.kt) – wie der Reiter „Communitys“ der App
@@ -281,16 +281,66 @@
     return { key: 'community_invite_added', count: r?.added ?? asked };
   }
 
+  // ---------------------------------------------------------------- Suche und Filter-Chips (wie networks.CommunityFilter der App)
+
+  /** Quelle einer Community der Übersicht: 'mesh' bzw. 'net:<netz>'. */
+  function sourceOf(b) {
+    if (isMesh(b?.space)) return 'mesh';
+    return b?.space?.network ? `net:${b.space.network}` : null;
+  }
+
+  /**
+   * Quellen-Chips: [{key, network, label}] – MeshUp zuerst, dann die Netze nach Namen; leer, solange alle Communitys aus derselben
+   * Quelle kommen.
+   */
+  function filterSources(blocks) {
+    const seen = new Map();
+    for (const b of list(blocks)) {
+      const key = sourceOf(b);
+      if (key && !seen.has(key)) seen.set(key, { key, network: key === 'mesh' ? null : b.space.network, label: key === 'mesh' ? null : b.space.netLabel || b.space.network });
+    }
+    if (seen.size < 2) return [];
+    const nets = [...seen.values()].filter((x) => x.network).sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    return [...(seen.has('mesh') ? [seen.get('mesh')] : []), ...nets];
+  }
+
+  /** Was gilt: key, solange es den Chip gibt – sonst 'all'. */
+  function activeFilter(key, sources) {
+    if (key === 'all' || key === 'unread') return key;
+    return list(sources).some((x) => x.key === key) ? key : 'all';
+  }
+
+  /** Communitys mit Ungelesenem (Zahl am Chip „Ungelesen“). */
+  function unreadBlocks(blocks) {
+    return list(blocks).filter((b) => b.unread > 0).length;
+  }
+
+  /** Passt der Suchtext q (klein) auf Name oder Beschreibung der Community bzw. den Namen einer ihrer Gruppen? */
+  function matchesBlock(b, q) {
+    const has = (x) => String(x || '').toLowerCase().includes(q);
+    return has(b.space?.title) || has(b.space?.topic) || [b.announcements, ...list(b.groups)].some((c) => c && has(c.title));
+  }
+
+  /** Die Übersicht mit Filter key (schon [activeFilter]) und Suchtext query. */
+  function filterBlocks(blocks, key, query) {
+    const q = String(query || '').trim().toLowerCase();
+    return list(blocks).filter((b) => {
+      const passes = key === 'all' ? true : key === 'unread' ? b.unread > 0 : sourceOf(b) === key;
+      return passes && (!q || matchesBlock(b, q));
+    });
+  }
+
   return Object.freeze({
     SPACE, PREVIEW, MESH_MAX_NAME, MEMBER_PREVIEW, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries,
     maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast, memberRemovable,
+    sourceOf, filterSources, activeFilter, unreadBlocks, matchesBlock, filterBlocks,
   });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
 
 /** Stand der Leiste: offene Seite (page), Gruppen laut Bridge je Community, laufende Aktionen, Netze für „Neue Community“. */
-const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '', members: new Map(), onMembers: null, invites: [], answering: new Set() };
+const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '', members: new Map(), onMembers: null, invites: [], answering: new Set(), query: '', filter: 'all' };
 
 /** Bereich „Communitys“ öffnen (nav.js showSection) – die Netze für „Neue Community“ fragt er im Hintergrund nach. */
 function showCommunities() {
@@ -417,22 +467,89 @@ function communityNewButton() {
   );
 }
 
-/** Seitenleiste des Bereichs: Übersicht bzw. die offene Community. */
+/**
+ * Seitenleiste des Bereichs: Übersicht bzw. die offene Community. Über der Übersicht (ab einer Community) das Suchfeld und ab
+ * zweien die Chips „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz einer (wie die App).
+ */
 function communitiesSidebar() {
   COMM.sig = MeshCommunities.signature(S.spaces, S.chats);
   if (COMM.page && S.spaces.some((s) => s.id === COMM.page)) return communityPageEls(COMM.page);
   COMM.page = null;
   const blocks = MeshCommunities.overview(S.spaces, S.chats);
-  const invites = canUse('communityInvites') ? COMM.invites : [];
-  return [
-    sectionHead(t('communities'), communityNewButton()),
-    h(
-      'div',
-      { class: 'chat-list settings-list community-list', id: 'community-list' },
-      invites.length ? communityInvitesEl(invites) : null,
-      blocks.length ? blocks.map(communityBlockEl) : communitiesEmptyEl(),
-    ),
-  ];
+  // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
+  const typing = document.activeElement?.id === 'community-search' ? document.activeElement : null;
+  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
+  const search = blocks.length
+    ? h(
+        'label',
+        { class: 'search community-search' },
+        icon('search'),
+        h('input', {
+          id: 'community-search',
+          type: 'search',
+          placeholder: t('community_search'),
+          'aria-label': t('community_search'),
+          value: COMM.query,
+          oninput: (e) => {
+            COMM.query = e.target.value;
+            renderCommunityList();
+          },
+        }),
+      )
+    : null;
+  const filters = blocks.length > 1 ? h('div', { class: 'filters community-filters', id: 'community-filters', role: 'toolbar', 'aria-label': t('community_filters') }) : null;
+  const list = h('div', { class: 'chat-list settings-list community-list', id: 'community-list' });
+  fillCommunityList(list, filters, blocks);
+  // Der Fokus geht erst, wenn renderSidebar die Teile eingehängt hat.
+  if (typing) {
+    queueMicrotask(() => {
+      const input = document.getElementById('community-search');
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(...caret);
+    });
+  }
+  return [sectionHead(t('communities'), communityNewButton()), search, filters, list].filter(Boolean);
+}
+
+/** Chips und Liste der Übersicht neu füllen – beim Tippen nur diese, damit das Suchfeld den Fokus behält. */
+function renderCommunityList() {
+  const box = document.getElementById('community-list');
+  if (!box || S.sideMode !== 'communities' || COMM.page) return;
+  fillCommunityList(box, document.getElementById('community-filters'), MeshCommunities.overview(S.spaces, S.chats));
+}
+
+/** Füllt die Chips (chips, fehlt unter zwei Communitys) und die Liste (box) der Übersicht blocks nach Suche und Filter. */
+function fillCommunityList(box, chips, blocks) {
+  const sources = MeshCommunities.filterSources(blocks);
+  const active = MeshCommunities.activeFilter(COMM.filter, sources);
+  const shown = MeshCommunities.filterBlocks(blocks, active, COMM.query);
+  const filtering = active !== 'all' || !!COMM.query.trim();
+  if (chips) {
+    const choose = (key) => {
+      COMM.filter = active === key && key !== 'all' ? 'all' : key;
+      renderCommunityList();
+    };
+    const chip = (key, label, iconName = null, count = 0) =>
+      h(
+        'button',
+        { class: `chip${active === key ? ' on' : ''}`, 'aria-pressed': String(active === key), 'data-filter': key, onclick: () => choose(key) },
+        active === key ? icon('check', 'chip-icon') : iconName ? icon(iconName, 'chip-icon') : null,
+        h('span', {}, label),
+        count > 0 ? h('span', { class: 'chip-count' }, count > 99 ? '99+' : String(count)) : null,
+      );
+    setChildren(
+      chips,
+      chip('all', t('filter_all')),
+      chip('unread', t('filter_unread'), null, MeshCommunities.unreadBlocks(blocks)),
+      ...sources.map((x) => (x.network ? chip(x.key, x.label, 'bridge') : chip(x.key, t('community_meshup'), 'community'))),
+    );
+  }
+  const invites = canUse('communityInvites') && !filtering ? COMM.invites : [];
+  setChildren(
+    box,
+    invites.length ? communityInvitesEl(invites) : null,
+    blocks.length ? (shown.length ? shown.map(communityBlockEl) : h('p', { class: 'community-search-none' }, t('community_search_none'))) : communitiesEmptyEl(),
+  );
 }
 
 // ------------------------------------------------------------------ Einladungen (Stufe 51)
