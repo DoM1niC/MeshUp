@@ -4,7 +4,9 @@ Plan und Vertrag für Communitys im MeshUp-Gruppenprotokoll – wie die WhatsApp
 ([communities.md](communities.md)), nur ohne Gateway: eine Community ist ein **signierter Stand** wie eine Gruppe, ihre
 Mitglieder sind die Mitglieder ihrer **Ankündigungsgruppe** (einer gewöhnlichen MeshUp-Gruppe, in der nur Admins senden).
 Stand 2026-11-08: DB 50 (Migration 49 → 50), Desktop-Stufe 47, Fähigkeit `Hello.FEATURE_COMMUNITIES = 512`; seit 2026-11-09
-Einladungen als Anfrage (DB 53, Desktop-Stufe 51, `Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)).
+Einladungen als Anfrage (DB 53, Desktop-Stufe 51, `Hello.FEATURE_COMMUNITY_INVITES = 1024`, [Einladungen](#einladungen)); seit DB 55
+Format 2 des Community-Stands: [Löschen](#löschen), [Mitglieder entfernen](#mitglieder-entfernen), [Bilder der Gruppen](#bilder-der-gruppen)
+(Desktop-Stufe 53).
 
 Code: `mesh/protocol/GroupState.kt` (Format 2 des Gruppenstands), `mesh/protocol/CommunityState.kt` (Community-Stand),
 `groups/GroupAuth.kt` (Prüfen und Signieren für beide), `groups/CommunityRules.kt` (wann ein Gerät einen Community-Stand
@@ -15,7 +17,8 @@ die WhatsApp-Communities), Computer `desktop/DesktopCommunities.kt` und `desktop
 **Inhalt:** [Überblick](#überblick) · [Format 2 des Gruppenstands](#format-2-des-gruppenstands) ·
 [Community-Stand](#community-stand) · [Abläufe](#abläufe) · [„Nur Admins senden“](#nur-admins-senden) ·
 [Mehrere Geräte](#mehrere-geräte) · [Ältere Versionen](#ältere-versionen) · [Daten](#daten-db-50) ·
-[Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Einladungen](#einladungen) · [Grenzen](#grenzen)
+[Computer](#computer-stufe-47) · [Mitglieder](#mitglieder) · [Einladungen](#einladungen) · [Format 2 des Community-Stands](#format-2-des-community-stands) ·
+[Löschen](#löschen) · [Mitglieder entfernen](#mitglieder-entfernen) · [Bilder der Gruppen](#bilder-der-gruppen) · [Grenzen](#grenzen)
 
 ## Überblick
 
@@ -64,10 +67,11 @@ eine Community nehmen nur signierte Gruppen auf.
 | `name`, `description` | höchstens 64 bzw. 2048 Zeichen |
 | `admins` | Admins der Community (Schlüssel und Name) |
 | `announcement` | ID der Ankündigungsgruppe A |
-| `groups` | verknüpfte Gruppen (ohne A): `{groupId, name, admins, members}` – so sehen Mitglieder auch Gruppen, in denen sie nicht sind, und wissen, an wen eine Beitrittsanfrage geht |
+| `groups` | verknüpfte Gruppen (ohne A): `{groupId, name, admins, members}` – so sehen Mitglieder auch Gruppen, in denen sie nicht sind, und wissen, an wen eine Beitrittsanfrage geht; seit Format 2 dazu `avatarHash`/`avatar` ([Bilder der Gruppen](#bilder-der-gruppen)) |
 | `avatarHash`, `avatar` | Bild wie bei Gruppen: Prüfsumme immer, Bytes nur bei Änderung und an neue Mitglieder |
 | `version` | wie bei Gruppen: `max(jetzt, alt + 1)`, höchstens 24 h in der Zukunft |
-| `auth` | `GroupAuthInfo` wie bei Gruppen: Signatur `sig` des Admins B über `"MeshUp-community-state/1" ‖ body`, Ernennungen `"MeshUp-community-admin/1" ‖ ID ‖ admin ‖ X` bis zum Gründer, Gerätelisten für Zweitgeräte |
+| `auth` | `GroupAuthInfo` wie bei Gruppen: Signatur `sig` des Admins B über `"MeshUp-community-state/1" ‖ body`, seit Format 2 dazu `sig2` über `"MeshUp-community-state/2" ‖ body2`, Ernennungen `"MeshUp-community-admin/1" ‖ ID ‖ admin ‖ X` bis zum Gründer, Gerätelisten für Zweitgeräte |
+| `dissolved` | Format 2: aufgelöst ([Löschen](#löschen)) – ohne Gruppen, endgültig |
 
 `body` = kanonisches CBOR {format: 1, communityId, version, by, name, description, admins (nach Schlüssel), announcement,
 groups (nach ID, je mit sortierten Admins), avatarHash}. Alle Etiketten sind verschieden, keins ist Anfang eines anderen; die
@@ -102,7 +106,8 @@ zuerst MeshUp an, darunter Netze mit `caps.community` (WhatsApp über die Bridge
 - **Vorhandene Gruppe hinzufügen**: nur Gruppen mit signierter ID, in denen ich Admin bin und die zu keiner Community gehören.
   Ich setze als Gruppen-Admin `communityId` = C, als Community-Admin kommt sie in C, ihre (nicht anonymen) Mitglieder in A.
 - **Entfernen** (Admins von C): C nennt die Gruppe nicht mehr; bin ich auch ihr Admin, löscht ihr Stand `communityId`. Die
-  Gruppe bleibt als gewöhnliche Gruppe bestehen, ihre Mitglieder bleiben in A.
+  Gruppe bleibt als gewöhnliche Gruppe bestehen, ihre Mitglieder bleiben in A. (Ein *Mitglied* aus der Community entfernen:
+  [Mitglieder entfernen](#mitglieder-entfernen).)
 - Ändert sich Name oder Admins einer Gruppe durch eine eigene Aktion als Community-Admin, geht ein neuer Stand von C mit; die
   Mitgliederzahl merkt sich das Gerät nur und schickt sie mit dem nächsten Stand (sonst ginge je Beitritt ein Stand an alle).
   Was andere Gruppen-Admins ändern, zeigt C erst beim nächsten Stand („soweit bekannt“); Mitglieder der Gruppe sehen ohnehin
@@ -297,7 +302,8 @@ bekommt die Liste als `netCaps.communityCmds` (null = Standard) und rechnet glei
 
 Seit Bridge-Link 1.26 (`communitymembers.v1`, `caps.communityMembers`) kommen `invite` und `community_invite_link` dazu – ohne
 Liste kann sie ein Netz mit `communityMembers` (WhatsApp), ohne `communityMembers` keins (siehe
-[communities.md](communities.md#feature-und-fähigkeiten)).
+[communities.md](communities.md#feature-und-fähigkeiten)). Seit 1.29 `remove` (aus der Community entfernen): nur, wenn die Liste es
+nennt (Matrix) – ohne Liste nie ([communities.md](communities.md#mitglieder-entfernen-bridge-link-129)).
 
 ## Grenzen
 
@@ -310,9 +316,88 @@ Liste kann sie ein Netz mit `communityMembers` (WhatsApp), ohne `communityMember
 - Ein Nachweis (Stand einer Gruppe, der einen nennt) bleibt gültig, auch wenn man inzwischen entfernt wurde – wer so in A kommt,
   kann dort nur lesen; Admins können ihn entfernen bzw. sperren.
 - Anonyme Mitglieder (Pseudonyme) kommen nicht automatisch in A; anonym einer Community beitreten geht nicht.
-- Bilder nicht beigetretener Gruppen zeigt die App nicht (nur Name und Mitgliederzahl).
-- Community löschen gibt es nicht – verlassen alle, ist sie weg.
+- Bilder nicht beigetretener Gruppen: nur als kleines Vorschaubild (96 px), und nur, wenn ein Admin der Community das Bild der
+  Gruppe kennt (er ist in ihr); höchstens 120 KiB Vorschaubilder je Stand, die übrigen kommen nur mit Hash (Platzhalter).
+- Löschen ist endgültig und braucht keine Zustimmung der übrigen Admins (wie bei WhatsApp). Ältere Versionen (ohne Format 2)
+  sehen die Community danach ohne Gruppen weiter; ihre Gruppen behalten bei ihnen die Community, bis ein Gruppen-Admin mit neuer
+  Version einen neuen Stand schickt.
 - **Einladungen:** Die Einladung trägt das Einladungsgeheimnis der Ankündigungsgruppe wie der Community-Link. Zurückziehen
   löscht sie beim Eingeladenen, macht ein dort schon ausgelesenes Geheimnis aber nicht ungültig – dafür „Link zurücksetzen“.
   Einladungen kann jeder Admin einer gültig signierten Community schicken, also auch Fremde mit dem eigenen Schlüssel (wie
   Kontaktanfragen); blockierte Kontakte erreichen einen nicht.
+
+## Format 2 des Community-Stands
+
+Seit DB 55 (Desktop-Stufe 53) trägt der Community-Stand wie Gruppenstände ein Format 2 mit zweiter Signatur:
+
+    sig2  = XEdDSA(B bzw. ein Gerät von B, "MeshUp-community-state/2" ‖ body2)
+    body2 = kanonisches CBOR {format: 2, …alle Felder von Format 1…, groups: [{groupId, name, admins, members, avatarHash}], dissolved}
+
+- `sig` über Format 1 bleibt unverändert – ältere Versionen prüfen nur sie und überlesen die neuen Felder.
+- Neue Versionen signieren immer beide; trägt ein Stand `dissolved`, einen `avatarHash` einer Gruppe oder `sig2`, muss auch `sig2`
+  stimmen (`CommunityCodec.needsFormat2`, `GroupAuth.verifyCommunity`). Wer `dissolved` bzw. einen Hash wegnimmt oder tauscht,
+  fällt durch.
+- Code: `mesh/protocol/CommunityState.kt` (`body2`, `stateMessage2`, `signState2`), `groups/GroupAuth.kt`,
+  `mesh/protocol/Payload.kt` (`CommunityUpdate.dissolved`, `CommunityGroupInfo.avatarHash`/`avatar`).
+
+## Löschen
+
+Admins von C können die Community **löschen** (auflösen) – „Community löschen“ unten auf ihrer Seite (App und Computer ab Stufe
+53), mit Rückfrage, die erklärt, was passiert:
+
+- Ein letzter Stand von C mit `dissolved: true` und ohne Gruppen (neue Version, Format 2) geht an alle Mitglieder von A und an die
+  eigenen Geräte. **Endgültig:** Kennt ein Gerät C als aufgelöst, nimmt es keinen Stand mehr an – auch keinen neueren eines
+  Admins und keinen von eigenen Geräten (`CommunityRules.decide`, `Known.dissolved`); Einladungen in C gelten nicht mehr
+  (`CommunityInviteRules`), Beitrittsanfragen über C lehnt ein Admin ab (`NOT_IN_COMMUNITY`).
+- **Ankündigungsgruppe A endet:** auf jedem Gerät, das den Stand übernimmt, inaktiv (niemand schreibt mehr, der Verlauf bleibt)
+  mit dem Hinweis „{Name} hat die Community „…“ aufgelöst“; statt der Eingabe „Die Community wurde aufgelöst. Hier kann niemand
+  mehr Nachrichten senden.“
+- **Gruppen Gᵢ bleiben** als gewöhnliche Gruppen mit Mitgliedern und Verlauf: Ist das Gerät Admin einer Gᵢ, schickt es einen neuen
+  Stand von Gᵢ ohne `communityId` (der Löschende gleich, andere Admins beim Empfang); sonst löst es Gᵢ nur bei sich. Ein später
+  eintreffender Gruppenstand, der die aufgelöste C noch nennt, setzt sie nicht wieder (`IncomingHandler.communityOf`).
+- **Mitglieder** sehen C im Reiter mit „Community wurde aufgelöst“; ihre Seite zeigt nur den Hinweis und „Aus der Liste entfernen“.
+  Der Eintrag bleibt als **Grabstein** (`conversations.active = 0` bei type 4; entfernt: `archived = 1`), damit kein älterer Stand
+  die Community zurückbringt.
+- Offene Einladungen (ein- und ausgehend) zu C werden gelöscht.
+- Computer: „community“ `dissolve` {chat} bzw. `dismiss` {chat}; Communitys in „chats“ mit `dissolved: true`.
+
+## Mitglieder entfernen
+
+Admins von C (die auch Admin von A sind) entfernen ein Mitglied aus der Community – im Blatt des Mitglieds „Aus Community
+entfernen“ (App und Computer ab Stufe 53), mit Rückfrage:
+
+- Es geht aus **A** (wie „Entfernen“ in einer Gruppe: neuer Stand von A, der Entfernte bekommt ihn auch) – damit ist es nicht mehr
+  Mitglied der Community und sieht sie nicht mehr, außer es bleibt in einer Gruppe Gᵢ (dann steht C bei ihm weiter mit dieser
+  Gruppe).
+- **„Auch aus N Gruppen der Community entfernen“** (Standard an): aus allen Gᵢ, in denen ich Admin bin und es Mitglied ist
+  (`MeshCommunities.removableGroups`). In anderen Gᵢ entscheiden deren Admins.
+- **„Erneuten Beitritt sperren“**: in A gesperrt statt nur entfernt – es kommt weder über den Community-Link noch über eine Gruppe
+  Gᵢ wieder in A (Beitrittsanfragen mit Nachweis lehnt der Admin mit `BANNED` ab).
+- Nicht: das eigene Konto, Admins von C (vorher absetzen – wie bei WhatsApp), Eingeladene (dafür „Einladung zurückziehen“). Eine
+  offene Einladung an das Mitglied wird zurückgezogen.
+- Kein neues Protokoll: es sind gewöhnliche Gruppenstände von A bzw. Gᵢ. Code: `data/MeshCommunities.removeMember`,
+  `ui/communities/CommunityRemovalUi.kt`; Computer „community“ `removeInfo` {chat, member} → {groups, ban} und `removeMember`
+  {chat, member, groups?, ban?} → {removed}.
+
+## Bilder der Gruppen
+
+Mitglieder von C sehen auf der Seite der Community auch das Bild von Gruppen, in denen sie nicht sind:
+
+- Ein Admin von C, der das Bild einer Gᵢ kennt (er ist in ihr), legt beim Aufnehmen bzw. Ändern der Gruppe ein **Vorschaubild**
+  an (`MediaFiles.groupThumb`: mittig quadratisch, 96 px, JPEG bis 4 KiB) und nennt im Stand von C dessen Prüfsumme
+  (`CommunityGroupInfo.avatarHash`, signiert in Format 2). Ändert sich das Bild von Gᵢ durch eine eigene Aktion, geht ein neuer
+  Stand mit den Bildern hinaus.
+- Die **Bytes** (`CommunityGroupInfo.avatar`) gehen wie das Bild der Community nur bei Änderung und an neue Mitglieder bzw. eigene
+  Geräte mit – zusammen höchstens 120 KiB je Stand; was darüber liegt, kommt nur mit Hash (der Empfänger zeigt dann den
+  Platzhalter, bis ein Stand mit Bild kommt). Der Empfänger nimmt Bytes nur, wenn sie zum signierten Hash passen.
+- Gespeichert in `community_groups.avatarHash`/`avatarPath` (Migration 54 → 55), das Bild unter `cg_<Community>_<Gruppe>`.
+  Die App zeigt es an nicht beigetretenen Gruppen (beigetretene haben ihr eigenes Bild); der Computer bekommt es als `avatarId` an
+  „community“ `groups`.
+- Netz-Communitys: [communities.md](communities.md#bilder-nicht-beigetretener-gruppen-bridge-link-129).
+
+### Daten (DB 55)
+
+Migration 54 → 55 (`MIGRATION_COMMUNITY_GAPS`, in sich geschlossen zum Umnummerieren): nur `community_groups.avatarHash` und
+`avatarPath` (Text, null). Aufgelöst braucht keine Spalte (`conversations.active` = 0 bei type 4, aus dem Reiter genommen:
+`archived` = 1).
+

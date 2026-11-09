@@ -69,8 +69,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   (Emoji davor, dezent in der Listenfarbe), dann die Netze und am Ende „+“. „+“ öffnet „Neue Liste erstellen“ –
   Listenname mit Emoji und Farbe (zehn feste Farben), eigene Vorschläge (Familie, Freunde, Arbeit, Wichtig, Später lesen,
   Verein, Nachbarn, Schule – Antippen übernimmt Name und Farbe) und „Enthalten“: Einzelchats, Gruppen, Broadcast-Listen
-  und Netz-Chats (etwa WhatsApp). Ein Chat kann in mehreren Listen sein; langes Drücken auf eine Liste: bearbeiten bzw.
-  löschen, in der Auswahl der Chatliste „Zu Liste hinzufügen“. Die gewählte Liste bleibt gewählt wie die übrigen Filter
+  und Netz-Chats (etwa WhatsApp). Ein Chat kann in mehreren Listen sein; langes Drücken auf eine Liste: bearbeiten,
+  „Listen ordnen“ (ab zwei Listen: Seite mit Ziehgriffen, mit TalkBack „Nach oben“/„Nach unten“ – die Chips stehen danach in
+  dieser Reihenfolge, auf allen eigenen Geräten) bzw. löschen, in der Auswahl der Chatliste und im Archiv „Zu Liste
+  hinzufügen“. Die gewählte Liste bleibt gewählt wie die übrigen Filter
   (gelöscht: wieder „Alle“), gelöschte Chats fallen aus allen Listen. Listen gelten auf allen eigenen Handys
   ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer, nie in einem Netz
 - **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
@@ -834,6 +836,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   (zurückziehen möglich), Einladungen gelten 30 Tage und gleichen sich über die eigenen Geräte ab; Matrix: die Bridge nimmt
   Einladungen in Spaces nicht mehr still an (Bridge-Link 1.27). WhatsApp fügt ohne Zustimmung hinzu. Vertrag:
   [MeshUp-Communitys](communities-meshup.md#einladungen), [communities.md](communities.md#einladungen-in-spaces-spaceinvitev1)
+- **Community löschen** (MeshUp, nur Admins): „Community löschen“ unten auf der Seite der Community, mit Rückfrage, was passiert
+  – die Community wird für alle aufgelöst, die Ankündigungen enden (niemand schreibt mehr, der Verlauf bleibt), die Gruppen
+  bleiben als normale Gruppen. Mitglieder sehen „Community wurde aufgelöst“ (Reiter, Seite, Ankündigungen) und nehmen sie mit
+  „Aus der Liste entfernen“ heraus. Ältere Versionen sehen die Community ohne Gruppen weiter. Vertrag:
+  [MeshUp-Communitys](communities-meshup.md#löschen)
+- **Aus Community entfernen** (Admins): im Blatt eines Mitglieds mit Rückfrage – MeshUp aus den Ankündigungen, auf Wunsch
+  auch aus den Gruppen der Community, in denen man Admin ist, und mit Sperre; Matrix-Spaces aus dem Space (Stufe zum Entfernen,
+  Bridge-Link 1.29); WhatsApp-Communities nicht (kein belastbarer Weg über die Bridge – Mitglieder dort aus den einzelnen
+  Gruppen entfernen). Vertrag: [communities.md](communities.md#mitglieder-entfernen-bridge-link-129),
+  [MeshUp-Communitys](communities-meshup.md#mitglieder-entfernen)
+- **Bilder nicht beigetretener Gruppen** auf der Seite der Community: MeshUp als kleines Vorschaubild im Community-Stand, Matrix
+  laut `/hierarchy` über die Bridge (Bridge-Link 1.29); WhatsApp zeigt den Platzhalter
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
@@ -974,8 +988,9 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
 
 - **Eigene Listen** (Funktionsstufe 45) wie in der App: Chips nach „Gruppen“, „+“ öffnet „Neue Liste erstellen“ in der
   Seitenleiste (Gruppenstil der Einstellungen, Emoji-Auswahl, Farbwahl, „Personen oder Gruppen hinzufügen“), Rechtsklick
-  bzw. langes Drücken auf eine Liste: „Liste bearbeiten“ und „Liste löschen“, im Menü zum Chat (⌄ bzw. Rechtsklick) „Zu
-  Liste hinzufügen“ mit Häkchen. Die gewählte Liste merkt sich der Computer wie die übrigen Filter. Gespeichert wird auf dem
+  bzw. langes Drücken auf eine Liste: „Liste bearbeiten“, „Nach links“/„Nach rechts“ (ab Funktionsstufe 53, Reihenfolge der
+  Chips auf allen eigenen Geräten) und „Liste löschen“, im Menü zum Chat (⌄ bzw. Rechtsklick, auch im Archiv) „Zu Liste
+  hinzufügen“ mit Häkchen. Die gewählte Liste merkt sich der Computer wie die übrigen Filter. Gespeichert wird auf dem
   Handy; gesperrte Chats bleiben in ihren Listen, ohne dass der Computer sie sieht. Mit einer älteren App auf dem Handy:
   keine Listen-Chips, „+“ gesperrt mit Hinweis
 - **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,

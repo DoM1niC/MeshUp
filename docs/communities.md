@@ -1,7 +1,7 @@
 # WhatsApp-Communities (`community.v1`)
 
-Vertrag zwischen App (Android und Computer), Gateway und Bridge für Communities in Netz-Chats. Stand 2026-11-08,
-Bridge-Link 1.23. Bisher zeigt die App eine Community nur als `NetChat` mit `kind: "space"`; ab `community.v1` lässt sie
+Vertrag zwischen App (Android und Computer), Gateway und Bridge für Communities in Netz-Chats. Stand 2026-11-09,
+Bridge-Link 1.23 (Ergänzungen bis 1.29). Bisher zeigt die App eine Community nur als `NetChat` mit `kind: "space"`; ab `community.v1` lässt sie
 sich anlegen und verwalten, und Gruppen tragen, was die App für die Verwaltung braucht.
 
 Code: Gateway `relay/src/gateway/bridges.js` (Feature je Befehl, Fristen, Chat-IDs), `relay/src/gateway/gateway.js`
@@ -12,7 +12,8 @@ Bridge-Link `docs/bridge-link.md` §5.19.
 **Inhalt:** [Feature](#feature) · [Anzeige](#anzeige-netchat) · [Befehle](#befehle) · [Fehler](#fehler) ·
 [Bild der Gruppe](#bild-der-gruppe-group_info-avatar) · [Beispiele](#beispiele) · [Grenzen](#grenzen) ·
 [Mitglieder sehen und einladen](#mitglieder-sehen-und-einladen-communitymembersv1) (Bridge-Link 1.26) ·
-[Einladungen in Spaces](#einladungen-in-spaces-spaceinvitev1) (Bridge-Link 1.27) · [WhatsApp: Hinzufügen und Einladungen](#whatsapp-hinzufügen-und-einladungen)
+[Einladungen in Spaces](#einladungen-in-spaces-spaceinvitev1) (Bridge-Link 1.27) · [WhatsApp: Hinzufügen und Einladungen](#whatsapp-hinzufügen-und-einladungen) ·
+[Mitglieder entfernen](#mitglieder-entfernen-bridge-link-129) und [Bilder nicht beigetretener Gruppen](#bilder-nicht-beigetretener-gruppen-bridge-link-129) (Bridge-Link 1.29)
 
 ## Feature
 
@@ -22,9 +23,10 @@ Bridge-Link `docs/bridge-link.md` §5.19.
   Features im NetHello gelten für alle Bridges zusammen).
 - Optional `NetHello.networks[].caps.communityCmds: [..]`: die Befehle, die das Netz grundsätzlich kann (Namen wie unten:
   `community_create`, `create_group`, `community_link`, `community_unlink`, `community_groups`, `community_join`,
-  `group_settings`, `group_info`, `promote`, `demote`). Die App bietet nur an, was dort steht; **fehlt die Liste, gilt
-  alles außer `community_join`** (WhatsApp heute – `community_join` antwortet dort `unsupported`). `community_join` bietet
-  sie nur an, wenn es dort steht (ersetzt das frühere `caps.communityJoin`). Antwortet ein einzelner Chat trotzdem mit
+  `group_settings`, `group_info`, `promote`, `demote`, seit 1.29 `remove`). Die App bietet nur an, was dort steht; **fehlt
+  die Liste, gilt alles außer `community_join` und `remove`** (WhatsApp heute – beide antworten dort `unsupported`).
+  `community_join` und `remove` bietet sie nur an, wenn sie dort stehen (`community_join` ersetzt das frühere
+  `caps.communityJoin`). Antwortet ein einzelner Chat trotzdem mit
   `unsupported` (Matrix: Raum einer Bridge, etwa mautrix-whatsapp – dort gehen nur `group_info`, `community_groups` und
   Mitglieder, siehe Bridge `docs/matrix.md`), bietet die App den Befehl dort nicht mehr an.
 - Befehle ohne Chat, Login und Netz (`community_create`) leitet das Gateway an eine Bridge, deren Netz den Befehl laut
@@ -71,7 +73,7 @@ antwortet vorher (sonst `timeout`). Der neue Stand kommt **danach** als `NetChat
 | `create_group` (vorhanden) | `{name, participants[], parent?}` – neu `parent` = `chatId` eines `space` | `{chatId, remoteId}` – die neue Gruppe; mit `parent` in dieser Community |
 | `community_link` | `{parent, chatId}` | `{}` – die vorhandene Gruppe `chatId` gehört jetzt zur Community `parent` |
 | `community_unlink` | `{parent, chatId}` | `{}` – die Gruppe gehört nicht mehr zur Community (sie bleibt als Gruppe) |
-| `community_groups` | `{chatId}` (`space`) | `{groups: [{id, chatId?, name, defaultSub, joined}]}` |
+| `community_groups` | `{chatId}` (`space`) | `{groups: [{id, chatId?, name, defaultSub, joined, avatar?}]}` – `avatar` seit 1.29 ([Bilder](#bilder-nicht-beigetretener-gruppen-bridge-link-129)) |
 | `community_join` | `{parent, id}` (`id` aus `community_groups`) | `{chatId}` – bei WhatsApp **immer `unsupported`** (siehe [Grenzen](#grenzen)) |
 | `group_settings` | `{chatId, announce?, locked?}` (mindestens eins, je bool) | `{}` |
 | `group_info` | `{chatId, name?, description?, avatar?}` (mindestens eins) | `{}` |
@@ -183,7 +185,8 @@ App ← NetResult  {id: "c7", ok: false, error: {code: "not_admin", message: "Nu
 - **Einer Gruppe der Community beitreten** (`community_join`) kann whatsmeow nicht (es gibt dort keinen Aufruf dafür;
   nur Beitritt per Einladungslink). Die Bridge antwortet `unsupported` („… am Handy beitreten“); die App zeigt solche
   Gruppen (`joined: false`) nur an.
-- Community **löschen** bzw. verlassen: nicht Teil von `community.v1` (Verlassen einer Gruppe weiter mit `leave`).
+- Community **löschen** bzw. verlassen: nicht Teil von `community.v1` (Verlassen einer Gruppe weiter mit `leave`). MeshUp-eigene
+  Communitys lassen sich seit DB 55 löschen ([communities-meshup.md](communities-meshup.md#löschen)).
 - Beitrittsanfragen, „Mitglieder dürfen Gruppen hinzufügen“: nicht Teil von `community.v1`. Mitglieder der Community sehen,
   einladen und den Einladungslink gibt es seit Bridge-Link 1.26 ([`communitymembers.v1`](#mitglieder-sehen-und-einladen-communitymembersv1)).
 - WhatsApp (direkte Bridge) und Matrix (Spaces; WhatsApp über mautrix-whatsapp nur Name, Thema, Bild und Mitglieder).
@@ -268,7 +271,9 @@ Stand kommt als `NetChat` des `space`.
 | Matrix, Space von mautrix-whatsapp | Matrix-Einladung des WhatsApp-Kontakts in den Space – mautrix-whatsapp fügt ihn bei WhatsApp hinzu (wie oben, Rechte prüft WhatsApp) |
 
 - Schon Mitglied bzw. schon eingeladen: Erfolg ohne Netz. Das eigene Konto: `bad_request`. Gebannt (Matrix): `bad_request`.
-- `kick`, `ban`, `unban` am `space`: weiter `unsupported` (Mitglieder entfernt man aus den Gruppen der Community).
+- `ban`, `unban` am `space`: weiter `unsupported`; `kick` am `space` seit 1.29, wo das Netz `remove` nennt
+  ([Mitglieder entfernen](#mitglieder-entfernen-bridge-link-129)), sonst `unsupported` (Mitglieder entfernt man dann aus den
+  Gruppen der Community).
 - Ohne `communitymembers.v1` bei der Bridge antwortet schon das Gateway auf `invite` am `space` mit `unsupported`
   (eine ältere Bridge täte es selbst).
 
@@ -363,3 +368,55 @@ vom Gateway – so gleicht sich das von selbst ab.
   Textnachricht („This invitation to join „…“ expires at … Reply to this message with `!wa accept` …“, Metadaten
   `fi.mau.whatsapp.invite`). MeshUp zeigt sie **als gewöhnlichen Text** (englisch), keine Karte mit „Beitreten“ – das wäre eine
   eigene Runde (Bridge: Metadaten weiterreichen, App: Karte, Beitritt per Code).
+
+## Mitglieder entfernen (Bridge-Link 1.29)
+
+Seit 2026-11-09 (Bridge-Link 1.29, ohne eigenes Feature; Bridge `docs/bridge-link.md` §5.25). Admins nehmen ein Mitglied aus der
+ganzen Community – wo das Netz es kann.
+
+| | |
+|---|---|
+| Fähigkeit | `NetHello.networks[].caps.communityCmds` nennt `remove`. **Fehlt die Liste, gilt es nicht** (anders als die übrigen Namen) |
+| Befehl | `NetCommand member {chatId: <space>, member, action: "kick"}` → `{chatId}`; bis 60 s; der neue Stand kommt als `NetChat` des `space` |
+| Fehler | `unsupported` (Netz ohne `remove`, Space einer anderen Bridge), `not_admin` (Stufe zum Entfernen fehlt bzw. nicht höher als die des Mitglieds – ohne Netz), `not_found` (nicht im Space), sonst wie `member` |
+
+| Netz | Was passiert |
+|---|---|
+| Matrix | `/kick` im Space-Raum. Die Bridge prüft vorher die Stufe `kick` der `power_levels` des Space und dass die eigene höher ist als die des Mitglieds. Wer nur in Räumen des Space ist, bleibt dort |
+| Matrix, Space von mautrix-whatsapp | `unsupported` („Bei WhatsApp über Matrix nicht möglich – Mitglieder bitte am Handy aus der Community entfernen.“) |
+| WhatsApp | `unsupported` – whatsmeow bietet keinen Aufruf, der jemanden aus der ganzen Community nimmt; ob `UpdateGroupParticipants` an der Community-JID das tut, ist ohne Test mit echten Konten nicht belegt. Mitglieder entfernt man dort weiter aus den einzelnen Gruppen (Gruppeninfo) |
+
+- Gateway: `member` mit `kick` braucht wie bei Gruppen `member.v1`; eine Bridge vor 1.29 antwortet am `space` selbst `unsupported`.
+- App und Computer (ab Funktionsstufe 53): In der Mitgliederliste der Community (Vorschau und „Alle ansehen“) hat das Blatt eines
+  Mitglieds für Admins „Aus Community entfernen“ mit Rückfrage („… wird aus der Community entfernt.“) – nur, wo das Netz `remove`
+  nennt, nie bei mir und bei Eingeladenen (dafür „Einladung zurückziehen“). MeshUp-Communitys: [communities-meshup.md](communities-meshup.md#mitglieder-entfernen).
+
+## Bilder nicht beigetretener Gruppen (Bridge-Link 1.29)
+
+`community_groups` trägt seit 1.29 je Gruppe, in der ich **nicht** bin und die ein Bild hat, `avatar` – die Medien-URI der Bridge
+(`mxc://…`), abrufbar wie andere Bilder per `NetCommand avatar`. Beigetretene Gruppen tragen ihr Bild im `NetChat`; ohne Bild bzw.
+bei einer älteren Bridge fehlt das Feld (die App zeigt den Platzhalter).
+
+- **Matrix:** aus `/hierarchy` (`avatar_url`) bzw. dem eigenen Zustand des Raums; die Bridge lädt es wie Raumbilder (Vorschaubild,
+  bei Direct Media nur die URI), legt es als temporären Blob ab und merkt es sich 30 Minuten. `community_groups` wartet höchstens
+  8 s darauf – was fehlt, kommt beim nächsten Öffnen.
+- **WhatsApp:** keins. `GetSubGroups` liefert keine Bilder, und `GetProfilePictureInfo` einer Gruppe ohne Mitgliedschaft ist in
+  whatsmeow nur mit Einladungscode vorgesehen (bzw. für die Community selbst mit `IsCommunity`) – Platzhalter.
+- **Gateway:** merkt sich zu jeder URI die Bridge (mehrere Bridges), damit `NetCommand avatar` an die richtige geht.
+- **App:** holt die Bilder per `NetCommand avatar` (Networks.communityGroupPicture, je URI einmal, nach Fehlschlag mit Pause) und
+  zeigt sie in „Gruppen in dieser Community“; der Computer bekommt sie als `avatarId` an `groups` (ab Funktionsstufe 53, das Handy
+  wartet höchstens 4 s darauf). MeshUp-Communitys: Vorschaubilder im Community-Stand
+  ([communities-meshup.md](communities-meshup.md#bilder-der-gruppen)).
+
+### Beispiele
+
+```text
+App → NetCommand {id: "k1", cmd: "member", args: "{\"chatId\":\"!mxspace:meshup.local\",\"member\":\"@matrix_bob=3aexample.org:meshup.local\",\"action\":\"kick\"}"}
+App ← NetResult  {id: "k1", ok: true, data: "{\"chatId\":\"!mxspace:meshup.local\"}"}
+
+App → NetCommand {id: "k2", cmd: "member", args: "{\"chatId\":\"!space1:meshup.local\",\"member\":\"@whatsapp_lid-111:meshup.local\",\"action\":\"kick\"}"}
+App ← NetResult  {id: "k2", ok: false, error: {code: "unsupported", message: "WhatsApp kann über die Bridge niemanden aus einer Community entfernen – Mitglieder bitte aus den Gruppen der Community entfernen.", retryable: false}}
+
+App ← NetResult  {id: "c3", ok: true, data: "{\"groups\":[…,{\"id\":\"!Lauftreff:example.org\",\"name\":\"Lauftreff\",\"defaultSub\":false,\"joined\":false,\"avatar\":\"mxc://meshup.local/LauftreffBild\"}]}"}
+```
+

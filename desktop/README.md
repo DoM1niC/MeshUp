@@ -153,6 +153,12 @@ Was geht:
   die WhatsApp nur ans Handy schickt, als Zeile „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. „Von einem anderen
   Gerät gesendet“; in der Ankündigungsgruppe einer Community ohne Admin-Rechte im Thread die Eingabe (Kommentare,
   `threadReplies`), in der Haupt-Timeline weiter „Nur Admins …“. Prüfung: `tools/netinvite-e2e.js`
+- **Lücken bei Listen und Communitys** (ab Funktionsstufe 53 des Handys, `src/renderer/chatlists.js`, `communities.js`):
+  „Nach links“/„Nach rechts“ am Listen-Chip („chatListOrder“); MeshUp-Community löschen („Community löschen“ mit Rückfrage,
+  „community“ `dissolve`; aufgelöst: Hinweis und „Aus der Liste entfernen“, `dismiss`); am Mitglied „Aus Community entfernen“
+  (`removeInfo`, `removeMember` – MeshUp, bei Netzen nur mit `remove` in `communityCmds`, Bridge-Link 1.29); Bilder nicht
+  beigetretener Gruppen (`avatarId` an `groups`). E2E: `tools/lists-e2e.js`, `tools/mesh-community-e2e.js`,
+  `tools/community-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
