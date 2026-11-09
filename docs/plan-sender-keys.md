@@ -79,6 +79,12 @@ Oberfläche zählt sie wie bisher und zeigt „N weitere Mitglieder“); die eig
 Admins behalten die echten Zeilen. Ältere Apps schicken weiter an alle und verwerfen den Stand; ältere Verfasser markieren nicht
 (dann wie bisher). Ein beendetes Poll gilt mit dem Endstand (`PollClose`, mit Namen) wie bisher.
 
+**Computer:** Zahlen in der Blase stimmen ohne Änderung (das Handy zählt die Platzhalter mit). `reactors` liefert die anderen je
+Emoji als einen Eintrag `{name: "N weitere Mitglieder", emoji, others: N}`, `votes` je Antwort zusätzlich `count` und `others`;
+Platzhalter tauchen nie als Person auf (auch nicht in `recent`). Neuere Computer zeigen „N weitere Mitglieder“ mit
+Gruppensymbol statt Profilbild (`desktop/src/renderer/actions.js`), ältere den Namen samt Emoji. Geprüft in
+`desktop/tools/mesh-community-e2e.js` (Sonntagslauf: ❤️ 4, „3 weitere Mitglieder“, Stimmen „2 bzw. 3 weitere Mitglieder“).
+
 **Zahlen** (`tools/sender-keys-estimate.py`, Zeile „umgesetzt“; Annahmen wie in 1.3, alle Empfänger mit neuer Version):
 
 | 255 Mitglieder | heute | umgesetzt |

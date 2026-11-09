@@ -357,6 +357,30 @@ async function main() {
     await page.eval(`openChat('${SONNTAG}')`);
     const bar = await waitFor('Hinweis statt Eingabe', () => page.eval("document.querySelector('#composer .community-locked-bar')?.textContent"), 3000).catch(() => null);
     check('Sonntagslauf (nur Admins, ich nicht): Hinweis statt Eingabe', bar === 'Nur Admins können Nachrichten senden' && !(await page.eval("!!document.getElementById('input')")), String(bar));
+    // Plan Etappe 2: Reaktionen und Stimmen der anderen kommen in Ankündigungsgruppen nur als Zähler (data.Tallies).
+    await waitFor('Nachrichten im Sonntagslauf', () => page.eval("S.msgs.some((m) => m.id === 'mt1') && S.msgs.some((m) => m.id === 'pt1')"), 4000).catch(() => false);
+    const chip = await page.eval("document.querySelector('.msg[data-id=\"mt1\"] .reaction')?.getAttribute('aria-label') || null");
+    check('Ankündigung: Reaktion zählt die anderen mit (❤️ 4)', chip === '❤️ 4', String(chip));
+    await page.eval("reactorsDialog(S.msgs.find((m) => m.id === 'mt1'))");
+    const reactRows = await waitFor('Reaktionen offen', () => page.eval("(() => { const rows = [...document.querySelectorAll('.overlay .info-row')]; return rows.length ? rows.map((r) => r.innerText.replace(/\\s+/g, ' ').trim()) : null; })()"), 4000).catch(() => null);
+    check(
+      'Reaktionen: eigene mit Namen, die anderen als „3 weitere Mitglieder“ (kein Platzhalter-Schlüssel)',
+      Array.isArray(reactRows) && reactRows.length === 2 && reactRows[0].includes('Du') && reactRows[1].includes('3 weitere Mitglieder') && !reactRows.join(' ').includes('#t'),
+      JSON.stringify(reactRows),
+    );
+    check('… ohne Profilbild-Initialen für die anderen', await page.eval("document.querySelectorAll('.overlay .info-row')[1]?.querySelector('.avatar')?.textContent === ''"));
+    await page.eval("document.querySelectorAll('.overlay').forEach((o) => o.remove())");
+    await page.eval("votersDialog(S.msgs.find((m) => m.id === 'pt1'))");
+    await waitFor('Abstimmungsdetails', () => page.eval("document.querySelectorAll('.votes-dialog .votes-card').length === 2"), 4000).catch(() => false);
+    const cards = await page.eval("[...document.querySelectorAll('.votes-dialog .votes-card')].map((c) => ({ count: c.querySelector('.votes-count')?.textContent, others: c.querySelector('.votes-others')?.innerText.trim() || null, rows: c.querySelectorAll('.votes-row').length }))");
+    check(
+      'Umfrage: Zahl je Antwort samt der anderen, „N weitere Mitglieder“ statt Platzhalter-Namen',
+      JSON.stringify(cards) === JSON.stringify([{ count: '2 Stimmen', others: '2 weitere Mitglieder', rows: 0 }, { count: '4 Stimmen', others: '3 weitere Mitglieder', rows: 1 }]),
+      JSON.stringify(cards),
+    );
+    await sleep(100);
+    check('… Zeitangaben laufen ohne Fehler weiter (votes-others ist keine votes-row)', await page.eval("(() => { try { document.querySelectorAll('.votes-row').forEach((r) => r.querySelector('.info-sub').textContent); return true; } catch { return false; } })()"));
+    await page.eval("document.querySelectorAll('.overlay').forEach((o) => o.remove())");
     await page.eval(`openChat('${ANN}')`);
     check('Ankündigungen als Admin: Eingabe da', await waitFor('Eingabe', () => page.eval("!!document.getElementById('input') && !document.querySelector('#composer .community-locked-bar')"), 3000).catch(() => false));
     await page.eval("openPanel('info')");

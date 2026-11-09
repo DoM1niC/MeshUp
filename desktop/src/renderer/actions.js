@@ -617,8 +617,9 @@ async function reactorsDialog(m) {
         h(
           'div',
           { class: 'info-row' },
-          avatar(null, 36, x.name, x.key),
-          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
+          // Ankündigungsgruppe: Reaktionen der anderen nur als Zähler (others) – ohne Gesicht, mit Gruppensymbol.
+          x.others ? avatar(null, 36, '', null, true) : avatar(null, 36, x.name, x.key),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.others ? t('others_members', { count: x.others }) : x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
           h('span', { class: 'info-emoji' }, reactionGlyph(x)),
         ),
       ),
@@ -941,6 +942,15 @@ function votesCard(o, most) {
         h('span', { class: 'info-sub' }, voteTime(v.at)),
       ),
     ),
+    // Ankündigungsgruppe: Stimmen der anderen nur als Zahl (others) – eine Zeile ohne Zeit (votes-others, nicht votes-row: deren Zeit läuft mit).
+    o.others > 0
+      ? h(
+          'div',
+          { class: 'votes-others' },
+          avatar(null, 36, '', null, true),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, t('others_members', { count: o.others }))),
+        )
+      : null,
   );
 }
 

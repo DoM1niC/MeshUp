@@ -29,6 +29,7 @@ import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
+import eu.threedns.meshup.data.Tallies
 import eu.threedns.meshup.data.ScheduledFiles
 import eu.threedns.meshup.data.ScheduledMedia
 import eu.threedns.meshup.data.Scheduling
@@ -1715,7 +1716,8 @@ internal class DesktopApi(
         val me = conv?.let { repo.selfOf(it) }
         // Wer in den gezeigten Umfragen abgestimmt hat: für die Profilbilder neben den Antworten.
         val shown = rows.mapTo(HashSet()) { it.message.id }
-        val people = pollPeople(session, conv, votes.filterKeys { it in shown }.values.flatten().filter { it.choices.isNotEmpty() }.map { it.voterKey })
+        // Platzhalter aus dem Stand einer Ankündigung (data.Tallies) zählen mit, haben aber kein Gesicht.
+        val people = pollPeople(session, conv, votes.filterKeys { it in shown }.values.flatten().filter { it.choices.isNotEmpty() && !Tallies.isSynthetic(it.voterKey) }.map { it.voterKey })
         val now = System.currentTimeMillis()
         // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
         repo.voiceWaves.requestAll(rows.map { it.message })
@@ -2021,7 +2023,7 @@ internal class DesktopApi(
                         "text" to text,
                         "count" to tally[i].size,
                         "mine" to (i in mine),
-                        "recent" to JsonArray(tally[i].take(3).mapNotNull { people[it.voterKey] }),
+                        "recent" to JsonArray(tally[i].filter { !Tallies.isSynthetic(it.voterKey) }.take(3).mapNotNull { people[it.voterKey] }),
                     )
                 },
             ),
@@ -2784,10 +2786,16 @@ internal class DesktopApi(
         val votes = repo.pollVotes(m.conversationId).first().filter { it.messageId == messageId }
         val options = poll.optionList()
         val tally = Polls.tally(options.size, votes)
-        val people = pollPeople(session, repo.getConversation(m.conversationId), tally.flatten().map { it.voterKey })
+        val people = pollPeople(session, repo.getConversation(m.conversationId), tally.flatten().map { it.voterKey }.filterNot(Tallies::isSynthetic))
         val list = options.mapIndexed { i, text ->
-            val voters = tally[i].map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
-            obj("text" to text, "voters" to JsonArray(voters))
+            // Ankündigungsgruppe (data.Tallies): Stimmen der anderen nur als Zahl – „others“ (ältere Computer zählen voters bzw. count).
+            val (named, others) = tally[i].partition { !Tallies.isSynthetic(it.voterKey) }
+            val voters = named.map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
+            if (others.isEmpty()) {
+                obj("text" to text, "voters" to JsonArray(voters))
+            } else {
+                obj("text" to text, "voters" to JsonArray(voters), "count" to tally[i].size, "others" to others.size)
+            }
         }
         val json = obj(
             "question" to m.text,
@@ -2818,13 +2826,25 @@ internal class DesktopApi(
 
     private suspend fun reactors(messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
-        val list = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }.map { r ->
+        val all = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }
+        // Ankündigungsgruppe (data.Tallies): Reaktionen der anderen kommen nur als Zähler – je Emoji ein Eintrag „N weitere
+        // Mitglieder“ mit others (ältere Computer zeigen den Namen samt Emoji, neuere ohne Profilbild).
+        val (others, named) = all.partition { Tallies.isSynthetic(it.reactorKey) }
+        val list = named.map { r ->
             obj(
                 "key" to r.reactorKey,
                 "name" to repo.displayName(r.reactorKey),
                 "emoji" to r.emoji,
                 "mine" to repo.identities.isMine(r.reactorKey),
                 "image" to DesktopCustomEmojis.reactionImage(r.emojiImage),
+            )
+        } + others.groupBy { it.emoji }.map { (emoji, rows) ->
+            obj(
+                "key" to Tallies.PREFIX + emoji,
+                "name" to Strings.plural(R.plurals.chat_reactions_others, rows.size, rows.size),
+                "emoji" to emoji,
+                "mine" to false,
+                "others" to rows.size,
             )
         }
         return obj("reactions" to JsonArray(list))

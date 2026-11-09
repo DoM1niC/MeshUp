@@ -7696,7 +7696,8 @@ button.member-row:hover {
   margin-top: 1px;
 }
 
-.votes-row {
+.votes-row,
+.votes-others {
   display: flex;
   align-items: center;
   gap: 12px;

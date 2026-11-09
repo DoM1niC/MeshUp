@@ -811,17 +811,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const voted = (p) => [...p.votes].filter(([, v]) => v.choices.length).sort((a, b) => b[1].at - a[1].at);
   // Laufzeit und Ende wie in DesktopApi.pollJson (Stufe 6): endsAt, closedAt, canClose (eigene, offene).
   const ended = (p) => !!p.closedAt || (!!p.endsAt && p.endsAt <= Date.now());
+  // Ankündigungsgruppe (Plan Etappe 2, data.Tallies): others[i] = Stimmen anderer nur als Zahl, othersVoters = so viele Abstimmende.
   const pollJson = (p) => ({
     multiple: p.multiple,
-    voters: voted(p).length,
+    voters: voted(p).length + (p.othersVoters || 0),
     endsAt: p.endsAt || null,
     closedAt: p.closedAt || null,
     canClose: !!p.own && !p.closedAt,
     options: p.options.map((text, i) => {
       const by = voted(p).filter(([, v]) => v.choices.includes(i));
-      return { text, count: by.length, mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
+      return { text, count: by.length + (p.others?.[i] || 0), mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
     }),
   });
+  // Wer wie reagiert hat (DesktopApi.reactors) – je Nachricht, sonst leer.
+  const reactors = {};
   const pollOf = (id) => {
     if (!polls[id]) throw new Error('Umfrage nicht gefunden');
     return polls[id];
@@ -1536,12 +1539,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         p.closedAt = Date.now();
         return {};
       }
+      case 'reactors':
+        return { reactions: reactors[req.message] || [] };
       case 'votes': {
         const p = pollOf(req.message);
         return {
           question: p.question,
           multiple: p.multiple,
-          options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })),
+          options: p.options.map((text, i) => {
+            const voters = voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at }));
+            // Wie DesktopApi.pollVoters: Platzhalter aus dem Stand einer Ankündigung nur als Zahl (count, others).
+            return p.others?.[i] ? { text, voters, count: voters.length + p.others[i], others: p.others[i] } : { text, voters };
+          }),
           endsAt: p.endsAt || null,
           closedAt: p.closedAt || null,
           canClose: !!p.own && !p.closedAt,
@@ -1862,6 +1871,25 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   /** Stufe 47: MeshUp-Community (DemoMeshCommunities) in der Chatliste und für „community“. */
   handler.addMeshCommunityDemo = () => {
     meshCommunities ??= new DemoMeshCommunities(chats, emit);
+    // Plan Etappe 2: Im „Sonntagslauf“ (nur Admins senden, ich nicht) kommen Reaktionen und Stimmen der anderen nur als Zähler
+    // (data.Tallies) – meine eigene mit Namen, die anderen als „N weitere Mitglieder“.
+    const kai = { sender: 'Kai Brunner', senderKey: 'c1'.repeat(32) };
+    messages[DemoMeshCommunities.SONNTAG] ||= [
+      msg('mt1', { ...kai, text: 'Strecke B heute', time: now - 95 * min, reactions: [{ emoji: '❤️', count: 4, mine: true }] }),
+      msg('pt1', { ...kai, kind: 7, text: 'Welche Strecke am Sonntag?', time: now - 90 * min }),
+    ];
+    reactors.mt1 = [
+      { key: me, name: 'Anna', emoji: '❤️', mine: true, image: null },
+      { key: '#t:❤️', name: '3 weitere Mitglieder', emoji: '❤️', mine: false, others: 3 },
+    ];
+    polls.pt1 = {
+      question: 'Welche Strecke am Sonntag?',
+      multiple: false,
+      options: ['Strecke A', 'Strecke B'],
+      votes: new Map([[me, { choices: [1], at: now - 80 * min }]]),
+      others: [2, 3],
+      othersVoters: 5,
+    };
     // Stufe 53: Vorschaubild von „Intervalltraining“ (nicht beigetreten) aus dem Community-Stand.
     avatars.set(DemoMeshCommunities.THUMB, { mime: 'image/png', data: demoPng(96, 96, [230, 120, 40]) });
     return meshCommunities;
