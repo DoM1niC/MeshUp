@@ -1326,6 +1326,11 @@ class Gateway {
     // Befehle, auf die die Bridge länger warten darf (block, search_users, poll_results: 60 s, bridges.js).
     const timeoutMs = opts ? null : requestTimeout(t, body);
     const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), timeoutMs ? { timeoutMs } : opts);
+    // Bilder nicht beigetretener Gruppen (community_groups avatar, Bridge-Link 1.29) gehören zu dieser Bridge – für NetCommand
+    // avatar (Medien-URIs gelten nur bei ihr).
+    if (t === 'net.cmd' && body?.cmd === 'community_groups' && Array.isArray(data?.groups)) {
+      for (const g of data.groups) if (g && typeof g === 'object') this.noteAvatar(g.avatar, conn);
+    }
     return this.bridges.mapResult(conn, t, data);
   }
 

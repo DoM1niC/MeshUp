@@ -296,7 +296,13 @@ test('Zwei Bridges: nach chatId bzw. parent an die zuständige, Chat-IDs in grou
   await until(() => ctx.gw.state.data.chats[mxRoom] && ctx.gw.state.data.chats[grp], 3000, 'Chats im Spiegel');
   wa.commands = {
     community_join: (args) => ({ chatId: grp, gotParent: args.parent }),
-    community_groups: () => ({ groups: [{ id: 'g1', chatId: grp, name: 'Jugend', defaultSub: false, joined: true }] }),
+    community_groups: () => ({
+      groups: [
+        { id: 'g1', chatId: grp, name: 'Jugend', defaultSub: false, joined: true },
+        // Bridge-Link 1.29: Bild einer nicht beigetretenen Gruppe.
+        { id: 'g2', name: 'Zeltlager', defaultSub: false, joined: false, avatar: `mxc://${SERVER}/ZeltlagerBild` },
+      ],
+    }),
     create_group: (args) => ({ chatId: grp, gotParent: args.parent }),
   };
   // community_join hat kein chatId – parent wählt die Bridge.
@@ -306,6 +312,9 @@ test('Zwei Bridges: nach chatId bzw. parent an die zuständige, Chat-IDs in grou
   ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'g', cmd: 'community_groups', args: JSON.stringify({ chatId: space }) });
   r = await resultOf(ctx, 'g');
   assert.equal(JSON.parse(r.data).groups[0].chatId, grp);
+  // 1.29: avatar kommt unverändert an, und das Gateway weiß, welche Bridge das Bild hat (für NetCommand avatar).
+  assert.equal(JSON.parse(r.data).groups[1].avatar, `mxc://${SERVER}/ZeltlagerBild`);
+  assert.equal(ctx.gw.bridgeForUri(`mxc://${SERVER}/ZeltlagerBild`)?.name, 'main');
   ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'cg', cmd: 'create_group', args: JSON.stringify({ name: 'Neu', participants: [], parent: space }) });
   assert.equal(JSON.parse((await resultOf(ctx, 'cg')).data).gotParent, space);
   // Ein Matrix-Space: dessen Bridge kann community.v1 nicht.
@@ -371,8 +380,8 @@ test('WhatsApp und Matrix mit community.v1: community_create ohne network geht a
 });
 
 /** Vektoren der Bridge (Bridge-Link 1.23, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
-// Ohne die von 1.26 (communitymembers.v1 – gateway-communitymembers.test.js).
-const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name) && !/^1\.2[67]/.test(v.comment));
+// Ohne die von 1.26 (communitymembers.v1 – gateway-communitymembers.test.js), 1.27 und 1.29 (unten).
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => /community|group-|member-(promote|demote)/.test(v.name) && !/^1\.2[679]/.test(v.comment));
 
 test('Vektoren der Bridge: net.chat mit den Feldern von community.v1 kommt 1:1 als NetChat an', () => {
   const chats = BRIDGE.filter((v) => v.type === 'net.chat');
@@ -393,4 +402,19 @@ test('Vektoren der Bridge: net.chat mit den Feldern von community.v1 kommt 1:1 a
   for (const name of COMMUNITY_CMDS) assert.ok(cmds.includes(name), name);
   // Was die Bridge erwartet, verlangt im Gateway community.v1.
   for (const v of BRIDGE.filter((x) => x.type === 'net.cmd')) assert.equal(requiredFeature('net.cmd', v.decoded.b), 'community.v1', v.name);
+});
+
+test('Vektoren 1.29: member kick am space braucht kein Feature der Community, community_groups trägt avatar', () => {
+  const all = require('./vectors/bridge-link.json').filter((v) => /^1\.29/.test(v.comment));
+  assert.ok(all.length >= 6);
+  const kick = all.find((v) => v.name === 'net-cmd-member-kick-community').decoded.b;
+  assert.equal(kick.args.action, 'kick');
+  // Wie kick an Gruppen: member.v1 – eine Bridge ohne „remove“ antwortet selbst unsupported.
+  assert.equal(requiredFeature('net.cmd', kick), 'member.v1');
+  const hello = all.find((v) => v.name === 'hello-bridge-community-remove').decoded.b;
+  assert.ok(hello.bridge.networks[0].caps.communityCmds.includes('remove'));
+  const groups = all.find((v) => v.name === 'result-community-groups-avatar').decoded.b.data.groups;
+  assert.equal(groups.find((g) => !g.joined && g.avatar)?.avatar, 'mxc://bridge.meshup.invalid/LauftreffBild');
+  assert.ok(!groups.find((g) => g.joined).avatar, 'beigetretene ohne avatar');
+  assert.equal(all.find((v) => v.name === 'result-member-kick-community-unsupported').decoded.b.error.code, 'unsupported');
 });

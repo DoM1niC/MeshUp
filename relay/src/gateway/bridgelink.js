@@ -35,7 +35,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 28;
+const MINOR = 29;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -95,6 +95,10 @@ const MINOR = 28;
  * viewonceunavailable.v1 (Einmal-Ansicht nur im Netz: notice mit kind view_once_unavailable, unverändert als NetNotice) und
  * threadreplies.v1 (net.chat threadReplies → Payload.NetChat.threadReplies: in Threads darf man trotz readOnly antworten) –
  * translate.js groupInviteInfo, netChat, docs/netze.md.
+ * Bridge-Link 1.29 (ohne eigenes Feature): net.cmd member mit kick am space (aus der Community entfernen – nur, wo
+ * caps.communityCmds „remove“ nennt; sonst antwortet die Bridge unsupported) und community_groups mit avatar (Medien-URI des
+ * Bilds einer nicht beigetretenen Gruppe – das Gateway merkt sich die Bridge dazu für NetCommand avatar, gateway.js requestVia;
+ * docs/communities.md „Mitglieder entfernen“, „Bilder nicht beigetretener Gruppen“).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
