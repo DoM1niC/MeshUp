@@ -1,14 +1,108 @@
 # Plan: Sender-Keys und Fan-out für große Gruppen und Communitys
 
-Stand 2026-11-09 · **nur Plan und Bewertung, nichts davon ist umgesetzt** · Rechnung: `tools/sender-keys-estimate.py`
-(`python3 tools/sender-keys-estimate.py --md` druckt die Tabellen aus Abschnitt 1.3).
+Stand 2026-11-09 · **Etappe 0 (Nebenbefunde), 1 und 2 umgesetzt, 3 (Sender-Keys) und MLS zurückgestellt** – siehe
+[Umsetzung](#umsetzung-stand-2026-11-09) · Rechnung: `tools/sender-keys-estimate.py`
+(`python3 tools/sender-keys-estimate.py --md` druckt die Tabellen aus Abschnitt 1.3, samt Zeile „umgesetzt“).
 
 Bezug: [MeshUp-Communitys](communities-meshup.md) · [So funktioniert es](so-funktioniert-es.md) ·
 [Mehrere Geräte](mehrgeraete.md) · [Grenzen](grenzen.md)
 
-**Inhalt:** [Kurzfassung](#kurzfassung) · [1. Ist-Analyse](#1-ist-analyse) · [2. Varianten](#2-varianten) ·
-[3. Sicherheit](#3-sicherheit) · [4. Rückwärtsverträglichkeit](#4-rückwärtsverträglichkeit) ·
+**Inhalt:** [Umsetzung](#umsetzung-stand-2026-11-09) · [Kurzfassung](#kurzfassung) · [1. Ist-Analyse](#1-ist-analyse) ·
+[2. Varianten](#2-varianten) · [3. Sicherheit](#3-sicherheit) · [4. Rückwärtsverträglichkeit](#4-rückwärtsverträglichkeit) ·
 [5. Empfehlung](#5-empfehlung) · [6. Entscheidungen](#6-entscheidungen-für-den-nutzer) · [Anhang: Formate](#anhang-formatentwürfe)
+
+## Umsetzung (Stand 2026-11-09)
+
+Entscheidungen des Nutzers (Abschnitt 6): Nebenbefunde gleich beheben; Sammel-Ablage zuerst (Etappe 1), Fan-out am Node
+**standardmäßig an, abschaltbar mit dem Postfach**; Reaktionen und Stimmen in Ankündigungsgruppen nur an die Admins mit
+gesammeltem Stand (Etappe 2); Sender-Keys und MLS **jetzt nicht**. Keine Datenbank-Änderung nötig (DB bleibt 53).
+
+| Etappe | Stand | Wo |
+|---|---|---|
+| 0 Nebenbefund Inventar | **umgesetzt** | `mesh/InventoryRules.kt`, `MeshEngine.onLinkUp`/`distribute` |
+| 0 Nebenbefund Tarnabruf | **umgesetzt** | `mesh/CoverRules.kt`, Frame `INVENTORY_SIZES` (0x14), `MeshEngine.handleInventory` |
+| 0 Messen auf A063 | offen (live) | – |
+| 1 Sammel-Ablage, Node | **umgesetzt** | `relay/src/mailbox.js` (`mbox-fan`, `blobs/`), `relay/README.md` |
+| 1 Sammel-Ablage, App | **umgesetzt** (Gruppen-, Community-Stände, alle Gruppeninhalte) | `mesh/SharedContent.kt`, `mesh/FanOut.kt`, `mesh/Mailbox.kt`, `data/Outbox.kt`, `data/IncomingHandler.kt` |
+| 2 Reaktionen/Stimmen an Admins | **umgesetzt** | `data/Tallies.kt`, `Payload.Tally`, `ChatRepository.react`/`vote` |
+| 3 Sender-Keys | zurückgestellt | (Merkmal-Bit dann 8192) |
+| 4, MLS | zurückgestellt | – |
+
+**Nebenbefund Inventar (1.5):** Über Verbindungen, die nicht in der Nähe sind, bietet das Inventar nur noch eigene Umschläge
+an, die das Gegenüber öffnen könnte, ohne dass wir es ihm ansehen: an Pseudonyme (anonyme Mitglieder) – an ein eigenes Gerät
+alles Eigene. Gewählt statt „nur Neues seit dem letzten Abruf“ oder Paging, weil schon die **erste** Verbindung je Empfänger
+quadratisch wuchs (306 Tunnel × 305 Köpfe); so fällt es bei Gruppennachrichten ganz weg. Rein beim Absender, ältere Gegenüber
+merken nur ein kürzeres Inventar. Der Mesh-Node selbst reicht nur Bytes durch – dort war nichts zu ändern.
+
+**Nebenbefund Tarnabruf (1.5):** Entscheidung: Tarnung bleibt, aber mit einer **einheitlichen** Regel für alles außer dem
+eigenen Gerätetag (die Auswahl verrät also nicht, welche Pseudonym-Tags uns gehören). Neuere Absender nennen vor dem Inventar die
+Größen (`INVENTORY_SIZES`, ältere ignorieren den Frame). Über den Mesh-Node gilt dann: im **Mobilfunk** (getaktetes Netz) nur
+Umschläge bis 16 KB (Text, Reaktionen, Stände), ohne bekannte Größe höchstens 4 zufällige je Inventar; im WLAN alles; dazu ein
+Tagesbudget fremder Bytes (4 MB Mobilfunk, 64 MB WLAN), danach bis zum nächsten Tag nichts für Pseudonyme. Folge: Große Medien an
+Pseudonyme – auch die eigenen – kommen im Mobilfunk erst im WLAN bzw. in der Nähe an. Von eigenen Geräten nur Eigenes (keine
+Tarnung nötig). In der Nähe unverändert.
+
+**Etappe 1 – wie gebaut, Abweichungen vom Entwurf:**
+
+- **Postausgang unverändert:** Die Outbox versiegelt weiter je Gerät den gewöhnlichen Umschlag (Wahrheit, Häkchen, Quittung,
+  Ablauf wie bisher). Zusätzlich merkt sie sich den Inhalt einmal als Blob und je Umschlag einen Verweis – nur im Speicher
+  (`FanStore`, 32 MB, 6 h); nach einem Neustart geht eben einzeln. Der Postausgang spart deshalb nichts (Foto an 255: weiter
+  ~75 MB lokal), Upload, Anfragen und Node-Speicher schon.
+- **Quittung ohne neue Zuordnung:** `Payload.Shared` trägt neben Blob-ID, Schlüssel und Größe die ID und das
+  **Quittungsgeheimnis des gewöhnlichen Umschlags** (`replaces`, `ack`) – das kennt nur der Empfänger dieses Umschlags ohnehin.
+  Er merkt ihn als zugestellt (Grabstein mit Geheimnis) und meldet ihn im Zustellweg; der Absender verwirft ihn wie nach jeder
+  Quittung (✓✓). Kommt der gewöhnliche Umschlag doch noch direkt, geht nur DONE zurück. Keine Tabelle, kein neuer Zustand.
+- **Fähigkeit am Postfach-Hinweis statt `Payload.Nodes.features`:** Maßgeblich ist `MailboxHint.shared` – je Gerät und Postfach,
+  von der Version, die das Postfach betreibt. So bekommt nie ein älteres Gerät (oder ein älteres Zweitgerät eines neueren Kontos)
+  ein `Shared`. `FEATURE_SHARED_CONTENT = 2048` steht zusätzlich im Hello. Der Fingerabdruck der Hinweise bekam den Zusatz
+  „shared;“ – einmal nach dem Update gehen die Hinweise neu an alle Kontakte.
+- **Admins bekommen die Hinweise:** Ein Mitglied schickt jedem Admin seiner Gruppen einmal `Payload.Nodes` mit seinen
+  Postfächern (ohne Weckruf; nicht an Admins, die schon sein Profil haben); Änderungen gehen ihnen danach mit `announceNodes` zu.
+- **Sofort statt nach einer Minute:** Was per Sammel-Ablage gehen kann, legt die Mailbox gleich ab (wer am Node ist, hört „neu“
+  und holt ab); danach gehen die gewöhnlichen Umschläge 10 min nicht über Tunnel am Mesh-Node. Tunnel zu Empfängern, die gerade
+  am Node sind, entstehen weiter (wartende Umschläge, Bestätigungen zurück), tragen den Inhalt aber nicht mehr.
+- **Geltungsbereich:** jeder Inhalt, den `sealToChat` an mindestens zwei Empfänger versiegelt (Gruppen- und
+  Ankündigungsnachrichten, Reaktionen und Stimmen von Admins, Stände der Reaktionen), Gruppenstände (`broadcastGroup`, ohne
+  Admins und neue Mitglieder, die ihren eigenen bekommen) und Community-Stände. In gewöhnlichen Gruppen greift es nur für
+  Mitglieder, deren Hinweis man hat (meist Kontakte) – sonst wie bisher. Nie von Pseudonymen.
+- **Node:** ein Blob bis 768 KiB, bis 1024 Einträge, ein Eintrag bis 16 KiB, Nachricht bis 2 MiB; Blob einmal für Adresse und
+  Gesamtspeicher, je Postfach mit; Ratenbremse je angefangene 32 Einträge eine Ablage. Die Grenzen (64 MB/Tag, 200 MB) mussten
+  nicht steigen. Es gibt einen öffentlichen Node (`mesh-node1.3xd.eu`); Nutzer können weitere nennen – die Mailbox bildet je
+  Inhalt **und Node** eine Sammel-Ablage (eigene wie Gast-Nodes).
+
+**Etappe 2 – wie gebaut:** Der Verfasser (Admin) markiert seine Nachrichten in Gruppen mit „nur Admins senden“
+(`Payload.Message.tally`); Mitglieder merken sich daraus `FEATURE_ANNOUNCE_TALLY = 4096` und schicken Reaktionen und Stimmen
+dann nur an die Admins. Das Hauptgerät des Verfassers schickt entprellt (20 s, dann höchstens minütlich je Nachricht) einen
+Stand `Payload.Tally` an die Mitglieder ohne Admin-Rolle: **Zähler je Emoji bzw. Antwort und Zahl der Abstimmenden, ohne
+Namen**. Mitglieder ersetzen damit die Reaktionen bzw. Stimmen der anderen durch Platzhalter-Zeilen (Schlüssel „#t:…“, die
+Oberfläche zählt sie wie bisher und zeigt „N weitere Mitglieder“); die eigene bleibt sofort sichtbar und zählt nicht doppelt.
+Admins behalten die echten Zeilen. Ältere Apps schicken weiter an alle und verwerfen den Stand; ältere Verfasser markieren nicht
+(dann wie bisher). Ein beendetes Poll gilt mit dem Endstand (`PollClose`, mit Namen) wie bisher.
+
+**Zahlen** (`tools/sender-keys-estimate.py`, Zeile „umgesetzt“; Annahmen wie in 1.3, alle Empfänger mit neuer Version):
+
+| 255 Mitglieder | heute | umgesetzt |
+|---|---|---|
+| Foto: Upload beim Admin | 93 MB | **0,8 MB** |
+| Foto: im Postfach des Nodes | 52 MB | **0,4 MB** |
+| Text: Upload / Anfragen | 0,9 MB / 306 | 0,5 MB / 1 Sammel-Ablage + Tunnel zu den gerade Verbundenen |
+| Gruppenstand nach einem Beitritt | 9,3 MB | **0,5 MB** |
+| Reaktion eines Mitglieds | 306 Zustellungen, 0,9 MB | 3 Umschläge an die Admins, ~10 KB |
+| Inventar über den Node (eine Ankündigung) | ~0,4–0,9 MB | 0 |
+| Pseudonym-Tarnabruf eines Fotos an 255, Mobilfunk | bis ~75 MB | 0 (im WLAN bzw. in der Nähe) |
+
+Der Text-Upload bleibt höher als im Entwurf (0,2 MB), weil Tunnel zu den gerade am Node verbundenen Empfängern weiter entstehen
+(Verwaltung ~3 KB je Tunnel); ihren Inhalt tragen sie nicht mehr. Gemessen ist davon noch nichts (Etappe 0, live).
+
+**Tests:** App `InventoryRulesTest`, `CoverRulesTest`, `SharedContentTest` (gemeinsamer Vektor der Blob-ID mit dem Node),
+`FanOutTest`, `TalliesTest`; Node `test/mailbox-fan.test.js` (einmal gespeichert, Token je Eintrag, Kontingente, Abholen in
+Teilen, Neustart, Ratenbremse, 255 Postfächer in einer Anfrage, ältere Clients unverändert).
+
+**Ausrollen:** zuerst den Mesh-Node (neue Fähigkeit `fan`; ältere Apps merken nichts), dann die Apps. Apps ohne `fan` am Node
+legen wie bisher einzeln ab. **Live zu prüfen:** Ankündigung mit Foto an mehrere Mitglieder mit neuer App (Häkchen ✓ nach der
+Ablage, ✓✓ nach Abholen), ein Mitglied mit älterer App (bekommt den gewöhnlichen Umschlag), Mitglied im Flugmodus (Weckruf
+durch den Node), Reaktion eines Mitglieds (erscheint beim Admin sofort, bei den anderen nach ~20 s als Zähler), Postfach aus
+(dann einzeln wie bisher), anonyme Gruppe mit Foto im Mobilfunk (kommt erst im WLAN).
 
 ## Kurzfassung
 
@@ -331,7 +425,7 @@ dasselbe; dort nur für Empfänger, die diesen Node selbst nennen.
 
 - **Fähigkeits-Bits:** höchstes heute ist `FEATURE_COMMUNITY_INVITES = 1024` (`mesh/protocol/Payload.kt:1828`, nicht 512).
   Vorschlag: `FEATURE_SHARED_CONTENT = 2048` (versteht `Payload.Shared` und holt Blobs aus dem Postfach, Etappe 1),
-  `FEATURE_SENDER_KEYS = 4096` (Etappe 3). Am Node die Fähigkeit `fan` in den Postfach-Features (wie `slots`).
+  `FEATURE_SENDER_KEYS = 8192` (Etappe 3; 4096 ist inzwischen `FEATURE_ANNOUNCE_TALLY`). Am Node die Fähigkeit `fan` in den Postfach-Features (wie `slots`).
 - **Woher der Absender die Fähigkeit kennt:** heute nur aus Hello und Mehrgeräte-Hüllen (`data/IncomingHandler.kt:244`, `:450`, `:296-302`)
   – wer nur übers Postfach erreicht wird, verbindet sich nie mit dem Admin, und ein Hauptgerät schickt keine Hülle. Deshalb: `Payload.Nodes` bekommt `features`; ein
   Mitglied schickt es (mit Postfach-Hinweisen) einmal an **jeden Admin** seiner Ankündigungsgruppen und erneut, wenn sich

@@ -134,13 +134,49 @@ def sender_keys_fanout(n, payload):
                 db=env, node=env + e * 48, requests=1)
 
 
+# ---- So wie umgesetzt (Etappe 1, Nebenbefunde): mesh/FanOut.kt, mesh/SharedContent.kt, relay/src/mailbox.js mbox-fan
+# Kleiner Umschlag: Payload.Shared (Blob-ID 16, Schlüssel 32, Größe, ID 16 und Quittungsgeheimnis 32 des gewöhnlichen Umschlags,
+# CBOR) ≈ 130 B Inhalt. Der Blob ist der ganze Inhalt (auch Text) + 16 B Tag. Der gewöhnliche Umschlag bleibt im Postausgang.
+SHARED_POINTER = 130
+FAN_ITEM_JSON = 130           # je Eintrag in mbox-fan: Kennung, Label, Token (Hex), wake
+
+
+def implemented(n, payload):
+    """Umgesetzt: Sammel-Ablage sofort für alle nicht verbundenen Geräte mit Hinweis „shared“ (Annahme: alle). Wer am Node ist,
+    hört „neu“ und holt ab; Tunnel zu ihnen entstehen trotzdem (wartende Umschläge), tragen aber 10 min nichts davon. Das Inventar
+    über den Node enthält nur noch Umschläge an Pseudonyme (hier keine)."""
+    e = round(n * DEVICES_PER_MEMBER)
+    online = round(e * ONLINE_SHARE)
+    small = envelope(SHARED_POINTER)
+    blob = payload + 16
+    up = b64(blob) + e * (b64(small) + FAN_ITEM_JSON) + online * TUNNEL_OVERHEAD
+    # Versiegelt wird wie bisher je Gerät (Postausgang), dazu je Gerät der kleine Umschlag und einmal der Blob.
+    cpu = e * 8 * X25519_MS + (2 * e * padded(payload) + blob) / (CHACHA_MB_S * 1e6) * 1000
+    return dict(envelopes=e, env=small, up=up, inventory=0, cpu_ms=cpu, minutes=online / CONNECTS_PER_MIN,
+                db=e * envelope(payload), node=e * small + blob, requests=1 + online)
+
+
 VARIANTS = [
     ("heute", today),
     ("(a) Sender-Keys allein", sender_keys_only),
     ("(b) Fan-out, Umschläge gebündelt", fanout_bundled),
     ("(e)+(b) Inhaltsschlüssel + Fan-out", content_key_fanout),
     ("(c) Sender-Keys + Fan-out", sender_keys_fanout),
+    ("umgesetzt (Etappe 1)", implemented),
 ]
+
+ADMINS = 2
+
+
+def reaction_line(n, md):
+    """Etappe 2: Reaktion eines Mitglieds nur an die Admins; der Verfasser verteilt je Entprell-Fenster einen Stand an alle."""
+    before = today(n, REACTION)
+    admins = round(ADMINS * DEVICES_PER_MEMBER + 0.5)
+    member_up = admins * (envelope(REACTION) + TUNNEL_OVERHEAD)
+    tally = implemented(n, 40 + 12 * 3)  # Stand: Kopf + drei Emoji mit Zählern
+    print(f"\nReaktion eines Mitglieds an {n} (Etappe 2): heute {before['requests']} Zustellungen / {fmt_bytes(before['up'])} Upload beim "
+          f"Mitglied; jetzt {admins} Umschläge an die Admins / {fmt_bytes(member_up)}. Der Verfasser verteilt je Fenster (20 s, dann "
+          f"höchstens minütlich) einen Stand: {fmt_bytes(tally['up'])} in einer Sammel-Ablage – für beliebig viele Reaktionen darin.")
 
 
 def fmt_bytes(n):
@@ -195,6 +231,7 @@ def main():
     state = 600 + MEMBER_ENTRY * 256
     table(f"Gruppenstand (256 Mitglieder, {fmt_bytes(state)}) nach einem Beitritt an 255", 255, state, md)
     fill_community(256, md)
+    reaction_line(255, md)
     photo = today(255, PHOTO)
     print(f"\nFoto an 255 heute: {fmt_bytes(photo['node'])} im Postfach – Kontingent je Adresse und Tag {fmt_bytes(QUOTA_PER_DAY)}, "
           f"Postfach-Speicher des Nodes insgesamt {fmt_bytes(NODE_TOTAL)}")

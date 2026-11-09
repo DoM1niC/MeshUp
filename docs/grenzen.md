@@ -62,6 +62,11 @@ zurück zur [README](../README.md).
   stark wie gewählt: Ein kurzer Code ließe sich aus dem Hash auf einem gerooteten Handy durchprobieren
   – deshalb bleibt er auf dem Gerät und kommt nicht ins Backup. Auf einem weiteren eigenen Handy ist
   ein gesperrter Chat gesperrt, aber erst ausgeblendet, wenn man dort einen Code festlegt.
+- **Anonyme Gruppen im Mobilfunk:** Damit ein Mesh-Node-Gegenüber nicht sieht, welche Pseudonyme zu einem Gerät gehören, holt es
+  über den Node alles, was an Pseudonyme geht – im Mobilfunk aber nur Kleines (bis 16 KB) und höchstens 4 MB fremde Daten am Tag
+  (WLAN: 64 MB). Fotos und Sprachnachrichten in anonymen Gruppen kommen deshalb im Mobilfunk erst im WLAN oder in der Nähe an.
+- **Reaktionen in Ankündigungsgruppen:** Mitglieder sehen die Reaktionen und Stimmen der anderen als Zähler ohne Namen, mit
+  bis zu einer Minute Verzögerung (der Verfasser sammelt sie); Admins sehen sie wie bisher mit Namen.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.

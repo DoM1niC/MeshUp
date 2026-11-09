@@ -156,6 +156,12 @@ nur für Admins von C. Er nutzt das Einladungsgeheimnis von A: Wer ihn öffnet, 
 - **Empfang:** Nachrichten (`Payload.Message`) von Mitgliedern, die laut eigenem Stand keine Admins sind, werden in einer
   Gruppe mit `announce` verworfen (`GroupArrival.decide`) – auch zurückgehaltene, wenn sie später übernommen werden.
   **Reaktionen und Umfrage-Stimmen bleiben erlaubt** (wie bei WhatsApp), Anpinnen richtet sich weiter nach `pinAdminsOnly`.
+- **Reaktionen und Stimmen nur an die Admins** (seit 2026-11, [Plan Etappe 2](plan-sender-keys.md#umsetzung-stand-2026-11-09),
+  `data/Tallies.kt`): Markiert der Verfasser seine Nachricht (`Payload.Message.tally`, neuere Versionen als Admin), schicken
+  Mitglieder ihre Reaktion bzw. Stimme nur an die Admins statt an alle. Das Hauptgerät des Verfassers verteilt entprellt einen
+  Stand (`Payload.Tally`: Zähler je Emoji bzw. Antwort, ohne Namen) an die Mitglieder – per Sammel-Ablage, so sehen ihn auch
+  Offline-Mitglieder. Mitglieder sehen danach Zähler („N weitere Mitglieder“), Admins weiter die Namen; die eigene Reaktion ist
+  sofort sichtbar. Ältere Versionen schicken weiter an alle und verwerfen den Stand.
 - Eine Nachricht, die vor dem Einschalten abgeschickt wurde und danach ankommt, fällt weg (es zählt der eigene Stand beim
   Empfang). Geht in einer `announce`-Gruppe der letzte Admin, werden – anders als sonst – nicht alle Mitglieder Admins.
 
