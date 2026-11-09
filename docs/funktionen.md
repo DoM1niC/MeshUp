@@ -70,11 +70,18 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Listenname mit Emoji und Farbe (zehn feste Farben), eigene Vorschläge (Familie, Freunde, Arbeit, Wichtig, Später lesen,
   Verein, Nachbarn, Schule – Antippen übernimmt Name und Farbe) und „Enthalten“: Einzelchats, Gruppen, Broadcast-Listen
   und Netz-Chats (etwa WhatsApp). Ein Chat kann in mehreren Listen sein; langes Drücken auf eine Liste: bearbeiten,
-  „Listen ordnen“ (ab zwei Listen: Seite mit Ziehgriffen, mit TalkBack „Nach oben“/„Nach unten“ – die Chips stehen danach in
-  dieser Reihenfolge, auf allen eigenen Geräten) bzw. löschen, in der Auswahl der Chatliste und im Archiv „Zu Liste
+  „Listen ordnen“ bzw. löschen, in der Auswahl der Chatliste und im Archiv „Zu Liste
   hinzufügen“. Die gewählte Liste bleibt gewählt wie die übrigen Filter
   (gelöscht: wieder „Alle“), gelöschte Chats fallen aus allen Listen. Listen gelten auf allen eigenen Handys
   ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer, nie in einem Netz
+- **Alle Filter-Chips ordnen** wie bei WhatsApp: „Alle“ bleibt vorn, „Ungelesen“, „Favoriten“, „Gruppen“ und die eigenen
+  Listen stehen in einer gemeinsamen, frei wählbaren Reihenfolge (etwa die eigene Liste vor „Ungelesen“), die Netz-Chips
+  und „+“ dahinter. Langes Drücken auf jeden Chip außer „Alle“ – auch mit nur einer eigenen Liste – bietet „Listen
+  ordnen“ (bei „Ungelesen“, „Favoriten“, „Gruppen“ dazu „Ausblenden“, bei Listen bearbeiten und löschen), ebenso das
+  ⋮-Menü der Chatliste. Die Seite „Listen ordnen“ zeigt alle diese Chips mit Ziehgriff (TalkBack: „Nach oben“/„Nach
+  unten“), die eingebauten mit Symbol und einem Auge zum Aus- und Einblenden, die Listen mit Emoji bzw. Farbe und Zahl der
+  Chats. Ausgeblendete erscheinen nicht über der Chatliste; war einer gewählt, gilt „Alle“. Reihenfolge und Ausgeblendetes
+  gelten auf allen eigenen Handys ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer
 - **Textformatierung wie bei WhatsApp**, mit derselben Auszeichnung: `*fett*`, `_kursiv_`,
   `~durchgestrichen~`, ```` ```Monospace``` ```` (auch über Zeilen), `` `Code` ``, Zeilen mit „> “ als
   Zitat, „- “ bzw. „* “ als Aufzählung, „1. “ als nummerierte Liste. Markierungen gelten nur an
@@ -993,6 +1000,11 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
   hinzufügen“ mit Häkchen. Die gewählte Liste merkt sich der Computer wie die übrigen Filter. Gespeichert wird auf dem
   Handy; gesperrte Chats bleiben in ihren Listen, ohne dass der Computer sie sieht. Mit einer älteren App auf dem Handy:
   keine Listen-Chips, „+“ gesperrt mit Hinweis
+- **Alle Filter-Chips ordnen** (ab Funktionsstufe 54 des Handys): die Chips in der Reihenfolge vom Handy – „Alle“ vorn,
+  dann „Ungelesen“, „Favoriten“, „Gruppen“ und die Listen gemischt, ausgeblendete nicht. „Nach links“/„Nach rechts“ am
+  Rechtsklick-Menü jedes dieser Chips (auch mit nur einer Liste), an „Ungelesen“/„Favoriten“/„Gruppen“ dazu „Ausblenden“;
+  ausgeblendete blendet das Menü der übrigen eingebauten bzw. von „Alle“ wieder ein. War ein ausgeblendeter Filter
+  gewählt, gilt „Alle“. Mit einer Handy-App der Stufe 53 lassen sich nur die Listen untereinander ordnen
 - **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
   Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
   Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy

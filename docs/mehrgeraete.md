@@ -114,8 +114,8 @@ Geräte weiter, nicht ins Netz) –, Kontakte mit
 Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
 [Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die
-Konto-Einstellungen, die auch beim Koppeln mitkommen; je Wert gewinnt die letzte Änderung nach einer
-logischen Uhr.
+Konto-Einstellungen, die auch beim Koppeln mitkommen (dazu Reihenfolge und „ausgeblendet“ der eingebauten Filter-Chips,
+siehe [Eigene Listen](#eigene-listen-der-chatliste)); je Wert gewinnt die letzte Änderung nach einer logischen Uhr.
 
 Einen Live-Standort misst nur das Gerät, das ihn begonnen hat, die anderen zeigen ihn mit, „Beenden“
 geht von jedem. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
@@ -166,6 +166,18 @@ erscheint, sobald es ihn gibt. Wird ein Chat gelöscht, fällt er auf jedem Ger�
   zwischen ihren Nachbarn, notfalls werden alle neu nummeriert. Je Liste gilt die spätere Änderung; ordnen zwei Geräte
   gleichzeitig, steht jede Liste dort, wohin sie zuletzt geschoben wurde.
 - **Computer:** zeigen und ändern die Listen über das Handy (Stufe 45, `desktop/DesktopChatLists.kt`).
+- **Alle Filter-Chips** (`devices/ChatFilterOrder.kt`): „Ungelesen“, „Favoriten“ und „Gruppen“ stehen mit den Listen in einer
+  gemeinsamen Reihenfolge nach „Alle“ – eine Zahl für alle, sortiert wie `l.pos`. Die Listen behalten ihre Zahl in
+  `own-chat-list`; die der eingebauten (feste Schlüssel `@unread`, `@favorites`, `@groups`) und ob sie ausgeblendet sind,
+  gehen als Konto-Einstellung (`own-settings`, `data/AccountSync.kt`) mit eigener Uhr je Filter:
+  `setting:chatFilterPos:@unread` = Zahl, `setting:chatFilterHidden:@groups` = 0/1. Gewählt wurde der vorhandene
+  Einstellungs-Abgleich statt eines eigenen Typs: Er hat schon Uhr je Name, Lückenfüller und Koppeln (`AccountSettings`),
+  ältere Versionen überlesen unbekannte Namen, und eingebaute Filter sind keine Listen (keine Chats, nicht löschbar).
+  Ordnen gibt wie bisher nur den verschobenen Chips eine neue Zahl (`ChatListSync.reorder` über alle); hat niemand einen
+  eingebauten verschoben, gilt seine Standardzahl weit vor jeder Liste – so stehen sie ohne Abgleich wie bisher vorn.
+  Ältere Versionen ordnen nur die Listen untereinander; deren Reihenfolge bleibt überall gültig, die eingebauten
+  behalten ihre Zahl. Neue Listen kommen hinter alle Chips. Der Computer bekommt Reihenfolge und Ausgeblendetes ab Stufe 54
+  (`filters` an „chatLists“) und ändert sie über das Handy („chatFilterOrder“, „chatFilterHide“).
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
 

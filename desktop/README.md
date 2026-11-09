@@ -159,6 +159,13 @@ Was geht:
   (`removeInfo`, `removeMember` – MeshUp, bei Netzen nur mit `remove` in `communityCmds`, Bridge-Link 1.29); Bilder nicht
   beigetretener Gruppen (`avatarId` an `groups`). E2E: `tools/lists-e2e.js`, `tools/mesh-community-e2e.js`,
   `tools/community-e2e.js`
+- **Alle Filter-Chips ordnen** wie bei WhatsApp (ab Funktionsstufe 54 des Handys, `src/renderer/chatlists.js`,
+  `chatlist.js`): „chatLists“ und das Ereignis tragen `filters` {order, hidden} – „Ungelesen“, „Favoriten“, „Gruppen“
+  (`@unread`, `@favorites`, `@groups`) und die Listen in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute. Die Chips
+  stehen in dieser Reihenfolge; Rechtsklick auf jeden außer „Alle“: „Nach links“/„Nach rechts“ („chatFilterOrder“ {order}
+  mit allen Schlüsseln), an eingebauten „Ausblenden“ („chatFilterHide“ {filter, hidden}); deren Menü und das von „Alle“
+  blenden Ausgeblendete wieder ein. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er). Handys der
+  Stufe 53 schicken keine `filters`: eingebaute vorn, nur Listen ordnen („chatListOrder“). E2E: `tools/lists-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
