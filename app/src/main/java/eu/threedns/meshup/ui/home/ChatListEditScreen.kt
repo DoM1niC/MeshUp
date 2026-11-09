@@ -394,7 +394,7 @@ private fun ChatPickRow(row: ChatListRow, kind: String?, checked: Boolean?, onCl
             if (c.type == ConversationType.BROADCAST) {
                 Avatar(null, 44.dp, icon = Icons.Filled.Campaign)
             } else {
-                Avatar(if (group) c.avatarPath else row.peerAvatar, 44.dp, group = group, name = row.title(), colorKey = c.id)
+                Avatar(if (group) row.groupAvatar() else row.peerAvatar, 44.dp, group = group, name = row.title(), colorKey = c.id)
             }
             if (checked == true) {
                 Icon(

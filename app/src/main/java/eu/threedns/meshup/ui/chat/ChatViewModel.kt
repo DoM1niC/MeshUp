@@ -499,11 +499,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         }
     }.distinctUntilChanged()
 
-    /** Netz-Chat: Profilbild der Gruppe bzw. des Gegenübers. */
-    private val netAvatar: Flow<String?> = combine(conversation, netPeer) { conv, peer ->
+    /**
+     * Profilbild für den Kopf: im Netz das der Gruppe bzw. des Gegenübers; eine Ankündigungsgruppe ohne eigenes Bild (Netz wie
+     * MeshUp) zeigt das ihrer Community – wie bei WhatsApp. Für MeshUp-Gruppen nur dieser Ersatz, sonst null.
+     */
+    private val headerAvatar: Flow<String?> = combine(conversation, netPeer, c.db.conversations().observeCommunityAvatar(conversationId)) { conv, peer, community ->
         when {
+            conv?.type == ConversationType.GROUP -> conv.avatarPath ?: community
             conv?.type != ConversationType.NETWORK -> null
-            conv.peerKey == null -> conv.avatarPath
+            conv.peerKey == null -> conv.avatarPath ?: community
             else -> peer?.avatarPath
         }
     }.distinctUntilChanged()
@@ -529,8 +533,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      * Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL), im Einzelchat mit dem Online-Status wie bei
      * MeshUp-Kontakten (NET_PRESENCE, sonst „über …“), in Gruppen „über …“ und den Teilnehmern.
      */
-    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, netAvatar, netLive) { h, typing, _, avatar, live ->
-        val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine h
+    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, headerAvatar, netLive) { h, typing, _, avatar, live ->
+        val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK }
+            ?: return@combine if (h.isGroup && h.avatarPath == null && avatar != null) h.copy(avatarPath = avatar) else h
         val via = Strings.get(R.string.net_badge_via, c.networks.displayName(conv.network))
         val t = typing[conv.id]
         val subtitle = when {

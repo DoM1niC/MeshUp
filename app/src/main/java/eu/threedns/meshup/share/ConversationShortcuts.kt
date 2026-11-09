@@ -133,7 +133,7 @@ class ConversationShortcuts(
             db.conversations().observeShortcutRows().map { rows ->
                 val blocked = ShortcutPicks.blocked(rows)
                 Snapshot(
-                    picks = ShortcutPicks.pickBy(rows, blocked, LIMIT) { it.conversation }.map { row -> specOf(row.conversation, row.peer()) },
+                    picks = ShortcutPicks.pickBy(rows, blocked, LIMIT) { it.conversation }.map { row -> specOf(row.conversation, row.peer(), row.communityAvatar) },
                     all = rows.mapTo(HashSet()) { it.conversation.id },
                     ineligible = rows.filter { !ShortcutPicks.eligible(it.conversation, blocked) }.mapTo(HashSet()) { it.conversation.id },
                     locked = rows.filter { it.conversation.locked }.mapTo(HashSet()) { it.conversation.id },
@@ -173,7 +173,8 @@ class ConversationShortcuts(
         prefs.edit().putInt(KEY_DYNAMIC, dynamic).putString(KEY_PUBLISHED, json).apply()
     }
 
-    private fun specOf(conv: ConversationEntity, peer: Peer?): ShortcutSpec {
+    /** [communityAvatar]: Bild der Community einer Ankündigungsgruppe ohne eigenes (ConversationDao.communityAvatar). */
+    private fun specOf(conv: ConversationEntity, peer: Peer?, communityAvatar: String? = null): ShortcutSpec {
         // Netz-Gruppen (ohne Gegenüber) wie Gruppen; Netz-Einzelchats mit dem Namen laut Bridge.
         val network = conv.type == ConversationType.NETWORK
         val group = conv.type == ConversationType.GROUP || (network && conv.peerKey == null)
@@ -182,7 +183,7 @@ class ConversationShortcuts(
             group -> conv.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.data_group)
             else -> peer?.name ?: ChatRepository.fallbackName(conv.peerKey.orEmpty())
         }
-        val avatarPath = if (group) conv.avatarPath else peer?.avatarPath
+        val avatarPath = if (group) conv.avatarPath ?: communityAvatar else peer?.avatarPath
         return ShortcutSpec(
             conversationId = conv.id,
             title = title,
@@ -313,7 +314,8 @@ class ConversationShortcuts(
         val contact = conv.peerKey?.let { db.contacts().get(it) }
         if (conv.type == ConversationType.DIRECT && (conv.peerKey == null || contact?.blocked == true)) return null
         val ext = conv.peerKey?.takeIf { eu.threedns.meshup.networks.NetIds.isExternal(it) }?.let { db.net().extContact(it) }
-        return specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) })
+        val community = if (conv.avatarPath == null && conv.parentId != null) db.conversations().communityAvatar(conv.id) else null
+        return specOf(conv, conv.peerKey?.let { key -> Peer(contact?.displayName() ?: ext?.name ?: ChatRepository.fallbackName(key), contact?.avatarPath ?: ext?.avatarPath) }, community)
     }
 
     /** Rang aus einer Signatur ([signature]); ohne eine 0. */

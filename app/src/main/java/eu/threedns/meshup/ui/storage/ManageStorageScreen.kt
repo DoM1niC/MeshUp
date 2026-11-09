@@ -303,7 +303,7 @@ private fun ChatUsageRow(row: ChatListRow?, title: String, bytes: Long, items: I
     ) {
         when {
             c?.type == ConversationType.BROADCAST -> Avatar(null, 44.dp, icon = Icons.Filled.Campaign)
-            else -> Avatar(if (group) c.avatarPath else row?.peerAvatar, 44.dp, group = group, name = title, colorKey = c?.id)
+            else -> Avatar(if (group) row.groupAvatar() else row?.peerAvatar, 44.dp, group = group, name = title, colorKey = c?.id)
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {

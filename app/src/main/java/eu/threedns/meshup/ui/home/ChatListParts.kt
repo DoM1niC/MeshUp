@@ -343,7 +343,7 @@ internal fun ChatPeekDialog(row: ChatListRow, onOpen: () -> Unit, onDismiss: () 
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(if (group) row.conversation.avatarPath else row.peerAvatar, 40.dp, group = group, name = title, colorKey = id)
+                    Avatar(if (group) row.groupAvatar() else row.peerAvatar, 40.dp, group = group, name = title, colorKey = id)
                     Spacer(Modifier.width(12.dp))
                     Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

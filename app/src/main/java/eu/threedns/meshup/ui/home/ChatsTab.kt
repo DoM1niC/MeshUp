@@ -603,7 +603,7 @@ internal fun ChatRow(
                 } else if (ringed) {
                     StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing.orEmpty(), AvatarList, onClick = onStory.takeIf { !selected && onPeek == null })
                 } else {
-                    Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+                    Avatar(if (group) row.groupAvatar() else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
                 }
             }
             if (selected) {

@@ -1384,7 +1384,7 @@ internal class DesktopApi(
             "group" to group,
             // Broadcast-Liste: Megafon, Untertitel = Empfänger (in „status“), keine Anrufe und Reaktionen.
             "broadcast" to broadcast,
-            "avatarId" to (if (group || meshCommunity) c.avatarPath else row.peerAvatar)?.let(session::register),
+            "avatarId" to (if (group || meshCommunity) row.groupAvatar() else row.peerAvatar)?.let(session::register),
             "lastText" to previewText(row, fileLine),
             "lastKind" to row.lastKind,
             "lastOutgoing" to row.lastOutgoing,
@@ -2961,7 +2961,8 @@ internal class DesktopApi(
             return obj(
                 "group" to true,
                 "title" to (conv.title ?: Strings.get(R.string.data_group)),
-                "avatarId" to conv.avatarPath?.let(session::register),
+                // Ankündigungsgruppe ohne eigenes Bild: das der Community (wie in der Chatliste).
+                "avatarId" to (conv.avatarPath ?: db.conversations().communityAvatar(conv.id))?.let(session::register),
                 "bannerId" to conv.bannerPath?.let(session::register),
                 "active" to conv.active,
                 "admin" to repo.isAdmin(conv.id),
@@ -3057,7 +3058,7 @@ internal class DesktopApi(
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
-            "avatarId" to (if (group) conv.avatarPath else ext?.avatarPath)?.let(session::register),
+            "avatarId" to (if (group) conv.avatarPath ?: db.conversations().communityAvatar(conv.id) else ext?.avatarPath)?.let(session::register),
             "business" to ext?.business?.takeIf { it.isNotBlank() },
             // Stufe 13: Online-Status wie im Kopf (leer = unbekannt, verborgen bzw. Austausch aus); Info-Text wie in der App.
             *netPresenceFields(ext, conv.network ?: ext?.network),

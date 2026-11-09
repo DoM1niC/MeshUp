@@ -112,6 +112,8 @@ fun NetInfoScreen(id: String) {
     val networks = container.networks
     val conversation by remember(id) { repo.conversation(id) }.collectAsStateWithLifecycle(null)
     val conv = conversation?.takeIf { it.type == ConversationType.NETWORK }
+    // Ankündigungsgruppe ohne eigenes Bild: das ihrer Community (wie in Chatliste und Kopf).
+    val communityAvatar by remember(id) { container.db.conversations().observeCommunityAvatar(id) }.collectAsStateWithLifecycle(null)
     // „Chat exportieren“ (Dialoge und Ergebnis, ui.chat.ChatExportUi) – nur für den Chat selbst, nicht aus der Info eines Kontakts.
     val chatExport = eu.threedns.meshup.ui.chat.rememberChatExport(conv?.id ?: id)
     // Kontakt: der Ghost selbst bzw. das Gegenüber eines Einzelchats.
@@ -282,7 +284,7 @@ fun NetInfoScreen(id: String) {
             item(key = "head") {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(16.dp))
-                    val avatarPath = if (group) conv.avatarPath else contact?.avatarPath
+                    val avatarPath = if (group) conv.avatarPath ?: communityAvatar else contact?.avatarPath
                     if (storyRing != null && storyKey != null) {
                         // Status-Ring wie in der Chatliste: Antippen öffnet den Status – mit Profilbild fragt ein Menü, was.
                         Box {

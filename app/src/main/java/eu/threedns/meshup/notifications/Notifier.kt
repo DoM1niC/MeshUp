@@ -157,9 +157,18 @@ class Notifier(
         }
     }
 
+    /**
+     * [conv] wie angezeigt: Eine Ankündigungsgruppe ohne eigenes Bild trägt das ihrer Community (ConversationDao.communityAvatar) –
+     * nur für die Benachrichtigung, gespeichert wird nichts.
+     */
+    private suspend fun shown(conv: eu.threedns.meshup.data.db.ConversationEntity): eu.threedns.meshup.data.db.ConversationEntity {
+        if (conv.avatarPath != null || conv.parentId == null) return conv
+        return db.conversations().communityAvatar(conv.id)?.let { conv.copy(avatarPath = it) } ?: conv
+    }
+
     /** Bildpfad zu einem Schlüssel aus [NotificationAvatars]: Kontakt bzw. Kontakt im Netz, sonst das Bild des Chats. */
     private suspend fun avatarPathOf(key: String): String? {
-        NotificationAvatars.chatId(key)?.let { return db.conversations().get(it)?.avatarPath }
+        NotificationAvatars.chatId(key)?.let { id -> return db.conversations().get(id)?.let { shown(it).avatarPath } }
         val person = NotificationAvatars.personKey(key) ?: return null
         return db.contacts().get(person)?.avatarPath
             ?: if (eu.threedns.meshup.networks.NetIds.isExternal(person)) db.net().extContact(person)?.avatarPath else null
@@ -476,12 +485,13 @@ class Notifier(
 
     /** [onlyIfShown]: nur auffrischen, solange sie noch zu sehen ist – eine weggewischte nicht zurückholen. */
     private suspend fun postConversation(
-        conv: eu.threedns.meshup.data.db.ConversationEntity,
+        chat: eu.threedns.meshup.data.db.ConversationEntity,
         list: List<MessageEntity>,
         fallbackText: String?,
         silent: Boolean,
         onlyIfShown: Boolean = false,
     ) {
+        val conv = shown(chat)
         val conversationId = conv.id
         val unread = list
         // Netz-Chats (über eine Bridge): Gruppen und Kanäle wie Gruppen, Einzelchats mit dem Namen laut Bridge.
@@ -1042,7 +1052,8 @@ class Notifier(
      * Reaktion zeigen bzw. still neu bauen ([silent], [onlyIfShown] – etwa, wenn das Bild des Reagierenden ankam). Wie die
      * Nachrichten als Unterhaltung: Person mit Profilbild und Shortcut des Chats – bisher stand sie ohne jedes Bild da.
      */
-    private suspend fun postReaction(conv: eu.threedns.meshup.data.db.ConversationEntity, r: ShownReaction, silent: Boolean, onlyIfShown: Boolean = false) {
+    private suspend fun postReaction(chat: eu.threedns.meshup.data.db.ConversationEntity, r: ShownReaction, silent: Boolean, onlyIfShown: Boolean = false) {
+        val conv = shown(chat)
         val conversationId = conv.id
         val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
         val contact = db.contacts().get(r.reactorKey)

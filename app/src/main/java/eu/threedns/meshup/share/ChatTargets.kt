@@ -303,7 +303,7 @@ object ChatTargets {
                 id = c.id,
                 title = titleOf(row),
                 subtitle = if (group) groupLabel else phones.firstOrNull()?.let(net.formatPhone).orEmpty(),
-                avatar = if (group) c.avatarPath else row.peerAvatar ?: peer?.avatar,
+                avatar = if (group) row.groupAvatar() else row.peerAvatar ?: peer?.avatar,
                 group = group,
                 network = net.label(c.network),
                 phones = phones,
@@ -316,7 +316,7 @@ object ChatTargets {
             id = c.id,
             title = titleOf(row),
             subtitle = if (group) groupLabel else c.peerKey?.let(aboutOf).orEmpty(),
-            avatar = if (group) c.avatarPath else row.peerAvatar,
+            avatar = if (group) row.groupAvatar() else row.peerAvatar,
             group = group,
         )
     }

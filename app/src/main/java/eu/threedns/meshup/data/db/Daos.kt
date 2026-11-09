@@ -49,9 +49,14 @@ data class ChatListRow(
     val lastThread: String? = null,
     /** Eigene Listen, in denen der Chat steht (IDs, durch Komma getrennt; data.ChatLists) – null = in keiner. */
     val listIds: String? = null,
+    /** Ankündigungsgruppe ohne eigenes Bild: das ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    val communityAvatar: String? = null,
 ) {
     /** Die IDs aus [listIds]. */
     fun lists(): List<String> = listIds?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+
+    /** Bild der Gruppe – eine Ankündigungsgruppe ohne eigenes zeigt das ihrer Community. */
+    fun groupAvatar(): String? = conversation.avatarPath ?: communityAvatar
 }
 
 /** Chat für App-Shortcuts und Direct Share ([ConversationDao.observeShortcutRows]) – ohne letzte Nachricht. */
@@ -63,7 +68,12 @@ data class ShortcutRow(
     val peerAvatar: String?,
     /** Gegenüber blockiert. */
     val peerBlocked: Boolean = false,
-)
+    /** Ankündigungsgruppe ohne eigenes Bild: das ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    val communityAvatar: String? = null,
+) {
+    /** Bild der Gruppe – eine Ankündigungsgruppe ohne eigenes zeigt das ihrer Community. */
+    fun groupAvatar(): String? = conversation.avatarPath ?: communityAvatar
+}
 
 @androidx.compose.runtime.Immutable
 data class MessageRow(
@@ -301,6 +311,16 @@ interface ContactDao {
 private const val LISTED_CHAT =
     "c.type NOT IN (3, 4) OR (c.type = 3 AND c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
 
+/**
+ * Bild der Community für ihre Ankündigungsgruppe (Alias c), solange die Gruppe kein eigenes hat – wie bei WhatsApp, wo die
+ * Ankündigungen das Community-Bild tragen. Netz: defaultSub bzw. Fähigkeiten „…+cag“ (networks.NetCommunity.isAnnouncement),
+ * Community = der Space [ConversationEntity.parentId]; MeshUp: Eintrag als Ankündigungsgruppe in community_groups. Sonst null.
+ */
+internal const val COMMUNITY_AVATAR =
+    "(SELECT pc.avatarPath FROM conversations pc WHERE c.avatarPath IS NULL AND pc.id = c.parentId AND (" +
+        "(c.type = 3 AND (c.netDefaultSub = 1 OR c.capabilities LIKE '%+cag\"%')) OR " +
+        "(c.type = 1 AND EXISTS (SELECT 1 FROM community_groups cg WHERE cg.groupId = c.id AND cg.communityId = c.parentId AND cg.announcement = 1))))"
+
 /** Abfrage der Chatliste ([ConversationDao.observeList], [ConversationDao.list]). */
 internal const val CHAT_LIST =
     """
@@ -313,7 +333,8 @@ internal const val CHAT_LIST =
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker, m.threadRootId AS lastThread,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
           EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention,
-          (SELECT group_concat(lm.listId) FROM chat_list_members lm JOIN chat_lists cl ON cl.id = lm.listId WHERE lm.conversationId = c.id AND cl.deleted = 0) AS listIds
+          (SELECT group_concat(lm.listId) FROM chat_list_members lm JOIN chat_lists cl ON cl.id = lm.listId WHERE lm.conversationId = c.id AND cl.deleted = 0) AS listIds,
+          """ + COMMUNITY_AVATAR + """ AS communityAvatar
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
@@ -335,6 +356,14 @@ interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE parentId = :parentId")
     suspend fun childrenOf(parentId: String): List<ConversationEntity>
 
+    /** Ankündigungsgruppe [id] ohne eigenes Bild: das Bild ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    @Query("SELECT " + COMMUNITY_AVATAR + " FROM conversations c WHERE c.id = :id")
+    suspend fun communityAvatar(id: String): String?
+
+    /** Wie [communityAvatar], beobachtet – für den Kopf des Chats. */
+    @Query("SELECT " + COMMUNITY_AVATAR + " FROM conversations c WHERE c.id = :id")
+    fun observeCommunityAvatar(id: String): Flow<String?>
+
     /** Wie [observeList], einmal – für die geteilte, gedrosselte Chatliste (data.ChatListSource), die selbst beobachtet. */
     @Query(CHAT_LIST)
     suspend fun list(): List<ChatListRow>
@@ -346,7 +375,8 @@ interface ConversationDao {
     @Query(
         """
         SELECT c.*, COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias,
-          COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, COALESCE(p.blocked, 0) AS peerBlocked
+          COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, COALESCE(p.blocked, 0) AS peerBlocked,
+          """ + COMMUNITY_AVATAR + """ AS communityAvatar
         FROM conversations c
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN ext_contacts xp ON xp.id = c.peerKey

@@ -445,11 +445,13 @@ fun GroupInfoScreen(groupId: String) {
                 group = true,
             )
         } else {
+            // Ankündigungsgruppe ohne eigenes Bild: das ihrer Community (wie in Chatliste und Kopf).
+            val shownAvatar = conversation?.avatarPath ?: meshCommunity?.avatarPath?.takeIf { isAnnouncement }
             ProfileHeader(
                 bannerPath = conversation?.bannerPath,
-                avatarPath = conversation?.avatarPath,
+                avatarPath = shownAvatar,
                 group = true,
-                onAvatarClick = { conversation?.avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                onAvatarClick = { shownAvatar?.let { nav.open(ImageViewer(it, title)) } },
                 onBannerClick = { conversation?.bannerPath?.let { nav.open(ImageViewer(it, title)) } },
                 avatarSize = size,
             )
