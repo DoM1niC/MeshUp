@@ -3099,7 +3099,10 @@ internal class DesktopApi(
         val chat = chatOf(request)
         when (request.str("action")) {
             "rename" -> repo.renameGroup(chat, request.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: fail(R.string.desktop_error_no_text))
-            "add" -> repo.addMembers(chat, request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+            // Ankündigungsgruppe einer MeshUp-Community: Einladungen statt direkt hinzufügen (data.CommunityInvites).
+            "add" -> request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.let { keys ->
+                repo.communities?.invites?.addOrInvite(chat, keys) ?: repo.addMembers(chat, keys)
+            }
             "remove" -> repo.removeMember(chat, keyOf(request))
             "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
             // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin vorher ein Nachfolger).
@@ -3555,6 +3558,8 @@ internal class DesktopApi(
      * networks.NetCommunities, verwalten nur als Admin der Community bzw. Gruppe und mit community.v1 der Bridge (NOT_ALLOWED).
      */
     private suspend fun community(session: Session, request: JsonObject): JsonObject {
+        // Stufe 51: Einladungen annehmen bzw. ablehnen, eigene zurückziehen (DesktopCommunityInvites).
+        communityInvites(session, request)?.let { return it }
         // Stufe 50: Mitglieder sehen und einladen – Netz- und MeshUp-Communitys.
         communityMembers(session, request)?.let { return it }
         // Stufe 47: MeshUp-Communitys ohne Bridge (data.MeshCommunities) – auch ohne gekoppelte Bridge.
@@ -3703,11 +3708,18 @@ internal class DesktopApi(
         return when (action) {
             DesktopCommunities.MEMBERS -> {
                 val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
-                val invited = if (native) emptyList() else networks!!.invited.value[target.id].orEmpty().map { it.key to it.name }
                 val contacts = if (native) repo.savedContacts().first().associateBy { it.key } else emptyMap()
+                // Stufe 51: bei MeshUp die eigenen Einladungen („Eingeladen“ bzw. „Abgelehnt“, data.CommunityInvites).
+                val sent = if (native && DesktopCommunityInvites.eventWanted(session.remoteApiLevel)) mesh!!.invites?.pending(target.id).orEmpty() else emptyList()
+                val invited = if (native) {
+                    sent.map { it.peerKey to (contacts[it.peerKey]?.displayName()?.takeIf { n -> n.isNotBlank() } ?: it.peerName) }
+                } else {
+                    networks!!.invited.value[target.id].orEmpty().map { it.key to it.name }
+                }
+                val declined = sent.filter { it.state == eu.threedns.meshup.data.db.CommunityInviteState.DECLINED }.mapTo(HashSet()) { it.peerKey }
                 val ext = if (native) emptyMap() else stored.map { it.memberKey }.plus(invited.map { it.first }).mapNotNull { db.net().extContact(it) }.associateBy { it.id }
                 val profile = settings.profile.value
-                val list = members.list(stored, invited.map { (k, n) -> k to n.ifBlank { ext[k]?.name.orEmpty() } }, repo.myKey) { m ->
+                val list = members.list(stored, invited.map { (k, n) -> k to n.ifBlank { ext[k]?.name.orEmpty() } }, repo.myKey, declined) { m ->
                     when {
                         m.memberKey == repo.myKey || repo.identities.isMine(m.memberKey) -> Strings.get(R.string.group_you)
                         m.anonymous -> m.name.ifBlank { Strings.get(R.string.community_member_anonymous) }
@@ -3727,6 +3739,7 @@ internal class DesktopApi(
                             obj(
                                 "key" to m.key, "name" to m.name, "role" to DesktopCommunities.roleName(m.role), "mine" to m.mine,
                                 "invited" to m.invited, "anonymous" to m.anonymous, "avatarId" to picture(m)?.let(session::register),
+                                "declined" to m.declined,
                             )
                         },
                     ),
@@ -3740,9 +3753,10 @@ internal class DesktopApi(
                 if (!canInvite(nc.INVITE)) fail(R.string.desktop_error_not_allowed)
                 val keys = DesktopCommunities.memberKeys(request) ?: fail(R.string.desktop_error_bad_request)
                 if (native) {
-                    val added = mesh!!.addMembers(target.id, keys.filter { NetIds.isKey(it) })
-                    if (added < 0) fail(R.string.desktop_error_not_allowed)
-                    return obj("added" to added, "failed" to JsonArray(emptyList()))
+                    // Seit DB 53 als Einladungen (data.CommunityInvites) – `invited` für Computer ab Stufe 51, `added` für ältere.
+                    val invited = mesh!!.addMembers(target.id, keys.filter { NetIds.isKey(it) })
+                    if (invited < 0) fail(R.string.desktop_error_not_allowed)
+                    return obj("added" to invited, "invited" to invited, "failed" to JsonArray(emptyList()))
                 }
                 communityWait({
                     val failed = mutableListOf<JsonObject>()
@@ -3780,6 +3794,58 @@ internal class DesktopApi(
             }
             else -> null
         }
+    }
+
+    // ---------------------------------------------------------------- Einladungen zu Communitys (Stufe 51)
+
+    /**
+     * Stufe 51 ([DesktopCommunityInvites]): Einladung annehmen bzw. ablehnen ([DesktopCommunityInvites.ANSWER]), eigene
+     * zurückziehen bzw. „Abgelehnt“ ausblenden ([DesktopCommunityInvites.REVOKE]); null = keine dieser Anfragen.
+     */
+    private suspend fun communityInvites(session: Session, request: JsonObject): JsonObject? {
+        val action = DesktopCommunityInvites.action(request) ?: return null
+        if (!DesktopCommunityInvites.eventWanted(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        val invites = repo.communities?.invites ?: fail(R.string.desktop_error_not_allowed)
+        when (action) {
+            DesktopCommunityInvites.INVITES -> return obj("invites" to invitesJson(session, invites.all(), repo.savedContacts().first()))
+            DesktopCommunityInvites.ANSWER -> {
+                val id = request.str("invite")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                val accept = DesktopCommunityInvites.accept(request) ?: fail(R.string.desktop_error_bad_request)
+                val row = invites.get(id)?.takeIf { !it.outgoing } ?: fail(R.string.desktop_error_chat_not_found)
+                val error = if (accept) invites.accept(row.id) else invites.decline(row.id)
+                if (error != null) communityFailed(IllegalStateException(error))
+            }
+            DesktopCommunityInvites.REVOKE -> {
+                val chat = chatOf(request)
+                val member = request.str("member")?.takeIf { NetIds.isKey(it) } ?: fail(R.string.desktop_error_bad_request)
+                val mesh = repo.communities ?: fail(R.string.desktop_error_not_allowed)
+                if (mesh.get(chat) == null) fail(R.string.desktop_error_chat_not_found)
+                if (!mesh.isAdmin(chat)) fail(R.string.desktop_error_not_allowed)
+                val declined = invites.pending(chat).any { it.peerKey == member && it.state == eu.threedns.meshup.data.db.CommunityInviteState.DECLINED }
+                if (declined) invites.hide(chat, member) else if (!invites.revoke(chat, member)) fail(R.string.desktop_error_not_allowed)
+            }
+        }
+        return obj()
+    }
+
+    /** Stufe 51: Einladungen an den Computer – gleich beim Verbinden und bei jeder Änderung (wie oben im Reiter der App). */
+    suspend fun pushCommunityInvites(session: Session) {
+        val invites = repo.communities?.invites ?: return
+        combine(invites.observe(), repo.savedContacts()) { rows, contacts -> rows to contacts }
+            .paced()
+            .map { (rows, contacts) -> invitesJson(session, rows, contacts) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopCommunityInvites.EVENT, "invites" to it)) }
+    }
+
+    /** Was oben im Reiter steht ([eu.threedns.meshup.groups.CommunityInviteRules.shown]) als JSON für den Computer. */
+    private fun invitesJson(session: Session, rows: List<eu.threedns.meshup.data.db.CommunityInviteEntity>, contacts: List<eu.threedns.meshup.data.db.ContactEntity>): JsonArray {
+        val byKey = contacts.associateBy { it.key }
+        return DesktopCommunityInvites.json(
+            eu.threedns.meshup.groups.CommunityInviteRules.shown(rows, System.currentTimeMillis()),
+            nameOf = { r -> byKey[r.peerKey]?.displayName()?.takeIf { it.isNotBlank() } ?: r.peerName },
+            avatarId = { path -> path?.let(session::register) },
+        )
     }
 
     // ---------------------------------------------------------------- MeshUp-Communitys (Stufe 47, data.MeshCommunities)

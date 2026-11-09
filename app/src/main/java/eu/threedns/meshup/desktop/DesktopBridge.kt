@@ -833,6 +833,8 @@ class DesktopBridge(
                 if (DesktopStickers.eventWanted(remoteApi)) launch { api.pushStickers(this@DesktopSession) }
                 // Eigene Listen der Chatliste (Stufe 45) ebenso.
                 if (DesktopChatLists.eventWanted(remoteApi)) launch { api.pushChatLists(this@DesktopSession) }
+                // Einladungen zu Communitys (Stufe 51) ebenso.
+                if (DesktopCommunityInvites.eventWanted(remoteApi)) launch { api.pushCommunityInvites(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).

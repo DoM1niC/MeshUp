@@ -350,13 +350,19 @@ import kotlinx.serialization.json.JsonPrimitive
  *     (→ {added, failed}), `inviteLink` {chat, reset?} (→ {link, resettable, joinRule, text}) und `memberChat` {chat, member}
  *     (→ {chat}); `contacts` bei Netzen auch für Nicht-Admins, wo das Netz Einladen zulässt (Matrix). Ältere Handys: keine
  *     Mitglieder auf der Seite der Community (phonecompat.js, `communityMembers`).
+ * 51. Einladungen zu Communitys als Anfrage ([DesktopCommunityInvites], data.CommunityInvites; Netz: Bridge-Link 1.27
+ *     spaceinvite.v1): Ereignis „communityInvites“ {invites: [{id, community, name, description, avatarId, members, from,
+ *     fromName, network, state}]} (auch als „community“ `invites`), „community“ `inviteAnswer` {invite, accept} und
+ *     `inviteRevoke` {chat, member}; `members` einer
+ *     MeshUp-Community nennt die eigenen Einladungen (`invited`, `declined`), `addMembers` schickt dort Einladungen (→ {added,
+ *     invited, failed}). Ältere Handys: keine Einladungen in der Leiste (phonecompat.js, `communityInvites`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 50
+    const val API_LEVEL = 51
     const val VERSION = 1
     const val CALLS = 1
 
