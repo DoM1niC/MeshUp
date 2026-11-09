@@ -255,4 +255,23 @@
     <string name="net_live_location_blocked">Not possible in %1$s chats: the network only accepts live locations from the phone. Send your current location instead.</string>
     <string name="net_fallback_name">the network’s app</string>
     <string name="net_vote_failed">Vote not applied in the network: %1$s</string>
+    <!-- Bridge-Link 1.28: Einladungen in Gruppen als Karte (groupinvite.v1), Einmal-Ansicht nur am Handy (viewonceunavailable.v1) -->
+    <string name="net_invite_group">Invitation to a %1$s group</string>
+    <string name="net_invite_community">Invitation to a %1$s community</string>
+    <string name="net_invite_network_fallback">the network</string>
+    <string name="net_invite_unnamed">Group</string>
+    <string name="net_invite_until">Valid until %1$s</string>
+    <string name="net_invite_expired">Expired – ask for a new invitation</string>
+    <string name="net_invite_expired_button">Expired</string>
+    <string name="net_invite_own">Your invitation</string>
+    <string name="net_invite_join">Join</string>
+    <string name="net_invite_joining">Joining …</string>
+    <string name="net_invite_link_join">Join group</string>
+    <string name="net_invite_pending">Join request sent – an admin has to approve it.</string>
+    <string name="net_invite_unsupported">Joining from MeshUp isn\'t possible with this bridge – please join in %1$s on the phone.</string>
+    <string name="net_vo_elsewhere">View once – can only be opened in %1$s on the phone</string>
+    <string name="net_vo_elsewhere_own">View once sent from another device</string>
+    <string name="net_vo_elsewhere_title">View once</string>
+    <string name="net_vo_elsewhere_sub">Can only be opened in %1$s on the phone</string>
+    <string name="net_vo_elsewhere_sub_own">Sent from another device</string>
 </resources>

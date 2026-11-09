@@ -509,6 +509,13 @@ data class BubbleActions(
     val onThread: () -> Unit = {},
     /** Kurze Meldung unter dem Chat (etwa „Sticker-Paket hinzugefügt“). */
     val onNotice: (String) -> Unit = {},
+    /** Einen Chat öffnen (App-ID) – etwa nach „Beitreten“ einer Einladung in eine Gruppe (Bridge-Link 1.28). */
+    val onOpenChat: (String) -> Unit = {},
+    /**
+     * Netz-Chat mit groupinvite.v1: Anfänge der Einladungslinks des Netzes (caps.inviteLinks, etwa „https://chat.whatsapp.com/“) –
+     * unter einer eingehenden Textnachricht mit so einem Link steht „Gruppe beitreten“. Leer = keiner.
+     */
+    val inviteLinkPrefixes: List<String> = emptyList(),
 )
 
 @Composable
@@ -1037,6 +1044,11 @@ private fun Bubble(
     val edge = (isImageOnly || extras.album != null || visualFile) && m.text.isNullOrBlank() && !m.deleted &&
         m.quoteId == null && !m.forwarded && m.storyId == null && !ChatRepository.isViewOnce(m)
     val shape = bubbleShape(outgoing, first, last)
+    // Einladung in eine Gruppe eines Netzes (Bridge-Link 1.28) bzw. Einladungslink in einer eingehenden Textnachricht.
+    val invite = remember(m.netInvite) { eu.threedns.meshup.networks.NetGroupInvites.decode(m.netInvite) }
+    val inviteLink = remember(m.text, actions.inviteLinkPrefixes, outgoing) {
+        if (outgoing || m.kind != MessageKind.TEXT || invite != null) null else eu.threedns.meshup.networks.NetGroupInvites.inviteLinkIn(m.text, actions.inviteLinkPrefixes)
+    }
     Box(
         Modifier
             .widthIn(max = maxWidth)
@@ -1071,7 +1083,10 @@ private fun Bubble(
                             modifier = Modifier.alpha(0.9f),
                         )
                     }
+                    // Einmal-Ansicht, die nur am Handy aufgeht (Bridge-Link 1.28): Zeile im Stil der Einmal-Ansicht.
+                    m.netViewOnceElsewhere -> ViewOnceElsewhereContent(row, actions.network)
                     ChatRepository.isViewOnce(m) -> ViewOnceContent(row, file, transfer, actions.onViewOnce, actions.onFileToggle)
+                    invite != null -> NetInviteContent(row, invite, actions, maxWidth)
                     extras.album != null -> AlbumContent(extras.album, row, { id -> extras.albumFiles[id]?.mime }, actions.onAlbumItem)
                     m.kind == MessageKind.IMAGE -> {
                         ImageContent(row, isImageOnly, maxWidth, actions.onImage)
@@ -1141,6 +1156,7 @@ private fun Bubble(
                             modifier = Modifier.bubbleText(),
                             inlineContent = emojiContent,
                         )
+                        if (inviteLink != null) NetInviteLinkButton(row, inviteLink, actions)
                     }
                 }
             }

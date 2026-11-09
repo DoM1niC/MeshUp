@@ -190,6 +190,38 @@ fun ViewOnceContent(row: MessageRow, file: FileStatus?, transfer: TransferInfo?,
 }
 
 /**
+ * Einmal-Ansicht, die nur im Netz aufgeht (Bridge-Link 1.28, MessageEntity.netViewOnceElsewhere – WhatsApp schickt Einmal-Ansichten
+ * nicht an verknüpfte Geräte): im Stil von [ViewOnceContent] mit gestricheltem Eins-Symbol, „Einmalansicht“ und darunter „Nur am
+ * Handy in WhatsApp zu öffnen“ bzw. bei eigenen „Von einem anderen Gerät gesendet“. Nichts zum Antippen.
+ */
+@Composable
+fun ViewOnceElsewhereContent(row: MessageRow, network: String?) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val net = network ?: stringResource(R.string.net_invite_network_fallback)
+    val label = stringResource(R.string.net_vo_elsewhere_title)
+    val sub = if (m.outgoing) stringResource(R.string.net_vo_elsewhere_sub_own) else stringResource(R.string.net_vo_elsewhere_sub, net)
+    Row(
+        Modifier
+            .widthIn(min = 220.dp)
+            .semantics { contentDescription = "$label, $sub" }
+            .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            ViewOnceIcon(opened = true, size = 30.dp, tint = colors.metaIn)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(label, color = colors.onBubble, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(sub, color = colors.metaIn, fontSize = 12.sp, maxLines = 2)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.align(Alignment.Bottom)) { MessageMeta(row) }
+    }
+}
+
+/**
  * Das einmalige Ansehen: Vollbild ohne Speichern, Teilen oder Weiterleiten, Bildschirmfotos und
  * Bildschirmaufnahmen gesperrt (FLAG_SECURE über [SecureFlagPolicy.SecureOn]). [message] ist der
  * Stand vor dem Öffnen – das Medium löscht der Aufrufer nach [onClose].

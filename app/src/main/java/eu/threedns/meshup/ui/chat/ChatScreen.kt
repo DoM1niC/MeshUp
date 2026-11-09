@@ -497,6 +497,10 @@ fun ChatScreen(
     val isNetwork = conversation?.type == ConversationType.NETWORK
     // Netz-Einzelchat: Kontakt im Netz blockieren bzw. freigeben (Bridge-Link 1.21, block.v1; ui.networks.NetBlockUi).
     val netBlock = eu.threedns.meshup.ui.networks.rememberNetBlock(conversation?.takeIf { isNetwork }, header.title) { msg -> scope.launch { snackbar.showSnackbar(msg) } }
+    // Einladungslinks des Netzes (Bridge-Link 1.28, caps.inviteLinks): darunter „Gruppe beitreten“ (NetInviteLinkButton).
+    val inviteLinkPrefixes by produceState(emptyList<String>(), conversation?.bridgeKey, conversation?.network, isNetwork) {
+        value = if (isNetwork) container.networks.inviteLinkPrefixes(conversation) else emptyList()
+    }
     // Status-Ring um das Bild im Kopf wie in der Chatliste (nur Einzelchats, auch in Netzen): Antippen öffnet den Status.
     val storyKey = conversation?.peerKey?.takeIf { !isGroup && !isBroadcast }
     val storyRing = rememberStoryRing(storyKey)
@@ -1794,6 +1798,8 @@ fun ChatScreen(
                                                         onPending = { if (selection.isNotEmpty()) toggle() else pendingFor = m.id },
                                                         onThread = { item.thread?.let { t -> nav.open(eu.threedns.meshup.ui.nav.ChatThread(conversationId, t.root)) } },
                                                         onNotice = { text -> scope.launch { snackbar.showSnackbar(text) } },
+                                                        onOpenChat = { id -> nav.openChat(id) },
+                                                        inviteLinkPrefixes = inviteLinkPrefixes,
                                                     ),
                                                 )
                                             }
@@ -1868,7 +1874,7 @@ fun ChatScreen(
                 }
                 if (scheduled.isNotEmpty()) ScheduledChip(scheduled, thumbOf = vm::scheduledThumb) { scheduledSheet = true }
                 if (!inThread && radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
-                val writeNotice = if (isNetwork) eu.threedns.meshup.networks.NetWriteAccess.notice(conversation) else null
+                val writeNotice = if (isNetwork) eu.threedns.meshup.networks.NetWriteAccess.notice(conversation, inThread = inThread) else null
                 when {
                     // Auswahl: Die schwebende Leiste (unten) steht an der Stelle des Eingabefelds.
                     selection.isNotEmpty() -> Spacer(Modifier.fillMaxWidth().height(68.dp))
