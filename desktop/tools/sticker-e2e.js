@@ -383,6 +383,12 @@ async function runWeb({ dir, shots }) {
     await page.reload();
     await waitFor('Seite geladen', () => page.eval(`typeof MeshLazy === 'object' && Array.isArray(window.__csp)`), 20000);
     check('Web: Editor, Auswahl und Bild der Sticker nicht im Start (app.js)', await page.eval(`typeof MeshStickerPanel === 'undefined' && typeof MeshStickerView === 'undefined' && typeof MeshStickerMask === 'undefined' && typeof ort === 'undefined'`));
+    // Status-Editor (storyedit.js): ebenfalls erst bei Bedarf – lädt unter der strengen CSP und bringt beide Teile mit.
+    check('Web: Status-Editor nicht im Start (app.js)', await page.eval(`typeof MeshStoryEditor === 'undefined' && typeof MeshStoryLayers === 'undefined' && !MeshLazy.ready('storyEditor')`));
+    check(
+      'Web: Status-Editor nachgeladen (Ebenen und Editor)',
+      await page.eval(`MeshLazy.load('storyEditor').then(() => typeof MeshStoryEditor.attach === 'function' && typeof MeshStoryLayers === 'object' && MeshLazy.ready('storyEditor'))`),
+    );
     const img = await openEditorWithImage(page);
     check('Web: Editor nachgeladen, Bild da', img.w === 900, JSON.stringify(img));
     const t0 = Date.now();

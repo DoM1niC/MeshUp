@@ -54,6 +54,8 @@ const LAZY = {
   'emojidata.js': ['emojidata.js'],
   'callmedia.js': ['callaudio.js', 'callvideo.js'],
   'mapview.js': ['mapmath.js', 'map.js'],
+  // Status-Editor (Text, Emojis, Sticker, Zeichnen auf dem Bild): erst beim ersten Status aus der Sendeansicht (sendview.js).
+  'storyedit.js': ['storylayers.js', 'storyeditor.js'],
   // Sticker: stehen nicht in index.html, auch Electron lädt sie erst bei Bedarf – je Datei ein Teil gleichen Namens.
   'stickerview.js': ['stickerview.js'],
   'stickertexts.js': ['stickertexts.js'],
@@ -73,7 +75,7 @@ function appScripts() {
   return rendererScripts().filter((f) => !NOT_IN_APP.has(f));
 }
 
-const section = (f) => `\n// ---- src/renderer/${f} ----\n${fs.readFileSync(path.join(RENDERER, f), 'utf8')}`;
+const section = (f, code = fs.readFileSync(path.join(RENDERER, f), 'utf8')) => `\n// ---- src/renderer/${f} ----\n${code}`;
 
 /**
  * Kommentare weg, sonst unverändert lesbar: esbuild formatiert neu, benennt nichts um und verkleinert nicht. Rechtliche
@@ -135,8 +137,10 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
     minify,
     logLevel: 'warning',
   });
-  const tidy = keepComments ? async (code) => code : stripComments;
-  const renderer = await tidy(appScripts().map(section).join('\n'));
+  // Jede Datei für sich (wie Electron sie lädt), davor ihre Abschnittsmarke – die bleibt, auch ohne die übrigen Kommentare.
+  const sections = async (list) =>
+    (await Promise.all(list.map(async (f) => section(f, keepComments ? undefined : await stripComments(fs.readFileSync(path.join(RENDERER, f), 'utf8')))))).join('\n');
+  const renderer = await sections(appScripts());
   const files = new Map();
   files.set(
     'app.js',
@@ -160,7 +164,7 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
     if (/\.wasm$/.test(dest)) large.push(dest);
   }
   // Nachgeladene Teile (renderer/lazy.js) und die QR-Code-Bibliothek (nur zum Koppeln).
-  for (const [name, parts] of Object.entries(LAZY)) files.set(name, `/*! MeshUp im Browser ${ver} – nachgeladen */\n${await tidy(parts.map(section).join('\n'))}\n`);
+  for (const [name, parts] of Object.entries(LAZY)) files.set(name, `/*! MeshUp im Browser ${ver} – nachgeladen */\n${await sections(parts)}\n`);
   files.set('qrcode.js', `/*! MeshUp im Browser ${ver} – QR-Code (nachgeladen) */\n${qr.outputFiles[0].text}`);
   files.set('index.html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace(/%VERSION%/g, ver));
   files.set('manifest.webmanifest', fs.readFileSync(path.join(WEB, 'manifest.webmanifest'), 'utf8'));

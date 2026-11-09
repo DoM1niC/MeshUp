@@ -3,7 +3,7 @@
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps */
+   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps, MeshLazy */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -50,9 +50,18 @@ const FULL_CROP = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
  * Ansicht öffnen. items: Anhänge (attachment in media.js); status: für einen Status statt den offenen Chat (nur Fotos und
  * Videos, jedes wird ein eigener Status); alsoNet: Vorauswahl „auch ins Netz“.
  */
-function openSendView({ items: initial, status = false, alsoNet } = {}) {
+function openSendView({ items: initial, status = false, alsoNet, editorTried = false } = {}) {
   const chat = status ? null : S.open;
   if (!status && !chat) return;
+  // Im Browser kommt der Status-Editor erst beim ersten Status nach (lazy.js „storyEditor“) – schlägt das fehl (offline), geht
+  // der Status ohne Editor.
+  if (status && !editorTried && !MeshLazy.ready('storyEditor')) {
+    MeshLazy.load('storyEditor')
+      .catch((e) => console.warn(e?.message || e))
+      .finally(() => openSendView({ items: initial, status, alsoNet, editorTried: true }));
+    return;
+  }
+  const storyEditor = typeof MeshStoryEditor !== 'undefined' ? MeshStoryEditor : null;
   closeFloating();
   document.querySelector('.send-dialog')?.closeView?.();
   document.querySelector('.send-dialog')?.remove();
@@ -340,10 +349,13 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
           const p = player;
           p.video.muted = true;
           p.video.play().catch(() => {});
-          editor = MeshStoryEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
         }
-      } else if (status && isImage(item)) {
-        editor = MeshStoryEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
+        if (status && storyEditor) {
+          const p = player;
+          editor = storyEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
+        }
+      } else if (status && storyEditor && isImage(item)) {
+        editor = storyEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
         stage.replaceChildren(editor.el);
       } else {
         stage.replaceChildren(previewEl(item, true));
@@ -528,7 +540,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       ...(once ? {} : MeshMentions.captionFields(it.caption, mentions ? it.mentions : null)),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
       // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
-      ...(status ? MeshStoryEditor.requestOf(it) : {}),
+      ...(status && storyEditor ? storyEditor.requestOf(it) : {}),
     }));
     close();
     if (status) return postStatuses(list, net);
