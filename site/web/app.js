@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+57d2ca3f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+65a0217d – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 51;
+        const API_LEVEL = 54;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3251,6 +3251,9 @@
         const LEVEL_43 = "pollResults";
         const LEVEL_45 = "chatLists chatListSet chatListDelete chatListAdd";
         const LEVEL_46 = "community";
+        const LEVEL_52 = "joinInvite";
+        const LEVEL_53 = "chatListOrder";
+        const LEVEL_54 = "chatFilterOrder chatFilterHide";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3282,7 +3285,10 @@
             ...LEVEL_42.split(" ").map((t2) => [t2, 42]),
             ...LEVEL_43.split(" ").map((t2) => [t2, 43]),
             ...LEVEL_45.split(" ").map((t2) => [t2, 45]),
-            ...LEVEL_46.split(" ").map((t2) => [t2, 46])
+            ...LEVEL_46.split(" ").map((t2) => [t2, 46]),
+            ...LEVEL_52.split(" ").map((t2) => [t2, 52]),
+            ...LEVEL_53.split(" ").map((t2) => [t2, 53]),
+            ...LEVEL_54.split(" ").map((t2) => [t2, 54])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3382,7 +3388,20 @@
           // Mitglieder einer Community: Liste, „Alle ansehen“, Kontakte hinzufügen, Einladungslink („community“ members …).
           communityMembers: 50,
           // Einladungen zu Communitys als Anfrage: oben in der Leiste „Communitys“, „Eingeladen“/„Abgelehnt“ (Ereignis communityInvites).
-          communityInvites: 51
+          communityInvites: 51,
+          // WhatsApp-Erweiterungen (Bridge-Link 1.28): Einladung als Karte mit „Beitreten“ („joinInvite“), Einmal-Ansicht nur am Handy,
+          // Eingabe im Thread einer Ankündigungsgruppe (threadReplies an „chats“).
+          netInvites: 52,
+          // Eigene Listen ordnen: „Nach links/rechts“ im Menü am Listen-Chip („chatListOrder“).
+          chatListOrder: 53,
+          // MeshUp-Community löschen (nur Admins; „community“ dissolve/dismiss, dissolved an Communitys in „chats“).
+          communityDissolve: 53,
+          // Mitglieder aus einer Community entfernen („community“ removeInfo/removeMember, canRemove an members).
+          communityRemove: 53,
+          // Bilder nicht beigetretener Gruppen auf der Seite einer Community (avatarId an „community“ groups).
+          communityGroupAvatars: 53,
+          // Alle Filter-Chips ordnen (auch Ungelesen, Favoriten, Gruppen) und eingebaute ausblenden („chatFilterOrder“, „chatFilterHide“).
+          chatFilters: 54
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5977,7 +5996,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+57d2ca3f" : "dev";
+  var VERSION = true ? "0.1.0+65a0217d" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6453,6 +6472,27 @@
     community_leave_text_admin: 'You leave the announcements and won’t see the community any more. If you are the last admin, another member becomes admin.',
     community_leave_groups: { one: 'Also leave its {count} group', other: 'Also leave its {count} groups' },
     community_leave_confirm: 'Leave',
+    community_dissolved: 'Community was dissolved',
+    community_dissolved_banner: 'This community was dissolved. Its groups continue as normal groups; the announcements have ended.',
+    community_dismiss: 'Remove from list',
+    community_delete: 'Delete community',
+    community_delete_title: 'Delete “{name}”?',
+    community_delete_text: 'The community will be dissolved for all members. This can’t be undone. The announcements end – nobody can send there anymore, the history stays. All members see “Community was dissolved”.',
+    community_delete_groups: {
+      one: 'The group stays as a normal group with its members and messages – it just no longer belongs to a community.',
+      other: 'The {count} groups stay as normal groups with their members and messages – they just no longer belong to a community.',
+    },
+    community_delete_confirm: 'Delete',
+    community_delete_failed: 'The community couldn’t be deleted: {reason}',
+    community_remove_member: 'Remove from community',
+    community_remove_member_title: 'Remove {name} from “{community}”?',
+    community_remove_member_text_mesh: '{name} will be removed from the announcements and no longer sees the community – unless they stay in one of its groups.',
+    community_remove_member_text_net: '{name} will be removed from the community.',
+    community_remove_member_groups: { one: 'Also remove from {count} group of the community', other: 'Also remove from {count} groups of the community' },
+    community_remove_member_ban: 'Block from rejoining',
+    community_remove_member_confirm: 'Remove',
+    community_remove_member_done: '{name} removed',
+    community_remove_member_failed: 'Couldn’t remove {name}: {reason}',
     // Stufe 50: Mitglieder einer Community (communities.js).
     community_members: 'Members',
     community_members_count: { one: '{count} member', other: '{count} members' },
@@ -6604,6 +6644,10 @@
     list_create: 'Create list',
     list_save: 'Save',
     list_delete: 'Delete list',
+    list_move_left: 'Move left',
+    list_move_right: 'Move right',
+    filter_hide: 'Hide',
+    filter_show: 'Show “{name}”',
     list_delete_title: 'Delete “{name}”?',
     list_delete_text: 'The chats stay – only the list goes, on all your phones and computers.',
     list_hint: 'Lists only exist in MeshUp – on all your phones and computers, never in other networks.',
@@ -6831,6 +6875,7 @@
     status_reply: 'Status update',
     status_unavailable: 'Status update no longer available',
     tap_to_remove: 'Click to remove',
+    others_members: { one: '{count} other member', other: '{count} other members' },
     text_copied: 'Copied',
     text_status: 'Text',
     timer_24h: '24 hours',
@@ -7419,6 +7464,23 @@
     threads_empty: 'No threads yet.',
     threads_empty_hint: 'Right-click a message and choose “Reply in thread”.',
     threads_empty_mine: 'You haven’t taken part in a thread yet.',
+    // Stufe 52 (Bridge-Link 1.28): Einladungen in Gruppen als Karte, Einmal-Ansicht nur am Handy (netinvite.js).
+    net_invite_group: 'Invitation to a {network} group',
+    net_invite_community: 'Invitation to a {network} community',
+    net_invite_network: 'the network',
+    net_invite_unnamed: 'Group',
+    net_invite_until: 'Valid until {date}',
+    net_invite_expired: 'Expired – ask for a new invitation',
+    net_invite_expired_button: 'Expired',
+    net_invite_own: 'Your invitation',
+    net_invite_join: 'Join',
+    net_invite_joining: 'Joining …',
+    net_invite_link_join: 'Join group',
+    net_invite_pending: 'Join request sent – an admin has to approve it.',
+    net_invite_failed: 'Couldn’t join: {error}',
+    net_vo_elsewhere_title: 'View once',
+    net_vo_elsewhere_sub: 'Can only be opened in {network} on the phone',
+    net_vo_elsewhere_sub_own: 'Sent from another device',
   };
 
   const de = {
@@ -7751,6 +7813,27 @@
     community_leave_text_admin: 'Du verlässt die Ankündigungen und siehst die Community nicht mehr. Bist du der letzte Admin, wird ein anderes Mitglied Admin.',
     community_leave_groups: { one: 'Auch ihre {count} Gruppe verlassen', other: 'Auch ihre {count} Gruppen verlassen' },
     community_leave_confirm: 'Verlassen',
+    community_dissolved: 'Community wurde aufgelöst',
+    community_dissolved_banner: 'Diese Community wurde aufgelöst. Ihre Gruppen bestehen als normale Gruppen weiter, die Ankündigungen sind beendet.',
+    community_dismiss: 'Aus der Liste entfernen',
+    community_delete: 'Community löschen',
+    community_delete_title: '„{name}“ löschen?',
+    community_delete_text: 'Die Community wird für alle Mitglieder aufgelöst. Das lässt sich nicht rückgängig machen. Die Ankündigungen enden – niemand kann dort mehr schreiben, der Verlauf bleibt. Alle Mitglieder sehen „Community wurde aufgelöst“.',
+    community_delete_groups: {
+      one: 'Die Gruppe bleibt als normale Gruppe mit ihren Mitgliedern und Nachrichten bestehen – sie gehört nur zu keiner Community mehr.',
+      other: 'Die {count} Gruppen bleiben als normale Gruppen mit ihren Mitgliedern und Nachrichten bestehen – sie gehören nur zu keiner Community mehr.',
+    },
+    community_delete_confirm: 'Löschen',
+    community_delete_failed: 'Die Community ließ sich nicht löschen: {reason}',
+    community_remove_member: 'Aus Community entfernen',
+    community_remove_member_title: '{name} aus „{community}“ entfernen?',
+    community_remove_member_text_mesh: '{name} wird aus den Ankündigungen entfernt und sieht die Community nicht mehr – außer in einer ihrer Gruppen, in der {name} bleibt.',
+    community_remove_member_text_net: '{name} wird aus der Community entfernt.',
+    community_remove_member_groups: { one: 'Auch aus {count} Gruppe der Community entfernen', other: 'Auch aus {count} Gruppen der Community entfernen' },
+    community_remove_member_ban: 'Erneuten Beitritt sperren',
+    community_remove_member_confirm: 'Entfernen',
+    community_remove_member_done: '{name} entfernt',
+    community_remove_member_failed: '{name} ließ sich nicht entfernen: {reason}',
     // Stufe 50: Mitglieder einer Community (communities.js).
     community_members: 'Mitglieder',
     community_members_count: { one: '{count} Mitglied', other: '{count} Mitglieder' },
@@ -7902,6 +7985,10 @@
     list_create: 'Liste erstellen',
     list_save: 'Speichern',
     list_delete: 'Liste löschen',
+    list_move_left: 'Nach links',
+    list_move_right: 'Nach rechts',
+    filter_hide: 'Ausblenden',
+    filter_show: '„{name}“ einblenden',
     list_delete_title: '„{name}“ löschen?',
     list_delete_text: 'Die Chats bleiben – nur die Liste verschwindet, auf all deinen Handys und am Computer.',
     list_hint: 'Listen gibt es nur in MeshUp – auf all deinen Handys und am Computer, nie in anderen Netzen.',
@@ -8127,6 +8214,7 @@
     status_reply: 'Statusmeldung',
     status_unavailable: 'Status nicht mehr verfügbar',
     tap_to_remove: 'Zum Entfernen klicken',
+    others_members: { one: '{count} weiteres Mitglied', other: '{count} weitere Mitglieder' },
     text_copied: 'Kopiert',
     text_status: 'Text',
     timer_24h: '24 Stunden',
@@ -8713,6 +8801,23 @@
     threads_empty: 'Noch keine Threads.',
     threads_empty_hint: 'Klicke mit der rechten Maustaste auf eine Nachricht und wähle „Im Thread antworten“.',
     threads_empty_mine: 'Du hast noch in keinem Thread geschrieben.',
+    // Stufe 52 (Bridge-Link 1.28): Einladungen in Gruppen als Karte, Einmal-Ansicht nur am Handy (netinvite.js).
+    net_invite_group: 'Einladung zur {network}-Gruppe',
+    net_invite_community: 'Einladung zur {network}-Community',
+    net_invite_network: 'Netz',
+    net_invite_unnamed: 'Gruppe',
+    net_invite_until: 'Gültig bis {date}',
+    net_invite_expired: 'Abgelaufen – bitte um eine neue Einladung',
+    net_invite_expired_button: 'Abgelaufen',
+    net_invite_own: 'Deine Einladung',
+    net_invite_join: 'Beitreten',
+    net_invite_joining: 'Trete bei …',
+    net_invite_link_join: 'Gruppe beitreten',
+    net_invite_pending: 'Beitrittsanfrage gestellt – ein Admin muss dich freigeben.',
+    net_invite_failed: 'Beitreten fehlgeschlagen: {error}',
+    net_vo_elsewhere_title: 'Einmalansicht',
+    net_vo_elsewhere_sub: 'Nur am Handy in {network} zu öffnen',
+    net_vo_elsewhere_sub_own: 'Von einem anderen Gerät gesendet',
   };
 
   const system = String(navigator.language || 'en');
@@ -9592,6 +9697,21 @@
  *      avatarId}], count, partial, canInvite, canInviteLink}), addMembers {chat, members} (→ {added, failed}), inviteLink
  *      {chat, reset?} (→ {link, resettable, joinRule, text}) und memberChat {chat, member} (→ {chat}). Ältere Handys: keine
  *      Mitglieder auf der Seite einer Community
+ *  52  WhatsApp-Erweiterungen aus Bridge-Link 1.28 (netinvite.js): Nachrichten mit netInvite {name, parent, caption, expiresAt,
+ *      expired, joinable, image} als Karte mit „Beitreten“ („joinInvite“ {message} bzw. {chat, link} → {chat} bzw. {pending};
+ *      Bild über „media“ {message, thumb}), „Gruppe beitreten“ unter Einladungslinks (netCaps.inviteLinks), viewOnceElsewhere
+ *      (Einmal-Ansicht nur am Handy) und threadReplies an Netz-Chats (im Thread die Eingabe trotz readOnly). Ältere Handys:
+ *      nichts davon – der Text bleibt
+ *  53  Lücken bei Listen und Communitys: „chatListOrder“ {lists} (Reihenfolge der eigenen Listen, Menü am Chip „Nach
+ *      links/rechts“), „community“ dissolve/dismiss {chat} (MeshUp-Community löschen bzw. aufgelöste aus der Liste nehmen;
+ *      Communitys in „chats“ mit dissolved), removeInfo {chat, member} und removeMember {chat, member, groups?, ban?} (aus der
+ *      Community entfernen; members mit canRemove), avatarId an groups (Bilder nicht beigetretener Gruppen). Ältere Handys:
+ *      nichts davon
+ *  54  Alle Filter-Chips sortierbar wie bei WhatsApp (chatlists.js, chatlist.js; devices.ChatFilterOrder): „chatLists“ und das
+ *      Ereignis tragen filters {order, hidden} – Ungelesen, Favoriten, Gruppen (@unread, @favorites, @groups) und die Listen
+ *      in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute; „chatFilterOrder“ {order} ordnet alle gemeinsam
+ *      („Nach links/rechts“ an jedem Chip außer „Alle“), „chatFilterHide“ {filter, hidden} blendet einen eingebauten aus bzw.
+ *      ein (Menü am Chip, „Alle“ zeigt die ausgeblendeten). Ältere Handys: die eingebauten vorn, nur Listen ordnen (Stufe 53)
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -9601,7 +9721,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 51;
+  const API_LEVEL = 54;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -9640,6 +9760,9 @@
   const LEVEL_43 = 'pollResults';
   const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
   const LEVEL_46 = 'community';
+  const LEVEL_52 = 'joinInvite';
+  const LEVEL_53 = 'chatListOrder';
+  const LEVEL_54 = 'chatFilterOrder chatFilterHide';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -9674,6 +9797,9 @@
       ...LEVEL_43.split(' ').map((t) => [t, 43]),
       ...LEVEL_45.split(' ').map((t) => [t, 45]),
       ...LEVEL_46.split(' ').map((t) => [t, 46]),
+      ...LEVEL_52.split(' ').map((t) => [t, 52]),
+      ...LEVEL_53.split(' ').map((t) => [t, 53]),
+      ...LEVEL_54.split(' ').map((t) => [t, 54]),
     ]),
   );
 
@@ -9776,6 +9902,19 @@
     communityMembers: 50,
     // Einladungen zu Communitys als Anfrage: oben in der Leiste „Communitys“, „Eingeladen“/„Abgelehnt“ (Ereignis communityInvites).
     communityInvites: 51,
+    // WhatsApp-Erweiterungen (Bridge-Link 1.28): Einladung als Karte mit „Beitreten“ („joinInvite“), Einmal-Ansicht nur am Handy,
+    // Eingabe im Thread einer Ankündigungsgruppe (threadReplies an „chats“).
+    netInvites: 52,
+    // Eigene Listen ordnen: „Nach links/rechts“ im Menü am Listen-Chip („chatListOrder“).
+    chatListOrder: 53,
+    // MeshUp-Community löschen (nur Admins; „community“ dissolve/dismiss, dissolved an Communitys in „chats“).
+    communityDissolve: 53,
+    // Mitglieder aus einer Community entfernen („community“ removeInfo/removeMember, canRemove an members).
+    communityRemove: 53,
+    // Bilder nicht beigetretener Gruppen auf der Seite einer Community (avatarId an „community“ groups).
+    communityGroupAvatars: 53,
+    // Alle Filter-Chips ordnen (auch Ungelesen, Favoriten, Gruppen) und eingebaute ausblenden („chatFilterOrder“, „chatFilterHide“).
+    chatFilters: 54,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */
@@ -10304,6 +10443,179 @@ function netSearchRows(label, known, rowOf) {
 }
 
 
+// ---- src/renderer/netinvite.js ----
+'use strict';
+/* global api, S, h, t, icon, toast, errorText, currentChat, openChat, openCommunity, canUse, lazyImage, loadMedia, metaSpace, MeshI18n, MeshNetInvite */
+
+/*
+ * WhatsApp-Erweiterungen aus Bridge-Link 1.28 am Computer (Funktionsstufe 52 des Handys, DesktopNetInvites.kt) – wie in der App
+ * (ui.chat.NetInviteContent, ViewOnceElsewhereContent):
+ *
+ *  - Einladung in eine Gruppe bzw. Community (groupinvite.v1): Nachrichten mit netInvite {name, parent, caption, expiresAt,
+ *    expired, joinable, image} als Karte – Bild der Gruppe („media“ {message, thumb}) bzw. Platzhalter, Name, „Einladung zur
+ *    WhatsApp-Gruppe“, Text, „Gültig bis …“ bzw. „Abgelaufen“ und „Beitreten“ („joinInvite“ {message} → {chat} bzw. {pending}).
+ *    Danach öffnet der Computer den Chat der Gruppe. Abgelaufen bzw. eigene Einladung: Knopf gesperrt.
+ *  - Einladungslink des Netzes in einer eingehenden Textnachricht (netCaps.inviteLinks, etwa „https://chat.whatsapp.com/…“):
+ *    darunter „Gruppe beitreten“ („joinInvite“ {chat, link}).
+ *  - Einmal-Ansicht nur am Handy (viewonceunavailable.v1): viewOnceElsewhere – Zeile im Stil der Einmal-Ansicht (extras.js
+ *    viewOnceEl), „Nur am Handy in WhatsApp zu öffnen“ bzw. bei eigenen „Von einem anderen Gerät gesendet“.
+ *  - Kommentare in Ankündigungsgruppen (threadreplies.v1): communities.js writeNotice mit inThread – im Thread die Eingabe.
+ *
+ * Ältere Handys schicken nichts davon (phonecompat.js, netInvites). Die Regeln sind reine Logik (window.MeshNetInvite, unter Node
+ * getestet: test/netinvite.test.js), die Oberfläche steht darunter.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MeshNetInvite = api;
+})(globalThis, () => {
+  /** Längster Code eines Einladungslinks (wie NetGroupInvites.MAX_ID in der App). */
+  const MAX_CODE = 200;
+  const TRAILING = /[.,;:!?)»“"']+$/;
+  const CODE = /^[\p{L}\p{N}_-]+$/u;
+
+  /**
+   * Der erste Einladungslink mit einem der Anfänge [prefixes] (netCaps.inviteLinks) in [text] – bis zum nächsten Leerraum, ohne
+   * Satzzeichen am Ende; null = keiner. Wie NetGroupInvites.inviteLinkIn in der App.
+   */
+  function linkIn(text, prefixes) {
+    if (typeof text !== 'string' || !text || !Array.isArray(prefixes) || !prefixes.length) return null;
+    for (const word of text.split(/\s+/)) {
+      for (const p of prefixes) {
+        if (typeof p !== 'string' || !p.startsWith('https://')) continue;
+        const i = word.indexOf(p);
+        if (i < 0) continue;
+        const link = word.slice(i).replace(TRAILING, '');
+        const code = link.slice(p.length);
+        if (code && code.length <= MAX_CODE && CODE.test(code)) return link;
+      }
+    }
+    return null;
+  }
+
+  /** Text-Schlüssel und Werte der Karte: {kind, until, button, joinable}. */
+  function card(inv, outgoing) {
+    const i = inv && typeof inv === 'object' ? inv : {};
+    const expired = i.expired === true;
+    const joinable = i.joinable === true && !outgoing && !expired;
+    return {
+      kind: i.parent === true ? 'net_invite_community' : 'net_invite_group',
+      until: Number.isFinite(i.expiresAt) && i.expiresAt > 0 ? i.expiresAt : null,
+      expired,
+      joinable,
+      button: outgoing ? 'net_invite_own' : expired ? 'net_invite_expired_button' : 'net_invite_join',
+    };
+  }
+
+  /** Antwort auf „joinInvite“: {open: Chat-ID} bzw. {pending: true}; null = unbrauchbar. */
+  function result(r) {
+    if (r && typeof r.chat === 'string' && r.chat) return { open: r.chat };
+    if (r && r.pending === true) return { pending: true };
+    return null;
+  }
+
+  return Object.freeze({ linkIn, card, result });
+});
+
+/** Datum „Gültig bis …“ wie in der App: Tag und Uhrzeit (erst beim ersten Gebrauch – die Sprache steht dann fest). */
+let netInviteDate = null;
+function netInviteDateText(ms) {
+  netInviteDate ??= new Intl.DateTimeFormat(MeshI18n?.locale || undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return netInviteDate.format(new Date(ms));
+}
+
+/**
+ * Ergebnis von „joinInvite“: den Chat öffnen (bei einer Community [community] ihre Seite) bzw. „Beitrittsanfrage gestellt“; Fehler
+ * mit dem Text der Bridge.
+ */
+async function joinNetInvite(params, button, community = false) {
+  if (button) {
+    button.disabled = true;
+    button.textContent = t('net_invite_joining');
+  }
+  try {
+    const r = MeshNetInvite.result(await api.rpc('joinInvite', params));
+    if (r?.open && community && typeof openCommunity === 'function') openCommunity(r.open);
+    else if (r?.open) await openChat(r.open);
+    else toast(t('net_invite_pending'));
+    return true;
+  } catch (err) {
+    toast(t('net_invite_failed', { error: errorText(err) }));
+    return false;
+  }
+}
+
+/** Karte einer Einladung in eine Gruppe (Stufe 52). */
+function netInviteEl(m) {
+  const inv = m.netInvite;
+  const c = MeshNetInvite.card(inv, m.outgoing);
+  const chat = currentChat();
+  const network = chat?.netLabel || chat?.network || t('net_invite_network');
+  const picture = h('span', { class: 'net-invite-picture' }, icon('group'));
+  if (inv.image) {
+    const img = h('img', { alt: '', draggable: 'false' });
+    const key = `${m.id}#invite`;
+    lazyImage(img, key, () => loadMedia(key, { message: m.id, thumb: true }, { urgent: false }), (url) => {
+      img.src = url;
+      picture.replaceChildren(img);
+    });
+  }
+  const label = t(c.kind, { network });
+  const button = h('button', { class: 'net-invite-join', type: 'button' }, t(c.button));
+  const ready = () => {
+    button.textContent = t(c.button);
+    button.disabled = !c.joinable || !canUse('netInvites');
+  };
+  button.onclick = async (e) => {
+    e.stopPropagation();
+    if (button.disabled) return;
+    await joinNetInvite({ message: m.id }, button, inv.parent === true);
+    ready();
+  };
+  ready();
+  return h(
+    'div',
+    { class: `card net-invite-card${c.expired ? ' expired' : ''}`, 'data-invite': m.id },
+    h(
+      'div',
+      { class: 'card-head' },
+      picture,
+      h('div', { class: 'card-body' }, h('span', { class: 'card-title' }, inv.name || t('net_invite_unnamed')), h('span', { class: 'card-sub' }, label)),
+    ),
+    inv.caption ? h('div', { class: 'net-invite-caption' }, inv.caption) : null,
+    c.until ? h('div', { class: 'net-invite-until' }, icon('schedule'), c.expired ? t('net_invite_expired') : t('net_invite_until', { date: netInviteDateText(c.until) })) : null,
+    h('div', { class: 'card-actions' }, button),
+  );
+}
+
+/** „Gruppe beitreten“ unter einer Textnachricht mit Einladungslink (Stufe 52, netCaps.inviteLinks). */
+function inviteLinkEl(m, link) {
+  const button = h('button', { class: 'net-invite-link', type: 'button', title: link }, icon('group'), h('span', {}, t('net_invite_link_join')));
+  button.onclick = async (e) => {
+    e.stopPropagation();
+    if (button.disabled) return;
+    button.disabled = true;
+    await joinNetInvite({ chat: S.open, link }, null);
+    button.disabled = false;
+  };
+  return h('div', { class: 'card-actions net-invite-link-row' }, button);
+}
+
+/** Einmal-Ansicht, die nur am Handy aufgeht (Stufe 52) – wie viewOnceEl (extras.js), gestricheltes Symbol, nichts zu öffnen. */
+function viewOnceElsewhereEl(m) {
+  const chat = currentChat();
+  const network = chat?.netLabel || chat?.network || t('net_invite_network');
+  const sub = m.outgoing ? t('net_vo_elsewhere_sub_own') : t('net_vo_elsewhere_sub', { network });
+  return h(
+    'div',
+    { class: 'view-once opened elsewhere', title: sub },
+    h('span', { class: 'vo-icon' }, '1'),
+    h('div', { class: 'vo-main' }, h('div', { class: 'vo-label' }, t('net_vo_elsewhere_title')), h('div', { class: 'vo-sub' }, sub)),
+    metaSpace(),
+  );
+}
+
+
 // ---- src/renderer/meshselect.js ----
 'use strict';
 
@@ -10516,7 +10828,8 @@ function meshSelect({ options = [], value = null, ariaLabel = '', className = ''
     if (isMesh(c) || (!c.network && c.group)) return true;
     if (c.netCaps?.community !== true) return false;
     const cmds = c.netCaps?.communityCmds;
-    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join';
+    // Ohne Liste alles außer community_join und (seit Bridge-Link 1.29) remove – das nennen nur Netze, die es können (Matrix).
+    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== 'community_join' && cmd !== 'remove';
   }
 
   /** Chatliste vom Handy → {chats ohne Communitys, spaces}. */
@@ -10551,10 +10864,12 @@ function meshSelect({ options = [], value = null, ariaLabel = '', className = ''
   /**
    * Statt der Eingabe ein Hinweis? {kind, need?, own?} bzw. null. Ab Stufe 49 entscheidet das Handy für Netz-Chats (readOnly,
    * writeNotice, bei „level“ sendLevel und ownLevel – Bridge-Link 1.25, auch Matrix-Stufen); sonst (MeshUp-Gruppen, ältere
-   * Handys) wie bisher „Nur Admins …“ bei sendLocked.
+   * Handys) wie bisher „Nur Admins …“ bei sendLocked. Seit Stufe 52 (Bridge-Link 1.28): im Thread ([inThread]) eines Chats mit
+   * threadReplies (Kommentare in der Ankündigungsgruppe einer WhatsApp-Community) die Eingabe.
    */
-  function writeNotice(c) {
+  function writeNotice(c, { inThread = false } = {}) {
     if (!c) return null;
+    if (inThread && c.readOnly === true && c.threadReplies === true) return null;
     if (typeof c.readOnly === 'boolean') {
       if (!c.readOnly) return null;
       const kind = WRITE_NOTICES.has(c.writeNotice) ? c.writeNotice : 'denied';
@@ -10566,7 +10881,7 @@ function meshSelect({ options = [], value = null, ariaLabel = '', className = ''
 
   /** Vergleichswert für „Hinweis bzw. Eingabe hat sich geändert“ (app.js, neuer Stand der Chats). */
   function writeSignature(c) {
-    return JSON.stringify(writeNotice(c));
+    return JSON.stringify([writeNotice(c), c?.threadReplies === true]);
   }
 
   /** Kann ich die Community verwalten? Als ihr Admin – bei Netzen mit community.v1 der Bridge (netCaps.community). */
@@ -10656,12 +10971,21 @@ function meshSelect({ options = [], value = null, ariaLabel = '', className = ''
 
   /** Kennung des Stands der Leiste – ändert er sich, zeichnet sie neu (sonst bei jedem Online-Wechsel). */
   function signature(spaces, chats) {
-    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community]);
+    const parts = list(spaces).map((s) => [s.id, s.title, s.avatarId, s.topic, s.selfAdmin, s.netCaps?.community, s.netCaps?.communityCmds, s.community, s.dissolved]);
     const ids = new Set(list(spaces).map((s) => s.id));
     for (const c of list(chats)) {
       if (c?.parent && ids.has(c.parent)) parts.push([c.id, c.parent, c.title, c.avatarId, c.lastId, c.lastText, c.lastTime, c.lastStatus, c.unread, c.defaultSub]);
     }
     return JSON.stringify(parts);
+  }
+
+  /**
+   * Stufe 53: „Aus Community entfernen“ am Mitglied m anbieten? Nur mit canRemove vom Handy (Admin; MeshUp bzw. Netz mit remove),
+   * nie bei mir und Eingeladenen, bei MeshUp nicht bei Admins der Community (die setzt man erst ab).
+   */
+  function memberRemovable(space, r, m) {
+    if (!r?.canRemove || !m || m.mine || m.invited || space?.dissolved) return false;
+    return !(isMesh(space) && m.role && m.role !== 'member');
   }
 
   /** Stufe 50: So viele Mitglieder zeigt die Seite der Community selbst, der Rest steht unter „Alle ansehen“. */
@@ -10714,7 +11038,7 @@ function meshSelect({ options = [], value = null, ariaLabel = '', className = ''
 
   return Object.freeze({
     SPACE, PREVIEW, MESH_MAX_NAME, MEMBER_PREVIEW, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries,
-    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast,
+    maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast, memberRemovable,
   });
 });
 
@@ -10965,7 +11289,13 @@ function communityBlockEl(b) {
       'button',
       { class: 'community-head', onclick: open },
       communityAvatar(b.space, 48),
-      h('span', { class: 'set-text' }, h('span', { class: 'set-title community-name' }, communityName(b.space)), h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count }))),
+      h(
+        'span',
+        { class: 'set-text' },
+        h('span', { class: 'set-title community-name' }, communityName(b.space)),
+        // Stufe 53: aufgelöste MeshUp-Community (Grabstein) – statt der Zahl der Hinweis.
+        b.space.dissolved ? h('span', { class: 'set-sub community-dissolved' }, t('community_dissolved')) : h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count })),
+      ),
     ),
     b.announcements ? communityChatRow(b.announcements, { announcement: true }) : null,
     b.preview.map((c) => communityChatRow(c)),
@@ -11015,6 +11345,19 @@ function communityPageEls(id) {
   const action = (iconName, label, onClick, disabled = false, cls = '') => h('button', { class: `info-action${cls}`, disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
   const canAdd = MeshCommunities.can(space, 'create_group') || MeshCommunities.can(space, 'community_link');
   const canEdit = MeshCommunities.can(space, 'group_info');
+  // Stufe 53: aufgelöst – nur noch der Hinweis und „Aus der Liste entfernen“.
+  if (mesh && space.dissolved) {
+    return [
+      subHead(t('community'), () => closeCommunityPage()),
+      h(
+        'div',
+        { class: 'chat-list settings-list community-page dissolved', 'data-community': id },
+        h('div', { class: 'community-hero' }, communityHeroAvatar(space, 120), h('h2', {}, communityName(space)), h('div', { class: 'set-sub community-dissolved' }, t('community_dissolved'))),
+        h('p', { class: 'profile-hint community-dissolved-hint' }, t('community_dissolved_banner')),
+        h('div', { class: 'info-card community-leave-card' }, action('back', t('community_dismiss'), () => dismissCommunity(space), !canUse('communityDissolve'), ' community-dismiss')),
+      ),
+    ];
+  }
   return [
     subHead(t('community'), () => closeCommunityPage()),
     h(
@@ -11045,7 +11388,15 @@ function communityPageEls(id) {
       g?.loading ? h('p', { class: 'profile-hint community-loading' }, h('span', { class: 'spinner small' }), t('community_groups_loading')) : null,
       g?.error ? h('p', { class: 'profile-hint' }, t('community_groups_failed', { reason: g.error })) : null,
       ...communityMembersEls(space),
-      mesh ? h('div', { class: 'info-card community-leave-card' }, action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave')) : null,
+      mesh
+        ? h(
+            'div',
+            { class: 'info-card community-leave-card' },
+            action('back', t('community_leave'), () => communityLeaveDialog(space, b), !canUse('meshCommunities'), ' danger community-leave'),
+            // Stufe 53: Admins löschen die Community (auflösen für alle).
+            space.selfAdmin && canUse('communityDissolve') ? action('delete', t('community_delete'), () => communityDeleteDialog(space, list), false, ' danger community-delete') : null,
+          )
+        : null,
     ),
   ];
 }
@@ -11077,7 +11428,8 @@ function communityEntryRow(space, e, g, manage) {
   return h(
     'div',
     { class: 'chat-row community-chat remote', 'data-remote': r.id },
-    e.announcement ? announcementIcon(40) : avatar(null, 40, e.title, e.key, true),
+    // Stufe 53: Bild einer nicht beigetretenen Gruppe (MeshUp: Vorschaubild aus dem Stand, Netz: Bild laut Bridge).
+    e.announcement ? announcementIcon(40) : avatar(r.avatarId ?? null, 40, e.title, e.key, true),
     h(
       'div',
       { class: 'body' },
@@ -11530,10 +11882,75 @@ function communityMemberMenu(space, m, anchor) {
       mesh && m.invited && canUse('communityInvites')
         ? h('button', { class: 'danger community-invite-revoke', onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? 'community_invite_hide' : 'community_invite_revoke'))
         : null,
+      // Stufe 53: Admins – „Aus Community entfernen“ (MeshUp; Netze mit remove, Bridge-Link 1.29).
+      canUse('communityRemove') && MeshCommunities.memberRemovable(space, COMM.members.get(space.id)?.r, m)
+        ? h('button', { class: 'danger community-member-remove', onclick: () => communityRemoveMemberDialog(space, m) }, t('community_remove_member'))
+        : null,
     ),
     anchor,
     false,
   );
+}
+
+/**
+ * Stufe 53: „Aus Community entfernen“ mit Rückfrage – bei MeshUp „Auch aus N Gruppen der Community entfernen“ (wo ich Admin bin,
+ * „community“ removeInfo) und „Erneuten Beitritt sperren“; bei Netzen „member“ kick am space über das Handy.
+ */
+async function communityRemoveMemberDialog(space, m) {
+  closeFloating();
+  const mesh = MeshCommunities.isMesh(space);
+  let info = { groups: 0, ban: false };
+  try {
+    info = await api.rpc('community', { action: 'removeInfo', chat: space.id, member: m.key });
+  } catch (e) {
+    toast(t('community_remove_member_failed', { name: m.name, reason: errorText(e) }));
+    return;
+  }
+  const groups = h('input', { type: 'checkbox', class: 'community-remove-groups' });
+  groups.checked = true;
+  const ban = h('input', { type: 'checkbox', class: 'community-remove-ban' });
+  const body = [h('p', { class: 'info-sub' }, t(mesh ? 'community_remove_member_text_mesh' : 'community_remove_member_text_net', { name: m.name }))];
+  if (mesh && info.groups > 0) body.push(h('label', { class: 'set-check' }, groups, h('span', {}, t('community_remove_member_groups', { count: info.groups }))));
+  if (mesh && info.ban) body.push(h('label', { class: 'set-check' }, ban, h('span', {}, t('community_remove_member_ban'))));
+  communityFormDialog(t('community_remove_member_title', { name: m.name, community: communityName(space) }), body, t('community_remove_member_confirm'), async () => {
+    try {
+      const r = await communityRpc({ action: 'removeMember', chat: space.id, member: m.key, groups: mesh && info.groups > 0 && groups.checked === true, ban: mesh && ban.checked === true });
+      if (!r?.pending) toast(t('community_remove_member_done', { name: m.name }));
+      loadCommunityMembers(space.id);
+      return true;
+    } catch (e) {
+      toast(t('community_remove_member_failed', { name: m.name, reason: errorText(e) }));
+      return false;
+    }
+  });
+}
+
+/** Stufe 53: „Community löschen“ (nur Admins) – Rückfrage mit Erklärung wie in der App, dann „community“ dissolve. */
+function communityDeleteDialog(space, list) {
+  const linked = (list || []).filter((e) => !e.announcement).length;
+  const body = [h('p', { class: 'info-sub community-delete-text' }, t('community_delete_text'))];
+  if (linked > 0) body.push(h('p', { class: 'info-sub community-delete-groups' }, t('community_delete_groups', { count: linked })));
+  communityFormDialog(t('community_delete_title', { name: communityName(space) }), body, t('community_delete_confirm'), async () => {
+    try {
+      await api.rpc('community', { action: 'dissolve', chat: space.id });
+      renderSidebar();
+      return true;
+    } catch (e) {
+      toast(t('community_delete_failed', { reason: errorText(e) }));
+      return false;
+    }
+  });
+}
+
+/** Stufe 53: aufgelöste Community aus der Liste nehmen („community“ dismiss). */
+async function dismissCommunity(space) {
+  try {
+    await api.rpc('community', { action: 'dismiss', chat: space.id });
+    COMM.page = null;
+    renderSidebar();
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 /** Eigene MeshUp-Einladung an m zurückziehen bzw. „Abgelehnt“ ausblenden (Stufe 51, „community“ inviteRevoke). */
@@ -19590,8 +20007,9 @@ async function reactorsDialog(m) {
         h(
           'div',
           { class: 'info-row' },
-          avatar(null, 36, x.name, x.key),
-          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
+          // Ankündigungsgruppe: Reaktionen der anderen nur als Zähler (others) – ohne Gesicht, mit Gruppensymbol.
+          x.others ? avatar(null, 36, '', null, true) : avatar(null, 36, x.name, x.key),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.others ? t('others_members', { count: x.others }) : x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
           h('span', { class: 'info-emoji' }, reactionGlyph(x)),
         ),
       ),
@@ -19914,6 +20332,15 @@ function votesCard(o, most) {
         h('span', { class: 'info-sub' }, voteTime(v.at)),
       ),
     ),
+    // Ankündigungsgruppe: Stimmen der anderen nur als Zahl (others) – eine Zeile ohne Zeit (votes-others, nicht votes-row: deren Zeit läuft mit).
+    o.others > 0
+      ? h(
+          'div',
+          { class: 'votes-others' },
+          avatar(null, 36, '', null, true),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, t('others_members', { count: o.others }))),
+        )
+      : null,
   );
 }
 
@@ -27506,6 +27933,8 @@ async function storyPrivacyDialog(onChange = () => {}) {
  *    Ungelesen-Zahl). Ein gewählter Netz-Chip gilt statt des Filters; ein zweiter Klick nimmt ihn zurück.
  *  - Eigene Listen (Stufe 45, chatlists.js): nach „Gruppen“ ein Chip je Liste; gewählt ist der Filter „list:<ID>“ (gemerkt wie
  *    die übrigen) – er zeigt die Chats, deren lists die ID nennt. Gibt es die Liste nicht (mehr), gilt „Alle“ ([activeFilter]).
+ *  - Ab Stufe 54 stehen Ungelesen, Favoriten, Gruppen und die Listen in einer Reihenfolge vom Handy (chatlists.js chipOrder);
+ *    eingebaute lassen sich ausblenden – ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
  */
 (function (root, factory) {
   const rules = factory();
@@ -27516,6 +27945,10 @@ async function storyPrivacyDialog(onChange = () => {}) {
   const FILTERS = Object.freeze(['all', 'unread', 'favorites', 'groups']);
   /** Filter einer eigenen Liste: „list:“ und ihre ID. */
   const LIST_PREFIX = 'list:';
+  /** Schlüssel der eingebauten Filter in der Reihenfolge vom Handy (Stufe 54, devices.ChatFilterOrder): „unread“ → „@unread“. */
+  const keyOf = (filter) => (FILTERS.includes(filter) && filter !== 'all' ? `@${filter}` : null);
+  /** Umkehrung: „@unread“ → „unread“ (oder null). */
+  const builtinOf = (key) => (typeof key === 'string' && key.startsWith('@') && keyOf(key.slice(1)) === key ? key.slice(1) : null);
 
   /** ID der Liste im Filter (oder null). */
   function listOf(filter) {
@@ -27529,11 +27962,12 @@ async function storyPrivacyDialog(onChange = () => {}) {
 
   /**
    * Filter, der wirklich gilt: Eine Liste nur, solange es sie gibt (lists = Listen vom Handy; null = noch nicht geladen – dann
-   * bleibt sie, die Chats tragen ihre Listen ohnehin), sonst „Alle“.
+   * bleibt sie, die Chats tragen ihre Listen ohnehin), ein eingebauter nur, solange er nicht ausgeblendet ist (hidden =
+   * Schlüssel wie „@groups“, Stufe 54), sonst „Alle“.
    */
-  function activeFilter(filter, lists) {
+  function activeFilter(filter, lists, hidden = []) {
     const id = listOf(filter);
-    if (!id) return FILTERS.includes(filter) ? filter : 'all';
+    if (!id) return FILTERS.includes(filter) && !(Array.isArray(hidden) && hidden.includes(keyOf(filter))) ? filter : 'all';
     if (lists == null) return filter;
     return (Array.isArray(lists) ? lists : []).some((l) => l?.id === id) ? filter : 'all';
   }
@@ -27606,7 +28040,7 @@ async function storyPrivacyDialog(onChange = () => {}) {
     return net && networks(chats).some((n) => n.network === net) ? net : null;
   }
 
-  return Object.freeze({ FILTERS, LIST_PREFIX, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
+  return Object.freeze({ FILTERS, LIST_PREFIX, keyOf, builtinOf, listOf, isFilter, activeFilter, visible, archiveSummary, archiveCount, unreadCount, railUnread, networks, activeNet });
 });
 
 
@@ -28017,8 +28451,13 @@ function runChatAction(id, en, at = null) {
  * ChatListEditScreen.kt; data.ChatLists auf dem Handy – nur in MeshUp, auf allen eigenen Handys gleich):
  *
  *  - Chips nach „Gruppen“: je Liste Name (Emoji davor) und dezent ihre Farbe (Punkt, gewählt eine Fläche darin); am Ende „+“
- *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“ und „Liste löschen“ (mit Rückfrage).
+ *    („Neue Liste“). Rechtsklick bzw. langes Drücken auf eine Liste: „Liste bearbeiten“, ab Stufe 53 „Nach links“ und „Nach
+ *    rechts“ (Reihenfolge der Chips, „chatListOrder“ – gilt auf allen eigenen Handys) und „Liste löschen“ (mit Rückfrage).
  *    Gewählt ist der Filter „list:<ID>“ (chatlist.js), gemerkt wie die übrigen in localStorage chatFilter.
+ *  - Ab Stufe 54 wie bei WhatsApp alle Chips nach „Alle“ sortierbar (devices.ChatFilterOrder auf dem Handy): Ungelesen,
+ *    Favoriten, Gruppen und die Listen stehen in der Reihenfolge vom Handy (filters.order, [chipOrder]); „Nach links/rechts“
+ *    an jedem dieser Chips ordnet alle gemeinsam („chatFilterOrder“), eingebaute lassen sich über ihr Menü ausblenden
+ *    („chatFilterHide“) – das Menü eines eingebauten und das von „Alle“ blenden sie wieder ein.
  *  - „Neue Liste erstellen“ bzw. „Liste bearbeiten“ in der Seitenleiste (S.sideMode 'listEdit', Gruppenstil der
  *    Einstellungen): Listenname mit Emoji-Knopf und Farbpunkt (zehn feste Farben), „Vorschläge“ (nur beim Erstellen),
  *    „Enthalten“ mit „Personen oder Gruppen hinzufügen“ (alle Chats der Liste) und den gewählten Chats; unten „Liste erstellen“
@@ -28102,7 +28541,86 @@ function runChatAction(id, en, at = null) {
     return { ...(draft.id ? { list: draft.id } : {}), name: cleanName(draft.name), emoji: draft.emoji || null, color: colorName(draft.color), chats };
   }
 
-  return Object.freeze({ COLORS, COLOR_NAMES, DEFAULT_COLOR, MAX_NAME, SUGGESTIONS, colorOf, colorName, cleanName, label, nextColor, suggestions, draftOf, canSave, inList, request });
+  /** Eingebaute Filter in ihrer Standard-Reihenfolge (Schlüssel wie auf dem Handy, devices.ChatFilterOrder). */
+  const BUILTIN_KEYS = Object.freeze(['@unread', '@favorites', '@groups']);
+
+  /** Ausgeblendete eingebaute laut Handy (filters.hidden; ohne filters: keine). */
+  function hiddenOf(filters) {
+    return Array.isArray(filters?.hidden) ? BUILTIN_KEYS.filter((k) => filters.hidden.includes(k)) : [];
+  }
+
+  /**
+   * Alle sortierbaren Chips nach „Alle“ (Schlüssel, ausgeblendete eingeschlossen): die Reihenfolge vom Handy (filters.order,
+   * Stufe 54); was darin fehlt, wie bisher – eingebaute vorn, Listen hinten. Ohne filters (ältere Handys) die eingebauten,
+   * dann die Listen in ihrer Reihenfolge.
+   */
+  function fullOrder(lists, filters) {
+    const ids = (Array.isArray(lists) ? lists : []).map((l) => l.id);
+    const known = new Set([...BUILTIN_KEYS, ...ids]);
+    const out = [];
+    for (const k of Array.isArray(filters?.order) ? filters.order : []) if (known.has(k) && !out.includes(k)) out.push(k);
+    return [...BUILTIN_KEYS.filter((k) => !out.includes(k)), ...out, ...ids.filter((k) => !out.includes(k))];
+  }
+
+  /** Chips nach „Alle“ ohne die ausgeblendeten: [{key, builtin: 'unread'}] bzw. [{key, list}]. */
+  function chipOrder(lists, filters) {
+    const byId = new Map((Array.isArray(lists) ? lists : []).map((l) => [l.id, l]));
+    const hidden = hiddenOf(filters);
+    return fullOrder(lists, filters)
+      .filter((k) => !hidden.includes(k))
+      .map((k) => (BUILTIN_KEYS.includes(k) ? { key: k, builtin: k.slice(1) } : { key: k, list: byId.get(k) }));
+  }
+
+  /**
+   * „Nach links“ (delta -1) bzw. „Nach rechts“ (+1) für den Chip key (Stufe 54): die ganze neue Reihenfolge (order = alle
+   * Schlüssel, ausgeblendete eingeschlossen) – der Chip springt am sichtbaren Nachbarn vorbei; null = geht nicht (am Rand,
+   * ausgeblendet, unbekannt).
+   */
+  function movedKey(order, hidden, key, delta) {
+    const full = Array.isArray(order) ? order : [];
+    const off = new Set(Array.isArray(hidden) ? hidden : []);
+    const shown = full.filter((k) => !off.has(k));
+    const from = shown.indexOf(key);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= shown.length || to === from) return null;
+    const rest = full.filter((k) => k !== key);
+    rest.splice(rest.indexOf(shown[to]) + (delta > 0 ? 1 : 0), 0, key);
+    return rest;
+  }
+
+  /** Reihenfolge nach „Nach links“ (delta -1) bzw. „Nach rechts“ (+1) für Liste id: IDs aller Listen; null = geht nicht (am Rand). */
+  function moved(lists, id, delta) {
+    const ids = (Array.isArray(lists) ? lists : []).map((l) => l.id);
+    const from = ids.indexOf(id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length || to === from) return null;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    return ids;
+  }
+
+  return Object.freeze({
+    COLORS,
+    COLOR_NAMES,
+    DEFAULT_COLOR,
+    MAX_NAME,
+    SUGGESTIONS,
+    BUILTIN_KEYS,
+    colorOf,
+    colorName,
+    cleanName,
+    label,
+    nextColor,
+    suggestions,
+    draftOf,
+    canSave,
+    inList,
+    request,
+    moved,
+    hiddenOf,
+    fullOrder,
+    chipOrder,
+    movedKey,
+  });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
@@ -28114,6 +28632,10 @@ function addChatListIcons() {
     listAdd: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
     boxOn: 'M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
     boxOff: 'M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z',
+    listLeft: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+    listRight: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+    eyeOff:
+      'M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78 3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z',
   });
 }
 
@@ -28128,15 +28650,20 @@ function hTint(color, tag, attrs, ...children) {
 async function loadChatLists() {
   if (!canUse('chatLists')) return;
   try {
-    onChatListsEvent((await api.rpc('chatLists')).lists);
+    const r = await api.rpc('chatLists');
+    onChatListsEvent(r.lists, r.filters);
   } catch {
     // Beim nächsten Ereignis „chatLists“ bzw. Verbinden noch einmal.
   }
 }
 
-/** Listen vom Handy (Antwort bzw. Ereignis „chatLists“): Chips und Liste nachziehen; die offene Seite einer gelöschten schließt. */
-function onChatListsEvent(lists) {
+/**
+ * Listen vom Handy (Antwort bzw. Ereignis „chatLists“): Chips und Liste nachziehen; die offene Seite einer gelöschten schließt.
+ * filters (ab Stufe 54): Reihenfolge aller Chips nach „Alle“ und ausgeblendete eingebaute – ältere Handys schicken keine.
+ */
+function onChatListsEvent(lists, filters = null) {
   S.chatLists = Array.isArray(lists) ? lists : [];
+  S.chatFilters = filters && typeof filters === 'object' ? filters : null;
   if (S.sideMode === 'listEdit' && S.listDraft?.id && !S.chatLists.some((l) => l.id === S.listDraft.id)) {
     closeChatListEditor();
     return;
@@ -28149,27 +28676,39 @@ function shownChatLists() {
   return canUse('chatLists') && Array.isArray(S.chatLists) ? S.chatLists : [];
 }
 
-/** Chips der eigenen Listen; on = gewählt (Filter „list:<ID>“). */
-function chatListChips(active) {
-  return shownChatLists().map((l) => {
-    const on = active === MeshChatList.LIST_PREFIX + l.id;
-    return hTint(
-      MeshChatLists.colorOf(l.color),
-      'button',
-      {
-        class: `chip list-chip${on ? ' on' : ''}`,
-        'aria-pressed': String(on),
-        'data-list': l.id,
-        onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
-        oncontextmenu: (e) => {
-          e.preventDefault();
-          openChatListChipMenu(l, e);
-        },
+/** Kann das Handy alle Chips gemeinsam ordnen und eingebaute ausblenden (Stufe 54)? */
+const canOrderAllChips = () => canUse('chatFilters') && canUse('chatLists');
+
+/** Reihenfolge aller Chips nach „Alle“ und die ausgeblendeten – wie die Chips sie gerade zeigen. */
+function chatFiltersNow() {
+  const filters = canOrderAllChips() ? S.chatFilters : null;
+  return { order: MeshChatLists.fullOrder(shownChatLists(), filters), hidden: MeshChatLists.hiddenOf(filters) };
+}
+
+/** Chips nach „Alle“ (chatlist.js/app.js filterChips): eingebaute und Listen in ihrer Reihenfolge, ohne ausgeblendete. */
+function chatFilterEntries() {
+  return MeshChatLists.chipOrder(shownChatLists(), canOrderAllChips() ? S.chatFilters : null);
+}
+
+/** Chip einer eigenen Liste; active = gewählter Filter (on bei „list:<ID>“). */
+function chatListChip(l, active) {
+  const on = active === MeshChatList.LIST_PREFIX + l.id;
+  return hTint(
+    MeshChatLists.colorOf(l.color),
+    'button',
+    {
+      class: `chip list-chip${on ? ' on' : ''}`,
+      'aria-pressed': String(on),
+      'data-list': l.id,
+      onclick: () => setChatFilter(on ? 'all' : MeshChatList.LIST_PREFIX + l.id),
+      oncontextmenu: (e) => {
+        e.preventDefault();
+        openChatListChipMenu(l, e);
       },
-      on ? icon('check', 'chip-icon') : l.emoji ? null : h('span', { class: 'list-dot' }),
-      h('span', {}, MeshChatLists.label(l)),
-    );
-  });
+    },
+    on ? icon('check', 'chip-icon') : l.emoji ? null : h('span', { class: 'list-dot' }),
+    h('span', {}, MeshChatLists.label(l)),
+  );
 }
 
 /** „+“ am Ende der Chips: „Neue Liste“ (gesperrt mit Hinweis, solange das Handy keine Listen kennt). */
@@ -28179,30 +28718,27 @@ function newChatListChip() {
   return h('button', { class: 'chip chip-add', id: 'chip-new-list', title, 'aria-label': title, disabled: !ok || !S.app?.connected, onclick: () => openChatListEditor() }, icon('add', 'chip-icon'));
 }
 
-/** Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, löschen. */
-function openChatListChipMenu(list, e) {
-  closeFloating();
-  const item = (iconName, label, run, danger = false) =>
-    h(
-      'button',
-      {
-        role: 'menuitem',
-        class: danger ? 'danger' : null,
-        disabled: !S.app?.connected,
-        onclick: () => {
-          closeFloating();
-          run();
-        },
+/** Eintrag eines Chip-Menüs (schließt das Menü und führt run aus); off = gesperrt. */
+function chipMenuItem(iconName, label, run, { danger = false, off = false, action = null } = {}) {
+  return h(
+    'button',
+    {
+      role: 'menuitem',
+      class: danger ? 'danger' : null,
+      'data-action': action,
+      disabled: !S.app?.connected || off,
+      onclick: () => {
+        closeFloating();
+        run();
       },
-      icon(iconName),
-      h('span', {}, label),
-    );
-  const menu = h(
-    'div',
-    { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
-    item('edit', t('list_edit'), () => openChatListEditor(list.id)),
-    item('delete', t('list_delete'), () => confirmDeleteChatList(list), true),
+    },
+    icon(iconName),
+    h('span', {}, label),
   );
+}
+
+/** Menü an einem Chip zeigen: am Mauszeiger (Rechtsklick) bzw. unter dem Chip anchor; Escape schließt. */
+function showChipMenu(menu, e, anchor) {
   menu.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
       ev.preventDefault();
@@ -28210,8 +28746,142 @@ function openChatListChipMenu(list, e) {
     }
   });
   if (e && e.button === 2) placeAtPoint(menu, { x: e.clientX, y: e.clientY });
-  else placeNear(menu, e?.currentTarget || document.querySelector(`.list-chip[data-list="${list.id}"]`), false);
+  else placeNear(menu, e?.currentTarget || anchor, false);
   menu.focus({ preventScroll: true });
+}
+
+/** „Nach links“ und „Nach rechts“ für den Chip key (Stufe 54: alle Chips nach „Alle“ gemeinsam). */
+function chipMoveItems(key) {
+  const now = chatFiltersNow();
+  return [
+    chipMenuItem('listLeft', t('list_move_left'), () => moveChatFilter(key, -1), { off: !MeshChatLists.movedKey(now.order, now.hidden, key, -1), action: 'left' }),
+    chipMenuItem('listRight', t('list_move_right'), () => moveChatFilter(key, 1), { off: !MeshChatLists.movedKey(now.order, now.hidden, key, 1), action: 'right' }),
+  ];
+}
+
+/** „„Gruppen“ einblenden“ je ausgeblendetem eingebauten Filter (Stufe 54). */
+function chipShowItems() {
+  return chatFiltersNow().hidden.map((k) =>
+    chipMenuItem('eye', t('filter_show', { name: t(`filter_${MeshChatList.builtinOf(k)}`) }), () => setChatFilterHidden(k, false), { action: `show:${k}` }),
+  );
+}
+
+/**
+ * Rechtsklick bzw. langes Drücken auf einen Listen-Chip: bearbeiten, nach links bzw. rechts (Stufe 53 unter den Listen, ab
+ * Stufe 54 unter allen Chips nach „Alle“), löschen.
+ */
+function openChatListChipMenu(list, e) {
+  closeFloating();
+  addChatListIcons();
+  let moves = [];
+  if (canOrderAllChips()) moves = chipMoveItems(list.id);
+  else if (canUse('chatListOrder') && shownChatLists().length > 1) {
+    moves = [
+      chipMenuItem('listLeft', t('list_move_left'), () => moveChatList(list.id, -1), { off: !MeshChatLists.moved(shownChatLists(), list.id, -1), action: 'left' }),
+      chipMenuItem('listRight', t('list_move_right'), () => moveChatList(list.id, 1), { off: !MeshChatLists.moved(shownChatLists(), list.id, 1), action: 'right' }),
+    ];
+  }
+  const menu = h(
+    'div',
+    { class: 'menu with-icons list-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': list.name, 'data-list': list.id },
+    chipMenuItem('edit', t('list_edit'), () => openChatListEditor(list.id), { action: 'edit' }),
+    ...moves,
+    chipMenuItem('delete', t('list_delete'), () => confirmDeleteChatList(list), { danger: true, action: 'delete' }),
+  );
+  showChipMenu(menu, e, document.querySelector(`.list-chip[data-list="${list.id}"]`));
+}
+
+/**
+ * Rechtsklick auf „Ungelesen“, „Favoriten“ bzw. „Gruppen“ (ab Stufe 54; ältere Handys: kein Menü): nach links bzw. rechts,
+ * ausblenden und – falls andere ausgeblendet sind – diese wieder einblenden.
+ */
+function openFilterChipMenu(key, e) {
+  if (!canOrderAllChips()) return;
+  e?.preventDefault();
+  closeFloating();
+  addChatListIcons();
+  const builtin = MeshChatList.builtinOf(key);
+  const shows = chipShowItems();
+  const menu = h(
+    'div',
+    { class: 'menu with-icons filter-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': t(`filter_${builtin}`), 'data-filter': builtin },
+    ...chipMoveItems(key),
+    chipMenuItem('eyeOff', t('filter_hide'), () => setChatFilterHidden(key, true), { action: 'hide' }),
+    shows.length ? h('div', { class: 'menu-sep', role: 'separator' }) : null,
+    ...shows,
+  );
+  showChipMenu(menu, e, document.querySelector(`#chat-filters .chip[data-filter="${builtin}"]`));
+}
+
+/** Rechtsklick auf „Alle“ (ab Stufe 54): ausgeblendete eingebaute wieder einblenden – ohne ausgeblendete kein Menü. */
+function openAllChipMenu(e) {
+  if (!canOrderAllChips()) return;
+  const shows = chipShowItems();
+  if (!shows.length) return;
+  e?.preventDefault();
+  closeFloating();
+  addChatListIcons();
+  const menu = h('div', { class: 'menu with-icons filter-chip-menu', role: 'menu', tabindex: '-1', 'aria-label': t('filter_all'), 'data-filter': 'all' }, ...shows);
+  showChipMenu(menu, e, document.querySelector('#chat-filters .chip[data-filter="all"]'));
+}
+
+/**
+ * Liste eine Stelle nach links bzw. rechts (Stufe 53, „chatListOrder“): gleich hier umgestellt, das Handy bestätigt mit dem
+ * Ereignis „chatLists“ (und gleicht die anderen eigenen Handys ab). Ab Stufe 54 wie jeder Chip ([moveChatFilter]).
+ */
+async function moveChatList(id, delta) {
+  if (canOrderAllChips()) return moveChatFilter(id, delta);
+  const order = MeshChatLists.moved(shownChatLists(), id, delta);
+  if (!order) return undefined;
+  const before = S.chatLists;
+  S.chatLists = order.map((x) => before.find((l) => l.id === x)).filter(Boolean);
+  renderChatList();
+  try {
+    await api.rpc('chatListOrder', { lists: order });
+  } catch (e) {
+    S.chatLists = before;
+    renderChatList();
+    toast(errorText(e));
+  }
+  return undefined;
+}
+
+/**
+ * Chip key (eingebauter „@unread“ … bzw. ID einer Liste) eine Stelle nach links bzw. rechts (Stufe 54, „chatFilterOrder“ mit
+ * der ganzen Reihenfolge): gleich hier umgestellt, das Handy bestätigt mit „chatLists“ und gleicht die anderen Handys ab.
+ */
+async function moveChatFilter(key, delta) {
+  const now = chatFiltersNow();
+  const order = MeshChatLists.movedKey(now.order, now.hidden, key, delta);
+  if (!order) return;
+  const before = S.chatFilters;
+  S.chatFilters = { order, hidden: now.hidden };
+  renderChatList();
+  try {
+    await api.rpc('chatFilterOrder', { order });
+  } catch (e) {
+    S.chatFilters = before;
+    renderChatList();
+    toast(errorText(e));
+  }
+}
+
+/**
+ * Eingebauten Filter key aus- bzw. einblenden (Stufe 54, „chatFilterHide“) – auf allen eigenen Handys. Ist er gerade gewählt,
+ * gilt „Alle“ (chatlist.js activeFilter).
+ */
+async function setChatFilterHidden(key, hidden) {
+  const now = chatFiltersNow();
+  const before = S.chatFilters;
+  S.chatFilters = { order: now.order, hidden: hidden ? [...new Set([...now.hidden, key])] : now.hidden.filter((k) => k !== key) };
+  renderChatList();
+  try {
+    await api.rpc('chatFilterHide', { filter: key, hidden });
+  } catch (e) {
+    S.chatFilters = before;
+    renderChatList();
+    toast(errorText(e));
+  }
 }
 
 /** „„Familie“ löschen?“ – die Chats bleiben, nur die Liste geht (auch auf den Handys). */
@@ -31749,7 +32419,7 @@ callMediaReady();
 // ---- src/renderer/app.js ----
 'use strict';
 /* global onLiveMapEvent, loadLiveMap, openMapView, openLiveMap, liveRunning, MeshLinks, MeshTextFormat, MeshI18n, MeshVoiceWave, callButtons, joinBanner, refreshCallHead, onCallMessage, onCallDisconnected, onCallSnapshot,
-   callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, renderScheduledBar,
+   callLayerOpen, minimizeCall, showStarred, starredSidebar, refreshStarred, applyChatExtras, renderPinBar, viewOnceEl, viewOnceElsewhereEl, netInviteEl, inviteLinkEl, MeshNetInvite, renderScheduledBar,
    openSendMenu, videoBox, sweepVideos, pauseVideos, MeshPhoneCompat, pollMessages, locationRequestEl, requestLiveLocation, canRequestLiveLocation, cardEl, cardPreview, openMessageInfo,
    musicEl, isAudioFile, pauseMusic, musicPreview, toggleEmojiPanel, openReactionPicker, attachEmojiSuggest, updateEmojiSuggest, hideEmojiSuggest, emojiUsed,
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
@@ -31760,7 +32430,7 @@ callMediaReady();
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
-   chatListChips, newChatListChip, chatListEditSidebar, loadChatLists, onChatListsEvent, closeChatListEditor, openChatListEditor */
+   chatListChip, chatFilterEntries, chatFiltersNow, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists, onChatListsEvent, closeChatListEditor, openChatListEditor */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -31996,6 +32666,8 @@ const S = {
   netFilter: storedNetFilter(),
   /** Eigene Listen vom Handy (Stufe 45, chatlists.js): [{id, name, emoji, color, chats}]; null = noch nicht geladen. */
   chatLists: null,
+  /** Stufe 54: Reihenfolge aller Filter-Chips nach „Alle“ und ausgeblendete eingebaute ({order, hidden}, chatlists.js). */
+  chatFilters: null,
   /** Entwurf der Seite „Neue Liste erstellen“ bzw. „Liste bearbeiten“ (S.sideMode 'listEdit', chatlists.js). */
   listDraft: null,
   query: '',
@@ -32746,20 +33418,27 @@ function filterChips() {
   const net = MeshChatList.activeNet(S.chats, S.netFilter);
   const unread = MeshChatList.unreadCount(S.chats);
   const filter = chatFilterNow();
-  const chip = (on, label, count, onclick, iconName = null) =>
+  const chip = (on, label, count, onclick, iconName = null, attrs = {}) =>
     h(
       'button',
-      { class: `chip${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick },
+      { class: `chip${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick, ...attrs },
       on ? icon('check', 'chip-icon') : iconName ? icon(iconName, 'chip-icon') : null,
       h('span', {}, label),
       count > 0 ? h('span', { class: 'chip-count' }, count > 99 ? '99+' : String(count)) : null,
     );
   return [
-    ...[['all', t('filter_all')], ['unread', t('filter_unread')], ['favorites', t('filter_favorites')], ['groups', t('filter_groups')]].map(([key, label]) =>
-      chip(filter === key && !net, label, key === 'unread' ? unread : 0, () => setChatFilter(key)),
+    // „Alle“ immer vorn; Rechtsklick blendet ausgeblendete wieder ein (Stufe 54, chatlists.js).
+    chip(filter === 'all' && !net, t('filter_all'), 0, () => setChatFilter('all'), null, { 'data-filter': 'all', oncontextmenu: (e) => openAllChipMenu(e) }),
+    // Danach Ungelesen, Favoriten, Gruppen und die eigenen Listen (Stufe 45) – ab Stufe 54 in der Reihenfolge vom Handy, ohne
+    // ausgeblendete; Rechtsklick: nach links/rechts, ausblenden (chatlists.js). Am Ende „+“ („Neue Liste“).
+    ...chatFilterEntries().map((e) =>
+      e.list
+        ? chatListChip(e.list, net ? null : filter)
+        : chip(filter === e.builtin && !net, t(`filter_${e.builtin}`), e.builtin === 'unread' ? unread : 0, () => setChatFilter(e.builtin), null, {
+            'data-filter': e.builtin,
+            oncontextmenu: (ev) => openFilterChipMenu(e.key, ev),
+          }),
     ),
-    // Stufe 45: eigene Listen nach „Gruppen“ (chatlists.js), am Ende „+“ („Neue Liste“).
-    ...chatListChips(net ? null : filter),
     ...MeshChatList.networks(S.chats).map((n) => chip(net === n.network, n.label, n.unread, () => setChatFilter(MeshChatList.listOf(filter) ? 'all' : filter, net === n.network ? null : n.network), 'bridge')),
     newChatListChip(),
   ];
@@ -32770,7 +33449,7 @@ function filterChips() {
  * (vor Stufe 45) kennen keine Listen.
  */
 function chatFilterNow() {
-  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : []);
+  return MeshChatList.activeFilter(S.filter, canUse('chatLists') ? S.chatLists : [], chatFiltersNow().hidden);
 }
 
 /** Chips nur neu bauen, wenn sich ihr Stand ändert (Zahlen, Netze) – die Chatliste kommt bei jedem Ereignis. */
@@ -32782,8 +33461,9 @@ function refreshFilterChips() {
     MeshChatList.activeNet(S.chats, S.netFilter),
     MeshChatList.unreadCount(S.chats),
     MeshChatList.networks(S.chats),
-    // Stufe 45: die eigenen Listen, ob das Handy sie kann und ob es verbunden ist („+“).
+    // Stufe 45: die eigenen Listen, ob das Handy sie kann und ob es verbunden ist („+“); Stufe 54: Reihenfolge, ausgeblendete.
     canUse('chatLists') ? S.chatLists : null,
+    canUse('chatFilters') ? S.chatFilters : null,
     !!S.app?.connected,
     S.app?.phoneApi ?? null,
   ]);
@@ -35052,6 +35732,14 @@ function bubbleEl(m, showSender) {
   };
   if (m.deleted) {
     add(h('div', { class: 'text deleted' }, m.outgoing ? t('deleted_mine') : t('deleted'), metaSpace()), metaEl(m));
+  } else if (m.viewOnceElsewhere) {
+    // Einmal-Ansicht, die nur am Handy aufgeht (Stufe 52, Bridge-Link 1.28; extras.js).
+    add(viewOnceElsewhereEl(m), metaEl(m));
+  } else if (m.netInvite) {
+    // Einladung in eine Gruppe eines Netzes als Karte (Stufe 52, Bridge-Link 1.28; extras.js); ältere Handys schicken nur den Text.
+    bubble.classList.add('card-bubble');
+    metaPad();
+    add(netInviteEl(m), metaEl(m));
   } else if (m.viewOnce) {
     // „Einmal ansehen“ (extras.js): nur ein Platzhalter, geöffnet wird auf dem Handy.
     add(viewOnceEl(m), metaEl(m));
@@ -35105,7 +35793,9 @@ function bubbleEl(m, showSender) {
     add(stickerPackEl(m), metaEl(m));
   } else {
     if (m.link) add(linkCardEl(m));
-    add(caption(m.text || ''), metaEl(m));
+    // Einladungslink des Netzes (Stufe 52, netCaps.inviteLinks): darunter „Gruppe beitreten“ (extras.js).
+    const inviteLink = !m.outgoing && m.kind === KIND.TEXT ? MeshNetInvite.linkIn(m.text, currentChat()?.netCaps?.inviteLinks) : null;
+    add(caption(m.text || ''), inviteLink ? inviteLinkEl(m, inviteLink) : null, metaEl(m));
   }
   return bubble;
 }
@@ -36099,7 +36789,8 @@ function renderComposer() {
   }
   // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis; seit Stufe 49
   // in Netz-Chats ohne Schreibrecht wie in der App – wer schreiben darf bzw. die Stufen (communities.js writeNotice).
-  const notice = chat && !recording ? MeshCommunities.writeNotice(chat) : null;
+  // Seit Stufe 52: im Thread einer Ankündigungsgruppe mit threadReplies die Eingabe (Kommentare, Bridge-Link 1.28).
+  const notice = chat && !recording ? MeshCommunities.writeNotice(chat, { inThread: !!threadRootNow() }) : null;
   if (notice) {
     const old = document.getElementById('input');
     if (old && !S.editing) saveDraftOf(draftKey(), old);
@@ -36576,8 +37267,8 @@ function onEvent(m) {
   } else if (m.e === 'stickers') {
     stickersChanged();
   } else if (m.e === 'chatLists') {
-    // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite.
-    onChatListsEvent(m.lists);
+    // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite; ab Stufe 54 mit der Reihenfolge aller Chips.
+    onChatListsEvent(m.lists, m.filters);
   } else if (m.e === 'communityInvites') {
     // Stufe 51: Einladungen zu Communitys (communities.js) – oben in der Leiste, Zähler am Symbol.
     onCommunityInvitesEvent(m.invites);
