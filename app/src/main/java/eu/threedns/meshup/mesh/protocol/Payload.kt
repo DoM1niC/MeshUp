@@ -109,6 +109,12 @@ sealed class Payload {
          * öffnen). Nur in Einzelchats zwischen Hauptidentitäten.
          */
         val communityInvite: CommunityInvitation? = null,
+        /**
+         * Einladung in eine Gruppe bzw. Community eines Netzes (Bridge-Link 1.28, groupinvite.v1, networks.NetGroupInvites): Die App
+         * zeigt eine Karte mit „Beitreten“ (net-cmd join_invite). [text] ist der Hinweis der Bridge für ältere Versionen – sie
+         * überlesen das Feld. Nur vom Gateway (aus Netz-Chats); die App schickt es nie.
+         */
+        val groupInvite: GroupInviteInfo? = null,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -1073,6 +1079,11 @@ sealed class Payload {
          * geht mit NetChatGone). Das Gateway schickt sie nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES.
          */
         val invite: NetInvite? = null,
+        /**
+         * In Threads darf ich trotz [readOnly] antworten (Bridge-Link 1.28, threadreplies.v1, networks.NetWriteAccess): Kommentare in
+         * der Ankündigungsgruppe einer WhatsApp-Community. Nur zusammen mit readOnly true.
+         */
+        val threadReplies: Boolean = false,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */
@@ -1581,6 +1592,30 @@ data class CustomEmoji(
     @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
     val animated: Boolean = false,
 )
+
+/**
+ * Einladung in eine Gruppe bzw. Community eines Netzes ([Payload.Message.groupInvite], Bridge-Link 1.28 groupinvite.v1): [jid] und
+ * [code] nur zum Weiterreichen an join_invite, [expiresAt] Ablauf (ms, 0 = unbekannt), [name] der Gruppe, [inviter] = Kennung des
+ * Einladenden im Netz, [parent] = Community, [caption] = Text des Einladenden, [thumbnail] = kleines Bild der Gruppe.
+ */
+@Serializable
+data class GroupInviteInfo(
+    val jid: String,
+    val code: String,
+    val expiresAt: Long = 0,
+    val name: String? = null,
+    val inviter: String? = null,
+    val parent: Boolean = false,
+    val caption: String? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val thumbnail: ByteArray? = null,
+) {
+    // Von Hand: [thumbnail] ist ein Array (nach Inhalt vergleichen).
+    override fun equals(other: Any?): Boolean = other is GroupInviteInfo && jid == other.jid && code == other.code &&
+        expiresAt == other.expiresAt && name == other.name && inviter == other.inviter && parent == other.parent &&
+        caption == other.caption && thumbnail.contentEquals(other.thumbnail)
+
+    override fun hashCode(): Int = listOf(jid, code, expiresAt, name, inviter, parent, caption).hashCode() * 31 + thumbnail.contentHashCode()
+}
 
 @Serializable
 data class LinkPreviewInfo(

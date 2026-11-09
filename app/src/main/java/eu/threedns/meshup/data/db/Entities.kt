@@ -165,6 +165,9 @@ data class ConversationEntity(
     /** Netz-Chat ohne Schreibrecht (Matrix): nötige Stufe für Nachrichten und meine Stufe (NetChat.sendLevel/ownLevel); null = keine. */
     val netSendLevel: Int? = null,
     val netOwnLevel: Int? = null,
+    // ---- Kommentare in Ankündigungsgruppen (NetChat seit threadreplies.v1, Bridge-Link 1.28, networks.NetWriteAccess; MIGRATION_NET_WA_EXTRAS)
+    /** Netz-Chat ohne Schreibrecht ([netReadOnly] true): In Threads darf ich trotzdem antworten (NetChat.threadReplies). */
+    @ColumnInfo(defaultValue = "0") val netThreadReplies: Boolean = false,
 )
 
 /**
@@ -427,6 +430,19 @@ data class MessageEntity(
      * filesDir/emoji, Maße, animiert) – nur in Netz-Chats. null = keine.
      */
     val emojis: String? = null,
+    /**
+     * Einladung in eine Gruppe bzw. Community eines Netzes (Payload.Message.groupInvite, Bridge-Link 1.28, networks.NetGroupInvites
+     * als JSON: JID, Code, Ablauf, Name, Einladender, Community, Text) – die Blase zeigt eine Karte mit „Beitreten“, [mediaPath] ist
+     * das Bild der Gruppe, [text] die Zeile für Chatliste, Suche und Zitate. null = keine.
+     */
+    val netInvite: String? = null,
+    /**
+     * Einmal-Ansicht, die nur im Netz aufgeht (Bridge-Link 1.28, NetNotice „view_once_unavailable“ – WhatsApp schickt sie nicht an
+     * verknüpfte Geräte): Die Blase zeigt [text] („Einmalansicht – nur am Handy in WhatsApp zu öffnen“ bzw. „… von einem anderen
+     * Gerät gesendet“) mit Eins-Symbol im Stil der Einmal-Ansicht (ui.chat.ViewOnceElsewhereContent). Art bleibt TEXT, [viewOnce]
+     * false – es gibt nichts zu öffnen.
+     */
+    @ColumnInfo(defaultValue = "0") val netViewOnceElsewhere: Boolean = false,
 ) {
     // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
     // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
@@ -450,7 +466,8 @@ data class MessageEntity(
             requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
             netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
             mentionsMe == other.mentionsMe && sticker == other.sticker && threadRootId == other.threadRootId &&
-            replyFallback == other.replyFallback && emojis == other.emojis
+            replyFallback == other.replyFallback && emojis == other.emojis && netInvite == other.netInvite &&
+            netViewOnceElsewhere == other.netViewOnceElsewhere
     }
 
     override fun hashCode(): Int {
@@ -506,6 +523,8 @@ data class MessageEntity(
         h = 31 * h + (threadRootId?.hashCode() ?: 0)
         h = 31 * h + replyFallback.hashCode()
         h = 31 * h + (emojis?.hashCode() ?: 0)
+        h = 31 * h + (netInvite?.hashCode() ?: 0)
+        h = 31 * h + netViewOnceElsewhere.hashCode()
         return h
     }
 }

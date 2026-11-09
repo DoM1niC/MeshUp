@@ -86,4 +86,33 @@ class NetWriteAccessTest {
         val withFalse = String(Codec.encodePayload(chat.copy(readOnly = false)), Charsets.ISO_8859_1)
         assertTrue("false ist eine Angabe", withFalse.contains("readOnly"))
     }
+
+    /**
+     * Bridge-Link 1.28 (threadreplies.v1): In der Ankündigungsgruppe dürfen Mitglieder im Thread antworten – dort die Eingabe, in
+     * der Haupt-Timeline der Hinweis. Nur zusammen mit readOnly true; NetChat ist der ganze Stand.
+     */
+    @Test
+    fun threadRepliesOpenTheInputOnlyInThreads() {
+        val cag = NetWriteAccess.copyFrom(group, chat.copy(network = "whatsapp", readOnly = true, sendRole = "admin", threadReplies = true))
+        assertTrue(cag.netThreadReplies)
+        assertTrue(NetWriteAccess.threadReplies(cag))
+        assertEquals(NetWriteAccess.Notice.AdminsOnly, NetWriteAccess.notice(cag))
+        assertTrue(NetWriteAccess.readOnly(cag))
+        assertNull("im Thread die Eingabe", NetWriteAccess.notice(cag, inThread = true))
+        assertFalse(NetWriteAccess.readOnly(cag, inThread = true))
+        // Ohne threadReplies bleibt es auch im Thread beim Hinweis.
+        val plain = NetWriteAccess.copyFrom(group, chat.copy(readOnly = true, sendRole = "admin"))
+        assertFalse(plain.netThreadReplies)
+        assertEquals(NetWriteAccess.Notice.AdminsOnly, NetWriteAccess.notice(plain, inThread = true))
+        // threadReplies ohne readOnly true zählt nicht (die Bridge schickt es nur zusammen).
+        assertFalse(NetWriteAccess.copyFrom(group, chat.copy(readOnly = false, threadReplies = true)).netThreadReplies)
+        assertFalse(NetWriteAccess.copyFrom(group, chat.copy(threadReplies = true)).netThreadReplies)
+        assertFalse(NetWriteAccess.threadReplies(group.copy(netReadOnly = false, netThreadReplies = true)))
+        // Neuer Stand ohne threadReplies: wieder aus.
+        assertFalse(NetWriteAccess.copyFrom(cag, chat.copy(readOnly = true, sendRole = "admin")).netThreadReplies)
+        // Rundreise durch CBOR.
+        val back = Codec.decodePayload(Codec.encodePayload(chat.copy(readOnly = true, threadReplies = true))) as Payload.NetChat
+        assertTrue(back.threadReplies)
+        assertFalse((Codec.decodePayload(Codec.encodePayload(chat)) as Payload.NetChat).threadReplies)
+    }
 }

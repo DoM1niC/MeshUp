@@ -12,6 +12,10 @@ import eu.threedns.meshup.mesh.protocol.Payload
  * verlassen) und sagt bei readOnly, wer schreiben darf: [ROLE_ADMIN], [ROLE_MODERATOR] bzw. bei Matrix die Zahlen. Ohne
  * readOnly-Angabe (ältere Bridge) bleibt es beim Hinweis aus community.v1 – nur Admins senden, und ich bin keiner
  * ([NetCommunity.sendLocked]). Reaktionen und Umfrage-Stimmen bleiben wie bisher (das Netz entscheidet).
+ *
+ * Seit Bridge-Link 1.28 (threadreplies.v1): In der Ankündigungsgruppe einer WhatsApp-Community dürfen Mitglieder Ankündigungen
+ * kommentieren – die Bridge meldet dann neben readOnly auch threadReplies ([ConversationEntity.netThreadReplies]). Im Thread
+ * steht dort die Eingabe, in der Haupt-Timeline bleibt der Hinweis.
  */
 object NetWriteAccess {
     const val ROLE_ADMIN = "admin"
@@ -32,9 +36,13 @@ object NetWriteAccess {
         data object NotAllowed : Notice
     }
 
-    /** Hinweis für den Netz-Chat [c] statt der Eingabeleiste; null = Eingabe (bzw. kein Netz-Chat, Community). */
-    fun notice(c: ConversationEntity?): Notice? {
+    /**
+     * Hinweis für den Netz-Chat [c] statt der Eingabeleiste; null = Eingabe (bzw. kein Netz-Chat, Community). [inThread] = die
+     * Thread-Ansicht – dort steht die Eingabe auch ohne Schreibrecht, wenn das Netz Antworten im Thread erlaubt ([threadReplies]).
+     */
+    fun notice(c: ConversationEntity?, inThread: Boolean = false): Notice? {
         if (c == null || c.type != ConversationType.NETWORK || c.netKind == NetCommunity.KIND_SPACE) return null
+        if (inThread && threadReplies(c)) return null
         return when (c.netReadOnly) {
             null -> Notice.AdminsOnly.takeIf { NetCommunity.sendLocked(c) }
             false -> null
@@ -53,8 +61,14 @@ object NetWriteAccess {
         }
     }
 
-    /** Darf ich im Netz-Chat [c] nicht schreiben (Hinweis statt Eingabe)? */
-    fun readOnly(c: ConversationEntity?): Boolean = notice(c) != null
+    /** Darf ich im Netz-Chat [c] nicht schreiben (Hinweis statt Eingabe)? [inThread] wie bei [notice]. */
+    fun readOnly(c: ConversationEntity?, inThread: Boolean = false): Boolean = notice(c, inThread) != null
+
+    /**
+     * Darf ich im Netz-Chat [c] in Threads antworten, obwohl ich in der Haupt-Timeline nicht schreiben darf (Bridge-Link 1.28,
+     * threadreplies.v1 – Kommentare in der Ankündigungsgruppe)? Nur zusammen mit readOnly true.
+     */
+    fun threadReplies(c: ConversationEntity?): Boolean = c != null && c.netReadOnly == true && c.netThreadReplies
 
     /**
      * Schreibrechte aus [chat] übernehmen (Networks.onChat): genau, was die Bridge sagt – NetChat ist immer der ganze Stand, ohne
@@ -68,6 +82,7 @@ object NetWriteAccess {
             netSendRole = chat.sendRole?.takeIf { ro == true && (it == ROLE_ADMIN || it == ROLE_MODERATOR) },
             netSendLevel = chat.sendLevel?.takeIf { levels },
             netOwnLevel = chat.ownLevel?.takeIf { levels },
+            netThreadReplies = ro == true && chat.threadReplies,
         )
     }
 }

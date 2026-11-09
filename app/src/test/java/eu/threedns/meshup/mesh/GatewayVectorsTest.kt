@@ -445,6 +445,43 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.28: Kommentare in der Ankündigungsgruppe (threadreplies.v1) – readOnly, aber Antworten im Thread erlaubt.
+        add(
+            payload(
+                "net-chat-thread-replies",
+                Payload.NetChat(
+                    chatId = "!cag:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "group",
+                    name = "Sportverein",
+                    announce = true,
+                    defaultSub = true,
+                    readOnly = true,
+                    sendRole = "admin",
+                    threadReplies = true,
+                ),
+            ),
+        )
+        // Bridge-Link 1.28: Einladung in eine WhatsApp-Gruppe als Karte (groupinvite.v1) – text bleibt der Hinweis der Bridge.
+        add(
+            payload(
+                "msg-group-invite",
+                Payload.Message(
+                    id = "\$ZWlubGFkdW5nLWdydXBwZQ:bridge.meshup.invalid",
+                    sentAt = t0,
+                    text = "This invitation to join \"Wandergruppe\" expires at 2026-11-16 10:00:00 +0000 UTC.",
+                    groupInvite = eu.threedns.meshup.mesh.protocol.GroupInviteInfo(
+                        jid = "120363401234567890@g.us",
+                        code = "AbCdEfGh1234",
+                        expiresAt = 1795255200000,
+                        name = "Wandergruppe",
+                        inviter = "227100908883975@lid",
+                        caption = "Wir wandern am Samstag!",
+                        thumbnail = byteArrayOf(-1, -40, -1, -32, 0, 16),
+                    ),
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

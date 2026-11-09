@@ -270,6 +270,10 @@ data class NetCaps(
          */
         fun lookupId(networkCaps: String?): Boolean = flag(networkCaps, "lookupId") ?: false
 
+        /** Liste von Texten aus NetNetwork.caps (etwa „inviteLinks“, Bridge-Link 1.28); leer = fehlt bzw. keine Liste. */
+        fun stringList(networkCaps: String?, key: String): List<String> =
+            (obj(networkCaps)?.get(key) as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
+
         /** Beispiel für die Kennung im Netz (NetNetwork.caps „idHint“, etwa „@name:server“); null = keins. */
         fun idHint(networkCaps: String?): String? = obj(networkCaps)?.let { (it["idHint"] as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }
 

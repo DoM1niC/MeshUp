@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 53
+const val DB_VERSION = 54
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -595,6 +595,19 @@ val MIGRATION_COMMUNITY_INVITES = Migration(52, 53) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_invites_communityId` ON `community_invites` (`communityId`)")
 }
 
+/**
+ * 53 → 54: WhatsApp-Erweiterungen aus Bridge-Link 1.28 – messages.netInvite (Einladung in eine Gruppe als Karte, JSON;
+ * networks.NetGroupInvites), messages.netViewOnceElsewhere (Einmal-Ansicht, die nur am Handy aufgeht) und
+ * conversations.netThreadReplies (in Threads trotz readOnly antworten, Kommentare in Ankündigungsgruppen;
+ * networks.NetWriteAccess). Nur neue Spalten; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetWaExtrasMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_WA_EXTRAS = Migration(53, 54) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netInvite` TEXT")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netViewOnceElsewhere` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netThreadReplies` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -710,6 +723,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_READ_ONLY,
                     MIGRATION_MEMBER_ROLES,
                     MIGRATION_COMMUNITY_INVITES,
+                    MIGRATION_NET_WA_EXTRAS,
                 )
                 .build()
     }
