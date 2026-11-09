@@ -166,6 +166,10 @@
     <string name="net_home_footer">MeshUp-Nachrichten sind Ende-zu-Ende-verschlüsselt; Chats über deine Bridge bis zur Bridge</string>
     <string name="net_chat_notice">Über %1$s: Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge. Tippe für Details.</string>
     <string name="net_channel_read_only">Kanal – nur lesen</string>
+    <!-- Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess) statt der Eingabeleiste; „Nur Admins …“ ist community_admins_only_notice. -->
+    <string name="net_write_mods_only">Nur Admins und Moderatoren können Nachrichten senden</string>
+    <string name="net_write_level">Schreiben erst ab Stufe %1$d – du hast %2$d</string>
+    <string name="net_write_denied">Du darfst in diesem Chat nicht schreiben</string>
     <string name="net_info_contact">Kontaktinfo</string>
     <string name="net_info_group">Gruppeninfo</string>
     <plurals name="net_info_members">

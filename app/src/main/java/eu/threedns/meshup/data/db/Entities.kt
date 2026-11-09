@@ -157,6 +157,14 @@ data class ConversationEntity(
     val description: String? = null,
     /** MeshUp-Gruppe: Nur Admins dürfen senden (Payload.GroupUpdate.announce) – in Ankündigungsgruppen immer. */
     @ColumnInfo(defaultValue = "0") val announce: Boolean = false,
+    // ---- Schreibrechte in Netz-Chats (NetChat seit readonly.v1, Bridge-Link 1.25, networks.NetWriteAccess; MIGRATION_NET_READ_ONLY)
+    /** Netz-Chat: Ich darf hier nicht schreiben (NetChat.readOnly); null = unbekannt (ältere Bridge – dann gilt [netAnnounce]). */
+    val netReadOnly: Boolean? = null,
+    /** Netz-Chat ohne Schreibrecht: wer schreiben darf (NetChat.sendRole, „admin“ bzw. „moderator“); null = keine Rolle genannt. */
+    val netSendRole: String? = null,
+    /** Netz-Chat ohne Schreibrecht (Matrix): nötige Stufe für Nachrichten und meine Stufe (NetChat.sendLevel/ownLevel); null = keine. */
+    val netSendLevel: Int? = null,
+    val netOwnLevel: Int? = null,
 )
 
 /**

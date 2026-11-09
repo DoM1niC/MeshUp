@@ -166,6 +166,10 @@
     <string name="net_home_footer">MeshUp messages are end-to-end encrypted; chats via your bridge up to the bridge</string>
     <string name="net_chat_notice">Via %1$s: MeshUp’s encryption reaches up to your bridge. Tap for details.</string>
     <string name="net_channel_read_only">Channel – read only</string>
+    <!-- Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess) statt der Eingabeleiste; „Nur Admins …“ ist community_admins_only_notice. -->
+    <string name="net_write_mods_only">Only admins and moderators can send messages</string>
+    <string name="net_write_level">Sending needs power level %1$d – you have %2$d</string>
+    <string name="net_write_denied">You can\'t send messages in this chat</string>
     <string name="net_info_contact">Contact info</string>
     <string name="net_info_group">Group info</string>
     <plurals name="net_info_members">

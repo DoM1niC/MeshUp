@@ -703,7 +703,10 @@ class Networks(
             netDefaultSub = c.defaultSub,
             netSelfAdmin = !dm && (c.selfAdmin || NetMembers.isAdmin(c.members.firstOrNull { NetIds.isOwner(it.id, b.remoteOwner) }?.role)),
             netTopic = c.topic?.trim()?.takeIf { it.isNotEmpty() }?.take(NetCommunity.MAX_TOPIC),
-        )
+        ).let {
+            // Schreibrechte (Bridge-Link 1.25, readonly.v1): darf ich hier schreiben, und wenn nicht, wer darf – null = unbekannt.
+            NetWriteAccess.copyFrom(it, c)
+        }
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
             // Admin auch als „owner“ o. Ä. (NetMembers.roleOf) – die Bridge nennt bisher „admin“ bzw. „member“.

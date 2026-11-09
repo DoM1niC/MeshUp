@@ -2065,6 +2065,48 @@
             }
         },
         {
+            "name": "net-chat-readonly",
+            "hex": "9f686e65742d63686174bf66636861744964782521616e6b75656e646967756e67656e3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b666d6174726978646b696e646567726f7570656c6f67696e6a6d782d6c6f67696e2d31646e616d656e416e6bc3bc6e646967756e67656e68616e6e6f756e6365f568726561644f6e6c79f56873656e64526f6c65696d6f64657261746f726973656e644c6576656c1832686f776e4c6576656c00ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!ankuendigungen:bridge.meshup.invalid",
+                "network": "matrix",
+                "kind": "group",
+                "login": "mx-login-1",
+                "name": "Ankündigungen",
+                "announce": true,
+                "readOnly": true,
+                "sendRole": "moderator",
+                "sendLevel": 50,
+                "ownLevel": 0
+            }
+        },
+        {
+            "name": "net-chat-readonly-admins",
+            "hex": "9f686e65742d63686174bf66636861744964781e2166616d696c69653a6272696467652e6d65736875702e696e76616c6964676e6574776f726b687768617473617070646b696e646567726f7570646e616d656746616d696c696568616e6e6f756e6365f568726561644f6e6c79f56873656e64526f6c656561646d696effff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!familie:bridge.meshup.invalid",
+                "network": "whatsapp",
+                "kind": "group",
+                "name": "Familie",
+                "announce": true,
+                "readOnly": true,
+                "sendRole": "admin"
+            }
+        },
+        {
+            "name": "net-chat-readonly-false",
+            "hex": "9f686e65742d63686174bf66636861744964781921646d3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b666d6174726978646b696e6462646d68726561644f6e6c79f4ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!dm:bridge.meshup.invalid",
+                "network": "matrix",
+                "kind": "dm",
+                "readOnly": false
+            }
+        },
+        {
             "name": "net-chat-gone",
             "hex": "9f6d6e65742d636861742d676f6e65bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c65746564ffff",
             "json": {

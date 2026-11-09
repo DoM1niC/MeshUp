@@ -67,6 +67,11 @@ import androidx.compose.material.icons.outlined.AddIcCall
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -1863,26 +1868,29 @@ fun ChatScreen(
                 }
                 if (scheduled.isNotEmpty()) ScheduledChip(scheduled, thumbOf = vm::scheduledThumb) { scheduledSheet = true }
                 if (!inThread && radioOpen && radioAvailable(conversation, peer?.blocked == true)) RadioPanel(conversationId) { radioOpen = false }
+                val writeNotice = if (isNetwork) eu.threedns.meshup.networks.NetWriteAccess.notice(conversation) else null
                 when {
                     // Auswahl: Die schwebende Leiste (unten) steht an der Stelle des Eingabefelds.
                     selection.isNotEmpty() -> Spacer(Modifier.fillMaxWidth().height(68.dp))
-                    !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice)) { vm.setBlocked(false) }
+                    // Hinweise statt der Eingabe – alle in derselben Pille an der Stelle des Eingabefelds (BottomNotice).
+                    !isGroup && peer?.blocked == true -> BottomNotice(stringResource(R.string.chat_blocked_notice), Icons.Outlined.Block) { vm.setBlocked(false) }
                     // Kontakt im Netz blockiert (Bridge-Link 1.21): wie oben, Freigeben nur, wo die Bridge es kann.
-                    isNetwork && netBlock.options.notice -> BottomNotice(eu.threedns.meshup.ui.networks.netBlockedNotice(netBlock)) { netBlock.noticeClick() }
-                    broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!)) { nav.open(NewBroadcast(editId = conversationId)) }
+                    isNetwork && netBlock.options.notice -> BottomNotice(eu.threedns.meshup.ui.networks.netBlockedNotice(netBlock), Icons.Outlined.Block) { netBlock.noticeClick() }
+                    broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!), Icons.Filled.Campaign) { nav.open(NewBroadcast(editId = conversationId)) }
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
-                        BottomNotice(stringResource(R.string.chat_join_rejected_notice)) {}
+                        BottomNotice(stringResource(R.string.chat_join_rejected_notice), Icons.Outlined.PersonOff)
                     isGroup && conversation?.active == false && conversation?.groupVersion == 0L ->
-                        BottomNotice(stringResource(R.string.chat_waiting_notice)) {}
-                    isGroup && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
+                        BottomNotice(stringResource(R.string.chat_waiting_notice), Icons.Outlined.HourglassTop)
+                    isGroup && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice), Icons.Outlined.PersonOff)
                     // Netz-Chats: verlassene Gruppen und Kanäle (nur lesen) – geschrieben wird dort im Netz selbst.
-                    isNetwork && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice)) {}
-                    isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only)) {}
-                    // Communitys (community.v1): In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen.
-                    isNetwork && eu.threedns.meshup.networks.NetCommunity.sendLocked(conversation) -> BottomNotice(stringResource(R.string.community_admins_only_notice)) {}
+                    isNetwork && conversation?.active == false -> BottomNotice(stringResource(R.string.chat_not_member_notice), Icons.Outlined.PersonOff)
+                    isNetwork && conversation?.netKind == "channel" -> BottomNotice(stringResource(R.string.net_channel_read_only))
+                    // Schreibrechte (Bridge-Link 1.25 readonly.v1; ältere Bridges: community.v1 „nur Admins senden“): wer schreiben
+                    // darf bzw. bei Matrix die Stufen (networks.NetWriteAccess).
+                    isNetwork && writeNotice != null -> BottomNotice(writeNoticeText(writeNotice))
                     // MeshUp-Gruppen mit „nur Admins senden“ (Ankündigungsgruppe einer Community bzw. eingeschaltet).
                     isGroup && conversation?.announce == true && members.none { it.memberKey == vm.selfKey && it.admin } ->
-                        BottomNotice(stringResource(R.string.community_admins_only_notice)) {}
+                        BottomNotice(stringResource(R.string.community_admins_only_notice))
                     else -> ChatInputBar(
                         input = input,
                         enterToSend = settings.enterToSend,
@@ -2793,19 +2801,44 @@ private fun AnonymousBanner(name: String) {
     }
 }
 
+/**
+ * Hinweis statt der Eingabeleiste (blockiert, kein Mitglied, nur Admins senden, keine Schreibrechte …): eine Pille an der Stelle
+ * des Eingabefelds – gleiche Fläche, Rundung, Höhe und Ränder wie [ChatInputBar] (M3 Expressive), vorn ein Symbol. Antippbar
+ * nur, wo es etwas zu tun gibt ([onClick], etwa Freigeben); ohne Anhängen, Kamera, Aufnahme und Emoji.
+ */
 @Composable
-private fun BottomNotice(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
+private fun BottomNotice(text: String, icon: ImageVector = Icons.Outlined.Lock, onClick: (() -> Unit)? = null) {
+    val colors = MeshTheme.chat
+    Row(
+        Modifier
             .navigationBarsPadding()
-            .padding(16.dp),
-    )
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(colors.inputBar)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 52.dp)
+            .padding(start = 16.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Text des Hinweises, wenn ich im Netz-Chat nicht schreiben darf (networks.NetWriteAccess, Bridge-Link 1.25). */
+@Composable
+private fun writeNoticeText(n: eu.threedns.meshup.networks.NetWriteAccess.Notice): String = when (n) {
+    eu.threedns.meshup.networks.NetWriteAccess.Notice.AdminsOnly -> stringResource(R.string.community_admins_only_notice)
+    eu.threedns.meshup.networks.NetWriteAccess.Notice.AdminsAndModerators -> stringResource(R.string.net_write_mods_only)
+    is eu.threedns.meshup.networks.NetWriteAccess.Notice.Level -> stringResource(R.string.net_write_level, n.need, n.own)
+    eu.threedns.meshup.networks.NetWriteAccess.Notice.NotAllowed -> stringResource(R.string.net_write_denied)
 }
 
 /**

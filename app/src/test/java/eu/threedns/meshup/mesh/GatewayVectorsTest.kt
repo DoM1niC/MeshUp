@@ -396,6 +396,40 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.25: Schreibrechte (readonly.v1) – Matrix-Raum mit Schreibstufe 50, ich 0 (Admins und Moderatoren), und
+        // eine WhatsApp-Gruppe mit „nur Admins senden“; readOnly false steht da, wo die Bridge es weiß.
+        add(
+            payload(
+                "net-chat-readonly",
+                Payload.NetChat(
+                    chatId = "!ankuendigungen:bridge.meshup.invalid",
+                    network = "matrix",
+                    kind = "group",
+                    login = "mx-login-1",
+                    name = "Ankündigungen",
+                    announce = true,
+                    readOnly = true,
+                    sendRole = "moderator",
+                    sendLevel = 50,
+                    ownLevel = 0,
+                ),
+            ),
+        )
+        add(
+            payload(
+                "net-chat-readonly-admins",
+                Payload.NetChat(
+                    chatId = "!familie:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "group",
+                    name = "Familie",
+                    announce = true,
+                    readOnly = true,
+                    sendRole = "admin",
+                ),
+            ),
+        )
+        add(payload("net-chat-readonly-false", Payload.NetChat(chatId = "!dm:bridge.meshup.invalid", network = "matrix", kind = "dm", readOnly = false)))
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(

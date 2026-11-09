@@ -1005,6 +1005,12 @@ sealed class Payload {
      * Beschreibung), ihre Gruppen tragen [parent]. [announce] = nur Admins dürfen senden, [locked] = nur Admins ändern Name,
      * Beschreibung und Bild, [defaultSub] = die Ankündigungsgruppe ihrer Community, [selfAdmin] = ich bin Admin (beim Space:
      * Admin der Community). Alle optional, ohne Angabe false.
+     *
+     * Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess): [readOnly] = das eigene Konto darf hier keine
+     * Nachrichten senden (true bzw. false; null = unbekannt, ältere Bridge – dann gilt [announce]/[selfAdmin]). Nur bei
+     * readOnly true wegen der Stufen: [sendRole] = wer schreiben darf („admin“ bzw. „moderator“), bei Matrix dazu [sendLevel]
+     * (nötige Stufe) und [ownLevel] (eigene Stufe). Neue Felder stehen am Ende (kotlinx liest nach Namen, das Gateway schreibt in
+     * dieser Reihenfolge).
      */
     @Serializable
     @SerialName("net-chat")
@@ -1029,6 +1035,10 @@ sealed class Payload {
         val locked: Boolean = false,
         val defaultSub: Boolean = false,
         val selfAdmin: Boolean = false,
+        val readOnly: Boolean? = null,
+        val sendRole: String? = null,
+        val sendLevel: Int? = null,
+        val ownLevel: Int? = null,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */

@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 50
+const val DB_VERSION = 51
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -555,6 +555,19 @@ val MIGRATION_MESH_COMMUNITIES = Migration(49, 50) { connection ->
     connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_groups_groupId` ON `community_groups` (`groupId`)")
 }
 
+/**
+ * 50 → 51: Schreibrechte in Netz-Chats (NetChat seit readonly.v1, Bridge-Link 1.25, networks.NetWriteAccess) –
+ * conversations.netReadOnly (darf ich hier schreiben? null = unbekannt), netSendRole (wer darf), netSendLevel und netOwnLevel
+ * (Matrix: nötige und eigene Stufe). Nur neue Spalten ohne Vorgabe (null); in sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt (NetReadOnlyMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_READ_ONLY = Migration(50, 51) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netReadOnly` INTEGER")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSendRole` TEXT")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSendLevel` INTEGER")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netOwnLevel` INTEGER")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -666,6 +679,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_CHAT_LISTS,
                     MIGRATION_COMMUNITIES,
                     MIGRATION_MESH_COMMUNITIES,
+                    MIGRATION_NET_READ_ONLY,
                 )
                 .build()
     }
