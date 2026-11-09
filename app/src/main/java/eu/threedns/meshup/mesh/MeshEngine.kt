@@ -329,6 +329,13 @@ class MeshEngine(
     /** Ist das Gegenüber ein eigenes Gerät (gleiches Konto)? Dann bekommt es im Inventar alles Eigene ([InventoryRules]). */
     private fun ownDevice(s: Session): Boolean = s.key != myKey && accountOf(s.key) == accountOf(myKey)
 
+    /** Fremde Bytes des Tarnabrufs über Verbindungen, die nicht in der Nähe sind ([CoverRules.Budget]). */
+    private val coverBudget = CoverRules.Budget()
+
+    /** Läuft das Standardnetz gerade über eine getaktete Verbindung (Mobilfunk)? Setzt der AppContainer. */
+    @Volatile
+    var metered: () -> Boolean = { false }
+
     /** Nur zur Tarnung angeforderte, verworfene Umschläge — nicht erneut holen. */
     private val coverSeen: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val sessionLock = Any()
@@ -902,6 +909,13 @@ class MeshEngine(
             ),
         )
 
+        /** Größen angebotener Umschläge (FrameType.INVENTORY_SIZES) – für den Tarnabruf mit Grenzen ([CoverRules]). */
+        val offeredSizes: MutableMap<String, Int> = Collections.synchronizedMap(
+            object : LinkedHashMap<String, Int>(64, 0.75f, false) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > SIZES_MAX
+            },
+        )
+
         /** Zeiten der Lebenszeichen auf [clock] (läuft im Tiefschlaf weiter, springt nicht mit der Uhrzeit). */
         @Volatile var lastReceived = clock()
 
@@ -1197,6 +1211,8 @@ class MeshEngine(
             it.id !in direct && it.receivedFrom != s.key && InventoryRules.offer(it.own, it.tag, s.kind.nearby, mine, hidden)
         }
         entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
+            // Nicht in der Nähe: erst die Größen – wer Pseudonyme hat, holt im Mobilfunk zur Tarnung nur Kleines (CoverRules).
+            if (!s.kind.nearby) sizesFrame(chunk.map { it.id })?.let { s.send(FrameType.INVENTORY_SIZES, it) }
             s.send(FrameType.INVENTORY, packInventory(chunk.map { it.id to it.tag }))
         }
         // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann – nur, was seit dem letzten Abgleich
@@ -1228,6 +1244,7 @@ class MeshEngine(
             FrameType.PONG -> Unit
             FrameType.ENVELOPE -> handleEnvelope(s, frame.body)
             FrameType.INVENTORY -> handleInventory(s, frame.body)
+            FrameType.INVENTORY_SIZES -> unpackSizes(frame.body).forEach { (id, size) -> s.offeredSizes[id] = size }
             FrameType.WANT -> unpackIds(frame.body).distinct().take(MAX_WANT).forEach { id ->
                 if (id !in s.known) sendEnvelope(s, id)
             }
@@ -1315,12 +1332,19 @@ class MeshEngine(
             have += envelopes.existingIds(chunk)
             have += tombstones.existingIds(chunk)
         }
-        // Mit Pseudonymen alles anfordern wie ein Weiterleitender: sonst verriete die
-        // Auswahl, welche Pseudonym-Tags zu diesem Gerät gehören.
-        val wantAll = relayAllowed(s) || ownTags.size > 1
-        val want = entries.filter { (id, tag) ->
-            id !in have && id !in coverSeen && (ownTags.containsKey(tag) || wantAll)
-        }.map { it.first }
+        val fresh = entries.filter { (id, _) -> id !in have && id !in coverSeen }
+        val want = when {
+            // Weiterleitende holen alles; in der Nähe mit Pseudonymen ebenso (Tarnung wie bisher).
+            relayAllowed(s) || (s.kind.nearby && ownTags.size > 1) -> fresh.map { it.first }
+            // Ohne Pseudonyme bzw. von einem eigenen Gerät (es kennt sie ohnehin): nur, was an uns geht.
+            s.kind.nearby || ownTags.size <= 1 || ownDevice(s) -> fresh.filter { ownTags.containsKey(it.second) }.map { it.first }
+            // Über den Mesh-Node mit Pseudonymen: Tarnabruf mit Grenzen – einheitlich für eigene und fremde Pseudonym-Tags.
+            else -> {
+                val isMetered = runCatching { metered() }.getOrDefault(true)
+                val offers = fresh.map { (id, tag) -> CoverRules.Offer(id, tag, s.offeredSizes[id]) }
+                CoverRules.select(offers, setOf(myTag), cover = true, metered = isMetered, budgetLeft = coverBudget.left(isMetered, System.currentTimeMillis()))
+            }
+        }
         if (want.isNotEmpty()) s.send(FrameType.WANT, packIds(want.take(MAX_WANT)))
     }
 
@@ -1397,6 +1421,8 @@ class MeshEngine(
                 // Nur zur Tarnung angefordert (siehe handleInventory): verwerfen, nicht erneut holen.
                 if (coverSeen.size > COVER_SEEN_MAX) coverSeen.clear()
                 coverSeen += id
+                // Über den Mesh-Node zählt es gegen das Tagesbudget des Tarnabrufs (CoverRules).
+                if (!s.kind.nearby) coverBudget.spend(runCatching { metered() }.getOrDefault(true), bytes.size, now)
                 return
             }
             if (envelope.hops >= MAX_HOPS) return
@@ -1514,6 +1540,7 @@ class MeshEngine(
             if (s.tag == entity.tag) {
                 sendEnvelope(s, entity.id)
             } else if (InventoryRules.offer(entity.own, entity.tag, s.kind.nearby, ownDevice(s), if (s.kind.nearby) emptySet() else hiddenTags())) {
+                if (!s.kind.nearby) s.send(FrameType.INVENTORY_SIZES, packSizes(listOf(entity.id to entity.size)))
                 s.send(FrameType.INVENTORY, packInventory(listOf(entity.id to entity.tag)))
             }
         }
@@ -1803,6 +1830,29 @@ class MeshEngine(
         }
     }
 
+    /** Größen zu [ids] aus dem Speicher (die Spalte steht vor den Daten, das Lesen bleibt billig); null = keine. */
+    private suspend fun sizesFrame(ids: List<String>): ByteArray? {
+        val sizes = ids.chunked(SQL_CHUNK).flatMap { envelopes.sizes(it) }
+        return if (sizes.isEmpty()) null else packSizes(sizes.map { it.id to it.size })
+    }
+
+    private fun packSizes(entries: List<Pair<String, Int>>): ByteArray {
+        val buf = ByteBuffer.allocate(entries.size * 20)
+        entries.forEach { (id, size) ->
+            buf.put(id.hexToBytes())
+            buf.putInt(size)
+        }
+        return buf.array()
+    }
+
+    private fun unpackSizes(body: ByteArray): List<Pair<String, Int>> {
+        val buf = ByteBuffer.wrap(body)
+        return List(body.size / 20) {
+            val id = ByteArray(16).also { buf.get(it) }.toHex()
+            id to buf.getInt().coerceIn(0, Envelope.MAX_SIZE)
+        }
+    }
+
     private fun packIds(ids: List<String>): ByteArray {
         val buf = ByteBuffer.allocate(ids.size * 16)
         ids.forEach { buf.put(it.hexToBytes()) }
@@ -1887,6 +1937,9 @@ class MeshEngine(
         private const val PSEUDONYM_DONE_DELAY_MS = 20_000L
         private const val PSEUDONYM_DONE_JITTER_MS = 70_000
         private const val COVER_SEEN_MAX = 20_000
+
+        /** So viele Größen angebotener Umschläge merkt sich eine Verbindung ([Session.offeredSizes]). */
+        private const val SIZES_MAX = 5_000
 
         /** So lange gelten die Tags der Pseudonyme anderer ([hiddenTags]) – neue anonyme Mitglieder kommen danach dazu. */
         private const val HIDDEN_TAGS_MS = 30_000L

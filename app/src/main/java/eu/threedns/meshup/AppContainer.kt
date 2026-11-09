@@ -552,6 +552,8 @@ class AppContainer(val app: Application) {
         deviceLists.ownListGuard = handover::guard
         // Quittungs-Stand je Gegenstelle über Neustarts hinweg (MeshEngine.doneSyncFile) – vor dem ersten Verbinden.
         engine.doneSyncFile = media.stateFile("done-sync")
+        // Tarnabruf über den Mesh-Node: im Mobilfunk nur Kleines (mesh.CoverRules).
+        engine.metered = { eu.threedns.meshup.files.AutoDownload.metered(app) }
         val handoverChanged = runBlocking {
             // Pseudonyme und Gerätelisten (preload, im Hintergrund begonnen) vor dem ersten Verbindungsaufbau: Geräte zuordnen
             // können, das Hello nennt die eigene Liste, an Pseudonyme adressierte Umschläge werden geöffnet statt

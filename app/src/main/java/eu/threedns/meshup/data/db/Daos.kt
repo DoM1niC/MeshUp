@@ -1885,6 +1885,10 @@ interface EnvelopeDao {
     @Query("SELECT id FROM envelopes WHERE tag = :tag AND expiresAt > :now ORDER BY createdAt")
     suspend fun idsForTag(tag: String, now: Long): List<String>
 
+    /** Größen zu [ids] (mesh.MeshEngine: Frame INVENTORY_SIZES) – die Spalte steht vor den Daten, gelesen wird nur der Anfang der Zeile. */
+    @Query("SELECT id, size FROM envelopes WHERE id IN (:ids)")
+    suspend fun sizes(ids: List<String>): List<EnvelopeSize>
+
     @Query("UPDATE envelopes SET transmitted = 1 WHERE id = :id")
     suspend fun markTransmitted(id: String)
 
@@ -1998,6 +2002,9 @@ interface EnvelopeDao {
     @Query("SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = e.messageId))")
     fun observeOwnOtherCount(): Flow<Int>
 }
+
+/** Größe eines Umschlags im Speicher (EnvelopeDao.sizes). */
+data class EnvelopeSize(val id: String, val size: Int)
 
 /**
  * Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …),

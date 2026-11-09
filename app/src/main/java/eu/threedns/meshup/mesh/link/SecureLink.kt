@@ -40,6 +40,12 @@ object FrameType {
     const val INVENTORY = 0x11
     const val WANT = 0x12
     const val DONE = 0x13
+
+    /**
+     * Größen der Umschläge des folgenden Inventars: `id(16) | u32 Größe` je Eintrag – nur über Verbindungen, die nicht in der Nähe
+     * sind (Tarnabruf mit Grenzen, mesh.CoverRules). Ältere Versionen ignorieren den Typ.
+     */
+    const val INVENTORY_SIZES = 0x14
     const val PROFILE_REQUEST = 0x20
     const val PROFILE = 0x21
 
