@@ -61,6 +61,12 @@
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
  *
+ * Einladungen in Gruppen (Bridge-Link 1.28, groupinvite.v1): NetContent.groupInvite → Payload.Message.groupInvite (GroupInviteInfo:
+ * jid, code, expiresAt, name, inviter, parent, caption, thumbnail) – die App zeigt eine Karte mit „Beitreten“ (net-cmd
+ * join_invite), text bleibt der Hinweis des Connectors für ältere Apps. Das Vorschaubild holt gateway.js wie das einer
+ * Linkvorschau (previewSource), auch im Verlauf. Einmal-Ansichten, die nur am Handy aufgehen (viewonceunavailable.v1), sind ein
+ * notice mit kind view_once_unavailable – sie gehen unverändert als NetNotice an die Geräte.
+ *
  * Linkvorschau an Text-Status (Bridge-Link 1.10, statuspreview.v1): NetContent.preview im Status-Chat ⇄ Payload.Story.link,
  * dieselben Felder und Regeln wie an Nachrichten (preview.v1), nur an Text-Status – nicht an Fotos und Videos. Das
  * Vorschaubild holt bzw. lädt gateway.js wie bei Nachrichten.
@@ -565,6 +571,34 @@ function linkInfo(pv, image = null) {
   return info;
 }
 
+/** Längen in GroupInviteInfo (Bridge-Link 1.28): Kennungen bzw. Code, Name, Bildunterschrift. */
+const INVITE_MAX_ID = 200;
+const INVITE_MAX_NAME = 200;
+const INVITE_MAX_CAPTION = 4000;
+
+/**
+ * Einladung in eine Gruppe (NetContent.groupInvite, Bridge-Link 1.28 groupinvite.v1) → GroupInviteInfo der App; image = Bytes des
+ * Vorschaubilds der Gruppe oder null. null, wenn jid oder code fehlen bzw. unbrauchbar sind – dann bleibt der Text.
+ */
+function groupInviteInfo(gi, image = null) {
+  if (!gi || typeof gi !== 'object') return null;
+  const id = (v) => (typeof v === 'string' && v.trim() && v.length <= INVITE_MAX_ID && !/\s/.test(v) ? v : null);
+  const jid = id(gi.jid);
+  const code = id(gi.code);
+  if (!jid || !code) return null;
+  const info = { jid, code };
+  if (Number.isSafeInteger(gi.expiresAt) && gi.expiresAt > 0) info.expiresAt = gi.expiresAt;
+  const name = clip(gi.name, INVITE_MAX_NAME);
+  if (name) info.name = name;
+  const inviter = id(gi.inviter);
+  if (inviter) info.inviter = inviter;
+  if (gi.parent === true) info.parent = true;
+  const caption = typeof gi.caption === 'string' ? gi.caption.trim().slice(0, INVITE_MAX_CAPTION) : '';
+  if (caption) info.caption = caption;
+  if (image && image.length) info.thumbnail = Buffer.from(image);
+  return info;
+}
+
 /**
  * LinkPreviewInfo einer Nachricht aus MeshUp → NetPreview für die Bridge; imageUri = das schon hochgeladene Vorschaubild
  * (media.put) oder null. null, wenn der Link nicht im Text steht (die App schreibt „3dns.eu“ als „https://3dns.eu“) oder
@@ -622,6 +656,7 @@ function describeContent(c, fromMe = false, network = '') {
     case 'msg':
       return messageText(c) || '(leer)';
     case 'notice':
+      if (c.kind === 'view_once_unavailable') return fromMe ? '① Einmal-Ansicht von einem anderen Gerät gesendet' : '① Einmal-Ansicht – nur am Handy zu öffnen';
       return c.kind === 'call' ? `☎ ${c.text || 'Anruf'} – in der App des Netzes annehmen` : c.text || '(Hinweis)';
     case 'story':
       return `Status: ${messageText(c) || '(Status)'}`;
@@ -703,6 +738,12 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       if (c.preview && !own && !c.media && msg.text) {
         const link = linkInfo(c.preview, opts.previewImage);
         if (link) msg.link = link;
+      }
+      // Einladung in eine Gruppe (groupinvite.v1): Karte in der App; text bleibt der Hinweis für ältere Apps. Das Bild kommt wie
+      // das einer Linkvorschau (gateway.js previewSource) – eine Einladung hat keine.
+      if (c.groupInvite && !own && !c.media) {
+        const invite = groupInviteInfo(c.groupInvite, c.preview ? null : opts.previewImage);
+        if (invite) msg.groupInvite = invite;
       }
       // Sticker: Angaben am Medium (Bild bzw. Datei-Angebot) – vom Gateway (mit id, wenn es das Medium hat), beim Echo einer
       // eigenen Sendung so, wie das Gerät sie schickte. Ohne Text; nur Lottie trägt „Sticker“ für ältere Apps.
@@ -1142,6 +1183,9 @@ function netChat(c) {
     // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – der Chat ist eine Anfrage, keine
     // Community. Nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES (gateway.js); fehlt = kein Einladungs-Chat.
     invite: inviteOf(c),
+    // Seit Bridge-Link 1.28 (threadreplies.v1, docs/netze.md): in Threads darf ich trotz readOnly antworten (Kommentare in der
+    // Ankündigungsgruppe einer WhatsApp-Community) – nur zusammen mit readOnly true.
+    threadReplies: c.threadReplies === true && c.readOnly === true,
   };
 }
 
@@ -1419,6 +1463,7 @@ module.exports = {
   icsSummary,
   locationInfo,
   linkInfo,
+  groupInviteInfo,
   previewContent,
   albumInfo,
   ALBUM_MAX,

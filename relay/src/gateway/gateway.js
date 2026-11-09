@@ -2218,6 +2218,8 @@ class Gateway {
       // Bilder eigener Emoji (emoji.v1): klein und je URI zwischengespeichert – auch im Verlauf.
       const emoji = translate.emojiUris(ev.inner);
       if (emoji.length) f.emoji = limit(() => this.emojiImages(conn, emoji));
+      // Bild einer Einladung in eine Gruppe (groupinvite.v1): klein, auch im Verlauf (Linkvorschauen kommen dort ohne Bild).
+      if (this.inviteSource(ev)) f.invite = limit(() => this.previewImage(conn, ev));
       return Object.keys(f).length ? f : null;
     });
     const all = out.filter(Boolean).flatMap((f) => Object.values(f));
@@ -2350,11 +2352,21 @@ class Gateway {
     return t === SKIPPED ? this.thumbnail(conn, m) : t;
   }
 
-  /** URI des Bilds einer Linkvorschau (an Nachrichten und Status ohne Medium) oder null. */
+  /**
+   * URI des Bilds einer Linkvorschau (an Nachrichten und Status ohne Medium) oder – seit Bridge-Link 1.28 (groupinvite.v1) – des
+   * Vorschaubilds einer Einladung in eine Gruppe (Nachricht ohne Medium und ohne Linkvorschau), sonst null.
+   */
   previewSource(ev) {
     const type = ev.inner?.type;
     const pv = (type === 'msg' || type === 'story') && !ev.inner.media ? ev.inner.preview : null;
-    return pv?.image || null;
+    return pv?.image || this.inviteSource(ev);
+  }
+
+  /** URI des Vorschaubilds einer Einladung in eine Gruppe (groupinvite.v1) oder null. */
+  inviteSource(ev) {
+    const c = ev?.inner;
+    const thumb = c?.type === 'msg' && !c.media && !c.preview ? c.groupInvite?.thumb : null;
+    return typeof thumb === 'string' && thumb ? thumb : null;
   }
 
   /**
@@ -2467,7 +2479,11 @@ class Gateway {
       let emojiImages = null;
       if (thumbs?.[i]?.emoji) emojiImages = await thumbs[i].emoji;
       else if (!thumbs && translate.emojiUris(ev?.inner).length) emojiImages = await this.emojiImages(conn, translate.emojiUris(ev.inner));
-      events.push(this.netEventPayload(ev, prepared, null, conn, emojiImages));
+      // Bild einer Einladung (groupinvite.v1) aus der Vorarbeit bzw. jetzt.
+      let inviteImage = null;
+      if (thumbs?.[i]?.invite) inviteImage = await thumbs[i].invite;
+      else if (!thumbs && this.inviteSource(ev)) inviteImage = await this.previewImage(conn, ev);
+      events.push(this.netEventPayload(ev, prepared, inviteImage, conn, emojiImages));
     }
     if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.

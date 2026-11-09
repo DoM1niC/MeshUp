@@ -70,6 +70,19 @@ const CLASSES = {
     f('limitMs', 'long', 0),
   ],
   LocationRequestInfo: [f('until', 'long')],
+  // Einladung in eine Gruppe bzw. Community eines Netzes (Payload.Message.groupInvite, GroupInviteInfo in Payload.kt; Bridge-Link
+  // 1.28 groupinvite.v1): JID und Code nur zum Weiterreichen an join_invite, Ablauf (ms, 0 = unbekannt), Name, Einladender,
+  // Community, Text des Einladenden, Vorschaubild der Gruppe.
+  GroupInviteInfo: [
+    f('jid', 'string'),
+    f('code', 'string'),
+    f('expiresAt', 'long', 0),
+    f('name', 'string', null),
+    f('inviter', 'string', null),
+    f('parent', 'bool', false),
+    f('caption', 'string', null),
+    f('thumbnail', 'media', null),
+  ],
   // Sticker (Payload.Message.sticker, StickerInfo in Payload.kt): das Medium reist wie ein Foto (image) bzw. als
   // Datei-Angebot (file). id = SHA-256 des Mediums als Hex (null = unbekannt, etwa ein Angebot aus dem Netz, das das
   // Gateway nicht geholt hat); lottie = Datei-Angebot mit application/x-lottie+json; label = Beschreibung für Screenreader
@@ -228,6 +241,8 @@ const PAYLOADS = {
     f('replyFallback', 'bool', false),
     // Eigene Emoji eines Netzes als Bild im Text (emoji.v1); ältere Apps überlesen das Feld und zeigen „:name:“.
     f('emojis', 'list:CustomEmoji', []),
+    // Einladung in eine Gruppe eines Netzes als Karte (groupinvite.v1); ältere Apps überlesen das Feld und zeigen text.
+    f('groupInvite', 'GroupInviteInfo', null),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [
@@ -372,6 +387,8 @@ const PAYLOADS = {
     f('ownLevel', 'int', null),
     // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – eine Anfrage, keine Community.
     f('invite', 'NetInvite', null),
+    // Seit Bridge-Link 1.28 (threadreplies.v1, docs/netze.md): in Threads darf ich trotz readOnly antworten (Kommentare).
+    f('threadReplies', 'bool', false),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [
