@@ -24,6 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -36,6 +39,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.settingsItemSurface
 import eu.threedns.meshup.ui.home.ChatListPreview
 import eu.threedns.meshup.ui.theme.MeshTheme
+import eu.threedns.meshup.util.TextFold
 
 /*
  * Bausteine der Communitys (Übersicht, Seite, Hinzufügen): Bild als abgerundetes Quadrat (wie bei WhatsApp, Gruppen bleiben
@@ -65,6 +69,25 @@ fun AnnouncementIcon(size: Dp = 40.dp) {
  * Ein Chat der Community als Zeile einer Gruppe (Fläche wie [settingsItemSurface]): links [leading] (Megafon bzw. Gruppenbild),
  * Name, letzte Nachricht, Zeit und Zahl der Ungelesenen; [trailing] statt der Zeit etwa ein Menü.
  */
+/**
+ * [text] mit den Treffern von [query] hervorgehoben wie in der Nachrichtensuche der Chatliste – gefaltet gesucht (util.TextFold:
+ * „sud“ markiert „Süd“), markiert wird die Stelle im Originaltext.
+ */
+@Composable
+fun highlighted(text: String, query: String): AnnotatedString {
+    val color = MeshTheme.chat.unreadBadge
+    return remember(text, query, color) {
+        if (query.isBlank()) {
+            AnnotatedString(text)
+        } else {
+            buildAnnotatedString {
+                append(text)
+                for (m in TextFold.findAll(text, query)) addStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold), m.start, m.end)
+            }
+        }
+    }
+}
+
 @Composable
 fun CommunityChatRow(
     title: String,
@@ -75,6 +98,8 @@ fun CommunityChatRow(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    /** Suchtext: im Namen hervorgehoben ([highlighted]); leer = keine Hervorhebung. */
+    highlight: String = "",
 ) {
     val colors = MeshTheme.chat
     val c = row?.conversation
@@ -89,7 +114,7 @@ fun CommunityChatRow(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(highlighted(title, highlight), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.weight(1f))
                 val time = if (row?.lastKind != null) row.conversation.lastActivity else 0L
                 if (time > 0) {

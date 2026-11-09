@@ -21,10 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import eu.threedns.meshup.ui.components.SettingsNote
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
@@ -52,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,12 +72,14 @@ import eu.threedns.meshup.contact.CommunityInvite
 import eu.threedns.meshup.data.ImageEdit
 import eu.threedns.meshup.data.MeshCommunities
 import eu.threedns.meshup.data.db.ConversationEntity
+import eu.threedns.meshup.networks.CommunityFilter
 import eu.threedns.meshup.networks.NetCommunity
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.QrCodeWithAvatar
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsNote
 import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.rememberToday
@@ -85,11 +87,11 @@ import eu.threedns.meshup.ui.home.title
 import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.CommunityAddGroups
 import eu.threedns.meshup.ui.nav.CommunityMembers
-import eu.threedns.meshup.ui.nav.NetAddMembers
-import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.NetAddMembers
+import eu.threedns.meshup.ui.nav.SelectMembers
 import eu.threedns.meshup.ui.networks.NetBadge
 import eu.threedns.meshup.ui.networks.rememberNetworkName
 import eu.threedns.meshup.util.Strings
@@ -196,6 +198,13 @@ fun CommunityScreen(id: String) {
     val canJoin = if (native) member else canJoinNet
     val untitled = stringResource(R.string.home_group)
     val entries = remember(block, remote, untitled) { block?.let { NetCommunity.entries(it, remote, untitled) { r -> r.title() } }.orEmpty() }
+    // Suche über den Gruppen ab CommunityFilter.PAGE_SEARCH_MIN Einträgen (große Matrix-Spaces), gefaltet wie im Reiter.
+    var groupQuery by rememberSaveable(id) { mutableStateOf("") }
+    val announcementsLabel = stringResource(R.string.community_announcements)
+    val searchable = entries.size >= CommunityFilter.PAGE_SEARCH_MIN
+    val shownEntries = remember(entries, groupQuery, searchable, announcementsLabel) {
+        if (!searchable) entries else CommunityFilter.filterEntries(entries, groupQuery) { e -> if (e.announcement) announcementsLabel else e.title }
+    }
     // Mitglieder (Bridge-Link 1.26 bzw. MeshUp: die der Ankündigungsgruppe) und „Mitglieder einladen“.
     val announcementId = if (native) meshGroups.firstOrNull { it.communityId == id && it.announcement }?.groupId else null
     val memberState = rememberCommunityMembers(space, native, announcementId)
@@ -387,8 +396,23 @@ fun CommunityScreen(id: String) {
                 }
             }
             item(key = "groups-title") { SettingsGroupTitle(stringResource(R.string.community_groups_section)) }
-            itemsIndexed(entries, key = { _, e -> e.key }) { index, e ->
-                SettingsSegment(index, entries.size) {
+            if (searchable) {
+                item(key = "groups-search") {
+                    eu.threedns.meshup.ui.home.SearchPill(groupQuery, onFocus = {}, hint = stringResource(R.string.community_search_groups_hint)) { groupQuery = it }
+                }
+                if (shownEntries.isEmpty()) {
+                    item(key = "groups-none") {
+                        Text(
+                            stringResource(R.string.community_search_groups_none),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+                        )
+                    }
+                }
+            }
+            itemsIndexed(shownEntries, key = { _, e -> e.key }) { index, e ->
+                SettingsSegment(index, shownEntries.size) {
                     val row = e.row
                     when {
                         row != null -> {
@@ -401,6 +425,7 @@ fun CommunityScreen(id: String) {
                                 leading = { if (e.announcement) AnnouncementIcon() else CommunityGroupAvatar(row, e.title, row.conversation.id) },
                                 onClick = { nav.open(Chat(row.conversation.id)) },
                                 onLongClick = if (removable) ({ menu = true }) else null,
+                                highlight = groupQuery,
                                 trailing = if (removable) {
                                     {
                                         Box {
@@ -438,6 +463,7 @@ fun CommunityScreen(id: String) {
                                     canJoin -> stringResource(R.string.community_not_joined)
                                     else -> stringResource(R.string.community_not_joined_hint, networkName)
                                 },
+                                highlight = groupQuery,
                                 trailing = if (joinable) {
                                     {
                                         if (g.id in busy.value) {

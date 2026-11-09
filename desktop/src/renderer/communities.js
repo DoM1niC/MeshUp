@@ -1,7 +1,8 @@
 'use strict';
 /* global S, api, h, t, icon, avatar, toast, errorText, dialog, canUse, lockTitle, renderSidebar, renderConversation, openChat,
    chatTime, tickIcon, previewNodes, KIND, sectionHead, subHead, setToggle, placeNear, closeFloating, toggledShut, menuButton,
-   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail, setChildren */
+   pickContacts, overlayRoot, reloadInfo, infoGroup, infoLine, MeshCommunities, MeshMemberSearch, openPanel, refreshRail, setChildren,
+   MeshTextFold, highlight, jumpTo */
 
 /*
  * Communitys am Computer (Funktionsstufe 46 des Handys, DesktopCommunities.kt) – wie der Reiter „Communitys“ der App
@@ -42,10 +43,11 @@
  * zurück bzw. blendet „Abgelehnt“ aus („community“ inviteRevoke). Ältere Handys: nichts davon (phonecompat.js „communityInvites“).
  */
 (function (root, factory) {
-  const api = factory();
+  // Falten der Suche (textfold.js) – unter Node per require, im Fenster global (lädt vorher, index.html).
+  const api = factory(typeof module === 'object' && module.exports ? () => require('./textfold') : () => root.MeshTextFold);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.MeshCommunities = api;
-})(globalThis, () => {
+})(globalThis, (fold) => {
   const SPACE = 'space';
   /** In der Übersicht je Community höchstens so viele Gruppen unter den Ankündigungen (wie WhatsApp Web). */
   const PREVIEW = 3;
@@ -166,7 +168,8 @@
           unread: all.filter((c) => Number(c.unread) > 0).length,
         };
       })
-      .sort((a, b) => b.lastTime - a.lastTime || String(a.space.title || '').localeCompare(String(b.space.title || '')));
+      // Aufgelöste MeshUp-Communitys (Grabstein, Stufe 53) ans Ende.
+      .sort((a, b) => Number(!!a.space.dissolved) - Number(!!b.space.dissolved) || b.lastTime - a.lastTime || String(a.space.title || '').localeCompare(String(b.space.title || '')));
   }
 
   /** Die Community id der Übersicht; null = gibt es (noch) nicht. */
@@ -283,21 +286,36 @@
 
   // ---------------------------------------------------------------- Suche und Filter-Chips (wie networks.CommunityFilter der App)
 
+  /** Ab so vielen Einträgen hat die Seite einer Community ein Suchfeld über ihren Gruppen. */
+  const PAGE_SEARCH_MIN = 8;
+  /** So viele passende Gruppen bzw. nicht beigetretene zeigt eine Karte beim Suchen höchstens. */
+  const MAX_HIT_GROUPS = 5;
+  const MAX_HIT_UNJOINED = 3;
+  /** Ab so vielen Zeichen sucht die Übersicht auch in Nachrichten („Nachrichten in Communitys“). */
+  const MIN_MESSAGE_QUERY = 2;
+
   /** Quelle einer Community der Übersicht: 'mesh' bzw. 'net:<netz>'. */
   function sourceOf(b) {
     if (isMesh(b?.space)) return 'mesh';
     return b?.space?.network ? `net:${b.space.network}` : null;
   }
 
+  /** Ungelesenes, das zählt: nicht in aufgelösten Communitys (Grabstein). */
+  function hasUnread(b) {
+    return b?.unread > 0 && !b.space?.dissolved;
+  }
+
   /**
-   * Quellen-Chips: [{key, network, label}] – MeshUp zuerst, dann die Netze nach Namen; leer, solange alle Communitys aus derselben
-   * Quelle kommen.
+   * Quellen-Chips: [{key, network, label, unread}] – MeshUp zuerst, dann die Netze nach Namen; unread = Communitys mit
+   * Ungelesenem. Leer, solange alle Communitys aus derselben Quelle kommen.
    */
   function filterSources(blocks) {
     const seen = new Map();
     for (const b of list(blocks)) {
       const key = sourceOf(b);
-      if (key && !seen.has(key)) seen.set(key, { key, network: key === 'mesh' ? null : b.space.network, label: key === 'mesh' ? null : b.space.netLabel || b.space.network });
+      if (!key) continue;
+      if (!seen.has(key)) seen.set(key, { key, network: key === 'mesh' ? null : b.space.network, label: key === 'mesh' ? null : b.space.netLabel || b.space.network, unread: 0 });
+      if (hasUnread(b)) seen.get(key).unread++;
     }
     if (seen.size < 2) return [];
     const nets = [...seen.values()].filter((x) => x.network).sort((a, b) => String(a.label).localeCompare(String(b.label)));
@@ -312,35 +330,132 @@
 
   /** Communitys mit Ungelesenem (Zahl am Chip „Ungelesen“). */
   function unreadBlocks(blocks) {
-    return list(blocks).filter((b) => b.unread > 0).length;
+    return list(blocks).filter(hasUnread).length;
   }
 
-  /** Passt der Suchtext q (klein) auf Name oder Beschreibung der Community bzw. den Namen einer ihrer Gruppen? */
+  /** Gehört die Community b zum Filter key? */
+  function passes(b, key) {
+    return key === 'all' ? true : key === 'unread' ? hasUnread(b) : sourceOf(b) === key;
+  }
+
+  /**
+   * Nicht beigetretene Gruppen einer MeshUp-Community laut Handy (ab Stufe 57 groupNames: [{id, name}]) – ohne die, die schon als
+   * Chat da sind.
+   */
+  function unjoinedOf(b) {
+    const known = new Set([b?.announcements, ...list(b?.groups)].filter(Boolean).map((c) => c.id));
+    return list(b?.space?.groupNames).filter((g) => g && g.id && g.name && !known.has(g.id));
+  }
+
+  /** Passt der Suchtext q auf Name oder Beschreibung der Community bzw. den Namen einer ihrer (auch nicht beigetretenen) Gruppen? */
   function matchesBlock(b, q) {
-    const has = (x) => String(x || '').toLowerCase().includes(q);
-    return has(b.space?.title) || has(b.space?.topic) || [b.announcements, ...list(b.groups)].some((c) => c && has(c.title));
+    const F = fold();
+    const has = (x) => F.includes(String(x || ''), q);
+    return has(b.space?.title) || has(b.space?.topic) || [b.announcements, ...list(b.groups)].some((c) => c && has(c.title)) || unjoinedOf(b).some((g) => has(g.name));
   }
 
-  /** Die Übersicht mit Filter key (schon [activeFilter]) und Suchtext query. */
+  /** Die Übersicht mit Filter key (schon [activeFilter]) und Suchtext query (gefaltet). */
   function filterBlocks(blocks, key, query) {
-    const q = String(query || '').trim().toLowerCase();
-    return list(blocks).filter((b) => {
-      const passes = key === 'all' ? true : key === 'unread' ? b.unread > 0 : sourceOf(b) === key;
-      return passes && (!q || matchesBlock(b, q));
-    });
+    const q = String(query || '').trim();
+    return list(blocks).filter((b) => passes(b, key) && (!q || matchesBlock(b, q)));
+  }
+
+  /**
+   * Was die Karte beim Suchen statt der neuesten Gruppen zeigt: {groups, unjoined}; null = keine Suche bzw. keine Gruppe passt
+   * (dann die normale Vorschau – etwa wenn nur Name oder Beschreibung passen). Die Ankündigungen bleiben ohnehin oben.
+   */
+  function blockHits(b, query) {
+    const q = String(query || '').trim();
+    if (!q || !b) return null;
+    const F = fold();
+    const groups = list(b.groups).filter((c) => F.includes(c.title || '', q)).slice(0, MAX_HIT_GROUPS);
+    const unjoined = unjoinedOf(b).filter((g) => F.includes(g.name, q)).slice(0, MAX_HIT_UNJOINED);
+    return groups.length || unjoined.length ? { groups, unjoined } : null;
+  }
+
+  /** Einträge der Seite einer Community nach query (gefaltet); titleOf = angezeigter Name (Ankündigungen übersetzt). */
+  function filterEntries(entries, query, titleOf = (e) => e.title) {
+    const q = String(query || '').trim();
+    if (!q) return list(entries);
+    const F = fold();
+    return list(entries).filter((e) => F.includes(titleOf(e) || '', q));
+  }
+
+  /** Chats der Communitys blocks (Ankündigungen und Gruppen) – für „Nachrichten in Communitys“. */
+  function chatIds(blocks) {
+    const out = new Set();
+    for (const b of list(blocks)) for (const c of [b.announcements, ...list(b.groups)]) if (c?.id) out.add(c.id);
+    return out;
   }
 
   return Object.freeze({
     SPACE, PREVIEW, MESH_MAX_NAME, MEMBER_PREVIEW, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries,
     maxName, maxNameOf, length, cleanName, signature, memberPreview, roleKey, addable, invites, openInvites, addedToast, memberRemovable,
-    sourceOf, filterSources, activeFilter, unreadBlocks, matchesBlock, filterBlocks,
+    sourceOf, filterSources, activeFilter, unreadBlocks, matchesBlock, filterBlocks, hasUnread, passes, unjoinedOf, blockHits, filterEntries, chatIds,
+    PAGE_SEARCH_MIN, MIN_MESSAGE_QUERY,
   });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
 
 /** Stand der Leiste: offene Seite (page), Gruppen laut Bridge je Community, laufende Aktionen, Netze für „Neue Community“. */
-const COMM = { page: null, groups: new Map(), busy: new Set(), networks: null, sig: '', members: new Map(), onMembers: null, invites: [], answering: new Set(), query: '', filter: 'all' };
+const COMM = {
+  page: null,
+  groups: new Map(),
+  busy: new Set(),
+  networks: null,
+  sig: '',
+  members: new Map(),
+  onMembers: null,
+  invites: [],
+  answering: new Set(),
+  // Suche und Filter der Übersicht; der gewählte Chip bleibt über Neustarts (localStorage, wenn möglich).
+  query: '',
+  filter: storedCommunityFilter(),
+  // Suche über den Gruppen der offenen Community (ab MeshCommunities.PAGE_SEARCH_MIN Einträgen).
+  pageQuery: '',
+  // „Nachrichten in Communitys“: Treffer zur Suche hitsFor (Stufe 57: nur Community-Chats, sonst gefiltert).
+  hits: [],
+  hitsFor: '',
+};
+
+function storedCommunityFilter() {
+  try {
+    return localStorage.getItem('communityFilter') || 'all';
+  } catch {
+    return 'all';
+  }
+}
+
+function storeCommunityFilter(key) {
+  try {
+    localStorage.setItem('communityFilter', key);
+  } catch {
+    // nur für diese Sitzung
+  }
+}
+
+/** text mit den Treffern von q hervorgehoben (gefaltet gesucht, textfold.js) – Teile für h(). */
+function foldMarked(text, q) {
+  return MeshTextFold.parts(text, String(q || '').trim(), (part) => h('mark', { class: 'fold-hit' }, part));
+}
+
+/** Suchfeld der Übersicht bzw. der Seite einer Community (Strg+F, app.js); null = keins da. */
+function communitySearchInput() {
+  return document.getElementById(COMM.page ? 'community-page-search' : 'community-search');
+}
+
+/**
+ * Esc im Suchfeld der Communitys: leert erst die Suche (true = erledigt); ein zweites Esc wirkt wie bisher (app.js – zurück zur
+ * Übersicht bzw. Chat schließen).
+ */
+function clearCommunitySearch() {
+  const input = document.activeElement;
+  if (!input || (input.id !== 'community-search' && input.id !== 'community-page-search') || !input.value) return false;
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
 
 /** Bereich „Communitys“ öffnen (nav.js showSection) – die Netze für „Neue Community“ fragt er im Hintergrund nach. */
 function showCommunities() {
@@ -377,6 +492,7 @@ function communityPageOpen() {
 
 function openCommunity(id) {
   closeFloating();
+  if (COMM.page !== id) COMM.pageQuery = '';
   COMM.page = id;
   S.sideMode = 'communities';
   renderSidebar();
@@ -473,12 +589,20 @@ function communityNewButton() {
  */
 function communitiesSidebar() {
   COMM.sig = MeshCommunities.signature(S.spaces, S.chats);
+  // Wer gerade in einem Suchfeld tippt (Übersicht bzw. Seite), tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
+  const typing = ['community-search', 'community-page-search'].includes(document.activeElement?.id) ? document.activeElement : null;
+  const caret = typing ? [typing.id, typing.selectionStart, typing.selectionEnd] : null;
+  // Der Fokus geht erst, wenn renderSidebar die Teile eingehängt hat.
+  if (caret) {
+    queueMicrotask(() => {
+      const input = document.getElementById(caret[0]);
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(caret[1], caret[2]);
+    });
+  }
   if (COMM.page && S.spaces.some((s) => s.id === COMM.page)) return communityPageEls(COMM.page);
   COMM.page = null;
   const blocks = MeshCommunities.overview(S.spaces, S.chats);
-  // Wer gerade im Suchfeld tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
-  const typing = document.activeElement?.id === 'community-search' ? document.activeElement : null;
-  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
   const search = blocks.length
     ? h(
         'label',
@@ -492,6 +616,7 @@ function communitiesSidebar() {
           value: COMM.query,
           oninput: (e) => {
             COMM.query = e.target.value;
+            searchCommunityMessages();
             renderCommunityList();
           },
         }),
@@ -500,14 +625,6 @@ function communitiesSidebar() {
   const filters = blocks.length > 1 ? h('div', { class: 'filters community-filters', id: 'community-filters', role: 'toolbar', 'aria-label': t('community_filters') }) : null;
   const list = h('div', { class: 'chat-list settings-list community-list', id: 'community-list' });
   fillCommunityList(list, filters, blocks);
-  // Der Fokus geht erst, wenn renderSidebar die Teile eingehängt hat.
-  if (typing) {
-    queueMicrotask(() => {
-      const input = document.getElementById('community-search');
-      input?.focus({ preventScroll: true });
-      input?.setSelectionRange(...caret);
-    });
-  }
   return [sectionHead(t('communities'), communityNewButton()), search, filters, list].filter(Boolean);
 }
 
@@ -527,6 +644,7 @@ function fillCommunityList(box, chips, blocks) {
   if (chips) {
     const choose = (key) => {
       COMM.filter = active === key && key !== 'all' ? 'all' : key;
+      storeCommunityFilter(COMM.filter);
       renderCommunityList();
     };
     const chip = (key, label, iconName = null, count = 0) =>
@@ -541,14 +659,79 @@ function fillCommunityList(box, chips, blocks) {
       chips,
       chip('all', t('filter_all')),
       chip('unread', t('filter_unread'), null, MeshCommunities.unreadBlocks(blocks)),
-      ...sources.map((x) => (x.network ? chip(x.key, x.label, 'bridge') : chip(x.key, t('community_meshup'), 'community'))),
+      // Wie die Netz-Chips der Chatliste mit der Zahl der Communitys mit Ungelesenem.
+      ...sources.map((x) => (x.network ? chip(x.key, x.label, 'bridge', x.unread) : chip(x.key, t('community_meshup'), 'community', x.unread))),
     );
   }
   const invites = canUse('communityInvites') && !filtering ? COMM.invites : [];
+  const reset = () => {
+    COMM.query = '';
+    COMM.filter = 'all';
+    storeCommunityFilter('all');
+    COMM.hits = [];
+    COMM.hitsFor = '';
+    const input = document.getElementById('community-search');
+    if (input) input.value = '';
+    renderCommunityList();
+  };
+  const none = h(
+    'div',
+    { class: 'community-search-none' },
+    h('p', {}, t('community_search_none')),
+    filtering ? h('button', { class: 'pill outline community-filter-reset', onclick: reset }, t('community_filter_reset')) : null,
+  );
   setChildren(
     box,
     invites.length ? communityInvitesEl(invites) : null,
-    blocks.length ? (shown.length ? shown.map(communityBlockEl) : h('p', { class: 'community-search-none' }, t('community_search_none'))) : communitiesEmptyEl(),
+    blocks.length ? (shown.length ? shown.map((b) => communityBlockEl(b, COMM.query)) : none) : communitiesEmptyEl(),
+    communityMessageHitsEl(blocks.filter((b) => MeshCommunities.passes(b, active))),
+  );
+}
+
+/**
+ * „Nachrichten in Communitys“ (ab zwei Zeichen, gedrosselt wie die Suche der Chatliste): ab Stufe 57 sucht das Handy nur in
+ * Chats einer Community („search“ communities: true), ältere liefern alle Treffer – gezeigt werden ohnehin nur die aus Chats
+ * der Communitys des gewählten Chips.
+ */
+function searchCommunityMessages() {
+  clearTimeout(searchCommunityMessages.timer);
+  const q = COMM.query.trim();
+  if (q.length < MeshCommunities.MIN_MESSAGE_QUERY || !S.app?.connected) {
+    COMM.hits = [];
+    COMM.hitsFor = '';
+    return;
+  }
+  searchCommunityMessages.timer = setTimeout(async () => {
+    try {
+      const r = await api.rpc('search', { query: q, communities: true });
+      if (COMM.query.trim() !== q) return;
+      COMM.hits = Array.isArray(r?.hits) ? r.hits : [];
+      COMM.hitsFor = q;
+      renderCommunityList();
+    } catch {
+      // Suche ist nur eine Hilfe – Fehler still übergehen.
+    }
+  }, 300);
+}
+
+function communityMessageHitsEl(blocks) {
+  const q = COMM.query.trim();
+  if (q.length < MeshCommunities.MIN_MESSAGE_QUERY || COMM.hitsFor !== q || !COMM.hits.length) return null;
+  const chats = MeshCommunities.chatIds(blocks);
+  const hits = COMM.hits.filter((x) => chats.has(x.chat)).slice(0, 80);
+  if (!hits.length) return null;
+  return h(
+    'div',
+    { class: 'hit-list community-hits' },
+    h('div', { class: 'list-label' }, t('community_search_messages')),
+    hits.map((x) =>
+      h(
+        'button',
+        { class: 'hit', 'data-hit': x.id, onclick: () => jumpTo(x.chat, x.id, x.thread, x.time) },
+        h('div', { class: 'hit-line' }, h('b', {}, x.title || ''), h('span', { class: 'hit-time' }, chatTime(x.time))),
+        h('div', { class: 'hit-text' }, x.outgoing ? `${t('you')}: ` : '', highlight(x.text || '', q)),
+      ),
+    ),
   );
 }
 
@@ -641,9 +824,14 @@ function communitiesEmptyEl() {
   );
 }
 
-/** Eine Community der Übersicht als Gruppe (.info-card): Kopf, Ankündigungen, bis zu drei Gruppen, „Alle ansehen“. */
-function communityBlockEl(b) {
+/**
+ * Eine Community der Übersicht als Gruppe (.info-card): Kopf, Ankündigungen, bis zu drei Gruppen, „Alle ansehen“. Beim Suchen
+ * (query) ist der Treffer im Namen hervorgehoben; passen Gruppen (MeshCommunities.blockHits), stehen sie statt der neuesten da –
+ * nicht beigetretene (Stufe 57, groupNames) mit „Nicht beigetreten“, ein Klick öffnet die Seite der Community.
+ */
+function communityBlockEl(b, query = '') {
   const open = () => openCommunity(b.space.id);
+  const hits = MeshCommunities.blockHits(b, query);
   return h(
     'div',
     { class: 'info-card community-card', 'data-community': b.space.id },
@@ -654,19 +842,38 @@ function communityBlockEl(b) {
       h(
         'span',
         { class: 'set-text' },
-        h('span', { class: 'set-title community-name' }, communityName(b.space)),
+        h('span', { class: 'set-title community-name' }, foldMarked(communityName(b.space), query)),
         // Stufe 53: aufgelöste MeshUp-Community (Grabstein) – statt der Zahl der Hinweis.
         b.space.dissolved ? h('span', { class: 'set-sub community-dissolved' }, t('community_dissolved')) : h('span', { class: 'set-sub' }, t('community_subtitle', { count: b.count })),
       ),
     ),
     b.announcements ? communityChatRow(b.announcements, { announcement: true }) : null,
-    b.preview.map((c) => communityChatRow(c)),
+    (hits ? hits.groups : b.preview).map((c) => communityChatRow(c, { query })),
+    hits ? hits.unjoined.map((g) => communityUnjoinedRow(g, query, open)) : null,
     h('button', { class: 'community-all', onclick: open }, icon('right'), h('span', {}, t('community_view_all'))),
   );
 }
 
-/** Ein Chat der Community als Zeile: Megafon bzw. Gruppenbild, Name, letzte Nachricht, Zeit, Ungelesene; extra rechts. */
-function communityChatRow(c, { announcement = false, extra = null } = {}) {
+/** Nicht beigetretene Gruppe einer MeshUp-Community als Treffer der Suche (Stufe 57): Klick öffnet die Seite der Community. */
+function communityUnjoinedRow(g, query, open) {
+  return h(
+    'div',
+    { class: 'chat-row community-chat remote', tabindex: '0', role: 'button', 'data-unjoined': g.id, onclick: open, onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open()) },
+    avatar(null, 40, g.name, g.id, true),
+    h(
+      'div',
+      { class: 'body' },
+      h('div', { class: 'line' }, h('span', { class: 'title', title: g.name }, foldMarked(g.name, query))),
+      h('div', { class: 'line' }, h('span', { class: 'preview' }, t('community_not_joined'))),
+    ),
+  );
+}
+
+/**
+ * Ein Chat der Community als Zeile: Megafon bzw. Gruppenbild, Name, letzte Nachricht, Zeit, Ungelesene; extra rechts, query =
+ * Suchtext (im Namen hervorgehoben).
+ */
+function communityChatRow(c, { announcement = false, extra = null, query = '' } = {}) {
   const title = announcement ? t('community_announcements') : c.title;
   const preview = c.lastKind == null ? t('community_no_messages') : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
   const open = () => openChat(c.id);
@@ -689,7 +896,7 @@ function communityChatRow(c, { announcement = false, extra = null } = {}) {
     h(
       'div',
       { class: 'body' },
-      h('div', { class: 'line' }, h('span', { class: 'title', title }, title), h('span', { class: 'time' }, c.lastKind != null ? chatTime(c.lastTime) : '')),
+      h('div', { class: 'line' }, h('span', { class: 'title', title }, foldMarked(title, query)), h('span', { class: 'time' }, c.lastKind != null ? chatTime(c.lastTime) : '')),
       h('div', { class: 'line' }, h('span', { class: 'preview' }, preview), c.unread > 0 ? h('span', { class: 'badge' }, c.unread > 99 ? '99+' : String(c.unread)) : null, extra),
     ),
   );
@@ -746,7 +953,9 @@ function communityPageEls(id) {
         : null,
       space.selfAdmin && !manage ? h('p', { class: 'profile-hint' }, canUse('communities') ? t('community_manage_unavailable') : t('needs_update')) : null,
       h('div', { class: 'list-label' }, t('community_groups_section')),
-      h('div', { class: 'info-card community-groups' }, list.map((e) => communityEntryRow(space, e, g, manage))),
+      // Ab MeshCommunities.PAGE_SEARCH_MIN Einträgen ein Suchfeld über den Gruppen (große Matrix-Spaces); gefaltet gesucht.
+      list.length >= MeshCommunities.PAGE_SEARCH_MIN ? communityPageSearch(space, list, g, manage) : null,
+      communityGroupsCard(space, list, g, manage),
       g?.loading ? h('p', { class: 'profile-hint community-loading' }, h('span', { class: 'spinner small' }), t('community_groups_loading')) : null,
       g?.error ? h('p', { class: 'profile-hint' }, t('community_groups_failed', { reason: g.error })) : null,
       ...communityMembersEls(space),
@@ -763,7 +972,38 @@ function communityPageEls(id) {
   ];
 }
 
-function communityEntryRow(space, e, g, manage) {
+/** Suchfeld über den Gruppen der Seite – beim Tippen wird nur die Karte der Gruppen neu gefüllt (der Fokus bleibt). */
+function communityPageSearch(space, list, g, manage) {
+  return h(
+    'label',
+    { class: 'search community-page-search' },
+    icon('search'),
+    h('input', {
+      id: 'community-page-search',
+      type: 'search',
+      placeholder: t('community_search_groups'),
+      'aria-label': t('community_search_groups'),
+      value: COMM.pageQuery,
+      oninput: (e) => {
+        COMM.pageQuery = e.target.value;
+        document.getElementById('community-groups')?.replaceWith(communityGroupsCard(space, list, g, manage));
+      },
+    }),
+  );
+}
+
+/** Karte „Gruppen in dieser Community“ – mit Suchtext (COMM.pageQuery, nur ab PAGE_SEARCH_MIN) gefiltert und hervorgehoben. */
+function communityGroupsCard(space, list, g, manage) {
+  const q = list.length >= MeshCommunities.PAGE_SEARCH_MIN ? COMM.pageQuery : '';
+  const shown = MeshCommunities.filterEntries(list, q, (e) => (e.announcement ? t('community_announcements') : e.title || t('group')));
+  return h(
+    'div',
+    { class: 'info-card community-groups', id: 'community-groups' },
+    shown.length ? shown.map((e) => communityEntryRow(space, e, g, manage, q)) : h('p', { class: 'community-search-none' }, t('community_search_groups_none')),
+  );
+}
+
+function communityEntryRow(space, e, g, manage, query = '') {
   if (e.chat) {
     const menu = manage && !e.announcement && MeshCommunities.can(space, 'community_unlink')
       ? h(
@@ -772,7 +1012,7 @@ function communityEntryRow(space, e, g, manage) {
           icon('down'),
         )
       : null;
-    return communityChatRow(e.chat, { announcement: e.announcement, extra: menu });
+    return communityChatRow(e.chat, { announcement: e.announcement, extra: menu, query });
   }
   const r = e.remote;
   const mesh = MeshCommunities.isMesh(space);
@@ -795,7 +1035,7 @@ function communityEntryRow(space, e, g, manage) {
     h(
       'div',
       { class: 'body' },
-      h('div', { class: 'line' }, h('span', { class: 'title' }, e.announcement ? t('community_announcements') : e.title || t('group'))),
+      h('div', { class: 'line' }, h('span', { class: 'title' }, foldMarked(e.announcement ? t('community_announcements') : e.title || t('group'), query))),
       h('div', { class: 'line' }, h('span', { class: 'preview' }, sub)),
     ),
     joinable ? (busy ? h('span', { class: 'spinner small' }) : h('button', { class: 'pill community-join', onclick: (ev) => { ev.stopPropagation(); joinCommunityGroup(space, r); } }, t('community_join'))) : null,

@@ -282,6 +282,13 @@ test('Stufe 56: Gruppenanrufe ein/aus – callsOff an „chats“, Schalter nur 
   assert.ok(C.supports(56, 'groupCalls'));
 });
 
+test('Stufe 57: Suche in den Communitys – nicht beigetretene Gruppen, Nachrichten nur aus Community-Chats', () => {
+  assert.ok(C.API_LEVEL >= 57);
+  assert.equal(C.FEATURE_LEVEL.communitySearch, 57);
+  assert.ok(!C.supports(56, 'communitySearch'), 'ältere Handys schicken kein groupNames');
+  assert.ok(C.supports(57, 'communitySearch'));
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

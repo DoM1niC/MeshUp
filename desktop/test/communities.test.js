@@ -259,3 +259,41 @@ test('Suche und Filter-Chips der Übersicht (wie networks.CommunityFilter der Ap
   assert.equal(M.activeFilter('mesh', []), 'all');
   assert.equal(M.activeFilter('unread', []), 'unread');
 });
+
+test('Runde 2: gefaltete Suche, Treffergruppen, nicht beigetretene, Zahlen je Quelle, aufgelöste am Ende', () => {
+  const mesh = (id, title, o = {}) => ({ id, title, community: true, group: true, lastKind: null, lastTime: 0, unread: 0, ...o });
+  const spaces = [
+    space('s1', 'Sportverein', { topic: 'Fußball und Tennis' }),
+    mesh('m1', 'Lauftreff Süd', { groupNames: [{ id: 'g9', name: 'Intervalltraining' }, { id: 'g3', name: 'Sonntagslauf' }] }),
+    mesh('m2', 'Alt', { dissolved: true }),
+  ];
+  const chats = [
+    chat('g1', 's1', 5, 'Jugend', { unread: 2 }),
+    chat('g2', 's1', 4, 'Vorstand'),
+    chat('g4', 's1', 3, 'Senioren'),
+    chat('g5', 's1', 2, 'Jugendtraining'),
+    chat('g3', 'm1', 3, 'Sonntagslauf', { network: null, unread: 1 }),
+    chat('g7', 'm2', 9, 'Alte Gruppe', { network: null, unread: 4 }),
+  ];
+  const blocks = M.overview(spaces, chats);
+  assert.equal(blocks.at(-1).space.title, 'Alt', 'aufgelöste ans Ende, auch mit neuerer Nachricht');
+  assert.equal(M.unreadBlocks(blocks), 2, 'aufgelöste zählen nicht');
+  assert.deepEqual(
+    M.filterSources(blocks).map((x) => [x.key, x.unread]),
+    [['mesh', 1], ['net:whatsapp', 1]],
+  );
+  const titles = (q, key = 'all') => M.filterBlocks(blocks, key, q).map((b) => b.space.title);
+  assert.deepEqual(titles('sud'), ['Lauftreff Süd'], 'gefaltet');
+  assert.deepEqual(titles('FUSSBALL'), ['Sportverein']);
+  assert.deepEqual(titles('intervall'), ['Lauftreff Süd'], 'nicht beigetretene Gruppe (groupNames)');
+  assert.deepEqual(titles('', 'unread'), ['Sportverein', 'Lauftreff Süd']);
+  const sport = blocks.find((b) => b.space.id === 's1');
+  assert.equal(M.blockHits(sport, 'sportverein'), null, 'nur der Name passt: normale Vorschau');
+  assert.deepEqual(M.blockHits(sport, 'jugend').groups.map((c) => c.title), ['Jugend', 'Jugendtraining'], 'auch die vierte Gruppe');
+  const lauf = blocks.find((b) => b.space.id === 'm1');
+  assert.deepEqual(M.unjoinedOf(lauf).map((g) => g.name), ['Intervalltraining'], 'ohne die schon beigetretene');
+  assert.deepEqual(M.blockHits(lauf, 'intervall').unjoined.map((g) => g.id), ['g9']);
+  assert.deepEqual(M.filterEntries([{ title: 'Lauftreff Süd' }, { title: 'Nord' }], 'sud').map((e) => e.title), ['Lauftreff Süd']);
+  assert.deepEqual([...M.chatIds([lauf])], ['g3']);
+  assert.ok(M.passes(sport, 'net:whatsapp') && !M.passes(sport, 'mesh'));
+});

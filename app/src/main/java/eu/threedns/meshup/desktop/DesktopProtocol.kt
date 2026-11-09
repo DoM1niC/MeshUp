@@ -385,13 +385,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     nimmt für MeshUp-Gruppen `calls` (true/false, nur Admins) neben bzw. statt `announce`. Ein Gruppenanruf in einer Gruppe mit
  *     Gruppenanrufen aus scheitert mit der Meldung des Handys. Ältere Handys: kein Schalter, Knöpfe wie bisher (phonecompat.js,
  *     `groupCalls`).
+ * 57. Suche in den Communitys (docs/communities.md „Suchen und filtern“): MeshUp-Communitys in „chats“ tragen `groupNames`
+ *     ([{id, name}] – Gruppen laut Community-Stand, in denen ich nicht bin, [DesktopCommunities.meshCommunityFields]), damit die
+ *     Suche sie findet; „search“ nimmt `communities: true` (nur Chats einer Community – „Nachrichten in Communitys“). Ältere
+ *     Handys: ohne nicht beigetretene Gruppen, die Nachrichten-Treffer filtert der Computer aus der allgemeinen Suche
+ *     (phonecompat.js, `communitySearch`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 56
+    const val API_LEVEL = 57
     const val VERSION = 1
     const val CALLS = 1
 

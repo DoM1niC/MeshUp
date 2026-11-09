@@ -206,6 +206,10 @@ class ChatRepository(
     suspend fun searchMessages(query: String): List<eu.threedns.meshup.data.db.SearchHit> =
         CardFileSearch.merge(messages.searchAll(likePattern(query), plainLikePattern(query), looseLikePattern(query)), cardFileHits(null, query), SEARCH_ALL_LIMIT)
 
+    /** Wie [searchMessages], nur in Chats einer Community (Netz bzw. MeshUp) – „Nachrichten in Communitys“ im Reiter Communitys. */
+    suspend fun searchCommunityMessages(query: String): List<eu.threedns.meshup.data.db.SearchHit> =
+        messages.searchCommunities(likePattern(query), plainLikePattern(query), looseLikePattern(query))
+
     /** Wie [searchMessages] als Flow mit genau einem Ergebnis (etwa für first()) – beobachtet die Datenbank nicht. */
     fun searchAll(query: String): Flow<List<eu.threedns.meshup.data.db.SearchHit>> = kotlinx.coroutines.flow.flow { emit(searchMessages(query)) }
 

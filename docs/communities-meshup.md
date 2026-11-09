@@ -248,6 +248,12 @@ Mitgliedern (ältere verwerfen sie still).
 - Stufe 56: MeshUp-Gruppen in „chats“ tragen `callsOff` (dann kein Gruppenanruf-Knopf), „chatInfo“ nennt in `groupSettings`
   `calls` und `canCalls`, `settings` nimmt `calls` (neben bzw. statt `announce`). Ältere Handys: kein Schalter (phonecompat.js
   `groupCalls: 56`).
+- Stufe 57 (Suche in den Communitys): MeshUp-Communitys in „chats“ tragen `groupNames` (`[{id, name}]` – Gruppen laut
+  Community-Stand, in denen ich nicht bin, auch angefragte; ohne solche fehlt das Feld), damit die Suche der Übersicht sie
+  findet (Treffer „Nicht beigetreten“, ein Klick öffnet die Seite der Community). „search“ nimmt `communities: true` – dann nur
+  Treffer aus Chats einer Community (Netz-Space bzw. MeshUp-Community als `parentId`, ConversationDao.searchCommunities) für
+  „Nachrichten in Communitys“. Ältere Handys: ohne nicht beigetretene Gruppen; die allgemeinen Treffer filtert der Computer auf
+  Community-Chats (phonecompat.js `communitySearch: 57`).
 
 ## Mitglieder
 

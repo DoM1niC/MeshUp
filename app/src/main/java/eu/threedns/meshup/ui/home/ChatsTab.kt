@@ -269,8 +269,8 @@ fun ChatsTab(
                     ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP ||
                         (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
                 }
-                // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-                matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
+                // Namen gefaltet („sud“ findet „Süd“, util.TextFold); die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+                matchesFilter && (q.isEmpty() || eu.threedns.meshup.util.TextFold.contains(row.title(), q) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
             }
         }
     }
@@ -818,9 +818,9 @@ private fun EmptyChats(onAdd: () -> Unit) {
     }
 }
 
-/** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum. */
+/** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum (auch im Reiter Communitys). */
 @Composable
-private fun SearchHitRow(hit: SearchHit, query: String, today: Long, onClick: () -> Unit) {
+internal fun SearchHitRow(hit: SearchHit, query: String, today: Long, onClick: () -> Unit) {
     val title = when {
         hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)

@@ -224,7 +224,7 @@ object NetCommunity {
     /**
      * Übersicht wie bei WhatsApp: je Community ([spaces]) ihre Ankündigungen und Gruppen aus der Chatliste ([rows], dort stehen
      * sie normal) – ohne gesperrte Chats (die stehen nur unter „Gesperrte Chats“). Communitys mit Neuem zuerst, dann nach
-     * Namen.
+     * Namen; aufgelöste MeshUp-Communitys ganz am Ende.
      */
     fun overview(
         spaces: List<ConversationEntity>,
@@ -253,7 +253,10 @@ object NetCommunity {
             val announcement = children.firstOrNull { it.conversation.id == announcementId }
             Block(c, announcement, children.filter { it !== announcement })
         }
-        return (net + own).sortedWith(compareByDescending<Block> { it.lastActivity }.thenBy { it.space.title.orEmpty().lowercase() })
+        // Aufgelöste MeshUp-Communitys (Grabstein) ans Ende.
+        return (net + own).sortedWith(
+            compareBy<Block> { isMesh(it.space) && !it.space.active }.thenByDescending { it.lastActivity }.thenBy { it.space.title.orEmpty().lowercase() },
+        )
     }
 
     /** Die Community [spaceId] aus der Übersicht; null = gibt es (noch) nicht. */

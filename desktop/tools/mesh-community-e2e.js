@@ -158,6 +158,20 @@ async function main() {
     const link = parsePairing(await pairing);
     const demo = demoHandler(null, null, null, (m) => phone?.send(m));
     const cm = demo.addMeshCommunityDemo();
+    // „Nachrichten in Communitys“ (Stufe 57): ein Treffer in einer Gruppe der Community, einer woanders (fällt weg).
+    const searches = [];
+    const handler = (req) => {
+      if (req.t !== 'search' || req.chat) return demo(req);
+      searches.push(req);
+      const now = Date.now();
+      return {
+        hits: [
+          { id: 'hit-sonntag', chat: SONNTAG, text: 'Lauf am Sonntag um 9', time: now, outgoing: false, group: true, title: 'Sonntagslauf' },
+          { id: 'hit-anders', chat: 'x:woanders', text: 'Lauf woanders', time: now, outgoing: false, group: true, title: 'Woanders' },
+        ],
+        ids: [],
+      };
+    };
     const last = (action) => cm.commands.filter((c) => !action || c.action === action).at(-1) || null;
     phone = await connectPhone({
       address: `127.0.0.1:${port}`,
@@ -165,7 +179,7 @@ async function main() {
       identity: KeyPair.generate(),
       secret: link.secret,
       name: 'Simuliertes Handy',
-      handler: demo,
+      handler,
       features: { calls: 1, api: 47, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
@@ -178,6 +192,9 @@ async function main() {
     // Chatliste: die Community nicht, ihre Gruppen schon.
     check('Die MeshUp-Community steht nicht in der Chatliste', !(await page.eval(`!!document.querySelector('#chat-list [data-chat="${COMMUNITY}"]')`)) && (await page.eval(`S.spaces.some((s) => s.id === '${COMMUNITY}')`)));
     check('Ankündigungen und Gruppen schon', await page.eval(`!!document.querySelector('#chat-list [data-chat="${ANN}"]') && !!document.querySelector('#chat-list [data-chat="${SONNTAG}"]')`));
+    // Namenssuche der Chatliste gefaltet (textfold.js): „sud“ findet „Lauftreff Süd“, „LAUFTREFF SUD“ auch.
+    const folded = await page.eval(`(() => { const out = ['sud', 'LAUFTREFF SUD'].map((q) => { S.query = q; return visibleChats().map((c) => c.id); }); S.query = ''; return out; })()`);
+    check('Chatliste: Suche gefaltet („sud“ findet „Süd“)', folded.every((ids) => ids.includes(ANN) && !ids.includes(SONNTAG)), JSON.stringify(folded));
 
     // Übersicht.
     await page.eval("document.querySelector('.rail-btn[data-section=communities]').click()");
@@ -199,9 +216,10 @@ async function main() {
     })()`);
     const shownCards = () => page.eval(`[...document.querySelectorAll('#community-list .community-card .community-name')].map((e) => e.textContent)`);
     const chipLabels = await page.eval(`[...document.querySelectorAll('#community-filters .chip')].map((b) => b.textContent)`);
-    check('Suche und Chips: Alle, Ungelesen (Zahl), MeshUp, WhatsApp', !!(await page.eval("!!document.getElementById('community-search')")) && chipLabels.join('|') === 'Alle|Ungelesen1|MeshUp|WhatsApp', chipLabels.join('|'));
+    check('Suche und Chips: Alle, Ungelesen (Zahl), MeshUp (Zahl), WhatsApp', !!(await page.eval("!!document.getElementById('community-search')")) && chipLabels.join('|') === 'Alle|Ungelesen1|MeshUp1|WhatsApp', chipLabels.join('|'));
     await page.eval(`document.querySelector('#community-filters [data-filter="net:whatsapp"]').click()`);
     check('Chip WhatsApp: nur deren Communitys', (await shownCards()).join('|') === 'Sportverein', (await shownCards()).join('|'));
+    check('… gemerkt (localStorage)', (await page.eval("localStorage.getItem('communityFilter')")) === 'net:whatsapp');
     await page.eval(`document.querySelector('#community-filters [data-filter="mesh"]').click()`);
     check('Chip MeshUp: nur die eigenen', (await shownCards()).join('|') === 'Lauftreff Süd', (await shownCards()).join('|'));
     await page.eval(`document.querySelector('#community-filters [data-filter="mesh"]').click()`);
@@ -214,7 +232,66 @@ async function main() {
     check('Suche im Gruppennamen', (await shownCards()).join('|') === 'Lauftreff Süd', (await shownCards()).join('|'));
     await typeSearch('gibtsnicht');
     check('Nichts gefunden: Hinweis', /Keine Communitys gefunden/.test(await page.eval("document.querySelector('.community-search-none')?.textContent || ''")));
+    await page.eval("document.querySelector('.community-filter-reset').click()");
+    check('„Filter zurücksetzen“: Suche leer, alle Communitys', (await shownCards()).length === 2 && (await page.eval("document.getElementById('community-search').value")) === '' && (await page.eval("localStorage.getItem('communityFilter')")) === 'all');
+
+    // Runde 2: gefaltete Suche mit Hervorhebung, passende Gruppen in der Karte, nicht beigetretene (groupNames, Stufe 57).
+    await page.eval(`(() => {
+      for (const [i, title] of ['Jugend', 'Vorstand', 'Senioren', 'Jugendtraining'].entries()) {
+        S.chats.push({ id: 'x:e2e:sport-' + i, title, group: true, network: 'whatsapp', netKind: 'group', parent: 'x:e2e:sport', lastKind: 0, lastTime: Date.now() - i * 1000, lastText: 'Hallo', unread: 0 });
+      }
+      const c = S.spaces.find((x) => x.id === '${COMMUNITY}');
+      c.groupNames = [{ id: 'e2e-nord', name: 'Intervall Nord' }];
+      renderSidebar();
+    })()`);
+    await typeSearch('sud');
+    const marked = await page.eval(`document.querySelector('#community-list [data-community="${COMMUNITY}"] .community-name mark')?.textContent || ''`);
+    check('Gefaltet: „sud“ findet „Lauftreff Süd“, „Süd“ hervorgehoben', (await shownCards()).join('|') === 'Lauftreff Süd' && marked === 'Süd', marked);
+    await typeSearch('jugend');
+    const sportRows = await page.eval(`[...document.querySelectorAll('#community-list [data-community="x:e2e:sport"] .community-chat .title')].map((e) => e.textContent)`);
+    check('Passende Gruppen statt der neuesten (auch die vierte)', sportRows.join('|') === 'Jugend|Jugendtraining', sportRows.join('|'));
+    await typeSearch('nord');
+    const unjoinedRow = await page.eval(`document.querySelector('#community-list [data-community="${COMMUNITY}"] [data-unjoined="e2e-nord"]')?.textContent || ''`);
+    check('Nicht beigetretene Gruppe gefunden, mit „Nicht beigetreten“', /Intervall Nord/.test(unjoinedRow) && /Nicht beigetreten/.test(unjoinedRow), unjoinedRow);
+    await page.shot(shots, 'meshcommunity-01b-suche');
+    await page.eval(`document.querySelector('[data-unjoined="e2e-nord"]').click()`);
+    check('… Klick öffnet die Seite der Community', await waitFor('Seite', () => page.eval(`COMM.page === '${COMMUNITY}' && !!document.querySelector('.community-page')`), 3000).catch(() => false));
+    await page.eval('closeCommunityPage()');
+    // Esc leert die Suche, Strg+F springt ins Suchfeld.
+    await typeSearch('lauf');
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    check('Esc im Suchfeld leert die Suche (Bereich bleibt offen)', (await page.eval("document.getElementById('community-search').value")) === '' && (await page.eval('S.sideMode')) === 'communities');
+    await page.eval('document.activeElement?.blur()');
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', modifiers: 2, windowsVirtualKeyCode: 70 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', modifiers: 2, windowsVirtualKeyCode: 70 });
+    check('Strg+F: ins Suchfeld der Communitys', (await page.eval('document.activeElement?.id')) === 'community-search');
+    // Nachrichten in Communitys: nur Treffer aus Chats der Communitys, das Handy gefragt mit communities: true.
+    await typeSearch('lauf');
+    await waitFor('Nachrichten-Treffer', () => page.eval("!!document.querySelector('.community-hits .hit')"), 4000).catch(() => false);
+    const hitIds = await page.eval("[...document.querySelectorAll('.community-hits .hit')].map((e) => e.dataset.hit)");
+    check('„Nachrichten in Communitys“: nur aus Community-Chats', hitIds.join('|') === 'hit-sonntag' && searches.at(-1)?.communities === true, hitIds.join('|'));
     await typeSearch('');
+    // Seite einer Community ab 8 Gruppen: Suchfeld über den Gruppen (gefaltet, hervorgehoben).
+    await page.eval(`(() => {
+      for (const [i, title] of ['Treffpunkt Süd', 'Kasse', 'Platzwart', 'Fahrdienst', 'Feiern'].entries()) {
+        S.chats.push({ id: 'x:e2e:sport-b' + i, title, group: true, network: 'whatsapp', netKind: 'group', parent: 'x:e2e:sport', lastKind: 0, lastTime: Date.now() - 9000 - i * 1000, lastText: 'Hallo', unread: 0 });
+      }
+      openCommunity('x:e2e:sport');
+    })()`);
+    await waitFor('Seite mit Suche', () => page.eval("!!document.getElementById('community-page-search')"), 3000).catch(() => false);
+    const typePage = (text) =>
+      page.eval(`(() => { const i = document.getElementById('community-page-search'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); return document.activeElement === i; })()`);
+    const pageKept = await typePage('sud');
+    const pageRows = await page.eval("[...document.querySelectorAll('#community-groups .community-chat .title')].map((e) => e.textContent)");
+    const pageMark = await page.eval("document.querySelector('#community-groups mark')?.textContent || ''");
+    check('Seite: Gruppen suchen (ab 8), gefaltet und hervorgehoben, Fokus bleibt', pageRows.join('|') === 'Treffpunkt Süd' && pageMark === 'Süd' && pageKept, pageRows.join('|'));
+    await typePage('gibtsnicht');
+    check('Seite: „Keine Gruppen gefunden“', /Keine Gruppen gefunden/.test(await page.eval("document.getElementById('community-groups')?.textContent || ''")));
+    await page.shot(shots, 'meshcommunity-01c-seite-suche');
+    await page.eval('closeCommunityPage()');
+    check('Seite der Mesh-Community (2 Gruppen): kein Suchfeld', await page.eval(`(() => { openCommunity('${COMMUNITY}'); const has = !!document.getElementById('community-page-search'); closeCommunityPage(); return !has; })()`));
+    await page.eval(`(() => { S.chats = S.chats.filter((c) => c.parent !== 'x:e2e:sport'); delete S.spaces.find((x) => x.id === '${COMMUNITY}').groupNames; })()`);
     await page.eval(`(() => { S.spaces = S.spaces.filter((s) => s.id !== 'x:e2e:sport'); renderSidebar(); })()`);
     check('Nur noch eine Community: keine Chips, Suche bleibt', !(await page.eval("!!document.getElementById('community-filters')")) && (await page.eval("!!document.getElementById('community-search')")));
 
