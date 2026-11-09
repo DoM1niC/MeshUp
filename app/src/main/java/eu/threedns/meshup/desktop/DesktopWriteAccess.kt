@@ -31,7 +31,10 @@ internal object DesktopWriteAccess {
         NetWriteAccess.Notice.NotAllowed -> DENIED
     }
 
-    /** Felder eines Chats in „chats“ (an anderen als Netz-Chats null, fehlen also). */
+    /**
+     * Felder eines Chats in „chats“ (an anderen als Netz-Chats null, fehlen also). Seit Stufe 52 (DesktopNetInvites, Bridge-Link 1.28)
+     * dazu `threadReplies` (true = im Thread steht die Eingabe trotz `readOnly` – Kommentare in Ankündigungsgruppen; sonst fehlt es).
+     */
     fun chatFields(c: ConversationEntity, network: Boolean): Array<Pair<String, Any?>> {
         val n = if (network) NetWriteAccess.notice(c) else null
         val level = n as? NetWriteAccess.Notice.Level
@@ -40,6 +43,7 @@ internal object DesktopWriteAccess {
             "writeNotice" to n?.let(::noticeName),
             "sendLevel" to level?.need,
             "ownLevel" to level?.own,
+            "threadReplies" to (network && n != null && NetWriteAccess.threadReplies(c)).takeIf { it },
         )
     }
 }

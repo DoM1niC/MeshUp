@@ -30,14 +30,14 @@ class DesktopLevel49Test {
 
     @Test
     fun fieldsLikeTheApp() {
-        assertEquals(mapOf("readOnly" to false, "writeNotice" to null, "sendLevel" to null, "ownLevel" to null), fields(group.copy(netReadOnly = false)))
+        assertEquals(mapOf("readOnly" to false, "writeNotice" to null, "sendLevel" to null, "ownLevel" to null, "threadReplies" to null), fields(group.copy(netReadOnly = false)))
         assertEquals(false, fields(group)["readOnly"])
-        assertEquals(mapOf("readOnly" to true, "writeNotice" to "admins", "sendLevel" to null, "ownLevel" to null), fields(group.copy(netReadOnly = true, netSendRole = "admin")))
+        assertEquals(mapOf("readOnly" to true, "writeNotice" to "admins", "sendLevel" to null, "ownLevel" to null, "threadReplies" to null), fields(group.copy(netReadOnly = true, netSendRole = "admin")))
         assertEquals("moderators", fields(group.copy(netReadOnly = true, netSendRole = "moderator", netSendLevel = 50, netOwnLevel = 0))["writeNotice"])
-        assertEquals(mapOf("readOnly" to true, "writeNotice" to "level", "sendLevel" to 75, "ownLevel" to 25), fields(group.copy(netReadOnly = true, netSendLevel = 75, netOwnLevel = 25)))
+        assertEquals(mapOf("readOnly" to true, "writeNotice" to "level", "sendLevel" to 75, "ownLevel" to 25, "threadReplies" to null), fields(group.copy(netReadOnly = true, netSendLevel = 75, netOwnLevel = 25)))
         assertEquals("denied", fields(group.copy(netReadOnly = true))["writeNotice"])
         // Ältere Bridge (readOnly null): das Handy entscheidet wie community.v1.
-        assertEquals(mapOf("readOnly" to true, "writeNotice" to "admins", "sendLevel" to null, "ownLevel" to null), fields(group.copy(netAnnounce = true)))
+        assertEquals(mapOf("readOnly" to true, "writeNotice" to "admins", "sendLevel" to null, "ownLevel" to null, "threadReplies" to null), fields(group.copy(netAnnounce = true)))
         // Andere Chats: nichts.
         val mesh = group.copy(type = ConversationType.GROUP, netReadOnly = true)
         assertTrue(fields(mesh, network = false).values.all { it == null })

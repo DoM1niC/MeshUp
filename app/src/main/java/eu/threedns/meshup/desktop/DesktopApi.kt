@@ -542,6 +542,8 @@ internal class DesktopApi(
         DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
         // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (DesktopNetBlock, Bridge-Link 1.21).
         DesktopNetBlock.BLOCK -> netBlock(request)
+        // Stufe 52: einer Gruppe per Einladung bzw. Einladungslink beitreten (DesktopNetInvites).
+        DesktopNetInvites.JOIN -> joinInvite(request)
         DesktopNetBlock.SEARCH -> netSearch(session, request)
         // Stufe 46: Communitys (DesktopCommunities, community.v1).
         DesktopCommunities.REQUEST -> community(session, request)
@@ -705,6 +707,30 @@ internal class DesktopApi(
             throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_start_failed))
         }
         return obj("chat" to chat)
+    }
+
+    /**
+     * Stufe 52 ([DesktopNetInvites.JOIN]): mit der Einladung der Nachricht `message` bzw. dem Einladungslink `link` im Chat `chat`
+     * beitreten – derselbe Weg wie in der App (Networks.joinInvite). Nur, wo die App „Beitreten“ anbietet (NOT_ALLOWED).
+     */
+    private suspend fun joinInvite(request: JsonObject): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_not_allowed)
+        val link = request.str("link")?.trim()?.takeIf { it.isNotEmpty() }
+        val result = if (link == null) {
+            val m = repo.getMessage(messageOf(request))?.takeIf { !it.deleted } ?: fail(R.string.desktop_error_message_not_found)
+            val invite = eu.threedns.meshup.networks.NetGroupInvites.decode(m.netInvite) ?: fail(R.string.desktop_error_bad_request)
+            if (!eu.threedns.meshup.networks.NetGroupInvites.joinable(invite, m.outgoing, System.currentTimeMillis())) fail(R.string.desktop_error_not_allowed)
+            val conv = repo.getConversation(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+            networks.joinInvite(conv, invite)
+        } else {
+            val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+            if (eu.threedns.meshup.networks.NetGroupInvites.inviteLinkIn(link, networks.inviteLinkPrefixes(conv)) != link) fail(R.string.desktop_error_not_allowed)
+            networks.joinInvite(conv, null, link)
+        }
+        val chat = result.getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+        }
+        return DesktopNetInvites.result(chat)
     }
 
     /**
@@ -1244,7 +1270,12 @@ internal class DesktopApi(
             val json = flags.mapValues<String, Boolean, kotlinx.serialization.json.JsonElement> { JsonPrimitive(it.value) } +
                 listOfNotNull(cmds?.let { "communityCmds" to JsonArray(it.sorted().map { cmd -> JsonPrimitive(cmd) }) }) +
                 // Stufe 48: „Einmal ansehen“ senden (viewoncesend.v1) – viewOnce und viewOnceKinds (DesktopViewOnce.capsFields).
-                DesktopViewOnce.capsFields(networks.viewOnceKinds(c.bridgeKey?.let { bridges[it] }, c))
+                DesktopViewOnce.capsFields(networks.viewOnceKinds(c.bridgeKey?.let { bridges[it] }, c)) +
+                // Stufe 52: Beitreten per Einladung bzw. Einladungslink (groupinvite.v1, DesktopNetInvites.capsFields).
+                DesktopNetInvites.capsFields(
+                    networks.canJoinInvites(c.bridgeKey?.let { bridges[it] }, c),
+                    networks.inviteLinkPrefixes(c.bridgeKey?.let { bridges[it] }, c),
+                )
             c.id to JsonObject(json)
         }
     }
@@ -1839,6 +1870,8 @@ internal class DesktopApi(
             "broadcast" to Broadcasts.isCopy(m),
             "system" to (m.kind == MessageKind.SYSTEM),
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
+            // Stufe 52: Einladung in eine Gruppe als Karte, Einmal-Ansicht nur am Handy (DesktopNetInvites; ältere zeigen text).
+            *DesktopNetInvites.messageFields(m, now),
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
             // Stufe 35: Sticker (ältere Computer sehen das Foto bzw. die Datei).
             "sticker" to m.sticker?.takeIf { viewOnce == null && !m.deleted }?.let(Stickers::decode)?.let { info ->

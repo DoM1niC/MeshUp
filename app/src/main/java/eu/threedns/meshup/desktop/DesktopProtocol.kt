@@ -356,13 +356,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `inviteRevoke` {chat, member}; `members` einer
  *     MeshUp-Community nennt die eigenen Einladungen (`invited`, `declined`), `addMembers` schickt dort Einladungen (→ {added,
  *     invited, failed}). Ältere Handys: keine Einladungen in der Leiste (phonecompat.js, `communityInvites`).
+ * 52. WhatsApp-Erweiterungen aus Bridge-Link 1.28 ([DesktopNetInvites]): Nachrichten mit `netInvite` {name, parent, caption,
+ *     expiresAt, expired, joinable, image} (Einladung in eine Gruppe als Karte; Bild über „media“ {message, thumb: true}) bzw.
+ *     `viewOnceElsewhere` (Einmal-Ansicht nur am Handy); „joinInvite“ {message} bzw. {chat, link} (→ {chat} bzw. {pending});
+ *     netCaps `joinInvite` und `inviteLinks`; Netz-Chats mit `threadReplies` (im Thread die Eingabe trotz `readOnly`). Ältere
+ *     Handys: nichts davon, der Computer zeigt den Text (phonecompat.js, `netInvites`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 51
+    const val API_LEVEL = 52
     const val VERSION = 1
     const val CALLS = 1
 
