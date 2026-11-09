@@ -65,6 +65,15 @@ object NetMembers {
     fun isAdmin(role: String?): Boolean = roleOf(role) == Role.ADMIN
 
     /**
+     * Moderator laut Bridge (Bridge-Link 1.26, communitymembers.v1: Matrix-Stufe 50 bis unter 100) – zählt für die Rechte wie
+     * ein Admin ([isAdmin] ist auch wahr), nur die Mitgliederliste einer Community zeigt „Moderator“.
+     */
+    fun isModerator(role: String?): Boolean = role?.trim()?.lowercase() == MODERATOR
+
+    /** Rolle „Moderator“ in NetChat.members (seit Bridge-Link 1.26). */
+    const val MODERATOR = "moderator"
+
+    /**
      * Meine Rolle: [reported] = was die Bridge im letzten NetChat seit dem Start für mich nannte ("" = nichts, null = noch
      * kein NetChat); sonst aus der gespeicherten Mitgliederliste ([storedAdmin] = mein Eintrag dort, null = ich stehe nicht
      * darin).

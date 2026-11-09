@@ -710,7 +710,7 @@ class Networks(
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
             // Admin auch als „owner“ o. Ä. (NetMembers.roleOf) – die Bridge nennt bisher „admin“ bzw. „member“.
-            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = NetMembers.isAdmin(m.role))
+            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = NetMembers.isAdmin(m.role), moderator = NetMembers.isModerator(m.role))
         }
         // Gebannte (Bridge-Link 1.14, etwa in Matrix-Räumen): Abschnitt „Gebannt“ der Gruppeninfo, in group_bans wie bei MeshUp-Gruppen.
         val banned = c.members.filter { it.membership == NetMembers.MEMBERSHIP_BAN && !NetIds.isOwner(it.id, b.remoteOwner) }.take(MAX_MEMBERS)

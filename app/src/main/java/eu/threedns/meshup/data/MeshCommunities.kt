@@ -247,6 +247,25 @@ class MeshCommunities(
         return true
     }
 
+    // ---------------------------------------------------------------- Mitglieder
+
+    /** Mitglieder der Community [id] = die Mitglieder ihrer Ankündigungsgruppe (docs/communities-meshup.md „Mitglieder“). */
+    suspend fun members(id: String): List<GroupMemberEntity> = announcementOf(id)?.let { groups.members(it) }.orEmpty()
+
+    /**
+     * Kontakte [keys] in die Community [id] holen (nur ihre Admins, die auch Admin der Ankündigungsgruppe sind): als Mitglieder der
+     * Ankündigungsgruppe – ihr Stand geht mit beigelegtem Stand der Community an sie (wie beim Hinzufügen in einer Gruppe), höchstens
+     * bis CommunityRules.MAX_MEMBERS. Liefert, wie viele neu dazukamen (-1 = geht nicht).
+     */
+    suspend fun addMembers(id: String, keys: List<String>): Int {
+        if (get(id) == null || !isAdmin(id)) return -1
+        val a = announcementOf(id) ?: return -1
+        if (!repo.isAdmin(a)) return -1
+        val before = groups.members(a).mapTo(HashSet()) { it.memberKey }
+        repo.addMembers(a, keys)
+        return groups.members(a).count { it.memberKey !in before }
+    }
+
     // ---------------------------------------------------------------- Einladen und beitreten
 
     /** Community-Link (nur Admins der Community): das Einladungsgeheimnis ihrer Ankündigungsgruppe. */

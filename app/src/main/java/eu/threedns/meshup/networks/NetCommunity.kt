@@ -62,8 +62,20 @@ object NetCommunity {
     const val PROMOTE = "promote"
     const val DEMOTE = "demote"
 
+    /**
+     * Mitglieder einer Community sehen und einladen (Bridge-Link 1.26, docs/communities.md „Mitglieder sehen und einladen“):
+     * NetChat des space mit members und memberCount, [INVITE] als „member“ mit invite am space, [INVITE_LINK] `{chatId, reset?}` →
+     * `{link, resettable, joinRule?}` ([parseInviteLink]). Welches Netz es kann, sagt `caps.communityMembers` ([membersSupported]).
+     */
+    const val FEATURE_MEMBERS = "communitymembers.v1"
+    const val INVITE = "invite"
+    const val INVITE_LINK = "community_invite_link"
+
+    /** Befehle von [FEATURE_MEMBERS]: ohne das Feature und `caps.communityMembers` nie – auch nicht, wenn communityCmds fehlt. */
+    val MEMBER_COMMANDS = setOf(INVITE, INVITE_LINK)
+
     /** Alle Befehle, die `caps.communityCmds` nennen kann. */
-    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE)
+    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE, INVITE, INVITE_LINK)
 
     const val KIND_SPACE = "space"
     private const val KIND_GROUP = "group"
@@ -132,9 +144,21 @@ object NetCommunity {
         return list.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { c -> c in COMMANDS } }.toSet()
     }
 
-    /** Kann das Netz [cmd] ([commands]; ohne Liste alles außer [JOIN])? Ohne [supported] nie. */
-    fun can(cmd: String, features: List<String>, networkCaps: String?): Boolean =
-        supported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: (cmd != JOIN))
+    /**
+     * Kann das Netz [cmd] ([commands]; ohne Liste alles außer [JOIN])? Ohne [supported] nie; die Befehle von [FEATURE_MEMBERS]
+     * ([MEMBER_COMMANDS]) nur mit [membersSupported] – ohne Liste dann beide.
+     */
+    fun can(cmd: String, features: List<String>, networkCaps: String?): Boolean = when (cmd) {
+        in MEMBER_COMMANDS -> membersSupported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: true)
+        else -> supported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: (cmd != JOIN))
+    }
+
+    /**
+     * Zeigt der NetChat des space die Mitglieder der Community (Bridge-Link 1.26)? [FEATURE_MEMBERS] und `caps.communityMembers`
+     * des Netzes – sonst kennt die Bridge dort nur einen Teil (bei WhatsApp meist die Admins).
+     */
+    fun membersSupported(features: List<String>, networkCaps: String?): Boolean =
+        supported(features, networkCaps) && FEATURE_MEMBERS in features && capsFlag(networkCaps, "communityMembers") == true
 
     /** Lässt sich im Netz eine Community anlegen? */
     fun canCreate(features: List<String>, networkCaps: String?): Boolean = can(CREATE, features, networkCaps)
@@ -351,6 +375,37 @@ object NetCommunity {
         val png = bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte()
         return jpeg || png
     }
+
+    /**
+     * „Mitglieder einladen“ für eine Netz-Community anbieten (wenn das Netz [INVITE] bzw. [INVITE_LINK] kann)? Bei WhatsApp nur
+     * Admins der Community ([selfAdmin]); bei Matrix entscheidet die Stufe für Einladungen im Space (meist dürfen das alle) – die
+     * Bridge sagt sonst not_admin.
+     */
+    fun inviteOffered(network: String?, selfAdmin: Boolean): Boolean = selfAdmin || network == "matrix"
+
+    /** Einladungslink ([INVITE_LINK]); [reset] = neuen erzeugen (der alte gilt danach nicht mehr). */
+    fun inviteLinkArgs(chatId: String, reset: Boolean): JsonObject = buildJsonObject {
+        put("chatId", chatId)
+        if (reset) put("reset", true)
+    }
+
+    /**
+     * Einladungslink einer Netz-Community: [link] (https), [resettable] = lässt sich zurücksetzen (WhatsApp), [joinRule] = bei
+     * Matrix die Beitrittsregel des Space.
+     */
+    data class InviteLink(val link: String, val resettable: Boolean, val joinRule: String? = null) {
+        /** Matrix: Über den Link kommt nur hinein, wer eingeladen ist (join_rule invite) – die App sagt das dazu. */
+        val inviteOnly: Boolean get() = joinRule == "invite"
+    }
+
+    /** Antwort auf [INVITE_LINK]; null = kein gültiger Link (nur https). */
+    fun parseInviteLink(data: JsonObject?): InviteLink? {
+        val link = data?.str("link")?.trim()?.takeIf { it.startsWith("https://") && it.length <= MAX_LINK } ?: return null
+        return InviteLink(link, data.bool("resettable"), data.str("joinRule")?.trim()?.takeIf { it.isNotEmpty() })
+    }
+
+    /** Längster Einladungslink, den die App annimmt. */
+    private const val MAX_LINK = 2048
 
     /** Chat-ID der Bridge aus einer Antwort `{chatId}`; null = keine. */
     fun chatIdOf(data: JsonObject?): String? = data?.str("chatId")?.takeIf { it.isNotBlank() }

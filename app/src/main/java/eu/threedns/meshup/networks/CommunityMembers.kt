@@ -1,0 +1,85 @@
+package eu.threedns.meshup.networks
+
+import eu.threedns.meshup.data.db.GroupMemberEntity
+import java.text.Normalizer
+
+/**
+ * Mitglieder einer Community für ihre Seite (App: ui.communities, Computer: desktop.DesktopCommunities) – ohne Android, damit es
+ * sich testen lässt. Vertrag: docs/communities.md „Mitglieder sehen und einladen“ (Netz, Bridge-Link 1.26) bzw.
+ * docs/communities-meshup.md „Mitglieder“ (MeshUp: die Mitglieder der Ankündigungsgruppe).
+ *
+ * Rollen wie bei WhatsApp bzw. Element: Admin (WhatsApp-Admin bzw. Ersteller, Matrix ab Stufe 100, MeshUp-Admin), Moderator (nur
+ * Matrix, Stufe 50 bis unter 100 – GroupMemberEntity.moderator), sonst Mitglied. Reihenfolge: ich, Admins, Moderatoren, dann nach
+ * Namen; Eingeladene (Matrix, noch nicht beigetreten) zuletzt.
+ */
+object CommunityMembers {
+    /** So viele Mitglieder zeigt die Community-Seite selbst, der Rest steht unter „Alle ansehen“. */
+    const val PREVIEW = 5
+
+    enum class Role { ADMIN, MODERATOR, MEMBER }
+
+    /** Ein Mitglied: [key] = MeshUp-Schlüssel bzw. x:-ID, [invited] = eingeladen, noch nicht beigetreten (Matrix). */
+    data class Member(
+        val key: String,
+        val name: String,
+        val role: Role,
+        val mine: Boolean,
+        val invited: Boolean = false,
+        val anonymous: Boolean = false,
+    )
+
+    fun roleOf(m: GroupMemberEntity): Role = when {
+        m.moderator -> Role.MODERATOR
+        m.admin -> Role.ADMIN
+        else -> Role.MEMBER
+    }
+
+    /**
+     * Die Liste der Seite: [members] (gespeicherte Mitglieder des space bzw. der Ankündigungsgruppe), [invited] (Eingeladene, x:-ID
+     * und Name), [myKey] = eigener Schlüssel, [nameOf] = angezeigter Name. Ohne doppelte Einträge.
+     */
+    fun list(members: List<GroupMemberEntity>, invited: List<Pair<String, String>>, myKey: String, nameOf: (GroupMemberEntity) -> String): List<Member> {
+        val joined = members.distinctBy { it.memberKey }.map { m ->
+            Member(m.memberKey, nameOf(m), roleOf(m), mine = m.memberKey == myKey, anonymous = m.anonymous)
+        }
+        val known = joined.mapTo(HashSet()) { it.key }
+        val pending = invited.filter { (key, _) -> key !in known && key != myKey }.distinctBy { it.first }
+            .map { (key, name) -> Member(key, name, Role.MEMBER, mine = false, invited = true) }
+        return sorted(joined + pending)
+    }
+
+    /** Ich, Admins, Moderatoren, Mitglieder (je nach Namen), Eingeladene zuletzt. */
+    fun sorted(list: List<Member>): List<Member> = list.sortedWith(
+        compareBy<Member> { rank(it) }.thenBy { fold(it.name) }.thenBy { it.key },
+    )
+
+    private fun rank(m: Member): Int = when {
+        m.mine -> 0
+        m.invited -> 4
+        m.role == Role.ADMIN -> 1
+        m.role == Role.MODERATOR -> 2
+        else -> 3
+    }
+
+    /**
+     * Zahl in der Überschrift: [reported] = memberCount laut Bridge (0 = unbekannt) bzw. bei MeshUp 0, [listed] = Länge der Liste
+     * (ohne Eingeladene) – die größere (die Bridge schickt höchstens 1000).
+     */
+    fun count(reported: Int, listed: Int): Int = maxOf(reported, listed)
+
+    /** Ab wie vielen Mitgliedern „Alle ansehen“ erscheint. */
+    fun hasMore(list: List<Member>, count: Int): Boolean = list.size > PREVIEW || count > list.size
+
+    /** Suche: Teile des Namens, ohne Groß-/Kleinschreibung und Akzente („Jose“ findet „José“); leer = alle. */
+    fun search(list: List<Member>, query: String): List<Member> {
+        val words = fold(query).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return list
+        return list.filter { m -> fold(m.name).let { name -> words.all { name.contains(it) } } }
+    }
+
+    /** Kleinbuchstaben ohne diakritische Zeichen (ß bleibt), für Suche und Sortierung. */
+    private fun fold(s: String): String =
+        Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(DIACRITICS, "")
+
+    private val DIACRITICS = Regex("\\p{Mn}+")
+}

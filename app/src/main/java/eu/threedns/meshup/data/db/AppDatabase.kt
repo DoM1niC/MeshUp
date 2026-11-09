@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 51
+const val DB_VERSION = 52
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -568,6 +568,16 @@ val MIGRATION_NET_READ_ONLY = Migration(50, 51) { connection ->
     connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netOwnLevel` INTEGER")
 }
 
+/**
+ * 51 → 52: Rollen in Netz-Communitys (docs/communities.md „Rollen“, Bridge-Link 1.26) – group_members.moderator: Matrix-Moderator
+ * (Stufe 50 bis unter 100); admin bleibt dabei an, damit alles Übrige einen Moderator wie bisher wie einen Admin behandelt. In
+ * sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (MemberRolesMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_MEMBER_ROLES = Migration(51, 52) { connection ->
+    connection.execSQL("ALTER TABLE `group_members` ADD COLUMN `moderator` INTEGER NOT NULL DEFAULT 0")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -680,6 +690,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_COMMUNITIES,
                     MIGRATION_MESH_COMMUNITIES,
                     MIGRATION_NET_READ_ONLY,
+                    MIGRATION_MEMBER_ROLES,
                 )
                 .build()
     }

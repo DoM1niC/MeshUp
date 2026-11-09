@@ -185,6 +185,11 @@ data class GroupMemberEntity(
      * an bzw. unbekannt; in MeshUp-Gruppen immer 0.
      */
     @ColumnInfo(defaultValue = "0") val joinedAt: Long = 0,
+    /**
+     * Netz-Chat: Moderator laut Bridge (members[].role „moderator“, Bridge-Link 1.26 – Matrix: Stufe 50 bis unter 100). [admin]
+     * ist dann auch gesetzt (alles außer der Anzeige „Moderator“ behandelt ihn wie einen Admin); in MeshUp-Gruppen immer false.
+     */
+    @ColumnInfo(defaultValue = "0") val moderator: Boolean = false,
 )
 
 /** Gesperrte Mitglieder einer Gruppe; Beitrittsanfragen von ihnen werden abgelehnt. */

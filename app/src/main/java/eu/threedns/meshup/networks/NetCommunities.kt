@@ -181,6 +181,23 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         return Result.success(Unit)
     }
 
+    /**
+     * Einladungslink der Community [space] (community_invite_link, Bridge-Link 1.26); [reset] = neuen erzeugen. Bei WhatsApp nur
+     * für Admins (not_admin), bei Matrix die matrix.to-Adresse des Space.
+     */
+    suspend fun inviteLink(space: ConversationEntity, reset: Boolean = false): Result<NetCommunity.InviteLink> {
+        val (bridge, chat) = remote(space) ?: return failure(null, networks.errorText(null))
+        val r = networks.command(bridge, NetCommunity.INVITE_LINK, NetCommunity.inviteLinkArgs(chat, reset), timeoutMs = TIMEOUT_MS)
+        val data = check(r, space.network, space.id, NetCommunity.INVITE_LINK).getOrElse { return Result.failure(it) }
+        return NetCommunity.parseInviteLink(data)?.let { Result.success(it) } ?: failure(null, Strings.get(R.string.net_error_unknown))
+    }
+
+    /** Zeigt der NetChat der Community [space] ihre Mitglieder (communitymembers.v1 und caps.communityMembers des Netzes)? */
+    suspend fun membersSupported(space: ConversationEntity?): Boolean {
+        val b = space?.bridgeKey?.let { net.bridge(it) } ?: return false
+        return NetCommunity.membersSupported(networks.featuresOf(b), networks.networkCaps(b, space.network))
+    }
+
     /** Bridge und Chat-ID bei der Bridge eines Netz-Chats; null = kein Netz-Chat. */
     private fun remote(conv: ConversationEntity): Pair<String, String>? {
         if (conv.type != ConversationType.NETWORK) return null
