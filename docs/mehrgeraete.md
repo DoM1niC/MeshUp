@@ -161,6 +161,10 @@ erscheint, sobald es ihn gibt. Wird ein Chat gelöscht, fällt er auf jedem Ger�
 - **Koppeln:** Tabellen `chat_lists`, `chat_list_members` und die Uhren kommen mit dem Schnappschuss.
 - **Lückenfüller:** Die Uhren der Listen tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt als `own-chat-list`
   nach. Ältere Versionen verwerfen den Typ still.
+- **Ordnen** („Listen ordnen“ in der App, „Nach links/rechts“ am Computer ab Stufe 53): `ChatListSync.reorder` gibt nur den
+  verschobenen Listen eine neue Reihenfolge (`l.pos`) – die längste schon richtige Folge bleibt, die übrigen bekommen eine Zahl
+  zwischen ihren Nachbarn, notfalls werden alle neu nummeriert. Je Liste gilt die spätere Änderung; ordnen zwei Geräte
+  gleichzeitig, steht jede Liste dort, wohin sie zuletzt geschoben wurde.
 - **Computer:** zeigen und ändern die Listen über das Handy (Stufe 45, `desktop/DesktopChatLists.kt`).
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
