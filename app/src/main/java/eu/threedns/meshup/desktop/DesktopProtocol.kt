@@ -339,13 +339,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     netCaps der Netz-Chats tragen `viewOnce` (true/false) und, wenn es geht, `viewOnceKinds` (["image", "video", "voice"]).
  *     Die eigene Einmal-Ansicht kommt wie bisher mit `viewOnce` {kind, opened, ms}. Ältere Handys überlesen `viewOnce` – der
  *     Computer bietet den Schalter erst ab dieser Stufe an (phonecompat.js, `viewOnceSend`).
+ * 49. Schreibrechte in Netz-Chats ([DesktopWriteAccess], networks.NetWriteAccess, Bridge-Link 1.25 readonly.v1): Netz-Chats in
+ *     „chats“ tragen `readOnly` (true = statt der Eingabe ein Hinweis) und dann `writeNotice` ("admins", "moderators", "level",
+ *     "denied"), bei "level" dazu `sendLevel` und `ownLevel` (Matrix). Das Handy entscheidet – auch für Bridges ohne readOnly
+ *     (dann wie community.v1). Ältere Handys schicken kein `readOnly`; der Computer bleibt bei `announce`/`selfAdmin`
+ *     (phonecompat.js, `writeNotice`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 48
+    const val API_LEVEL = 49
     const val VERSION = 1
     const val CALLS = 1
 

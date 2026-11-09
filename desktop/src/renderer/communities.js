@@ -89,6 +89,30 @@
     return !!c && !!c.group && c.netKind !== SPACE && c.community !== true && (c.announce === true || c.defaultSub === true) && c.selfAdmin !== true;
   }
 
+  /** Arten des Hinweises statt der Eingabe (Stufe 49, writeNotice an „chats“ – DesktopWriteAccess.kt). */
+  const WRITE_NOTICES = new Set(['admins', 'moderators', 'level', 'denied']);
+
+  /**
+   * Statt der Eingabe ein Hinweis? {kind, need?, own?} bzw. null. Ab Stufe 49 entscheidet das Handy für Netz-Chats (readOnly,
+   * writeNotice, bei „level“ sendLevel und ownLevel – Bridge-Link 1.25, auch Matrix-Stufen); sonst (MeshUp-Gruppen, ältere
+   * Handys) wie bisher „Nur Admins …“ bei sendLocked.
+   */
+  function writeNotice(c) {
+    if (!c) return null;
+    if (typeof c.readOnly === 'boolean') {
+      if (!c.readOnly) return null;
+      const kind = WRITE_NOTICES.has(c.writeNotice) ? c.writeNotice : 'denied';
+      if (kind !== 'level') return { kind };
+      return Number.isInteger(c.sendLevel) && Number.isInteger(c.ownLevel) ? { kind, need: c.sendLevel, own: c.ownLevel } : { kind: 'denied' };
+    }
+    return sendLocked(c) ? { kind: 'admins' } : null;
+  }
+
+  /** Vergleichswert für „Hinweis bzw. Eingabe hat sich geändert“ (app.js, neuer Stand der Chats). */
+  function writeSignature(c) {
+    return JSON.stringify(writeNotice(c));
+  }
+
   /** Kann ich die Community verwalten? Als ihr Admin – bei Netzen mit community.v1 der Bridge (netCaps.community). */
   function canManage(space) {
     return !!space && space.selfAdmin === true && (isMesh(space) || space.netCaps?.community === true);
@@ -184,7 +208,7 @@
     return JSON.stringify(parts);
   }
 
-  return Object.freeze({ SPACE, PREVIEW, MESH_MAX_NAME, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, canManage, overview, block, entries, maxName, maxNameOf, length, cleanName, signature });
+  return Object.freeze({ SPACE, PREVIEW, MESH_MAX_NAME, isSpace, isMesh, can, split, withSpaces, isAnnouncement, sendLocked, writeNotice, writeSignature, canManage, overview, block, entries, maxName, maxNameOf, length, cleanName, signature });
 });
 
 // ------------------------------------------------------------------ Oberfläche (nur im Fenster)
@@ -813,9 +837,26 @@ function communityLeaveDialog(space, b) {
   });
 }
 
-/** Statt der Eingabe (app.js renderComposer): „Nur Admins können Nachrichten senden“. */
-function communityLockedBar() {
-  return h('div', { class: 'net-blocked-bar static community-locked-bar', role: 'note' }, t('community_admins_only'));
+/**
+ * Statt der Eingabe (app.js renderComposer) der Hinweis aus MeshCommunities.writeNotice: „Nur Admins können Nachrichten senden“,
+ * „Nur Admins und Moderatoren …“, „Schreiben erst ab Stufe … – du hast …“ bzw. „Du darfst in diesem Chat nicht schreiben“ –
+ * dieselben Texte wie in der App, in der Pille an der Stelle des Eingabefelds.
+ */
+function communityLockedBar(notice = { kind: 'admins' }) {
+  return h('div', { class: 'net-blocked-bar static community-locked-bar', role: 'note', 'data-notice': notice.kind }, writeNoticeText(notice));
+}
+
+function writeNoticeText(notice) {
+  switch (notice?.kind) {
+    case 'moderators':
+      return t('net_write_mods_only');
+    case 'level':
+      return t('net_write_level', { need: notice.need, own: notice.own });
+    case 'denied':
+      return t('net_write_denied');
+    default:
+      return t('community_admins_only');
+  }
 }
 
 /**

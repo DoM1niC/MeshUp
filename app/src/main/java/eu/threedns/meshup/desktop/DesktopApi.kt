@@ -1364,6 +1364,8 @@ internal class DesktopApi(
             "netBlocked" to (if (network && !group) c.netBlocked else null),
             // Stufe 46: Communitys – Community der Gruppe, nur Admins senden bzw. ändern, Ankündigungen, Admin, Beschreibung.
             *DesktopCommunities.chatFields(c, network),
+            // Stufe 49: Schreibrechte im Netz-Chat – Hinweis statt Eingabe, wie die App entscheidet (DesktopWriteAccess).
+            *DesktopWriteAccess.chatFields(c, network),
             // Stufe 47: MeshUp-Communitys und ihre Gruppen (an Netz-Chats nichts davon).
             *when {
                 meshCommunity -> DesktopCommunities.meshCommunityFields(c, meshInfo)

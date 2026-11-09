@@ -213,6 +213,10 @@
  *      Foto bzw. Video (ohne Bildunterschrift, Fotos nie im Original; sonst Fehler VIEW_ONCE) – in MeshUp-Chats und in
  *      Netz-Chats, deren netCaps viewOnce: true nennen (Bridge-Link 1.24, viewoncesend.v1; viewOnceKinds = welche Arten).
  *      Ältere Handys überlesen viewOnce – der Schalter fehlt dann
+ *  49  Schreibrechte in Netz-Chats wie in der App (communities.js writeNotice, Bridge-Link 1.25 readonly.v1): Netz-Chats in
+ *      „chats“ tragen readOnly (true = Hinweis statt Eingabe) und dann writeNotice (admins, moderators, level, denied), bei
+ *      level sendLevel und ownLevel – das Handy entscheidet (DesktopWriteAccess.kt). Keine neue Anfrage. Ältere Handys:
+ *      kein readOnly, dann wie bisher „Nur Admins …“ bei announce ohne selfAdmin
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -222,7 +226,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 48;
+  const API_LEVEL = 49;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -391,6 +395,8 @@
     meshCommunities: 47,
     // „Einmal ansehen“ im Sendedialog: viewOnce an „sendMedia“/„scheduleMedia“ (nur ein Feld), netCaps.viewOnce der Netz-Chats.
     viewOnceSend: 48,
+    // Schreibrechte in Netz-Chats: readOnly und writeNotice an „chats“ (nur Felder) – Hinweis statt Eingabe wie in der App.
+    writeNotice: 49,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

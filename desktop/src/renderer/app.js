@@ -4348,14 +4348,16 @@ function renderComposer() {
     box.replaceChildren(netBlockedBar(chat));
     return;
   }
-  // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis (communities.js).
-  if (chat && !recording && MeshCommunities.sendLocked(chat)) {
+  // Stufe 46: In Gruppen, in denen nur Admins senden (auch jede Ankündigungsgruppe), für alle anderen der Hinweis; seit Stufe 49
+  // in Netz-Chats ohne Schreibrecht wie in der App – wer schreiben darf bzw. die Stufen (communities.js writeNotice).
+  const notice = chat && !recording ? MeshCommunities.writeNotice(chat) : null;
+  if (notice) {
     const old = document.getElementById('input');
     if (old && !S.editing) saveDraftOf(draftKey(), old);
     box._row = null;
     box._top = null;
     hideEmojiSuggest();
-    box.replaceChildren(communityLockedBar());
+    box.replaceChildren(communityLockedBar(notice));
     return;
   }
   const mediaFeature = chat?.network ? 'netMedia' : 'media';
@@ -4738,7 +4740,7 @@ function onChats(all, lockedHint) {
   const openNow = currentChat();
   if (S.panel === 'info' && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   // Stufe 42: im Netz blockiert bzw. freigegeben (auch am Handy des Netzes) – Eingabe bzw. Hinweis und offene Info nachziehen.
-  if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.sendLocked(openBefore) !== MeshCommunities.sendLocked(openNow))) {
+  if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.writeSignature(openBefore) !== MeshCommunities.writeSignature(openNow))) {
     renderComposer();
     if (S.panel === 'info') reloadInfo(S.open);
   }
