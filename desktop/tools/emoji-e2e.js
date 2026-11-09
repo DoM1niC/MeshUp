@@ -543,6 +543,29 @@ async function main() {
     s = await get();
     check('Gewählt: reagiert mit 🐝, Auswahl zu', state.reacts[0]?.emoji === '🐝' && state.reacts[0]?.message === 'a1' && !s.panel, JSON.stringify(state.reacts));
 
+    // ------------------------------------------------------------ Reaktionen per Rechtsklick auf reine Emojis (ohne Blase)
+    await page.eval("openChat('g1')");
+    await waitFor('Gruppe offen', () => page.eval(`!!document.querySelector('.msg[data-id="m5"] .big-emoji')`), 5000);
+    await page.eval(`(() => {
+      closeFloating();
+      const el = document.querySelector('.msg[data-id="m5"] .big-emoji');
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5 }));
+    })()`);
+    await page.eval(`[...document.querySelectorAll('.menu.with-icons button')].find((b) => b.textContent === 'Reagieren').click()`);
+    const bigReact = await page.eval(`(() => {
+      const pop = document.querySelector('.popover');
+      const el = document.querySelector('.msg[data-id="m5"] .big-emoji');
+      if (!pop) return null;
+      const p = pop.getBoundingClientRect();
+      const e = el.getBoundingClientRect();
+      return { buttons: pop.querySelectorAll('button').length, near: Math.abs(p.bottom - e.top) < 40 || Math.abs(p.top - e.bottom) < 40 };
+    })()`);
+    check('Rechtsklick auf reine Emojis → „Reagieren“: Leiste erscheint an der Nachricht', bigReact?.buttons === 7 && bigReact.near, JSON.stringify(bigReact));
+    await page.eval('closeFloating()');
+    await page.eval("openChat('aa11')");
+    await waitFor('Chat wieder offen', () => page.eval("!!document.querySelector('.msg[data-id=\"a3\"]') && !!document.getElementById('input')"), 5000);
+
     // ------------------------------------------------------------ Dunkel
     await page.emulate(true);
     await waitFor('dunkel', () => page.eval(`matchMedia('(prefers-color-scheme: dark)').matches && !!document.getElementById('input')`), 3000);

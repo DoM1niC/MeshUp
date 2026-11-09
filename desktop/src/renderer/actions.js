@@ -23,6 +23,17 @@ function menuButton(label, iconName, onClick, danger = false, feature = null) {
   );
 }
 
+/**
+ * Wo die Reaktionsleiste nach einem Rechtsklick erscheint: über der Blase der Nachricht. Reine Emojis, Sticker und Videonotizen
+ * haben keine Blase, Bilder eines Albums stehen als Kachel ([data-mid]) in dessen Zeile – dann über diesem Inhalt, notfalls
+ * über der Zeile. Bisher blieb die Leiste bei Nachrichten ohne Blase einfach aus.
+ */
+function reactionAnchor(m) {
+  const id = CSS.escape(m.id);
+  const row = document.querySelector(`.msg[data-id="${id}"]`);
+  return document.querySelector(`.msg [data-mid="${id}"]`) || row?.querySelector('.bubble, .big-emoji, .sticker, .vnote') || row;
+}
+
 /** Menü zu einer Nachricht – an einem Element oder an der Mausposition. */
 function openMessageMenu(m, anchor, point) {
   closeFloating();
@@ -32,7 +43,7 @@ function openMessageMenu(m, anchor, point) {
     const chat = currentChat();
     if (MeshNetCaps.allows(chat, 'reply')) items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || reactionAnchor(m))));
   }
   // „Im Thread antworten“ bzw. „Thread öffnen“ (Stufe 36, threadview.js) – nur, wo es Threads gibt; ältere Handys: gar nicht.
   const thread = threadActionFor(m);

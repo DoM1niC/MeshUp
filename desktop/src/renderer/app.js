@@ -3198,6 +3198,7 @@ function openReactions(m, anchor) {
     // Wie bei WhatsApp: „+“ öffnet die ganze Emoji-Auswahl (emojipicker.js).
     h('button', { class: 'more', title: t('emoji_more'), 'aria-label': t('emoji_more'), onclick: (e) => { e.stopPropagation(); openReactionPicker(m, anchor); } }, icon('add')),
   );
+  if (!anchor) return;
   anchor.closest('.msg')?.classList.add('menu-open');
   placeNear(pop, anchor, true);
 }
