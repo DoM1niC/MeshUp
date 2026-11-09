@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import eu.threedns.meshup.ui.components.SettingsNote
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Edit
@@ -121,7 +123,9 @@ fun CommunityScreen(id: String) {
     val bridges by remember { container.db.net().observeBridges() }.collectAsStateWithLifecycle(emptyList())
     val admins by remember(id) { container.repository.groupMembers(id) }.collectAsStateWithLifecycle(emptyList())
     val supported = native || networks.supportsCommunities(bridges.firstOrNull { it.key == space?.bridgeKey }, space?.network)
-    val admin = if (native) admins.any { it.memberKey == container.myKey && it.admin } else space?.netSelfAdmin == true
+    // Aufgelöste MeshUp-Community (Grabstein, docs/communities-meshup.md „Löschen“): nur noch Hinweis und „Aus der Liste entfernen“.
+    val dissolved = native && space?.active == false
+    val admin = !dissolved && if (native) admins.any { it.memberKey == container.myKey && it.admin } else space?.netSelfAdmin == true
     // Was das Netz kann (caps.communityCmds); MeshUp kann alles.
     var netCan by remember { mutableStateOf(emptySet<String>()) }
     var reload by remember { mutableStateOf(0) }
@@ -159,6 +163,10 @@ fun CommunityScreen(id: String) {
     var removing by remember { mutableStateOf<ConversationEntity?>(null) }
     var invite by remember { mutableStateOf<CommunityInvite?>(null) }
     var leaving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val removal = rememberCommunityRemoval(space, native, admin) { scope.launch { snackbar.showSnackbar(it) } }
+    // Bilder nicht beigetretener Gruppen von der Bridge (Bridge-Link 1.29): ID der Gruppe → Datei.
+    var netPictures by remember { mutableStateOf(emptyMap<String, String>()) }
     LaunchedEffect(space?.id, supported, reload, netCan) {
         val s = space ?: return@LaunchedEffect
         if (native || !supported || NetCommunity.GROUPS !in netCan) return@LaunchedEffect
@@ -173,6 +181,12 @@ fun CommunityScreen(id: String) {
         loading = false
     }
     // MeshUp: alle Gruppen laut Community-Stand, beigetreten bzw. angefragt laut eigenen Chats.
+    LaunchedEffect(remoteNet) {
+        val s = space ?: return@LaunchedEffect
+        for (g in remoteNet.orEmpty().filter { !it.joined && it.avatar != null && it.id !in netPictures }) {
+            communities.groupPicture(s, g)?.let { netPictures = netPictures + (g.id to it) }
+        }
+    }
     val remote = if (native) {
         remember(meshGroups, rows, id) { NetCommunity.meshGroups(meshGroups.filter { it.communityId == id }, rows.associate { it.conversation.id to it.conversation }) }
     } else {
@@ -307,6 +321,24 @@ fun CommunityScreen(id: String) {
                     }
                 }
             }
+            if (dissolved) {
+                item(key = "dissolved") {
+                    SettingsGroup {
+                        SettingsNote(stringResource(R.string.community_dissolved_banner))
+                        SettingsRow(
+                            stringResource(R.string.community_dismiss),
+                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                            onClick = {
+                                scope.launch {
+                                    mesh.dismiss(id)
+                                    nav.back()
+                                }
+                            },
+                        )
+                    }
+                }
+                return@LazyColumn
+            }
             if (admin) {
                 item(key = "manage") {
                     SettingsGroup(footer = if (!supported) stringResource(R.string.community_manage_unavailable) else null) {
@@ -396,7 +428,9 @@ fun CommunityScreen(id: String) {
                                 title = if (e.announcement) stringResource(R.string.community_announcements) else e.title,
                                 row = null,
                                 today = today,
-                                leading = { if (e.announcement) AnnouncementIcon() else CommunityGroupAvatar(null, e.title, e.key) },
+                                leading = {
+                                    if (e.announcement) AnnouncementIcon() else CommunityGroupAvatar(null, e.title, e.key, path = if (native) g.avatar else netPictures[g.id])
+                                },
                                 subtitle = when {
                                     g.pending -> stringResource(R.string.community_join_pending)
                                     g.joined -> stringResource(R.string.community_joined_elsewhere)
@@ -459,7 +493,7 @@ fun CommunityScreen(id: String) {
                 }
             }
             itemsIndexed(preview, key = { _, m -> "m:" + m.key }) { index, m ->
-                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat, communityId = id) }
+                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat, communityId = id, removal = removal) }
             }
             if (more) {
                 item(key = "members-all") {
@@ -488,6 +522,16 @@ fun CommunityScreen(id: String) {
                             titleColor = MaterialTheme.colorScheme.error,
                             onClick = { leaving = true },
                         )
+                        // Admins: „Community löschen“ (auflösen für alle, mit Rückfrage).
+                        if (admin) {
+                            SettingsRow(
+                                stringResource(R.string.community_delete),
+                                icon = Icons.Filled.Delete,
+                                iconTint = MaterialTheme.colorScheme.error,
+                                titleColor = MaterialTheme.colorScheme.error,
+                                onClick = { deleting = true },
+                            )
+                        }
                     }
                 }
             }
@@ -560,6 +604,30 @@ fun CommunityScreen(id: String) {
             onReset = if (link.resettable) ({ openNetLink(reset = true) }) else null,
             onCopied = { scope.launch { snackbar.showSnackbar(Strings.get(R.string.community_invite_link_copied)) } },
             onDismiss = { netLink = null },
+        )
+    }
+    removal.dialog()
+    if (deleting) {
+        val linked = (remote ?: emptyList()).count { !it.defaultSub }
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text(stringResource(R.string.community_delete_title, name)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.community_delete_text))
+                    if (linked > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(pluralStringResource(R.plurals.community_delete_groups, linked, linked))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = false
+                    scope.launch { if (!mesh.dissolve(id)) snackbar.showSnackbar(Strings.get(R.string.community_delete_failed)) }
+                }) { Text(stringResource(R.string.community_delete_confirm), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.community_cancel)) } },
         )
     }
     if (leaving) {

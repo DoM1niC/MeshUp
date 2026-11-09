@@ -82,8 +82,18 @@ object NetCommunity {
     /** Befehle von [FEATURE_MEMBERS]: ohne das Feature und `caps.communityMembers` nie – auch nicht, wenn communityCmds fehlt. */
     val MEMBER_COMMANDS = setOf(INVITE, INVITE_LINK)
 
+    /**
+     * Mitglieder aus der Community entfernen (Bridge-Link 1.29, docs/communities.md „Mitglieder entfernen“): „member“ mit kick am
+     * space. Nur, wo `caps.communityCmds` es nennt (Matrix-Spaces) – fehlt die Liste, kann es das Netz nicht (WhatsApp: whatsmeow
+     * hat keinen belastbaren Weg, jemanden aus der ganzen Community zu nehmen).
+     */
+    const val REMOVE = "remove"
+
     /** Alle Befehle, die `caps.communityCmds` nennen kann. */
-    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE, INVITE, INVITE_LINK)
+    val COMMANDS = setOf(CREATE, CREATE_GROUP, LINK, UNLINK, GROUPS, JOIN, SETTINGS, INFO, PROMOTE, DEMOTE, INVITE, INVITE_LINK, REMOVE)
+
+    /** Befehle, die ein Netz ohne `caps.communityCmds` nicht kann (sonst gilt dann alles). */
+    private val OPT_IN = setOf(JOIN, REMOVE)
 
     const val KIND_SPACE = "space"
     private const val KIND_GROUP = "group"
@@ -153,12 +163,12 @@ object NetCommunity {
     }
 
     /**
-     * Kann das Netz [cmd] ([commands]; ohne Liste alles außer [JOIN])? Ohne [supported] nie; die Befehle von [FEATURE_MEMBERS]
+     * Kann das Netz [cmd] ([commands]; ohne Liste alles außer [JOIN] und [REMOVE])? Ohne [supported] nie; die Befehle von [FEATURE_MEMBERS]
      * ([MEMBER_COMMANDS]) nur mit [membersSupported] – ohne Liste dann beide.
      */
     fun can(cmd: String, features: List<String>, networkCaps: String?): Boolean = when (cmd) {
         in MEMBER_COMMANDS -> membersSupported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: true)
-        else -> supported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: (cmd != JOIN))
+        else -> supported(features, networkCaps) && (commands(networkCaps)?.contains(cmd) ?: (cmd !in OPT_IN))
     }
 
     /**
@@ -283,6 +293,11 @@ object NetCommunity {
         /** MeshUp-Communitys: Zahl der Mitglieder laut Community-Stand (0 = unbekannt) bzw. Beitritt angefragt. */
         val members: Int = 0,
         val pending: Boolean = false,
+        /**
+         * Bild einer Gruppe, in der ich nicht bin (seit Bridge-Link 1.29 bzw. DB 55): bei Netzen die Medien-URI der Bridge
+         * (mxc://, per NetCommand „avatar“), bei MeshUp der Pfad des Vorschaubilds aus dem Community-Stand; null = keins.
+         */
+        val avatar: String? = null,
     )
 
     /**
@@ -292,7 +307,10 @@ object NetCommunity {
     fun meshGroups(entries: List<CommunityGroupEntity>, chats: Map<String, ConversationEntity>): List<RemoteGroup> = entries.map { e ->
         val c = chats[e.groupId]?.takeIf { it.type == ConversationType.GROUP }
         val joined = c != null && c.active && c.groupVersion > 0
-        RemoteGroup(e.groupId, e.groupId.takeIf { joined }, e.name, e.announcement, joined, e.members, pending = c != null && !c.active && c.groupVersion == 0L)
+        RemoteGroup(
+            e.groupId, e.groupId.takeIf { joined }, e.name, e.announcement, joined, e.members, pending = c != null && !c.active && c.groupVersion == 0L,
+            avatar = e.avatarPath,
+        )
     }
 
     /** Antwort auf [GROUPS] (Chat-IDs der Bridge werden zu App-IDs der Bridge [bridgeKey]); kaputte Einträge fallen weg. */
@@ -302,7 +320,9 @@ object NetCommunity {
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val chat = o.str("chatId")?.takeIf { it.isNotBlank() }?.let { NetIds.chat(bridgeKey, it) }
-            RemoteGroup(id, chat, o.str("name")?.trim().orEmpty(), o.bool("defaultSub"), o.bool("joined"))
+            // Bild (seit Bridge-Link 1.29): Medien-URI der Bridge – ältere Bridges schicken keins.
+            val avatar = o.str("avatar")?.takeIf { it.startsWith("mxc://") && it.length <= MAX_LINK }
+            RemoteGroup(id, chat, o.str("name")?.trim().orEmpty(), o.bool("defaultSub"), o.bool("joined"), avatar = avatar)
         }.distinctBy { it.id }
     }
 

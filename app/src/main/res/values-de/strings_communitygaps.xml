@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lücken bei Communitys (DB 55): MeshUp-Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen. -->
+<resources>
+    <string name="data_sys_community_dissolved_you">Du hast die Community „%1$s“ aufgelöst</string>
+    <string name="data_sys_community_dissolved_by">%1$s hat die Community „%2$s“ aufgelöst</string>
+    <string name="data_sys_community_dissolved">Die Community „%1$s“ wurde aufgelöst</string>
+    <string name="chat_community_dissolved_notice">Die Community wurde aufgelöst. Hier kann niemand mehr Nachrichten senden.</string>
+    <string name="chat_header_dissolved">Community aufgelöst</string>
+    <string name="community_dissolved">Community wurde aufgelöst</string>
+    <string name="community_dissolved_banner">Diese Community wurde aufgelöst. Ihre Gruppen bestehen als normale Gruppen weiter, die Ankündigungen sind beendet.</string>
+    <string name="community_dismiss">Aus der Liste entfernen</string>
+    <string name="community_delete">Community löschen</string>
+    <string name="community_delete_title">„%1$s“ löschen?</string>
+    <string name="community_delete_text">Die Community wird für alle Mitglieder aufgelöst. Das lässt sich nicht rückgängig machen.
+
+• Die Ankündigungen enden: Niemand kann dort mehr schreiben, der Verlauf bleibt.
+• Alle Mitglieder sehen „Community wurde aufgelöst“.</string>
+    <plurals name="community_delete_groups">
+        <item quantity="one">• Die Gruppe bleibt als normale Gruppe mit ihren Mitgliedern und Nachrichten bestehen – sie gehört nur zu keiner Community mehr.</item>
+        <item quantity="other">• Die %d Gruppen bleiben als normale Gruppen mit ihren Mitgliedern und Nachrichten bestehen – sie gehören nur zu keiner Community mehr.</item>
+    </plurals>
+    <string name="community_delete_confirm">Löschen</string>
+    <string name="community_delete_failed">Die Community ließ sich nicht löschen</string>
+    <string name="community_remove_member">Aus Community entfernen</string>
+    <string name="community_remove_member_title">%1$s aus „%2$s“ entfernen?</string>
+    <string name="community_remove_member_text_mesh">%1$s wird aus den Ankündigungen entfernt und sieht die Community nicht mehr – außer in einer ihrer Gruppen, in der %1$s bleibt.</string>
+    <string name="community_remove_member_text_net">%1$s wird aus der Community entfernt.</string>
+    <plurals name="community_remove_member_groups">
+        <item quantity="one">Auch aus %d Gruppe der Community entfernen</item>
+        <item quantity="other">Auch aus %d Gruppen der Community entfernen</item>
+    </plurals>
+    <string name="community_remove_member_ban">Erneuten Beitritt sperren</string>
+    <string name="community_remove_member_confirm">Entfernen</string>
+    <string name="community_remove_member_done">%1$s entfernt</string>
+    <string name="community_remove_member_failed">%1$s ließ sich nicht entfernen: %2$s</string>
+    <string name="community_remove_member_admin">Admins der Community kannst du nicht entfernen – entziehe zuerst die Admin-Rechte.</string>
+</resources>

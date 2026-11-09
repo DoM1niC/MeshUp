@@ -134,8 +134,11 @@ fun CommunityChatRow(
     }
 }
 
-/** Gruppenbild einer Zeile (rund wie in der Chatliste). */
+/**
+ * Gruppenbild einer Zeile (rund wie in der Chatliste); [path] = Bild einer nicht beigetretenen Gruppe (Vorschaubild aus dem
+ * Community-Stand bzw. von der Bridge), wenn es keinen Chat gibt.
+ */
 @Composable
-fun CommunityGroupAvatar(row: ChatListRow?, title: String, key: String, size: Dp = 40.dp) {
-    Avatar(row?.conversation?.avatarPath, size, group = true, name = title, colorKey = key)
+fun CommunityGroupAvatar(row: ChatListRow?, title: String, key: String, size: Dp = 40.dp, path: String? = null) {
+    Avatar(row?.conversation?.avatarPath ?: path, size, group = true, name = title, colorKey = key)
 }

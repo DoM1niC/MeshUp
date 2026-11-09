@@ -192,6 +192,20 @@ class NetCommunities(private val networks: Networks, private val db: AppDatabase
         return NetCommunity.parseInviteLink(data)?.let { Result.success(it) } ?: failure(null, Strings.get(R.string.net_error_unknown))
     }
 
+    /**
+     * Mitglied [memberKey] aus der Community [space] entfernen (Bridge-Link 1.29, „member“ mit kick am space) – nur, wo das Netz
+     * [NetCommunity.REMOVE] nennt ([can]). Bei Matrix: aus dem Space entfernen (nötige Stufe prüft die Bridge).
+     */
+    suspend fun removeMember(space: ConversationEntity, memberKey: String): Result<Unit> =
+        networks.memberAction(space, memberKey, NetMembers.KICK)
+
+    /** Bild einer nicht beigetretenen Gruppe [group] der Community [space] (seit Bridge-Link 1.29); null = keins bzw. noch nicht da. */
+    suspend fun groupPicture(space: ConversationEntity, group: NetCommunity.RemoteGroup): String? {
+        val bridge = space.bridgeKey ?: return null
+        val uri = group.avatar ?: return null
+        return networks.communityGroupPicture(bridge, uri, "cg:${space.id}:${group.id}")
+    }
+
     /** Zeigt der NetChat der Community [space] ihre Mitglieder (communitymembers.v1 und caps.communityMembers des Netzes)? */
     suspend fun membersSupported(space: ConversationEntity?): Boolean {
         val b = space?.bridgeKey?.let { net.bridge(it) } ?: return false

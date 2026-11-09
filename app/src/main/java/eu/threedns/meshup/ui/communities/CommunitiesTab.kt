@@ -125,10 +125,12 @@ private fun CommunityBlock(block: NetCommunity.Block, today: Long, onOpen: () ->
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Aufgelöste MeshUp-Community (Grabstein): statt der Zahl der Hinweis.
+                val dissolved = NetCommunity.isMesh(space) && !space.active
                 Text(
-                    stringResource(R.string.community_subtitle, pluralStringResource(R.plurals.community_groups_count, count, count)),
+                    if (dissolved) stringResource(R.string.community_dissolved) else stringResource(R.string.community_subtitle, pluralStringResource(R.plurals.community_groups_count, count, count)),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (dissolved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

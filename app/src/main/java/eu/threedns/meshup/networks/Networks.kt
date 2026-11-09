@@ -2730,6 +2730,33 @@ class Networks(
         return true
     }
 
+    /** Bilder nicht beigetretener Gruppen einer Community (URI → Datei), solange die App läuft. */
+    private val groupPictures = ConcurrentHashMap<String, String>()
+
+    /**
+     * Bild einer Gruppe einer Community, in der ich nicht bin (community_groups `avatar`, Bridge-Link 1.29): per NetCommand
+     * „avatar“ wie Profilbilder, gemerkt je URI (unter [owner] gespeichert). null = keins bzw. (noch) nicht geholt – nach einem
+     * Fehlschlag erst nach einer Pause wieder ([avatarBackoff]).
+     */
+    suspend fun communityGroupPicture(bridgeKey: String, uri: String, owner: String): String? {
+        if (!uri.startsWith("mxc://")) return null
+        groupPictures[uri]?.takeIf { java.io.File(it).exists() }?.let { return it }
+        if (!avatarBackoff.mayFetch(owner, uri)) return null
+        return avatarPermits.withPermit {
+            groupPictures[uri]?.takeIf { java.io.File(it).exists() }?.let { return@withPermit it }
+            val r = command(bridgeKey, "avatar", buildJsonObject { put("uri", uri) })
+            val image = dataOf(r)?.str("image")?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            if (r?.ok != true || image == null || image.isEmpty()) {
+                avatarBackoff.failed(owner, uri)
+                return@withPermit null
+            }
+            val (path, _) = media.saveAvatar(avatarOwner(owner), image)
+            avatarBackoff.succeeded(owner, uri)
+            groupPictures[uri] = path
+            path
+        }
+    }
+
     /** Stumm im Netz (NetCommand „mute“): für immer bzw. aus. Liefert false mit Hinweis im Chat, wenn es scheiterte. */
     suspend fun setChatMuted(conv: ConversationEntity, muted: Boolean): Boolean =
         chatSetting(conv, "mute", buildJsonObject { put("chatId", conv.remoteChatId); put("until", if (muted) -1L else 0L) })

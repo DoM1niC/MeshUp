@@ -279,4 +279,31 @@ class NetCommunityTest {
             NetMembers.args("!g:b", "@x:y", NetMembers.PROMOTE).toString(),
         )
     }
+
+    // ---------------------------------------------------------------- Bridge-Link 1.29 / DB 55
+
+    @Test
+    fun removeOnlyWhereTheNetworkNamesIt() {
+        val f = listOf(NetCommunity.FEATURE)
+        // Ohne communityCmds (WhatsApp): kein Entfernen aus der Community – whatsmeow hat keinen belastbaren Weg.
+        assertFalse(NetCommunity.can(NetCommunity.REMOVE, f, """{"community":true}"""))
+        // Matrix nennt „remove“ ab 1.29.
+        assertTrue(NetCommunity.can(NetCommunity.REMOVE, f, """{"community":true,"communityCmds":["community_groups","remove"]}"""))
+        assertEquals(setOf(NetCommunity.REMOVE), NetCommunity.commands("""{"community":true,"communityCmds":["remove"]}"""))
+        // Ohne community.v1 nie.
+        assertFalse(NetCommunity.can(NetCommunity.REMOVE, emptyList(), """{"community":true,"communityCmds":["remove"]}"""))
+    }
+
+    @Test
+    fun groupPicturesOfGroupsIAmNotIn() {
+        val data = Json.parseToJsonElement(
+            """{"groups":[{"id":"!a:x","name":"Lauftreff","joined":false,"avatar":"mxc://meshup.local/abc"},""" +
+                """{"id":"!b:x","name":"ohne Bild","joined":false},{"id":"!c:x","name":"kaputt","joined":false,"avatar":"https://x/y.jpg"}]}""",
+        ).jsonObject
+        val groups = NetCommunity.parseGroups(data, ChatFixtures.BRIDGE)
+        assertEquals(listOf("mxc://meshup.local/abc", null, null), groups.map { it.avatar })
+        // MeshUp: der Pfad des Vorschaubilds aus dem Community-Stand.
+        val entry = eu.threedns.meshup.data.db.CommunityGroupEntity("c", "g", "Lauftreff", "", 4, announcement = false, position = 1, avatarHash = "ab".repeat(16), avatarPath = "/x/cg_c_g_abc.jpg")
+        assertEquals("/x/cg_c_g_abc.jpg", NetCommunity.meshGroups(listOf(entry), emptyMap()).single().avatar)
+    }
 }

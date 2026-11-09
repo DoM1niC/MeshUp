@@ -171,6 +171,7 @@ internal fun CommunityMemberRow(
     native: Boolean,
     onOpenChat: (CommunityMembers.Member) -> Unit,
     communityId: String? = null,
+    removal: CommunityRemoval? = null,
 ) {
     val nav = LocalNavigator.current
     val container = LocalContainer.current
@@ -223,6 +224,10 @@ internal fun CommunityMemberRow(
                         })
                     }
                 }
+                // Admins: „Aus Community entfernen“ (MeshUp; Netze, die es können – Bridge-Link 1.29), mit Rückfrage.
+                if (removal != null && removal.offered(member)) {
+                    add(MemberSheetAction(stringResource(R.string.community_remove_member), Icons.Outlined.PersonRemove, danger = true) { removal.ask(member) })
+                }
             },
             onDismiss = { sheet = false },
         )
@@ -266,6 +271,9 @@ fun CommunityMembersScreen(id: String) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val openChat = rememberOpenMemberChat(native) { scope.launch { snackbar.showSnackbar(it) } }
+    val admins by remember(id) { container.repository.groupMembers(id) }.collectAsStateWithLifecycle(emptyList())
+    val admin = if (native) admins.any { it.memberKey == container.myKey && it.admin } else space?.netSelfAdmin == true
+    val removal = rememberCommunityRemoval(space, native, admin) { scope.launch { snackbar.showSnackbar(it) } }
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(state.list, query) { CommunityMembers.search(state.list, query) }
     val networks = container.networks
@@ -317,7 +325,7 @@ fun CommunityMembersScreen(id: String) {
             itemsIndexed(shown, key = { _, m -> m.key }) { index, m ->
                 // Bild erst holen, wenn die Zeile zu sehen ist (große Communitys hätten sonst Hunderte Abrufe).
                 if (!native) LaunchedEffect(m.key) { personByKey[m.key]?.let { networks.ensureAvatar(it) } }
-                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat, communityId = id) }
+                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat, communityId = id, removal = removal) }
             }
             // Nur ein Teil der Liste ist da (die Bridge schickt höchstens 1000): wie viele fehlen – nicht während einer Suche.
             val hidden = state.count - state.list.count { !it.invited }
@@ -333,6 +341,7 @@ fun CommunityMembersScreen(id: String) {
             }
         }
     }
+    removal.dialog()
 }
 
 /**

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lücken bei Communitys (DB 55): MeshUp-Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen. -->
+<resources>
+    <string name="data_sys_community_dissolved_you">You dissolved the community “%1$s”</string>
+    <string name="data_sys_community_dissolved_by">%1$s dissolved the community “%2$s”</string>
+    <string name="data_sys_community_dissolved">The community “%1$s” was dissolved</string>
+    <string name="chat_community_dissolved_notice">The community was dissolved. Nobody can send messages here anymore.</string>
+    <string name="chat_header_dissolved">Community dissolved</string>
+    <string name="community_dissolved">Community was dissolved</string>
+    <string name="community_dissolved_banner">This community was dissolved. Its groups continue as normal groups; the announcements have ended.</string>
+    <string name="community_dismiss">Remove from list</string>
+    <string name="community_delete">Delete community</string>
+    <string name="community_delete_title">Delete “%1$s”?</string>
+    <string name="community_delete_text">The community will be dissolved for all members. This can’t be undone.
+
+• The announcements end: nobody can send there anymore, the history stays.
+• All members see “Community was dissolved”.</string>
+    <plurals name="community_delete_groups">
+        <item quantity="one">• The group stays as a normal group with its members and messages – it just no longer belongs to a community.</item>
+        <item quantity="other">• The %d groups stay as normal groups with their members and messages – they just no longer belong to a community.</item>
+    </plurals>
+    <string name="community_delete_confirm">Delete</string>
+    <string name="community_delete_failed">The community couldn’t be deleted</string>
+    <string name="community_remove_member">Remove from community</string>
+    <string name="community_remove_member_title">Remove %1$s from “%2$s”?</string>
+    <string name="community_remove_member_text_mesh">%1$s will be removed from the announcements and no longer sees the community – unless they stay in one of its groups.</string>
+    <string name="community_remove_member_text_net">%1$s will be removed from the community.</string>
+    <plurals name="community_remove_member_groups">
+        <item quantity="one">Also remove from %d group of the community</item>
+        <item quantity="other">Also remove from %d groups of the community</item>
+    </plurals>
+    <string name="community_remove_member_ban">Block from rejoining</string>
+    <string name="community_remove_member_confirm">Remove</string>
+    <string name="community_remove_member_done">%1$s removed</string>
+    <string name="community_remove_member_failed">Couldn’t remove %1$s: %2$s</string>
+    <string name="community_remove_member_admin">Community admins can’t be removed – take away their admin rights first.</string>
+</resources>

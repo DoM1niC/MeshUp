@@ -103,6 +103,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
 
     val conversation: StateFlow<ConversationEntity?> = repo.conversation(conversationId).state(null)
 
+    /**
+     * Beendete Ankündigungsgruppe einer aufgelösten MeshUp-Community (docs/communities-meshup.md „Löschen“): statt „kein Mitglied
+     * mehr“ der Hinweis, dass die Community aufgelöst wurde.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val communityDissolved: StateFlow<Boolean> = conversation.flatMapLatest { conv ->
+        val parent = conv?.parentId?.takeIf { conv.type == ConversationType.GROUP && !conv.active && conv.announce }
+        if (parent == null) flowOf(false) else repo.conversation(parent).map { it?.type == ConversationType.COMMUNITY && !it.active }
+    }.state(false)
+
     private val _loaded = MutableStateFlow(false)
 
     /** Erste Seite geladen — vorher zeigt der Chat nichts, damit die Liste unten (beim Neuesten) beginnt. */
@@ -445,6 +455,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             val subtitle = when {
                 !conv.active && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
                 !conv.active && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
+                !conv.active && communityDissolved.value -> Strings.get(R.string.chat_header_dissolved)
                 !conv.active -> Strings.get(R.string.chat_header_not_member)
                 // Wie bei WhatsApp: Aufnehmen hat Vorrang vor Tippen.
                 recorders.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_recording, recorders.size, recorders.joinToString { nameOf(it) })

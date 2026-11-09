@@ -261,6 +261,7 @@ fun ChatScreen(
     val memberAvatars by vm.memberAvatars.collectAsStateWithLifecycle()
     val header by vm.header.collectAsStateWithLifecycle()
     val conversation by vm.conversation.collectAsStateWithLifecycle()
+    val communityDissolved by vm.communityDissolved.collectAsStateWithLifecycle()
     val peer by vm.peer.collectAsStateWithLifecycle()
     val members by vm.members.collectAsStateWithLifecycle()
     val ongoingCall by vm.ongoingCall.collectAsStateWithLifecycle()
@@ -1883,6 +1884,9 @@ fun ChatScreen(
                     // Kontakt im Netz blockiert (Bridge-Link 1.21): wie oben, Freigeben nur, wo die Bridge es kann.
                     isNetwork && netBlock.options.notice -> BottomNotice(eu.threedns.meshup.ui.networks.netBlockedNotice(netBlock), Icons.Outlined.Block) { netBlock.noticeClick() }
                     broadcastNotice != null -> BottomNotice(stringResource(broadcastNotice!!), Icons.Filled.Campaign) { nav.open(NewBroadcast(editId = conversationId)) }
+                    // Ankündigungen einer aufgelösten MeshUp-Community: beendet.
+                    isGroup && conversation?.active == false && communityDissolved ->
+                        BottomNotice(stringResource(R.string.chat_community_dissolved_notice), Icons.Outlined.PersonOff)
                     isGroup && conversation?.active == false && conversation?.groupVersion == -1L ->
                         BottomNotice(stringResource(R.string.chat_join_rejected_notice), Icons.Outlined.PersonOff)
                     isGroup && conversation?.active == false && conversation?.groupVersion == 0L ->
