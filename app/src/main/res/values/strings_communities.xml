@@ -91,4 +91,6 @@
     <string name="community_search_messages">Messages in communities</string>
     <string name="community_search_groups_hint">Search groups</string>
     <string name="community_search_groups_none">No groups found</string>
+    <string name="community_member_promoted">%1$s is now an admin of the community</string>
+    <string name="community_member_demoted">%1$s is no longer an admin of the community</string>
 </resources>

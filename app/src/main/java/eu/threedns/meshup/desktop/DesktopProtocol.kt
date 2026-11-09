@@ -390,13 +390,17 @@ import kotlinx.serialization.json.JsonPrimitive
  *     Suche sie findet; „search“ nimmt `communities: true` (nur Chats einer Community – „Nachrichten in Communitys“). Ältere
  *     Handys: ohne nicht beigetretene Gruppen, die Nachrichten-Treffer filtert der Computer aus der allgemeinen Suche
  *     (phonecompat.js, `communitySearch`).
+ * 58. Admins einer Community ernennen bzw. absetzen (Netz und MeshUp): „community“ [DesktopCommunities.MEMBERS] trägt je Mitglied
+ *     `roles` (["promote"], ["demote"] bzw. beides bei Matrix-Moderatoren – leer, wo ich es nicht darf), [DesktopCommunities
+ *     .MEMBER_ROLE] `{chat, member, admin}` → `{}` bzw. `{pending: true}` setzt es (MeshUp über die Ankündigungsgruppe, Netz per
+ *     „member“ promote/demote am Space). Ältere Handys: kein Eintrag im Menü (phonecompat.js, `communityRoles`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 57
+    const val API_LEVEL = 58
     const val VERSION = 1
     const val CALLS = 1
 

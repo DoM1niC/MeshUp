@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
@@ -59,6 +61,7 @@ import eu.threedns.meshup.groups.CommunityInviteRules
 import eu.threedns.meshup.networks.CommunityMembers
 import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.networks.NetCommunity
+import eu.threedns.meshup.networks.NetMembers
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.MemberSearchEmpty
 import eu.threedns.meshup.ui.components.MemberSearchField
@@ -172,6 +175,7 @@ internal fun CommunityMemberRow(
     onOpenChat: (CommunityMembers.Member) -> Unit,
     communityId: String? = null,
     removal: CommunityRemoval? = null,
+    roles: CommunityRoles? = null,
 ) {
     val nav = LocalNavigator.current
     val container = LocalContainer.current
@@ -224,6 +228,14 @@ internal fun CommunityMemberRow(
                         })
                     }
                 }
+                // Admins: „Zum Admin machen“ bzw. „Als Admin entfernen“ (MeshUp über die Ankündigungsgruppe, Netze mit „promote“).
+                roles?.actions?.invoke(member)?.forEach { action ->
+                    if (action == NetMembers.PROMOTE) {
+                        add(MemberSheetAction(stringResource(R.string.net_member_promote), Icons.Filled.AdminPanelSettings) { roles.run(member, action) })
+                    } else {
+                        add(MemberSheetAction(stringResource(R.string.net_member_demote), Icons.Filled.RemoveModerator) { roles.run(member, action) })
+                    }
+                }
                 // Admins: „Aus Community entfernen“ (MeshUp; Netze, die es können – Bridge-Link 1.29), mit Rückfrage.
                 if (removal != null && removal.offered(member)) {
                     add(MemberSheetAction(stringResource(R.string.community_remove_member), Icons.Outlined.PersonRemove, danger = true) { removal.ask(member) })
@@ -274,6 +286,7 @@ fun CommunityMembersScreen(id: String) {
     val admins by remember(id) { container.repository.groupMembers(id) }.collectAsStateWithLifecycle(emptyList())
     val admin = if (native) admins.any { it.memberKey == container.myKey && it.admin } else space?.netSelfAdmin == true
     val removal = rememberCommunityRemoval(space, native, admin) { scope.launch { snackbar.showSnackbar(it) } }
+    val roles = rememberCommunityRoles(space, native, admin, announcement) { scope.launch { snackbar.showSnackbar(it) } }
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(state.list, query) { CommunityMembers.search(state.list, query) }
     val networks = container.networks
@@ -325,7 +338,7 @@ fun CommunityMembersScreen(id: String) {
             itemsIndexed(shown, key = { _, m -> m.key }) { index, m ->
                 // Bild erst holen, wenn die Zeile zu sehen ist (große Communitys hätten sonst Hunderte Abrufe).
                 if (!native) LaunchedEffect(m.key) { personByKey[m.key]?.let { networks.ensureAvatar(it) } }
-                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat, communityId = id, removal = removal) }
+                SettingsSegment(index, shown.size) { CommunityMemberRow(m, state.pictures[m.key], native, openChat, communityId = id, removal = removal, roles = roles) }
             }
             // Nur ein Teil der Liste ist da (die Bridge schickt höchstens 1000): wie viele fehlen – nicht während einer Suche.
             val hidden = state.count - state.list.count { !it.invited }

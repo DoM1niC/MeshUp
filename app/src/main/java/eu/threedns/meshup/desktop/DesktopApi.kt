@@ -3805,6 +3805,7 @@ internal class DesktopApi(
         if (!DesktopCommunities.membersAction(action)) return null
         if (!DesktopCommunities.wantedMembers(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
         if (action in DesktopCommunities.GAP_ACTIONS && !DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        if (action == DesktopCommunities.MEMBER_ROLE && !DesktopCommunities.wantedRoles(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
         val target = repo.getConversation(chatOf(request))?.takeIf { !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
         val native = target.type == ConversationType.COMMUNITY
         val mesh = repo.communities
@@ -3821,6 +3822,9 @@ internal class DesktopApi(
         // Stufe 53: „Aus Community entfernen“ – MeshUp als Admin, Netze laut communityCmds `remove` (Bridge-Link 1.29).
         suspend fun canRemove(): Boolean =
             target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.REMOVE))
+        // Stufe 58: Admins ernennen bzw. absetzen – MeshUp über die Ankündigungsgruppe, Netze laut communityCmds `promote`.
+        suspend fun canRoles(): Boolean =
+            target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.PROMOTE))
         return when (action) {
             DesktopCommunities.MEMBERS -> {
                 val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
@@ -3843,6 +3847,8 @@ internal class DesktopApi(
                         else -> ext[m.memberKey]?.name?.takeIf { it.isNotBlank() } ?: m.name.ifBlank { Strings.get(R.string.net_member_add_someone) }
                     }
                 }
+                val roles = DesktopCommunities.wantedRoles(session.remoteApiLevel)
+                val rolesAllowed = roles && canRoles()
                 fun picture(m: eu.threedns.meshup.networks.CommunityMembers.Member): String? = when {
                     m.mine -> profile.avatarPath
                     m.anonymous -> null
@@ -3856,6 +3862,7 @@ internal class DesktopApi(
                                 "key" to m.key, "name" to m.name, "role" to DesktopCommunities.roleName(m.role), "mine" to m.mine,
                                 "invited" to m.invited, "anonymous" to m.anonymous, "avatarId" to picture(m)?.let(session::register),
                                 "declined" to m.declined,
+                                *(if (roles) arrayOf("roles" to JsonArray(members.roleActions(m, rolesAllowed, native, netCan = rolesAllowed).map { JsonPrimitive(it) })) else emptyArray()),
                             )
                         },
                     ),
@@ -3865,6 +3872,20 @@ internal class DesktopApi(
                     "canInviteLink" to canInvite(nc.INVITE_LINK),
                     "canRemove" to (DesktopCommunities.wantedGaps(session.remoteApiLevel) && canRemove()),
                 )
+            }
+            DesktopCommunities.MEMBER_ROLE -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                val promote = (request["admin"] as? JsonPrimitive)?.booleanOrNull ?: fail(R.string.desktop_error_bad_request)
+                if (!canRoles() || member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_not_allowed)
+                if (native) {
+                    // Nur Mitglieder der Ankündigungsgruppe mit Hauptidentität (wie in der App, CommunityMembers.roleActions).
+                    val ann = announcement ?: fail(R.string.desktop_error_not_allowed)
+                    val m = db.groups().members(ann).firstOrNull { it.memberKey == member && !it.anonymous } ?: fail(R.string.desktop_error_not_allowed)
+                    if (m.admin != promote) repo.setAdmin(ann, member, promote)
+                    return obj()
+                }
+                val act = if (promote) eu.threedns.meshup.networks.NetMembers.PROMOTE else eu.threedns.meshup.networks.NetMembers.DEMOTE
+                communityWait({ networks!!.memberAction(target, member, act) }) { obj() }
             }
             DesktopCommunities.REMOVE_INFO -> {
                 val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)

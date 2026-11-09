@@ -432,6 +432,15 @@ entfernen“ (App und Computer ab Stufe 53), mit Rückfrage:
   `ui/communities/CommunityRemovalUi.kt`; Computer „community“ `removeInfo` {chat, member} → {groups, ban} und `removeMember`
   {chat, member, groups?, ban?} → {removed}.
 
+## Admins ernennen
+
+Admins von C sind die Admins (Hauptidentitäten) der Ankündigungsgruppe A (`MeshCommunities.syncAdmins`). Im Blatt eines Mitglieds
+bieten Admins deshalb „Zum Admin machen“ bzw. „Als Admin entfernen“ (App, Computer ab Stufe 58): Es ist `ChatRepository.setAdmin`
+an A – ein gewöhnlicher, signierter Stand von A mit Ernennung –, danach zieht der Admin den Community-Stand mit den neuen Admins
+nach (`groupChanged` → `syncAdmins` → neuer Stand an alle). Nicht: das eigene Konto, Eingeladene, anonyme Mitglieder. Regeln:
+`networks.CommunityMembers.roleActions`; Oberfläche `ui/communities/CommunityRemovalUi.kt` (`rememberCommunityRoles`); Computer
+„community“ `members` mit `roles` je Mitglied und `memberRole` {chat, member, admin} → {}.
+
 ## Bilder der Gruppen
 
 Mitglieder von C sehen auf der Seite der Community auch das Bild von Gruppen, in denen sie nicht sind:

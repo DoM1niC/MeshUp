@@ -2200,6 +2200,7 @@ class DemoMeshCommunities {
     this.invites = [];
     this.sent = [];
     // Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen.
+    this.rolesApi = false;
     this.gapsApi = false;
     // Stufe 56: Gruppenanrufe ein/aus (callsOff an „chats“, groupSettings.calls/canCalls, settings {calls}).
     this.callsApi = false;
@@ -2354,7 +2355,17 @@ class DemoMeshCommunities {
           ? this.sent.filter((s) => !this.roster.some((m) => m.key === s.key)).map((s) => ({ key: s.key, name: s.name, role: 'member', mine: false, invited: true, declined: !!s.declined, anonymous: false, avatarId: null }))
           : [];
         const canRemove = this.gapsApi && this.community.selfAdmin === true && !this.community.dissolved;
-        return { members: [...this.roster.map((m) => ({ ...m })), ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true, canRemove };
+        // Stufe 58: je Mitglied, was ich an seiner Rolle ändern darf (wie CommunityMembers.roleActions am Handy).
+        const roles = (m) => (!canRemove || m.mine || m.invited || m.anonymous ? [] : m.role === 'admin' ? ['demote'] : ['promote']);
+        const listed = this.roster.map((m) => ({ ...m, ...(this.rolesApi ? { roles: roles(m) } : {}) }));
+        return { members: [...listed, ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true, canRemove };
+      }
+      // Stufe 58: Admin der Community machen bzw. als Admin entfernen (MeshUp: über die Ankündigungsgruppe).
+      case 'memberRole': {
+        const m = this.roster.find((x) => x.key === req.member);
+        if (!this.rolesApi || !m || m.mine || typeof req.admin !== 'boolean') this.fail('Nicht erlaubt');
+        m.role = req.admin ? 'admin' : 'member';
+        return {};
       }
       // Stufe 53: aus der Community entfernen (wie MeshCommunities.removeMember – Admins nicht, ich nicht).
       case 'removeInfo':

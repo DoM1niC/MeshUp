@@ -1484,6 +1484,10 @@ function communityMemberMenu(space, m, anchor) {
       mesh && m.invited && canUse('communityInvites')
         ? h('button', { class: 'danger community-invite-revoke', onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? 'community_invite_hide' : 'community_invite_revoke'))
         : null,
+      // Stufe 58: Admins – „Zum Admin machen“ bzw. „Als Admin entfernen“ (was geht, sagt das Handy in roles).
+      ...(canUse('communityRoles') && Array.isArray(m.roles) ? m.roles : []).map((action) =>
+        h('button', { class: `community-member-${action}`, onclick: () => setCommunityMemberRole(space, m, action === 'promote') }, t(action === 'promote' ? 'community_member_promote' : 'community_member_demote')),
+      ),
       // Stufe 53: Admins – „Aus Community entfernen“ (MeshUp; Netze mit remove, Bridge-Link 1.29).
       canUse('communityRemove') && MeshCommunities.memberRemovable(space, COMM.members.get(space.id)?.r, m)
         ? h('button', { class: 'danger community-member-remove', onclick: () => communityRemoveMemberDialog(space, m) }, t('community_remove_member'))
@@ -1492,6 +1496,18 @@ function communityMemberMenu(space, m, anchor) {
     anchor,
     false,
   );
+}
+
+/** Stufe 58: Mitglied zum Admin der Community machen bzw. als Admin entfernen; die neue Rolle kommt mit dem nächsten Stand. */
+async function setCommunityMemberRole(space, m, admin) {
+  closeFloating();
+  try {
+    const r = await api.rpc('community', { action: 'memberRole', chat: space.id, member: m.key, admin });
+    toast(r?.pending ? t('community_member_role_pending') : t(admin ? 'community_member_promoted' : 'community_member_demoted', { name: m.name }));
+  } catch (e) {
+    toast(t(admin ? 'community_member_promote_failed' : 'community_member_demote_failed', { name: m.name, reason: errorText(e) }));
+  }
+  loadCommunityMembers(space.id);
 }
 
 /**

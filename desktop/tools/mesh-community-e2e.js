@@ -455,6 +455,30 @@ async function main() {
     check('… Kai ist nicht mehr in den Mitgliedern', await waitFor('Kai weg', () => page.eval(`!document.querySelector('.community-page .community-member[data-member="${KAI}"]')`), 4000).catch(() => false));
     check('… am eigenen Eintrag kein „Entfernen“ (Admins der Community nicht)', !(await page.eval("MeshCommunities.memberRemovable(S.spaces.find((s) => s.id === COMM.page), COMM.members.get(COMM.page)?.r, COMM.members.get(COMM.page)?.r?.members?.[0])")));
     cm.roster.push({ key: KAI, name: 'Kai Brunner', role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+
+    // Stufe 58: Admins der Community ernennen bzw. absetzen – das Handy sagt je Mitglied, was geht (roles).
+    check('Stufe 53: noch kein „Zum Admin machen“', !(await page.eval("canUse('communityRoles')")));
+    cm.rolesApi = true;
+    await page.eval(`(() => { S.app.phoneApi = 58; COMM.members.clear(); openCommunity('${COMMUNITY}'); return true; })()`);
+    await waitFor('Kai wieder da', () => page.eval(`!!document.querySelector('.community-page .community-member[data-member="${KAI}"]')`), 4000);
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${KAI}"]').click()`);
+    const promoteLabel = await waitFor('Menü Kai 58', () => page.eval("document.querySelector('.menu.community-member-menu .community-member-promote')?.textContent"), 3000).catch(() => null);
+    check('Stufe 58: an Kai „Zum Admin machen“, kein „Als Admin entfernen“', promoteLabel === 'Zum Admin machen' && !(await page.eval("!!document.querySelector('.menu.community-member-menu .community-member-demote')")), String(promoteLabel));
+    await page.eval("document.querySelector('.menu.community-member-menu .community-member-promote').click()");
+    await waitFor('memberRole', () => last('memberRole'), 4000).catch(() => false);
+    check('… memberRole mit admin: true', JSON.stringify(last('memberRole')) === JSON.stringify({ action: 'memberRole', chat: COMMUNITY, member: KAI, admin: true }), JSON.stringify(last('memberRole')));
+    check('… Kai steht danach als Admin da', await waitFor('Kai Admin', () => page.eval(`/Admin/.test(document.querySelector('.community-page .community-member[data-member="${KAI}"]')?.textContent || '')`), 4000).catch(() => false));
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${KAI}"]').click()`);
+    const demoteLabel = await waitFor('Menü Kai Admin', () => page.eval("document.querySelector('.menu.community-member-menu .community-member-demote')?.textContent"), 3000).catch(() => null);
+    check('… jetzt „Als Admin entfernen“', demoteLabel === 'Als Admin entfernen', String(demoteLabel));
+    await page.eval("document.querySelector('.menu.community-member-menu .community-member-demote').click()");
+    await waitFor('memberRole demote', () => last('memberRole')?.admin === false, 4000).catch(() => false);
+    check('… memberRole mit admin: false', last('memberRole')?.admin === false && last('memberRole')?.member === KAI, JSON.stringify(last('memberRole')));
+    await waitFor('Kai Mitglied', () => page.eval(`!/Admin/.test(document.querySelector('.community-page .community-member[data-member="${KAI}"]')?.textContent || 'Admin')`), 4000).catch(() => false);
+    await page.eval(`document.querySelector('.community-page .community-member[data-member="${'ab'.repeat(32)}"]')?.click()`);
+    check('… an mir selbst keine Rollen', !(await page.eval("!!document.querySelector('.menu.community-member-menu:not(.leaving) .community-member-promote, .menu.community-member-menu:not(.leaving) .community-member-demote')")));
+    await page.eval('closeFloating()');
+    cm.rolesApi = false;
     cm.gapsApi = false;
     await page.eval('(() => { S.app.phoneApi = 47; COMM.members.clear(); return true; })()');
 

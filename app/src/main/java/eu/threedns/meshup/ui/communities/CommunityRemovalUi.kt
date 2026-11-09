@@ -28,6 +28,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.networks.CommunityMembers
 import eu.threedns.meshup.networks.NetCommunity
+import eu.threedns.meshup.networks.NetMembers
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
@@ -108,4 +109,43 @@ internal fun rememberCommunityRemoval(space: ConversationEntity?, native: Boolea
         )
     }
     return CommunityRemoval(offered, { target = it }, dialog)
+}
+
+/**
+ * „Zum Admin machen“ bzw. „Als Admin entfernen“ an einem Mitglied der Community (nur für Admins, networks.CommunityMembers
+ * .roleActions): MeshUp über die Ankündigungsgruppe [announcement] (ChatRepository.setAdmin – data.MeshCommunities.syncAdmins
+ * zieht die Admins der Community nach), Netze per „member“ promote/demote am Space (Bridge-Link 1.23, nur wo das Netz „promote“
+ * kann). Die neue Rolle kommt mit dem nächsten Stand – die Liste zeichnet sich dann selbst neu.
+ */
+internal class CommunityRoles(val actions: (CommunityMembers.Member) -> List<String>, val run: (CommunityMembers.Member, String) -> Unit)
+
+@Composable
+internal fun rememberCommunityRoles(space: ConversationEntity?, native: Boolean, admin: Boolean, announcement: String?, onMessage: (String) -> Unit): CommunityRoles {
+    val container = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var netCan by remember { mutableStateOf(false) }
+    LaunchedEffect(space?.id, native, admin) {
+        netCan = !native && admin && space != null && container.networks.communities.can(space, NetCommunity.PROMOTE)
+    }
+    val usable = space != null && space.active && (!native || announcement != null)
+    return CommunityRoles(
+        actions = { m -> if (usable) CommunityMembers.roleActions(m, admin, native, netCan) else emptyList() },
+        run = { m, action ->
+            val s = space
+            if (s != null) {
+                scope.launch {
+                    val promote = action == NetMembers.PROMOTE
+                    if (native) {
+                        val group = announcement ?: return@launch
+                        container.repository.setAdmin(group, m.key, promote)
+                        onMessage(Strings.get(if (promote) R.string.community_member_promoted else R.string.community_member_demoted, m.name))
+                    } else {
+                        container.networks.memberAction(s, m.key, action)
+                            .onSuccess { onMessage(Strings.get(if (promote) R.string.community_member_promoted else R.string.community_member_demoted, m.name)) }
+                            .onFailure { onMessage(container.networks.memberFailedText(action, m.name, it.message)) }
+                    }
+                }
+            }
+        },
+    )
 }

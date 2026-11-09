@@ -77,6 +77,22 @@ object CommunityMembers {
      */
     fun count(reported: Int, listed: Int): Int = maxOf(reported, listed)
 
+    /**
+     * Rollen ändern, die ein Admin der Community ([admin]) am Mitglied [m] anbieten kann: [NetMembers.PROMOTE] („Zum Admin
+     * machen“) bzw. [NetMembers.DEMOTE] („Als Admin entfernen“). Nie an mir selbst, an Eingeladenen und anonymen Mitgliedern.
+     * MeshUp ([native]): Admins der Community = Admins der Ankündigungsgruppe (data.MeshCommunities.syncAdmins), also über sie.
+     * Netze nur, wenn die Bridge es dort kann ([netCan] – community.v1, „promote“ in caps.communityCmds); ein Matrix-Moderator
+     * kann zum Admin werden oder seine Rolle verlieren.
+     */
+    fun roleActions(m: Member, admin: Boolean, native: Boolean, netCan: Boolean): List<String> {
+        if (!admin || m.mine || m.invited || m.anonymous || (!native && !netCan)) return emptyList()
+        return when (m.role) {
+            Role.ADMIN -> listOf(NetMembers.DEMOTE)
+            Role.MODERATOR -> if (native) listOf(NetMembers.PROMOTE) else listOf(NetMembers.PROMOTE, NetMembers.DEMOTE)
+            Role.MEMBER -> listOf(NetMembers.PROMOTE)
+        }
+    }
+
     /** Ab wie vielen Mitgliedern „Alle ansehen“ erscheint. */
     fun hasMore(list: List<Member>, count: Int): Boolean = list.size > PREVIEW || count > list.size
 

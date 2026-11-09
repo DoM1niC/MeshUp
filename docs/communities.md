@@ -391,6 +391,16 @@ ganzen Community – wo das Netz es kann.
   Mitglieds für Admins „Aus Community entfernen“ mit Rückfrage („… wird aus der Community entfernt.“) – nur, wo das Netz `remove`
   nennt, nie bei mir und bei Eingeladenen (dafür „Einladung zurückziehen“). MeshUp-Communitys: [communities-meshup.md](communities-meshup.md#mitglieder-entfernen).
 
+## Admins der Community ernennen (`member` promote/demote am `space`)
+
+Seit Bridge-Link 1.23 kann `NetCommand member {chatId: <space>, member, action: "promote" | "demote"}` auch an der Community selbst
+laufen (Bridge `cmdMemberRole`, auch an einem `space`, dessen Mitglieder die Bridge nicht alle kennt). WhatsApp setzt den Admin
+der Community (`wahybrid.SetAdmin`), Matrix die Stufe im Space-Raum (`SetGroupAdmin`); angeboten nur, wo `communityCmds`
+`promote` nennt (ohne Liste: ja). App und Computer (ab Funktionsstufe 58) zeigen im Blatt eines Mitglieds für Admins „Zum Admin
+machen“ bzw. „Als Admin entfernen“ (Matrix-Moderatoren beides) – nie bei mir, Eingeladenen und anonymen Mitgliedern
+(`networks.CommunityMembers.roleActions`). Die neue Rolle kommt mit dem nächsten `NetChat` des `space`. MeshUp-Communitys:
+[communities-meshup.md](communities-meshup.md#admins-ernennen).
+
 ## Bilder nicht beigetretener Gruppen (Bridge-Link 1.29)
 
 `community_groups` trägt seit 1.29 je Gruppe, in der ich **nicht** bin und die ein Bild hat, `avatar` – die Medien-URI der Bridge

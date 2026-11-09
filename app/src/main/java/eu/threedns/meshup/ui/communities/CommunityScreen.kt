@@ -208,6 +208,7 @@ fun CommunityScreen(id: String) {
     // Mitglieder (Bridge-Link 1.26 bzw. MeshUp: die der Ankündigungsgruppe) und „Mitglieder einladen“.
     val announcementId = if (native) meshGroups.firstOrNull { it.communityId == id && it.announcement }?.groupId else null
     val memberState = rememberCommunityMembers(space, native, announcementId)
+    val roles = rememberCommunityRoles(space, native, admin, announcementId) { scope.launch { snackbar.showSnackbar(it) } }
     val openMemberChat = rememberOpenMemberChat(native) { scope.launch { snackbar.showSnackbar(it) } }
     val inviteOffered = if (native) admin && announcementId != null else supported && NetCommunity.inviteOffered(space?.network, admin)
     val inviteContacts = inviteOffered && can(NetCommunity.INVITE)
@@ -519,7 +520,7 @@ fun CommunityScreen(id: String) {
                 }
             }
             itemsIndexed(preview, key = { _, m -> "m:" + m.key }) { index, m ->
-                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat, communityId = id, removal = removal) }
+                SettingsSegment(index, rowsShown) { CommunityMemberRow(m, memberState.pictures[m.key], native, openMemberChat, communityId = id, removal = removal, roles = roles) }
             }
             if (more) {
                 item(key = "members-all") {

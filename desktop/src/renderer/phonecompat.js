@@ -246,6 +246,10 @@
  *      kein Gruppenanruf-Knopf im Chatkopf und kein „Erneut anrufen“ in der Anrufliste (call.js, nav.js); „chatInfo“ nennt in
  *      groupSettings calls und canCalls, „community“ settings {chat, calls} schaltet sie als Admin um (communities.js). Ältere
  *      Handys: kein Schalter, Knöpfe wie bisher
+ *  57  Suche in den Communitys: MeshUp-Communitys in „chats“ tragen groupNames (nicht beigetretene Gruppen), „search“ nimmt
+ *      communities: true („Nachrichten in Communitys“). Ältere Handys: ohne diese Gruppen, Treffer filtert der Computer selbst
+ *  58  Admins einer Community ernennen bzw. absetzen: „community“ members trägt je Mitglied roles (promote/demote), „community“
+ *      memberRole {chat, member, admin} setzt es (communities.js communityMemberMenu). Ältere Handys: kein Eintrag im Menü
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -255,7 +259,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 57;
+  const API_LEVEL = 58;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -455,6 +459,8 @@
     groupCalls: 56,
     // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
     communitySearch: 57,
+    // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
+    communityRoles: 58,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

@@ -106,4 +106,26 @@ class CommunityMembersTest {
         assertNull(NetCommunity.parseInviteLink(json.parseToJsonElement("""{}""").jsonObject))
         assertNull(NetCommunity.parseInviteLink(null))
     }
+
+    @Test
+    fun roleActionsOnlyForAdminsAndNeverOnMyself() {
+        val member = CommunityMembers.Member("k1", "Anna", CommunityMembers.Role.MEMBER, mine = false)
+        val admin = member.copy(role = CommunityMembers.Role.ADMIN)
+        val mod = member.copy(role = CommunityMembers.Role.MODERATOR)
+        val P = NetMembers.PROMOTE
+        val D = NetMembers.DEMOTE
+        // MeshUp: über die Ankündigungsgruppe, immer möglich.
+        assertEquals(listOf(P), CommunityMembers.roleActions(member, admin = true, native = true, netCan = false))
+        assertEquals(listOf(D), CommunityMembers.roleActions(admin, admin = true, native = true, netCan = false))
+        // Netz: nur, wenn die Bridge es kann; Matrix-Moderatoren hoch oder herab.
+        assertEquals(emptyList<String>(), CommunityMembers.roleActions(member, admin = true, native = false, netCan = false))
+        assertEquals(listOf(P), CommunityMembers.roleActions(member, admin = true, native = false, netCan = true))
+        assertEquals(listOf(P, D), CommunityMembers.roleActions(mod, admin = true, native = false, netCan = true))
+        assertEquals(listOf(D), CommunityMembers.roleActions(admin, admin = true, native = false, netCan = true))
+        // Nicht als Mitglied, nie an mir, Eingeladenen oder anonymen Mitgliedern.
+        assertEquals(emptyList<String>(), CommunityMembers.roleActions(member, admin = false, native = true, netCan = true))
+        assertEquals(emptyList<String>(), CommunityMembers.roleActions(member.copy(mine = true), admin = true, native = true, netCan = true))
+        assertEquals(emptyList<String>(), CommunityMembers.roleActions(member.copy(invited = true), admin = true, native = true, netCan = true))
+        assertEquals(emptyList<String>(), CommunityMembers.roleActions(member.copy(anonymous = true), admin = true, native = true, netCan = true))
+    }
 }

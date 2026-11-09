@@ -72,6 +72,11 @@ import kotlinx.serialization.json.contentOrNull
  *
  * Stufe 56 – Gruppenanrufe ein/aus (MeshUp-Gruppen): [meshGroupFields] trägt `callsOff`, „chatInfo“ in `groupSettings` `calls` und
  * `canCalls`; [SETTINGS] `{chat, announce?, calls?}` (mindestens eins) setzt sie als Admin.
+ *
+ * Stufe 58 – Admins einer Community ernennen bzw. absetzen: [MEMBERS] trägt je Mitglied `roles` (["promote"] bzw. ["demote"],
+ * Matrix-Moderatoren beides; networks.CommunityMembers.roleActions – leer, wo ich es nicht darf); [MEMBER_ROLE]
+ * `{chat, member, admin}` → `{}` (MeshUp: Admin der Ankündigungsgruppe, die Admins der Community ziehen nach; Netz: „member“
+ * promote/demote am Space, `{pending: true}` nach [WAIT_MS]).
  */
 internal object DesktopCommunities {
     /** Ab dieser Stufe (DesktopProtocol.API_LEVEL, phonecompat.js „communities“). */
@@ -117,6 +122,14 @@ internal object DesktopCommunities {
     /** Ab dieser Stufe (phonecompat.js „communityDissolve“, „communityRemove“, „communityGroupAvatars“). */
     const val API_GAPS = 53
 
+    /** Stufe 58: Admins der Community ernennen bzw. absetzen. */
+    const val MEMBER_ROLE = "memberRole"
+
+    /** Ab dieser Stufe (phonecompat.js „communityRoles“): `roles` an den Mitgliedern und [MEMBER_ROLE]. */
+    const val API_ROLES = 58
+
+    fun wantedRoles(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_ROLES
+
     /** Mitglieder-Anfragen von Stufe 53 (nur an Computer ab [API_GAPS]). */
     val GAP_ACTIONS = setOf(REMOVE_INFO, REMOVE_MEMBER)
 
@@ -124,14 +137,14 @@ internal object DesktopCommunities {
 
     private val ACTIONS = setOf(
         NETWORKS, CREATE, GROUPS, JOIN, LINK, UNLINK, LINKABLE, CONTACTS, CREATE_GROUP, SETTINGS, INFO, INVITE, INVITE_RESET, LEAVE,
-        MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, DISSOLVE, DISMISS, REMOVE_INFO, REMOVE_MEMBER,
+        MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, DISSOLVE, DISMISS, REMOVE_INFO, REMOVE_MEMBER, MEMBER_ROLE,
     )
 
     /** Mitglieder ([MEMBERS] …) nur für Computer ab [API_MEMBERS] – ältere kennen die Anfragen nicht. */
     fun wantedMembers(remoteApi: Int?): Boolean = remoteApi != null && remoteApi >= API_MEMBERS
 
     /** Ist [action] eine der Mitglieder-Anfragen von Stufe 50? */
-    fun membersAction(action: String): Boolean = action in setOf(MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, REMOVE_INFO, REMOVE_MEMBER)
+    fun membersAction(action: String): Boolean = action in setOf(MEMBERS, ADD_MEMBERS, INVITE_LINK, MEMBER_CHAT, REMOVE_INFO, REMOVE_MEMBER, MEMBER_ROLE)
 
     /** Rolle für den Computer. */
     fun roleName(role: eu.threedns.meshup.networks.CommunityMembers.Role): String = when (role) {
