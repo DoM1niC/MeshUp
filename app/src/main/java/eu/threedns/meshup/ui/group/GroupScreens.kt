@@ -5,6 +5,8 @@ import eu.threedns.meshup.ui.components.MemberSheet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.RemoveModerator
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -371,6 +373,10 @@ fun GroupInfoScreen(groupId: String) {
     val anonymousSelf = conversation?.selfKey != null
     val active = conversation?.active == true
     val iAmAdmin = active && members.any { it.memberKey == selfKey && it.admin }
+    // Format 4 (docs/gruppen-moderatoren.md): Moderatoren entfernen, sperren, entsperren und nehmen normale Mitglieder auf – nichts
+    // bearbeiten, keine Rechte vergeben. Nur in Gruppen mit signierter ID.
+    val iAmModerator = active && !iAmAdmin && GroupStateCodec.isSignedId(groupId) && members.any { it.memberKey == selfKey && it.moderator }
+    val canModerate = iAmAdmin || iAmModerator
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var rename by remember { mutableStateOf(false) }
@@ -514,7 +520,7 @@ fun GroupInfoScreen(groupId: String) {
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
-                            if (iAmAdmin) {
+                            if (canModerate) {
                                 PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(SelectMembers(addToGroup = groupId)) }
                             }
                         }
@@ -588,7 +594,7 @@ fun GroupInfoScreen(groupId: String) {
                 }
                 item {
                     SettingsGroupTitle(pluralStringResource(R.plurals.group_member_count, members.size, members.size))
-                    if (iAmAdmin) {
+                    if (canModerate) {
                         SettingsGroup(padTop = false, modifier = Modifier.padding(bottom = 12.dp)) {
                             IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
                             IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
@@ -610,7 +616,9 @@ fun GroupInfoScreen(groupId: String) {
                             settingsItemSurface()
                                 .clickable {
                                     if (me) return@clickable
-                                    if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
+                                    // Moderatoren verwalten nur normale Mitglieder; an Admins und Moderatoren nur die Info.
+                                    val manages = iAmAdmin || (iAmModerator && !m.admin && !m.moderator)
+                                    if (manages) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -638,6 +646,7 @@ fun GroupInfoScreen(groupId: String) {
                                 }
                             }
                             if (m.admin) Chip(stringResource(R.string.group_admin))
+                            if (m.moderator && !m.admin) Chip(stringResource(R.string.group_moderator))
                             if (m.anonymous) {
                                 Spacer(Modifier.width(4.dp))
                                 Chip(anonymousLabel)
@@ -650,6 +659,7 @@ fun GroupInfoScreen(groupId: String) {
                                 subtitle = when {
                                     m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
                                     m.admin -> stringResource(R.string.group_admin)
+                                    m.moderator -> stringResource(R.string.group_moderator)
                                     else -> null
                                 },
                                 picture = if (m.anonymous) null else contact?.avatarPath,
@@ -658,7 +668,7 @@ fun GroupInfoScreen(groupId: String) {
                                     if (!m.anonymous) {
                                         add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { nav.open(ContactInfo(m.memberKey)) })
                                     }
-                                    add(
+                                    if (iAmAdmin) add(
                                         MemberSheetAction(
                                             stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin),
                                             if (m.admin) Icons.Filled.RemoveModerator else Icons.Filled.AdminPanelSettings,
@@ -674,7 +684,16 @@ fun GroupInfoScreen(groupId: String) {
                                             }
                                         },
                                     )
-                                    add(
+                                    // Format 4: Admins ernennen Moderatoren (nur in Gruppen mit signierter ID, nicht an Admins).
+                                    if (iAmAdmin && !m.admin && GroupStateCodec.isSignedId(groupId)) {
+                                        add(
+                                            MemberSheetAction(
+                                                stringResource(if (m.moderator) R.string.group_dismiss_moderator else R.string.group_make_moderator),
+                                                if (m.moderator) Icons.Outlined.RemoveModerator else Icons.Outlined.Shield,
+                                            ) { scope.launch { repo.setModerator(groupId, m.memberKey, !m.moderator) } },
+                                        )
+                                    }
+                                    if (iAmAdmin || (!m.admin && !m.moderator)) add(
                                         MemberSheetAction(stringResource(R.string.group_remove), Icons.Filled.PersonRemove) {
                                             scope.launch {
                                                 repo.removeMember(groupId, m.memberKey)
@@ -682,14 +701,16 @@ fun GroupInfoScreen(groupId: String) {
                                             }
                                         },
                                     )
-                                    add(MemberSheetAction(stringResource(R.string.group_remove_and_ban), Icons.Filled.Block, danger = true) { confirmBan = m })
+                                    if (iAmAdmin || (!m.admin && !m.moderator)) {
+                                        add(MemberSheetAction(stringResource(R.string.group_remove_and_ban), Icons.Filled.Block, danger = true) { confirmBan = m })
+                                    }
                                 },
                                 onDismiss = { menu = false },
                             )
                         }
                     }
                 }
-                if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
+                if (bans.isNotEmpty() && (canModerate || !anonymousSelf)) {
                     item {
                         SettingsGroupTitle(stringResource(R.string.group_banned_count, bans.size))
                         Text(
@@ -712,7 +733,7 @@ fun GroupInfoScreen(groupId: String) {
                                 Text(byKey[ban.memberKey]?.displayName() ?: ban.name.ifBlank { "~" + ban.memberKey.take(8) })
                                 Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (iAmAdmin) {
+                            if (canModerate) {
                                 TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
                             }
                         }
@@ -799,13 +820,16 @@ fun GroupInfoScreen(groupId: String) {
                                 ),
                             )
                         }) { Text(stringResource(R.string.group_share)) }
-                        TextButton(onClick = {
-                            scope.launch {
-                                repo.resetInvite(groupId)
-                                inviteDialog = repo.invite(groupId)
-                                snackbar.showSnackbar(resetDone)
-                            }
-                        }) { Text(stringResource(R.string.group_reset), color = MaterialTheme.colorScheme.error) }
+                        // Neuer Link nur für Admins – Moderatoren teilen den vorhandenen (mit sich als Ansprechpartner).
+                        if (iAmAdmin) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    repo.resetInvite(groupId)
+                                    inviteDialog = repo.invite(groupId)
+                                    snackbar.showSnackbar(resetDone)
+                                }
+                            }) { Text(stringResource(R.string.group_reset), color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             },

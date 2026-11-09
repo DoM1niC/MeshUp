@@ -289,6 +289,13 @@ test('Stufe 57: Suche in den Communitys – nicht beigetretene Gruppen, Nachrich
   assert.ok(C.supports(57, 'communitySearch'));
 });
 
+test('Stufe 59: Moderatoren in MeshUp-Gruppen – ernennen, Mitglieder verwalten', () => {
+  assert.ok(C.API_LEVEL >= 59);
+  assert.equal(C.FEATURE_LEVEL.groupModerators, 59);
+  assert.ok(!C.supports(58, 'groupModerators'), 'ältere Handys kennen „group“ moderator nicht');
+  assert.ok(C.supports(59, 'groupModerators'));
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

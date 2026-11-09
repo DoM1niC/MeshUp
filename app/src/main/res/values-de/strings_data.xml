@@ -250,4 +250,13 @@
     <string name="data_video_note">Videonotiz</string>
     <string name="notif_video_note_duration">Videonotiz (%1$s)</string>
     <string name="data_error_video_note_unreadable">Videonotiz ließ sich nicht lesen</string>
+    <!-- Moderatoren in Gruppen (docs/gruppen-moderatoren.md) -->
+    <string name="data_sys_moderator_on_you">Du hast %1$s zum Moderator gemacht</string>
+    <string name="data_sys_moderator_off_you">Du hast %1$s als Moderator entfernt</string>
+    <string name="data_sys_moderator_on">%1$s hat %2$s zum Moderator gemacht</string>
+    <string name="data_sys_moderator_off">%1$s hat %2$s als Moderator entfernt</string>
+    <string name="data_sys_moderator_on_me">%1$s hat dich zum Moderator gemacht</string>
+    <string name="data_sys_moderator_off_me">%1$s hat dich als Moderator entfernt</string>
+    <string name="data_sys_member_unbanned">%1$s hat die Sperre für %2$s aufgehoben</string>
+    <string name="data_sys_members_banned">%1$s hat %2$s gesperrt</string>
 </resources>

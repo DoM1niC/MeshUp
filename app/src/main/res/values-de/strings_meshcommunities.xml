@@ -59,4 +59,7 @@
     <string name="group_calls_sub">Alle in der Gruppe können Gruppenanrufe starten</string>
     <string name="group_calls_off_hint">Gruppenanrufe sind in dieser Gruppe ausgeschaltet</string>
     <string name="group_calls_off_by_admins">Von den Admins ausgeschaltet</string>
+    <string name="group_moderator">Moderator</string>
+    <string name="group_make_moderator">Zum Moderator machen</string>
+    <string name="group_dismiss_moderator">Als Moderator entfernen</string>
 </resources>

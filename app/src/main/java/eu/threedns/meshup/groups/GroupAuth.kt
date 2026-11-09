@@ -75,19 +75,52 @@ object GroupAuth {
      * Prüft Stand [u] einer Gruppe mit signierter ID. [chain] = auch die Kette der Ernennungen bis zum Gründer verlangen (für
      * Geräte, die die Gruppe noch nicht kennen); [isRevokedDevice] = hier als widerrufen bekannte Geräteschlüssel (Hex).
      * Format 2: Trägt der Stand Beschreibung, „nur Admins senden“, Community oder [GroupAuthInfo.sig2], muss auch sig2 stimmen.
-     * Format 3: ebenso sig3 bei „Gruppenanrufe“ bzw. [GroupAuthInfo.sig3].
+     * Format 3: ebenso sig3 bei „Gruppenanrufe“ bzw. [GroupAuthInfo.sig3]; Format 4: sig4 bei Moderatoren bzw. [GroupAuthInfo.sig4].
      */
     fun verify(u: Payload.GroupUpdate, chain: Boolean, isRevokedDevice: (String) -> Boolean = { false }): Check {
         val a = u.auth
         val format2 = GroupStateCodec.needsFormat2(u)
         val format3 = GroupStateCodec.needsFormat3(u)
+        val format4 = GroupStateCodec.needsFormat4(u)
         return verifyCore(Domain.GROUP, u.groupId, a, u.admins, { structureProblem(u) }, chain, isRevokedDevice) { by ->
             buildList {
                 add(a?.sig to GroupStateCodec.stateMessage(u, by))
                 if (format2) add(a?.sig2 to GroupStateCodec.stateMessage2(u, by))
                 if (format3) add(a?.sig3 to GroupStateCodec.stateMessage3(u, by))
+                if (format4) add(a?.sig4 to GroupStateCodec.stateMessage4(u, by))
             }
         }
+    }
+
+    /**
+     * Signatur einer Moderations-Aktion [m] (docs/gruppen-moderatoren.md): vom Moderator [Payload.GroupModeration.by] selbst
+     * bzw. von einem Gerät, das eine mitgeschickte, von ihm signierte Geräteliste nennt (und das hier nicht widerrufen ist). Ob
+     * by Moderator ist und was die Aktion ändern darf, prüft groups.GroupModRules gegen den eigenen Stand.
+     */
+    fun verifyModeration(m: Payload.GroupModeration, isRevokedDevice: (String) -> Boolean = { false }): Check {
+        if (m.by.size != GroupStateCodec.KEY_SIZE) return Check.Invalid("Länge")
+        if (m.signer != null && m.signer.size != GroupStateCodec.KEY_SIZE) return Check.Invalid("Länge des Geräts")
+        if (m.sig.size != XEdDSA.SIGNATURE_SIZE) return Check.Invalid("Länge der Signatur")
+        if (m.lists.size > MAX_LISTS) return Check.Invalid("zu viele Gerätelisten")
+        if (!GroupStateCodec.isSignedId(m.groupId)) return Check.Invalid("keine signierte Gruppen-ID")
+        val signer = m.signer?.takeUnless { it.contentEquals(m.by) }
+        if (signer != null) {
+            val verifier = Verifier(Domain.GROUP, m.groupId, emptyList(), m.lists, isRevokedDevice, MAX_CHECKS)
+            if (!verifier.deviceOf(m.by, signer)) return Check.Invalid("Gerät gehört nicht zum Moderator")
+        }
+        if (!XEdDSA.verify(signer ?: m.by, GroupStateCodec.moderationMessage(m), m.sig)) return Check.Invalid("Signatur ungültig")
+        return Check.Valid(m.by.toHex(), chained = false)
+    }
+
+    /**
+     * Moderations-Aktion [m] (ohne Signatur) als Moderator signieren – mit [keys] (er selbst) bzw. als Gerät mit [deviceList].
+     * null = Gerät ohne Geräteliste.
+     */
+    fun signModeration(m: Payload.GroupModeration, keys: KeyPair, deviceList: SignedDeviceList? = null, random: ByteArray = Crypto.randomBytes(64)): Payload.GroupModeration? {
+        val device = keys.publicKey.takeUnless { it.contentEquals(m.by) }
+        if (device != null && deviceList == null) return null
+        val bare = m.copy(signer = device?.copyOf(), lists = listOfNotNull(deviceList.takeIf { device != null }), sig = ByteArray(XEdDSA.SIGNATURE_SIZE))
+        return bare.copy(sig = GroupStateCodec.signModeration(bare, keys, random))
     }
 
     /**
@@ -156,6 +189,14 @@ object GroupAuth {
         if (admins.toSet().size != admins.size || anonymous.toSet().size != anonymous.size) return "Admin doppelt"
         if (u.banned.map { it.key.toHex() }.toSet().size != u.banned.size) return "Sperre doppelt"
         if (!members.containsAll(admins) || !members.containsAll(anonymous)) return "Admin ohne Mitgliedschaft"
+        // Format 4: Moderatoren sind Mitglieder, keine Admins, keiner doppelt.
+        u.moderators?.let { list ->
+            if (list.any { it.size != GroupStateCodec.KEY_SIZE }) return "Schlüssellänge"
+            val mods = list.map { it.toHex() }
+            if (mods.toSet().size != mods.size) return "Moderator doppelt"
+            if (!members.containsAll(mods)) return "Moderator ohne Mitgliedschaft"
+            if (mods.any { it in admins }) return "Moderator ist Admin"
+        }
         u.description?.let { if (it.length > GroupStateCodec.MAX_DESCRIPTION) return "Beschreibung zu lang" }
         u.communityId?.let { if (!CommunityCodec.isValidId(it)) return "Community-ID" }
         return null
@@ -230,12 +271,14 @@ object GroupAuth {
     ): Signed? {
         if (!GroupStateCodec.isSignedId(u.groupId)) return null
         val parts = signCore(Domain.GROUP, u.groupId, u.admins, founder, nonce, signer, known, lists, isRevokedDevice, random) ?: return null
-        // Format 1 für ältere Versionen, Format 2 (mit Beschreibung, „nur Admins senden“, Community) und 3 („Gruppenanrufe“) für neue.
+        // Format 1 für ältere Versionen, Format 2 (mit Beschreibung, „nur Admins senden“, Community), 3 („Gruppenanrufe“) und 4
+        // (Moderatoren) für neue.
         val bare = u.copy(auth = null)
         val sig = GroupStateCodec.signState(bare, signer.by, signer.keys, random())
         val sig2 = GroupStateCodec.signState2(bare, signer.by, signer.keys, random())
         val sig3 = GroupStateCodec.signState3(bare, signer.by, signer.keys, random())
-        return Signed(u.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2, sig3 = sig3)), parts.certs, parts.lists, parts.unchained)
+        val sig4 = GroupStateCodec.signState4(bare, signer.by, signer.keys, random())
+        return Signed(u.copy(auth = parts.auth.copy(sig = sig, sig2 = sig2, sig3 = sig3, sig4 = sig4)), parts.certs, parts.lists, parts.unchained)
     }
 
     /** Community-Stand [c] als Admin signieren – wie [sign], mit den Ernennungen der Community. */

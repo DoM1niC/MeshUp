@@ -105,7 +105,7 @@ class GroupFormat2Test {
     fun olderVersionVerifiesTheFormat1Signature() {
         // So prüft eine Version mit Signaturen, aber ohne Communitys: Sie liest die neuen Felder nicht und rechnet Format 1.
         val u = signed()
-        val seenByOlder = u.copy(description = null, announce = null, communityId = null, auth = u.auth!!.copy(sig2 = null, sig3 = null))
+        val seenByOlder = u.copy(description = null, announce = null, communityId = null, auth = u.auth!!.copy(sig2 = null, sig3 = null, sig4 = null))
         assertTrue(XEdDSA.verify(anna.key, GroupStateCodec.stateMessage(seenByOlder, anna.key), u.auth!!.sig!!))
         valid(seenByOlder)
     }

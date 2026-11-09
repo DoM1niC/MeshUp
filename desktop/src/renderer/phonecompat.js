@@ -250,6 +250,9 @@
  *      communities: true („Nachrichten in Communitys“). Ältere Handys: ohne diese Gruppen, Treffer filtert der Computer selbst
  *  58  Admins einer Community ernennen bzw. absetzen: „community“ members trägt je Mitglied roles (promote/demote), „community“
  *      memberRole {chat, member, admin} setzt es (communities.js communityMemberMenu). Ältere Handys: kein Eintrag im Menü
+ *  59  Moderatoren in MeshUp-Gruppen: „chatInfo“ trägt moderator/canModerators und moderator je Mitglied, „group“ moderator
+ *      {chat, key, moderator} ernennt bzw. setzt ab; Moderatoren nehmen auf und entfernen normale Mitglieder (panels.js). Ältere
+ *      Handys: nichts davon
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -259,7 +262,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 58;
+  const API_LEVEL = 59;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -461,6 +464,8 @@
     communitySearch: 57,
     // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
     communityRoles: 58,
+    // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
+    groupModerators: 59,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

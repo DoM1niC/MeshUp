@@ -394,13 +394,18 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `roles` (["promote"], ["demote"] bzw. beides bei Matrix-Moderatoren – leer, wo ich es nicht darf), [DesktopCommunities
  *     .MEMBER_ROLE] `{chat, member, admin}` → `{}` bzw. `{pending: true}` setzt es (MeshUp über die Ankündigungsgruppe, Netz per
  *     „member“ promote/demote am Space). Ältere Handys: kein Eintrag im Menü (phonecompat.js, `communityRoles`).
+ * 59. Moderatoren in MeshUp-Gruppen (docs/gruppen-moderatoren.md, Format 4): „chatInfo“ einer Gruppe trägt `moderator` (ich),
+ *     `canModerators` (ich darf ernennen) und je Mitglied `moderator`; „group“ `moderator` {chat, key, moderator} ernennt bzw.
+ *     setzt ab. Moderatoren nutzen „group“ `add`/`remove` (das Handy schickt dann eine Moderations-Aktion). MeshUp-Gruppen in
+ *     „chats“ tragen `selfModerator` und bei „Nur Admins senden“ `readOnly`/`writeNotice` („moderators“, sobald es welche gibt).
+ *     Ältere Handys: nichts davon (phonecompat.js, `groupModerators`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 58
+    const val API_LEVEL = 59
     const val VERSION = 1
     const val CALLS = 1
 
