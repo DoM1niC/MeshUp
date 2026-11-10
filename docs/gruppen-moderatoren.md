@@ -76,6 +76,13 @@ auch anonyme. Zurücksetzen können nur Admins. Beitritt über die Community (oh
 Absender in der Gruppe Admin ist – bzw. Moderator (signierte Gruppe) und die Nachricht nicht von einem Admin oder Moderator stammt.
 Ältere Versionen nehmen nur Löschungen eigener Nachrichten an.
 
+## Reaktionen und Stimmen („Nur Admins senden“)
+
+In Gruppen mit „Nur Admins senden“ gehen Reaktionen und Stimmen nur an die Admins; der Verfasser sammelt sie und verteilt Zähler
+(`data/Tallies`). Moderatoren schreiben dort auch – deshalb geht eine Reaktion auf den Beitrag eines Moderators an die Admins **und**
+an ihn (`Tallies.recipients`), er verteilt den Stand, und Empfänger nehmen den Stand von einem Admin oder Moderator an
+(`IncomingHandler.onTally`).
+
 ## Communitys
 
 In der Ankündigungsgruppe einer MeshUp-Community heißen Moderatoren auch in der Mitgliederliste der Community „Moderator“. Sie
@@ -90,7 +97,9 @@ Nach einer eigenen Moderations-Aktion bekommen die eigenen anderen Geräte den n
 ## Computer (Stufe 59)
 
 „chatInfo“ einer Gruppe: `moderator` (ich), `canModerators` (ich darf ernennen), je Mitglied `moderator`; „group“ `moderator`
-`{chat, key, moderator}`. Moderatoren nutzen „group“ `add`/`remove` (das Handy schickt dann eine Moderations-Aktion), Löschen für
+`{chat, key, moderator}`, „group“ `ban`/`unban` `{chat, key}` (entfernen und sperren bzw. freigeben – Admins und Moderatoren,
+dazu `banned: [{key, name}]` in „chatInfo“ nur für sie). Moderatoren nutzen „group“ `add`/`remove`/`ban`/`unban` (das Handy schickt
+dann eine Moderations-Aktion), Löschen für
 alle über `canRevoke` an fremden Nachrichten. MeshUp-Gruppen in „chats“: `selfModerator`, bei „Nur Admins senden“
 `readOnly`/`writeNotice` (`moderators`, sobald es welche gibt). Ältere Handys: nichts davon (`phonecompat.js` `groupModerators`).
 

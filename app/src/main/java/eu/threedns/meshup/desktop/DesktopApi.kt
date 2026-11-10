@@ -3006,6 +3006,12 @@ internal class DesktopApi(
                 // Stufe 59 (Format 4): Moderator – verwaltet normale Mitglieder; Admins ernennen Moderatoren (nur signierte Gruppen).
                 "moderator" to repo.isModerator(conv.id),
                 "canModerators" to (conv.active && repo.isAdmin(conv.id) && GroupStateCodec.isSignedId(conv.id)),
+                // Stufe 59: Gesperrte (nur für Admins und Moderatoren – sie dürfen freigeben) für „Gesperrt (N)“ mit „Freigeben“.
+                *(if (repo.canModerate(conv.id)) {
+                    arrayOf("banned" to JsonArray(db.groups().bans(conv.id).map { b -> obj("key" to b.memberKey, "name" to b.name.ifBlank { ChatRepository.fallbackName(b.memberKey) }) }))
+                } else {
+                    emptyArray()
+                }),
                 "anonymous" to (conv.selfKey != null),
                 "disappearing" to conv.disappearingMs,
                 // Stufe 47: Beschreibung, Community der Gruppe und „nur Admins senden“ (MeshUp-Communitys).
@@ -3230,6 +3236,16 @@ internal class DesktopApi(
                 repo.communities?.invites?.addOrInvite(chat, keys) ?: repo.addMembers(chat, keys)
             }
             "remove" -> repo.removeMember(chat, keyOf(request))
+            // Stufe 59: entfernen und sperren bzw. freigeben – Admins und Moderatoren (ChatRepository prüft, bei Moderatoren als
+            // Moderations-Aktion, nur an normalen Mitgliedern).
+            "ban" -> {
+                if (!repo.canModerate(chat)) fail(R.string.desktop_error_not_allowed)
+                repo.banMember(chat, keyOf(request))
+            }
+            "unban" -> {
+                if (!repo.canModerate(chat)) fail(R.string.desktop_error_not_allowed)
+                repo.unbanMember(chat, keyOf(request))
+            }
             "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
             // Stufe 59: Moderator ernennen bzw. absetzen (nur Admins; ChatRepository prüft).
             "moderator" -> repo.setModerator(chat, keyOf(request), request.bool("moderator") == true)

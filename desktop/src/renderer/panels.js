@@ -971,6 +971,8 @@ function groupInfoEl(info) {
       };
       return row;
     }),
+    // Stufe 59: Gesperrte mit „Freigeben“ (wie „Gesperrt (N)“ in der App).
+    canUse('groupModerators') && info.banned?.length ? groupBannedCard(c, info) : null,
     info.active
       ? infoGroup(
           null,
@@ -1127,10 +1129,36 @@ function memberMenu(c, mm, anchor, info = null) {
         ? h('button', { class: 'member-moderator-toggle', onclick: () => { closeFloating(); run({ action: 'moderator', key: mm.key, moderator: !mm.moderator }); } }, mm.moderator ? t('dismiss_moderator') : t('make_moderator'))
         : null,
       h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_member_title', { name: mm.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: mm.key }) }); } }, t('remove_member')),
+      // Stufe 59: entfernen und sperren (Admins und Moderatoren) – wie „Entfernen und sperren“ in der App, mit derselben Rückfrage.
+      canUse('groupModerators') && !mm.anonymous && !mm.admin
+        ? h('button', { class: 'danger member-ban', onclick: () => { closeFloating(); dialog({ title: t('group_ban_title', { name: mm.name }), text: t('group_ban_text'), confirm: t('group_ban'), danger: true, onConfirm: () => run({ action: 'ban', key: mm.key }) }); } }, t('group_remove_and_ban'))
+        : null,
     ),
     anchor,
     false,
   );
+}
+
+/** Stufe 59: Gesperrte einer MeshUp-Gruppe mit „Freigeben“ (Admins und Moderatoren – nur ihnen schickt das Handy die Liste). */
+function groupBannedCard(c, info) {
+  const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  return [
+    h('div', { class: 'list-label group-banned-label' }, t('group_banned_count', { count: info.banned.length })),
+    h('div', { class: 'info-sub' }, t('group_banned_hint')),
+    h(
+      'div',
+      { class: 'info-card group-banned' },
+      info.banned.map((b) =>
+        h(
+          'div',
+          { class: 'member-row', 'data-key': b.key },
+          h('span', { class: 'round-icon banned' }, icon('block')),
+          h('div', { class: 'member-body' }, h('div', {}, b.name)),
+          info.active ? h('button', { class: 'link-btn group-unban', onclick: () => run({ action: 'unban', key: b.key }) }, t('group_unban')) : null,
+        ),
+      ),
+    ),
+  ];
 }
 
 function renameDialog(c, current) {

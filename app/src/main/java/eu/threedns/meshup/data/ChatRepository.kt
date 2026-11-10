@@ -2468,7 +2468,8 @@ class ChatRepository(
         val author = m.senderKey ?: return null
         val features = contacts.get(author)?.features ?: 0
         if (!Tallies.routeToAdmins(conv.announce, members.any { it.memberKey == me && it.admin }, conv.selfKey != null, m.outgoing, features)) return null
-        return members.filter { it.admin }.map { it.memberKey }.takeIf { it.isNotEmpty() }
+        val moderators = members.filter { it.moderator && !it.admin }.mapTo(HashSet()) { it.memberKey }
+        return Tallies.recipients(members.filter { it.admin }.map { it.memberKey }, moderators, author).takeIf { it.isNotEmpty() }
     }
 
     /**

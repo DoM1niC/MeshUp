@@ -2236,6 +2236,8 @@ class DemoMeshCommunities {
       { key: 'c1'.repeat(32), name: 'Kai Brunner', mentionName: 'Kai', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
       { key: 'd4'.repeat(32), name: 'Lea Sommer', mentionName: 'Lea', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
     ];
+    // Gesperrte (Stufe 59: „ban“/„unban“, nur Admins und Moderatoren sehen die Liste).
+    this.groupBans = [];
   }
 
   /** Stufe 59: „group“ {chat, action, …} an einer Gruppe der Demo (Moderatoren, aufnehmen, entfernen); null = nicht von hier. */
@@ -2252,6 +2254,14 @@ class DemoMeshCommunities {
       this.groupMembers = this.groupMembers.filter((x) => x !== m);
     } else if (req.action === 'add') {
       if (!c.selfAdmin && !this.selfModerator) this.fail('Nicht erlaubt');
+    } else if (req.action === 'ban') {
+      if (!this.modApi || !m || m.admin || (!c.selfAdmin && (!this.selfModerator || m.moderator))) this.fail('Nicht erlaubt');
+      this.groupMembers = this.groupMembers.filter((x) => x !== m);
+      this.groupBans.push({ key: m.key, name: m.name, member: m });
+    } else if (req.action === 'unban') {
+      const b = this.groupBans.find((x) => x.key === req.key);
+      if (!this.modApi || !b || (!c.selfAdmin && !this.selfModerator)) this.fail('Nicht erlaubt');
+      this.groupBans = this.groupBans.filter((x) => x !== b);
     }
     return {};
   }
@@ -2303,6 +2313,7 @@ class DemoMeshCommunities {
         ...(this.modApi ? this.groupMembers.map((x) => ({ ...x })) : []),
       ],
       ...(this.modApi ? { moderator: this.selfModerator && !c.selfAdmin, canModerators: !!c.selfAdmin } : {}),
+      ...(this.modApi && (c.selfAdmin || this.selfModerator) ? { banned: this.groupBans.map((b) => ({ key: b.key, name: b.name })) } : {}),
     };
   }
 

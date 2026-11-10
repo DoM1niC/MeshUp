@@ -44,6 +44,14 @@ object Tallies {
     fun routeToAdmins(announce: Boolean, iAmAdmin: Boolean, anonymous: Boolean, outgoing: Boolean, authorFeatures: Int): Boolean =
         announce && !iAmAdmin && !anonymous && !outgoing && authorFeatures and Hello.FEATURE_ANNOUNCE_TALLY != 0
 
+    /**
+     * An wen eine Reaktion bzw. Stimme dann geht ([routeToAdmins]): die Admins ([admins]) – und der Verfasser [author], wenn er
+     * Moderator ist ([moderators]; Moderatoren schreiben auch in solchen Gruppen, docs/gruppen-moderatoren.md). Der Verfasser
+     * sammelt und verteilt den Stand; ohne ihn bekäme sein Beitrag nie Zähler. Leer = niemand (dann wie bisher an alle).
+     */
+    fun recipients(admins: List<String>, moderators: Set<String>, author: String): List<String> =
+        (admins + listOfNotNull(author.takeIf { it in moderators && it !in admins })).distinct()
+
     /** Verteilt dieses Gerät den Stand zu einer eigenen Nachricht? Nur das Hauptgerät des Verfassers, in solchen Gruppen. */
     fun distributes(announce: Boolean, outgoing: Boolean, primary: Boolean, anonymous: Boolean): Boolean =
         announce && outgoing && primary && !anonymous

@@ -522,6 +522,26 @@ async function main() {
     await page.eval(`(${memberRow('Kai Brunner')}).click()`);
     await sleep(300);
     check('Moderator: an einem anderen Moderator kein Menü', !(await page.eval("!!document.querySelector('.menu.member-menu:not(.leaving)')")));
+    // Entfernen und sperren, danach „Gesperrt (1)“ mit „Freigeben“ (Stufe 59, am Computer bisher nicht möglich). Der Klick auf
+    // Kai öffnete seine Info – zurück in die Gruppeninfo.
+    await page.eval('(() => { closePanel(); closeFloating(); return true; })()');
+    await page.eval("openPanel('info')");
+    await waitFor('Info als Moderator (sperren)', () => page.eval(`!!(${memberRow('Lea Sommer')})`), 6000).catch(() => false);
+    await page.eval(`(${memberRow('Lea Sommer')}).click()`);
+    await waitFor('Menü Lea (sperren)', () => page.eval("!!document.querySelector('.menu.member-menu:not(.leaving) .member-ban')"), 3000).catch(() => false);
+    check('Moderator: an Lea „Entfernen und sperren“', (await page.eval("document.querySelector('.menu.member-menu:not(.leaving) .member-ban')?.textContent")) === 'Entfernen und sperren');
+    await page.eval("document.querySelector('.menu.member-menu:not(.leaving) .member-ban').click()");
+    const banTitle = await waitFor('Rückfrage Sperren', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog h3')?.textContent"), 3000).catch(() => null);
+    check('… Rückfrage „Lea Sommer sperren?“', banTitle === 'Lea Sommer sperren?', String(banTitle));
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .dialog .buttons button')].at(-1).click()");
+    await waitFor('ban', () => last('ban'), 4000).catch(() => false);
+    check('… group ban mit Lea', JSON.stringify(last('ban')) === JSON.stringify({ chat: BERG, action: 'ban', key: 'd4'.repeat(32) }), JSON.stringify(last('ban')));
+    const bannedLabel = await waitFor('Gesperrt (1)', () => page.eval("document.querySelector('#panel .group-banned-label')?.textContent"), 4000).catch(() => null);
+    check('… „Gesperrt (1)“ mit Lea und „Freigeben“', bannedLabel === 'Gesperrt (1)' && (await page.eval("/Lea Sommer/.test(document.querySelector('#panel .group-banned')?.textContent || '') && !!document.querySelector('#panel .group-banned .group-unban')")), String(bannedLabel));
+    await page.eval("document.querySelector('#panel .group-banned .group-unban').click()");
+    await waitFor('unban', () => last('unban'), 4000).catch(() => false);
+    check('… „Freigeben“: group unban, Liste weg', last('unban')?.key === 'd4'.repeat(32) && (await waitFor('Liste weg', () => page.eval("!document.querySelector('#panel .group-banned')"), 4000).catch(() => false)), JSON.stringify(last('unban')));
+    cm.groupMembers.push({ key: 'd4'.repeat(32), name: 'Lea Sommer', mentionName: 'Lea', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null });
     await page.eval('(() => { closePanel(); closeFloating(); return true; })()');
     cm.berg.selfAdmin = true;
     cm.selfModerator = false;

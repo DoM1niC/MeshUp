@@ -122,4 +122,16 @@ class TalliesTest {
         assertEquals(2, sent.size)
         assertEquals(80_000L, sent.last().second)
     }
+
+    @Test
+    fun reactionsReachAModeratorAuthorToo() {
+        val admins = listOf("a1", "a2")
+        // Beitrag eines Moderators: an die Admins und an ihn – er sammelt und verteilt den Stand.
+        assertEquals(listOf("a1", "a2", "m1"), Tallies.recipients(admins, setOf("m1"), author = "m1"))
+        // Beitrag eines Admins: nur die Admins (er ist schon dabei).
+        assertEquals(admins, Tallies.recipients(admins, setOf("m1"), author = "a1"))
+        // Ein normales Mitglied als Verfasser (ältere Stände) bekommt nichts zusätzlich.
+        assertEquals(admins, Tallies.recipients(admins, setOf("m1"), author = "x"))
+        assertEquals(listOf("m1"), Tallies.recipients(emptyList(), setOf("m1"), author = "m1"))
+    }
 }

@@ -1195,7 +1195,8 @@ class IncomingHandler(
     }
 
     /**
-     * Stand einer Ankündigung (data.Tallies, Payload.Tally): nur vom Verfasser der Nachricht, der dort Admin ist, nur in einer Gruppe
+     * Stand einer Ankündigung (data.Tallies, Payload.Tally): nur vom Verfasser der Nachricht, der dort Admin bzw. Moderator ist
+     * (Moderatoren schreiben auch dort, docs/gruppen-moderatoren.md), nur in einer Gruppe
      * mit „nur Admins senden“ und nur, wenn man selbst kein Admin ist (Admins bekommen die Reaktionen selbst, mit Namen). Ersetzt die
      * Reaktionen bzw. Stimmen der anderen durch Platzhalter; die eigene bleibt (und zählt nicht doppelt). Ältere Stände nicht.
      */
@@ -1206,7 +1207,7 @@ class IncomingHandler(
         val conv = conversations.get(m.conversationId) ?: return
         if (conv.type != ConversationType.GROUP || !conv.announce || t.groupId != conv.id || conv.selfKey != null || repo.selfOf(conv) != self) return
         val members = groups.members(conv.id)
-        if (members.none { it.memberKey == senderKey && it.admin } || members.any { it.memberKey == self && it.admin }) return
+        if (members.none { it.memberKey == senderKey && (it.admin || it.moderator) } || members.any { it.memberKey == self && it.admin }) return
         val limit = members.size.coerceIn(1, Tallies.MAX_ROWS)
         val now = System.currentTimeMillis()
         db.withWriteTransaction<Unit> {
