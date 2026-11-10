@@ -1281,7 +1281,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         val m = row.message
         if (m.kind == MessageKind.FILE) return playMusic(row, null)
         val path = m.mediaPath ?: return null
-        c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
+        continueAfterVoice()
         c.voicePlayer.toggle(m.id, path, m.mediaDuration)
         return null
     }
@@ -1290,8 +1290,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         val m = row.message
         if (m.kind == MessageKind.FILE) return playMusic(row, fraction)
         val path = m.mediaPath ?: return null
+        // Auch über die Wellenform gestartet (antippen, ziehen) – bisher spielte dann nur diese eine bzw. ging es mit der
+        // Liste eines anderen Chats weiter.
+        continueAfterVoice()
         c.voicePlayer.seek(m.id, fraction, path, m.mediaDuration)
         return null
+    }
+
+    /** Am Ende der Sprachnachricht mit der direkt folgenden ungehörten aus diesem Chat weiter ([playNextAfter]). */
+    private fun continueAfterVoice() {
+        c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
     }
 
     fun cycleSpeed(row: MessageRow? = null) {
