@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+3762eaf1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b185fc4b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6008,7 +6008,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+3762eaf1" : "dev";
+  var VERSION = true ? "0.1.0+b185fc4b" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -13989,6 +13989,28 @@ window.addEventListener("resize", () => hideMentionSuggest());
     return elapsedMs >= limit.ms || limit.bytes != null && bytes >= limit.bytes;
   }
   return { MAX_MS, INLINE_MS, WARN_BEFORE_MS, MAX_BYTES, BITRATE, INLINE_BITRATE, forChat, warning, reached };
+});
+
+
+// ---- src/renderer/voicechain.js ----
+"use strict";
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MeshVoiceChain = api;
+})(globalThis, () => {
+  const KIND_VOICE = 3;
+  function next(msgs, id) {
+    const list = msgs || [];
+    const index = list.findIndex((m2) => m2.id === id);
+    if (index < 0 || index + 1 >= list.length) return null;
+    const done = list[index];
+    const m = list[index + 1];
+    const sameSender = !!m.outgoing === !!done.outgoing && (!!done.outgoing || m.senderKey === done.senderKey);
+    const playable = m.kind === KIND_VOICE && !m.deleted && !m.viewOnce && !m.viewOnceElsewhere && !String(m.id).startsWith("pending-") && m.voice?.ready !== false;
+    return sameSender && playable ? m : null;
+  }
+  return { next };
 });
 
 
@@ -28814,7 +28836,7 @@ function voiceEl(m) {
     h("div", { class: "v-side" }, speed, mic, h("span", { class: "dur" }, duration(m.voice?.ms))),
     foot
   );
-  btn.onclick = () => toggleVoice(m);
+  btn.onclick = () => toggleVoice(m, voiceChains(el));
   speed.onclick = (e) => {
     e.stopPropagation();
     cycleVoiceSpeed();
@@ -28823,6 +28845,9 @@ function voiceEl(m) {
   syncVoiceEl(el);
   if (wantsWave(m) && (m.voice?.ms || 0) <= WAVE_AUTO_MAX_MS) MeshMediaLoad.whenVisible(el, () => scheduleWaveAnalysis(m.id));
   return el;
+}
+function voiceChains(el) {
+  return !el.closest(".msginfo-preview");
 }
 let voiceLoading = null;
 async function voiceAudio(m) {
@@ -28861,10 +28886,24 @@ function createVoiceAudio(m, url) {
   };
   a.onpause = () => syncAllVoice();
   a.onended = () => {
+    const chain = S.audio?.el === a && S.audio.chain;
     if (S.audio?.el === a) S.audio = null;
     syncAllVoice();
+    if (chain) playNextVoice(m.id);
   };
   return a;
+}
+async function playNextVoice(id) {
+  const next = MeshVoiceChain.next(S.msgs, id);
+  if (!next) return;
+  try {
+    const a = await voiceAudio(next);
+    if (!a || !a.paused) return;
+    if (S.audio?.el === a) S.audio.chain = true;
+    await a.play();
+  } catch (e) {
+    if (e?.name !== "NotAllowedError") toast(t("voice_failed", { error: errorText(e) }));
+  }
 }
 function markVoicePlayed(id) {
   const m = S.msgs.find((x) => x.id === id);
@@ -28879,11 +28918,12 @@ function markVoicePlayed(id) {
   if (S.app.connected) api.rpc("played", { message: id }).catch(() => {
   });
 }
-async function toggleVoice(m) {
+async function toggleVoice(m, chain = false) {
   try {
     const a = await voiceAudio(m);
     if (!a) return;
     if (a.paused) {
+      if (S.audio?.el === a) S.audio.chain = chain;
       await a.play();
     } else {
       a.pause();
@@ -28895,10 +28935,11 @@ async function toggleVoice(m) {
 function voiceSeconds(a, ms) {
   return Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (ms || 0) / 1e3;
 }
-async function seekVoice(m, p) {
+async function seekVoice(m, p, chain = false) {
   try {
     const a = await voiceAudio(m);
     if (!a) return;
+    if (S.audio?.el === a) S.audio.chain = chain;
     const apply = () => {
       a.currentTime = p * voiceSeconds(a, m.voice?.ms);
       paintVoiceProgress();
@@ -28928,7 +28969,7 @@ function wireVoiceSeek(wave, m) {
       wave.removeEventListener("pointerup", end);
       wave.removeEventListener("pointercancel", end);
       el.classList.remove("dragging");
-      if (ev.type === "pointerup") seekVoice(m, fraction(ev));
+      if (ev.type === "pointerup") seekVoice(m, fraction(ev), voiceChains(wave));
       else syncVoiceEl(el);
     };
     wave.addEventListener("pointermove", move);
@@ -28938,13 +28979,13 @@ function wireVoiceSeek(wave, m) {
   wave.addEventListener("keydown", (e) => {
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
-      toggleVoice(m);
+      toggleVoice(m, voiceChains(wave));
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       const a = S.audio?.id === m.id ? S.audio.el : null;
       const total = a ? voiceSeconds(a, m.voice?.ms) : (m.voice?.ms || 0) / 1e3;
       const now = a ? a.currentTime : 0;
-      if (total > 0) seekVoice(m, Math.min(1, Math.max(0, (now + (e.key === "ArrowLeft" ? -5 : 5)) / total)));
+      if (total > 0) seekVoice(m, Math.min(1, Math.max(0, (now + (e.key === "ArrowLeft" ? -5 : 5)) / total)), voiceChains(wave));
     }
   });
 }
