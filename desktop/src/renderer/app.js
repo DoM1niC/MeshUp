@@ -2765,7 +2765,7 @@ function voiceEl(m) {
     h('div', { class: 'v-side' }, speed, mic, h('span', { class: 'dur' }, duration(m.voice?.ms))),
     foot,
   );
-  btn.onclick = () => toggleVoice(m);
+  btn.onclick = () => toggleVoice(m, voiceChains(el));
   speed.onclick = (e) => {
     e.stopPropagation();
     cycleVoiceSpeed();
@@ -2775,6 +2775,14 @@ function voiceEl(m) {
   // Fehlt die Wellenform: kurze rechnet die Oberfläche nach, sobald sie zu sehen sind; lange beim Abspielen (voiceAudio).
   if (wantsWave(m) && (m.voice?.ms || 0) <= WAVE_AUTO_MAX_MS) MeshMediaLoad.whenVisible(el, () => scheduleWaveAnalysis(m.id));
   return el;
+}
+
+/**
+ * Im Chat gestartet, geht es am Ende mit der direkt folgenden Sprachnachricht desselben Absenders weiter (voicechain.js);
+ * in der Nachrichteninfo bleibt es wie in der App bei dieser einen.
+ */
+function voiceChains(el) {
+  return !el.closest('.msginfo-preview');
 }
 
 /** Sprachnachricht, die gerade lädt ({ id, promise }) – die zuletzt angeklickte gewinnt. */
@@ -2826,10 +2834,31 @@ function createVoiceAudio(m, url) {
   };
   a.onpause = () => syncAllVoice();
   a.onended = () => {
+    const chain = S.audio?.el === a && S.audio.chain;
     if (S.audio?.el === a) S.audio = null;
     syncAllVoice();
+    if (chain) playNextVoice(m.id);
   };
   return a;
+}
+
+/**
+ * Wie in der App und bei WhatsApp: die direkt folgende Sprachnachricht desselben Absenders (voicechain.js) – eine Antwort
+ * dazwischen, auch als Sprachnachricht, beendet die Kette. Ist inzwischen ein anderer Chat offen, findet sie nichts.
+ */
+async function playNextVoice(id) {
+  const next = MeshVoiceChain.next(S.msgs, id);
+  if (!next) return;
+  try {
+    const a = await voiceAudio(next);
+    // Inzwischen eine andere angeklickt bzw. schon am Laufen.
+    if (!a || !a.paused) return;
+    if (S.audio?.el === a) S.audio.chain = true;
+    await a.play();
+  } catch (e) {
+    // Ohne Klick darf der Browser das Abspielen verweigern (Autoplay) – dann bleibt es still bei der einen.
+    if (e?.name !== 'NotAllowedError') toast(t('voice_failed', { error: errorText(e) }));
+  }
 }
 
 /**
@@ -2850,11 +2879,13 @@ function markVoicePlayed(id) {
   if (S.app.connected) api.rpc('played', { message: id }).catch(() => {});
 }
 
-async function toggleVoice(m) {
+/** chain: am Ende mit der nächsten weiter ([voiceChains]). */
+async function toggleVoice(m, chain = false) {
   try {
     const a = await voiceAudio(m);
     if (!a) return;
     if (a.paused) {
+      if (S.audio?.el === a) S.audio.chain = chain;
       await a.play();
     } else {
       a.pause();
@@ -2869,10 +2900,11 @@ function voiceSeconds(a, ms) {
   return Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (ms || 0) / 1000;
 }
 
-async function seekVoice(m, p) {
+async function seekVoice(m, p, chain = false) {
   try {
     const a = await voiceAudio(m);
     if (!a) return;
+    if (S.audio?.el === a) S.audio.chain = chain;
     const apply = () => {
       a.currentTime = p * voiceSeconds(a, m.voice?.ms);
       paintVoiceProgress();
@@ -2904,7 +2936,7 @@ function wireVoiceSeek(wave, m) {
       wave.removeEventListener('pointerup', end);
       wave.removeEventListener('pointercancel', end);
       el.classList.remove('dragging');
-      if (ev.type === 'pointerup') seekVoice(m, fraction(ev));
+      if (ev.type === 'pointerup') seekVoice(m, fraction(ev), voiceChains(wave));
       else syncVoiceEl(el);
     };
     wave.addEventListener('pointermove', move);
@@ -2914,13 +2946,13 @@ function wireVoiceSeek(wave, m) {
   wave.addEventListener('keydown', (e) => {
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
-      toggleVoice(m);
+      toggleVoice(m, voiceChains(wave));
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const a = S.audio?.id === m.id ? S.audio.el : null;
       const total = a ? voiceSeconds(a, m.voice?.ms) : (m.voice?.ms || 0) / 1000;
       const now = a ? a.currentTime : 0;
-      if (total > 0) seekVoice(m, Math.min(1, Math.max(0, (now + (e.key === 'ArrowLeft' ? -5 : 5)) / total)));
+      if (total > 0) seekVoice(m, Math.min(1, Math.max(0, (now + (e.key === 'ArrowLeft' ? -5 : 5)) / total)), voiceChains(wave));
     }
   });
 }

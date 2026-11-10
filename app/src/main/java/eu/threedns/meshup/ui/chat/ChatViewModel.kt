@@ -1306,16 +1306,14 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         if (row?.message?.kind == MessageKind.FILE) c.musicPlayer.cycleSpeed() else c.voicePlayer.cycleSpeed()
     }
 
-    /** Wie bei WhatsApp: direkt folgende, ungehörte Sprachnachrichten automatisch abspielen. */
+    /**
+     * Wie bei WhatsApp: direkt folgende Sprachnachrichten desselben Absenders weiterspielen ([VoiceChain]) – eine Antwort
+     * dazwischen, auch als Sprachnachricht, beendet die Kette.
+     */
     private fun playNextAfter(messageId: String) {
-        val list = messages.value // neueste zuerst
-        val index = list.indexOfFirst { it.message.id == messageId }
-        if (index <= 0) return
-        val next = list[index - 1].message
-        // „Einmal anhören“ nie automatisch – das öffnet nur, wer es antippt.
-        if (next.kind == MessageKind.VOICE && !next.viewOnce && !next.played && !next.outgoing && next.mediaPath != null) {
-            c.voicePlayer.toggle(next.id, next.mediaPath, next.mediaDuration)
-        }
+        val next = VoiceChain.next(messages.value, messageId) ?: return
+        val path = next.mediaPath ?: return
+        c.voicePlayer.toggle(next.id, path, next.mediaDuration)
     }
 
     // ---------------------------------------------------------------- Musik (Tondateien)

@@ -539,6 +539,38 @@ async function main() {
       await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).visibility === 'hidden'`),
     );
 
+    // ---------------------------------------------------------------- Weiterspielen (voicechain.js)
+    // Wie in der App und bei WhatsApp: am Ende die direkt folgende desselben Absenders, gehört oder nicht – die eigene Antwort
+    // dazwischen (v-out) beendet die Kette. Jeweils kurz vor das Ende springen, statt die ganze Aufnahme abzuwarten.
+    const playingIds = () => page.eval(`[...document.querySelectorAll('.voice.playing')].map((el) => el.dataset.voiceId)`);
+    const isPlaying = (id) => page.eval(`!!document.querySelector('.voice[data-voice-id="${id}"].playing')`);
+    const toEnd = () =>
+      page.eval(`(() => {
+        const a = S.audio?.el;
+        if (!a) return false;
+        a.currentTime = Math.max(0, (Number.isFinite(a.duration) && a.duration > 0 ? a.duration : ${ms / 1000}) - 0.2);
+        return true;
+      })()`);
+    const playsNext = (id) => waitFor(`weiter mit ${id}`, () => isPlaying(id), 5000).then(() => true, () => false);
+    await page.click('.voice[data-voice-id="v-old"] .play');
+    await waitFor('v-old spielt', () => isPlaying('v-old'), 5000);
+    await sleep(300);
+    await toEnd();
+    check('Weiterspielen: danach die folgende desselben Absenders (schon gehört)', await playsNext('v-none'), JSON.stringify(await playingIds()));
+    await sleep(300);
+    await toEnd();
+    await waitFor('v-none zu Ende', () => page.eval(`!document.querySelector('.voice.playing')`), 5000).catch(() => false);
+    await sleep(1500);
+    check('… die eigene Antwort danach spielt nicht von selbst', (await playingIds()).length === 0 && (await page.eval(`!S.audio`)), JSON.stringify(await playingIds()));
+    await page.click('.voice[data-voice-id="v-out"] .play');
+    await waitFor('v-out spielt', () => isPlaying('v-out'), 5000);
+    await sleep(300);
+    await toEnd();
+    check('… eigene Sprachnachrichten am Stück ebenso', await playsNext('v-fail'), JSON.stringify(await playingIds()));
+    await page.click('.voice[data-voice-id="v-fail"] .play');
+    await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
+    check('„played“ weiterhin nur für die ungehörte', JSON.stringify(played) === '["v-new"]', JSON.stringify(played));
+
     // ---------------------------------------------------------------- Gruppe
     await page.eval(`openChat('grp1')`);
     await waitFor('Sprachnachrichten der Gruppe', () => page.eval(`document.querySelectorAll('.voice').length === 3`), 10000);
