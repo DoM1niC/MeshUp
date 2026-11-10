@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+87815ca1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+3762eaf1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 57;
+        const API_LEVEL = 60;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3407,7 +3407,13 @@
           // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
           groupCalls: 56,
           // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
-          communitySearch: 57
+          communitySearch: 57,
+          // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
+          communityRoles: 58,
+          // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
+          groupModerators: 59,
+          // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
+          netModerators: 60
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -6002,7 +6008,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+87815ca1" : "dev";
+  var VERSION = true ? "0.1.0+3762eaf1" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6371,6 +6377,13 @@
     net_member_unban: "Unban",
     net_member_reason: "Reason (optional)",
     net_member_banned: "Banned ({count})",
+    group_remove_and_ban: "Remove and ban",
+    group_ban_title: "Ban {name}?",
+    group_ban_text: "They are removed and can’t rejoin the group, not even with the invite link. You can lift the ban later.\n\nThe invite link is renewed – otherwise they could come back with a new pseudonym.",
+    group_ban: "Ban",
+    group_banned_count: "Banned ({count})",
+    group_banned_hint: "Banned people can’t join the group, not even with the invite link.",
+    group_unban: "Unban",
     net_member_banned_hint: "Banned people can’t rejoin the group until the ban is lifted.",
     net_member_add_phone: "Add by phone number",
     net_member_add_id: "Add by {network} ID",
@@ -6442,6 +6455,16 @@
     community_meshup: "MeshUp",
     community_search: "Search communities",
     community_search_none: "No communities found",
+    community_member_promote: "Make admin",
+    group_moderator: "Moderator",
+    make_moderator: "Make moderator",
+    dismiss_moderator: "Dismiss as moderator",
+    community_member_demote: "Dismiss as admin",
+    community_member_promoted: "{name} is now an admin of the community",
+    community_member_demoted: "{name} is no longer an admin of the community",
+    community_member_promote_failed: "Couldn’t make {name} an admin: {reason}",
+    community_member_demote_failed: "Couldn’t dismiss {name} as admin: {reason}",
+    community_member_role_pending: "Requested – the new role appears as soon as the network confirms it",
     community_filters: "Filter communities",
     community_filter_reset: "Reset filter",
     community_search_messages: "Messages in communities",
@@ -6551,6 +6574,12 @@
     net_member_demote: "Dismiss as admin",
     net_member_promote_failed: "{name} couldn’t be made admin: {reason}",
     net_member_demote_failed: "{name} couldn’t be dismissed as admin: {reason}",
+    net_member_moderator: "Make moderator",
+    net_member_unmoderator: "Dismiss as moderator",
+    net_member_moderator_failed: "{name} couldn’t be made moderator: {reason}",
+    net_member_unmoderator_failed: "{name} couldn’t be dismissed as moderator: {reason}",
+    community_member_moderated: "{name} is now a moderator of the community",
+    community_member_unmoderated: "{name} is no longer a moderator of the community",
     you: "You",
     cancel_reply: "Cancel reply",
     send: "Send",
@@ -7702,6 +7731,13 @@
     net_member_unban: "Entbannen",
     net_member_reason: "Grund (optional)",
     net_member_banned: "Gebannt ({count})",
+    group_remove_and_ban: "Entfernen und sperren",
+    group_ban_title: "{name} sperren?",
+    group_ban_text: "Die Person wird entfernt und kann der Gruppe auch über den Einladungslink nicht mehr beitreten. Die Sperre lässt sich später aufheben.\n\nDer Einladungslink wird dabei erneuert – sonst könnte die Person mit einem neuen Pseudonym wiederkommen.",
+    group_ban: "Sperren",
+    group_banned_count: "Gesperrt ({count})",
+    group_banned_hint: "Gesperrte können der Gruppe auch mit Einladungslink nicht beitreten.",
+    group_unban: "Freigeben",
     net_member_banned_hint: "Gebannte können der Gruppe nicht wieder beitreten, bis der Bann aufgehoben ist.",
     net_member_add_phone: "Per Telefonnummer hinzufügen",
     net_member_add_id: "Per {network}-ID hinzufügen",
@@ -7773,6 +7809,16 @@
     community_meshup: "MeshUp",
     community_search: "Communitys suchen",
     community_search_none: "Keine Communitys gefunden",
+    community_member_promote: "Zum Admin machen",
+    group_moderator: "Moderator",
+    make_moderator: "Zum Moderator machen",
+    dismiss_moderator: "Als Moderator entfernen",
+    community_member_demote: "Als Admin entfernen",
+    community_member_promoted: "{name} ist jetzt Admin der Community",
+    community_member_demoted: "{name} ist kein Admin der Community mehr",
+    community_member_promote_failed: "{name} konnte nicht zum Admin gemacht werden: {reason}",
+    community_member_demote_failed: "{name} konnte nicht als Admin entfernt werden: {reason}",
+    community_member_role_pending: "Angefragt – die neue Rolle erscheint, sobald das Netz sie bestätigt",
     community_filters: "Communitys filtern",
     community_filter_reset: "Filter zurücksetzen",
     community_search_messages: "Nachrichten in Communitys",
@@ -7882,6 +7928,12 @@
     net_member_demote: "Als Admin entfernen",
     net_member_promote_failed: "{name} konnte nicht zum Admin gemacht werden: {reason}",
     net_member_demote_failed: "{name} konnte nicht als Admin entfernt werden: {reason}",
+    net_member_moderator: "Zum Moderator machen",
+    net_member_unmoderator: "Als Moderator entfernen",
+    net_member_moderator_failed: "{name} konnte nicht zum Moderator gemacht werden: {reason}",
+    net_member_unmoderator_failed: "{name} konnte nicht als Moderator entfernt werden: {reason}",
+    community_member_moderated: "{name} ist jetzt Moderator der Community",
+    community_member_unmoderated: "{name} ist kein Moderator der Community mehr",
     you: "Du",
     cancel_reply: "Antwort verwerfen",
     send: "Senden",
@@ -9293,7 +9345,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
-  const API_LEVEL = 57;
+  const API_LEVEL = 60;
   const NEEDED = 3;
   const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
   const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -9482,7 +9534,13 @@
     // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
     groupCalls: 56,
     // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
-    communitySearch: 57
+    communitySearch: 57,
+    // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
+    communityRoles: 58,
+    // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
+    groupModerators: 59,
+    // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
+    netModerators: 60
   });
   function levelOf(hello) {
     const api = Number(hello?.api);
@@ -10167,6 +10225,7 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
   const PREVIEW = 3;
   const MESH_MAX_NAME = 64;
   const list = (x) => Array.isArray(x) ? x : [];
+  const OPT_IN = Object.freeze(["community_join", "remove", "moderator", "unmoderator"]);
   function isSpace(c) {
     return !!c && (!!c.network && c.netKind === SPACE || isMesh(c));
   }
@@ -10178,7 +10237,7 @@ function meshSelect({ options = [], value = null, ariaLabel = "", className = ""
     if (isMesh(c) || !c.network && c.group) return true;
     if (c.netCaps?.community !== true) return false;
     const cmds = c.netCaps?.communityCmds;
-    return Array.isArray(cmds) ? cmds.includes(cmd) : cmd !== "community_join" && cmd !== "remove";
+    return Array.isArray(cmds) ? cmds.includes(cmd) : !OPT_IN.includes(cmd);
   }
   function split(chats) {
     const spaces = [];
@@ -11341,12 +11400,31 @@ function communityMemberMenu(space, m, anchor) {
       m.invited && !mesh ? null : h("button", { onclick: () => go(false) }, t("community_member_message", { name: m.name })),
       h("button", { onclick: () => go(true) }, t("view_info")),
       mesh && m.invited && canUse("communityInvites") ? h("button", { class: "danger community-invite-revoke", onclick: () => revokeCommunityInvite(space, m) }, t(m.declined ? "community_invite_hide" : "community_invite_revoke")) : null,
+      ...(canUse("communityRoles") && Array.isArray(m.roles) ? m.roles : []).filter((action) => ROLE_ACTIONS[action] && (!ROLE_ACTIONS[action].moderator || canUse("netModerators"))).map((action) => h("button", { class: `community-member-${action}`, onclick: () => setCommunityMemberRole(space, m, action) }, t(ROLE_ACTIONS[action].label))),
       // Stufe 53: Admins – „Aus Community entfernen“ (MeshUp; Netze mit remove, Bridge-Link 1.29).
       canUse("communityRemove") && MeshCommunities.memberRemovable(space, COMM.members.get(space.id)?.r, m) ? h("button", { class: "danger community-member-remove", onclick: () => communityRemoveMemberDialog(space, m) }, t("community_remove_member")) : null
     ),
     anchor,
     false
   );
+}
+const ROLE_ACTIONS = Object.freeze({
+  promote: { label: "community_member_promote", field: "admin", on: true, done: "community_member_promoted", failed: "community_member_promote_failed" },
+  demote: { label: "community_member_demote", field: "admin", on: false, done: "community_member_demoted", failed: "community_member_demote_failed" },
+  moderator: { label: "net_member_moderator", field: "moderator", on: true, done: "community_member_moderated", failed: "net_member_moderator_failed", moderator: true },
+  unmoderator: { label: "net_member_unmoderator", field: "moderator", on: false, done: "community_member_unmoderated", failed: "net_member_unmoderator_failed", moderator: true }
+});
+async function setCommunityMemberRole(space, m, action) {
+  closeFloating();
+  const r0 = ROLE_ACTIONS[action];
+  if (!r0) return;
+  try {
+    const r = await api.rpc("community", { action: "memberRole", chat: space.id, member: m.key, [r0.field]: r0.on });
+    toast(r?.pending ? t("community_member_role_pending") : t(r0.done, { name: m.name }));
+  } catch (e) {
+    toast(t(r0.failed, { name: m.name, reason: errorText(e) }));
+  }
+  loadCommunityMembers(space.id);
 }
 async function communityRemoveMemberDialog(space, m) {
   closeFloating();
@@ -18547,10 +18625,11 @@ function netMemberRow(c, info, mm, actions) {
     { class: "member-row", "data-key": mm.key ?? "" },
     avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null),
     h("div", { class: "member-body" }, h("div", {}, mm.me ? t("you") : mm.name)),
-    mm.admin ? h("span", { class: "chip" }, t("admin")) : null
+    // Stufe 60: Moderator laut Bridge (Matrix) – „Moderator“ statt „Admin“.
+    mm.moderator ? h("span", { class: "chip member-moderator" }, t("community_member_moderator")) : mm.admin ? h("span", { class: "chip" }, t("admin")) : null
   );
   const canMessage = !!mm.key && canUse("mentions");
-  const manage = actions.includes("kick") || actions.includes("ban") || actions.includes("promote") || actions.includes("demote");
+  const manage = ["kick", "ban", "promote", "demote", "moderator", "unmoderator"].some((a) => actions.includes(a));
   if (mm.me || !(canMessage || manage)) return row;
   row.classList.add("clickable");
   row.tabIndex = 0;
@@ -18573,6 +18652,7 @@ function netMemberRow(c, info, mm, actions) {
 }
 function netMemberMenu(c, info, mm, actions, anchor) {
   closeFloating();
+  const mods = canUse("netModerators");
   const item = (label, fn, cls = "") => h(
     "button",
     {
@@ -18590,9 +18670,13 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       { class: "menu" },
       mm.key && canUse("mentions") ? item(t("message_to", { name: mm.name }), () => openMemberChat(c, mm)) : null,
       mm.key && canUse("memberInfo") ? item(t("view_info"), () => openMemberInfo(c.id, mm)) : null,
-      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage.
-      actions.includes("promote") && !mm.admin ? item(t("net_member_promote"), () => runNetMember(c, mm, "promote")) : null,
-      actions.includes("demote") && mm.admin ? item(t("net_member_demote"), () => runNetMember(c, mm, "demote")) : null,
+      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage. Ein Moderator (Stufe 60) kann
+      // zum Admin werden; „Als Admin entfernen“ nur an echten Admins, wenn es Moderatoren gibt.
+      actions.includes("promote") && (!mm.admin || mm.moderator) ? item(t("net_member_promote"), () => runNetMember(c, mm, "promote")) : null,
+      actions.includes("demote") && mm.admin && !(mm.moderator && mods) ? item(t("net_member_demote"), () => runNetMember(c, mm, "demote")) : null,
+      // Stufe 60 (Bridge-Link 1.30, Matrix): Moderatoren ernennen bzw. absetzen – ohne Rückfrage.
+      mods && actions.includes("moderator") && !mm.admin ? item(t("net_member_moderator"), () => runNetMember(c, mm, "moderator"), "member-moderator-on") : null,
+      mods && actions.includes("unmoderator") && mm.moderator ? item(t("net_member_unmoderator"), () => runNetMember(c, mm, "unmoderator"), "member-moderator-off") : null,
       actions.includes("kick") ? item(t("remove_member"), () => netMemberConfirm(c, info, mm, "kick")) : null,
       actions.includes("ban") ? item(t("net_member_ban"), () => netMemberConfirm(c, info, mm, "ban"), "danger") : null
     ),
@@ -18965,7 +19049,8 @@ function groupInfoEl(info) {
     c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
     h("div", { class: "list-label" }, t("group_members", { count: info.members.length })),
-    info.admin && info.active ? h("div", { class: "info-card" }, h("button", { class: "member-row add", onclick: () => addMembersDialog(c, info) }, h("span", { class: "round-icon" }, icon("add")), h("span", {}, t("add_members")))) : null,
+    // Stufe 59: Moderatoren nehmen auf wie Admins (das Handy schickt dann eine Moderations-Aktion).
+    (info.admin || groupModerates(info)) && info.active ? h("div", { class: "info-card" }, h("button", { class: "member-row add", onclick: () => addMembersDialog(c, info) }, h("span", { class: "round-icon" }, icon("add")), h("span", {}, t("add_members")))) : null,
     // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
     memberListEl(members, (mm) => {
       const row = h(
@@ -18973,13 +19058,14 @@ function groupInfoEl(info) {
         { class: "member-row" },
         avatar(mm.avatarId, 40, mm.name, mm.key),
         h("div", { class: "member-body" }, h("div", {}, mm.me ? t("you") : mm.name), mm.about ? h("div", { class: "info-sub" }, mm.about) : null),
-        mm.admin ? h("span", { class: "chip" }, t("admin")) : null
+        mm.admin ? h("span", { class: "chip" }, t("admin")) : null,
+        mm.moderator && !mm.admin && canUse("groupModerators") ? h("span", { class: "chip member-moderator" }, t("group_moderator")) : null
       );
-      const manage = info.admin && info.active && !mm.me;
+      const manage = info.active && !mm.me && (info.admin || groupModerates(info) && !mm.admin && !mm.moderator);
       if (!manage && !memberInfoOpenable(mm)) return row;
       row.classList.add("clickable");
       row.tabIndex = 0;
-      const open = (anchor) => manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm);
+      const open = (anchor) => manage ? memberMenu(c, mm, anchor, info) : openMemberInfo(S.open, mm);
       row.onclick = (e) => {
         e.stopPropagation();
         open(e.currentTarget);
@@ -18992,6 +19078,8 @@ function groupInfoEl(info) {
       };
       return row;
     }),
+    // Stufe 59: Gesperrte mit „Freigeben“ (wie „Gesperrt (N)“ in der App).
+    canUse("groupModerators") && info.banned?.length ? groupBannedCard(c, info) : null,
     info.active ? infoGroup(
       null,
       h(
@@ -19122,26 +19210,60 @@ async function addRecipientsDialog(c, info) {
     toast(errorText(e));
   }
 }
-function memberMenu(c, mm, anchor) {
+function groupModerates(info) {
+  return canUse("groupModerators") && info?.moderator === true && info?.admin !== true;
+}
+function memberMenu(c, mm, anchor, info = null) {
   closeFloating();
   const run = (params) => api.rpc("group", { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  const admin = info ? info.admin === true : true;
   placeNear(
     h(
       "div",
-      { class: "menu" },
+      { class: "menu member-menu" },
       memberInfoOpenable(mm) ? h("button", { onclick: () => openMemberInfo(S.open, mm) }, t("view_info")) : null,
-      h("button", { onclick: () => {
+      admin ? h("button", { class: "member-admin", onclick: () => {
         closeFloating();
         run({ action: "admin", key: mm.key, admin: !mm.admin });
-      } }, mm.admin ? t("dismiss_admin") : t("make_admin")),
+      } }, mm.admin ? t("dismiss_admin") : t("make_admin")) : null,
+      // Stufe 59: Admins ernennen Moderatoren (nicht an Admins, nur in Gruppen mit signierter ID – canModerators).
+      admin && !mm.admin && info?.canModerators === true && canUse("groupModerators") ? h("button", { class: "member-moderator-toggle", onclick: () => {
+        closeFloating();
+        run({ action: "moderator", key: mm.key, moderator: !mm.moderator });
+      } }, mm.moderator ? t("dismiss_moderator") : t("make_moderator")) : null,
       h("button", { class: "danger", onclick: () => {
         closeFloating();
         dialog({ title: t("remove_member_title", { name: mm.name }), text: "", confirm: t("remove"), danger: true, onConfirm: () => run({ action: "remove", key: mm.key }) });
-      } }, t("remove_member"))
+      } }, t("remove_member")),
+      // Stufe 59: entfernen und sperren (Admins und Moderatoren) – wie „Entfernen und sperren“ in der App, mit derselben Rückfrage.
+      canUse("groupModerators") && !mm.anonymous && !mm.admin ? h("button", { class: "danger member-ban", onclick: () => {
+        closeFloating();
+        dialog({ title: t("group_ban_title", { name: mm.name }), text: t("group_ban_text"), confirm: t("group_ban"), danger: true, onConfirm: () => run({ action: "ban", key: mm.key }) });
+      } }, t("group_remove_and_ban")) : null
     ),
     anchor,
     false
   );
+}
+function groupBannedCard(c, info) {
+  const run = (params) => api.rpc("group", { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  return [
+    h("div", { class: "list-label group-banned-label" }, t("group_banned_count", { count: info.banned.length })),
+    h("div", { class: "info-sub" }, t("group_banned_hint")),
+    h(
+      "div",
+      { class: "info-card group-banned" },
+      info.banned.map(
+        (b) => h(
+          "div",
+          { class: "member-row", "data-key": b.key },
+          h("span", { class: "round-icon banned" }, icon("block")),
+          h("div", { class: "member-body" }, h("div", {}, b.name)),
+          info.active ? h("button", { class: "link-btn group-unban", onclick: () => run({ action: "unban", key: b.key }) }, t("group_unban")) : null
+        )
+      )
+    )
+  ];
 }
 function renameDialog(c, current) {
   const input = h("input", { type: "text", class: "field", value: current, maxlength: "80" });
