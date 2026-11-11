@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * wird. Ein Anruf über das Telefon oder eine andere angemeldete App (WhatsApp, Signal …) klingelt nicht mehr laut dazwischen,
  * sondern klopft an; Android bietet „halten und annehmen“ an und hält dann diesen Anruf ([SystemCallEvents.onSystemHold]).
  * Annehmen, Auflegen und Stummschalten gehen auch über Headset, Auto und Uhr. Den Tonweg führt Android, solange der Anruf
- * angemeldet ist ([ready]) – sonst wie bisher der AudioRouter.
+ * angemeldet ist ([ready]) – sonst wie bisher der AudioRouter; während die Anmeldung läuft ([pending]), keiner von beiden.
  *
  * Alles hier ist eine Zugabe: Gibt es Telecom nicht (Gerät ohne, Test-Instanzen), scheitert die Anmeldung oder lässt sich ein
  * Anruf nicht aktiv setzen, läuft er unangemeldet weiter wie bisher. Nur im Hauptthread.
@@ -40,10 +40,25 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
 
     private var session: Session? = null
 
+    /** Anrufe lassen sich hier bei Android anmelden (Telecom vorhanden, App dort bekannt). */
+    val available: Boolean get() = manager != null
+
     private val _ready = MutableStateFlow<Session?>(null)
 
     /** Angemeldeter Anruf, dessen Tonweg Android führt; null = keiner (dann der AudioRouter). */
     val ready: StateFlow<Session?> = _ready.asStateFlow()
+
+    /** Anruf, dessen Anmeldung noch läuft. */
+    private var registering: Session? = null
+
+    private val _pending = MutableStateFlow(false)
+
+    /**
+     * Eine Anmeldung läuft: Gleich führt Android den Tonweg ([ready]) – oder sie scheitert. Bis dahin fasst die App den
+     * Tonweg nicht selbst an: Android übernimmt Modus und Gerät schon mit der Anmeldung und wertet jeden Eingriff einer
+     * App in dieser Zeit als Störung seines Tonwegs.
+     */
+    val pending: StateFlow<Boolean> = _pending.asStateFlow()
 
     /** Ein angemeldeter Anruf. */
     inner class Session(val call: SystemCall, val events: SystemCallEvents) {
@@ -109,6 +124,8 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
         }
         val s = Session(call, events)
         session = s
+        registering = s
+        _pending.value = true
         val attributes = CallAttributesCompat(
             displayName = call.name,
             address = Uri.fromParts(SCHEME, call.peerKey.take(ADDRESS_CHARS), null),
@@ -162,6 +179,7 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
                 s.ended = true
                 if (session === s) session = null
                 if (_ready.value === s) _ready.value = null
+                settled(s)
             }
         }
     }
@@ -196,6 +214,7 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
         val s = session?.takeIf { it.call.callId == callId } ?: return
         session = null
         if (_ready.value === s) _ready.value = null
+        settled(s)
         val wasEnded = s.ended
         s.ended = true
         s.missed = missed
@@ -211,12 +230,22 @@ class SystemCalls(private val context: Context, private val enabled: Boolean) {
     private suspend fun onRegistered(s: Session) {
         val control = s.control ?: return
         if (s.ended || session !== s) {
+            settled(s)
             disconnect(s, control)
             return
         }
         Log.i(TAG, "Anruf ${s.call.callId.take(8)} bei Android angemeldet (" + (if (s.call.incoming) "eingehend" else "ausgehend") + ")")
+        // Erst [ready], dann [pending]: Wer beide beobachtet, sieht nie „weder angemeldet noch unterwegs“.
         _ready.value = s
+        settled(s)
         if (s.wantActive && !s.active) setActive(s, control)
+    }
+
+    /** Die Anmeldung von [s] ist entschieden (angemeldet, gescheitert oder der Anruf schon vorbei). */
+    private fun settled(s: Session) {
+        if (registering !== s) return
+        registering = null
+        _pending.value = false
     }
 
     private suspend fun setActive(s: Session, control: CallControlScope) {
