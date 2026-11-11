@@ -83,6 +83,10 @@ data class CallState(
     /** Eigene Kamera eingeschaltet — der Wunsch; ohne Kamera-Berechtigung bleibt sie trotzdem aus. */
     val cameraOn: Boolean = false,
     val frontCamera: Boolean = true,
+    /** Zoom der eigenen Kamera gegenüber der Hauptkamera dieser Seite (unter 1 Weitwinkel, darüber Tele) – siehe [CameraZoom]. */
+    val zoom: Float = 1f,
+    /** Zoom-Stufen zum Antippen, die die laufende Kamera hergibt; leer = nichts zu wählen (oder noch nicht bekannt). */
+    val zoomSteps: List<Float> = emptyList(),
     /** Kamera der Gegenseite sendet (laut VIDEO_ON/VIDEO_OFF). */
     val remoteCameraOn: Boolean = false,
     /** Gegenseite hat nur pausiert (Anrufbildschirm verlassen o. Ä.), nicht ausgeschaltet. */
@@ -958,9 +962,24 @@ class CallManager(
 
     /** Vorder- oder Rückkamera. */
     fun switchCamera() {
-        _state.update { it?.copy(frontCamera = !it.frontCamera) }
+        // Die andere Seite hat andere Objektive: wieder mit ihrer Hauptkamera, die Stufen meldet sie neu.
+        _state.update { it?.copy(frontCamera = !it.frontCamera, zoom = 1f, zoomSteps = emptyList()) }
         // Ganz neues Motiv: lieber gleich mit einem Schlüsselbild weiter.
         videoSender?.requestKeyframe()
+    }
+
+    /** Zoom der eigenen Kamera ([CallState.zoom]): eine der Stufen – Weitwinkel, Hauptkamera, Tele. */
+    fun setZoom(zoom: Float) {
+        val s = _state.value ?: return
+        if (s.zoom == zoom) return
+        _state.update { it?.copy(zoom = zoom) }
+        // Anderer Ausschnitt, womöglich ein anderes Objektiv: wie beim Kamerawechsel mit einem Schlüsselbild weiter.
+        videoSender?.requestKeyframe()
+    }
+
+    /** Die laufende Kamera meldet ihre Zoom-Stufen (Anrufansicht). */
+    fun onZoomSteps(steps: List<Float>) {
+        _state.update { if (it == null || it.zoomSteps == steps) it else it.copy(zoomSteps = steps) }
     }
 
     /** Ergebnis der Berechtigungsabfrage für die Kamera. Ohne geht der Anruf ohne eigenes Bild weiter. */
