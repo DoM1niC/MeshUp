@@ -1719,6 +1719,11 @@ class MeshEngine(
         sessions.values.filter { it.key == key }.forEach { it.close() }
     }
 
+    /** Alle Verbindungen eines Wegs trennen – etwa die Tunnel über Mesh-Nodes nach einem Proxy-Wechsel; sie bauen sich neu auf. */
+    fun disconnectKind(kind: TransportKind) {
+        sessions.values.filter { it.kind == kind }.forEach { it.close() }
+    }
+
     /**
      * Konto [account] gerade blockiert: Verbindungen zu seinen Geräten trennen – auch zu einem, dessen Liste wir nicht kennen,
      * das sich im Hello aber zu ihm zählt. Vorher noch Profil und Online-Status, wie er sie jetzt sehen darf (ohne Bild und

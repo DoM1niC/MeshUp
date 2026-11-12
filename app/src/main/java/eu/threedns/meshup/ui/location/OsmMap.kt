@@ -393,11 +393,13 @@ private fun createMapView(context: Context): MapView {
     }
 }
 
-/** osmdroid einmalig einrichten: eigener User-Agent, Kachel-Cache im App-Cache (keine Speicherberechtigung nötig). */
+/** osmdroid einmalig einrichten: eigener User-Agent, Kachel-Cache im App-Cache (keine Speicherberechtigung nötig); Proxy je Karte. */
 private object OsmSetup {
     private var done = false
 
     fun ensure(context: Context) {
+        // Kacheln über den Proxy der App (net.NetProxy) – bei jeder Karte neu, der Proxy kann sich geändert haben.
+        Configuration.getInstance().httpProxy = eu.threedns.meshup.net.NetProxy.javaProxy()
         if (done) return
         val base = File(context.applicationContext.cacheDir, "osmdroid")
         Configuration.getInstance().apply {

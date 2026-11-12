@@ -502,7 +502,7 @@ class PushManager(
     }
 
     private suspend fun post(key: String, url: String): Boolean = withContext(Dispatchers.IO) {
-        val conn = runCatching { URI(url).toURL().openConnection() as HttpURLConnection }.getOrNull() ?: return@withContext false
+        val conn = runCatching { eu.threedns.meshup.net.NetProxy.open(URI(url).toURL()) as HttpURLConnection }.getOrNull() ?: return@withContext false
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = TIMEOUT_MS

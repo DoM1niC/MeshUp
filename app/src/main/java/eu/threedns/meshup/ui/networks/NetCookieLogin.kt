@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -67,6 +68,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import eu.threedns.meshup.R
 import eu.threedns.meshup.mesh.protocol.NetLoginField
 import eu.threedns.meshup.mesh.protocol.Payload
+import eu.threedns.meshup.net.NetProxy
+import eu.threedns.meshup.net.WebViewProxy
 import eu.threedns.meshup.networks.CookieLogin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -95,11 +98,13 @@ fun CookieLoginStep(
     val key = step.process + "|" + step.step.orEmpty()
     val canAuto = remember(key) { CookieLogin.loadable(step.url) && (step.fields.any { it.sources.isNotEmpty() } || !step.extractJs.isNullOrBlank()) }
     val webViewOk = remember { runCatching { CookieManager.getInstance() }.isSuccess }
+    // Proxy der App (net.NetProxy), den die WebView nicht kann: dann keine Anmeldeseite – nie direkt am Proxy vorbei.
+    val proxyProblem = remember { WebViewProxy.problem(NetProxy.current) }
     // Gleich die Anmeldeseite (bzw. unsichtbar prüfen); nur wenn das nicht geht, eine Seite mit Hinweis.
     var mode by rememberSaveable(key) {
         mutableStateOf(
             when {
-                !canAuto || !webViewOk -> Mode.INTRO
+                !canAuto || !webViewOk || proxyProblem != null -> Mode.INTRO
                 step.hidden -> Mode.HIDDEN
                 else -> Mode.WEB
             },
@@ -153,6 +158,10 @@ fun CookieLoginStep(
                     notice = R.string.net_cookie_hidden_failed
                     mode = Mode.INTRO
                 },
+                onProxyFailed = {
+                    notice = R.string.proxy_webview_failed
+                    mode = Mode.INTRO
+                },
             )
         }
         Mode.INTRO -> Column(
@@ -164,6 +173,7 @@ fun CookieLoginStep(
             (error ?: notice?.let { stringResource(it) })?.let { ProblemLine(it) }
             when {
                 !webViewOk -> ProblemLine(stringResource(R.string.net_cookie_no_webview))
+                proxyProblem != null -> ProblemLine(stringResource(proxyProblem))
                 !CookieLogin.loadable(step.url) -> ProblemLine(stringResource(R.string.net_cookie_bad_url))
                 else -> {
                     // Nach einem Fehler bzw. vergeblichem Prüfen: „Erneut versuchen“ öffnet die Anmeldeseite frisch.
@@ -184,7 +194,7 @@ fun CookieLoginStep(
             ManualLink { mode = Mode.MANUAL }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.net_login_cancel)) }
         }
-        Mode.MANUAL -> ManualCookies(step, networkName, modifier, onSubmit = ::submit, onBack = { mode = if (canAuto && webViewOk) Mode.WEB else Mode.INTRO })
+        Mode.MANUAL -> ManualCookies(step, networkName, modifier, onSubmit = ::submit, onBack = { mode = if (canAuto && webViewOk && proxyProblem == null) Mode.WEB else Mode.INTRO })
     }
 }
 
@@ -302,6 +312,7 @@ private fun CookieWeb(
     onManual: () -> Unit,
     onClose: () -> Unit,
     onGiveUp: () -> Unit,
+    onProxyFailed: () -> Unit,
 ) {
     val session = remember(step.process, step.step) { CookieSession(step) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -417,6 +428,13 @@ private fun CookieWeb(
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            private var proxyAuthTries = 0
+
+                            // Anmeldung beim HTTP-Proxy der App – nur der Proxy bekommt die Zugangsdaten, Seiten nie.
+                            override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String?, realm: String?) {
+                                if (!WebViewProxy.answerAuth(handler, host, firstTry = proxyAuthTries++ == 0)) super.onReceivedHttpAuthRequest(view, handler, host, realm)
+                            }
+
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                                 !CookieLogin.loadable(request.url.toString())
 
@@ -450,10 +468,16 @@ private fun CookieWeb(
                             }
                         }
                         webView = this
-                        // Frische Sitzung: erst alles leeren, dann laden.
+                        // Frische Sitzung: erst alles leeren, dann den Proxy der App übernehmen (bzw. einen alten löschen), dann laden.
                         clearWebData(this) {
-                            val url = step.url
-                            if (url != null && CookieLogin.loadable(url)) loadUrl(url) else Log.w(TAG, "Keine ladbare Anmeldeseite")
+                            WebViewProxy.apply(NetProxy.current) { ok ->
+                                val url = step.url
+                                when {
+                                    !ok -> onProxyFailed()
+                                    url != null && CookieLogin.loadable(url) -> loadUrl(url)
+                                    else -> Log.w(TAG, "Keine ladbare Anmeldeseite")
+                                }
+                            }
                         }
                     }
                 },

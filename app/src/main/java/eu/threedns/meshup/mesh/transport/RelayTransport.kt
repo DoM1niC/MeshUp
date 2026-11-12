@@ -61,6 +61,8 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
+import eu.threedns.meshup.net.NetProxy
+import eu.threedns.meshup.net.ProxyException
 import java.net.InetSocketAddress
 import java.net.ProtocolException
 import java.net.Socket
@@ -355,6 +357,7 @@ class RelayTransport(
         guestKeys.value = emptyMap()
         _guestDown.value = emptySet()
         failed.clear()
+        proxyFailed = false
         directoryLinks.clear()
         mailboxLinks.clear()
         _mailboxNodes.value = emptyMap()
@@ -378,10 +381,14 @@ class RelayTransport(
             )
             connected.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_connected, connected.joinToString { hostOf(it) }))
             guests.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_guest_only, guests.joinToString { hostOf(it) }))
-            failed.isNotEmpty() -> TransportState.Unavailable(UiText.of(R.string.mesh_relay_unreachable))
+            failed.isNotEmpty() -> TransportState.Unavailable(UiText.of(if (proxyFailed) R.string.mesh_relay_proxy_failed else R.string.mesh_relay_unreachable))
             else -> TransportState.Starting
         }
     }
+
+    /** Letzter Versuch zu einem eigenen Node scheiterte am Proxy (net.NetProxy) – die Anzeige sagt dann das statt „nicht erreichbar“. */
+    @Volatile
+    private var proxyFailed = false
 
     /**
      * Gast-Nodes nach [guestPlan] starten und beenden. Eigene Nodes ([own]) sind nie Gast. Fällt ein Node aus dem Plan, läuft
@@ -420,9 +427,10 @@ class RelayTransport(
             val epoch = networkEpoch.value
             val wake = wakeups.value
             val link = try {
-                runInterruptible { RelayControl.connect(node, device, guest) }
+                runInterruptible { RelayControl.connect(node, device, guest) }.also { if (!guest) proxyFailed = false }
             } catch (e: Exception) {
                 Log.d(TAG, "Mesh-Node $node${if (guest) " (Gast)" else ""} nicht erreichbar: ${e.message}")
+                if (!guest) proxyFailed = e is ProxyException
                 null
             }
             if (link == null) {
@@ -1010,6 +1018,13 @@ private class RelayControl private constructor(
          */
         private fun open(node: String, guest: Boolean = false): Socket {
             val (h, p) = RelayTransport.parseNode(node) ?: throw IllegalArgumentException("Ungültige Adresse $node")
+            // Mit Proxy (net.NetProxy): der Name geht an den Proxy, hier wird nichts aufgelöst – und nie direkt daran vorbei.
+            // Lokale IP-Adressen (Node im eigenen Netz) bleiben direkt – für Gast-Nodes gilt dann die Prüfung unten.
+            NetProxy.forHost(h)?.let { proxy ->
+                val socket = NetProxy.connect(proxy, h, p, CONNECT_TIMEOUT_MS)
+                socket.tcpNoDelay = true
+                return socket
+            }
             var last: Exception? = null
             for (address in InetAddress.getAllByName(h)) {
                 // Adressen von Gast-Nodes stammen von anderen: nie aufs eigene Gerät oder ins lokale Segment zeigen lassen.

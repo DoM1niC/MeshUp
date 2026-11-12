@@ -109,7 +109,7 @@ class StaticMap(context: Context) {
 
     private suspend fun download(z: Int, x: Int, y: Int, target: File): Bitmap? = downloads.withPermit {
         try {
-            val connection = URI(MapTiles.tileUrl(z, x, y)).toURL().openConnection() as HttpURLConnection
+            val connection = eu.threedns.meshup.net.NetProxy.open(URI(MapTiles.tileUrl(z, x, y)).toURL()) as HttpURLConnection
             try {
                 connection.connectTimeout = CONNECT_TIMEOUT_MS
                 connection.readTimeout = READ_TIMEOUT_MS

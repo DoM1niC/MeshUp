@@ -1225,6 +1225,18 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
   gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts
   („Nodes von Kontakten nutzen“, abschaltbar – der fremde Node sieht dabei die IP-Adresse)
+- **Proxy** (Einstellungen > Verbindungen > Proxy, je Gerät, nicht im Backup): SOCKS5 oder HTTP,
+  wahlweise mit Nutzername und Passwort; ein Link wie `socks5://nutzer:passwort@host:port` füllt
+  alle Felder. Darüber geht alles, was die App ins Internet schickt – Mesh-Nodes (auch die von
+  Kontakten), Netze über ihr Gateway samt Anmeldeseite, Linkvorschauen, Karten, App-Updates und
+  Weckrufe. Den Namen des Ziels löst der Proxy auf (kein DNS am Gerät, `.onion` geht über Tor –
+  Orbot: SOCKS5, 127.0.0.1, Port 9050). Ist der Proxy nicht erreichbar, geht nichts direkt
+  („Proxy nicht erreichbar“). Direkt bleiben WLAN, Bluetooth, der Computer im selben Netz und
+  Nodes mit lokaler IP-Adresse; Push über die ntfy-App bzw. Google und Links im Browser liegen
+  außerhalb von MeshUp. „Verbindung testen“ prüft den Weg zum Node, bevor man einschaltet. Am
+  Computer gibt es dieselbe Seite ([desktop/README.md](../desktop/README.md)), für Node und
+  Gateway die Option `--proxy` ([relay/README.md](../relay/README.md)), für die Bridges `proxy:`
+  in ihrer Config
 - **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
   alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
   Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node

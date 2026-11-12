@@ -106,6 +106,9 @@ class AppContainer(val app: Application) {
     val db: AppDatabase = AppDatabase.create(app)
     val settings = SettingsRepository(app, appScope)
 
+    /** Proxy für alles Ausgehende ins Internet (net.NetProxy) – je Gerät, vor dem ersten Verbindungsaufbau geladen. */
+    val proxy = eu.threedns.meshup.net.ProxySettings(app, appScope)
+
     /** Mehrgeräte: Namen und „zuletzt aktiv“ der eigenen Geräte (nur hier; die Liste nennt keine Namen). */
     val ownDeviceNotes = eu.threedns.meshup.devices.OwnDeviceNotes(settings)
 
@@ -628,6 +631,13 @@ class AppContainer(val app: Application) {
         appScope.launch {
             settings.settings.map { it.meshNodes }.distinctUntilChanged().drop(1)
                 .collect { engine.restartTransport(TransportKind.RELAY) }
+        }
+        // Proxy an, aus oder anders: Verbindungen zu den Nodes und die Tunnel darüber neu – nichts läuft am neuen Weg vorbei weiter.
+        appScope.launch {
+            eu.threedns.meshup.net.NetProxy.config.drop(1).collect {
+                engine.restartTransport(TransportKind.RELAY)
+                engine.disconnectKind(TransportKind.RELAY)
+            }
         }
         // Eigene Mesh-Nodes geändert (oder nach dem Update noch nie gemeldet): den Kontakten einen kleinen Hinweis schicken,
         // damit sie uns auch über die neuen erreichen (mesh.NodeHints). Nicht in den Start-Stau, und Neueres überholt Älteres.

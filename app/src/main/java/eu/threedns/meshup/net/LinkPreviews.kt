@@ -571,7 +571,7 @@ class LinkPreviewFetcher(
         repeat(MAX_REDIRECTS + 1) {
             currentCoroutineContext().ensureActive()
             target = withoutBlockedCleartext(target)
-            val connection = URI(target).toURL().openConnection() as HttpURLConnection
+            val connection = NetProxy.open(URI(target).toURL()) as HttpURLConnection
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS
             connection.instanceFollowRedirects = false
