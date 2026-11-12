@@ -63,6 +63,10 @@
  *                           oder Token in den Antworten
  *   --provision-group <g>   Gruppe des Provision-Sockets (Modus 0660; Name oder Zahl, etwa meshup-provision); liegt er in
  *                           einem eigenen Ordner des Gateways, bekommt der dieselbe Gruppe und 0750
+ *   --proxy <url>           ausgehend über einen Proxy (../proxy.js): socks5://[user:pass@]host:port oder http://…; ohne
+ *                           Angabe MESHUP_GATEWAY_PROXY bzw. MESHUP_PROXY, „off“ = direkt. Gilt für die Verbindungen zu den
+ *                           Nodes (Steuer- und Datenverbindungen, auch der Mandanten) und die Weckrufe – ohne Rückfall auf
+ *                           direkt. Bridge-, Call-, Steuer- und Provision-Sockets sowie --listen (LAN) bleiben lokal.
  */
 const fs = require('node:fs');
 const net = require('node:net');
@@ -73,6 +77,7 @@ const { loadIdentity } = require('./store');
 const { DEFAULT_SOCKET, NAME } = require('./bridges');
 const { TenantManager, ERRORS: TENANT_ERRORS, DEFAULT_MAX: TENANT_MAX, DEFAULT_NAME: TENANT_NAME } = require('./tenants');
 const { TENANT_ID } = require('./bridgelink');
+const { parseProxy, proxyFetch, proxyUrl } = require('../proxy');
 
 /** Provision-Socket: höchstens so viel bis zum Zeilenende, so lange je Verbindung, so viele gleichzeitig. */
 const PROVISION_MAX_LINE = 1024;
@@ -207,11 +212,18 @@ function options(args, env = process.env) {
     tenantMediaMaxBytes: Math.max(16, Number(opt(args, 'tenant-media-max', 256, env)) || 256) * 1024 * 1024,
     tenantName: String(opt(args, 'tenant-name', TENANT_NAME, env) || TENANT_NAME),
     provision: provisionPath(opt(args, 'provision', 'off', env)),
+    proxy: proxyOption(opt(args, 'proxy', env.MESHUP_PROXY ?? null, env)),
     provisionGroup: (() => {
       const g = opt(args, 'provision-group', null, env);
       return g === true || g == null || String(g).trim() === '' ? null : String(g).trim();
     })(),
   };
+}
+
+/** --proxy: Angabe → {type, host, port, …} bzw. null (keiner); wirft bei einer falschen Angabe, statt still direkt zu gehen. */
+function proxyOption(v) {
+  if (v === true) throw new Error('--proxy: Angabe fehlt (socks5://host:port, http://host:port oder off)');
+  return parseProxy(v);
 }
 
 /** --provision: „off“ bzw. leer → null, sonst absoluter Pfad. */
@@ -485,12 +497,17 @@ async function main(argv = process.argv.slice(2)) {
     return;
   }
   if (cmd !== 'run') throw new Error(`Unbekannter Befehl ${cmd} (run, ${CONTROL_COMMANDS.join(', ')})`);
+  // Ein gemeinsamer fetch über den Proxy für das Gateway und alle Mandanten (eine Verbindungsreserve).
+  if (o.proxy) {
+    o.fetch = proxyFetch(o.proxy);
+    console.log(`Ausgehend (Mesh-Node, Weckrufe) über den Proxy ${proxyUrl(o.proxy)}`);
+  }
   const gw = new Gateway(o);
   const tenants = o.tenants
     ? new TenantManager({
         dataDir: o.dataDir,
         owner: gw,
-        base: { nodes: o.nodes, advertise: o.advertise, wakeHosts: o.wakeHosts, wakeInsecure: o.wakeInsecure, netDevices: o.netDevices },
+        base: { nodes: o.nodes, advertise: o.advertise, wakeHosts: o.wakeHosts, wakeInsecure: o.wakeInsecure, netDevices: o.netDevices, proxy: o.proxy, fetch: o.fetch },
         name: o.tenantName,
         max: o.tenantMax,
         mediaMaxBytes: o.tenantMediaMaxBytes,

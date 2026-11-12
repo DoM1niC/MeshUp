@@ -35,12 +35,38 @@ node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:
 node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
 node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # ohne Grenzen je Adresse (Tunnel-Token, FCM) für diese
                                       # Absender – ein Gateway mit Mandanten, siehe „Mandanten“ unten; Standard keine
+node src/index.js … --proxy socks5://127.0.0.1:9050  # ausgehend über einen Proxy, siehe „Proxy“
 ./deploy/install.sh messenger         # nach /opt/meshup_relay (Daten: /opt/meshup_relay/data), Dienst meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
 OpenSSL läuft ab Node.js 24.7, darunter wird er übersprungen).
+
+### Proxy (ausgehend)
+
+Node und Gateway können ihre ausgehenden Verbindungen über einen Proxy aufbauen ([src/proxy.js](src/proxy.js)) –
+etwa über Tor, ein VPN-Gateway oder einen Proxy beim Betreiber:
+
+```bash
+node src/index.js … --proxy socks5://127.0.0.1:9050                # Node: Weckrufe an Push-Server, FCM bei Google
+node src/index.js --gateway run … --proxy http://nutzer:pw@proxy:3128  # Gateway: Verbindungen zum Node, Weckrufe
+```
+
+- **Angabe:** `socks5://[user[:pass]@]host:port` (SOCKS5 nach RFC 1928/1929, `socks5h://` ist dasselbe) oder
+  `http://[user[:pass]@]host:port` (HTTP-Proxy, alles per `CONNECT`, Anmeldung per Basic). Nutzername und Passwort
+  URL-kodiert, der Port ist Pflicht; `off` heißt direkt. Statt `--proxy` geht `MESHUP_RELAY_PROXY` (Node) bzw.
+  `MESHUP_GATEWAY_PROXY` (Gateway, auch in `/etc/meshup-gateway.env`) oder für beide `MESHUP_PROXY`.
+- **Kein DNS-Leck:** Das Ziel geht als Name an den Proxy (SOCKS5 Adressart 3, `CONNECT host:port`), aufgelöst wird erst
+  dort – `.onion`-Adressen für `--node` gehen also über Tor.
+- **Fail-closed:** Mit Proxy gibt es keinen Rückfall auf direkte Verbindungen; ist er weg, scheitern die Verbindungen
+  (und werden wie sonst wiederholt). Eine falsche Angabe beendet den Start.
+- **Was nicht darüber geht:** eingehende Verbindungen (Geräte, WebSocket, Caddy), `--listen` des Gateways (LAN) und die
+  lokalen Unix-Sockets (Bridge-Link, Call-Link, Steuerung, Provision). Den Weg der Bridges zu ihren Netzen (WhatsApp,
+  Signal …) stellt deren eigene Config ein (`proxy:` in meshup-bridge), nicht das Gateway.
+- **Anzeige:** Der Start meldet den Proxy (Passwort als `***`), `meshup-gateway status` nennt ihn unter `proxy`.
+
+MeshUp am Computer nutzt dieselbe Datei als Kopie (`desktop/src/main/proxy.js`, ein Test hält beide gleich).
 
 ### Betrieb auf messenger
 

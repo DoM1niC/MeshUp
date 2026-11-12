@@ -62,6 +62,7 @@ const { NetCallSwitch } = require('./calls');
 const { Bridges, bridgeConfigs, requiredFeature, chatFeature, requestTimeout } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
+const { dialViaProxy, proxyFetch, proxyUrl } = require('../proxy');
 const { GatewayState, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
@@ -326,7 +327,7 @@ class Gateway {
     for (const [id, g] of Object.entries(st.ghosts)) this.noteAvatar(g?.avatar, this.bridges.forGhost(id));
     this.queue = new EnvelopeQueue({ dir: path.join(o.dataDir, 'queue'), secret: this.identity.privateKey, now: this.now, log: this.log });
     this.waker = new Waker({
-      fetch: o.fetch,
+      fetch: o.fetch || (o.proxy ? proxyFetch(o.proxy) : undefined),
       now: this.now,
       interval: o.wakeIntervalMs,
       insecure: !!o.wakeInsecure,
@@ -356,6 +357,8 @@ class Gateway {
       nodes: o.nodes || [],
       listen: o.listen || null,
       log: this.log,
+      // Proxy (--proxy, proxy.js): Steuer- und Datenverbindungen zum Node darüber, ohne Rückfall auf direkt.
+      dial: o.proxy ? (host, port) => dialViaProxy(o.proxy, host, port) : null,
       shouldConnect: (key) => this.owner.isOwnerDevice(key),
       watchKeys: () => this.owner.devices(),
     });
@@ -2762,6 +2765,7 @@ class Gateway {
       peers: this.peers.stats(),
       wake: this.waker.counts,
       calls: this.calls.stats(),
+      ...(this.o.proxy ? { proxy: proxyUrl(this.o.proxy) } : {}),
     };
   }
 }
