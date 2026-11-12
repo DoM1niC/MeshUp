@@ -94,6 +94,7 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
     }
   }
   assert.ok(!app.includes('// ---- src/renderer/callcodec.js ----'), 'callcodec.js nur einmal (eigene Datei)');
+  assert.ok(!app.includes('// ---- src/renderer/proxy.js ----') && !files.includes('proxy.js'), 'Proxy gibt es nur am Computer');
   assert.ok(!/node_modules\/qrcode\//.test(app) && fs.readFileSync(path.join(out, 'qrcode.js'), 'utf8').includes('MeshQrCode'), 'QR-Code nachgeladen');
   assert.ok(!/node_modules\/@noble\/curves\/(ed25519|abstract\/edwards|abstract\/frost)\.js/.test(app), 'nur X25519 aus @noble/curves');
   // Sticker (Stufe 35): Auswahl, Editor, ONNX Runtime, lottie-web und die Modelle nur nachgeladen, selbst gehostet.

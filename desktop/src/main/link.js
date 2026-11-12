@@ -31,11 +31,17 @@ function localAddresses(port) {
 class DesktopServer extends LinkEndpoint {
   /**
    * @param {{identity: import('./noise').KeyPair, store: import('./store').Store, name: string,
-   *          port?: number, extraAddresses?: string[], appVersion?: string, timing?: typeof TIMING, relay?: string|null}} options
+   *          port?: number, extraAddresses?: string[], appVersion?: string, timing?: typeof TIMING, relay?: string|null,
+   *          dialNode?: ((host: string, port: number) => Promise<import('node:net').Socket>)|null}} options
    *   relay: „host:port“ eines Mesh-Nodes – dann ist der Computer auch unterwegs erreichbar (Vorschau, startRelay).
+   *   dialNode: Verbindung zum Node selbst aufbauen – über den Proxy (proxynet.js); ohne: direkt per TCP. Das Handy im
+   *   lokalen Netz verbindet sich zu uns und ist davon nicht berührt.
    */
-  constructor({ identity, store, name, port = DEFAULT_PORT, extraAddresses = [], appVersion = null, timing = TIMING, relay = null }) {
+  constructor({ identity, store, name, port = DEFAULT_PORT, extraAddresses = [], appVersion = null, timing = TIMING, relay = null, dialNode = null }) {
     super({ identity, store, name, appVersion, timing, relay });
+    this.dialNode = dialNode;
+    /** Offene Tunnel über den Node (Datenverbindungen, in denen das Handy spricht). */
+    this.tunnels = new Set();
     this.preferredPort = port;
     this.extraAddresses = extraAddresses;
     this.server = null;
@@ -92,16 +98,23 @@ class DesktopServer extends LinkEndpoint {
       dial:
         dial ||
         (() =>
-          new Promise((resolve, reject) => {
-            const socket = net.connect({ host, port });
-            socket.once('connect', () => resolve(socket));
-            socket.once('error', reject);
-          })),
+          this.dialNode
+            ? this.dialNode(host, port)
+            : new Promise((resolve, reject) => {
+                const socket = net.connect({ host, port });
+                socket.once('connect', () => resolve(socket));
+                socket.once('error', reject);
+              })),
       onTunnel: (socket) =>
         this.accept(socket).catch((e) => {
           socket.destroy();
           this.emit('rejected', e);
         }),
+    });
+    // Tunnel merken: Ändert sich der Weg zum Node (reconnectRelay), gehen auch sie zu – das Handy baut sie neu auf.
+    this.relayLink.on('tunnel', (socket) => {
+      this.tunnels.add(socket);
+      socket.once('close', () => this.tunnels.delete(socket));
     });
     const watch = () => this.relayLink.watch(this.store.phone ? [this.store.phone.key] : []);
     this.on('paired', watch);
@@ -110,6 +123,15 @@ class DesktopServer extends LinkEndpoint {
     watch();
     this.relayLink.start();
     return this.relayLink;
+  }
+
+  /** Weg zum Node geändert (Proxy an/aus): bestehende Verbindung zum Node schließen – sie baut sich auf dem neuen Weg neu auf. */
+  reconnectRelay() {
+    if (!this.relayLink) return;
+    for (const socket of this.tunnels) socket.destroy();
+    this.tunnels.clear();
+    this.relayLink.control?.close();
+    this.relayLink.kick();
   }
 
   addresses() {

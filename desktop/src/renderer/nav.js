@@ -2,7 +2,7 @@
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
-   COMM, showCommunities, communitiesSidebar, openCommunityInvites */
+   COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi */
 
 /*
  * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Anrufe und Communitys (communities.js), unten Einstellungen
@@ -268,6 +268,8 @@ function settingsSidebar() {
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
       // Verbundene Netze (Stufe 27, netlogin.js): nur mit gekoppelter Bridge – sonst unauffällig nichts.
       typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.settingsRow() : null,
+      // Proxy (proxy.js): nur am Computer – im Browser gibt es ihn nicht.
+      typeof MeshProxyUi !== 'undefined' && MeshProxyUi ? MeshProxyUi.settingsRow() : null,
       setRow({ iconName: 'keyboard', title: t('settings_shortcuts'), onClick: () => openSettingsPage('shortcuts') }),
       setRow({ iconName: 'help', title: t('settings_help'), sub: t('settings_help_sub'), onClick: () => openSettingsPage('help') }),
       h('div', { class: 'set-sep' }),
@@ -276,11 +278,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { networks: 'settings_networks', general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { networks: 'settings_networks', proxy: 'proxy_title', general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'networks' && typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.page() : page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'networks' && typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.page() : page === 'proxy' && typeof MeshProxyUi !== 'undefined' && MeshProxyUi ? MeshProxyUi.page() : page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 

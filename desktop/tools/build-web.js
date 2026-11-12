@@ -67,8 +67,10 @@ const LAZY = {
 const LAZY_STYLES = ['stickers.css'];
 /** Modelle zum Freistellen aus src/renderer/models (stickermask.js MODELS) – groß, nicht im Gerüst. */
 const MODELS = 'models';
-/** Nicht in app.js: die nachgeladenen Teile und callcodec.js (eigene Datei). */
-const NOT_IN_APP = new Set(['callcodec.js', ...Object.values(LAZY).flat()]);
+/** Nur am Computer (brauchen den Hauptprozess, im Browser gibt es sie nicht): Einstellungen → Proxy. */
+const DESKTOP_ONLY = ['proxy.js'];
+/** Nicht in app.js: die nachgeladenen Teile, callcodec.js (eigene Datei) und was es nur am Computer gibt. */
+const NOT_IN_APP = new Set(['callcodec.js', ...Object.values(LAZY).flat(), ...DESKTOP_ONLY]);
 
 /** Skripte der Oberfläche, die in app.js stehen (ohne die nachgeladenen). */
 function appScripts() {
@@ -230,4 +232,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { build, rendererScripts, appScripts, LAZY, LAZY_STYLES };
+module.exports = { build, rendererScripts, appScripts, LAZY, LAZY_STYLES, DESKTOP_ONLY };

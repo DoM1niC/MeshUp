@@ -26,6 +26,7 @@ const { SosBridge } = require('./sos');
 const { NotificationIcons } = require('./notifyicon');
 const { ChatNotifications } = require('./chatnotes');
 const { PhoneWaker, validEndpoint } = require('./wake');
+const { ProxyNet } = require('./proxynet');
 const { TEXTS } = require('../shared/texts');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 
@@ -91,7 +92,10 @@ let link = { state: 'waiting', since: Date.now() };
 /** Ein anderes Handy versucht sich zu verbinden (abgewiesen): {key, name, at}. */
 let otherPhone = null;
 const rejectLog = new Map();
-const waker = new PhoneWaker();
+/** Proxy (Einstellungen → Proxy, proxynet.js) – steht, bevor irgendetwas ins Netz geht (start). */
+let proxyNet = null;
+// Weckrufe über den Proxy, wenn er an ist (vor start() gibt es keine – dann scheitert der Aufruf, statt direkt zu gehen).
+const waker = new PhoneWaker({ fetch: (url, init) => proxyNet.fetch(url, init) });
 let wakeTimer = null;
 
 /** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
@@ -774,9 +778,23 @@ function wireScreenShare() {
   ipcMain.on('screen-picked', (_e, id, source) => screens.answer(Number(id), source));
 }
 
+/** Einstellungen → Proxy (renderer/proxy.js): Zustand, Speichern (gilt sofort), Verbindung zum Node testen. */
+function wireProxy() {
+  ipcMain.handle('proxy:state', () => proxyNet.state());
+  ipcMain.handle('proxy:set', (_e, settings) => proxyNet.set(settings || {}));
+  ipcMain.handle('proxy:test', (_e, settings) => proxyNet.test(settings || {}));
+}
+
 async function start() {
   texts = /^de(-|$)/i.test(app.getLocale()) ? TEXTS.de : TEXTS.en;
   store = new Store(app.getPath('userData'), codec());
+  // Proxy vor allem, was ins Netz geht (Node, Weckrufe, Fenster, Updates): Sitzungen umgestellt, bevor es losgeht.
+  proxyNet = new ProxyNet({ store, node: RELAY, log: (m) => console.log(m) });
+  await proxyNet.attach({ app, session: electronSession });
+  proxyNet.on('change', (st) => {
+    server?.reconnectRelay();
+    win?.webContents.send('proxy:state', st);
+  });
   // AppImage unter Linux: Eintrag im App-Menü, damit Dock und Fenster zusammenfinden (abschaltbar).
   // Früh, damit die Arbeitsfläche die Datei schon kennt, wenn das Fenster erscheint.
   startDesktopEntry({ store, icon: ICON, svg: ICON_SVG });
@@ -784,7 +802,7 @@ async function start() {
   autostart = startAutostart({ store, canHide: () => !!tray || process.platform === 'darwin' });
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
-  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });
+  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY, dialNode: (host, port) => proxyNet.dial(host, port) });
   // Profilbilder in Benachrichtigungen: rund ausgeschnitten vom Handy, sonst das Symbol von MeshUp.
   icons = new NotificationIcons({ nativeImage, request: (avatarId) => server.session?.request('avatar', { avatarId }), fallback: ICON });
   chatNotes = new ChatNotifications({ create: createNotification });
@@ -913,6 +931,7 @@ async function start() {
     else chatNotes.close(String(chat));
   });
   ipcMain.on('badge', (_e, count) => setBadge(count));
+  wireProxy();
   wireFiles();
   wireWindow();
   wireScreenShare();
@@ -922,7 +941,7 @@ async function start() {
   } else {
     Menu.setApplicationMenu(null);
   }
-  startUpdater(() => win);
+  startUpdater(() => win, { loginFor: (authInfo) => proxyNet.loginFor(authInfo) });
   createWindow();
   createTray();
 }
@@ -955,5 +974,6 @@ if (!app.requestSingleInstanceLock()) {
     tray = null;
     server?.stop();
     mdns?.stop();
+    proxyNet?.stop();
   });
 }

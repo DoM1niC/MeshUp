@@ -111,6 +111,14 @@ contextBridge.exposeInMainWorld('meshupDesktopEntry', {
   set: (enabled) => ipcRenderer.invoke('desktop-entry:set', !!enabled),
 });
 
+// Proxy (nur am Computer): Hauptprozess in main/proxynet.js, Seite in renderer/proxy.js.
+contextBridge.exposeInMainWorld('meshupProxy', {
+  state: () => ipcRenderer.invoke('proxy:state'),
+  set: (settings) => ipcRenderer.invoke('proxy:set', settings),
+  test: (settings) => ipcRenderer.invoke('proxy:test', settings),
+  onState: on('proxy:state'),
+});
+
 // „Beim Anmelden starten“ und „Im Infobereich starten“: Hauptprozess in main/autostart.js, Schalter in renderer/autostart.js.
 contextBridge.exposeInMainWorld('meshupAutostart', {
   state: () => ipcRenderer.invoke('autostart:state'),

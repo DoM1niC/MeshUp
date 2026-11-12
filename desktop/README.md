@@ -451,6 +451,28 @@ entfernt, sieht das auch hier.
 - Zum Testen: `MESHUP_AUTOSTART_TEST=1` mit eigenem, absolutem `XDG_CONFIG_HOME` und `MESHUP_AUTOSTART_EXEC=<Pfad>`
   (Linux, auch ohne Paket und in unsichtbaren Läufen).
 
+## Proxy
+
+Einstellungen → **Proxy** (nur am Computer, nicht im Browser): Schalter „Proxy verwenden“, Art **SOCKS5** oder **HTTP**
+(CONNECT), Server, Port, optional Nutzername und Passwort, „Verbindung testen“ (meldet sich über den Proxy am Mesh-Node an –
+mit einem Wegwerf-Schlüssel, so antwortet sicher der Node). Für Tor: SOCKS5, `127.0.0.1`, Port 9050 (Tor Browser 9150).
+Gespeichert in `proxy.json` im Datenordner (0600), das Passwort mit dem Schlüsselbund des Systems verschlüsselt, wo möglich.
+
+- **Was darüber geht:** alles, was MeshUp an diesem Computer selbst ins Internet schickt – die Verbindung zum Mesh-Node
+  („Computer unterwegs“, Steuer- und Datenverbindungen), Weckrufe ans Handy, Updates (electron-updater), und was Chromium
+  sonst lädt. Das Ziel geht als Name an den Proxy (SOCKS5 Adressart 3 bzw. `CONNECT host:port`): kein DNS am Computer.
+- **Direkt bleibt:** das Handy im selben WLAN (es verbindet sich zu uns; mDNS), Loopback und Links, die im Browser des
+  Systems aufgehen.
+- **Fail-closed:** Ist der Proxy an, gibt es keinen Rückfall auf direkt – ist er nicht erreichbar (oder die Angabe
+  unvollständig), geht nichts raus. Umschalten gilt sofort: Verbindungen zum Node und Tunnel gehen zu und bauen sich auf
+  dem neuen Weg neu auf.
+- **Aufbau:** `src/main/proxy.js` ist eine wörtliche Kopie von `relay/src/proxy.js` (SOCKS5 nach RFC 1928/1929, HTTP
+  CONNECT, fetch über den Proxy; `test/proxy.test.js` hält beide gleich). `src/main/proxynet.js` hält Einstellung und Wege:
+  Node.js im Hauptprozess direkt über `proxy.js`; Chromium kann SOCKS5 nicht mit Anmeldung, deshalb zeigen alle Sitzungen
+  (auch die von electron-updater und Abrufe ohne Sitzung, `app.setProxy`) auf einen Weiterleiter auf `127.0.0.1:<zufällig>`,
+  der über `proxy.js` tunnelt. Er verlangt zufällige Zugangsdaten, die nur MeshUp kennt (Ereignis `login`) – andere
+  Programme am Rechner nutzen ihn nicht als offenen Zugang zum Proxy. Seite: `src/renderer/proxy.js`.
+
 ## Automatische Updates
 
 Die AppImage, die Windows-Installation und die Mac-App aktualisieren sich selbst (`src/main/updater.js`,
@@ -818,6 +840,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü und Autostart unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
+node tools/proxy-e2e.js [--shots <Ordner>]  # Proxy: Node und Chromium nur über einen Test-SOCKS5-Proxy, Einstellungen → Proxy, testen, aus/an (Ports 47627, 9485, 9486)
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats und Umfragen
