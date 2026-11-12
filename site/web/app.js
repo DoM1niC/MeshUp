@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b185fc4b – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+21edb07f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6008,7 +6008,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b185fc4b" : "dev";
+  var VERSION = true ? "0.1.0+21edb07f" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7230,6 +7230,45 @@
     settings_shortcuts: "Keyboard shortcuts",
     settings_help: "Help and info",
     settings_help_sub: "Version, licence",
+    // Proxy (proxy.js, nur am Computer)
+    proxy_title: "Proxy",
+    proxy_sub_off: "Off – connections go direct",
+    proxy_sub_on: "On – {proxy}",
+    proxy_broken: "On, but incomplete – MeshUp stays offline instead of going direct",
+    proxy_use: "Use proxy",
+    proxy_use_on: "Everything MeshUp sends to the internet goes through {proxy}",
+    proxy_use_off: "Mesh node, waking your phone and updates connect directly",
+    proxy_server_label: "Proxy server",
+    proxy_type_socks: "SOCKS5 (also Tor)",
+    proxy_type_http: "HTTP (CONNECT)",
+    proxy_host: "Server",
+    proxy_port: "Port",
+    proxy_auth_label: "Sign-in (optional)",
+    proxy_user: "Username",
+    proxy_password: "Password",
+    proxy_save: "Save",
+    proxy_test: "Test connection",
+    proxy_testing: "Connecting to the mesh node through the proxy…",
+    proxy_test_ok: "Reached mesh node {node} through the proxy ({ms} ms)",
+    proxy_test_fail: "No connection to {node}: {reason}",
+    proxy_err_unreachable: "proxy not reachable",
+    proxy_err_timeout: "proxy is not responding",
+    proxy_err_auth: "username or password rejected",
+    proxy_err_target: "the proxy can’t reach the mesh node",
+    proxy_err_protocol: "the proxy speaks a different protocol – check the type",
+    proxy_err_invalid: "check server and port",
+    proxy_err_failed: "connection failed",
+    proxy_need_host: "Enter the proxy server",
+    proxy_need_port: "Enter a port between 1 and 65535",
+    proxy_need_user: "A password needs a username",
+    proxy_need_user_colon: "HTTP proxies don’t allow “:” in the username",
+    proxy_saved: "Proxy settings saved",
+    proxy_save_failed: "Couldn’t save: {reason}",
+    proxy_on: "Proxy on – MeshUp now connects through it",
+    proxy_off: "Proxy off – MeshUp connects directly",
+    proxy_hint: "Applies to everything MeshUp on this computer sends to the internet: mesh node, waking your phone, updates. Your phone on the same Wi-Fi still connects directly. If the proxy can’t be reached, nothing goes out – MeshUp never falls back to a direct connection.",
+    proxy_hint_tor: "Tor (Tor service or Orbot): SOCKS5, server 127.0.0.1, port 9050 – Tor Browser uses 9150. Names are resolved by the proxy.",
+    proxy_hint_phone: "Your phone has its own proxy setting in the MeshUp app.",
     // Verbundene Netze (netlogin.js, Stufe 27)
     settings_networks: "Connected networks",
     netlogin_settings_sub: "Sign in, e.g. with a QR code",
@@ -8581,6 +8620,45 @@
     settings_shortcuts: "Tastaturkürzel",
     settings_help: "Hilfe und Info",
     settings_help_sub: "Version, Lizenz",
+    // Proxy (proxy.js, nur am Computer)
+    proxy_title: "Proxy",
+    proxy_sub_off: "Aus – Verbindungen gehen direkt",
+    proxy_sub_on: "An – {proxy}",
+    proxy_broken: "An, aber unvollständig – MeshUp bleibt offline, statt direkt zu verbinden",
+    proxy_use: "Proxy verwenden",
+    proxy_use_on: "Alles, was MeshUp ins Internet schickt, läuft über {proxy}",
+    proxy_use_off: "Mesh-Node, Wecken des Handys und Updates verbinden sich direkt",
+    proxy_server_label: "Proxy-Server",
+    proxy_type_socks: "SOCKS5 (auch Tor)",
+    proxy_type_http: "HTTP (CONNECT)",
+    proxy_host: "Server",
+    proxy_port: "Port",
+    proxy_auth_label: "Anmeldung (optional)",
+    proxy_user: "Nutzername",
+    proxy_password: "Passwort",
+    proxy_save: "Speichern",
+    proxy_test: "Verbindung testen",
+    proxy_testing: "Verbinde über den Proxy mit dem Mesh-Node …",
+    proxy_test_ok: "Mesh-Node {node} über den Proxy erreicht ({ms} ms)",
+    proxy_test_fail: "Keine Verbindung zu {node}: {reason}",
+    proxy_err_unreachable: "Proxy nicht erreichbar",
+    proxy_err_timeout: "Proxy antwortet nicht",
+    proxy_err_auth: "Nutzername oder Passwort abgelehnt",
+    proxy_err_target: "der Proxy erreicht den Mesh-Node nicht",
+    proxy_err_protocol: "der Proxy spricht ein anderes Protokoll – Art prüfen",
+    proxy_err_invalid: "Server und Port prüfen",
+    proxy_err_failed: "Verbindung gescheitert",
+    proxy_need_host: "Proxy-Server eingeben",
+    proxy_need_port: "Port zwischen 1 und 65535 eingeben",
+    proxy_need_user: "Ein Passwort braucht einen Nutzernamen",
+    proxy_need_user_colon: "HTTP-Proxys erlauben kein „:“ im Nutzernamen",
+    proxy_saved: "Proxy-Einstellungen gespeichert",
+    proxy_save_failed: "Nicht gespeichert: {reason}",
+    proxy_on: "Proxy an – MeshUp verbindet sich jetzt darüber",
+    proxy_off: "Proxy aus – MeshUp verbindet sich direkt",
+    proxy_hint: "Gilt für alles, was MeshUp an diesem Computer ins Internet schickt: Mesh-Node, Wecken des Handys, Updates. Das Handy im selben WLAN verbindet sich weiter direkt. Ist der Proxy nicht erreichbar, geht nichts raus – MeshUp weicht nie auf eine direkte Verbindung aus.",
+    proxy_hint_tor: "Tor (Tor-Dienst oder Orbot): SOCKS5, Server 127.0.0.1, Port 9050 – der Tor Browser nutzt 9150. Namen löst der Proxy auf.",
+    proxy_hint_phone: "Das Handy hat in der MeshUp-App eine eigene Proxy-Einstellung.",
     // Verbundene Netze (netlogin.js, Stufe 27)
     settings_networks: "Verbundene Netze",
     netlogin_settings_sub: "Anmelden, etwa per QR-Code",
@@ -21220,6 +21298,8 @@ function settingsSidebar() {
       setRow({ iconName: "phone", title: t("settings_phone"), sub: `${st.phone?.name || t("phone")} · ${st.connected ? t("connected") : t("not_connected")}`, onClick: () => openSettingsPage("phone") }),
       // Verbundene Netze (Stufe 27, netlogin.js): nur mit gekoppelter Bridge – sonst unauffällig nichts.
       typeof MeshNetLogin !== "undefined" ? MeshNetLogin.settingsRow() : null,
+      // Proxy (proxy.js): nur am Computer – im Browser gibt es ihn nicht.
+      typeof MeshProxyUi !== "undefined" && MeshProxyUi ? MeshProxyUi.settingsRow() : null,
       setRow({ iconName: "keyboard", title: t("settings_shortcuts"), onClick: () => openSettingsPage("shortcuts") }),
       setRow({ iconName: "help", title: t("settings_help"), sub: t("settings_help_sub"), onClick: () => openSettingsPage("help") }),
       h("div", { class: "set-sep" }),
@@ -21227,10 +21307,10 @@ function settingsSidebar() {
     )
   ];
 }
-const SETTINGS_TITLES = { networks: "settings_networks", general: "settings_general", design: "theme", chats: "chats", notifications: "settings_notifications", audio: "settings_audio", phone: "settings_phone", shortcuts: "settings_shortcuts", help: "settings_help" };
+const SETTINGS_TITLES = { networks: "settings_networks", proxy: "proxy_title", general: "settings_general", design: "theme", chats: "chats", notifications: "settings_notifications", audio: "settings_audio", phone: "settings_phone", shortcuts: "settings_shortcuts", help: "settings_help" };
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === "networks" && typeof MeshNetLogin !== "undefined" ? MeshNetLogin.page() : page === "general" ? settingsExtras("general") : page === "design" ? designSettings() : page === "chats" ? chatSettings() : page === "notifications" ? notifySettings() : page === "audio" ? audioSettings() : page === "phone" ? phoneSettings() : page === "shortcuts" ? shortcutList() : helpSettings();
+  const body = page === "networks" && typeof MeshNetLogin !== "undefined" ? MeshNetLogin.page() : page === "proxy" && typeof MeshProxyUi !== "undefined" && MeshProxyUi ? MeshProxyUi.page() : page === "general" ? settingsExtras("general") : page === "design" ? designSettings() : page === "chats" ? chatSettings() : page === "notifications" ? notifySettings() : page === "audio" ? audioSettings() : page === "phone" ? phoneSettings() : page === "shortcuts" ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || "settings"), back), h("div", { class: "chat-list settings-list", "data-page": page }, body)];
 }
 function designSettings() {
@@ -26784,6 +26864,8 @@ const ICONS = {
   personAdd: "M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
   phone: "M15.5 1h-8A2.5 2.5 0 0 0 5 3.5v17A2.5 2.5 0 0 0 7.5 23h8a2.5 2.5 0 0 0 2.5-2.5v-17A2.5 2.5 0 0 0 15.5 1zm-4 21c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5-4H7V4h9v14z",
   wifi: "M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8 3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4 2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z",
+  // Einstellungen → Proxy (proxy.js): Weltkugel wie Material „public“.
+  proxy: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z",
   attach: "M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z",
   // Funkspruch (Funkgerät am Handy) an der Sprachnachricht statt des Mikrofons – wie in der App.
   antenna: "M12 5c-3.87 0-7 3.13-7 7h2c0-2.76 2.24-5 5-5s5 2.24 5 5h2c0-3.87-3.13-7-7-7zm1 9.29c.88-.39 1.5-1.26 1.5-2.29a2.5 2.5 0 0 0-5 0c0 1.02.62 1.9 1.5 2.29v3.3L7.59 21 9 22.41l3-3 3 3L16.41 21 13 17.59v-3.3zM12 1C5.93 1 1 5.93 1 12h2a9 9 0 0 1 18 0h2c0-6.07-4.93-11-11-11z",

@@ -12262,6 +12262,10 @@ label.set-row {
   --hue: #e8368f;
 }
 
+.settings-list:not([data-page]) > .set-row[data-icon="proxy"] > .set-icon {
+  --hue: #5c6bc0;
+}
+
 .settings-list:not([data-page]) > .set-row.danger > .set-icon {
   --hue: var(--danger);
 }
@@ -14538,6 +14542,76 @@ mark.fold-hit {
 .community-dissolved-hint {
   margin: 4px 16px 12px;
   text-align: center;
+}
+
+/*
+ * Einstellungen → Proxy (proxy.js, nur am Computer): Felder als Zeilen der Gruppe – Titel links, Eingabe rechts; darunter
+ * außerhalb der Gruppen Speichern und „Verbindung testen“ mit dem Ergebnis. Eingeschaltet, aber unvollständig: Unterzeile in der Warnfarbe.
+ */
+.settings-list .set-row.proxy-field {
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 8px 8px 16px;
+  cursor: text;
+}
+
+.settings-list .set-row.proxy-field .set-text {
+  flex: 0 0 112px;
+}
+
+.proxy-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.proxy-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+
+.settings-list > .proxy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 16px 0;
+}
+
+.settings-list > .proxy-actions .pill {
+  padding: 9px 18px;
+  font-size: 14px;
+}
+
+.settings-list > .proxy-actions .pill.proxy-save {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.settings-list > .proxy-actions .pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings-list > p.proxy-result {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.settings-list > p.proxy-result.ok {
+  color: var(--accent);
+}
+
+.settings-list > p.proxy-result.fail,
+.settings-list .set-toggle.proxy-broken .set-sub {
+  color: var(--danger);
 }
 
 
