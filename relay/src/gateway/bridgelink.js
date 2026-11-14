@@ -9,8 +9,9 @@
  *  - **Dauerhafte Nachrichten** (net.state, net.chat, net.ghost, net.event, net.receipt, net.ack, net.backfill …) tragen
  *    eine seq. Sie gehen der Reihe nach an onDurable; erst wenn das durch ist (das Gateway hat sie in seine
  *    Warteschlangen übernommen) und der Stand gespeichert ist, bestätigt ack{upTo} sie. seq ≤ lastSeq ist doppelt.
- *    Scheitert eine, kommt sie nach dem Neuverbinden wieder – außer sie passt nicht ins Format der App (CborError):
- *    Die wird übersprungen, sonst hielte sie den Link für immer an.
+ *    Scheitert eine, kommt sie nach dem Neuverbinden wieder – außer es liegt an ihrem Inhalt (unrecoverable): Sie passt
+ *    nicht ins Format der App (CborError), in keinen Umschlag (ProtocolError) oder trägt ein Feld in einer Form, mit der
+ *    die Verarbeitung nicht rechnet (TypeError, RangeError). Die wird übersprungen, sonst hielte sie den Link für immer an.
  *    Langsames (Medien holen) stößt onPrepare schon beim Eintreffen an – für höchstens LOOKAHEAD Nachrichten voraus;
  *    onDurable bekommt das Ergebnis. So hält ein Abruf (bis 25 s) nicht alle folgenden Ereignisse auf, die Zustellung
  *    bleibt trotzdem in Reihenfolge.
@@ -31,6 +32,7 @@
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const cbor = require('../mesh/cbor');
+const { ProtocolError } = require('../mesh/envelope');
 const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
@@ -146,6 +148,15 @@ const ACK_DELAY_MS = 50;
  * aber noch nicht zugestellt. Begrenzt die gleichzeitigen Abrufe bei der Bridge und den Speicher für fertige Inline-Medien.
  */
 const LOOKAHEAD = 6;
+
+/**
+ * Liegt ein Fehler beim Verarbeiten am Inhalt der Nachricht selbst? Dann gelänge es auch beim nächsten Mal nicht:
+ * Pflichtfeld fehlt bzw. falscher Typ (CborError), zu groß für einen Umschlag (ProtocolError), ein Feld in unerwarteter
+ * Form – null in einer Liste, Zahl statt Text (TypeError, RangeError). Alles andere (Platte, Netz) kann vorübergehen.
+ */
+function unrecoverable(err) {
+  return err instanceof cbor.CborError || err instanceof ProtocolError || err instanceof TypeError || err instanceof RangeError;
+}
 
 class LinkError extends Error {
   constructor(error) {
@@ -403,9 +414,10 @@ class BridgeLink extends EventEmitter {
       try {
         await this.onDurable(job.msg, early);
       } catch (err) {
-        // Passt der Inhalt nicht ins Format der App (Pflichtfeld fehlt), gelänge es auch beim nächsten Mal nicht – die
-        // Nachricht hielte sonst alles danach für immer auf (Neuverbinden im Sekundentakt). Überspringen und melden.
-        if (!(err instanceof cbor.CborError)) throw err;
+        // Liegt es am Inhalt (Pflichtfeld fehlt, Feld in unerwarteter Form, zu groß für einen Umschlag), gelänge es auch
+        // beim nächsten Mal nicht – die Nachricht hielte sonst alles danach für immer auf (Neuverbinden im Sekundentakt).
+        // Überspringen und melden.
+        if (!unrecoverable(err)) throw err;
         this.log(`${this.tag}: ${job.msg.t} (seq ${job.seq}) übersprungen: ${err.message}`);
       }
       this.state.lastSeq = job.seq;

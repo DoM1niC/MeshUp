@@ -159,12 +159,18 @@ async function writeAtomicAsync(file, data) {
   const tmp = `${file}.tmp`;
   const handle = await fs.promises.open(tmp, 'w', 0o600);
   try {
-    await handle.writeFile(data);
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.promises.rename(tmp, file);
+  } catch (e) {
+    // Halb Geschriebenes (Platte voll) nicht liegen lassen – es zählte nirgends mit.
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    throw e;
   }
-  await fs.promises.rename(tmp, file);
 }
 
 /** Kurze Gleitfenster-Grenze je Verbindung (Zeitstempel der letzten Minute); [weight] Plätze auf einmal (Sammel-Ablage). */
@@ -440,6 +446,40 @@ class Mailboxes {
     return item;
   }
 
+  /**
+   * Was für [box] gerade geschrieben wird (noch nicht in items): Anzahl und Gewicht, insgesamt und von Absender [from]. Ohne
+   * das sähen viele gleichzeitige Ablagen alle denselben Stand und kämen zusammen an den Grenzen je Postfach und Absender vorbei.
+   */
+  writingOf(box, from) {
+    const out = { n: 0, bytes: 0, fromN: 0, fromBytes: 0 };
+    if (!box.writing) return out;
+    for (const w of box.writing.values()) {
+      out.n += 1;
+      out.bytes += w.weight;
+      if (w.from === from) {
+        out.fromN += 1;
+        out.fromBytes += w.weight;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Dateien eines nicht übernommenen Umschlags entfernen – auch die halb geschriebene und auch dort, wohin das Postfach
+   * inzwischen umgezogen ist (move benennt den Ordner um, die Datei läge sonst ungezählt im neuen). Liegt dort inzwischen
+   * derselbe Umschlag gültig (noch einmal abgelegt), bleibt er.
+   */
+  discard(box, itemId) {
+    if (!this.dir) return;
+    for (let b = box; b; b = b.movedTo) {
+      const live = this.boxes.get(b.id);
+      if (live?.items.has(itemId) || live?.writing?.has(itemId)) continue;
+      const file = this.itemFile(b.id, itemId);
+      fs.promises.rm(file, { force: true }).catch(() => {});
+      fs.promises.rm(`${file}.tmp`, { force: true }).catch(() => {});
+    }
+  }
+
   /** Ein Verweis auf einen Blob weniger; beim letzten (bzw. mit [force], ohne Verweis) fällt er weg. */
   unrefBlob(blobId, force = false) {
     const blob = this.blobs.get(blobId);
@@ -603,6 +643,8 @@ class Mailboxes {
     }
     // Gesamtwerte und Blob-Verweise bleiben – nur die Zuordnung zum Postfach wechselt.
     for (const item of from.items.values()) this.addItem(to, item, false);
+    // Für Ablagen, die gerade noch in das alte Postfach schreiben (discard).
+    from.movedTo = to;
     this.boxes.delete(from.id);
     this.online.delete(from.id);
   }
@@ -757,11 +799,13 @@ class Mailboxes {
     // Was der neue Umschlag ersetzt (derselbe Absender, derselbe Platz), zählt für die Kontingente nicht mehr mit.
     const replaced = slot ? [...box.items.values()].filter((it) => it.from === from && it.slot === slot) : [];
     const freed = replaced.reduce((n, it) => n + it.size, 0);
+    // Was gerade noch geschrieben wird, zählt mit – sonst kämen viele Ablagen auf einmal an den Grenzen vorbei.
+    const busy = this.writingOf(box, from);
     if (
-      box.items.size - replaced.length + (box.writing?.size || 0) >= this.limits.boxItems ||
-      box.bytes - freed + size > this.limits.boxBytes ||
-      sender.n - replaced.length >= this.limits.senderItems ||
-      sender.bytes - freed + size > this.limits.senderBytes ||
+      box.items.size - replaced.length + busy.n >= this.limits.boxItems ||
+      box.bytes - freed + busy.bytes + size > this.limits.boxBytes ||
+      sender.n - replaced.length + busy.fromN >= this.limits.senderItems ||
+      sender.bytes - freed + busy.fromBytes + size > this.limits.senderBytes ||
       this.total - freed + size > this.limits.totalBytes
     ) {
       return reject('full');
@@ -769,8 +813,8 @@ class Mailboxes {
     if (this.quota.available(client.address) < size) return reject('limited', { retryAfter: this.quota.retryAfter(client.address) });
     this.quota.consume(client.address, size);
     const item = { id: parsed.id, at, exp, from, wake: m.wake !== false, slot, size };
-    box.writing = box.writing || new Set();
-    box.writing.add(item.id);
+    box.writing = box.writing || new Map();
+    box.writing.set(item.id, { from, weight: size });
     this.total += size;
     try {
       if (this.dir) {
@@ -783,14 +827,18 @@ class Mailboxes {
       }
     } catch (e) {
       this.log(`Postfach: Umschlag nicht gespeichert (${e.code || e.message})`);
+      box.writing.delete(item.id);
+      this.discard(box, item.id);
+      // Scheiterte es, weil das Postfach inzwischen weg oder umgezogen ist (Ordner fort), heißt das nicht „voll“.
+      if (this.boxes.get(box.id) !== box) return { status: 'gone' };
       return reject('full');
     } finally {
       this.total -= size;
       box.writing.delete(item.id);
     }
-    // Inzwischen gelöscht (Postfach geschlossen)? Dann die Datei wieder weg.
+    // Inzwischen gelöscht (Postfach geschlossen) oder umgezogen (neue Kennung)? Dann die Datei wieder weg.
     if (this.boxes.get(box.id) !== box) {
-      if (this.dir) fs.promises.rm(this.itemFile(box.id, item.id), { force: true }).catch(() => {});
+      this.discard(box, item.id);
       return { status: 'gone' };
     }
     this.addItem(box, item);
@@ -885,11 +933,13 @@ class Mailboxes {
       const weight = size + blobSize;
       const sender = box.senders.get(from) || { n: 0, bytes: 0 };
       const mine = here.from.get(from) || { n: 0, bytes: 0 };
+      // Auch hier zählt mit, was andere Ablagen gerade noch in dieses Postfach schreiben.
+      const busy = this.writingOf(box, from);
       if (
-        box.items.size + (box.writing?.size || 0) + here.n >= this.limits.boxItems ||
-        box.bytes + here.bytes + weight > this.limits.boxBytes ||
-        sender.n + mine.n >= this.limits.senderItems ||
-        sender.bytes + mine.bytes + weight > this.limits.senderBytes
+        box.items.size + busy.n + here.n >= this.limits.boxItems ||
+        box.bytes + busy.bytes + here.bytes + weight > this.limits.boxBytes ||
+        sender.n + busy.fromN + mine.n >= this.limits.senderItems ||
+        sender.bytes + busy.fromBytes + mine.bytes + weight > this.limits.senderBytes
       ) {
         status[i] = 'full';
         continue;
@@ -928,11 +978,12 @@ class Mailboxes {
       this.total += blobSize;
     }
     for (const a of accepted) {
-      a.box.writing = a.box.writing || new Set();
-      a.box.writing.add(a.item.id);
+      a.box.writing = a.box.writing || new Map();
+      a.box.writing.set(a.item.id, { from: a.item.from, weight: a.item.size + blobSize });
     }
     this.total += fileBytes;
     const written = [];
+    const failed = [];
     try {
       if (!known) {
         if (this.dir) await writeAtomicAsync(this.blobFile(blobId), data);
@@ -955,7 +1006,10 @@ class Mailboxes {
         );
         results.forEach((r, j) => {
           if (r.status === 'fulfilled') written.push(group[j]);
-          else status[group[j].i] = 'full';
+          else {
+            status[group[j].i] = 'full';
+            failed.push(group[j]);
+          }
         });
       }
     } catch (e) {
@@ -968,12 +1022,13 @@ class Mailboxes {
       blob.writing -= 1;
       if (!blob.writing) delete blob.writing;
     }
+    for (const a of failed) this.discard(a.box, a.item.id);
     let stored = 0;
     const touched = new Set();
     for (const a of written) {
-      // Inzwischen gelöscht (Postfach geschlossen)? Dann die Datei wieder weg.
+      // Inzwischen gelöscht (Postfach geschlossen) oder umgezogen (neue Kennung)? Dann die Datei wieder weg.
       if (this.boxes.get(a.box.id) !== a.box) {
-        if (this.dir) fs.promises.rm(this.itemFile(a.box.id, a.item.id), { force: true }).catch(() => {});
+        this.discard(a.box, a.item.id);
         status[a.i] = 'gone';
         continue;
       }

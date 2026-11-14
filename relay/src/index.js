@@ -236,6 +236,7 @@ if (process.argv.includes('--gateway')) {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ name, ...relay.stats(), ...(fcm ? { fcm: fcm.stats() } : {}) }));
       })
+      .on('error', (e) => console.error(`Status-Listener: ${e.code || e.message}`))
       .listen(statusPort, '127.0.0.1');
   }
   const stop = () => {

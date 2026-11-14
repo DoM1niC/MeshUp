@@ -294,3 +294,123 @@ test('RelayClient.connect gibt nach der Frist auf, wenn der Node nicht antwortet
   await assert.rejects(RelayClient.connect({ host: '127.0.0.1', port: server.address().port, identity: KeyPair.generate(), timeoutMs: 200 }), /antwortet nicht/);
   assert.ok(Date.now() - started < 2000);
 });
+
+test('Anmeldung hat eine feste Frist – tröpfelnde Bytes halten die Verbindung nicht offen', async (t) => {
+  const net = require('node:net');
+  const { relay, port } = await start({ handshakeTimeoutMs: 300 });
+  t.after(() => relay.close());
+  const socket = net.connect({ host: '127.0.0.1', port });
+  t.after(() => socket.destroy());
+  socket.on('error', () => {});
+  await new Promise((r) => socket.once('connect', r));
+  const started = Date.now();
+  // Alle 100 ms ein Byte der Kennung: Das Leerlauf-Limit allein liefe so nie ab.
+  const drip = setInterval(() => socket.write(Buffer.from([0x4d])), 100);
+  t.after(() => clearInterval(drip));
+  await new Promise((resolve) => socket.once('close', resolve));
+  assert.ok(Date.now() - started < 2000, 'nach der Frist getrennt');
+
+  // Eine angemeldete Verbindung bleibt über die Frist hinaus bestehen.
+  const c = await RelayClient.connect({ host: '127.0.0.1', port, identity: KeyPair.generate() });
+  t.after(() => c.close());
+  await wait(500);
+  c.send({ t: 'ping' });
+  await c.next('pong');
+});
+
+test('connect: ref nur als Zahl oder kurzer Text – Großes wird weder aufbewahrt noch zurückgeschickt', async (t) => {
+  const { relay, port } = await start();
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const b = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  const cb = await RelayClient.connect({ host: '127.0.0.1', port, identity: b });
+  t.after(() => {
+    ca.close();
+    cb.close();
+  });
+  cb.send({ t: 'watch', keys: [] });
+  await cb.next('online');
+  ca.send({ t: 'connect', key: hex(b), ref: { big: 'x'.repeat(100000) } });
+  assert.equal((await ca.next('ready')).ref, undefined);
+  assert.ok([...relay.pending.values()].every((p) => p.ref === undefined));
+  ca.send({ t: 'connect', key: hex(b), ref: 'y'.repeat(100000) });
+  assert.equal((await ca.next('ready')).ref, undefined);
+  ca.send({ t: 'connect', key: hex(b), ref: 'kurz' });
+  assert.equal((await ca.next('ready')).ref, 'kurz');
+  ca.send({ t: 'connect', key: hex(b), ref: 12 });
+  assert.equal((await ca.next('ready')).ref, 12);
+});
+
+test('Nachricht aus endlos vielen leeren Stücken: Verbindung wird getrennt statt Speicher zu füllen', async (t) => {
+  const { EMPTY } = require('../src/noise');
+  const { frame } = require('../src/relay');
+  const { relay, port } = await start();
+  t.after(() => relay.close());
+  const c = await RelayClient.connect({ host: '127.0.0.1', port, identity: KeyPair.generate() });
+  t.after(() => c.close());
+  c.socket.on('error', () => {});
+  // Stücke ohne Inhalt und ohne „letztes“: zählen nicht zur Größe der Nachricht.
+  for (let i = 0; i < 1100; i += 1) c.socket.write(frame(c.ciphers.send.encryptWithAd(EMPTY, Buffer.from([0]))));
+  await c.closed;
+  await until(() => relay.stats().clients === 0, 2000, 'getrennt');
+});
+
+test('Wer nicht liest, wird getrennt – Antworten stauen sich nicht unbegrenzt', async (t) => {
+  const { relay, port } = await start({ maxBacklog: 64 * 1024 });
+  t.after(() => relay.close());
+  const c = await RelayClient.connect({ host: '127.0.0.1', port, identity: KeyPair.generate() });
+  t.after(() => c.close());
+  c.socket.on('error', () => {});
+  c.send({ t: 'ping' });
+  await c.next('pong');
+  const [server] = [...relay.clients.values()];
+  // Liest nicht mehr, fragt aber weiter (Antworten auf watch sind hier je gut 300 KiB groß).
+  c.socket.pause();
+  const big = { t: 'online', keys: Array(5000).fill('ab'.repeat(32)) };
+  for (let i = 0; i < 200 && !server.closed; i += 1) server.send(big);
+  assert.equal(server.closed || server.socket.destroyed, true);
+  await until(() => relay.stats().clients === 0, 2000, 'getrennt');
+  assert.ok(server.socket.writableLength <= 64 * 1024 + 2 * 400 * 1024, 'nicht weiter gepuffert');
+});
+
+test('Tunnel: Ist die erste Datenverbindung schon wieder weg, hängt die zweite nicht ohne Gegenüber', async (t) => {
+  const { relay, port } = await start();
+  t.after(() => relay.close());
+  const a = KeyPair.generate();
+  const b = KeyPair.generate();
+  const ca = await RelayClient.connect({ host: '127.0.0.1', port, identity: a });
+  const cb = await RelayClient.connect({ host: '127.0.0.1', port, identity: b });
+  t.after(() => {
+    ca.close();
+    cb.close();
+  });
+  cb.send({ t: 'watch', keys: [] });
+  await cb.next('online');
+  ca.send({ t: 'connect', key: hex(b), ref: 1 });
+  const ready = await ca.next('ready');
+  const first = await ca.openData(ready.token);
+  await until(() => [...relay.pending.values()].some((p) => p.sockets.length === 1), 2000, 'erste Datenverbindung da');
+  first.destroy();
+  await until(() => [...relay.pending.values()].some((p) => p.sockets[0]?.socket.destroyed), 2000, 'erste Datenverbindung weg');
+  const second = await cb.openData(ready.token);
+  t.after(() => second.destroy());
+  second.on('error', () => {});
+  await new Promise((resolve) => second.once('close', resolve));
+  assert.equal(relay.stats().tunnels, 0);
+  assert.deepEqual([...relay.clients.values()].map((c) => c.tunnels), [0, 0]);
+});
+
+test('Fehler am Listener (etwa keine freien Dateinummern) beendet den Node nicht', async (t) => {
+  const { relay, port } = await start();
+  t.after(() => relay.close());
+  const wsPort = await relay.listenWs(0, '127.0.0.1');
+  assert.ok(wsPort > 0);
+  // Ohne Listener würfe emit('error') – im Betrieb als unbehandelter Fehler des Prozesses.
+  relay.servers[0].emit('error', Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' }));
+  relay.wsServers[0].server.emit('error', Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' }));
+  const c = await RelayClient.connect({ host: '127.0.0.1', port, identity: KeyPair.generate() });
+  t.after(() => c.close());
+  c.send({ t: 'ping' });
+  await c.next('pong');
+});

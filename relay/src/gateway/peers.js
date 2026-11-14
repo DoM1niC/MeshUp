@@ -136,6 +136,9 @@ class Peers extends EventEmitter {
         this.server.once('error', reject);
         this.server.listen({ host, port }, () => {
           this.server.off('error', reject);
+          // Fehler im Betrieb (etwa keine Dateideskriptoren mehr beim Annehmen): melden – ohne Listener beendete ein
+          // 'error' des Servers den Prozess.
+          this.server.on('error', (err) => this.log(`LAN-Server: ${err.message}`));
           resolve();
         });
       });

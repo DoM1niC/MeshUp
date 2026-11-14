@@ -362,8 +362,22 @@ class Gateway {
       shouldConnect: (key) => this.owner.isOwnerDevice(key),
       watchKeys: () => this.owner.devices(),
     });
-    this.peers.on('session', (s) => this.onSession(s));
-    this.peers.on('session-closed', (s) => this.onSessionClosed(s));
+    // Ein Fehler hier darf nicht nach außen: 'session' kommt aus einem Promise ohne Abnehmer (Peers.accept),
+    // 'session-closed' aus dem close des Sockets – beides beendete sonst den Prozess.
+    this.peers.on('session', (s) => {
+      try {
+        this.onSession(s);
+      } catch (err) {
+        this.log(`Verbindung zu ${s.key.slice(0, 8)}: ${err.stack || err}`);
+      }
+    });
+    this.peers.on('session-closed', (s) => {
+      try {
+        this.onSessionClosed(s);
+      } catch (err) {
+        this.log(`Getrennt von ${s.key.slice(0, 8)}: ${err.stack || err}`);
+      }
+    });
     this.peers.on('frame', (s, type, body) => this.onFrame(s, type, body).catch((err) => this.log(`Frame ${type} von ${s.key.slice(0, 8)}: ${err.stack || err}`)));
     // Anrufe über eine Bridge (call.v2): je Bridge ein Call-Link, sobald ihr hello calls nennt.
     this.calls = new NetCallSwitch(this, { client: `meshup-gateway/${VERSION}`, callSocketFor: (conn) => this.callSocketFor(conn), linkOptions: o.callLinkOptions || {} });
@@ -383,7 +397,8 @@ class Gateway {
           this.state.saveLinks();
         },
         onDurable: (msg, early) => this.onBridgeDurable(conn, msg, { early }),
-        onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }),
+        // Ohne Abnehmer beendete ein gescheitertes Element (etwa ein Chat, der nicht ins Format der App passt) den Prozess.
+        onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }).catch((err) => this.log(`${conn.link.tag}: ${msg?.t} aus dem Schnappschuss übersprungen: ${err.message}`)),
         // Medien eines Ereignisses (bzw. Vorschaubilder im Verlauf) schon beim Eintreffen holen – zugestellt wird der Reihe nach.
         onPrepare: (msg) => this.prefetch(conn, msg),
         log: this.log,
@@ -393,7 +408,14 @@ class Gateway {
       });
       conn.link.on('connected', (hello) => this.onBridgeConnected(conn, hello));
       conn.link.on('disconnected', () => this.onBridgeDisconnected(conn));
-      conn.link.on('volatile', (msg) => this.onBridgeVolatile(conn, msg));
+      // Flüchtiges wiederholt die Bridge nicht: Passt eins nicht, fällt nur es weg (sonst trennte der Fehler den Link).
+      conn.link.on('volatile', (msg) => {
+        try {
+          this.onBridgeVolatile(conn, msg);
+        } catch (err) {
+          this.log(`${conn.link.tag}: ${msg?.t} nicht verarbeitet: ${err.message}`);
+        }
+      });
       // Schlafend (Mandanten): erreichbar, solange der Besitzer-Link zu dieser Bridge steht.
       if (conn.sleeping) conn.reachableFn = () => !!this.o.hooks?.reachable?.(conn.name);
     }
@@ -807,19 +829,36 @@ class Gateway {
   sendSnapshot(device) {
     const st = this.state.data;
     const only = [device];
+    // Ein Eintrag des Spiegels, der sich nicht ins Format der App bringen lässt (oder allein zu groß ist), fällt weg – er
+    // darf nicht den ganzen Schnappschuss kosten (und über onSession den Prozess).
+    let skipped = 0;
+    const safely = (fn) => {
+      try {
+        return fn();
+      } catch (err) {
+        if (!skipped++) this.log(`Schnappschuss für ${device.slice(0, 8)}: Eintrag übersprungen (${err.message})`);
+        return null;
+      }
+    };
     const items = [this.netHello()];
-    for (const s of Object.values(st.logins)) if (this.bridges.visibleLogin(s.login)) items.push(translate.netState(this.loginState(s)));
+    const add = (fn) => {
+      const p = safely(fn);
+      if (p) items.push(p);
+    };
+    for (const s of Object.values(st.logins)) if (s && this.bridges.visibleLogin(s.login)) add(() => translate.netState(this.loginState(s)));
     // Einladungen in Spaces (Bridge-Link 1.27) nur an Geräte, die sie als Anfrage zeigen (Hello.FEATURE_COMMUNITY_INVITES).
     const invites = this.owner.supports(device, FEATURE_COMMUNITY_INVITES);
-    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId) && (invites || !c.invite)) items.push(translate.netChat(c));
-    for (const g of Object.values(st.ghosts)) items.push(translate.netGhost(g));
+    for (const c of Object.values(st.chats)) if (c && this.bridges.visibleChat(c.chatId) && (invites || !c.invite)) add(() => translate.netChat(c));
+    for (const g of Object.values(st.ghosts)) if (g) add(() => translate.netGhost(g));
     if (this.owner.takesBatches(device)) {
-      for (const batch of batchPayloads(items.map((p) => payload.encodePayload(p)), BATCH_BYTES)) {
-        this.deliver({ forNet: { $type: 'net-batch', items: payload.packBatch(batch) }, forCompat: null, only, kind: 'snapshot' });
+      const encoded = items.map((p) => safely(() => payload.encodePayload(p))).filter(Boolean);
+      for (const batch of batchPayloads(encoded, BATCH_BYTES)) {
+        safely(() => this.deliver({ forNet: { $type: 'net-batch', items: payload.packBatch(batch) }, forCompat: null, only, kind: 'snapshot' }));
       }
     } else {
-      for (const p of items) this.deliver({ forNet: p, forCompat: null, only, kind: 'snapshot' });
+      for (const p of items) safely(() => this.deliver({ forNet: p, forCompat: null, only, kind: 'snapshot' }));
     }
+    if (skipped > 1) this.log(`Schnappschuss für ${device.slice(0, 8)}: ${skipped} Einträge übersprungen`);
     const info = this.owner.info(device);
     if (info) {
       info.snapshotAt = this.now();
@@ -865,6 +904,10 @@ class Gateway {
       this.calls.syncDevices();
     }
     this.flushDevice(device);
+    // Alles Weitere nur für Geräte des Besitzers: Einen Tunnel bekommt jeder, der den Schlüssel der Bridge kennt (Kopplung) –
+    // ein Fremder erführe sonst, was B zuletzt quittiert hat und was für die Geräte wartet (und könnte es per WANT abholen).
+    // Eine verlorene Quittung holt er sich, indem er den Umschlag noch einmal schickt (onEnvelope).
+    if (!this.owner.isOwnerDevice(device)) return;
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
     // wechselte, wartet das Gerät sonst bis zum nächsten Neuverbinden.
     const recent = this.seen.recent(this.now() - DONE_SYNC_MS);
@@ -905,6 +948,8 @@ class Gateway {
         break;
       }
       case FrameType.WANT:
+        // Wartendes der Geräte geben nur Geräte des Besitzers weiter – ein Fremder mit Tunnel bekommt nichts davon.
+        if (!this.owner.isOwnerDevice(s.key)) break;
         // Während eines Anrufs nichts für andere Geräte mitgeben (Massenverkehr); die nächste Verbindung fragt wieder.
         if (this.calls.inCall(s.key)) break;
         await this.sendWanted(s, body);
@@ -1009,6 +1054,9 @@ class Gateway {
       if (!e || !envelope.verifyAck(Buffer.from(e.ackHash, 'hex'), secret)) continue;
       this.queue.remove(id);
       this.handed.delete(id);
+      // Quittiert und aus der Warteschlange: „schon geschickt“ braucht es dafür nicht mehr (sonst wüchse die Liste, solange
+      // die Verbindung steht – ein Computer bleibt Tage verbunden).
+      s.known.delete(id);
       // Das Gerät quittiert wieder: erneute Weckrufe fangen von vorn an.
       this.rewakes.delete(e.device);
       confirmed.push([id, secret]);
@@ -1296,7 +1344,7 @@ class Gateway {
   bridgeRequest(t, body, device = null, replyId = null, shape = null) {
     const reply = (ok, data, error) => {
       if (!device || !replyId) return;
-      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] });
+      this.safeReply((ok, data, error) => this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] }), ok, data, error);
     };
     const conn = this.bridges.route(t, body);
     let run;
@@ -1316,6 +1364,27 @@ class Gateway {
         return null;
       },
     );
+  }
+
+  /**
+   * Ergebnis einer Anfrage an das Gerät schicken (send(ok, data, error) baut und verschickt den NetResult). Wirft nie: Die
+   * Aufrufer laufen ohne Abnehmer (bridgeRequest, cmdContacts) – ein Fehler hier beendete sonst den Prozess. Passt ein
+   * Ergebnis der Bridge nicht in einen Umschlag (lange Kontaktliste) oder lässt es sich nicht als JSON schreiben, bekommt
+   * das Gerät stattdessen einen Fehler.
+   */
+  safeReply(send, ok, data, error) {
+    try {
+      send(ok, data, error);
+    } catch (err) {
+      this.log(`Ergebnis nicht an das Gerät geschickt: ${err.message}`);
+      if (!ok) return;
+      const big = err instanceof envelope.ProtocolError;
+      try {
+        send(false, null, { code: big ? 'too_large' : 'internal', message: big ? 'Das Ergebnis ist zu groß für eine Nachricht' : 'Das Ergebnis der Bridge ließ sich nicht lesen', retryable: false });
+      } catch {
+        // nichts mehr zu retten
+      }
+    }
   }
 
   /**
@@ -1359,7 +1428,7 @@ class Gateway {
    */
   async cmdContacts(device, replyId, args) {
     const reply = (ok, data, error) =>
-      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] });
+      this.safeReply((ok, data, error) => this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] }), ok, data, error);
     const conns = this.bridges.list.filter((c) => c.connected && c.has('cmd.v1'));
     // Nur schlafende (Mandant noch nirgends angemeldet): keine Kontakte – leer statt eines Fehlers.
     if (!conns.length && this.bridges.list.some((c) => c.sleeping)) return reply(true, { contacts: [] });
@@ -1957,21 +2026,25 @@ class Gateway {
     const st = this.state.data;
     switch (msg.t) {
       case 'net.state': {
+        mirrorKey(msg.t, b.login);
         const old = st.logins[b.login];
+        // Den Spiegel nur schreiben, wenn sich etwas änderte (er ist groß). Vor dem Eintragen verglichen: Was sich nicht als
+        // JSON schreiben lässt, käme sonst in den Spiegel – und jedes Speichern scheiterte daran.
+        const changed = JSON.stringify(old) !== JSON.stringify(b);
         this.bridges.claimLogin(conn, b.login, b.network);
         st.logins[b.login] = b;
-        // Den Spiegel nur schreiben, wenn sich etwas änderte (er ist groß).
-        const changed = JSON.stringify(old) !== JSON.stringify(b);
         if (changed) this.state.save('mirror');
         if (!snapshot || changed) this.deliver({ forNet: translate.netState(b), forCompat: null, kind: 'net' });
         this.compat.onLoginState(old, b);
         break;
       }
       case 'net.chat': {
+        mirrorKey(msg.t, b.chatId);
         const old = st.chats[b.chatId];
+        const same = JSON.stringify(old) === JSON.stringify(b);
         st.chats[b.chatId] = b;
         this.noteAvatar(b.avatar, conn);
-        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        if (same) break;
         this.state.save('mirror');
         // Einladung in einen Space (Bridge-Link 1.27): nur an Geräte, die sie als Anfrage zeigen – ältere sähen eine Community.
         this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net', needs: b.invite ? FEATURE_COMMUNITY_INVITES : 0 });
@@ -1984,10 +2057,12 @@ class Gateway {
         this.deliver({ forNet: { $type: 'net-chat-gone', chatId: b.chatId, reason: b.reason ?? null }, forCompat: null, kind: 'net' });
         break;
       case 'net.ghost': {
+        mirrorKey(msg.t, b.ghostId);
         const old = st.ghosts[b.ghostId];
+        const same = JSON.stringify(old) === JSON.stringify(b);
         st.ghosts[b.ghostId] = b;
         this.noteAvatar(b.avatar, conn);
-        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        if (same) break;
         this.state.save('mirror');
         this.deliver({ forNet: translate.netGhost(b), forCompat: null, kind: 'net' });
         break;
@@ -2772,6 +2847,14 @@ class Gateway {
 
 function st(g) {
   return g.state.data;
+}
+
+/**
+ * Schlüssel eines Eintrags im Spiegel (Login, Chat-ID, Ghost-ID): muss ein Text sein – sonst stünde der Eintrag unter
+ * „undefined“ im Spiegel und fehlte der App das Pflichtfeld. Wirft TypeError (der Bridge-Link überspringt die Nachricht).
+ */
+function mirrorKey(t, id) {
+  if (typeof id !== 'string' || !id) throw new TypeError(`${t} ohne ID`);
 }
 
 function nonEmpty(map) {
