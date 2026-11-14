@@ -475,6 +475,10 @@
     load_failed: 'Couldn’t load chats: {error}',
     // Erweiterungen: Anhänge, Nachrichten, Chats, Status
     about: 'About',
+    info_call: 'Call',
+    info_mute_sub: 'No notifications from this chat',
+    info_encryption: 'Encryption',
+    info_encryption_sub: 'Messages and calls are end-to-end encrypted.',
     add: 'Add',
     add_caption: 'Add a caption',
     add_favorite: 'Add to favorites',
@@ -1889,6 +1893,10 @@
     load_failed: 'Laden fehlgeschlagen: {error}',
     // Erweiterungen: Anhänge, Nachrichten, Chats, Status
     about: 'Info',
+    info_call: 'Anrufen',
+    info_mute_sub: 'Keine Benachrichtigungen aus diesem Chat',
+    info_encryption: 'Verschlüsselung',
+    info_encryption_sub: 'Nachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt.',
     add: 'Hinzufügen',
     add_caption: 'Bildunterschrift hinzufügen',
     add_favorite: 'Zu Favoriten',

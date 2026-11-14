@@ -292,7 +292,7 @@ async function main() {
           head: panel?.querySelector('.panel-head h3')?.textContent ?? null,
           back: !!panel?.querySelector('.panel-head .icon-btn[aria-label="Zurück"]'),
           name: body?.querySelector('.info-hero h2')?.textContent ?? null,
-          id: body?.querySelector('.info-id')?.textContent ?? null,
+          id: body?.querySelector('.info-id:not(.net)')?.textContent ?? null,
           pills: body ? [...body.querySelectorAll('.info-pill')].map((b) => b.textContent + (b.disabled ? ' (aus)' : '')) : [],
           text: body?.textContent ?? '',
           loading: !!panel?.querySelector('.spinner'),

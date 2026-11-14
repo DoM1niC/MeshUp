@@ -14624,3 +14624,81 @@ mark.fold-hit {
 .settings-list .set-toggle.proxy-broken .set-sub {
   color: var(--danger);
 }
+
+/* ------------------------------------------------------------------ Profil wie in der App (ContactInfoScreen)
+   Banner mit dem Profilbild halb darüber, Aktionen als Pillen (Symbol in der Pille, Beschriftung darunter), Schalter als Zeile. */
+.info-list > .info-hero.with-banner {
+  padding-top: 0;
+}
+
+.info-banner {
+  justify-self: stretch;
+  aspect-ratio: 3 / 1;
+  margin: 0 -16px;
+  padding: 0;
+  border-radius: 24px 24px 0 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, transparent));
+  cursor: pointer;
+}
+
+.info-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Das Profilbild liegt zur Hälfte auf dem Banner, mit einem Rand in der Farbe der Fläche. */
+.info-banner + * {
+  position: relative;
+  margin-top: -100px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--group-bg);
+}
+
+.info-list .info-pills {
+  gap: 4px;
+}
+
+.info-list .info-pill,
+.info-list .info-pill:hover:not(:disabled) {
+  min-width: 76px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+
+.info-list .info-pill .icon {
+  box-sizing: border-box;
+  width: 72px;
+  height: 46px;
+  padding: 11px 24px;
+  border-radius: 23px;
+  background: var(--panel);
+}
+
+.info-list .info-pill:hover:not(:disabled) .icon {
+  background: color-mix(in srgb, var(--text) 7%, var(--panel));
+}
+
+.info-switch {
+  cursor: pointer;
+}
+
+.info-switch .info-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.info-switch .switch {
+  flex: none;
+}
+
+/* Kennung im Netz (Telefonnummer, Benutzername) an der Stelle der Kurzkennung – in der gewohnten Schrift. */
+.info-id.net {
+  font-family: inherit;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}

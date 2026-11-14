@@ -259,6 +259,112 @@ function infoLine(iconName, text, sub = null) {
   );
 }
 
+/**
+ * Kopf eines Profils wie ProfileHeader der App: hat es ein Banner, liegt das Profilbild halb darüber; ein Klick öffnet das
+ * Banner groß. parts = Bild, Name und was darunter steht.
+ */
+function infoHero(bannerId, name, ...parts) {
+  if (!bannerId) return h('div', { class: 'info-hero' }, ...parts);
+  const banner = h('button', { class: 'info-banner', title: t('view_photo'), onclick: () => openAvatarViewer(bannerId, name) });
+  loadAvatar(bannerId)
+    ?.then((url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      banner.replaceChildren(img);
+    })
+    .catch(() => {});
+  return h('div', { class: 'info-hero with-banner' }, banner, ...parts);
+}
+
+/** Aktion unter dem Namen wie PillAction der App: Symbol in einer Pille, Beschriftung darunter. */
+function infoPill(iconName, label, onClick, disabled = false) {
+  return h('button', { class: 'info-pill', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+}
+
+/**
+ * Pillen der Chatinfo wie in der Kontaktinfo der App: Anrufen und Video – bei MeshUp-Kontakten, im Netz nur, wo das Handy
+ * den Chat als anrufbar meldet – und Suchen. („Nachricht“ entfällt: Der Chat steht daneben.)
+ */
+function chatInfoPills(c, blocked = false) {
+  if (!c) return null;
+  const pills = [];
+  if (c.network) {
+    if (netCallable(c)) {
+      pills.push(infoPill('call', t('info_call'), () => startCall(c, false), callBusy()));
+      if (c.canVideo === true) pills.push(infoPill('video', t('video'), () => startCall(c, true), callBusy()));
+    }
+  } else if (!c.group && !c.broadcast && canUse('calls') && callsAvailable()) {
+    const off = callBusy() || blocked;
+    pills.push(infoPill('call', t('info_call'), () => startCall(c, false), off), infoPill('video', t('video'), () => startCall(c, true), off));
+  }
+  pills.push(infoPill('search', t('search'), () => openPanel('search')));
+  return h('div', { class: 'info-pills' }, pills);
+}
+
+/** „Medien, Links und Doks“ samt Vorschau und darunter „Markierte Nachrichten“ – eine Gruppe wie in der App. */
+function mediaGroup(chat) {
+  const card = galleryCard(chat);
+  if (!card) return infoGroup(null, starredAction());
+  card.append(starredAction());
+  return card;
+}
+
+/** Schalter als Zeile einer Gruppe (InfoSwitch der App): Symbol, Titel, darunter klein die Erklärung, rechts der Schalter. */
+function infoSwitch(iconName, title, sub, checked, onChange) {
+  return h(
+    'label',
+    { class: 'info-action info-switch' },
+    icon(iconName),
+    h('div', { class: 'info-body' }, h('div', { class: 'info-text' }, title), sub ? h('div', { class: 'info-sub' }, sub) : null),
+    h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked, onchange: (e) => onChange(e.target.checked, e.target) }),
+  );
+}
+
+/** „Stummschalten“ des Chats als Schalter; scheitert es, springt er zurück. */
+function muteSwitch(c) {
+  return infoSwitch('muted', t('cm_mute'), t('info_mute_sub'), !!c.muted, (muted, input) => {
+    api.rpc('chatSet', { chat: c.id, muted }).then(
+      () => patchChat(c.id, { muted }),
+      (e) => {
+        input.checked = !muted;
+        toast(errorText(e));
+      },
+    );
+  });
+}
+
+/** „Zu Favoriten“ bzw. „Aus Favoriten entfernen“ – die Zeile zieht nach dem Umschalten selbst nach. */
+function favoriteAction(c) {
+  addChatMenuIcons();
+  let favorite = !!c.favorite;
+  const label = h('span', {});
+  const btn = h('button', { class: 'info-action' });
+  const draw = () => {
+    label.textContent = favorite ? t('remove_favorite') : t('add_favorite');
+    btn.replaceChildren(icon(favorite ? 'star' : 'starOutline'), label);
+  };
+  btn.onclick = () => {
+    const next = !favorite;
+    api.rpc('chatSet', { chat: c.id, favorite: next }).then(
+      () => {
+        favorite = next;
+        patchChat(c.id, { favorite });
+        draw();
+      },
+      (e) => toast(errorText(e)),
+    );
+  };
+  draw();
+  return btn;
+}
+
+/** „Chat leeren“ mit Rückfrage – wie im Menü des Chats. */
+function clearChatAction(c) {
+  addChatMenuIcons();
+  const ask = () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) });
+  return h('button', { class: 'info-action danger', onclick: ask }, icon('clear'), h('span', {}, t('clear_chat')));
+}
+
 function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
@@ -318,17 +424,22 @@ function networkInfoEl(info) {
   const actions = canUse('netMembers') ? info.memberActions || [] : [];
   // Große Gruppen kommen mit gekürzter Liste – memberCount ist die Zahl aller (ältere Handys: die Länge der Liste).
   const total = Math.max(info.memberCount || 0, members.length);
+  // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
+  const shown = info.phones?.length ? info.phones : info.identifiers;
+  // Aufbau wie bei MeshUp-Kontakten (contactInfoEl) und in der App: Kopf mit Pillen, Info-Text, Medien und markierte
+  // Nachrichten, Einstellungen des Chats, zuletzt Leeren und Blockieren. Dass es ein anderes Netz ist, sagen die Plakette
+  // unter dem Namen (an der Stelle von „bestätigt“) und die Zeile zur Verschlüsselung.
   return h(
     'div',
     { class: 'panel-body info-list' },
-    h(
-      'div',
-      { class: 'info-hero' },
+    infoHero(
+      null,
+      info.title,
       heroAvatar(info.avatarId, info.title, c?.id, !!info.group, storyKeyOf(c)),
       h('h2', {}, info.title),
+      // An der Stelle der Kurzkennung: die Kennung im Netz.
+      shown?.length ? h('div', { class: 'info-id net' }, shown.join(' · ')) : null,
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
-      // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
-      (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
       // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
       info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
       // Ab Stufe 13 der Online-Status wie im Kopf („online“, „zuletzt online …“), sonst „zuletzt online“ der Info.
@@ -338,26 +449,26 @@ function networkInfoEl(info) {
           ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
           : null,
       info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
+      chatInfoPills(c),
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
     // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – die Gruppeneinstellungen (communities.js).
     c ? communityInfoParts(c, info) : null,
-    galleryCard(c?.id),
-    infoGroup(null, infoLine('lock', t('net_security_title'), info.security || null), starredAction()),
+    mediaGroup(c?.id),
+    infoGroup(null, muteSwitch(c), infoLine('bridge', t('net_security_title'), info.security || null), favoriteAction(c)),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
-    // Stufe 42: Kontakt im Netz blockieren bzw. nicht mehr blockieren (netblock.js) – Stand aus der Info, sonst der Chatliste.
-    netBlockInfoCard(c, info),
+    // Chat leeren und – Stufe 42 – den Kontakt im Netz blockieren bzw. nicht mehr blockieren (netblock.js).
+    infoGroup(null, clearChatAction(c), netBlockInfoRow(c, info)),
   );
 }
 
 /** „… blockieren“ in der Netz-Info eines Einzelchats (Stufe 42); null, wenn das Netz bzw. die Bridge es nicht kann. */
-function netBlockInfoCard(c, info) {
+function netBlockInfoRow(c, info) {
   if (info.group || !c) return null;
   const chat = { ...c, title: info.title || c.title, network: info.network || c.network, netLabel: info.netLabel || c.netLabel, group: false, netBlocked: info.netBlocked ?? c.netBlocked, netCaps: info.netCaps ?? c.netCaps };
-  const row = netBlockInfoAction(chat, () => reloadInfo(c.id));
-  return row ? infoGroup(null, row) : null;
+  return netBlockInfoAction(chat, () => reloadInfo(c.id));
 }
 
 /** Unter dem Info-Text: „Info“, im Netz mit dem Datum, seit dem er gilt. */
@@ -810,7 +921,7 @@ function memberInfoEl(m, info) {
       toast(errorText(e));
     }
   };
-  const pill = (iconName, label, onClick, disabled = false) => h('button', { class: 'info-pill', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const pill = infoPill;
   const calls = !net && canUse('calls') && callsAvailable();
   const callOff = callBusy() || !!info.blocked;
   const pills = h(
@@ -827,8 +938,8 @@ function memberInfoEl(m, info) {
         { class: 'info-hero' },
         heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
+        shown?.length ? h('div', { class: 'info-id net' }, shown.join(' · ')) : null,
         h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: info.netLabel || info.network }))),
-        shown?.length ? h('div', { class: 'info-sub' }, shown.join(' · ')) : null,
         info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
         info.status
           ? h('div', { class: 'info-sub' }, info.status)
@@ -837,9 +948,9 @@ function memberInfoEl(m, info) {
             : null,
         pills,
       )
-    : h(
-        'div',
-        { class: 'info-hero' },
+    : infoHero(
+        info.bannerId,
+        name,
         heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
         info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
@@ -898,23 +1009,30 @@ function timerAction(c, info, disabled = false) {
 function contactInfoEl(info) {
   const c = currentChat();
   const name = info.alias || info.name || c?.title || '';
+  // Aufbau wie die Kontaktinfo der App (ContactInfoScreen): Banner und Bild, Name, Kurzkennung, Pillen; darunter Info-Text,
+  // Medien mit markierten Nachrichten, die Einstellungen des Chats, gemeinsame Gruppen, zuletzt Leeren und Blockieren.
   return h(
     'div',
     { class: 'panel-body info-list' },
-    h(
-      'div',
-      { class: 'info-hero' },
+    infoHero(
+      info.bannerId,
+      name,
       heroAvatar(info.avatarId, name, info.key, false, info.key),
       h('h2', {}, name),
       info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
       h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
+      chatInfoPills(c, !!info.blocked),
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
-    galleryCard(c?.id),
-    infoGroup(null, timerAction(c, info), starredAction()),
+    mediaGroup(c?.id),
+    infoGroup(null, c ? muteSwitch(c) : null, infoLine('lock', t('info_encryption'), t('info_encryption_sub')), timerAction(c, info), c ? favoriteAction(c) : null),
     info.groups?.length ? commonGroups(info.groups) : null,
-    infoGroup(null, h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block')))),
+    infoGroup(
+      null,
+      c ? clearChatAction(c) : null,
+      h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block'))),
+    ),
   );
 }
 

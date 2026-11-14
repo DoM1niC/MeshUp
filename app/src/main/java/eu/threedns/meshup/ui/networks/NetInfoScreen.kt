@@ -1,6 +1,30 @@
 package eu.threedns.meshup.ui.networks
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PersonAddAlt
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.unit.Dp
+import eu.threedns.meshup.data.db.MessageKind
+import eu.threedns.meshup.ui.components.rememberWindowShape
+import eu.threedns.meshup.ui.contacts.InfoRow
+import eu.threedns.meshup.ui.contacts.InfoSwitch
+import eu.threedns.meshup.ui.contacts.MediaStrip
+import eu.threedns.meshup.ui.contacts.PillAction
+import eu.threedns.meshup.ui.contacts.ProfileHeader
+import eu.threedns.meshup.ui.contacts.ProfileTopBar
+import eu.threedns.meshup.ui.contacts.ProfileTwoPane
+import eu.threedns.meshup.ui.nav.MediaGallery
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,13 +34,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -35,7 +57,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,13 +69,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,7 +88,6 @@ import eu.threedns.meshup.data.db.ConversationType
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.networks.NetAvatars
 import eu.threedns.meshup.networks.NetMembers
-import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.MemberSearchEmpty
 import eu.threedns.meshup.ui.components.MemberSearchField
@@ -77,7 +95,6 @@ import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.StoryViewer
 import eu.threedns.meshup.ui.stories.StoryOrPhotoMenu
-import eu.threedns.meshup.ui.stories.StoryRingAvatar
 import eu.threedns.meshup.ui.stories.rememberStoryRing
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -184,7 +201,16 @@ fun NetInfoScreen(id: String) {
         }
     }
     // Favorit ist eine MeshUp-Einstellung des Chats (der Einzelchat mit dem Kontakt bzw. dieser Chat).
-    val chatForFavorite = conv ?: dm
+    // Der Chat hinter dieser Info (dieser bzw. der Einzelchat mit dem Kontakt): Medien, markierte Nachrichten und die
+    // MeshUp-Einstellungen des Chats (stumm, Favorit, Hintergrund, Sperre).
+    val chat = conv ?: dm
+    val chatId = chat?.id
+    // Zahl und Vorschauleiste von „Medien, Links und Doks“: gezählt bzw. die neuesten – nicht alle Medien laden.
+    val mediaTotal by remember(chatId) { chatId?.let { repo.mediaCount(it) } ?: flowOf(0) }.collectAsStateWithLifecycle(0)
+    val thumbs by remember(chatId) { chatId?.let { repo.mediaStrip(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
+    val starred by remember(chatId) { chatId?.let { repo.starredCount(it) } ?: flowOf(0) }.collectAsStateWithLifecycle(0)
+    var securityDialog by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     val phones = remember(identifiers) { identifiers.filter { it.startsWith("tel:") }.map { formatPhone(it.removePrefix("tel:")) } }
 
     // Mitgliederverwaltung (Bridge-Link 1.14): was ich hier darf, was gerade läuft, Rückfrage, Hinweise.
@@ -252,7 +278,14 @@ fun NetInfoScreen(id: String) {
     }
     // Beim Suchen das Suchfeld nach oben (vor ihm: Kopf, Einstellungen, „Teilnehmer“, ggf. Community, Gruppeneinstellungen und „Mitglieder hinzufügen“).
     val listState = rememberLazyListState()
-    val searchIndex = 3 + (if (options.invite && conv != null) 1 else 0) + (if (community != null) 1 else 0) + (if (groupSettings) 1 else 0)
+    // Info-Text des Kontakts („About“, bei Steam nur, solange er online ist: das Spiel) bzw. Beschreibung der Gruppe.
+    val infoText = if (group) {
+        conv.netTopic?.takeIf { it.isNotBlank() }
+    } else {
+        contactId?.let { eu.threedns.meshup.networks.NetPresenceRules.about(network, contact?.about, presence[it], settings) }?.takeIf { it.isNotBlank() }
+    }
+    // Einträge vor dem Suchfeld: Kopf, Info, Medien, Einstellungen, Community, Gruppeneinstellungen, Aktionen, „Teilnehmer“, „Mitglieder hinzufügen“.
+    val searchIndex = listOf(true, infoText != null, true, true, community != null, groupSettings, true, true, options.invite).count { it }
     LaunchedEffect(memberQuery) {
         if (memberQuery.isNotEmpty() && searching) listState.scrollToItem(searchIndex)
     }
@@ -260,68 +293,92 @@ fun NetInfoScreen(id: String) {
     val memberCount = maxOf(conv?.netMemberCount ?: 0, members.size)
     val hidden = memberCount - members.size
 
+    // Aufbau wie die Kontaktinfo eines MeshUp-Nutzers (ContactInfoScreen) bzw. die Gruppeninfo: großes Bild, Aktionen als
+    // Pillen, Medienleiste, gruppierte Zeilen; im Querformat zweigeteilt. Dass es ein anderes Netz ist, sagen die Plakette
+    // unter dem Namen und die Zeile zur Verschlüsselung.
+    val twoPane = rememberWindowShape().twoPane
+    val compact by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 520 } }
+    val avatarPath = if (group) conv.avatarPath ?: communityAvatar else contact?.avatarPath
+    val ring = storyRing.takeIf { storyKey != null }
+    val header: @Composable (Dp?) -> Unit = { size ->
+        ProfileHeader(
+            bannerPath = null,
+            avatarPath = avatarPath,
+            group = group,
+            name = title,
+            colorKey = id,
+            onAvatarClick = {
+                when {
+                    ring != null && avatarPath != null -> avatarMenu = true
+                    ring != null && storyKey != null -> nav.open(StoryViewer(storyKey))
+                    avatarPath != null -> nav.open(ImageViewer(avatarPath, title))
+                }
+            },
+            avatarOverlay = {
+                if (storyKey != null) {
+                    StoryOrPhotoMenu(
+                        expanded = avatarMenu,
+                        onDismiss = { avatarMenu = false },
+                        onStory = { nav.open(StoryViewer(storyKey)) },
+                        onPhoto = { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                    )
+                }
+            },
+            avatarSize = size,
+            storyRing = ring,
+        )
+    }
+    // Sprach- bzw. Videoanruf über die Bridge (Stufe 3/4) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
+    val callChat = chat?.takeIf { callBridges.isNotEmpty() && networks.canCall(it) }
+    fun call(video: Boolean) {
+        val c = callChat ?: return
+        val error = container.calls.startNetCall(c, video = video)
+        if (error != null) scope.launch { snackbar.showSnackbar(error) } else context.startActivity(eu.threedns.meshup.call.CallActivity.intent(context, null))
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
-                title = { Text(stringResource(if (group) R.string.net_info_group else R.string.net_info_contact)) },
-            )
+            // Gruppen wie die MeshUp-Gruppeninfo mit Titelleiste; Kontakte wie die Kontaktinfo mit Leiste über dem Bild.
+            if (group && !twoPane) {
+                TopAppBar(
+                    navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back)) } },
+                    title = { Text(stringResource(R.string.net_info_group)) },
+                )
+            }
         },
+        containerColor = if (group) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surface,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
+        val list: @Composable (Modifier) -> Unit = { listModifier ->
         LazyColumn(
-            Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding)
+            listModifier
                 // Mit Tastatur (Suche in den Mitgliedern) wird die Liste kürzer – das Suchfeld bleibt zu sehen.
                 .imePadding()
                 .fillMaxSize()
                 // Sichtbarer Teil der Liste: Darin gelten Teilnehmerzeilen als gezeigt (onVisibilityChanged).
                 .layoutBounds(viewport),
             state = listState,
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 32.dp),
         ) {
             item(key = "head") {
+                if (twoPane) Spacer(Modifier.height(16.dp)) else header(null)
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(16.dp))
-                    val avatarPath = if (group) conv.avatarPath ?: communityAvatar else contact?.avatarPath
-                    if (storyRing != null && storyKey != null) {
-                        // Status-Ring wie in der Chatliste: Antippen öffnet den Status – mit Profilbild fragt ein Menü, was.
-                        Box {
-                            StoryRingAvatar(
-                                avatarPath,
-                                title,
-                                id,
-                                storyRing,
-                                124.dp,
-                                onClick = { if (avatarPath != null) avatarMenu = true else nav.open(StoryViewer(storyKey)) },
-                            )
-                            StoryOrPhotoMenu(
-                                expanded = avatarMenu,
-                                onDismiss = { avatarMenu = false },
-                                onStory = { nav.open(StoryViewer(storyKey)) },
-                                onPhoto = { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
-                            )
-                        }
-                    } else {
-                        Avatar(
-                            avatarPath,
-                            112.dp,
-                            group = group,
-                            name = title,
-                            colorKey = id,
-                            modifier = Modifier.clip(CircleShape).clickable(enabled = avatarPath != null) { avatarPath?.let { nav.open(ImageViewer(it, title)) } },
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
-                    Spacer(Modifier.height(6.dp))
+                    Text(title, fontSize = 26.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                    Spacer(Modifier.height(4.dp))
+                    // Der Hinweis auf das Netz: „über WhatsApp“.
                     NetBadge(networkName)
-                    // Kennungen im Netz: Telefonnummer (formatiert) bzw. Benutzername.
+                    // Kennungen im Netz: Telefonnummer (formatiert) bzw. Benutzername – an der Stelle der MeshUp-Kennung.
                     val shown = phones + identifiers.filter { !it.startsWith("tel:") }.map { it.removePrefix("mailto:") }
                     if (shown.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(shown.joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            shown.joinToString(" · "),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 17.sp,
+                            letterSpacing = 1.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
                     }
                     // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
                     contact?.business?.takeIf { it.isNotBlank() }?.let {
@@ -340,87 +397,99 @@ fun NetInfoScreen(id: String) {
                     if (group) {
                         Text(
                             pluralStringResource(R.plurals.net_info_members, memberCount, memberCount),
-                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
                     conv?.netKind?.takeIf { it == "channel" }?.let {
                         Text(stringResource(R.string.net_channel_read_only), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    // Beschreibung der Gruppe laut Netz (NetChat.topic).
-                    conv?.netTopic?.takeIf { group }?.let { topic ->
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            Text(stringResource(R.string.net_info_description), style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.height(4.dp))
-                            Text(topic, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                    // Info-Text im Netz („About“) samt Datum – bei Steam nur, solange der Kontakt online ist (das Spiel).
-                    val aboutText = contactId?.let { eu.threedns.meshup.networks.NetPresenceRules.about(network, contact?.about, presence[it], settings) }
-                    aboutText?.takeIf { !group }?.let { about ->
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                            Text(stringResource(R.string.net_info_about), style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.height(4.dp))
-                            Text(about, style = MaterialTheme.typography.bodyLarge)
-                            (contact?.aboutAt ?: 0L).takeIf { it > 0 }?.let {
-                                Text(Format.date(it, withYear = true), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    // Wie bei MeshUp-Kontakten: Nachricht, Anrufen, Video, Suchen – Anrufe nur, wo Bridge und Chat sie können.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!group) {
+                            PillAction(Icons.AutoMirrored.Outlined.Chat, stringResource(R.string.contacts_message)) {
+                                if (chat != null) nav.openChat(chat.id) else openChatWith(id, title)
                             }
                         }
+                        if (callChat != null) {
+                            PillAction(Icons.Outlined.Call, stringResource(R.string.contacts_call)) { call(video = false) }
+                            if (networks.canVideoCall(callChat)) {
+                                PillAction(Icons.Outlined.Videocam, stringResource(R.string.video_action)) { call(video = true) }
+                            }
+                        }
+                        if (chat != null) {
+                            PillAction(Icons.Outlined.Search, stringResource(R.string.contacts_search)) { nav.open(Chat(chat.id, search = true)) }
+                        }
+                        if (group && options.invite) {
+                            PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(NetAddMembers(conv.id)) }
+                        }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    NetSecurityCard(networkName, network, Modifier.padding(horizontal = 16.dp))
-                    bridgeName?.let {
-                        Text(
-                            stringResource(R.string.net_info_bridge, it),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
-                        )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            // Info-Text im Netz („About“) samt Datum bzw. Beschreibung der Gruppe laut Netz (NetChat.topic).
+            if (infoText != null) {
+                item(key = "about") {
+                    SettingsGroup(padTop = false) {
+                        val label = stringResource(if (group) R.string.net_info_description else R.string.net_info_about)
+                        val date = (contact?.aboutAt ?: 0L).takeIf { !group && it > 0 }?.let { Format.date(it, withYear = true) }
+                        InfoRow(Icons.Outlined.Info, infoText, if (date != null) "$label · $date" else label)
+                    }
+                }
+            }
+            if (chat != null) {
+                item(key = "media") {
+                    SettingsGroup(padTop = infoText != null) {
+                        MediaStrip(thumbs, mediaTotal, onAll = { nav.open(MediaGallery(chat.id, title)) }) { m ->
+                            if (m.kind == MessageKind.IMAGE) m.mediaPath?.let { nav.open(ImageViewer(it, title, m.id)) } else nav.open(MediaGallery(chat.id, title))
+                        }
+                        InfoRow(
+                            Icons.Outlined.StarOutline,
+                            stringResource(R.string.star_title),
+                            if (starred > 0) "$starred" else stringResource(R.string.star_none),
+                        ) { nav.open(eu.threedns.meshup.ui.nav.Starred(chat.id)) }
                     }
                 }
             }
             item(key = "settings") {
-                // Sprachanruf über die Bridge (Stufe 3) – im Einzelchat bzw. aus der Info eines Kontakts mit Einzelchat.
-                val callChat = (conv ?: dm)?.takeIf { callBridges.isNotEmpty() && networks.canCall(it) }
-                if (callChat != null || conv != null || dm != null || chatForFavorite != null) {
-                    SettingsGroup {
-                        if (callChat != null) {
-                            SettingsRow(
-                                stringResource(R.string.net_call_action, networkName),
-                                icon = Icons.Outlined.Call,
-                                onClick = {
-                                    val error = container.calls.startNetCall(callChat)
-                                    if (error != null) {
-                                        scope.launch { snackbar.showSnackbar(error) }
-                                    } else {
-                                        context.startActivity(eu.threedns.meshup.call.CallActivity.intent(context, null))
-                                    }
-                                },
-                            )
+                SettingsGroup(padTop = infoText != null || chat != null) {
+                    if (chat != null) {
+                        InfoSwitch(
+                            Icons.Outlined.NotificationsOff,
+                            stringResource(R.string.contacts_mute),
+                            stringResource(R.string.contacts_mute_subtitle),
+                            chat.muted,
+                        ) { muted -> scope.launch { repo.setMuted(chat.id, muted) } }
+                    }
+                    // Status des Kontakts stummschalten – rein lokal, wie bei MeshUp-Kontakten.
+                    if (storyKey != null && contact != null) {
+                        InfoSwitch(
+                            Icons.Outlined.DonutLarge,
+                            stringResource(R.string.story_mute_status),
+                            stringResource(R.string.story_mute_status_subtitle),
+                            storyKey in settings.storyMuted,
+                        ) { muted -> scope.launch { container.settings.setStoryMuted(storyKey, muted) } }
+                    }
+                    // Ehrliche Kennzeichnung an der Stelle von „Verschlüsselung“: keine Sicherheitsnummer, kein „verifiziert“.
+                    InfoRow(
+                        Icons.Outlined.Hub,
+                        stringResource(R.string.net_security_title, networkName),
+                        bridgeName?.let { stringResource(R.string.net_info_bridge, it) } ?: stringResource(R.string.net_badge_via, networkName),
+                    ) { securityDialog = true }
+                    if (conv != null) {
+                        // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
+                        InfoSwitch(Icons.Outlined.Archive, stringResource(R.string.net_info_archived, networkName), null, conv.netArchived) {
+                            scope.launch { networks.setChatArchived(conv, it) }
                         }
-                        if (conv != null) {
-                            SettingsSwitch(stringResource(R.string.net_info_mute), null, conv.muted, icon = Icons.Outlined.NotificationsOff) {
-                                scope.launch { repo.setMuted(conv.id, it) }
-                            }
-                            // Im Netz archiviert (MeshUp zeigt den Chat trotzdem in der Liste).
-                            SettingsSwitch(stringResource(R.string.net_info_archived, networkName), null, conv.netArchived, icon = Icons.Outlined.Archive) {
-                                scope.launch { networks.setChatArchived(conv, it) }
-                            }
-                            SettingsRow(stringResource(R.string.export_chat), icon = Icons.Outlined.IosShare, onClick = { chatExport.open() })
-                            // Hintergrund und Sperre gelten nur in MeshUp (nicht im Netz).
-                            eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(conv.id, conv.title.orEmpty(), settingsStyle = true)
-                            eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(conv.id, settingsStyle = true)
-                        } else if (dm != null) {
-                            SettingsRow(stringResource(R.string.net_info_open_chat), icon = Icons.AutoMirrored.Outlined.Chat, onClick = { nav.open(Chat(dm.id)) })
-                        }
-                        chatForFavorite?.let { fav ->
-                            SettingsRow(
-                                stringResource(if (fav.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
-                                icon = if (fav.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                                onClick = { scope.launch { repo.setFavorite(fav.id, !fav.favorite) } },
-                            )
-                        }
+                    }
+                    if (chat != null) {
+                        InfoRow(
+                            if (chat.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                            stringResource(if (chat.favorite) R.string.contacts_remove_from_favorites else R.string.contacts_add_to_favorites),
+                        ) { scope.launch { repo.setFavorite(chat.id, !chat.favorite) } }
+                        // Hintergrund und Sperre gelten nur in MeshUp (nicht im Netz).
+                        eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(chat.id, title)
+                        eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(chat.id)
                     }
                 }
             }
@@ -458,17 +527,19 @@ fun NetInfoScreen(id: String) {
                     }
                 }
             }
-            if (netBlock.options.action) {
-                item(key = "block") {
+            if (chat != null) {
+                item(key = "actions") {
+                    if (conv != null) {
+                        SettingsGroup {
+                            InfoRow(Icons.Outlined.IosShare, stringResource(R.string.export_chat)) { chatExport.open() }
+                        }
+                    }
                     SettingsGroup {
-                        SettingsRow(
-                            netBlockLabel(netBlock, withName = true),
-                            icon = Icons.Outlined.Block,
-                            iconTint = MaterialTheme.colorScheme.error,
-                            titleColor = MaterialTheme.colorScheme.error,
-                            enabled = !netBlock.busy,
-                            onClick = { netBlock.toggle() },
-                        )
+                        val danger = MaterialTheme.colorScheme.error
+                        InfoRow(Icons.Outlined.DeleteSweep, stringResource(R.string.contacts_clear_chat), tint = danger) { confirmClear = true }
+                        if (netBlock.options.action) {
+                            InfoRow(Icons.Outlined.Block, netBlockLabel(netBlock, withName = true), tint = danger) { if (!netBlock.busy) netBlock.toggle() }
+                        }
                     }
                 }
             }
@@ -555,6 +626,52 @@ fun NetInfoScreen(id: String) {
                 }
             }
         }
+        }
+        when {
+            // Querformat zweigeteilt: links das Bild mit Zurück, rechts Name, Aktionen und Einträge.
+            twoPane -> ProfileTwoPane(
+                bar = { ProfileTopBar(title = title, avatarPath = avatarPath, colorKey = id, compact = false, group = group, onBack = { nav.back() }) },
+                image = { header(it) },
+                details = { list(Modifier) },
+            )
+            group -> list(Modifier.padding(padding).consumeWindowInsets(padding))
+            // Kontakt: randlos wie die Kontaktinfo, die Leiste liegt über dem Bild und zeigt nach dem Scrollen Bild und Namen.
+            else -> Box(Modifier.fillMaxSize()) {
+                list(Modifier)
+                ProfileTopBar(title = title, avatarPath = avatarPath, colorKey = id, compact = compact, onBack = { nav.back() })
+            }
+        }
+    }
+
+    if (securityDialog) {
+        AlertDialog(
+            onDismissRequest = { securityDialog = false },
+            title = { Text(stringResource(R.string.net_security_title, networkName)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Bekannte Netze mit Betreiber (WhatsApp/Meta, Snapchat/Snap Inc.); sonst das Netz selbst.
+                    val operator = eu.threedns.meshup.networks.Networks.operatorRes(network)?.let { stringResource(it) } ?: networkName
+                    Text(stringResource(eu.threedns.meshup.networks.Networks.securityTextRes(network), networkName, operator), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.net_security_no_number), style = MaterialTheme.typography.bodyMedium)
+                    bridgeName?.let { Text(stringResource(R.string.net_info_bridge, it), style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { securityDialog = false }) { Text(stringResource(R.string.contacts_close)) } },
+        )
+    }
+    if (confirmClear && chat != null) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.contacts_clear_chat_title)) },
+            text = { Text(stringResource(R.string.contacts_clear_chat_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { repo.clearChat(chat.id) }
+                    confirmClear = false
+                }) { Text(stringResource(R.string.contacts_clear), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.contacts_cancel)) } },
+        )
     }
 
     confirm?.let { c ->
