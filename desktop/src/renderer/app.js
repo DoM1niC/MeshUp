@@ -12,7 +12,7 @@
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
    chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
-   onChatListsEvent, closeChatListEditor, openChatListEditor */
+   onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -4018,14 +4018,13 @@ function deletedSwap(el, it, box) {
  * noch nicht kennt, bleiben unten stehen (MeshDelivery.stillPending) – sonst verschwänden sie kurz.
  */
 function mergeLatest(list) {
-  const pending = MeshDelivery.stillPending(S.msgs, list);
-  if (!list.length) {
-    S.msgs = pending;
-    return;
-  }
-  const from = list[0].time;
-  const ids = new Set(list.map((m) => m.id));
-  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id) && !m.id.startsWith('pending-')), ...list, ...pending];
+  // Ereignis ohne Liste (kaputt): Der Verlauf bleibt, wie er ist.
+  if (!Array.isArray(list)) return true;
+  const r = MeshPartial.latest(S.msgs, list, MeshDelivery.stillPending);
+  S.msgs = r.msgs;
+  // Das Geladene schloss nicht an die Seite an (partial.js): Es gilt nur sie – Älteres kommt lückenlos mit „Ältere laden“.
+  if (!r.joined) S.hasMore = list.length >= PAGE;
+  return r.joined;
 }
 
 /** So viele Chats merkt sich der Wechsel (zuletzt geöffnete); je Chat höchstens so viele Nachrichten. */
@@ -4168,12 +4167,13 @@ async function openChat(id, { reopen = false } = {}) {
     const shown = withMain(() => {
       const had = S.msgs.length > 0;
       if (had && r.messages.length >= PAGE) {
-        mergeLatest(r.messages);
+        // Schließt der gemerkte Verlauf nicht an (zu viel Neues inzwischen), gilt nur die Antwort – wie beim ersten Öffnen.
+        const joined = mergeLatest(r.messages);
         S.hasMore = true;
-      } else {
-        S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
-        S.hasMore = r.messages.length >= PAGE;
+        return joined;
       }
+      S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
+      S.hasMore = r.messages.length >= PAGE;
       return had;
     });
     S.loading = null;
@@ -4768,17 +4768,30 @@ async function send() {
     await api.rpc('send', { chat, text, replyTo, ...threadParams(thread), ...(mentions.length ? { mentions } : {}) });
   } catch (e) {
     toast(t('send_failed', { error: errorText(e) }));
-    S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
-    if (S.open === chat && threadRootNow() === thread) {
-      const box = document.getElementById('input');
-      if (box) {
-        box.value = text;
-        setFieldMentions(box, mentions);
-        autosize(box);
-        composerChanged();
-      }
-      renderMessages();
+    const here = S.open === chat && threadRootNow() === thread;
+    const drop = () => {
+      S.msgs = S.msgs.filter((m) => !(m.id.startsWith('pending-') && m.text === text));
+    };
+    // Die wartende Blase weg – nur in ihrem Chat (inzwischen ein Thread davor: in der Haupt-Timeline dahinter), nicht eine
+    // gleichlautende im Chat, der jetzt offen ist.
+    if (here) drop();
+    else if (S.open === chat && !thread && S.thread) withMain(drop);
+    // Der Text kommt zurück – vor das, was inzwischen im Feld steht (mentions.js restored), statt es zu ersetzen. Ist das Feld
+    // gerade nicht das dieses Chats (anderer Chat offen, Aufnahme, eine Nachricht wird bearbeitet), in seinen Entwurf.
+    const box = here && !S.editing ? document.getElementById('input') : null;
+    if (box) {
+      const r = MeshMentions.restored(text, mentions, box.value, fieldMentions(box));
+      box.value = r.text;
+      setFieldMentions(box, r.mentions);
+      autosize(box);
+      composerChanged();
+    } else {
+      const r = MeshMentions.restored(text, mentions, S.drafts.get(draft) || '', S.draftMentions.get(draft) || []);
+      S.drafts.set(draft, r.text);
+      if (r.mentions.length) S.draftMentions.set(draft, r.mentions);
+      else S.draftMentions.delete(draft);
     }
+    if (here) renderMessages();
   }
 }
 
@@ -4926,6 +4939,9 @@ function onEvent(m) {
     // Neue Verbindung zum Handy (vor ihrem ersten Ereignis): Die nächste Chatliste ist der Rückstau.
     S.notifier.connected(m.since);
     stickersChanged();
+    // Fortschritt aus der vorigen Verbindung gilt nicht mehr (ersetzt, ohne dass „getrennt“ dazwischen ankam).
+    clearSending();
+    storyProgressLost();
   } else if (m.e === 'threadMessages') {
     // Stufe 36: der offene Thread (threadview.js).
     onThreadMessagesEvent(m);
@@ -5015,9 +5031,16 @@ function onState(st) {
   S.session = session;
   refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
-  if (wasConnected && !st.connected) onCallDisconnected();
+  if (wasConnected && !st.connected) {
+    onCallDisconnected();
+    // Was gerade gesendet bzw. auf dem Handy vorbereitet wurde: Dessen Ende erfährt der Computer nicht mehr (media.js, sendview.js).
+    clearSending();
+    storyProgressLost();
+  }
   bootStep(st);
   if (!st.paired) {
+    // Abgemeldet (auch vom Handy aus) mitten in einer Aufnahme: Das Mikrofon bliebe sonst an, bis die Höchstdauer erreicht ist.
+    stopRecording(true);
     S.profile = null;
     S.chats = [];
     S.spaces = [];

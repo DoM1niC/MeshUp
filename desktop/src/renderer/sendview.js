@@ -156,8 +156,11 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       if (e.target instanceof Element && e.target.closest('.ste-text')) return;
       pasteStatusImage(e, (file) => {
         const keep = items[index].caption || caption.value;
-        items[index] = { ...attachment(file), caption: keep, story: items[index].story };
+        const old = items[index];
+        items[index] = { ...attachment(file), caption: keep, story: old.story };
         render();
+        // Erst nach dem Zeichnen: Bis dahin zeigt die Ansicht noch das bisherige Bild.
+        release(old);
       });
     });
   } else {
@@ -173,6 +176,11 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     items[index].mentions = fieldMentions(caption);
   }
 
+  /** Eigene blob:-Adressen eines Teils freigeben (imagefile.js ownedBlobUrls) – er wird nicht mehr gezeigt. */
+  function release(item) {
+    for (const url of MeshImageFile.ownedBlobUrls(item)) URL.revokeObjectURL(url);
+  }
+
   function close() {
     editor?.destroy();
     editor = null;
@@ -182,6 +190,8 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     window.removeEventListener('resize', place);
     document.removeEventListener('keydown', onKey, true);
     overlay.remove();
+    // Gesendet wird aus Bytes bzw. Kennungen (submit) – die Vorschau-Adressen braucht danach niemand mehr.
+    items.forEach(release);
   }
   overlay.closeView = close;
 
@@ -406,7 +416,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
 
   function removeItem(i) {
     if (i === index) leave();
-    items.splice(i, 1);
+    items.splice(i, 1).forEach(release);
     if (i < index) index--;
     render();
   }
@@ -628,6 +638,13 @@ function onStoryTransfer(ev) {
 function onStoryUploadEvent(progress) {
   SP.phone = typeof progress === 'number' ? progress : null;
   if (SP.phone == null && !SP.posting) loadStories();
+  paintStoryProgress();
+}
+
+/** Verbindung zum Handy weg bzw. neu: Vom Vorbereiten dort kommt kein „fertig“ mehr – der Ring bliebe sonst stehen. */
+function storyProgressLost() {
+  if (SP.phone == null) return;
+  SP.phone = null;
   paintStoryProgress();
 }
 

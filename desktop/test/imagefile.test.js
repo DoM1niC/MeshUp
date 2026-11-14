@@ -102,3 +102,20 @@ test('Bild kopieren: nur PNG und JPEG gehen unverändert in die Zwischenablage, 
   assert.equal(F.needsPng('IMAGE/JPEG; q=1'), false);
   for (const mime of ['image/webp', 'image/gif', 'image/bmp', 'image/avif', '', null]) assert.equal(F.needsPng(mime), true, String(mime));
 });
+
+test('Sendeansicht: Nur eigene blob:-Adressen eines Anhangs werden beim Schließen freigegeben', () => {
+  // Eingefügtes Bild (Bytes, eigene Adresse).
+  assert.deepEqual(F.ownedBlobUrls({ bytes: new Uint8Array(1), url: 'blob:app/1' }), ['blob:app/1']);
+  // Datei vom Computer: meshup-media: bzw. im Browser die Adresse des Dateispeichers (Kennung) – bleibt.
+  assert.deepEqual(F.ownedBlobUrls({ token: 'abc', url: 'meshup-media://f/abc' }), []);
+  assert.deepEqual(F.ownedBlobUrls({ token: 'abc', url: 'blob:app/2' }), []);
+  // Zugeschnitten: der Zuschnitt gehört dem Anhang; das Original nur, wenn es selbst eingefügt war.
+  const croppedFile = { bytes: new Uint8Array(1), url: 'blob:app/3', original: { token: 'abc', url: 'blob:app/2' } };
+  assert.deepEqual(F.ownedBlobUrls(croppedFile), ['blob:app/3']);
+  const croppedPaste = { bytes: new Uint8Array(1), url: 'blob:app/5', original: { bytes: new Uint8Array(1), url: 'blob:app/4' } };
+  assert.deepEqual(F.ownedBlobUrls(croppedPaste).sort(), ['blob:app/4', 'blob:app/5']);
+  // Zuschnitt zurückgenommen: Anhang und Original teilen die Adresse – nur einmal.
+  const same = { bytes: new Uint8Array(1), url: 'blob:app/6', original: { bytes: new Uint8Array(1), url: 'blob:app/6' } };
+  assert.deepEqual(F.ownedBlobUrls(same), ['blob:app/6']);
+  for (const nothing of [null, undefined, {}, { url: null }, { bytes: new Uint8Array(1) }]) assert.deepEqual(F.ownedBlobUrls(nothing), []);
+});

@@ -178,6 +178,17 @@ function setSending(chat, value) {
 }
 
 /**
+ * Verbindung zum Handy weg bzw. neu aufgebaut: Was unterwegs war, endet hier – das „fertig“ des Handys (Ereignis „progress“)
+ * kam sonst nie an, und die Karte „Wird vorbereitet …“ blieb in dem Chat für immer stehen. Rechnet das Handy noch um, meldet
+ * es sich nach dem Verbinden mit dem nächsten Fortschritt wieder.
+ */
+function clearSending() {
+  if (!S.sending.size) return;
+  S.sending.clear();
+  renderSendingCard();
+}
+
+/**
  * Die Karte blendet ein und am Ende wieder aus (motion.js). Solange sie steht, werden nur Text und Balken nachgezogen –
  * so gleitet der Balken (vorher wurde er bei jedem Schritt neu gebaut und sprang).
  */

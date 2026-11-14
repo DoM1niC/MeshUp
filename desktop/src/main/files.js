@@ -176,31 +176,72 @@ async function download(session, ref, target, onProgress) {
   const tmp = `${target}.part`;
   const fh = await fsp.open(tmp, 'w');
   let received = 0;
+  let complete = false;
   try {
     let next = 0;
+    let failed = false;
     const worker = async () => {
-      while (next < info.chunks) {
+      while (next < info.chunks && !failed) {
         const index = next++;
-        const r = await session.request('fileChunk', { ...ref, index }, TRANSFER_TIMEOUT_MS);
-        const data = Buffer.from(r.data, 'base64');
-        await fh.write(data, 0, data.length, index * info.chunkSize);
-        received += data.length;
+        try {
+          const r = await session.request('fileChunk', { ...ref, index }, TRANSFER_TIMEOUT_MS);
+          const data = Buffer.from(r.data, 'base64');
+          await fh.write(data, 0, data.length, index * info.chunkSize);
+          received += data.length;
+        } catch (e) {
+          // Die anderen holen nichts mehr nach – die Datei ist ohnehin verloren.
+          failed = true;
+          throw e;
+        }
         onProgress?.(received, info.size);
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL_CHUNKS, Math.max(1, info.chunks)) }, worker));
+    complete = received === info.size;
   } finally {
     await fh.close();
+    // Gescheitert (Verbindung weg, Handy antwortet nicht) oder unvollständig: Die halbe Datei bleibt nicht liegen – sie
+    // steht bei „Speichern unter“ sonst als „….part“ im Ordner des Nutzers.
+    if (!complete) await fsp.rm(tmp, { force: true }).catch(() => {});
   }
-  if (received !== info.size) {
-    await fsp.rm(tmp, { force: true });
-    throw new Error('Datei unvollständig');
-  }
+  if (!complete) throw new Error('Datei unvollständig');
   await fsp.rename(tmp, target);
   return info;
 }
 
 const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
+
+/**
+ * Dateiname vom Handy (letztlich vom Absender) als ein einzelner, harmloser Name im Zielordner: ohne Trenner und
+ * Steuerzeichen, höchstens 120 Zeichen. Ein Name nur aus Punkten („.“, „..“) wäre kein Name, sondern der Ordner selbst bzw.
+ * der darüber – dann „file“.
+ */
+function safeFileName(name) {
+  const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
+  return !safe || /^\.+$/.test(safe) ? 'file' : safe;
+}
+
+/**
+ * Endungen, bei denen „Öffnen“ mit der Standard-App des Systems etwas ausführt, statt es anzuzeigen: Programme, Skripte,
+ * Verknüpfungen, Installationspakete und Abbilder (Windows, macOS, Linux). Solche Dateien kommen von Fremden („Rechnung.pdf.exe“)
+ * – MeshUp startet sie nicht per Klick; speichern lassen sie sich weiter.
+ */
+const RUNS_ON_OPEN = new Set(
+  (
+    'exe com scr pif bat cmd msi msp mst msix msixbundle appx appxbundle appinstaller ps1 ps1xml ps2 ps2xml psc1 psc2 psm1 psd1 ' +
+    'vb vbs vbe js jse ws wsf wsc wsh hta cpl msc lnk url scf inf reg jar jnlp dll sys ocx drv application gadget appref-ms ' +
+    'settingcontent-ms diagcab diagcfg chm hlp ade adp mde mdt bas isp its ins website library-ms search-ms searchconnector-ms ' +
+    'xll wll iso img vhd vhdx ' +
+    'app command tool terminal action workflow scpt scptd applescript pkg mpkg dmg inetloc webloc fileloc prefpane kext service ' +
+    'desktop sh bash zsh csh ksh fish run bin out elf appimage deb rpm flatpakref snap py pyc pyo pyw pyz pl rb php'
+  ).split(' '),
+);
+
+/** Würde das System diese Datei beim „Öffnen“ ausführen? Nach der Endung – Windows übergeht Punkte und Leerzeichen am Ende. */
+function runsOnOpen(name) {
+  const m = /\.([^./\\]+)$/.exec(String(name || '').replace(/[\s.]+$/u, ''));
+  return !!m && RUNS_ON_OPEN.has(m[1].toLowerCase());
+}
 
 /**
  * Datei einer Nachricht vom Handy nach target, in Stücken wie download() – aber schon während des
@@ -598,8 +639,7 @@ class MediaCache {
 
   file(ref, name) {
     const key = crypto.createHash('sha256').update(JSON.stringify(ref)).digest('hex').slice(0, 24);
-    const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
-    return path.join(this.dir, key, safe);
+    return path.join(this.dir, key, safeFileName(name));
   }
 
   async has(file) {
@@ -818,6 +858,8 @@ module.exports = {
   registerScheme,
   LocalFiles,
   MediaCache,
+  safeFileName,
+  runsOnOpen,
   CachedRequests,
   extOf,
   MediaDownload,

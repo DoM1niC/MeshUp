@@ -72,3 +72,64 @@ test('Dateitypen nach Endung', () => {
   assert.equal(mimeOf('Brief.pdf'), 'application/pdf');
   assert.equal(mimeOf('ohne-endung'), 'application/octet-stream');
 });
+
+test('Dateinamen vom Handy: ein harmloser Name im Zielordner – nie der Ordner selbst oder der darüber', () => {
+  const { MediaCache, safeFileName } = require('../src/main/files');
+  assert.equal(safeFileName('Urlaub.jpg'), 'Urlaub.jpg');
+  assert.equal(safeFileName('../../etc/passwd'), '.._.._etc_passwd');
+  assert.equal(safeFileName('a\\b:c\u0000d'), 'a_b_c_d');
+  for (const dots of ['.', '..', '...']) assert.equal(safeFileName(dots), 'file', `„${dots}“ ist kein Dateiname`);
+  assert.equal(safeFileName(''), 'file');
+  assert.equal(safeFileName(null), 'file');
+  assert.equal(safeFileName('x'.repeat(300)).length, 120);
+  const cache = new MediaCache(path.join(os.tmpdir(), 'meshup-cache-test'));
+  for (const name of ['..', '.', '../x', 'ok.pdf']) {
+    const file = cache.file({ message: 'm1' }, name);
+    assert.equal(path.dirname(path.dirname(file)), cache.dir, `„${name}“ bleibt im Ordner der Nachricht`);
+    assert.notEqual(path.basename(file), '..');
+  }
+});
+
+test('„Öffnen“ startet keine Programme, Skripte oder Verknüpfungen', () => {
+  const { runsOnOpen } = require('../src/main/files');
+  for (const name of ['Rechnung.pdf.exe', 'foto.jpg.SCR', 'start.bat', 'x.lnk', 'setup.msi', 'a.ps1', 'b.vbs', 'c.js', 'tool.jar', 'x.desktop', 'run.sh', 'App.AppImage', 'x.command', 'paket.deb', 'bild.dmg']) {
+    assert.equal(runsOnOpen(name), true, name);
+  }
+  // Windows übergeht Punkte und Leerzeichen am Ende des Namens.
+  assert.equal(runsOnOpen('Rechnung.exe.'), true);
+  assert.equal(runsOnOpen('Rechnung.exe . '), true);
+  for (const name of ['Rechnung.pdf', 'foto.jpg', 'video.mp4', 'brief.docx', 'tabelle.xlsx', 'notiz.txt', 'archiv.zip', 'exe', 'ohne-endung', '', null, 'kontakt.vcf']) {
+    assert.equal(runsOnOpen(name), false, String(name));
+  }
+});
+
+test('download: scheitert die Übertragung, bleibt keine halbe Datei („….part“) im Zielordner', async () => {
+  const { download } = require('../src/main/files');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-dl-'));
+  const target = path.join(dir, 'video.mp4');
+  const chunk = Buffer.alloc(1000, 7);
+  const info = { complete: true, size: 5000, chunkSize: 1000, chunks: 5 };
+  const session = (failAt) => ({
+    asked: [],
+    async request(t, params) {
+      if (t === 'fileInfo') return info;
+      this.asked.push(params.index);
+      if (params.index === failAt) throw Object.assign(new Error('Verbindung zum Handy getrennt'), { code: 'DISCONNECTED' });
+      return { data: chunk.toString('base64') };
+    },
+  });
+  const broken = session(2);
+  await assert.rejects(download(broken, { message: 'm1' }, target), /getrennt/);
+  assert.deepEqual(fs.readdirSync(dir), [], 'weder Datei noch „.part“');
+  assert.ok(broken.asked.length < 5 || !broken.asked.includes(4), 'nach dem Fehler holt niemand weiter');
+  // Zu wenig Bytes (ein Stück kürzer als angekündigt): ebenfalls nichts zurücklassen.
+  const short = { asked: [], request: async (t) => (t === 'fileInfo' ? info : { data: chunk.subarray(0, 10).toString('base64') }) };
+  await assert.rejects(download(short, { message: 'm1' }, target), /unvollständig/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  // Und wenn alles kommt: die fertige Datei, ohne „.part“.
+  const seen = [];
+  await download(session(-1), { message: 'm1' }, target, (received, total) => seen.push([received, total]));
+  assert.deepEqual(fs.readdirSync(dir), ['video.mp4']);
+  assert.equal(fs.statSync(target).size, 5000);
+  assert.deepEqual(seen.at(-1), [5000, 5000]);
+});

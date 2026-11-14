@@ -495,13 +495,25 @@ async function cached(ref, name) {
 }
 
 function safeName(name) {
-  return String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
+  return files.safeFileName(name);
 }
 
+/**
+ * Zuletzt über „Speichern unter“ geschriebene Dateien – nur die zeigt „show-file“ im Dateimanager (die Oberfläche kann so
+ * keinen beliebigen Pfad öffnen lassen).
+ */
+const savedPaths = new Set();
+
 /** „Speichern unter“ in „Downloads“; in Tests (MESHUP_SAVE_DIR) ohne Dialog gleich in diesen Ordner. */
-function saveDialog(name) {
-  if (SAVE_DIR) return Promise.resolve({ canceled: false, filePath: path.join(SAVE_DIR, safeName(name)) });
-  return dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+async function saveDialog(name) {
+  const r = SAVE_DIR
+    ? { canceled: false, filePath: path.join(SAVE_DIR, safeName(name)) }
+    : await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+  if (!r.canceled && r.filePath) {
+    savedPaths.add(r.filePath);
+    if (savedPaths.size > 50) savedPaths.delete(savedPaths.values().next().value);
+  }
+  return r;
 }
 
 /** Datei mit der Standard-App öffnen; in Tests (MESHUP_OPEN_LOG) nur aufschreiben. */
@@ -703,7 +715,12 @@ function wireFiles() {
     return { url: streams.url(dl), size: dl.size, received: dl.received, complete: dl.state === 'complete' };
   });
   handle('media-cancel', (_e, ref, name) => streams.cancel(ref, name));
-  handle('open-file', async (_e, ref, name) => openPath(await cached(ref, name)));
+  // Programme, Skripte, Verknüpfungen und Installationspakete startet ein Klick in MeshUp nicht (files.runsOnOpen) – die Datei
+  // kommt von Fremden und trüge hier nicht einmal den Herkunftsvermerk eines Downloads. Speichern geht weiter.
+  handle('open-file', async (_e, ref, name) => {
+    if (files.runsOnOpen(files.safeFileName(name))) throw Object.assign(new Error(texts.FILE_UNSAFE), { code: 'FILE_UNSAFE' });
+    await openPath(await cached(ref, name));
+  });
   // cacheName: unter diesem Namen schon geladen (Status-Video zum Abspielen) – gespeichert wird es unter name.
   handle('save-file', async (_e, ref, name, cacheName) => {
     const r = await saveDialog(name);
@@ -713,8 +730,14 @@ function wireFiles() {
     if ((await cache.has(file)) || streams.isRunning(ref, source)) {
       await fsp.copyFile(await cached(ref, source), r.filePath);
     } else {
-      await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
-      transferEvent({ ref, kind: 'download', done: true });
+      // Auch gescheitert (Verbindung weg) endet die Übertragung für die Oberfläche – ihr Balken an der Nachricht bliebe sonst stehen.
+      let failed = true;
+      try {
+        await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
+        failed = false;
+      } finally {
+        transferEvent({ ref, kind: 'download', done: true, ...(failed ? { failed: true } : {}) });
+      }
     }
     return r.filePath;
   });
@@ -735,7 +758,7 @@ function wireFiles() {
     await openPath(file);
   });
   ipcMain.on('show-file', (_e, file) => {
-    if (typeof file === 'string' && file) shell.showItemInFolder(file);
+    if (typeof file === 'string' && savedPaths.has(file)) shell.showItemInFolder(file);
   });
 
   // Mikrofon für Sprachnachrichten und Anrufe, Kamera und Bildschirm für Videoanrufe – nur für die

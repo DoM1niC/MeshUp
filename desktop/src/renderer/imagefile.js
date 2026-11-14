@@ -103,5 +103,19 @@
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
 
-  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  /**
+   * blob:-Adressen, die einem Anhang der Sendeansicht allein gehören: die eines eingefügten Bildes bzw. des Zuschnitts (Bytes,
+   * ohne Kennung) – auch die des Originals vor dem Zuschneiden. Die Sendeansicht gibt sie beim Schließen frei; sonst hielte
+   * jede ein Bild im Speicher, solange MeshUp läuft. Adressen zu einer Kennung (Datei vom Computer; im Browser gehört die
+   * Adresse dem Dateispeicher und gilt für dieselbe Datei wieder) und meshup-media: bleiben.
+   */
+  function ownedBlobUrls(item) {
+    const out = new Set();
+    for (const part of [item, item?.original]) {
+      if (part && !part.token && typeof part.url === 'string' && part.url.startsWith('blob:')) out.add(part.url);
+    }
+    return [...out];
+  }
+
+  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio, ownedBlobUrls };
 });
