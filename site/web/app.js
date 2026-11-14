@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+b3d63123 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+6feed720 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -4793,6 +4793,15 @@
             return null;
           }
         }
+        /** Alle gemerkten Profilbilder löschen (anderes Handy gekoppelt): Sie gehören zum bisherigen Konto. */
+        async clear() {
+          this.opened = null;
+          this.puts = 0;
+          try {
+            await this.storage?.delete(CACHE_NAME);
+          } catch {
+          }
+        }
         async put(id, blob) {
           if (!_AvatarStore.cacheable(id) || !blob) return;
           try {
@@ -5173,6 +5182,16 @@
           this.save();
           return had;
         }
+        /** Alle Entwürfe weg – auch im localStorage, und zwar gleich (anderes Handy gekoppelt: Die Seite lädt danach neu). */
+        clear() {
+          super.clear();
+          clearTimeout(this.timer);
+          if (this.closed) return;
+          try {
+            localStorage.removeItem(DRAFTS_KEY);
+          } catch {
+          }
+        }
         /**
          * Nichts mehr schreiben – beim Abmelden und wenn ein anderer Tab übernommen hat. Ein Speichern, das noch in den 300 ms
          * wartet (oder eins, das die Oberfläche danach noch auslöst), schrieb die Entwürfe sonst zurück in den localStorage.
@@ -5322,6 +5341,7 @@
           return () => this.listeners.get(name)?.delete(fn);
         }
         emit(name, ...args) {
+          if (this.resetting && name !== "reset") return;
           for (const fn of this.listeners.get(name) || []) {
             try {
               fn(...args);
@@ -5372,8 +5392,11 @@
         wire() {
           const { endpoint, link } = this;
           endpoint.on("pairing", () => this.pushState());
+          this.account = this.store.phone?.key || null;
           endpoint.on("paired", (session) => {
             link.watch([session.phoneKey]);
+            if (this.account && this.account !== session.phoneKey) this.forgetAccount();
+            this.account = session.phoneKey;
           });
           endpoint.on("session", (session) => {
             this.linkState = { state: "connected", since: Date.now() };
@@ -5407,7 +5430,8 @@
           endpoint.on("unlinked", (session) => {
             console.log(`${session.phoneName || "Das Handy"} hat diesen Browser abgemeldet`);
             link.watch([]);
-            this.pushState();
+            this.account = null;
+            this.forgetAccount();
           });
           link.on("state", () => {
             this.pushState();
@@ -5667,6 +5691,32 @@
           }
         }
         // ---------------------------------------------------------------- Abmelden
+        /**
+         * Ein anderes Handy wurde gekoppelt: Was diese Seite vom bisherigen Konto hält, geht – Benachrichtigungen, Entwürfe
+         * (localStorage), ausgewählte und geladene Dateien (blob:-Adressen), gemerkte Profilbilder (Cache Storage). Dann lädt die
+         * Seite neu (Ereignis 'reset', main.js): Das ist der Anfangszustand der Oberfläche samt allem, was sie im Speicher hält;
+         * das neue Handy ist da schon gespeichert und verbindet sich gleich wieder. Bis dahin erfährt die alte Oberfläche nichts mehr.
+         * „Abmelden“ (logout) löscht ohnehin alles und lädt neu.
+         */
+        forgetAccount() {
+          if (this.resetting) return this.resetting;
+          this.closeChatNotes();
+          this.calls.reset();
+          this.drafts.clear();
+          this.drafts.discard();
+          this.local.clear();
+          this.cache.clear();
+          this.icons.clear();
+          this.sosKnown.clear();
+          try {
+            document.title = "MeshUp";
+            navigator.clearAppBadge?.().catch(() => {
+            });
+          } catch {
+          }
+          this.resetting = Promise.allSettled([this.avatars.clear(), Promise.resolve().then(() => this.store.queue)]).then(() => this.emit("reset"));
+          return this.resetting;
+        }
         /** „Abmelden“: dem Handy Bescheid geben, dann alles löschen, was dieser Browser gespeichert hat. */
         async logout() {
           const session = this.endpoint?.session;
@@ -6010,7 +6060,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+b3d63123" : "dev";
+  var VERSION = true ? "0.1.0+6feed720" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6093,6 +6143,7 @@
       tabs.drop();
       location.replace(location.pathname + location.search);
     });
+    client.on("reset", () => location.reload());
     tabs.onTakenOver = () => {
       client.shutdown();
       client.drafts.discard();
@@ -14241,7 +14292,10 @@ t${time}#${count(c.unread)}` : null;
       return open;
     }
   }
-  return Object.freeze({ BACKLOG_MS, MAX_KEYS, ChatNotifier, messageKey, unreadTotal });
+  function accountChanged(known, now) {
+    return known != null && known !== "" && known !== now;
+  }
+  return Object.freeze({ BACKLOG_MS, MAX_KEYS, ChatNotifier, messageKey, unreadTotal, accountChanged });
 });
 
 
@@ -15033,11 +15087,59 @@ function clearSending() {
   S.sending.clear();
   renderSendingCard();
 }
+async function sendVoiceMessage(v) {
+  setSending(v.chat, { label: t("sending_voice"), progress: 0.5 });
+  let sent = false;
+  try {
+    await api.sendVoice(v);
+    sent = true;
+  } catch (err) {
+    S.failedVoice.set(v.chat, MeshDelivery.keepFailed(S.failedVoice.get(v.chat), v));
+    toast(t("send_failed", { error: errorText(err) }));
+  } finally {
+    setSending(v.chat, null);
+  }
+  return sent;
+}
+function retryFailedVoice(chat) {
+  const { first, rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (!first) return;
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  sendVoiceMessage(first);
+}
+function discardFailedVoice(chat) {
+  const { rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  if (chat === S.open) renderSendingCard();
+}
+function failedVoiceCard(chat, list) {
+  const v = list[0];
+  const more = list.length > 1 ? ` (${list.length})` : "";
+  return h(
+    "div",
+    { class: "sc-text sc-failed", role: "status" },
+    h("span", { class: "sc-failed-label" }, `${t("voice_message", { duration: duration(v.durationMs) })}${more} – ${t("not_sent")}`),
+    h(
+      "span",
+      { class: "sc-actions" },
+      h("button", { class: "link-btn", type: "button", disabled: !S.app?.connected, onclick: () => retryFailedVoice(chat) }, t("retry")),
+      h("button", { class: "link-btn", type: "button", onclick: () => discardFailedVoice(chat) }, t("delete"))
+    )
+  );
+}
 function renderSendingCard() {
   const box = document.getElementById("sending-card");
   if (!box) return;
   const s = S.open && S.sending.get(S.open);
   if (!s) {
+    const failed = S.open && S.failedVoice.get(S.open);
+    if (failed?.length) {
+      box.replaceChildren(failedVoiceCard(S.open, failed));
+      MeshMotion.show(box);
+      return;
+    }
     MeshMotion.hide(box, () => box.replaceChildren());
     return;
   }
@@ -15353,17 +15455,12 @@ async function startRecording() {
     const blob = new Blob(chunks, { type: "audio/webm" });
     const data = new Uint8Array(await blob.arrayBuffer());
     setSending(chat, { label: t("sending_voice"), progress: 0.5 });
-    try {
-      const wave = await MeshVoiceWave.analyzeAudio(data.buffer.slice(0)) || MeshVoiceWave.fromFrames(rec.frames);
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
-      if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
-      renderComposer();
-      if (rec.full) toast(t("voice_limit_sent"));
-    } catch (err) {
-      toast(t("send_failed", { error: errorText(err) }));
-    } finally {
-      setSending(chat, null);
-    }
+    const wave = await MeshVoiceWave.analyzeAudio(data.buffer.slice(0)).catch(() => null) || MeshVoiceWave.fromFrames(rec.frames);
+    const sent = await sendVoiceMessage({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
+    if (!sent) return;
+    if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
+    renderComposer();
+    if (rec.full) toast(t("voice_limit_sent"));
   };
   const perFrame = Math.min(samples.length, Math.round(ctx.sampleRate * MeshVoiceWave.FRAME_MS / 1e3));
   rec.timer = setInterval(() => {
@@ -16935,7 +17032,20 @@ function stickerPackEl(m) {
     }
     return out;
   }
-  return Object.freeze({ REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
+  const FAILED_KEEP = 5;
+  function keepFailed(list, item, max = FAILED_KEEP) {
+    return [...Array.isArray(list) ? list : [], item].slice(-max);
+  }
+  function takeFailed(list) {
+    const all = Array.isArray(list) ? list : [];
+    return { first: all[0] ?? null, rest: all.slice(1) };
+  }
+  function editRetry({ message, loading = false, hasMore = false, editing = false, recording = false, field = false, fieldText = "", enter = false }) {
+    if (message ? message.deleted || !message.canEdit : !loading && !hasMore) return "draft";
+    if (!message || editing || recording || !field) return "wait";
+    return enter || !String(fieldText).trim() ? "resume" : "wait";
+  }
+  return Object.freeze({ FAILED_KEEP, keepFailed, takeFailed, editRetry, REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
 });
 
 
@@ -17540,14 +17650,14 @@ function startReply(m) {
   renderComposer();
   document.getElementById("input")?.focus();
 }
-function startEdit(m) {
+function startEdit(m, draft = null) {
   S.replyTo = null;
   S.editing = m;
   renderComposer();
   const input = document.getElementById("input");
   if (input) {
-    input.value = m.text || "";
-    setFieldMentions(input, editMentionsOf(m));
+    input.value = draft ? draft.text : m.text || "";
+    setFieldMentions(input, draft ? draft.mentions : editMentionsOf(m));
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     input.dispatchEvent(new Event("input"));
@@ -17556,15 +17666,53 @@ function startEdit(m) {
 async function saveEdit(raw, mentionsIn = []) {
   const m = S.editing;
   if (!m) return;
+  const view = draftKey();
   S.editing = null;
   renderComposer();
   const { text, mentions } = MeshMentions.trimmed(raw, mentionsIn, raw.length);
   const same = JSON.stringify(mentions) === JSON.stringify(editMentionsOf(m));
-  if (!text || text === (m.text || "").trim() && same) return;
+  if (!text || text === (m.text || "").trim() && same) return resumeFailedEdit();
   try {
     await api.rpc("edit", { message: m.id, text, ...mentions.length || !same ? { mentions } : {} });
   } catch (e) {
     toast(errorText(e));
+    S.failedEdits.set(view, { id: m.id, text, mentions });
+  }
+  resumeFailedEdit();
+}
+function resumeFailedEdit({ enter = false } = {}) {
+  if (!S.failedEdits.size || !S.open) return;
+  const view = draftKey();
+  const f = S.failedEdits.get(view);
+  if (!f) return;
+  const input = document.getElementById("input");
+  const th = S.thread;
+  const action = MeshDelivery.editRetry({
+    message: msgById(f.id),
+    loading: !S.app?.connected || (th ? !!th.loading : S.loading === S.open),
+    hasMore: S.hasMore,
+    editing: !!S.editing,
+    recording: !!S.recording,
+    field: !!input,
+    fieldText: input?.value || "",
+    enter
+  });
+  if (action === "wait") return;
+  S.failedEdits.delete(view);
+  if (action === "resume") {
+    startEdit(msgById(f.id), f);
+    return;
+  }
+  const now = S.editing || !input ? { text: S.drafts.get(view) || "", mentions: S.draftMentions.get(view) || [] } : { text: input.value, mentions: fieldMentions(input) };
+  const r = MeshMentions.restored(f.text, f.mentions, now.text, now.mentions);
+  S.drafts.set(view, r.text);
+  if (r.mentions.length) S.draftMentions.set(view, r.mentions);
+  else S.draftMentions.delete(view);
+  if (input && !S.editing) {
+    input.value = r.text;
+    setFieldMentions(input, r.mentions);
+    autosize(input);
+    composerChanged();
   }
 }
 function deleteDialog(m, ids = [m.id]) {
@@ -24847,6 +24995,7 @@ async function loadThread({ jump = null } = {}) {
     S.msgs = [...list, ...MeshDelivery.stillPending(S.msgs, list)];
     S.hasMore = list.length >= PAGE;
     renderMessages(!jump && !shown);
+    resumeFailedEdit();
     scheduleThreadList();
     if (jump) await jumpInThread(jump);
   } catch (e) {
@@ -24867,6 +25016,7 @@ function closeThread({ toRoot = false } = {}) {
   leaveThread();
   S.restoreScroll = toRoot ? null : th.main.anchor;
   renderConversation();
+  resumeFailedEdit({ enter: true });
   if (S.panel === "threads") renderPanel();
   scheduleThreadList();
   if (toRoot) jumpTo(th.chat, th.root);
@@ -27012,6 +27162,42 @@ function storedChatFilter() {
     return "all";
   }
 }
+const ACCOUNT_KEYS = ["chatFilter", "chatNetFilter", "communityFilter", "callsSeen", "storyOwnSeenUpTo"];
+const ACCOUNT_MARK = "account";
+const ACCOUNT_NONE = "none";
+function noteAccount(key) {
+  const now = key || ACCOUNT_NONE;
+  let known = null;
+  try {
+    known = localStorage.getItem(ACCOUNT_MARK);
+  } catch {
+    return false;
+  }
+  if (!MeshNotify.accountChanged(known, now)) {
+    if (known !== now) storeAccount(now);
+    return false;
+  }
+  for (const k of ACCOUNT_KEYS) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+    }
+  }
+  storeAccount(now);
+  S.filter = "all";
+  S.netFilter = null;
+  S.callsSeen = 0;
+  COMM.filter = "all";
+  S.drafts.clear();
+  S.draftMentions.clear();
+  return true;
+}
+function storeAccount(value) {
+  try {
+    localStorage.setItem(ACCOUNT_MARK, value);
+  } catch {
+  }
+}
 const S = {
   app: null,
   profile: null,
@@ -27060,6 +27246,10 @@ const S = {
   // Erweiterungen (media.js, actions.js, panels.js)
   editing: null,
   sending: /* @__PURE__ */ new Map(),
+  /** Sprachnachrichten, die nicht hinausgingen (media.js): Chat → [{chat, bytes, durationMs, …}] – warten auf „Erneut senden“. */
+  failedVoice: /* @__PURE__ */ new Map(),
+  /** Bearbeitungen, die nicht gespeichert wurden (actions.js): Ansicht (draftKey) → {id, text, mentions}. */
+  failedEdits: /* @__PURE__ */ new Map(),
   downloads: /* @__PURE__ */ new Map(),
   /** Neue Nachrichten unter der sichtbaren Stelle (Zahl am Knopf „Nach unten“). */
   newBelow: 0,
@@ -30059,6 +30249,7 @@ async function openChat(id, { reopen = false } = {}) {
       return;
     }
     renderMessages(!shown);
+    resumeFailedEdit({ enter: !reopen });
     if (first && performance.now() - started > 300) MeshMotion.enter(document.getElementById("messages"), [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.base);
   } catch (e) {
     if (S.loading === id) {
@@ -30200,6 +30391,7 @@ function composerTop() {
       h("button", { class: "icon-btn", title: t("cancel_edit"), onclick: () => {
         S.editing = null;
         renderComposer();
+        resumeFailedEdit();
       } }, icon("close"))
     );
   }
@@ -30535,6 +30727,7 @@ async function send() {
   S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t("you"), senderKey: "", kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [], ...thread ? { thread } : {} }];
   renderComposer();
   renderMessages(true, { animate: true });
+  resumeFailedEdit();
   try {
     await api.rpc("send", { chat, text, replyTo, ...threadParams(thread), ...mentions.length ? { mentions } : {} });
   } catch (e) {
@@ -30735,6 +30928,7 @@ function onState(st) {
   const session = st.connected ? st.link?.since || -1 : null;
   const fresh = !!st.connected && (!wasConnected || session !== S.session);
   S.session = session;
+  noteAccount(st.paired ? st.phone?.key : null);
   refreshRelinkDialog();
   if (wasConnected && !st.connected) {
     onCallDisconnected();
@@ -30799,6 +30993,7 @@ document.addEventListener("keydown", (e) => {
     } else if (S.editing) {
       S.editing = null;
       renderComposer();
+      resumeFailedEdit();
     } else if (S.replyTo) {
       S.replyTo = null;
       renderComposer();

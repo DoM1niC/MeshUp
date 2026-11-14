@@ -3999,6 +3999,17 @@ body:has(.compose-row.recording) .toast {
   font-weight: 600;
 }
 
+/* Sprachnachricht, die nicht hinausging: statt des Balkens „Erneut senden“ und „Löschen“ (media.js failedVoiceCard). */
+.sc-failed {
+  align-items: center;
+}
+
+.sc-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
 .wavy {
   height: 8px;
   border-radius: 4px;
