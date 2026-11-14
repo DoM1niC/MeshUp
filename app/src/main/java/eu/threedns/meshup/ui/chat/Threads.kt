@@ -261,7 +261,7 @@ fun ThreadsScreen(conversationId: String) {
                 onSelect = { filter = it },
             )
             when {
-                threads == null -> Unit
+                threads == null -> eu.threedns.meshup.ui.components.LoadingPlaceholder()
                 shown.isEmpty() -> Text(
                     stringResource(if (filter == 0) R.string.threads_empty else R.string.threads_empty_mine),
                     style = MaterialTheme.typography.bodyLarge,

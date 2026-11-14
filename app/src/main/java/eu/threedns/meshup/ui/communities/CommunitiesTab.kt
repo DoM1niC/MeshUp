@@ -141,8 +141,10 @@ fun CommunitiesTab(vm: CommunitiesViewModel, canCreate: Boolean, onNew: () -> Un
     val messageHits by vm.messageHits.collectAsStateWithLifecycle()
     val hitChats = remember(blocks, active) { CommunityFilter.chatIds(blocks.filter { CommunityFilter.passes(it, active) }) }
     val shownHits = if (query.trim().length < CommunityFilter.MIN_MESSAGE_QUERY) emptyList() else messageHits.filter { it.conversationId in hitChats }
+    val loaded by vm.loaded.collectAsStateWithLifecycle()
     if (blocks.isEmpty() && invites.isEmpty()) {
-        EmptyCommunities(paired, canCreate, onNew)
+        // Noch am Laden: Ladeindikator statt „Noch keine Communitys“, das sonst kurz aufblitzt.
+        if (loaded) EmptyCommunities(paired, canCreate, onNew) else eu.threedns.meshup.ui.components.LoadingPlaceholder()
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {

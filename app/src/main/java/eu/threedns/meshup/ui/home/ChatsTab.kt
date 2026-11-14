@@ -151,6 +151,7 @@ fun ChatsTab(
 ) {
     val nav = LocalNavigator.current
     val chats by vm.chats.collectAsStateWithLifecycle()
+    val chatsLoaded by vm.chatsLoaded.collectAsStateWithLifecycle()
     val typing by vm.typing.collectAsStateWithLifecycle()
     val presence by vm.presence.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -387,7 +388,10 @@ fun ChatsTab(
                 }
             }
         }
-        if (chats.size == lockedRows.size) {
+        if (chats.size == lockedRows.size && !chatsLoaded) {
+            // Noch am Laden: Ladeindikator statt „Noch keine Chats“, das sonst kurz aufblitzt.
+            item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+        } else if (chats.size == lockedRows.size) {
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
         } else if (activeList != null && query.isBlank() && visible.isEmpty()) {
             // Gewählte Liste ohne Chats: gleich zum Hinzufügen.

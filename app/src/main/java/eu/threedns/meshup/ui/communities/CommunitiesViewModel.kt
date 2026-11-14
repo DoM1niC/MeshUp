@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
@@ -32,13 +33,18 @@ import kotlinx.coroutines.flow.stateIn
 class CommunitiesViewModel(c: AppContainer) : ViewModel() {
     private fun <T> stateOf(flow: Flow<T>, initial: T): StateFlow<T> = flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
+    /** Hat die Übersicht schon einmal geladen? Vorher zeigt der Reiter den Ladeindikator statt „Noch keine Communitys“. */
+    private val overviewLoaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = overviewLoaded
+
     val overview: StateFlow<List<NetCommunity.Block>> = stateOf(
         combine(
             c.db.net().observeSpaces(),
             c.repository.sharedChatList,
             c.meshCommunities.observeCommunities(),
             c.meshCommunities.observeGroups(),
-        ) { spaces, rows, mesh, groups -> NetCommunity.overview(spaces, rows, mesh, groups) }.flowOn(Dispatchers.Default),
+        ) { spaces, rows, mesh, groups -> NetCommunity.overview(spaces, rows, mesh, groups) }.flowOn(Dispatchers.Default)
+            .onEach { overviewLoaded.value = true },
         emptyList(),
     )
 

@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -157,9 +158,14 @@ class StoriesViewModel(private val c: AppContainer) : ViewModel() {
      */
     val loadedStories: StateFlow<List<StoryEntity>?> =
         combine(repo.observeAll(), clock) { list, now -> list.filter { it.expiresAt > now } }
+            .onEach { everLoaded.value = true }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
     val stories: StateFlow<List<StoryEntity>> = loadedStories.map { it.orEmpty() }.state(emptyList())
+
+    /** Einmal geladen? Bleibt wahr, auch wenn [loadedStories] verfällt – der Reiter zeigt vorher den Ladeindikator. */
+    private val everLoaded = MutableStateFlow(false)
+    val storiesLoaded: StateFlow<Boolean> = everLoaded
 
     val mine: StateFlow<List<StoryEntity>> = stories.map { list -> list.filter { it.authorKey == myKey } }.state(emptyList())
 

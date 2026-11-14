@@ -113,6 +113,7 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit, selection: Set<Stri
     val container = LocalContainer.current
     val context = LocalContext.current
     val calls by vm.calls.collectAsStateWithLifecycle()
+    val callsLoaded by vm.callsLoaded.collectAsStateWithLifecycle()
     val peers by vm.peers.collectAsStateWithLifecycle()
     val online = peers.map { it.key }.toSet()
     val colors = MeshTheme.chat
@@ -143,7 +144,9 @@ fun CallsTab(vm: HomeViewModel, onMessage: (String) -> Unit, selection: Set<Stri
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp),
             )
         }
-        if (calls.isEmpty()) {
+        if (calls.isEmpty() && !callsLoaded) {
+            item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+        } else if (calls.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.home_no_calls),

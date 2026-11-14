@@ -57,7 +57,9 @@ fun ArchivedChatsScreen() {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val repo = container.repository
-    val chats by repo.sharedChatList.collectAsStateWithLifecycle(emptyList())
+    // null = die Chatliste lädt noch: Ladeindikator statt „Keine archivierten Chats“.
+    val loadedChats by repo.sharedChatList.collectAsStateWithLifecycle(null)
+    val chats = loadedChats.orEmpty()
     val archived = remember(chats) { chats.filter { it.conversation.archived && !it.conversation.locked } }
     val networkNames by container.networks.networkNames.collectAsStateWithLifecycle()
     val voiceHeard by remember { repo.lastVoiceHeard() }.collectAsStateWithLifecycle(emptySet())
@@ -101,7 +103,8 @@ fun ArchivedChatsScreen() {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                item(key = "hint") {
+                if (loadedChats == null) item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+                if (loadedChats != null) item(key = "hint") {
                     Text(
                         stringResource(if (archived.isEmpty()) R.string.home_archived_empty else R.string.home_archived_hint),
                         style = MaterialTheme.typography.bodyMedium,

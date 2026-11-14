@@ -93,6 +93,7 @@ import kotlin.math.min
 fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
     val nav = LocalNavigator.current
     val mine by vm.mine.collectAsStateWithLifecycle()
+    val storiesLoaded by vm.storiesLoaded.collectAsStateWithLifecycle()
     val sections by vm.sections.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     val networks by vm.storyNetworks.collectAsStateWithLifecycle()
@@ -213,7 +214,9 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                 }
             }
         }
-        if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty()) {
+        if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty() && !storiesLoaded) {
+            item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+        } else if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.story_empty),
