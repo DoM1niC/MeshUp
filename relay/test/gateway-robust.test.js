@@ -15,6 +15,8 @@ const path = require('node:path');
 const { KeyPair } = require('../src/noise');
 const { Relay } = require('../src/relay');
 const { Gateway } = require('../src/gateway/gateway');
+const { GatewayState } = require('../src/gateway/store');
+const payload = require('../src/mesh/payload');
 const { FrameType } = require('../src/mesh/securelink');
 const { FakeBridge, SERVER } = require('./fake-bridge');
 const { SimDevice, APP_FEATURES, NETWORKS } = require('./sim-device');
@@ -171,4 +173,137 @@ test('Fremder mit Tunnel: kein Inventar, keine Quittungen, WANT bringt nichts vo
   await back.waitFor((p) => p.$type === 'msg' && /geheim/.test(p.text || ''), 4000, 'wartende Nachricht');
   await until(() => ctx.gw.queue.count(a.key) === 0, 3000, 'quittiert');
   assert.ok(!ctx.gw.peers.session(a.key).known.has(waiting), 'quittierte ID nicht mehr in known');
+});
+
+// ---------------------------------------------------------------- Quittung erst nach dem Schreiben (hot.json)
+
+const netSend = (chatId, txn, text) => ({ $type: 'net-send', chatId, txn, inner: payload.encodePayload({ $type: 'msg', id: txn, sentAt: Date.now(), text }) });
+const hotOutbox = (dir) => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, 'hot.json'), 'utf8')).outbox || {};
+  } catch {
+    return {};
+  }
+};
+
+async function sendSetup(t) {
+  const ctx = await setup(t);
+  const a = device(ctx, { name: 'A' });
+  await pair(ctx, a);
+  const { chatId } = ctx.bridge.setupDm();
+  await a.waitFor((p) => p.$type === 'net-chat' && p.chatId === chatId, 4000, 'Chat');
+  // Die Bridge nimmt gerade nichts an: Die Sendung bleibt in der Ausgangsliste.
+  ctx.bridge.replies['net.send'] = () => ({ error: { code: 'network_error', message: 'gerade nicht', retryable: true } });
+  await wait(350); // Kopplung und Chat sind gespeichert (Zeitgeber von state.save)
+  return { ctx, a, chatId, dataDir: path.join(ctx.dir, 'gw') };
+}
+
+test('Sendung: Quittung erst, wenn sie in hot.json steht – nach einem Absturz gleich danach ist sie beim Neustart noch da', async (t) => {
+  const { ctx, a, chatId, dataDir } = await sendSetup(t);
+  const state = ctx.gw.state;
+  const write = state.writeDurable.bind(state);
+  let written = 0;
+  state.writeDurable = async (file, text) => {
+    await wait(300);
+    await write(file, text);
+    written = Date.now();
+  };
+  let ackedAt = 0;
+  const s = a.send(ctx.B, netSend(chatId, 'txn-dauerhaft', 'hallo'));
+  s.acked.then(() => {
+    ackedAt = Date.now();
+  });
+  await wait(150);
+  assert.equal(ackedAt, 0, 'noch keine Quittung, solange das Schreiben läuft');
+  assert.ok(ctx.gw.state.data.outbox['txn-dauerhaft'], 'in der Ausgangsliste');
+  await s.acked;
+  await wait(10);
+  assert.ok(written && ackedAt >= written, 'Quittung nach dem Schreiben');
+  // „Absturz“ gleich nach der Quittung: der Datenordner, wie er jetzt ist, in einem neuen Gateway.
+  const copy = path.join(ctx.dir, 'absturz');
+  fs.cpSync(dataDir, copy, { recursive: true });
+  assert.ok(hotOutbox(copy)['txn-dauerhaft'], 'steht in hot.json');
+  const again = new Gateway({ dataDir: copy, nodes: [], bridgeSocket: path.join(ctx.dir, 'link.sock'), log: () => {} });
+  assert.equal(again.state.data.outbox['txn-dauerhaft']?.chatId, chatId, 'nach dem Neustart noch in der Ausgangsliste');
+  assert.ok(!fs.readdirSync(dataDir).some((n) => n.endsWith('.tmp')), 'keine temporäre Datei übrig');
+});
+
+test('Sendung: scheitert das Schreiben, gibt es keine Quittung – der erneut geschickte Umschlag wird quittiert, gesendet wird einmal', async (t) => {
+  const { ctx, a, chatId } = await sendSetup(t);
+  const state = ctx.gw.state;
+  const write = state.writeDurable;
+  state.writeDurable = async () => {
+    throw new Error('Platte voll');
+  };
+  let acked = false;
+  const s = a.send(ctx.B, netSend(chatId, 'txn-fehler', 'hallo'));
+  s.acked.then(() => {
+    acked = true;
+  });
+  await until(() => ctx.logs.some((l) => /Zustand nicht gespeichert – keine Quittung \(Platte voll\)/.test(l)), 3000, 'Fehler gemeldet');
+  await wait(100);
+  assert.equal(acked, false, 'keine Quittung');
+  assert.ok(!ctx.gw.seen.get(s.id), 'nicht als zugestellt gemerkt');
+  // Die Platte geht wieder; das Gerät schickt den Umschlag noch einmal (wie die App bei fehlender Quittung).
+  state.writeDurable = write;
+  ctx.bridge.replies['net.send'] = undefined;
+  a.link.send(FrameType.ENVELOPE, s.bytes);
+  await s.acked;
+  await until(() => ctx.bridge.sent.length === 1, 3000, 'bei der Bridge');
+  await wait(200);
+  assert.equal(ctx.bridge.sent.filter((x) => x.txn === 'txn-fehler').length, 1, 'genau eine Sendung im Netz');
+});
+
+test('commitHot: Aufrufe im selben Augenblick teilen sich ein Schreiben; eine Änderung während des Schreibens bekommt ihr eigenes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-gw-commit-${process.pid}-`));
+  try {
+    const st = new GatewayState(dir);
+    const write = st.writeDurable.bind(st);
+    const writes = [];
+    st.writeDurable = async (file, text) => {
+      await wait(50);
+      await write(file, text);
+      writes.push(Object.keys(JSON.parse(text).outbox));
+    };
+    assert.equal(await st.commitHot(), undefined, 'nichts geändert: sofort, kein Schreiben');
+    st.data.outbox = { a: 1 };
+    st.save('hot');
+    const p1 = st.commitHot();
+    st.data.outbox.b = 2;
+    st.save('hot');
+    const p2 = st.commitHot();
+    assert.equal(p1, p2, 'ein gemeinsames Schreiben');
+    await wait(20); // das Schreiben läuft
+    st.data.outbox.c = 3;
+    st.save('hot');
+    const p3 = st.commitHot();
+    await p1;
+    assert.deepEqual(writes, [['a', 'b']]);
+    assert.deepEqual(Object.keys(hotOutbox(dir)), ['a', 'b']);
+    await p3;
+    assert.deepEqual(writes, [['a', 'b'], ['a', 'b', 'c']]);
+    assert.deepEqual(Object.keys(hotOutbox(dir)), ['a', 'b', 'c']);
+    // flush schreibt während eines laufenden commitHot einen neueren Stand: Am Ende steht der neuere da.
+    st.data.outbox.d = 4;
+    st.save('hot');
+    const p4 = st.commitHot();
+    await wait(20);
+    st.data.outbox.e = 5;
+    st.save('hot');
+    st.flush();
+    await p4;
+    assert.deepEqual(Object.keys(hotOutbox(dir)), ['a', 'b', 'c', 'd', 'e']);
+    // Fehler: Promise scheitert, die Änderung steht weiter an und geht mit flush raus.
+    st.writeDurable = async () => {
+      throw new Error('kaputt');
+    };
+    st.data.outbox.f = 6;
+    st.save('hot');
+    await assert.rejects(st.commitHot(), /kaputt/);
+    assert.equal(st.dirty.hot, true);
+    st.close();
+    assert.ok('f' in hotOutbox(dir));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

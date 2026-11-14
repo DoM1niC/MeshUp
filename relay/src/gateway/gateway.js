@@ -1128,7 +1128,19 @@ class Gateway {
         arrivedAt: now,
       });
     } catch (err) {
+      this.processing.delete(id);
       this.log(`Umschlag ${id.slice(0, 8)}: Verarbeitung fehlgeschlagen – keine Quittung (${err.stack || err})`);
+      return;
+    }
+    // Was quittiert wird, steht vorher auf der Platte: Ist der heiße Zustand geändert (eine Sendung in der Ausgangsliste)
+    // oder wird er gerade geschrieben, erst hot.json dauerhaft schreiben (asynchron, gebündelt – store.js commitHot), dann quittieren. Früher
+    // ging die Quittung sofort raus und hot.json erst 200 ms später (im Anruf 2 s): Ein Absturz dazwischen verlor die Sendung.
+    // So lange gilt der Umschlag als in Arbeit (kommt er noch einmal, wird er nicht doppelt verarbeitet).
+    try {
+      if (outcome === 'ack') await this.state.commitHot();
+    } catch (err) {
+      // Nicht quittieren: Das Gerät schickt den Umschlag erneut (die txn macht die Sendung bei der Bridge idempotent).
+      this.log(`Umschlag ${id.slice(0, 8)}: Zustand nicht gespeichert – keine Quittung (${err.message})`);
       return;
     } finally {
       this.processing.delete(id);
