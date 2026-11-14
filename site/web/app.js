@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+21edb07f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+b3d63123 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -4544,6 +4544,7 @@
           PHONE_ERROR: "Something went wrong on your phone",
           FILE_INCOMPLETE: "The file is still being downloaded to your phone — try again in a moment",
           FILE_GONE: "File no longer available",
+          FILE_UNSAFE: "MeshUp doesn’t open programs and scripts directly – save the file instead",
           MEDIA: "Photos and videos",
           TRAY_OPEN: "Open MeshUp",
           TRAY_QUIT: "Quit MeshUp",
@@ -4570,6 +4571,7 @@
           PHONE_ERROR: "Fehler auf dem Handy",
           FILE_INCOMPLETE: "Die Datei wird gerade aufs Handy geladen – gleich noch einmal versuchen",
           FILE_GONE: "Datei nicht mehr verfügbar",
+          FILE_UNSAFE: "Programme und Skripte öffnet MeshUp nicht direkt – die Datei stattdessen speichern",
           MEDIA: "Fotos und Videos",
           TRAY_OPEN: "MeshUp öffnen",
           TRAY_QUIT: "MeshUp beenden",
@@ -6008,7 +6010,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+21edb07f" : "dev";
+  var VERSION = true ? "0.1.0+b3d63123" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -13329,6 +13331,14 @@ window.addEventListener("resize", () => hideEmojiSuggest());
     const out = text.trim().slice(0, maxLength);
     return { text: out, mentions: clean((mentions || []).map((m) => ({ ...m, start: m.start - lead })), out) };
   }
+  function restored(failed, failedMentions, current, currentMentions) {
+    const now = String(current ?? "");
+    if (!now.trim() || now === failed) return { text: failed, mentions: clean(failedMentions || [], failed) };
+    const text = `${failed}
+${now}`;
+    const shift = failed.length + 1;
+    return { text, mentions: clean([...failedMentions || [], ...(currentMentions || []).map((m) => ({ ...m, start: m.start + shift }))], text) };
+  }
   function captionFields(caption, mentions) {
     const r = trimmed(String(caption ?? ""), mentions || [], Number.MAX_SAFE_INTEGER);
     return r.mentions.length ? { caption: r.text, mentions: r.mentions } : { caption: r.text };
@@ -13456,7 +13466,7 @@ window.addEventListener("resize", () => hideEmojiSuggest());
     const list = ranked.map(([, p]) => ({ person: p }));
     return others.length && match(allLabel, q) != null ? [{ person: null }, ...list] : list;
   }
-  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
+  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, restored, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
 });
 
 
@@ -14284,7 +14294,14 @@ t${time}#${count(c.unread)}` : null;
     const h = Number(file?.h) || 0;
     return w > 0 && h > 0 ? Math.min(1.9, Math.max(0.6, w / h)) : 1;
   }
-  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio };
+  function ownedBlobUrls(item) {
+    const out = /* @__PURE__ */ new Set();
+    for (const part of [item, item?.original]) {
+      if (part && !part.token && typeof part.url === "string" && part.url.startsWith("blob:")) out.add(part.url);
+    }
+    return [...out];
+  }
+  return { KIND_FILE, QUALITIES, GIF_INLINE_MAX, isImageMime, isGif, inlineGif, attachmentKind, showsAsImage, fullImage, defaultQuality, copySource, needsPng, ratio, ownedBlobUrls };
 });
 
 
@@ -15010,6 +15027,11 @@ function setSending(chat, value) {
   if (value) S.sending.set(chat, { ...S.sending.get(chat), ...value });
   else S.sending.delete(chat);
   if (chat === S.open) renderSendingCard();
+}
+function clearSending() {
+  if (!S.sending.size) return;
+  S.sending.clear();
+  renderSendingCard();
 }
 function renderSendingCard() {
   const box = document.getElementById("sending-card");
@@ -16965,7 +16987,19 @@ function stickerPackEl(m) {
     }
     return [...out, ...pending];
   }
-  return Object.freeze({ chats, messages });
+  function latest(current, page, stillPending = () => []) {
+    const list = current || [];
+    const incoming = page || [];
+    const pending = stillPending(list, incoming);
+    if (!incoming.length) return { msgs: pending, joined: true };
+    const from = incoming[0].time;
+    const ids = new Set(incoming.map((m) => m.id));
+    const loaded = list.filter((m) => !isPending(m));
+    const joined = !loaded.length || loaded.some((m) => ids.has(m.id) || m.time >= from);
+    const older = joined ? loaded.filter((m) => m.time < from && !ids.has(m.id)) : [];
+    return { msgs: [...older, ...incoming, ...pending], joined };
+  }
+  return Object.freeze({ chats, messages, latest });
 });
 
 
@@ -22463,8 +22497,10 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
       if (e.target instanceof Element && e.target.closest(".ste-text")) return;
       pasteStatusImage(e, (file) => {
         const keep = items[index].caption || caption.value;
-        items[index] = { ...attachment(file), caption: keep, story: items[index].story };
+        const old = items[index];
+        items[index] = { ...attachment(file), caption: keep, story: old.story };
         render();
+        release(old);
       });
     });
   } else {
@@ -22476,6 +22512,9 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     items[index].caption = MeshEmoticons.finishField(caption);
     items[index].mentions = fieldMentions(caption);
   }
+  function release(item) {
+    for (const url of MeshImageFile.ownedBlobUrls(item)) URL.revokeObjectURL(url);
+  }
   function close() {
     editor?.destroy();
     editor = null;
@@ -22485,6 +22524,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     window.removeEventListener("resize", place);
     document.removeEventListener("keydown", onKey, true);
     overlay.remove();
+    items.forEach(release);
   }
   overlay.closeView = close;
   function onKey(e) {
@@ -22690,7 +22730,7 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   }
   function removeItem(i) {
     if (i === index) leave();
-    items.splice(i, 1);
+    items.splice(i, 1).forEach(release);
     if (i < index) index--;
     render();
   }
@@ -22867,6 +22907,11 @@ function onStoryTransfer(ev) {
 function onStoryUploadEvent(progress) {
   SP.phone = typeof progress === "number" ? progress : null;
   if (SP.phone == null && !SP.posting) loadStories();
+  paintStoryProgress();
+}
+function storyProgressLost() {
+  if (SP.phone == null) return;
+  SP.phone = null;
   paintStoryProgress();
 }
 function paintStoryProgress() {
@@ -29895,14 +29940,11 @@ function deletedSwap(el, it, box) {
   });
 }
 function mergeLatest(list) {
-  const pending = MeshDelivery.stillPending(S.msgs, list);
-  if (!list.length) {
-    S.msgs = pending;
-    return;
-  }
-  const from = list[0].time;
-  const ids = new Set(list.map((m) => m.id));
-  S.msgs = [...S.msgs.filter((m) => m.time < from && !ids.has(m.id) && !m.id.startsWith("pending-")), ...list, ...pending];
+  if (!Array.isArray(list)) return true;
+  const r = MeshPartial.latest(S.msgs, list, MeshDelivery.stillPending);
+  S.msgs = r.msgs;
+  if (!r.joined) S.hasMore = list.length >= PAGE;
+  return r.joined;
 }
 const MSG_CACHE_CHATS = 30;
 const MSG_CACHE_MESSAGES = 200;
@@ -30002,12 +30044,12 @@ async function openChat(id, { reopen = false } = {}) {
     const shown = withMain(() => {
       const had = S.msgs.length > 0;
       if (had && r.messages.length >= PAGE) {
-        mergeLatest(r.messages);
+        const joined = mergeLatest(r.messages);
         S.hasMore = true;
-      } else {
-        S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
-        S.hasMore = r.messages.length >= PAGE;
+        return joined;
       }
+      S.msgs = [...r.messages, ...MeshDelivery.stillPending(S.msgs, r.messages)];
+      S.hasMore = r.messages.length >= PAGE;
       return had;
     });
     S.loading = null;
@@ -30497,17 +30539,26 @@ async function send() {
     await api.rpc("send", { chat, text, replyTo, ...threadParams(thread), ...mentions.length ? { mentions } : {} });
   } catch (e) {
     toast(t("send_failed", { error: errorText(e) }));
-    S.msgs = S.msgs.filter((m) => !(m.id.startsWith("pending-") && m.text === text));
-    if (S.open === chat && threadRootNow() === thread) {
-      const box = document.getElementById("input");
-      if (box) {
-        box.value = text;
-        setFieldMentions(box, mentions);
-        autosize(box);
-        composerChanged();
-      }
-      renderMessages();
+    const here = S.open === chat && threadRootNow() === thread;
+    const drop = () => {
+      S.msgs = S.msgs.filter((m) => !(m.id.startsWith("pending-") && m.text === text));
+    };
+    if (here) drop();
+    else if (S.open === chat && !thread && S.thread) withMain(drop);
+    const box = here && !S.editing ? document.getElementById("input") : null;
+    if (box) {
+      const r = MeshMentions.restored(text, mentions, box.value, fieldMentions(box));
+      box.value = r.text;
+      setFieldMentions(box, r.mentions);
+      autosize(box);
+      composerChanged();
+    } else {
+      const r = MeshMentions.restored(text, mentions, S.drafts.get(draft) || "", S.draftMentions.get(draft) || []);
+      S.drafts.set(draft, r.text);
+      if (r.mentions.length) S.draftMentions.set(draft, r.mentions);
+      else S.draftMentions.delete(draft);
     }
+    if (here) renderMessages();
   }
 }
 function onChats(all, lockedHint) {
@@ -30614,6 +30665,8 @@ function onEvent(m) {
   } else if (m.e === "session") {
     S.notifier.connected(m.since);
     stickersChanged();
+    clearSending();
+    storyProgressLost();
   } else if (m.e === "threadMessages") {
     onThreadMessagesEvent(m);
   } else if (m.e === "messages" && m.chat === S.open && S.thread) {
@@ -30683,9 +30736,14 @@ function onState(st) {
   const fresh = !!st.connected && (!wasConnected || session !== S.session);
   S.session = session;
   refreshRelinkDialog();
-  if (wasConnected && !st.connected) onCallDisconnected();
+  if (wasConnected && !st.connected) {
+    onCallDisconnected();
+    clearSending();
+    storyProgressLost();
+  }
   bootStep(st);
   if (!st.paired) {
+    stopRecording(true);
     S.profile = null;
     S.chats = [];
     S.spaces = [];
