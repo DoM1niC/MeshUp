@@ -812,7 +812,7 @@ private fun details(q: MediaQuality, video: Boolean, info: VideoInfo?, originalS
         )
     }
     val i = info ?: return stringResource(R.string.chat_video_analyzing)
-    val fps = String.format(Locale.getDefault(), "%.0f fps", i.fps)
+    val fps = String.format(androidx.compose.ui.platform.LocalConfiguration.current.locales[0], "%.0f fps", i.fps)
     val original = "${i.width}×${i.height} · $fps · ${mbit(i.bitrate)} · ${Format.duration(i.durationMs.toInt())}"
     if (q == MediaQuality.ORIGINAL) {
         return stringResource(if (trimmed) R.string.video_trim_original else R.string.chat_video_unchanged, original)

@@ -491,7 +491,11 @@ private fun NfcHint(status: NfcStatus, sharing: Boolean) {
             modifier = Modifier.weight(1f),
         )
         if (status == NfcStatus.DISABLED) {
-            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text(stringResource(R.string.contacts_turn_on)) }
+            TextButton(onClick = {
+                // Die NFC-Seite kann fehlen (so steht es in der Android-Doku): dann die Funk-Einstellungen – kein Absturz.
+                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
+            }) { Text(stringResource(R.string.contacts_turn_on)) }
         }
     }
 }

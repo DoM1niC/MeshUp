@@ -3,6 +3,8 @@ package eu.threedns.meshup.call
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.media.projection.MediaProjectionManager
@@ -154,6 +156,10 @@ class AndroidCallPlatform(
     private val screenLock = ProximityScreenLock(context)
     private val ringbackTone = RingbackTone()
     private var beeper: ToneGenerator? = null
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+
+    /** Audiofokus des Anrufs, solange der AudioRouter den Tonweg führt – mit Anmeldung bei Android holt ihn Telecom. */
+    private var focus: AudioFocusRequest? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _route = MutableStateFlow(AudioRoute.EARPIECE)
@@ -246,6 +252,7 @@ class AndroidCallPlatform(
         _routes.value = emptyList()
         ringbackTone.stop()
         router.stop()
+        abandonFocus()
         beeper?.release()
         beeper = null
     }
@@ -279,6 +286,8 @@ class AndroidCallPlatform(
         grace?.cancel()
         grace = null
         router.stop()
+        // Ab jetzt hält Android den Fokus für den Anruf.
+        abandonFocus()
         mirror?.cancel()
         mirror = scope.launch {
             combine(session.endpoint, session.endpoints) { endpoint, list -> endpoint to list }.collect { (endpoint, list) ->
@@ -305,6 +314,32 @@ class AndroidCallPlatform(
             }
         }
         router.start(chosen ?: if (wasSystem) _route.value else null)
+        requestFocus()
+    }
+
+    /**
+     * Ohne Anmeldung bei Android (Gerät ohne Telecom, Anmeldung gescheitert) meldet niemand den Anruf als Tonquelle an:
+     * Musik – auch die aus MeshUp – liefe im Gespräch weiter. Vorübergehender Fokus hält sie an; danach spielt sie weiter.
+     */
+    private fun requestFocus() {
+        if (focus != null) return
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            // Der Anruf läuft weiter, auch wenn eine andere App den Fokus nimmt.
+            .setOnAudioFocusChangeListener { }
+            .build()
+        focus = request
+        runCatching { audioManager.requestAudioFocus(request) }.onFailure { Log.w(TAG, "Audiofokus: ${it.message}") }
+    }
+
+    private fun abandonFocus() {
+        focus?.let { request -> runCatching { audioManager.abandonAudioFocusRequest(request) } }
+        focus = null
     }
 
     override fun startSystemCall(call: SystemCall, events: SystemCallEvents) = systemCalls.start(call, events)
@@ -337,6 +372,11 @@ class AndroidCallPlatform(
             context.getSystemService(Vibrator::class.java)
         }
         runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180), -1)) }
+    }
+
+    override fun answerInCallScreen() {
+        runCatching { context.startActivity(CallActivity.intent(context, CallActivity.ACTION_ANSWER)) }
+            .onFailure { Log.w(TAG, "Anrufansicht nicht zu öffnen: ${it.message}") }
     }
 
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio {

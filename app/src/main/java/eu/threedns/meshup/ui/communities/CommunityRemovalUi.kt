@@ -93,7 +93,9 @@ internal fun rememberCommunityRemoval(space: ConversationEntity?, native: Boolea
                     target = null
                     val withGroups = alsoGroups && groups > 0
                     val block = ban
-                    scope.launch {
+                    // Im App-Bereich: Verlässt man die Seite währenddessen, bliebe das Mitglied sonst in einem Teil der Gruppen
+                    // (und eine offene Einladung an ihn bestehen).
+                    container.appScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         if (native) {
                             val n = mesh.removeMember(s.id, m.key, withGroups, block)
                             onMessage(

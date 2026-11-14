@@ -560,6 +560,16 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
             },
         )
         session = secondary
+        // Die Seite wurde schon verlassen, bevor es den Ablauf gab ([dismiss] fand nichts zum Unterbrechen): gleich beenden –
+        // sonst wartete er ohne Ende auf das Hauptgerät, und „Verknüpfen“ ginge bis zum Neustart der App nicht mehr.
+        if (stopped) {
+            secondary.cancel(keep = true)
+            // Lief [dismiss] schon vor dem Start der Engine, läuft sie sonst weiter.
+            if (startedEngine && !c.settings.settings.value.onboarded) {
+                startedEngine = false
+                c.engine.stop()
+            }
+        }
         val states = scope.launch {
             secondary.state.collect {
                 if (it is PairingSecondary.State.Receiving) c.syncWork.progress(WORK_LINK, it.received, it.total)

@@ -135,7 +135,8 @@ fun StickerEditorScreen(uri: String, conversationId: String?, replyTo: String?, 
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val segmenter = remember { SubjectSegmenter(context.applicationContext) }
-    DisposableEffect(segmenter) { onDispose { scope.launch { segmenter.close() } } }
+    // Im App-Bereich: Der Bereich des Bildschirms ist beim Verlassen schon beendet – die Modelle blieben sonst geladen.
+    DisposableEffect(segmenter) { onDispose { container.appScope.launch { segmenter.close() } } }
 
     var source by remember { mutableStateOf<Bitmap?>(null) }
     var failed by remember { mutableStateOf(false) }

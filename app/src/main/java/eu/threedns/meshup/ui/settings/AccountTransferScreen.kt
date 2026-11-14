@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.settings
 
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -79,7 +80,9 @@ import eu.threedns.meshup.util.Strings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -111,24 +114,44 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
 
     val createFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val resolver = context.applicationContext.contentResolver
+        // Die Seite kann neu aufgebaut worden sein, während die Dateiauswahl offen war (Speicher knapp, hell/dunkel): Das
+        // Passwort steht nur im Speicher und ist dann weg – ohne diese Prüfung entstünde eine Kontodatei mit leerem Passwort.
+        if (password.isEmpty() || BackupPassword.problems(password).isNotEmpty() || password != repeat) {
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+                snackbar.showSnackbar(Strings.get(R.string.settings_transfer_export_failed, Strings.get(R.string.settings_transfer_password)))
+            }
+            return@rememberLauncherForActivityResult
+        }
         val secret = password.toCharArray()
         progress = 0f
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)!!.use { out ->
+            var done = false
+            var failure: Exception? = null
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    // „wt“: Ab Android 10 kürzt der Vorgabemodus „w“ eine vorhandene, größere Datei nicht mehr.
+                    resolver.openOutputStream(uri, "wt")!!.use { out ->
                         AccountBackup.export(container, out, secret, includeMedia) { p -> progress = p }
                     }
                 }
-            }.onSuccess {
-                exported = it
+                done = true
+                exported = bytes
                 password = ""
                 repeat = ""
-            }.onFailure {
-                snackbar.showSnackbar(Strings.get(R.string.settings_transfer_export_failed, it.message.toString()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            } finally {
+                secret.fill(' ')
+                progress = null
+                // Fehler oder Abbruch (Seite verlassen): Die Datei ist unvollständig – weg damit, statt sie als Kontodatei liegen zu lassen.
+                if (!done) withContext(NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
             }
-            secret.fill(' ')
-            progress = null
+            // Erst nach dem Aufräumen: showSnackbar kehrt erst zurück, wenn die Meldung wieder weg ist.
+            failure?.let { snackbar.showSnackbar(Strings.get(R.string.settings_transfer_export_failed, it.message.toString())) }
         }
     }
     Scaffold(

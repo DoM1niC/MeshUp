@@ -132,8 +132,9 @@ internal object LocalSocks {
             reply(out, 0)
             client.soTimeout = 0
             val up = upstream
-            handedOff = true // ab hier schließt pump beide Seiten
+            // Nimmt der Pool nichts mehr an (Proxy gerade ausgeschaltet, stop()), schließt finally beide Seiten.
             pool.execute { pump(up.getInputStream(), client.getOutputStream(), client, up) }
+            handedOff = true // ab hier schließt pump beide Seiten
             pump(inp, up.getOutputStream(), up, client)
         } catch (e: Exception) {
             Log.d(TAG, "Weiche: ${e.message}")

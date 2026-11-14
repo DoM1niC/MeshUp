@@ -2,6 +2,7 @@
 <!-- Proxy (net.NetProxy, Settings → Connections → Proxy): English (default). German in values-de. -->
 <resources>
     <string name="proxy_title">Proxy</string>
+    <string name="desktop_error_proxy_local_only">With a proxy, the computer only connects on the same network or via the mesh node</string>
     <string name="proxy_row_off">Off – connections go straight to the internet</string>
     <string name="proxy_row_on">On · %1$s</string>
     <string name="proxy_use">Use proxy</string>

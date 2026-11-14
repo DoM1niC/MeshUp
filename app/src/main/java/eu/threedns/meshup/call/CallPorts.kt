@@ -156,6 +156,12 @@ interface CallPlatform {
      */
     fun videoRequestAlert() = Unit
 
+    /**
+     * Über Android angenommen (Headset, Auto, Uhr), aber das Mikrofon ist noch nicht erlaubt: die Anrufansicht mit
+     * „Annehmen“ öffnen – sie fragt nach der Berechtigung und nimmt dann an.
+     */
+    fun answerInCallScreen() = Unit
+
     /** Ton des Anrufs (Mikrofon und Wiedergabe); null, wo es keinen gibt (Tests). */
     fun newAudio(send: (ByteArray) -> Unit): CallAudio?
 

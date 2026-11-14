@@ -31,6 +31,12 @@ class BackupService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val backups = (application as MeshUpApp).container.backups
         try {
             ServiceCompat.startForeground(this, BackupNotifications.ID, backups.foregroundNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

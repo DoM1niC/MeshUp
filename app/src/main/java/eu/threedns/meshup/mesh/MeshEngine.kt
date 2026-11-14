@@ -292,6 +292,14 @@ class MeshEngine(
      * Tunneln (der Mesh-Node erlaubt 64) Schreiben und Lebenszeichen auf Dispatchers.IO nie verhungern.
      */
     private val readers = Dispatchers.IO.limitedParallelism(READER_THREADS)
+
+    /**
+     * Auch der Handshake liest blockierend – auf einer eigenen Sicht, damit Verbindungen, die nur öffnen und schweigen, nie
+     * alle Threads von Dispatchers.IO belegen (dort laufen Schreiben, Lebenszeichen und die übrige App). Eingehende sind
+     * zusätzlich begrenzt ([inboundHandshakes]), so bleibt immer Platz für die, die wir selbst aufbauen.
+     */
+    private val handshakes = Dispatchers.IO.limitedParallelism(HANDSHAKE_THREADS)
+    private val inboundHandshakes = HandshakeGate(MAX_INBOUND_HANDSHAKES, MAX_INBOUND_HANDSHAKES_PER_HOST)
     private val envelopes = db.envelopes()
     private val tombstones = db.tombstones()
 
@@ -568,6 +576,15 @@ class MeshEngine(
             result?.complete(null)
             return
         }
+        // Eingehend: nur begrenzt viele Handshakes zugleich, im WLAN auch je Adresse – der Rest wird gleich geschlossen (die
+        // Gegenseite versucht es wieder). Über einen Mesh-Node kommen alle Tunnel von dessen Adresse: dort nur die Gesamtzahl.
+        val gateHost = if (kind == TransportKind.LAN) stream.remoteHost else null
+        if (!initiator && !inboundHandshakes.enter(gateHost)) {
+            Log.d(TAG, "Zu viele eingehende Handshakes – ${stream.description} abgewiesen")
+            runCatching { stream.close() }
+            result?.complete(null)
+            return
+        }
         // Blockierendes I/O lässt sich nur durch Schließen abbrechen.
         val watchdog = scope.launch {
             delay(HANDSHAKE_TIMEOUT_MS)
@@ -576,7 +593,7 @@ class MeshEngine(
         val link = try {
             // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info (sie folgt per ABOUT, nur an wen sie sehen darf).
             val hello = callbacks.currentHello().let { if (initiator) it else it.copy(about = "", aboutHidden = true) }
-            runInterruptible {
+            runInterruptible(handshakes) {
                 SecureLink.handshake(stream, device, hello, initiator) { remote ->
                     refuses(remote.toHex()).also { if (it) noteRefused(remote.toHex(), remote, stream, kind) }
                 }
@@ -588,6 +605,7 @@ class MeshEngine(
             return
         } finally {
             watchdog.cancel()
+            if (!initiator) inboundHandshakes.leave(gateHost)
         }
 
         val key = link.remoteKey.toHex()
@@ -928,6 +946,9 @@ class MeshEngine(
         /** Wann zuletzt etwas auf die Leitung ging (auch PING und PONG). */
         @Volatile var lastSent = clock()
 
+        /** Wann zuletzt ein Stück eines großen Frames hinausging ([SecureLink.onChunkSent]); 0 = nie. */
+        @Volatile var lastChunkSent = 0L
+
         /** Wann zuletzt ein PING rausging (Lebenszeichen, Nachfrage). */
         @Volatile var lastPing = 0L
 
@@ -1031,6 +1052,10 @@ class MeshEngine(
 
     private suspend fun run(s: Session) {
         if (inCall(s)) s.link.setRealtime(true)
+        // Ein großer Frame über eine langsame Leitung braucht länger als die Antwortfrist: Jedes angekommene (geprüfte) Stück
+        // ist ein Lebenszeichen der Gegenseite, jedes hinausgegangene schiebt das Trennen auf (das PING wartet dahinter).
+        s.link.onChunkReceived = { s.lastReceived = clock() }
+        s.link.onChunkSent = { s.lastChunkSent = clock() }
         val writer = scope.launch {
             // Video und der übrige Verkehr wechseln sich ab, damit keiner den anderen aushungert.
             var videoTurn = true
@@ -1099,8 +1124,12 @@ class MeshEngine(
                 val call = inCall(s)
                 val dead = if (call) minOf(LinkTiming.CALL_DEAD_MS, profile.deadAfterMs) else profile.deadAfterMs
                 val state = LinkTiming.State(s.lastReceived, s.lastSent, s.lastPing, s.quietProbeAt)
+                // Die Nachfrage wartet noch hinter einem großen Frame, der gerade hinausgeht: nicht trennen, solange er vorankommt.
+                var writing = false
                 when (LinkTiming.check(now, state, profile, pinger, dead)) {
-                    LinkTiming.Action.CLOSE -> {
+                    LinkTiming.Action.CLOSE -> if (LinkTiming.writing(now, s.lastChunkSent)) {
+                        writing = true
+                    } else {
                         Log.i(TAG, "${s.shortId} antwortet nach Stille nicht (${s.kind.label}) — Verbindung getrennt")
                         s.close()
                         break
@@ -1121,11 +1150,17 @@ class MeshEngine(
                     continue
                 }
                 s.callWatchSince = 0
+                if (writing) {
+                    // Die Frist der Nachfrage ist schon um (nextCheck läge in der Vergangenheit): in festen Schritten wieder prüfen.
+                    s.awaitPoke(WRITING_TICK_MS)
+                    continue
+                }
                 // Umschläge gesendet, seitdem aber nichts gehört: nachfragen, statt bis zum Keepalive
                 // ins Leere zu schreiben. Danach übernimmt der Mesh-Node oder ein Push weckt.
                 val sent = s.lastEnvelopeSent
                 if (sent > s.lastReceived && now - sent > SEND_PROBE_MS) {
-                    if (!isAlive(s)) {
+                    // Auch hier: Geht gerade der nächste große Frame hinaus, wartet das PING dahinter – dann weiter nachfragen.
+                    if (!isAlive(s) && !LinkTiming.writing(clock(), s.lastChunkSent)) {
                         Log.i(TAG, "${s.shortId} antwortet nicht mehr (${s.kind.label}) — Verbindung getrennt")
                         s.close()
                         break
@@ -1911,6 +1946,16 @@ class MeshEngine(
 
         /** Threads für das blockierende Lesen (siehe [readers]) – mehr als Tunnel am Mesh-Node erlaubt sind. */
         private const val READER_THREADS = 256
+
+        /** Threads für blockierende Handshakes ([handshakes]) – doppelt so viele, wie eingehend zugleich laufen dürfen. */
+        private const val HANDSHAKE_THREADS = 64
+
+        /** Eingehende Handshakes zugleich: insgesamt und je WLAN-Adresse (zwei Profile auf einem Gerät teilen sich eine). */
+        private const val MAX_INBOUND_HANDSHAKES = 32
+        private const val MAX_INBOUND_HANDSHAKES_PER_HOST = 6
+
+        /** Solange ein großer Frame hinausgeht und die Nachfrage dahinter wartet: so oft wieder prüfen. */
+        private const val WRITING_TICK_MS = 1_000L
 
         /** So viel Tiefschlaf seit der letzten Prüfung gilt als „das Handy hat geschlafen“ (nur fürs Log). */
         private const val SLEEP_GAP_MS = 5_000L

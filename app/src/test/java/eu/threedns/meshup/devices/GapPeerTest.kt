@@ -358,6 +358,28 @@ class GapPeerTest {
     }
 
     @Test
+    fun anUnansweredRoundExpiresAndNoLongerBlocksEitherDevice() {
+        val w = Wire()
+        w.a.add(msg("1"))
+        w.b.add(msg("2"))
+        // A (kleinerer Schlüssel) beginnt, die Zusammenfassung geht verloren (Verbindung gerissen).
+        runBlocking { w.peerA.start(false) }
+        w.toB.clear()
+        assertTrue(w.peerA.waiting)
+        // Solange As Runde offen ist, gilt sie: Bs Zusammenfassung bleibt unbeantwortet.
+        w.round(fromA = false)
+        assertTrue(w.sentToB.none { it.t == GapProtocol.Type.DIFF })
+        now += GapRules.ROUND_TIMEOUT_MS
+        assertFalse(w.peerA.waiting)
+        assertFalse(w.peerB.waiting)
+        // Danach antwortet A wieder auf die Runde von B.
+        w.round(fromA = false)
+        assertEquals(1, w.sentToB.count { it.t == GapProtocol.Type.DIFF })
+        assertEquals(setOf("1", "2"), w.a.messages.keys)
+        assertEquals(setOf("1", "2"), w.b.messages.keys)
+    }
+
+    @Test
     fun expiredMessagesAreNotCompared() {
         val w = Wire()
         w.a.add(msg("gone").copy(expiresAt = now - 1), msg("stays").copy(expiresAt = now + day))

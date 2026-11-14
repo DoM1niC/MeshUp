@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import eu.threedns.meshup.ui.chat.recreatingActivity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -119,12 +120,17 @@ fun NetLoginScreen(bridgeKey: String, network: String, flow: String?, override: 
         networks.startLogin(bridgeKey, network, f, override)
     }
 
+    // Zurück aus dem gespeicherten Zustand, aber der Vorgang ist weg (App wurde inzwischen beendet): von vorn statt ewig „Warten“.
+    LaunchedEffect(Unit) { if (started && networks.logins.value[bridgeKey] == null) started = false }
     // Ein Flow schon vorgegeben (z. B. „Neu verbinden“ mit dem bisherigen): gleich los.
     LaunchedEffect(flow) { if (flow != null && !started) start(flow) }
     // Nennt die Bridge nur eine Anmeldung (etwa Snapchat: über die Webseite), gibt es nichts zu wählen – gleich los.
     LaunchedEffect(flows) { if (flow == null && !started && flows.size == 1) start(flows.single().id) }
     // Verlassen ohne Abschluss bricht den Vorgang ab – ein bestehender Login der Bridge bleibt unberührt.
-    DisposableEffect(Unit) { onDispose { if (!currentDone) networks.cancelLogin(bridgeKey) } }
+    // Wird nur die Aktivität neu aufgebaut (Dunkelmodus, Schriftgröße, Sprache, Tastatur), läuft er weiter: Der gezeigte Code
+    // gilt noch, und „started“ kommt aus dem gespeicherten Zustand zurück.
+    val context = LocalContext.current
+    DisposableEffect(Unit) { onDispose { if (!currentDone && !context.recreatingActivity()) networks.cancelLogin(bridgeKey) } }
 
     Scaffold(
         topBar = {

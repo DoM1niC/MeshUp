@@ -63,6 +63,7 @@ import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.contacts.formatShortId
 import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.EditProfile
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.util.Strings
@@ -100,8 +101,23 @@ fun EditProfileScreen() {
                         TextButton(enabled = name.text.isNotBlank(), onClick = {
                             saving = true
                             scope.launch {
-                                container.repository.updateProfile(name.text, about.text, avatar, banner)
-                                nav.back()
+                                // Bilder schreiben kann scheitern (Speicher voll): Hinweis statt Absturz, die Eingaben bleiben.
+                                val saved = try {
+                                    container.repository.updateProfile(name.text, about.text, avatar, banner)
+                                    true
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    android.util.Log.w("EditProfile", "Profil nicht gespeichert", e)
+                                    false
+                                }
+                                if (saved) {
+                                    // Inzwischen selbst zurückgegangen (die Seite fährt noch hinaus): nicht noch eine Seite schließen.
+                                    if (nav.backStack.lastOrNull() == EditProfile) nav.back()
+                                } else {
+                                    saving = false
+                                    snackbar.showSnackbar(Strings.get(R.string.chat_save_failed))
+                                }
                             }
                         }) { Text(stringResource(R.string.settings_save)) }
                     }

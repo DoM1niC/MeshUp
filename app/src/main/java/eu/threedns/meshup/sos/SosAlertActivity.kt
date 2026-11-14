@@ -43,6 +43,11 @@ class SosAlertActivity : ComponentActivity() {
             finish()
             return
         }
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            finish()
+            return
+        }
         val container = (application as MeshUpApp).container
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()

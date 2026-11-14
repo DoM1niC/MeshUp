@@ -161,7 +161,6 @@ import eu.threedns.meshup.ui.theme.MeshTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.produceState
@@ -232,6 +231,40 @@ private fun rememberChatItems(
 }
 
 /**
+ * Gemerkte Nachricht des Eingabefelds (Antworten, Bearbeiten): die Zeile im Speicher, ihre ID gespeichert. Nach einem Neuaufbau
+ * der Activity holt [load] die Zeile zurück; gibt es sie nicht mehr, verfällt die ID ([onLost]).
+ */
+private class SavedRow(private val id: androidx.compose.runtime.MutableState<String?>, private val row: androidx.compose.runtime.MutableState<MessageRow?>) {
+    operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): MessageRow? = row.value
+
+    operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: MessageRow?) {
+        row.value = value
+        id.value = value?.message?.id
+    }
+}
+
+@Composable
+private fun rememberSavedRow(load: suspend (String) -> MessageRow?, onLost: () -> Unit = {}): SavedRow {
+    val id = rememberSaveable { mutableStateOf<String?>(null) }
+    val row = remember { mutableStateOf<MessageRow?>(null) }
+    val lost by androidx.compose.runtime.rememberUpdatedState(onLost)
+    LaunchedEffect(Unit) {
+        val wanted = id.value ?: return@LaunchedEffect
+        if (row.value != null) return@LaunchedEffect
+        val found = runCatching { load(wanted) }.getOrNull()
+        // Inzwischen neu gewählt oder verworfen: Das gilt.
+        if (row.value != null || id.value != wanted) return@LaunchedEffect
+        if (found != null) {
+            row.value = found
+        } else {
+            id.value = null
+            lost()
+        }
+    }
+    return remember(id, row) { SavedRow(id, row) }
+}
+
+/**
  * Ein Chat – bzw. mit [threadRoot] ein Thread darin (data.Threads, wie bei Element): derselbe Bildschirm als Unterchat mit
  * derselben Timeline und Eingabeleiste, Kopf „Thread“ mit dem Chatnamen, oben die Wurzel, darunter „N Antworten“.
  */
@@ -247,6 +280,7 @@ fun ChatScreen(
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val clipboard = LocalClipboard.current
     val vm: ChatViewModel = viewModel(key = conversationId + (threadRoot?.let { "/thread/$it" } ?: "")) {
         ChatViewModel(container, conversationId, threadRoot)
@@ -355,8 +389,11 @@ fun ChatScreen(
     eu.threedns.meshup.ui.components.ObserveUserText(input) { vm.onTextChanged(it) }
     var emojiPanel by rememberSaveable { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    var replyTo by remember { mutableStateOf<MessageRow?>(null) }
-    var editing by remember { mutableStateOf<MessageRow?>(null) }
+    // Antwort bzw. Bearbeitung: Die ID übersteht einen Neuaufbau der Activity (hell/dunkel, Sprache, Neustart des Prozesses)
+    // wie der Text im Feld – sonst ginge die Bearbeitung danach als neue Nachricht raus bzw. die Antwort ohne Zitat.
+    var replyTo by rememberSavedRow({ vm.rowOf(it) })
+    // Bearbeitete Nachricht nicht mehr da: Ihr Text im Feld soll nicht als neue Nachricht rausgehen.
+    var editing by rememberSavedRow({ vm.rowOf(it) }, onLost = { input.set("") })
     val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var selection by remember { mutableStateOf(setOf<String>()) }
     var recordMode by remember { mutableStateOf(RecordMode.IDLE) }
@@ -411,8 +448,9 @@ fun ChatScreen(
         onPauseOrDispose {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) activity?.setLocusContext(null, null)
             vm.onHidden()
-            // Entwurf samt Erwähnungen (in Gruppen per „@“ gewählt).
-            vm.saveDraft(input.text, input.mentions)
+            // Entwurf samt Erwähnungen (in Gruppen per „@“ gewählt) – nicht beim Bearbeiten: Im Feld steht dann der Text der
+            // alten Nachricht, kein Entwurf (der gespeicherte bleibt, wie er war).
+            if (editing == null) vm.saveDraft(input.text, input.mentions)
             if (vm.isRecording) {
                 vm.stopRecording(send = false, replyTo = null)
                 recordMode = RecordMode.IDLE
@@ -871,7 +909,7 @@ fun ChatScreen(
             }
         },
         onStartGroup = {
-            if (groupCallsOff) scope.launch { snackbar.showSnackbar(context.getString(R.string.group_calls_off_hint)) } else groupCallDialog = true
+            if (groupCallsOff) scope.launch { snackbar.showSnackbar(resources.getString(R.string.group_calls_off_hint)) } else groupCallDialog = true
         },
         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
     )
@@ -1691,10 +1729,10 @@ fun ChatScreen(
                                                                 // als Videoanruf, wo die Bridge Video kann.
                                                                 isNetwork && netCallable -> scope.launch { confirmCall = netVideoCallable && vm.wasVideoCall(m.id) }
                                                                 isNetwork -> scope.launch {
-                                                                    snackbar.showSnackbar(context.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
+                                                                    snackbar.showSnackbar(resources.getString(R.string.net_call_back_hint, netLabel.orEmpty()))
                                                                 }
                                                                 !isGroup -> scope.launch { confirmCall = vm.wasVideoCall(m.id) }
-                                                                groupCallsOff -> scope.launch { snackbar.showSnackbar(context.getString(R.string.group_calls_off_hint)) }
+                                                                groupCallsOff -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.group_calls_off_hint)) }
                                                                 else -> groupCallDialog = true
                                                             }
                                                         },
@@ -2613,10 +2651,8 @@ fun ChatScreen(
                         vanishing = vanishing + ids
                         selection = emptySet()
                         deleteDialog = false
-                        scope.launch {
-                            delay(VANISH_MS.toLong())
-                            vm.delete(ids, forEveryone = false)
-                        }
+                        // Im ViewModel (App-Bereich): Wer den Chat in dieser Zeit verlässt, löscht trotzdem.
+                        vm.delete(ids, forEveryone = false, delayMs = VANISH_MS.toLong())
                     }) { Text(stringResource(R.string.chat_delete_for_me), color = MaterialTheme.colorScheme.primary) }
                 }
             },

@@ -122,7 +122,7 @@ private enum class Tab(@StringRes val label: Int, val icon: ImageVector, val sel
 fun HomeScreen() {
     val container = LocalContainer.current
     val sosEnabled by remember { container.settings.settings.map { it.sosEnabled }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(container.settings.settings.value.sosEnabled)
+        .collectAsStateWithLifecycle(remember { container.settings.settings.value.sosEnabled })
     val nav = LocalNavigator.current
     val vm: HomeViewModel = viewModel { HomeViewModel(container) }
     val chats by vm.chats.collectAsStateWithLifecycle()
@@ -136,7 +136,7 @@ fun HomeScreen() {
     val liveLocations by vm.liveLocations.collectAsStateWithLifecycle()
     // Das eigene Profilbild steht im Status, im Menü und in Chats: gleich in den Speicher, dann ist es dort sofort da.
     val ownAvatar by remember { container.settings.profile.map { it.avatarPath }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(container.settings.profile.value.avatarPath)
+        .collectAsStateWithLifecycle(remember { container.settings.profile.value.avatarPath })
     LaunchedEffect(ownAvatar) { ownAvatar?.let { eu.threedns.meshup.ui.components.AvatarImages.load(it, OWN_AVATAR_PX) } }
     var storySheet by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }

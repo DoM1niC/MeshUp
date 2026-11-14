@@ -252,8 +252,22 @@ private fun ProfileStep(onNext: () -> Unit) {
             onClick = {
                 saving = true
                 scope.launch {
-                    container.repository.updateProfile(name, "", avatar, ImageEdit.Keep)
-                    onNext()
+                    // Das Profilbild wird als Datei geschrieben (Speicher voll …): melden und noch einmal versuchen lassen statt abstürzen.
+                    val saved = try {
+                        container.repository.updateProfile(name, "", avatar, ImageEdit.Keep)
+                        true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("Onboarding", "Profil nicht gespeichert", e)
+                        false
+                    }
+                    if (saved) {
+                        onNext()
+                    } else {
+                        saving = false
+                        android.widget.Toast.makeText(container.app, R.string.chat_save_failed, android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             },
             colors = ButtonDefaults.buttonColors(containerColor = colors.fab, contentColor = colors.onFab),

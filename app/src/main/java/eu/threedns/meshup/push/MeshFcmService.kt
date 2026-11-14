@@ -19,13 +19,14 @@ import eu.threedns.meshup.MeshUpApp
  */
 class MeshFcmService : FirebaseMessagingService() {
     private val main = Handler(Looper.getMainLooper())
-    private val push get() = (application as MeshUpApp).container.push
+    /** null, solange die App nicht läuft (eigene Identität unlesbar, MeshUpApp.identityProblem) – dann gibt es keinen Container. */
+    private val push get() = (application as MeshUpApp).takeIf { it.ready }?.container?.push
 
     // Veraltet seit firebase-messaging 25 zugunsten von onRegistered – das gibt es nur mit neuen Play-Diensten
     // und nicht mit microG (siehe FirebaseFcmBackend).
     @Deprecated("Bewusst weiter genutzt, siehe FirebaseFcmBackend")
     override fun onNewToken(token: String) {
-        main.post { push.onFcmToken(token) }
+        main.post { push?.onFcmToken(token) }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -33,7 +34,7 @@ class MeshFcmService : FirebaseMessagingService() {
         if (message.priority != message.originalPriority) {
             Log.i(TAG, "FCM-Weckruf mit herabgestufter Priorität (${message.originalPriority} → ${message.priority})")
         }
-        main.post { push.onFcmMessage() }
+        main.post { push?.onFcmMessage() }
     }
 
     private companion object {

@@ -651,7 +651,11 @@ fun CommunityScreen(id: String) {
             confirmButton = {
                 TextButton(onClick = {
                     deleting = false
-                    scope.launch { if (!mesh.dissolve(id)) snackbar.showSnackbar(Strings.get(R.string.community_delete_failed)) }
+                    // Im App-Bereich: „Zurück“ währenddessen bricht nicht zwischen „hier aufgelöst“ und der Nachricht an die
+                    // Mitglieder ab – sonst bliebe die Community bei allen anderen bestehen, und noch einmal ginge es nicht.
+                    container.appScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        if (!mesh.dissolve(id)) snackbar.showSnackbar(Strings.get(R.string.community_delete_failed))
+                    }
                 }) { Text(stringResource(R.string.community_delete_confirm), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.community_cancel)) } },
@@ -678,9 +682,11 @@ fun CommunityScreen(id: String) {
                 TextButton(onClick = {
                     leaving = false
                     val groupsToo = alsoGroups
-                    scope.launch {
+                    // Im App-Bereich: „Zurück“ währenddessen bricht das Verlassen nicht mittendrin ab (sonst wäre man nur aus
+                    // einem Teil der Gruppen heraus). Danach nur schließen, wenn diese Seite noch oben liegt.
+                    container.appScope.launch(kotlinx.coroutines.Dispatchers.Main.immediate) {
                         mesh.leave(id, groupsToo)
-                        nav.back()
+                        if (nav.backStack.lastOrNull() == eu.threedns.meshup.ui.nav.Community(id)) nav.back()
                     }
                 }) { Text(stringResource(R.string.community_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },

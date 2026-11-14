@@ -49,9 +49,12 @@ object CardReader {
         parse(text, kind)?.also { cache.put(fileKey(fileId), it) }
     }
 
-    fun parse(text: String, kind: Int): ParsedCard? = when (kind) {
-        MessageKind.CONTACT -> VCard.parse(text).takeIf { it.isNotEmpty() }?.let { ParsedCard(kind, text, contacts = it) }
-        MessageKind.EVENT -> ICal.parse(text, CardPhotos::windowsZone).singleOrNull()?.let { ParsedCard(kind, text, event = it) }
-        else -> null
-    }
+    /** Fremder Text: Was sich nicht lesen lässt, ist keine Karte (null) – nie eine Ausnahme, sie beendete die Anzeige des Chats. */
+    fun parse(text: String, kind: Int): ParsedCard? = runCatching {
+        when (kind) {
+            MessageKind.CONTACT -> VCard.parse(text).takeIf { it.isNotEmpty() }?.let { ParsedCard(kind, text, contacts = it) }
+            MessageKind.EVENT -> ICal.parse(text, CardPhotos::windowsZone).singleOrNull()?.let { ParsedCard(kind, text, event = it) }
+            else -> null
+        }
+    }.getOrNull()
 }

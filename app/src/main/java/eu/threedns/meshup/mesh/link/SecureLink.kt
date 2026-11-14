@@ -150,6 +150,17 @@ class SecureLink private constructor(
 
     val description: String get() = stream.description
 
+    /**
+     * Fortschritt mitten in einem großen Frame: ein Stück (nicht das letzte) ist angekommen und geprüft bzw. hinausgegangen.
+     * Über eine langsame Leitung dauert ein Umschlag von 768 KB länger als die Antwortfrist der Lebenszeichen – ohne das gälte
+     * die Verbindung währenddessen als tot (MeshEngine). Kommen im Lese- bzw. Schreib-Thread und dürfen nicht blockieren.
+     */
+    @Volatile
+    var onChunkReceived: (() -> Unit)? = null
+
+    @Volatile
+    var onChunkSent: (() -> Unit)? = null
+
     fun setRealtime(enabled: Boolean) = stream.setRealtime(enabled)
 
     /** Blockiert, bis der Frame geschrieben ist. Thread-sicher. */
@@ -171,6 +182,8 @@ class SecureLink private constructor(
                 out.write(cipher)
                 offset += n
                 if (last) break
+                // Ein volles Stück ist größer als der Puffer: Es ist damit beim System angekommen, nicht nur zwischengespeichert.
+                onChunkSent?.invoke()
             }
             out.flush()
         }
@@ -185,6 +198,7 @@ class SecureLink private constructor(
             buffer.write(plain, 1, plain.size - 1)
             if (buffer.size() > MAX_FRAME) throw ProtocolException("Frame zu groß")
             if (plain[0].toInt() and 1 == 1) break
+            onChunkReceived?.invoke()
         }
         val bytes = buffer.toByteArray()
         if (bytes.isEmpty()) throw ProtocolException("Frame ohne Typ")

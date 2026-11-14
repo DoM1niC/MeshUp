@@ -59,6 +59,16 @@ object CommunityRules {
         return GroupStateRules.Decision.Accept(first)
     }
 
+    /**
+     * Passt die Ankündigungsgruppe, die ein Community-Stand nennt, zu dem, was dieses Gerät über genau diese Gruppe weiß
+     * ([isGroup] = eine Gruppe, [version] = ihr Stand, [parentId] = ihre Community laut ihrem eigenen, signierten Stand)? Eine
+     * Gruppe mit Stand muss die Community selbst nennen; ein Platzhalter (Beitritt angefragt bzw. abgelehnt, [version] ≤ 0) darf
+     * noch ohne sein. Sonst könnte jeder, der eine Community anlegt, eine fremde Gruppe zu deren Ankündigungsgruppe erklären –
+     * und sie mit „aufgelöst“ bei allen beenden, die darin sind. Für Gruppen, die es hier nicht gibt, fragt der Aufrufer nicht.
+     */
+    fun announcementFits(communityId: String, isGroup: Boolean, version: Long, parentId: String?): Boolean =
+        isGroup && (parentId == communityId || (version <= 0L && parentId == null))
+
     // ---------------------------------------------------------------- Nur Admins senden
 
     /**

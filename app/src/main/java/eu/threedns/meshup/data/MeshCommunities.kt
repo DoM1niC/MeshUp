@@ -844,6 +844,15 @@ class MeshCommunities(
                 CommunityRules.Known(it.groupVersion, groups.members(it.id).filter { m -> m.admin }.map { m -> m.memberKey }.toSet(), dissolved = !it.active)
             }
             val announcement = conversations.get(c.announcement)
+            // Die genannte Ankündigungsgruppe muss, wenn es sie hier gibt, selbst zu dieser Community gehören (laut ihrem eigenen
+            // Stand) – sonst erklärte jemand mit einer eigenen Community eine fremde Gruppe zur Ankündigungsgruppe und beendete sie
+            // hier mit „aufgelöst“ (afterDissolved). Eigene Geräte: Dort kann der Stand der Community vor dem der Gruppe ankommen.
+            if (!own && announcement != null &&
+                !CommunityRules.announcementFits(c.communityId, announcement.type == ConversationType.GROUP, announcement.groupVersion, announcement.parentId)
+            ) {
+                Log.w(TAG, "Community-Stand ${c.communityId.take(8)} von ${senderKey.take(8)} abgelehnt: Ankündigungsgruppe ${c.announcement.take(8)} gehört nicht dazu")
+                return
+            }
             val welcome = intro != null || (announcement?.type == ConversationType.GROUP && (announcement.active || announcement.groupVersion == 0L))
             val decision = withContext(Dispatchers.Default) { CommunityRules.decide(c, known, own, welcome, now, repo::isRevokedDevice) }
             if (decision is GroupStateRules.Decision.Reject) {

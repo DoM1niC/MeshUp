@@ -105,6 +105,85 @@ class AppLockTest {
         assertTrue(lock.locked.value)
     }
 
+    /** Home während einer Abfrage (etwa „Chat exportieren“): Die App gilt seit dem Verlassen als im Hintergrund. */
+    @Test
+    fun leavingDuringAPromptCountsAsLeaving() = runTest {
+        settings.value = AppSettings(appLock = true, appLockAfterMs = 60_000)
+        val lock = newLock()
+        lock.unlockNow()
+        lock.unlockChats()
+        lock.onPromptStarted()
+        lock.onBackground()
+        now += 1_000
+        // Android bricht die Abfrage ab, die App ist schon im Hintergrund.
+        lock.onPromptFinished(false)
+        assertFalse(lock.authenticating)
+        now += 120_000
+        lock.onForeground()
+        assertTrue(lock.locked.value)
+        assertFalse(lock.chatsUnlocked.value)
+    }
+
+    @Test
+    fun leavingDuringAPromptClosesLockedChatsEvenBeforeTheLockIsDue() = runTest {
+        settings.value = AppSettings(appLock = true, appLockAfterMs = 60_000)
+        val lock = newLock()
+        lock.unlockNow()
+        lock.unlockChats()
+        lock.onPromptStarted()
+        lock.onBackground()
+        now += 1_000
+        lock.onPromptFinished(false)
+        now += 20_000
+        lock.onForeground()
+        assertFalse(lock.locked.value)
+        assertFalse(lock.chatsUnlocked.value)
+        // Danach gelten wieder die gewöhnlichen Regeln.
+        lock.onBackground()
+        now += 61_000
+        lock.onForeground()
+        assertTrue(lock.locked.value)
+    }
+
+    @Test
+    fun leavingDuringAPromptLocksImmediatelyWithoutDelay() = runTest {
+        val lock = newLock()
+        lock.unlockNow()
+        lock.onPromptStarted()
+        lock.onBackground()
+        lock.onPromptFinished(false)
+        now += AppLock.PROMPT_RETURN_MS
+        lock.onForeground()
+        assertTrue(lock.locked.value)
+    }
+
+    /** PIN-Bildschirm abgebrochen: Die App kommt gleich nach dem Scheitern zurück – das ist kein Verlassen. */
+    @Test
+    fun cancelledPinScreenIsNotLeaving() = runTest {
+        val lock = newLock()
+        lock.unlockNow()
+        lock.unlockChats()
+        lock.onPromptStarted()
+        lock.onBackground()
+        now += 8_000
+        lock.onPromptFinished(false)
+        now += 500
+        lock.onForeground()
+        assertFalse(lock.locked.value)
+        assertTrue(lock.chatsUnlocked.value)
+        // Kam die App schon vor dem Ergebnis zurück, ebenso.
+        lock.onPromptStarted()
+        lock.onBackground()
+        now += 8_000
+        lock.onForeground()
+        lock.onPromptFinished(false)
+        assertFalse(lock.locked.value)
+        assertTrue(lock.chatsUnlocked.value)
+        now += 60_000
+        lock.onForeground()
+        assertFalse(lock.locked.value)
+    }
+
     @Test
     fun turningOffUnlocks() = runTest {
         val lock = newLock()

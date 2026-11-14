@@ -274,6 +274,10 @@ class RelayTransport(
             } catch (e: CancellationException) {
                 if (!currentCoroutineContext().isActive) throw e
                 null
+            } catch (e: java.io.IOException) {
+                // Steuerverbindung gerade abgerissen (die Anfrage ging nicht mehr hinaus): wie „nicht erreichbar“.
+                Log.d(TAG, "Tunnel-Anfrage an ${hostOf(node)}: ${e.message}")
+                null
             } ?: continue
             val socket = runCatching { runInterruptible(Dispatchers.IO) { RelayControl.openDataSocket(node, token) } }.getOrNull() ?: continue
             return LinkTunnel(socket, node)
@@ -297,7 +301,8 @@ class RelayTransport(
     fun check() {
         val s = scope ?: return
         val list = checkers.values.toList()
-        if (list.isNotEmpty()) s.launch { list.forEach { it() } }
+        // Ohne Auffangen beendete eine Ausnahme hier den Prozess (der Scope hat keinen Handler).
+        if (list.isNotEmpty()) s.launch { list.forEach { check -> runCatching { check() }.onFailure { Log.d(TAG, "Nachfrage beim Mesh-Node: ${it.message}") } } }
     }
 
     /**
@@ -560,7 +565,13 @@ class RelayTransport(
             open.value = false
         }
 
-        val checkQuiet: () -> Unit = { if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) ask(obj("t" to "ping")) }
+        // Läuft außerhalb dieser Verbindung ([check]): Lässt sich nicht mehr schreiben (Socket schon zu bzw. zurückgesetzt), ist sie
+        // tot – schließen, dann verbindet [runNode] neu.
+        val checkQuiet: () -> Unit = {
+            if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) {
+                runCatching { ask(obj("t" to "ping")) }.onFailure { link.close() }
+            }
+        }
         checker.set(checkQuiet)
         checkers[node] = checkQuiet
 
@@ -765,7 +776,7 @@ class RelayTransport(
                     val key = refs.remove(ref) ?: continue
                     val token = m.str("token") ?: continue
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull()
+                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull()
                         if (stream == null) {
                             pendingSince.remove(key)
                             return@launch
@@ -786,7 +797,7 @@ class RelayTransport(
                     }
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull() ?: return@launch
+                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull() ?: return@launch
                         // Annehmen entscheidet die Engine (auch blockierte Geräte, die wir hier noch nicht kannten).
                         host.onStream(stream, TransportKind.RELAY, initiator = false)
                     }
@@ -802,7 +813,7 @@ class RelayTransport(
                 }
                 // Postfach (mesh.Mailbox): Antworten an die laufende Anfrage; „neu abgelegt“ nur vom eigenen Node.
                 "mbox-new" -> if (!guest) _mailboxNews.tryEmit(mboxKey)
-                "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored" -> {
+                in MAILBOX_REPLIES -> {
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
                     mailboxLinks[mboxKey]?.takeIf { it.link === link }?.pending?.get(ref)?.trySend(m)
                 }
@@ -855,6 +866,12 @@ class RelayTransport(
 
         /** Postfach: so lange auf die Antwort warten – ein Umschlag bis 768 KiB geht auch über ein langsames Mobilnetz. */
         const val MAILBOX_TIMEOUT_MS = 90_000L
+
+        /**
+         * Antworten des Nodes auf Postfach-Anfragen (relay/src/mailbox.js) – sie gehen an die wartende Anfrage ([mailboxCall]).
+         * Fehlt hier ein Typ, läuft die Anfrage in die Zeitüberschreitung, obwohl der Node geantwortet hat.
+         */
+        internal val MAILBOX_REPLIES = setOf("mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned")
         const val DEFAULT_PORT = 47480
 
         /** "host", "host:port" oder "[IPv6]:port"; ohne Port gilt der Standard-Port der Nodes. */
@@ -1064,11 +1081,15 @@ private class RelayControl private constructor(
         }
 
         /** Datenverbindung zum Token: danach ein durchgereichter Tunnel zum anderen Gerät. */
-        fun openData(node: String, tokenBase64: String): SocketStream = SocketStream(openDataSocket(node, tokenBase64))
+        fun openData(node: String, tokenBase64: String, guest: Boolean = false): SocketStream = SocketStream(openDataSocket(node, tokenBase64, guest))
 
-        /** Wie [openData], aber der rohe Socket – für den Tunnel zu einem verknüpften Computer (DesktopLink). */
-        fun openDataSocket(node: String, tokenBase64: String): Socket {
-            val socket = open(node)
+        /**
+         * Wie [openData], aber der rohe Socket – für den Tunnel zu einem verknüpften Computer (DesktopLink). [guest]: Für die
+         * Datenverbindung zu einem Gast-Node gilt dieselbe Adressprüfung wie für seine Steuerverbindung ([open]) – der Name wird
+         * hier neu aufgelöst und könnte inzwischen woandershin zeigen.
+         */
+        fun openDataSocket(node: String, tokenBase64: String, guest: Boolean = false): Socket {
+            val socket = open(node, guest)
             try {
                 val token = Base64.getDecoder().decode(tokenBase64)
                 socket.getOutputStream().apply {

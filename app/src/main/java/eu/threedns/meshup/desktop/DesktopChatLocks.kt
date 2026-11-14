@@ -24,9 +24,16 @@ internal object DesktopChatLocks {
     /** Feld der Chatliste mit dem Hinweis. */
     const val HINT = "lockedHint"
 
-    /** Felder einer Anfrage mit Chat-IDs: einzeln bzw. als Liste (Weiterleiten, Teilen). */
-    private val CHAT_FIELDS = listOf("chat")
+    /**
+     * Felder einer Anfrage mit Chat-IDs: einzeln bzw. als Liste (Weiterleiten, Teilen). `send` = der Chat, in den „stickerCreate“
+     * den neuen Sticker gleich sendet.
+     */
+    private val CHAT_FIELDS = listOf("chat", "send")
     private val CHAT_LIST_FIELDS = listOf("chats", "targets")
+
+    /** Felder einer Anfrage mit Nachrichten-IDs: einzeln bzw. als Liste („star“, „delete“, „forward“). */
+    private const val MESSAGE_FIELD = "message"
+    private const val MESSAGE_LIST_FIELD = "messages"
 
     /** Chat-IDs, die [request] nennt. */
     fun chatIds(request: JsonObject): List<String> = buildList {
@@ -36,15 +43,22 @@ internal object DesktopChatLocks {
         }
     }
 
+    /** Nachrichten-IDs, die [request] nennt: `message` und die Liste `messages` (ohne Doppelte). */
+    fun messageIds(request: JsonObject): List<String> = buildList {
+        (request[MESSAGE_FIELD] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.let(::add)
+        (request[MESSAGE_LIST_FIELD] as? JsonArray)?.forEach { e -> (e as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.let(::add) }
+    }.distinct()
+
     /**
      * Betrifft [request] einen gesperrten Chat ([locked])? Direkt über seine ID oder über eine Nachricht darin
-     * ([conversationOf] liest den Chat einer Nachricht).
+     * ([conversationOf] liest den Chat einer Nachricht) – auch eine aus der Liste `messages`: Sonst ließen sich Nachrichten eines
+     * gesperrten Chats über ihre ID weiterleiten, markieren oder löschen.
      */
     suspend fun touches(request: JsonObject, locked: Set<String>, conversationOf: suspend (String) -> String?): Boolean {
         if (locked.isEmpty()) return false
         if (chatIds(request).any { it in locked }) return true
-        val message = (request["message"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return false
-        return conversationOf(message) in locked
+        for (message in messageIds(request)) if (conversationOf(message) in locked) return true
+        return false
     }
 
     /**

@@ -90,16 +90,17 @@ interface StickerDao {
 
     /**
      * Sticker, die nichts mehr hält: kein Favorit, in keinem Paket und nicht unter den [keepRecent] zuletzt benutzten – ihre
-     * Zeilen und Dateien können weg.
+     * Zeilen und Dateien können weg. Nur, was vor [addedBefore] aufgenommen wurde: Ein eben gespeicherter Sticker hat noch
+     * weder Favorit noch Paket noch „benutzt“ (das folgt gleich, data.StickerStore) und sähe sonst verwaist aus.
      */
     @Query(
         """
-        SELECT id FROM stickers WHERE favoriteAt = 0
+        SELECT id FROM stickers WHERE favoriteAt = 0 AND addedAt < :addedBefore
           AND id NOT IN (SELECT stickerId FROM sticker_pack_items)
           AND id NOT IN (SELECT id FROM stickers WHERE usedAt > 0 ORDER BY usedAt DESC LIMIT :keepRecent)
         """,
     )
-    suspend fun orphans(keepRecent: Int): List<String>
+    suspend fun orphans(keepRecent: Int, addedBefore: Long): List<String>
 
     @Query("DELETE FROM stickers WHERE id IN (:ids)")
     suspend fun delete(ids: List<String>)

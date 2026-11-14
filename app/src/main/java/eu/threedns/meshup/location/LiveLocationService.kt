@@ -41,6 +41,12 @@ class LiveLocationService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val container = (application as MeshUpApp).container
         if (intent?.action == ACTION_STOP_ALL) {
             lifecycleScope.launch {

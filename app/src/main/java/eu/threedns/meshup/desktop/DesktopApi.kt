@@ -110,6 +110,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -211,6 +213,8 @@ internal class DesktopApi(
     suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject {
         val locked = db.conversations().lockedIds().toHashSet()
         if (DesktopChatLocks.touches(request, locked) { repo.getMessage(it)?.conversationId }) fail(R.string.desktop_error_chat_not_found)
+        // Auch eine geplante Nachricht in einem (inzwischen) gesperrten Chat: nicht ändern, löschen oder senden.
+        if (locked.isNotEmpty() && request.str("scheduled")?.let { scheduler.conversationOf(it) } in locked) fail(R.string.desktop_error_chat_not_found)
         val response = dispatch(session, scope, request)
         if (locked.isEmpty()) return response
         return DesktopChatLocks.response(request.str("t"), response, locked) ?: fail(R.string.desktop_error_phone_only)
@@ -222,8 +226,11 @@ internal class DesktopApi(
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
         // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
         // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
-        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
-        "close" -> {
+        // Der Reihe nach je Verbindung: Zwei schnelle „open“ (bzw. „open“ und „close“) ließen sonst einen Beobachter übrig.
+        "open" -> openLock(session).withLock {
+            open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
+        }
+        "close" -> openLock(session).withLock {
             session.openJob?.cancel()
             obj()
         }
@@ -293,24 +300,35 @@ internal class DesktopApi(
         }
         DesktopScheduledMedia.REQUEST -> scheduleMedia(request)
         "scheduledEdit" -> {
+            val scheduled = scheduledOf(request)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
+            // Geht gerade raus (geplante Medien stehen bis zum Ende in der Datenbank, ScheduledMessages.isSending): nichts mehr zu
+            // ändern – nicht „Zeitpunkt ungültig“.
+            if (scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
             // Geplante Medien (Stufe 30): Bildunterschriften je Teil, auch leer.
             val captions = DesktopScheduledMedia.captions(request)
             val ok = if (captions != null) {
-                scheduler.updateMedia(scheduledOf(request), captions, at)
+                scheduler.updateMedia(scheduled, captions, at)
             } else {
                 val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
-                scheduler.update(scheduledOf(request), text, at)
+                scheduler.update(scheduled, text, at)
             }
+            // Inzwischen doch begonnen (zwischen Prüfung und Ändern): ebenso.
+            if (!ok && scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
             if (!ok) fail(R.string.sched_error_time)
             obj()
         }
         "scheduledDelete" -> {
-            scheduler.delete(scheduledOf(request))
+            val scheduled = scheduledOf(request)
+            // Geht gerade raus: ScheduledMessages.delete täte nichts – der Computer hielte sie sonst für gelöscht, und sie käme doch an.
+            if (scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
+            scheduler.delete(scheduled)
             obj()
         }
         "scheduledSend" -> {
-            if (!scheduler.sendNow(scheduledOf(request))) fail(R.string.desktop_error_send_failed)
+            val scheduled = scheduledOf(request)
+            // Geht schon raus (Wecker bzw. ein zweiter Klick): Das ist, was „Jetzt senden“ will – kein Fehler.
+            if (!scheduler.sendNow(scheduled) && !scheduler.isSending(scheduled)) fail(R.string.desktop_error_send_failed)
             obj()
         }
         "read" -> {
@@ -533,8 +551,10 @@ internal class DesktopApi(
         // Stufe 31: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
         DesktopContactRequest.REQUEST -> contactRequest(request)
         // Stufe 36: Threads (DesktopThreads, data.Threads) – ein offener Thread je Verbindung neben dem offenen Chat.
-        DesktopThreads.THREAD -> thread(session, scope, request)
-        DesktopThreads.CLOSE -> {
+        // Der Reihe nach je Verbindung wie „open“/„close“: Ein „threadClose“, während „thread“ noch liest (Thread geöffnet und
+        // gleich wieder geschlossen), fände sonst nichts zu beenden – der Beobachter bliebe bis zum nächsten Thread übrig.
+        DesktopThreads.THREAD -> threadLock(session).withLock { thread(session, scope, request) }
+        DesktopThreads.CLOSE -> threadLock(session).withLock {
             threadJobs.remove(session)?.cancel()
             obj()
         }
@@ -565,7 +585,7 @@ internal class DesktopApi(
         DesktopNetBlock.SEARCH -> netSearch(session, request)
         // Stufe 46: Communitys (DesktopCommunities, community.v1).
         DesktopCommunities.REQUEST -> community(session, request)
-        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal",
+        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callResume", "callCamera", "callSignal",
         "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -821,6 +841,8 @@ internal class DesktopApi(
 
     /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter; in Netz-Chats schaut er nicht mehr hin. */
     fun sessionClosed(session: Session) {
+        openLocks.remove(session)
+        threadLocks.remove(session)
         threadJobs.remove(session)?.cancel()
         calls.sessionClosed(session)
         repo.networks?.watch(watchSource(session), null)
@@ -946,6 +968,8 @@ internal class DesktopApi(
         val store = stickerStore()
         val upload = uploadIdOf(request)
         val file = uploadedFile(upload, request.long("size"))
+        // Größe vor dem Einlesen prüfen: Eine riesige Datei im Speicher beendete sonst die App.
+        if (file.length() > MAX_STICKER_SOURCE) fail(R.string.desktop_error_file_too_large)
         val raw = withContext(Dispatchers.IO) { file.readBytes().also { File(uploadDir, upload).deleteRecursively() } }
         val normalized = withContext(Dispatchers.Default) { eu.threedns.meshup.files.StickerImages.normalize(raw) } ?: fail(R.string.desktop_error_image)
         val packId = request.str("pack") ?: request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() }?.let { store.createPack(it).id }
@@ -1504,6 +1528,11 @@ internal class DesktopApi(
      * Nachrichten eines Chats für [session], neueste zuerst: ab Stufe 36 nur die Haupt-Timeline (data.Threads, Wurzeln mit
      * `threadInfo`), für ältere Computer wie bisher alle samt Thread-Antworten.
      */
+    /** „open“ und „close“ einer Verbindung laufen nacheinander – jede Anfrage hat sonst ihre eigene Coroutine. */
+    private val openLocks = ConcurrentHashMap<Session, Mutex>()
+
+    private fun openLock(session: Session): Mutex = openLocks.computeIfAbsent(session) { Mutex() }
+
     private fun timelineOf(session: Session, chat: String, limit: Int): kotlinx.coroutines.flow.Flow<List<MessageRow>> =
         if (DesktopThreads.wanted(session.remoteApiLevel)) repo.mainMessages(chat, limit) else repo.messages(chat, limit)
 
@@ -1605,8 +1634,23 @@ internal class DesktopApi(
 
     private suspend fun more(session: Session, chat: String, before: Long, limit: Int): JsonObject {
         val n = limit.coerceIn(1, MAX_LIMIT)
-        val rows = timelineOf(session, chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        val rows = olderThan(before, n) { timelineOf(session, chat, it) }
         return obj("chat" to chat, "messages" to messagesJson(session, chat, rows))
+    }
+
+    /**
+     * Die [n] Nachrichten vor [before] aus einer Timeline, die [load] mit den neuesten soundso vielen liefert. Reicht das
+     * Fenster nicht bis dorthin (langer Chat, weit zurückgeblättert oder per Sprung dort gelandet), wird es verdoppelt – sonst
+     * endete das Zurückblättern am Computer nach den ersten [MAX_LIMIT] * 4 Nachrichten mit einer leeren Liste.
+     */
+    private suspend fun olderThan(before: Long, n: Int, load: (Int) -> kotlinx.coroutines.flow.Flow<List<MessageRow>>): List<MessageRow> {
+        var limit = MAX_LIMIT * 4
+        while (true) {
+            val all = load(limit).first()
+            val rows = all.filter { it.message.timestamp < before }
+            if (rows.size >= n || all.size < limit || limit >= MAX_SCAN) return rows.take(n)
+            limit = (limit * 2).coerceAtMost(MAX_SCAN)
+        }
     }
 
     /**
@@ -1627,6 +1671,11 @@ internal class DesktopApi(
 
     /** Der offene Thread je Verbindung (neben dem offenen Chat, [Session.openJob]); ein neuer „thread“ ersetzt den alten. */
     private val threadJobs = ConcurrentHashMap<Session, Job>()
+
+    /** „thread“ und „threadClose“ einer Verbindung laufen nacheinander (wie [openLocks]). */
+    private val threadLocks = ConcurrentHashMap<Session, Mutex>()
+
+    private fun threadLock(session: Session): Mutex = threadLocks.computeIfAbsent(session) { Mutex() }
 
     /** Wurzel (Nachrichten-JSON bzw. null = unbekannt) und Antworten (chronologisch, die neuesten [limit]) eines Threads. */
     private suspend fun threadSnapshot(session: Session, chat: String, root: String, limit: Int): Pair<JsonObject?, JsonArray> {
@@ -1702,7 +1751,7 @@ internal class DesktopApi(
         val root = request.str("root")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_message_missing)
         val n = (request.int("limit") ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
         val before = request.long("before") ?: Long.MAX_VALUE
-        val rows = repo.threadMessages(chat, root, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        val rows = olderThan(before, n) { repo.threadMessages(chat, root, it) }
         return obj("chat" to chat, "root" to root, "messages" to messagesJson(session, chat, rows))
     }
 
@@ -2413,6 +2462,8 @@ internal class DesktopApi(
     }
 
     private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
+        // Größe vor dem Einlesen prüfen: Eine riesige Datei im Speicher beendete sonst die App.
+        if (path != null && File(path).length() > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
         val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail(R.string.desktop_error_file_missing)
         if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
         obj("mime" to mime, "data" to b64(bytes))
@@ -3046,7 +3097,8 @@ internal class DesktopApi(
      */
     private suspend fun contactInfo(session: Session, key: String, dm: ConversationEntity?, fallbackName: String? = null): JsonObject {
         val c = repo.getContact(key)
-        val groups = repo.commonGroups(key).first()
+        // Ohne gesperrte Gruppen ([DesktopChatLocks]) – Name und Bild stünden sonst unter „Gemeinsame Gruppen“.
+        val groups = repo.commonGroups(key).first().filter { !it.locked }
         return obj(
             "group" to false,
             "key" to key,
@@ -4440,11 +4492,17 @@ internal class DesktopApi(
         private const val DEFAULT_LIMIT = 80
         private const val MAX_LIMIT = 300
 
+        /** So weit zurück liest [olderThan] höchstens (Nachrichten eines Chats). */
+        private const val MAX_SCAN = MAX_LIMIT * 256
+
         /** Höchstens so viele IDs je Abfrage (ältere SQLite: 999 Parameter). */
         private const val MAX_SQL_IDS = 500
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024
+
+        /** Bild, aus dem am Computer ein Sticker wird: größer wird es nicht in den Speicher gelesen. */
+        private const val MAX_STICKER_SOURCE = 64L * 1024 * 1024
 
         /** Verkleinerte Fotos für den Computer („media“ mit preview): Grenzen der längsten Seite, Qualität, Ablage. */
         private const val PREVIEW_MIN_SIDE = 64

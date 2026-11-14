@@ -1486,13 +1486,18 @@ class IncomingHandler(
             // Format 3: Gruppenanrufe. Ohne (ältere Version) bleibt es – nur „nur Admins senden“ neu an schaltet sie wie hier aus.
             callsOff = eu.threedns.meshup.groups.GroupCalls.offAfter(u.calls, u.announce, existing?.callsOff, existing?.announce),
         )
-        conversations.upsert(conv)
-        groups.deleteAll(u.groupId)
-        groups.upsertAll(newMembers.map { (key, name) -> GroupMemberEntity(u.groupId, key, name, key in admins, key in anonymous, moderator = key in moderators) })
-        groups.deleteBans(u.groupId)
-        groups.upsertBans(
-            u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
-        )
+        // In einem Zug: Endete der Prozess zwischen Löschen und Eintragen der Mitglieder, stünde die Gruppe ohne Mitglieder da.
+        // Und die Zeile des Chats behält, was seit dem Lesen von [existing] nur hier geschah (Zähler, Entwurf, Sperre …,
+        // [withLocalStateOf]) – dazwischen lagen Signaturprüfung und das Speichern der Bilder.
+        db.withWriteTransaction {
+            conversations.upsert(conv.withLocalStateOf(conversations.get(u.groupId)))
+            groups.deleteAll(u.groupId)
+            groups.upsertAll(newMembers.map { (key, name) -> GroupMemberEntity(u.groupId, key, name, key in admins, key in anonymous, moderator = key in moderators) })
+            groups.deleteBans(u.groupId)
+            groups.upsertBans(
+                u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
+            )
+        }
         // Signierte Gruppen: Gründer und Ernennungen merken (zum Signieren, sobald man selbst Admin ist); in allen Gruppen, von
         // wem der geltende Stand kam (Widersprüche erkennen). Moderatoren: den signierten Stand für neue Mitglieder merken.
         val adopted = trust.adopt(u.groupId, signed.auth, admins)
@@ -1672,6 +1677,7 @@ class IncomingHandler(
     ) {
         val now = System.currentTimeMillis()
         val removedMe = self in c.removed
+        val addedMe = self in c.added
         val moderatorHere = members.any { it.memberKey == self && it.moderator && !it.admin }
         db.withWriteTransaction {
             c.removed.forEach { groups.delete(conv.id, it) }
@@ -1683,9 +1689,12 @@ class IncomingHandler(
             conversations.upsert(
                 conv.copy(
                     groupVersion = m.version,
-                    active = !removedMe && conv.active,
+                    // Wieder aufgenommen (nach Entfernen bzw. Verlassen kennt dieses Gerät die Gruppe noch, nur inaktiv): wieder
+                    // dabei – wie nach dem Stand eines Admins, der einen wieder nennt.
+                    active = !removedMe && (conv.active || addedMe),
                     inviteSecret = if (removedMe) null else if (moderatorHere) m.invite?.takeIf { it.size == 16 }?.toHex() ?: conv.inviteSecret else conv.inviteSecret,
-                ),
+                    // Was seit dem Lesen der Zeile nur hier geschah (Zähler, Entwurf …), bleibt – dazwischen lag die Signaturprüfung.
+                ).withLocalStateOf(conversations.get(conv.id)),
             )
         }
         val names = members.associate { it.memberKey to it.name } + c.added.mapValues { it.value.name } + bans.associate { it.memberKey to it.name }
@@ -1947,8 +1956,12 @@ class IncomingHandler(
             return
         }
         val before = repo.groupSyncState(conv.id)
-        groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
-        conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
+        // In einem Zug, und mit dem, was seit dem Lesen der Zeile nur hier geschah (dazwischen lag die Prüfung des Nachweises,
+        // [withLocalStateOf]).
+        db.withWriteTransaction {
+            groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
+            conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)).withLocalStateOf(conversations.get(conv.id)))
+        }
         val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
         val via = if (r.secret.isEmpty() && r.community != null) R.string.data_sys_member_joined_community else R.string.data_sys_member_joined_link
         repo.addSystemMessage(conv.id, Strings.get(via, label), senderKey)
@@ -2044,11 +2057,16 @@ class IncomingHandler(
             parentId = m.communityId,
             callsOff = eu.threedns.meshup.groups.GroupCalls.offAfterSync(m.calls, m.announce, existing?.callsOff),
         )
-        conversations.upsert(conv)
-        groups.deleteAll(u.groupId)
-        groups.upsertAll(m.members.map { (key, member) -> GroupMemberEntity(u.groupId, key, member.name, member.admin, member.anonymous, moderator = member.moderator && !member.admin) })
-        groups.deleteBans(u.groupId)
-        groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
+        // In einem Zug (wie applyGroupState): Endete der Prozess zwischen Löschen und Eintragen, stünde die Gruppe ohne Mitglieder
+        // da. Und die Zeile des Chats behält, was seit dem Lesen von [existing] nur hier geschah ([withLocalStateOf]) – dazwischen
+        // lag das Speichern der Bilder.
+        db.withWriteTransaction {
+            conversations.upsert(conv.withLocalStateOf(conversations.get(u.groupId)))
+            groups.deleteAll(u.groupId)
+            groups.upsertAll(m.members.map { (key, member) -> GroupMemberEntity(u.groupId, key, member.name, member.admin, member.anonymous, moderator = member.moderator && !member.admin) })
+            groups.deleteBans(u.groupId)
+            groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
+        }
         ownState?.setItemClocks(u.groupId, merge.clocks)
         // Signierte Gruppen: Gründer, Zufall und Ernennungen vom eigenen Gerät (ohne Signatur – es ist das eigene Konto).
         val trust = (repo.groupTrust(u.groupId) ?: GroupTrust()).adopt(u.groupId, u.auth, m.members.filterValues { it.admin }.keys)
@@ -2069,7 +2087,8 @@ class IncomingHandler(
             Log.i(TAG, "Gruppe ${u.groupId.take(8)} von einem anderen eigenen Gerät: ${merge.changed.size} Einträge${if (merge.keptLocal.isNotEmpty()) ", ${merge.keptLocal.size} von hier behalten" else ""}")
         }
         if (GroupSync.needsRebroadcast(local.isPrimary, m, here, localVersion, remote, u.version)) {
-            conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)))
+            // Mit dem, was inzwischen nur hier geschah (die Hinweise oben sind schon die letzte Nachricht des Chats).
+            db.withWriteTransaction { conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)).withLocalStateOf(conversations.get(u.groupId))) }
             Log.i(TAG, "Gruppe ${u.groupId.take(8)}: gleichzeitige Admin-Aktionen zusammengeführt – das Hauptgerät schickt den Stand neu")
             repo.broadcastGroup(u.groupId)
         }
@@ -2186,7 +2205,8 @@ class IncomingHandler(
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
 
-        private const val MAX_EMOJI = 16
+        /** Längste Reaktion – auch für die eigene ([ChatRepository.react]). */
+        internal const val MAX_EMOJI = 16
 
         /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
         private const val MAX_POLL_VOTES = 1024

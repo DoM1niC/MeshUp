@@ -308,7 +308,11 @@ class DesktopBridge(
      */
     suspend fun pair(p: DesktopPairing): Result<String> = withContext(Dispatchers.IO) {
         var candidates = p.addresses.mapNotNull { a -> parseAddress(a)?.let { a to it } }
-        if (candidates.isEmpty() && !p.relay) return@withContext Result.failure(IOException(Strings.get(R.string.desktop_error_no_address)))
+        if (candidates.isEmpty() && !p.relay) {
+            // Mit Proxy fallen nicht-lokale Adressen und Namen weg ([parseAddress]) – das sagen, statt „keine Adresse“.
+            val proxyOnly = p.addresses.isNotEmpty() && eu.threedns.meshup.net.NetProxy.current != null
+            return@withContext Result.failure(IOException(Strings.get(if (proxyOnly) R.string.desktop_error_proxy_local_only else R.string.desktop_error_no_address)))
+        }
         var error: Exception? = null
         while (candidates.isNotEmpty()) {
             val (addr, socket) = firstReachable(candidates.map { it.second }) ?: break
@@ -354,7 +358,14 @@ class DesktopBridge(
         // Gerade erst eingeschaltet bzw. Netz gewechselt: kurz auf die Steuerverbindung warten.
         withTimeoutOrNull(NODE_WAIT_MS) { relay.nodeSessions.first { it.isNotEmpty() } }
         val keyHex = p.key.toHex()
-        val tunnel = relay.openLink(keyHex) ?: return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable)))
+        val tunnel = try {
+            relay.openLink(keyHex)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Tunnel über den Mesh-Node: ${e.message}")
+            null
+        } ?: return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable)))
         val hello = hello(p.secret)
         val link = try {
             closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, p.key, hello) }
@@ -454,7 +465,15 @@ class DesktopBridge(
                 }
             }
             if (discovery == null) startDiscovery()
-            val p = pending.remove(key) ?: connectAny(device)
+            // Scheitert der Aufbau unerwartet, ist es ein Fehlversuch wie jeder andere – der Scope hat keinen Fänger (Absturz).
+            val p = pending.remove(key) ?: try {
+                connectAny(device)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Verbindungsaufbau zu ${device.name}", e)
+                null
+            }
             if (p == null) {
                 // Je länger der Computer weg ist, desto seltener (LinkRetry.maxBackoff).
                 pause(backoff.next(LinkRetry.maxBackoff(awayMs(device))), device)
@@ -522,7 +541,7 @@ class DesktopBridge(
 
     private suspend fun connectAny(d: LinkedDesktop): Pending? {
         var candidates = withContext(Dispatchers.IO) {
-            (listOfNotNull(discovered[d.discoveryId]) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
+            (listOfNotNull(discovered[d.discoveryId]?.takeIf { directAllowed(it) }) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
         }
         while (candidates.isNotEmpty()) {
             val (addr, socket) = firstReachable(candidates) ?: break
@@ -543,7 +562,15 @@ class DesktopBridge(
     /** Durch einen Tunnel über den Mesh-Node – nur, wenn der Computer bzw. Browser gerade dort gemeldet ist. */
     private suspend fun connectViaNode(d: LinkedDesktop): Pending? {
         if (d.key !in relay.linkOnline.value) return null
-        val tunnel = relay.openLink(d.key) ?: return null
+        // Die Steuerverbindung zum Node kann gerade gestorben sein (Netzwechsel): dann gilt er als nicht erreichbar.
+        val tunnel = try {
+            relay.openLink(d.key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Tunnel über den Mesh-Node: ${e.message}")
+            null
+        } ?: return null
         return try {
             val hello = hello(null)
             val link = closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, d.key.hexToBytes(), hello) }
@@ -906,7 +933,7 @@ class DesktopBridge(
         }
 
         private suspend fun handle(scope: CoroutineScope, request: JsonObject) {
-            val id = request["id"]?.jsonPrimitive?.intOrNull ?: return
+            val id = (request["id"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull ?: return
             val response = try {
                 val result = api.handle(this, scope, request)
                 JsonObject(result + ("id" to JsonPrimitive(id)) + ("ok" to JsonPrimitive(true)))
@@ -953,13 +980,24 @@ class DesktopBridge(
         private const val MIN_CHECK_MS = 250L
         private const val MAX_CHECK_MS = 30_000L
 
-        fun parseAddress(text: String): InetSocketAddress? {
+        /**
+         * „host:port“ als Ziel einer Direktverbindung. Mit eingestelltem Proxy ([proxied]) nur lokale IP-Adressen
+         * ([LinkAddress.direct]) – alles andere gibt es dann nicht (null): kein Verbindungsaufbau und keine Namensauflösung
+         * am Proxy vorbei.
+         */
+        fun parseAddress(text: String, proxied: Boolean = eu.threedns.meshup.net.NetProxy.current != null): InetSocketAddress? {
             val i = text.lastIndexOf(':')
             if (i <= 0) return null
             val port = text.substring(i + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            val host = text.substring(0, i).removeSurrounding("[", "]")
+            if (!LinkAddress.direct(host, proxied)) return null
             // Löst Namen auf — nur von IO-Threads aufrufen.
-            return runCatching { InetSocketAddress(text.substring(0, i).removeSurrounding("[", "]"), port) }.getOrNull()
+            return runCatching { InetSocketAddress(host, port) }.getOrNull()
         }
+
+        /** Per mDNS gefundene Adresse: mit Proxy ebenfalls nur, wenn sie lokal ist. */
+        private fun directAllowed(address: InetSocketAddress): Boolean =
+            LinkAddress.direct(address.address?.hostAddress ?: address.hostString, eu.threedns.meshup.net.NetProxy.current != null)
 
         private fun label(address: InetSocketAddress): String = "${address.hostString}:${address.port}"
     }

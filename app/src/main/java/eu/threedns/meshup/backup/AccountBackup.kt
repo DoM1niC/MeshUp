@@ -188,10 +188,9 @@ object AccountBackup {
         onProgress: (Float) -> Unit,
     ): Long = withContext(Dispatchers.IO) {
         val context = container.app
-        val snapshot = File(context.cacheDir, "backup-db").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        // Eigener Ordner je Export: Backup (BackupManager) und Kontoübertragung können gleichzeitig laufen – im selben Ordner
+        // löschte der eine dem anderen den Schnappschuss weg, und dessen Archiv entstünde ohne Datenbank.
+        val snapshot = snapshotDir(context.cacheDir)
         try {
             val dbFiles = snapshotDatabase(context, snapshot).map { "db/${it.name}" to it }
             val pseudonyms = container.db.identities().all().mapNotNull { e ->
@@ -238,7 +237,8 @@ object AccountBackup {
                 BackupKeys.accountKey(container.local)?.let { zip.putEntry(BackupKeys.ENTRY, it) }
                 zip.putEntry("keys/pseudonyms.json", json.encodeToString(ListSerializer(Pseudonym.serializer()), pseudonyms).toByteArray())
                 if (datastore.exists()) zip.putFile(DATASTORE, datastore, count)
-                dbFiles.forEach { (name, file) -> zip.putFile(name, file, count) }
+                // Ohne Datenbank ist das Archiv wertlos: abbrechen statt wie bei einem Medium zu überspringen.
+                dbFiles.forEach { (name, file) -> zip.putFile(name, file, count, required = true) }
                 // Medien sind schon komprimiert (JPEG, MP4, Opus) – nicht noch einmal packen.
                 zip.setLevel(Deflater.NO_COMPRESSION)
                 for ((name, file) in mediaFiles) {
@@ -292,11 +292,32 @@ object AccountBackup {
         closeEntry()
     }
 
-    /** Eine Datei, die inzwischen gelöscht wurde (z. B. Nachricht weg), wird übersprungen. */
-    internal suspend fun ZipOutputStream.putFile(name: String, file: File, count: (Int) -> Unit) {
+    /**
+     * Frischer Ordner unter cacheDir/backup-db für den Schnappschuss eines Exports. Reste früherer Exporte (Prozess mittendrin
+     * beendet) kommen dabei weg, sobald sie älter als [SNAPSHOT_STALE_MS] sind – ein laufender Export hat seinen Schnappschuss
+     * da längst geöffnet (die Datenbank steht im Archiv vor den Medien).
+     */
+    internal fun snapshotDir(cacheDir: File, now: Long = System.currentTimeMillis()): File {
+        val root = File(cacheDir, "backup-db")
+        root.listFiles()?.forEach { old ->
+            val modified = old.lastModified()
+            if (modified <= 0 || now - modified > SNAPSHOT_STALE_MS) old.deleteRecursively()
+        }
+        return File(root, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+    }
+
+    /** So alt muss ein fremder Schnappschuss-Ordner sein, bevor ein neuer Export ihn wegräumt. */
+    internal const val SNAPSHOT_STALE_MS = 3600_000L
+
+    /**
+     * Eine Datei, die inzwischen gelöscht wurde (z. B. Nachricht weg), wird übersprungen – außer sie ist [required] (Datenbank):
+     * Dann scheitert der Export.
+     */
+    internal suspend fun ZipOutputStream.putFile(name: String, file: File, count: (Int) -> Unit, required: Boolean = false) {
         val input = try {
             file.inputStream()
         } catch (e: IOException) {
+            if (required) throw IOException("Backup unvollständig: $name fehlt", e)
             Log.w(TAG, "Übersprungen: $name (${e.message})")
             return
         }
@@ -527,6 +548,10 @@ object AccountBackup {
         "files" to "path",
         "stories" to "mediaPath",
         "stories" to "linkImagePath",
+        // Profilbilder der Kontakte in Netzen, Vorschaubilder der Gruppen einer MeshUp-Community und Bilder von Einladungen.
+        "ext_contacts" to "avatarPath",
+        "community_groups" to "avatarPath",
+        "community_invites" to "avatarPath",
     )
 
     /**

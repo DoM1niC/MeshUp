@@ -875,7 +875,14 @@ class CallManager(
     }
 
     override fun onSystemAnswer(callId: String) {
-        if (callId == systemCall && _state.value?.phase == CallPhase.INCOMING) accept()
+        if (callId != systemCall || _state.value?.phase != CallPhase.INCOMING) return
+        // Ohne Mikrofon-Berechtigung liefe der Anruf stumm: Die Anrufansicht fragt erst danach und nimmt dann an.
+        if (!platform.hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            Log.i(TAG, "Anruf ${callId.take(8)} über Android angenommen, Mikrofon noch nicht erlaubt – die Anrufansicht fragt")
+            platform.answerInCallScreen()
+            return
+        }
+        accept()
     }
 
     override fun onSystemDisconnect(callId: String) {
@@ -1637,7 +1644,7 @@ class CallManager(
         if (s.held) newcomers.forEach { sendToAccount(it, CallSignal(s.callId, CallSignal.HOLD, groupId = s.groupId)) }
         heldPeers.retainAll(targets)
         if (s.video && videoSender != null) {
-            targets.forEach { key -> addReceiver(key) { type -> sendToAccount(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
+            targets.forEach { key -> addReceiver(key, s.callId) { type -> sendToAccount(key, CallSignal(s.callId, type, groupId = s.groupId)) } }
             (receivers.keys - targets).forEach { removeReceiver(it) }
         }
         val missingNames = r.keys.filter { it !in names }
@@ -1776,6 +1783,10 @@ class CallManager(
                     silenceOthers(account, device, CallSignal.REASON_ELSEWHERE)
                     // Neu bzw. wieder beigetreten: Ein HOLD von vorher gilt nicht mehr.
                     heldPeers -= account
+                    // Wer beitritt, zählt Ton und Bild wieder ab 0 (resetSequences). Stand er hier noch als „drin“ (App neu
+                    // gestartet, sein LEAVE ging verloren), gälte sonst alles Neue als alt – bis die Nummern den alten Stand
+                    // überholen, bliebe er stumm und ohne Bild.
+                    senderRestarted(account)
                     if (inGroupCall(s)) sendPresent(device, s)
                     publishGroup()
                     // Wer mit Bild beitritt, macht aus meinem Sprachanruf einen Videoanruf (er hat die Kamera eingeschaltet).
@@ -2476,6 +2487,16 @@ class CallManager(
         speakingJob = scope.launch { callAudio.speaking.collect { _speaking.value = it } }
     }
 
+    /**
+     * Die Mikrofon-Berechtigung kam erst, als das Gespräch schon lief (das Gegenüber nahm ab, während der Dialog noch
+     * stand): Die Aufnahme, die ohne Berechtigung gleich endete, beginnt jetzt.
+     */
+    fun onMicrophoneGranted() {
+        val s = _state.value ?: return
+        if (s.phase == CallPhase.ENDED) return
+        audio?.ensureCapture()
+    }
+
     private fun stopLocalAudio() {
         speakingJob?.cancel()
         speakingJob = null
@@ -2542,7 +2563,7 @@ class CallManager(
             onFailure = { scope.launch { onVideoFailure(callId, sending = true) } },
             onScreenEnded = { scope.launch { onScreenEnded(callId) } },
         )
-        addReceiver(account) { type -> peerDevice?.let { sendSignal(it, CallSignal(callId, type)) } }
+        addReceiver(account, callId) { type -> peerDevice?.let { sendSignal(it, CallSignal(callId, type)) } }
     }
 
     /** Gruppen-Videoanruf: eigenes Bild an alle; Empfänger entstehen je Teilnehmer in [publishGroup]. */
@@ -2556,17 +2577,26 @@ class CallManager(
         Log.d(TAG, "Gruppen-Video für ${groupId.take(8)} bereit")
     }
 
-    private fun addReceiver(key: String, signal: (Int) -> Unit) {
+    /** [callId] kommt vom Aufrufer: Beim Anlegen eines 1:1-Videoanrufs steht der Zustand noch nicht. */
+    private fun addReceiver(key: String, callId: String, signal: (Int) -> Unit) {
         if (receivers.containsKey(key)) return
-        val callId = _state.value?.callId
         val receiver = platform.newVideoReceiver(
             sendSignal = signal,
-            onFailure = { scope.launch { callId?.let { onVideoFailure(it, sending = false) } } },
+            onFailure = { scope.launch { onVideoFailure(callId, sending = false) } },
         ) ?: return
         // Lippensynchronität: Das Bild wartet so lange wie der Ton desselben Absenders (am Computer: dessen Sache).
         receiver.audioBufferMs = { audio?.bufferMs(key) ?: 0L }
         receivers[key] = receiver.also { it.setVisible(uiVisible) }
         _videoKeys.value = receivers.keys.toSet()
+    }
+
+    /**
+     * Teilnehmer [key] sendet ab jetzt mit neuer Zählung (erneut beigetreten): Jitterpuffer und Bild beginnen von vorn. Der
+     * Empfänger selbst bleibt – die Anrufansicht hält ihn.
+     */
+    private fun senderRestarted(key: String) {
+        audio?.removeStream(key)
+        receivers[key]?.senderRestarted()
     }
 
     private fun removeReceiver(key: String) {

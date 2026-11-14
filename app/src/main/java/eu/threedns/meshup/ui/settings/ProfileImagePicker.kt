@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,8 @@ class ImagePickerState(
 fun rememberImagePicker(onResult: (CropShape, Bitmap) -> Unit): ImagePickerState {
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
-    var shape by remember { mutableStateOf(CropShape.AVATAR) }
+    // Übersteht einen Neuaufbau, während die Bildauswahl offen ist – sonst würde aus dem Banner ein Profilbild.
+    var shape by rememberSaveable { mutableStateOf(CropShape.AVATAR) }
     var source by remember { mutableStateOf<Bitmap?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {

@@ -250,8 +250,14 @@ class ProximityScreenLock(context: Context) {
         ?.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "meshup:proximity")
         ?.apply { setReferenceCounted(false) }
 
+    /**
+     * Ohne Frist: Mit einer Stunde Frist ging der Bildschirm in langen Gesprächen am Ohr wieder an (die Wange legte auf).
+     * Freigegeben wird sicher – mit dem Ende des Anrufs bzw. der Wiedergabe; die Sperre schaltet auch nur den Bildschirm
+     * aus, solange etwas am Sensor ist.
+     */
+    @SuppressLint("WakelockTimeout")
     fun acquire() {
-        if (lock?.isHeld == false) lock.acquire(60 * 60 * 1000L)
+        if (lock?.isHeld == false) lock.acquire()
     }
 
     fun release() {

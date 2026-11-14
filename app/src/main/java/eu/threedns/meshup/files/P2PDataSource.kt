@@ -45,6 +45,8 @@ class P2PDataSource(private val transfers: FileTransfers, private val fileId: St
             transfers.setPlayhead(fileId, position)
             while (!transfers.awaitChunk(fileId, index, 400)) {
                 if (Thread.currentThread().isInterrupted || !opened) throw InterruptedIOException()
+                // Inzwischen gelöscht: awaitChunk kehrt dann sofort zurück – ohne das drehte die Schleife ohne Pause weiter.
+                if (transfers.size(fileId) <= 0) throw IOException("Datei gelöscht")
             }
             cached = transfers.readPlain(fileId, index) ?: throw IOException("Block $index nicht lesbar")
             cachedIndex = index

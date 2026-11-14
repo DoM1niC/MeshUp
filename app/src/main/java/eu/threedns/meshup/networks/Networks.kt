@@ -178,6 +178,8 @@ class Networks(
         val error: String? = null,
         /** Vorgang bei der Bridge (aus ihrer Antwort bzw. dem ersten Schritt); null = noch unbekannt. */
         val process: String? = null,
+        /** Schritte anderer Vorgänge (Vorgang → letzter Schritt), falls die Antwort der Bridge erst noch kommt ([LoginSteps]). */
+        val early: Map<String, Payload.NetLoginStep> = emptyMap(),
     )
 
     private val _logins = MutableStateFlow<Map<String, LoginView>>(emptyMap())
@@ -621,7 +623,7 @@ class Networks(
             } else if (r.id == LOGIN_START_ID) {
                 // Antwort {process}: Ab jetzt zählen nur noch Schritte dieses Vorgangs.
                 val process = r.data?.let { runCatching { json.parseToJsonElement(it).jsonObject["process"]?.jsonPrimitive?.content }.getOrNull() }
-                if (process != null) _logins.update { m -> m[b.key]?.takeIf { it.process == null }?.let { m + (b.key to it.copy(process = process)) } ?: m }
+                if (process != null) _logins.update { m -> m[b.key]?.let { m + (b.key to LoginSteps.onStarted(it, process)) } ?: m }
             }
             LOGOUT_ID -> if (!r.ok) Log.w(TAG, "Abmelden bei Bridge ${b.key.take(8)} fehlgeschlagen: ${r.error?.code}")
         }
@@ -658,16 +660,34 @@ class Networks(
         if (s.type == "complete") s.loginId?.let { removedLogins.remove("${b.key}/$it") }
         _logins.update { m ->
             val view = m[b.key]
-            when {
-                // Ein Login, den dieses Gerät nicht begonnen hat (anderes eigenes Gerät): nur anzeigen, wenn es noch keinen gibt.
-                view == null -> if (s.type in FINAL_STEPS) m else m + (b.key to LoginView(s.network, s.flow, s, process = s.process))
-                // Schritte eines anderen (abgebrochenen) Vorgangs zählen nicht.
-                view.process != null && view.process != s.process -> m
-                // Vorgang noch unbekannt: Das Ende eines alten (etwa „abgebrochen“ nach „Erneut versuchen“) überlesen.
-                view.process == null && s.type in FINAL_STEPS -> m
-                else -> m + (b.key to view.copy(step = s, error = null, process = s.process))
-            }
+            val next = LoginSteps.onStep(view, s)
+            if (next == null || next == view) m else m + (b.key to next)
         }
+    }
+
+    /**
+     * [conv] (aus einem NetChat gebaut) mit dem, was nur dieses Gerät an einem Chat ändert, aus [current] – der Zeile, wie sie
+     * jetzt in der Datenbank steht: letzte Nachricht und Aktivität, Zähler, Entwurf, gesperrt, archiviert. Stumm, angeheftet,
+     * Favorit und Selbstlöschen kommen dagegen mit dem NetChat aus dem Netz und bleiben, wie [conv] sie hat.
+     */
+    private fun keepDeviceState(conv: ConversationEntity, current: ConversationEntity?): ConversationEntity =
+        if (current == null) {
+            conv
+        } else {
+            conv.copy(
+                lastActivity = current.lastActivity,
+                lastMessageId = current.lastMessageId,
+                unreadCount = current.unreadCount,
+                draft = current.draft,
+                draftMentions = current.draftMentions,
+                locked = current.locked,
+                archived = current.archived,
+            )
+        }
+
+    /** Bild eines Netz-Chats entfernen: nur diese beiden Spalten, an der Zeile von jetzt (nicht an einer früher gelesenen). */
+    private suspend fun setAvatarState(id: String, path: String?, hash: String?) {
+        db.withWriteTransaction { conversations.get(id)?.let { conversations.upsert(it.copy(avatarPath = path, avatarHash = hash)) } }
     }
 
     private suspend fun onChat(b: BridgeEntity, c: Payload.NetChat) {
@@ -742,7 +762,11 @@ class Networks(
         // NetChat kommt oft unverändert (bei jedem Abgleich): nur schreiben, was sich geändert hat – jeder Schreibvorgang ließe
         // Chatliste und offenen Chat neu abfragen.
         db.withWriteTransaction {
-            if (conv != existing) conversations.upsert(conv)
+            // Was seit dem Lesen von [existing] nur hier am Gerät geschah (neue Nachricht, Zähler, Entwurf, Sperre, Archiv), bleibt:
+            // Die Zeile geht als Ganzes zurück, und diese Spalten kennt die Bridge nicht ([keepDeviceState]).
+            val current = conversations.get(id)
+            val row = keepDeviceState(conv, current)
+            if (row != current) conversations.upsert(row)
             // Seit wann jemand zählt, wenn eigene Nachrichten erst blau werden, sobald alle gelesen haben (NetReceipts).
             val oldMembers = db.groups().members(id)
             val previous = oldMembers.associate { it.memberKey to it.joinedAt }
@@ -767,7 +791,7 @@ class Networks(
             // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
             if (local?.markedUnread == true) {
                 conversations.markUnread(id)
-            } else if (NetChatState.hasMarker(conv.unreadCount, messages.unreadCount(id))) {
+            } else if (NetChatState.hasMarker(row.unreadCount, messages.unreadCount(id))) {
                 conversations.recountUnread(id)
             }
         }
@@ -786,7 +810,7 @@ class Networks(
         if (dm && existing?.peerKey == null && existing?.avatarPath != null) {
             media.deleteAvatar(avatarOwner(id))
             net.setChatAvatarPath(id, null)
-            conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+            setAvatarState(id, path = null, hash = null)
         }
         if (!dm) {
             val uri = c.avatar?.takeIf { it.startsWith("mxc://") }
@@ -795,11 +819,11 @@ class Networks(
                 uri == null && existing?.avatarPath != null -> {
                     media.deleteAvatar(avatarOwner(id))
                     net.setChatAvatarPath(id, null)
-                    conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+                    setAvatarState(id, path = null, hash = null)
                 }
                 // Auch, wenn die Datei verloren ging – sonst stünde die Gruppe in Chatliste und „Senden an …“ für immer ohne Bild.
                 uri != null && (existing?.avatarHash != stamp || existing?.avatarPath?.let { java.io.File(it).exists() } != true) -> {
-                    conversations.upsert(conv.copy(avatarHash = stamp))
+                    db.withWriteTransaction { conversations.get(id)?.let { conversations.upsert(it.copy(avatarHash = stamp)) } }
                     fetchAvatar(b.key, uri, id) { path -> net.setChatAvatarPath(id, path) }
                 }
             }
@@ -2575,9 +2599,9 @@ class Networks(
         scope.launch {
             val r = command(bridge, "backfill", buildJsonObject { put("chatId", chat) }, timeoutMs = BACKFILL_LOADING_MS)
             val data = dataOf(r)
-            val done = r?.ok == true && data?.get("done")?.jsonPrimitive?.contentOrNull == "true" ||
+            val done = r?.ok == true && data?.str("done") == "true" ||
                 r?.error?.code == "unsupported" || r?.error?.code == "no_such_chat"
-            val pending = r?.ok == true && data?.get("pending")?.jsonPrimitive?.contentOrNull == "true"
+            val pending = r?.ok == true && data?.str("pending") == "true"
             _backfill.update { m ->
                 when {
                     done -> m + (conv.id to BackfillView(loading = false, done = true))
@@ -2721,6 +2745,11 @@ class Networks(
                     store(path)
                     stored = true
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Etwa Speicher voll beim Ablegen: ein Fehlschlag (Pause, siehe finally), kein Absturz.
+                Log.w(TAG, "Profilbild nicht gespeichert", e)
             } finally {
                 // Auch ein Abbruch bzw. eine Ausnahme zählt als Fehlschlag – sonst ginge es mit der nächsten Nachricht weiter.
                 if (stored) avatarBackoff.succeeded(owner, uri) else avatarBackoff.failed(owner, uri)
@@ -3238,7 +3267,7 @@ class Networks(
 
         /** Arten, die keine Chats in der Liste sind: Status-Sammelchat (seine Status stehen im Status-Tab) und Communities. */
         val HIDDEN_KINDS = setOf("status", "space")
-        private val FINAL_STEPS = setOf("complete", "error", "cancelled")
+        private val FINAL_STEPS = LoginSteps.FINAL
         private const val PAIR_TTL_MS = 15 * 60_000L
         private const val LOGIN_TTL_MS = 10 * 60_000L
         private const val MAX_BACKFILL = 2000

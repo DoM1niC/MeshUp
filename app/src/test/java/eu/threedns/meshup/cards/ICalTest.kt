@@ -70,6 +70,25 @@ class ICalTest {
     }
 
     @Test
+    fun `Übergroße Dauer aus fremder Datei wirft nicht – der Termin bleibt ohne Ende`() {
+        fun one(body: String) = ICal.parse("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\n$body\nEND:VEVENT\nEND:VCALENDAR").single()
+        // 20 Ziffern: passt in keine Zahl.
+        val digits = one("DTSTART:20260101T100000Z\nDURATION:P99999999999999999999D")
+        assertNull(digits.end)
+        assertEquals(digits.start, digits.effectiveEnd)
+        // Gültige Zahl, aber jenseits des Kalenders – mit Uhrzeit und ganztägig.
+        assertNull(one("DTSTART:20260101T100000Z\nDURATION:P999999999999D").end)
+        val allDay = one("DTSTART;VALUE=DATE:20260101\nDURATION:P999999999999D")
+        assertNull(allDay.end)
+        assertEquals(LocalDate.of(2026, 1, 2), allDay.effectiveEnd.date)
+        assertNull(one("DTSTART:20260101T100000Z\nDURATION:P9223372036854775807W").end)
+        assertNull(one("DTSTART:20260101T100000Z\nDURATION:PT9223372036854775807H").end)
+        // Über die Karte gelesen ebenso: eine Karte, kein Absturz.
+        val text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\nDTSTART:20260101T100000Z\nDURATION:P99999999999999999999D\nEND:VEVENT\nEND:VCALENDAR"
+        assertEquals("x", Cards.receive(null, text)?.summary?.lines()?.first())
+    }
+
+    @Test
     fun `Outlook mit Windows-Zonennamen, unbekannte Zone über VTIMEZONE, Mozilla-Präfix`() {
         val outlook = """
             BEGIN:VCALENDAR

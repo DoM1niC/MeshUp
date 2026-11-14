@@ -69,6 +69,29 @@ class DesktopLevel34Test {
     }
 
     @Test
+    fun messageListsNamingALockedChatAreRefused() = runBlocking {
+        val locked = setOf("geheim")
+        val chatOf: suspend (String) -> String? = { if (it == "m2") "geheim" else if (it == "m1") "offen" else null }
+        // „star“, „delete“ und „forward“ nennen ihre Nachrichten als Liste – eine im gesperrten Chat genügt.
+        assertTrue(DesktopChatLocks.touches(obj("t" to "forward", "messages" to listOf("m1", "m2"), "chats" to listOf("offen")), locked, chatOf))
+        assertTrue(DesktopChatLocks.touches(obj("t" to "star", "messages" to listOf("m2")), locked, chatOf))
+        assertTrue(DesktopChatLocks.touches(obj("t" to "delete", "messages" to listOf("m2")), locked, chatOf))
+        assertFalse(DesktopChatLocks.touches(obj("t" to "delete", "messages" to listOf("m1", "weg")), locked, chatOf))
+        assertEquals(listOf("m0", "m1", "m2"), DesktopChatLocks.messageIds(obj("message" to "m0", "messages" to listOf("m1", "m2", "m1"))))
+        // Keine Liste bzw. keine Zeichenketten: nichts zu prüfen, kein Absturz.
+        assertEquals(emptyList<String>(), DesktopChatLocks.messageIds(obj("messages" to "m2")))
+        // „stickerCreate“ sendet den neuen Sticker gleich in `send`.
+        assertTrue(DesktopChatLocks.touches(obj("t" to "stickerCreate", "send" to "geheim"), locked, chatOf))
+        assertFalse(DesktopChatLocks.touches(obj("t" to "stickerCreate", "send" to "offen"), locked, chatOf))
+    }
+
+    @Test
+    fun commonGroupsLeaveOutLockedOnes() {
+        val info = api.substringAfter("private suspend fun contactInfo(").substringBefore("private suspend fun netChatInfo(")
+        assertTrue(info.contains("repo.commonGroups(key).first().filter { !it.locked }"))
+    }
+
+    @Test
     fun answersLeadingToALockedChatAreRefused() {
         val locked = setOf("geheim")
         val started = obj("chat" to "geheim")

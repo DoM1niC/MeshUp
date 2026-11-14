@@ -67,6 +67,45 @@ internal object LinkTiming {
     }
 
     private fun nextPing(s: State, after: Long): Long = maxOf(s.lastPing, minOf(s.lastSent, s.lastReceived)) + after
+
+    /**
+     * Geht gerade ein großer Frame hinaus? [lastChunkSent] = wann zuletzt ein Stück davon ans System ging (0 = nie). Die
+     * Nachfrage (PING) wartet dann noch dahinter – [Action.CLOSE] gilt erst, wenn auch das Schreiben [REPLY_MS] lang stockt.
+     * Bei einer toten Gegenseite stockt es, sobald der Sendepuffer voll ist; das Trennen verschiebt sich nur um diese Frist.
+     */
+    fun writing(now: Long, lastChunkSent: Long): Boolean = lastChunkSent > 0 && now - lastChunkSent < REPLY_MS
+}
+
+/**
+ * Begrenzt eingehende Handshakes – reine Logik (Unit-Tests). Vor dem Handshake kennt die Engine die Gegenseite nicht: Wer nur
+ * verbindet und schweigt, belegte sonst je Verbindung bis zur Frist einen Thread. Höchstens [max] zugleich, je Adresse im WLAN
+ * höchstens [maxPerHost] (null = Adresse unbekannt bzw. nicht aussagekräftig, etwa Tunnel über denselben Mesh-Node).
+ */
+internal class HandshakeGate(private val max: Int, private val maxPerHost: Int) {
+    private var total = 0
+    private val hosts = HashMap<String, Int>()
+
+    /** Platz für einen weiteren Handshake? Dann belegt – danach genau einmal [leave] mit derselben Adresse. */
+    @Synchronized
+    fun enter(host: String?): Boolean {
+        if (total >= max) return false
+        if (host != null) {
+            val n = hosts[host] ?: 0
+            if (n >= maxPerHost) return false
+            hosts[host] = n + 1
+        }
+        total++
+        return true
+    }
+
+    @Synchronized
+    fun leave(host: String?) {
+        if (total > 0) total--
+        if (host != null) {
+            val n = (hosts[host] ?: 0) - 1
+            if (n > 0) hosts[host] = n else hosts.remove(host)
+        }
+    }
 }
 
 /**

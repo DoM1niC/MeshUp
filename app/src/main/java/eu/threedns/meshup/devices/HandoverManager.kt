@@ -251,9 +251,16 @@ class HandoverManager(private val c: AppContainer) {
             out != null -> act(peer, sid, m, Handover.oldReply(out.phase, out.id == sid.toHex(), m.t))
             inc != null -> act(peer, sid, m, Handover.newReply(!inc.committed, inc.id == sid.toHex(), m.t))
             // Kein Stand: auf eine Rückfrage „nichts hier“, eine Bestätigung des Abbruchs ebenso quittieren.
-            else -> act(peer, sid, m, Handover.newReply(false, false, m.t))
+            else -> {
+                // Ohne Stand auf beiden Seiten quittierten zwei Geräte einander jeden ABORT endlos: nur einmal je Weile.
+                if (m.t == PairProtocol.Type.HANDOVER_ABORT && !abortAcks.allow(peer, sid.toHex(), System.currentTimeMillis())) return@withLock
+                act(peer, sid, m, Handover.newReply(false, false, m.t))
+            }
         }
     }
+
+    /** Quittungen für ABORT ohne eigenen Stand – gebremst, siehe [Handover.AbortAcks]. Nur unter [mutex]. */
+    private val abortAcks = Handover.AbortAcks()
 
     private suspend fun act(peer: String, sid: ByteArray, m: PairMessage, reply: Handover.Reply) {
         if (reply != Handover.Reply.NONE) Log.i(TAG, "Übertragung ${sid.toHex().take(8)} mit ${peer.take(8)}: ${m.t} → $reply")

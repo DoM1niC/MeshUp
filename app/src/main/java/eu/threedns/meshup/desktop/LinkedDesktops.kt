@@ -70,6 +70,14 @@ object LinkAddress {
     fun node(node: String): String = "$NODE_PREFIX$node"
 
     fun isNode(address: String): Boolean = address.startsWith(NODE_PREFIX)
+
+    /**
+     * Darf [host] (Name oder IP-Adresse, IPv6 ohne Klammern) direkt angewählt werden? Ohne Proxy ([proxied] false) immer.
+     * Mit Proxy nur lokale IP-Adressen (NetProxy.isLocalLiteral) – nie eine öffentliche Adresse am Proxy vorbei und nie ein
+     * Name, den erst das DNS des Geräts auflösen müsste; dann bleibt der Weg über den Mesh-Node.
+     */
+    fun direct(host: String, proxied: Boolean): Boolean =
+        !proxied || eu.threedns.meshup.net.NetProxy.isLocalLiteral(host.removeSurrounding("[", "]").substringBefore('%'))
 }
 
 fun shortDiscoveryId(keyHex: String): String = Crypto.sha256(keyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()).toHex().take(16)

@@ -67,7 +67,6 @@ import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** Warum die Übertragung nicht klappte – „nicht direkt verbunden“ mit eigenem Text, sonst wie beim Koppeln. */
 @Composable
@@ -485,7 +484,7 @@ private fun TakeoverRow() {
     }
 
     ready?.let { manifest ->
-        val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), Locale.getDefault()).format(Date(manifest.createdAt))
+        val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(Date(manifest.createdAt))
         AlertDialog(
             onDismissRequest = {},
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),

@@ -400,6 +400,8 @@ class MediaCompressor(private val context: Context) {
      * Codecs, wo es geht); [trimOptimization]: beim Schneiden am Anfang nur das erste Stück umwandeln; [clip]: Anfang und
      * Ende (ClippingConfiguration – ab dem Anfang wird umgewandelt, sonst nur umgepackt).
      */
+    // experimentalSetTrimOptimizationEnabled trägt einen eigenen Marker (nicht UnstableApi, den lint.xml schon freigibt).
+    @androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.ExperimentalApi::class])
     private suspend fun export(
         uri: Uri,
         encoders: DefaultEncoderFactory,

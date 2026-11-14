@@ -1560,6 +1560,14 @@ interface ScheduledDao {
     @Query("SELECT MIN(sendAt) FROM scheduled_messages")
     suspend fun next(): Long?
 
+    /** Wie [next], ohne die Nachrichten [ids] – geplante Medien, die gerade rausgehen (ihre Zeile bleibt bis zum Ende stehen). */
+    @Query("SELECT MIN(sendAt) FROM scheduled_messages WHERE id NOT IN (:ids)")
+    suspend fun nextExcept(ids: List<String>): Long?
+
+    /** Medien einer geplanten Nachricht neu schreiben (Stand des Sendens) – nur, solange es die Zeile noch gibt. */
+    @Query("UPDATE scheduled_messages SET media = :media WHERE id = :id")
+    suspend fun setMedia(id: String, media: String): Int
+
     /** Liefert 1, wenn sie noch da war – so verschickt sie nur, wer sie zuerst entfernt. */
     @Query("DELETE FROM scheduled_messages WHERE id = :id")
     suspend fun delete(id: String): Int
@@ -1725,6 +1733,14 @@ interface ReceiptDao {
 
     @Query("DELETE FROM receipt_envelopes WHERE messageId IN (:ids)")
     suspend fun deleteDeviceEnvelopes(ids: List<String>)
+
+    /** „Chat leeren“: Zustellstände aller Nachrichten des Chats – vor dem Löschen der Nachrichten aufrufen. */
+    @Query("DELETE FROM receipts WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteForConversation(conversationId: String)
+
+    /** Wie [deleteForConversation] für die weiteren Umschläge an Geräte desselben Empfängers. */
+    @Query("DELETE FROM receipt_envelopes WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteDeviceEnvelopesForConversation(conversationId: String)
 
     /**
      * Zustellweg (Absenderseite): Umschlag [envelopeId] ging über [path] direkt an ein Gerät des Empfängers ([direct])

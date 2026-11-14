@@ -56,14 +56,19 @@ object WakeAlarm {
 
 class WakeAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        (context.applicationContext as MeshUpApp).container.controller.onWakeAlarm()
+        // Ohne Container (eigene Identität unlesbar) gibt es nichts zu wecken.
+        val app = context.applicationContext as MeshUpApp
+        if (app.ready) app.container.controller.onWakeAlarm()
     }
 }
 
 /** Im Push-Modus schlafend: etwa alle 15 Minuten nachsehen, ob noch Internet da ist (siehe oben). */
 class OfflineCheckJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        val container = (application as MeshUpApp).container
+        val app = application as MeshUpApp
+        // Ohne Container (eigene Identität unlesbar) ist nichts zu prüfen – der Auftrag ist damit erledigt.
+        if (!app.ready) return false
+        val container = app.container
         container.appScope.launch {
             try {
                 container.controller.onPeriodicCheck()

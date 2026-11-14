@@ -28,12 +28,26 @@ class CallService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val container = (application as MeshUpApp).container
         val calls = container.calls
         val notifier = container.notifier
+        if (pendingStarts > 0) pendingStarts--
         val s = calls.state.value
         if (s == null) {
-            stopSelf()
+            // Nach startForegroundService() muss startForeground() kommen – auch wenn der Anruf inzwischen vorbei ist, sonst
+            // beendet Android die App.
+            runCatching {
+                val ended = notifier.ongoingCallNotification(Strings.get(R.string.call_call), null, null, Strings.get(R.string.call_ended))
+                ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, ended, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+            }.onFailure { Log.w(TAG, "Vordergrunddienst für beendeten Anruf: ${it.message}") }
+            // Steht noch ein Start aus, beendet erst der den Dienst.
+            if (pendingStarts == 0) stopSelf()
             return START_NOT_STICKY
         }
         val notification = notifier.ongoingCallNotification(s.name.ifBlank { Strings.get(R.string.call_call) }, s.avatarPath, s.connectedAt, statusText(s), s.video)
@@ -65,7 +79,8 @@ class CallService : LifecycleService() {
             lifecycleScope.launch {
                 calls.state.collect { state ->
                     if (state == null) {
-                        stopSelf()
+                        // Ist noch ein Start unterwegs, beendet sich der Dienst dort (nach seinem startForeground).
+                        if (pendingStarts == 0) stopSelf()
                     } else {
                         val n = notifier.ongoingCallNotification(
                             state.name.ifBlank { Strings.get(R.string.call_call) },
@@ -126,12 +141,24 @@ class CallService : LifecycleService() {
     companion object {
         private const val TAG = "CallService"
 
+        /**
+         * Starts, deren onStartCommand noch aussteht (nur Hauptthread). Solange einer unterwegs ist, darf der Dienst nicht
+         * beendet werden: Android wertet das als „startForeground() blieb aus“ und beendet die App.
+         */
+        private var pendingStarts = 0
+
         fun start(context: Context) {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, CallService::class.java)) }
+                .onSuccess { pendingStarts++ }
                 .onFailure { Log.w(TAG, "Start nicht möglich: ${it.message}") }
         }
 
         fun stop(context: Context) {
+            if (pendingStarts > 0) {
+                // Der ausstehende Start meldet den Dienst noch an; er endet dann von selbst, sobald der Anruf weg ist.
+                Log.i(TAG, "Start noch unterwegs – der Dienst beendet sich danach selbst")
+                return
+            }
             context.stopService(Intent(context, CallService::class.java))
         }
     }

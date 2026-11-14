@@ -30,4 +30,11 @@ class RelayLinksTest {
         assertEquals(listOf("node-b:47480", "node-a:47480"), RelayLinks.nodeOrder(online, listOf("node-a:47480", "node-b:47480"), browser))
         assertEquals("unbekannt: der Reihe nach (Koppeln)", listOf("node-a:47480", "node-b:47480"), RelayLinks.nodeOrder(online, listOf("node-a:47480", "node-b:47480"), contact))
     }
+
+    @Test
+    fun everyMailboxReplyOfTheNodeReachesTheWaitingRequest() {
+        // Alle Antworten aus relay/src/mailbox.js – fehlte „mbox-fanned“, lief jede Sammel-Ablage 90 s in die Zeitüberschreitung.
+        val replies = setOf("mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned")
+        assertEquals(replies, RelayTransport.MAILBOX_REPLIES)
+    }
 }

@@ -46,6 +46,10 @@ interface ChatListDao {
     @Query("SELECT COUNT(*) FROM chat_lists")
     suspend fun countAll(): Int
 
+    /** Listen ohne gelöschte – danach richtet sich die Obergrenze (Grabsteine bleiben für immer und zählen nicht mit). */
+    @Query("SELECT COUNT(*) FROM chat_lists WHERE deleted = 0")
+    suspend fun countActive(): Int
+
     /** Auch eine gelöschte (Grabstein). */
     @Query("SELECT * FROM chat_lists WHERE id = :id")
     suspend fun get(id: String): ChatListEntity?

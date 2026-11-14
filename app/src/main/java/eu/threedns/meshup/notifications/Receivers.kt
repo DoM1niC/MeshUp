@@ -14,7 +14,8 @@ import kotlinx.coroutines.launch
  */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val container = (context.applicationContext as MeshUpApp).container
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val container = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container ?: return
         when (intent.action) {
             ACTION_DECLINE_CALL -> {
                 container.calls.decline()
@@ -79,7 +80,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
                         // Wer antwortet, hat gelesen (wie bei WhatsApp): Lesebestätigung, sofern an – vor der Antwort, damit
                         // beim Absender erst die Haken blau werden und dann die Antwort kommt.
-                        container.repository.markRead(conversationId)
+                        // Die Benachrichtigung bleibt dabei stehen (in Netz-Chats nähme das Lesen sie sonst weg, Notifier.whileReplying).
+                        container.notifier.whileReplying(conversationId) { container.repository.markRead(conversationId) }
                         // Zeigte die Benachrichtigung zuletzt eine Thread-Nachricht, geht die Antwort in diesen Thread (data.Threads).
                         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD)
                         val sent = if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread) else null
@@ -120,7 +122,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val container = (context.applicationContext as MeshUpApp).container
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val container = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container ?: return
         container.controller.onBoot()
         val pending = goAsync()
         container.appScope.launch {
@@ -141,7 +144,8 @@ class BootReceiver : BroadcastReceiver() {
  */
 class ScheduledSendReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val container = (context.applicationContext as MeshUpApp).container
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val container = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container ?: return
         val pending = goAsync()
         container.appScope.launch {
             try {

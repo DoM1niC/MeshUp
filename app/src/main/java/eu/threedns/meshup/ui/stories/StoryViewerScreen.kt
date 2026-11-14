@@ -242,7 +242,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         return
     }
     if (list.isEmpty()) {
-        LaunchedEffect(Unit) { nav.back() }
+        // Nur, solange der Betrachter oben liegt: Nach „Löschen“ des letzten Status ist er schon unterwegs nach draußen (die
+        // Liste leert sich erst danach) – ein zweites „zurück“ nähme sonst auch den Bildschirm darunter mit (etwa den Chat).
+        val top = nav.backStack.lastOrNull()
+        LaunchedEffect(top) { if (top is eu.threedns.meshup.ui.nav.StoryViewer) nav.back() }
         Box(Modifier.fillMaxSize().background(Color.Black))
         return
     }

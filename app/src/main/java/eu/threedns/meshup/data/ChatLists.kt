@@ -87,7 +87,9 @@ class ChatLists(
         val clean = ChatListSync.cleanName(name).takeIf { it.isNotEmpty() } ?: return null
         val id = UUID.randomUUID().toString()
         val payload = lock.withLock {
-            if (dao.countAll() >= ChatListSync.MAX_LISTS) return null
+            // Ohne Grabsteine gelöschter Listen: Die bleiben für immer – mitgezählt ließe sich nach 200 je angelegten Listen
+            // keine neue mehr anlegen.
+            if (dao.countActive() >= ChatListSync.MAX_LISTS) return null
             val now = System.currentTimeMillis()
             // Hinter allen Chips – auch hinter einem eingebauten Filter oder Netz, das jemand ans Ende geschoben hat (Netze ohne
             // gespeicherte Zahl stehen ohnehin dahinter).
@@ -217,7 +219,7 @@ class ChatLists(
         if (!ChatListSync.validId(p.id)) return
         val result = lock.withLock {
             val existing = dao.get(p.id)
-            if (existing == null && dao.countAll() >= ChatListSync.MAX_LISTS) return
+            if (existing == null && !p.deleted && dao.countActive() >= ChatListSync.MAX_LISTS) return
             val local = existing?.let { stateOf(it, dao.chats(it.id).toSet()) }
             val name = ChatListSync.cleanName(p.name).ifEmpty { local?.name.orEmpty() }
             if (name.isEmpty() && !p.deleted) return

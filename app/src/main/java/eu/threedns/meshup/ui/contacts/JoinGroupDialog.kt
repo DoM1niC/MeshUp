@@ -49,6 +49,8 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
     var anonymous by remember { mutableStateOf(false) }
     var name by remember(realName) { mutableStateOf(realName) }
     var busy by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val groupName = invite.name.ifBlank { stringResource(R.string.contacts_group) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -99,7 +101,21 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
             TextButton(enabled = name.isNotBlank() && !busy, onClick = {
                 busy = true
                 scope.launch {
-                    val id = container.repository.joinGroup(invite, name, anonymous)
+                    // Ein gebauter bzw. kaputter Link (etwa mit der ID eines anderen Chats) darf die App nicht beenden.
+                    val id = try {
+                        container.repository.joinGroup(invite, name, anonymous)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("JoinGroup", "Beitritt fehlgeschlagen", e)
+                        busy = false
+                        android.widget.Toast.makeText(
+                            context,
+                            eu.threedns.meshup.util.Strings.get(R.string.community_join_failed, groupName, e.message.orEmpty()),
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        return@launch
+                    }
                     onJoined(id)
                 }
             }) { Text(stringResource(R.string.contacts_join)) }
@@ -120,6 +136,7 @@ fun JoinCommunityDialog(invite: CommunityInvite, onDismiss: () -> Unit, onJoined
     var name by remember(profile.name) { mutableStateOf(profile.name) }
     var busy by remember { mutableStateOf(false) }
     val title = invite.name.ifBlank { stringResource(R.string.community_title) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { eu.threedns.meshup.ui.communities.CommunityAvatar(null, 64.dp, null, null) },
@@ -142,7 +159,24 @@ fun JoinCommunityDialog(invite: CommunityInvite, onDismiss: () -> Unit, onJoined
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && !busy, onClick = {
                 busy = true
-                scope.launch { onJoined(container.meshCommunities.join(invite, name)) }
+                scope.launch {
+                    // Wie beim Gruppenlink: Ein gebauter bzw. kaputter Link darf die App nicht beenden.
+                    val id = try {
+                        container.meshCommunities.join(invite, name)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("JoinGroup", "Beitritt zur Community fehlgeschlagen", e)
+                        busy = false
+                        android.widget.Toast.makeText(
+                            context,
+                            eu.threedns.meshup.util.Strings.get(R.string.community_join_failed, title, e.message.orEmpty()),
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        return@launch
+                    }
+                    onJoined(id)
+                }
             }) { Text(stringResource(R.string.community_join_confirm)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.contacts_cancel)) } },

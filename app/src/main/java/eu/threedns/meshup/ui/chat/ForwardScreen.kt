@@ -12,12 +12,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,6 +36,7 @@ import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.networks.netLoadingItems
 import eu.threedns.meshup.ui.networks.rememberNetPicker
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -67,7 +68,7 @@ internal fun ForwardPicker(
 ) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val repo = container.repository
     val chats by remember { repo.chatList() }.collectAsStateWithLifecycle(null)
     val contacts by remember { repo.savedContacts() }.collectAsStateWithLifecycle(null)
@@ -75,7 +76,9 @@ internal fun ForwardPicker(
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var sending by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // Auswahl noch zu sehen? Das Weiterleiten läuft im App-Bereich zu Ende; navigiert wird danach nur von hier aus.
+    val shown = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { shown[0] = false } }
     val groupLabel = stringResource(R.string.chat_group)
     val net = rememberNetPicker()
 
@@ -98,26 +101,37 @@ internal fun ForwardPicker(
     fun forward() {
         if (selected.isEmpty() || sending) return
         sending = true
-        scope.launch {
-            // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge (höchstens 15 s); scheitert das, gehen die übrigen
-            // trotzdem. Hinweise kommen auch an, wenn MeshUp inzwischen im Hintergrund ist (ShareHints).
-            val resolved = resolveTargets(container, selected.filter { id -> all.any { it.id == id } }, all)
-            val targets = resolved.conversations
-            val problem = resolved.failureText()
-            if (targets.isEmpty()) {
-                sending = false
+        val chosen = selected.filter { id -> all.any { it.id == id } }
+        val known = all
+        // Im App-Bereich (Hauptthread): „Zurück“ während des Sendens bricht es nicht mittendrin ab – sonst bekäme nur ein Teil
+        // der Ziele die Nachricht, ohne Hinweis.
+        container.appScope.launch(Dispatchers.Main.immediate) {
+            try {
+                // Kontakte im Netz ohne Chat bekommen ihn jetzt über die Bridge (höchstens 15 s); scheitert das, gehen die übrigen
+                // trotzdem. Hinweise kommen auch an, wenn MeshUp inzwischen im Hintergrund ist (ShareHints).
+                val resolved = resolveTargets(container, chosen, known)
+                val targets = resolved.conversations
+                val problem = resolved.failureText()
                 problem?.let { container.shareHints.show(it) }
-                return@launch
+                if (targets.isEmpty()) return@launch
+                val result = send(targets)
+                if (result != null && result.skipped > 0) {
+                    container.shareHints.show(forwardSkippedText(result))
+                } else if (result != null && targets.size > 1) {
+                    Toast.makeText(appContext, Strings.plural(R.plurals.chat_forwarded_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
+                }
+                // Wie bei WhatsApp: bei genau einem Ziel direkt in diesen Chat – nur, solange die Auswahl noch offen ist.
+                if (shown[0]) {
+                    if (targets.size == 1 && targets[0] != from) nav.replace(Chat(targets[0])) else nav.back()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ForwardPicker", "Weiterleiten fehlgeschlagen", e)
+                container.shareHints.show(Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString()))
+            } finally {
+                sending = false
             }
-            problem?.let { container.shareHints.show(it) }
-            val result = send(targets)
-            if (result != null && result.skipped > 0) {
-                container.shareHints.show(forwardSkippedText(result))
-            } else if (result != null && targets.size > 1) {
-                Toast.makeText(context, Strings.plural(R.plurals.chat_forwarded_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
-            }
-            // Wie bei WhatsApp: bei genau einem Ziel direkt in diesen Chat.
-            if (targets.size == 1 && targets[0] != from) nav.replace(Chat(targets[0])) else nav.back()
         }
     }
 

@@ -64,7 +64,6 @@ import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * Wiederherstellen aus einer Datei – gemeinsam für die Backup-Seite, die Einrichtung und „Konto
@@ -231,7 +230,7 @@ fun rememberRestoreFlow(confirmReplace: Boolean): RestoreFlow {
             title = { Text(stringResource(R.string.backup_restore_ready_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), Locale.getDefault()).format(Date(manifest.createdAt))
+                    val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(Date(manifest.createdAt))
                     Text(
                         if (manifest.name.isBlank()) {
                             stringResource(R.string.backup_restore_ready_text_own, date)

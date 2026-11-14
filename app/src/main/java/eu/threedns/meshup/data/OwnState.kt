@@ -205,8 +205,18 @@ class OwnState(
             if (settingsJob?.isActive == true) return
             settingsJob = scope.launch {
                 delay(SETTINGS_DELAY_MS)
-                val keys = synchronized(pendingSettings) { pendingSettings.toList().also { pendingSettings.clear() } }
-                send(null, events.settings(settings.settings.value, keys))
+                // Bis nichts mehr wartet: Was sich während des Versiegelns ändert, fände sonst einen noch laufenden Job vor,
+                // startete keinen neuen – und bliebe liegen, bis irgendwann die nächste Einstellung geändert wird.
+                while (true) {
+                    val keys = synchronized(pendingSettings) {
+                        pendingSettings.toList().also {
+                            pendingSettings.clear()
+                            if (it.isEmpty()) settingsJob = null
+                        }
+                    }
+                    if (keys.isEmpty()) break
+                    send(null, events.settings(settings.settings.value, keys))
+                }
             }
         }
     }

@@ -156,6 +156,10 @@ class MailboxNodeTest {
         val empty = mutableListOf<JsonObject>()
         owner.mailboxCall(node, buildJsonObject { put("t", "mbox-fetch") }, "mbox-fetched") { empty += it }
         assertTrue(empty.isEmpty())
-        assertTrue("auf der Platte nichts mehr", File(data, "mailbox/${hint.id.toHex()}").listFiles().orEmpty().isEmpty())
+        // Der Node löscht die Datei nach dem Bestätigen im Hintergrund (ohne darauf zu warten): kurz Zeit lassen statt sofort prüfen.
+        val box = File(data, "mailbox/${hint.id.toHex()}")
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (box.listFiles().orEmpty().isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue("auf der Platte nichts mehr", box.listFiles().orEmpty().isEmpty())
     }
 }

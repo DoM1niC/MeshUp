@@ -58,10 +58,23 @@ class AppLock(
         }
     }
 
+    /**
+     * Während der Abfrage in den Hintergrund gegangen, seit wann; 0 = nicht. Meist ist das nur der PIN-Bildschirm – wer die
+     * App dabei aber wirklich verlässt (Home), darf sie später nicht offen vorfinden ([onPromptFinished], [onForeground]).
+     */
+    private var leftDuringPrompt = 0L
+
+    /** Wann eine Abfrage scheiterte, während die App im Hintergrund war; 0 = nicht. */
+    private var promptFailedAt = 0L
+
     /** Die App ist nicht mehr zu sehen (ProcessLifecycleOwner: onStop). */
     fun onBackground() {
-        if (authenticating) return
+        if (authenticating) {
+            if (leftDuringPrompt == 0L) leftDuringPrompt = clock()
+            return
+        }
         val now = clock()
+        promptFailedAt = 0
         backgroundSince = now
         // Gesperrte Chats: sofort wieder zu – außer bei einem Abstecher, den die App selbst geöffnet hat.
         if (!recentExternal(now)) _chatsUnlocked.value = false
@@ -76,7 +89,20 @@ class AppLock(
         backgroundSince = 0
         val external = recentExternal(since)
         externalAt = 0
-        if (authenticating || since == 0L) return
+        val failedAt = promptFailedAt
+        promptFailedAt = 0
+        if (authenticating) {
+            // Zurück vom PIN-Bildschirm, das Ergebnis kommt gleich: kein Verlassen.
+            leftDuringPrompt = 0
+            return
+        }
+        if (since == 0L) return
+        if (failedAt != 0L) {
+            // Abfrage im Hintergrund gescheitert: Gleich danach zurück ist der abgebrochene PIN-Bildschirm – kein Verlassen.
+            // Sonst war man wirklich weg; die gesperrten Chats gehen zu (wie in onBackground), die Sperre richtet sich nach der Frist.
+            if (clock() - failedAt < PROMPT_RETURN_MS) return
+            _chatsUnlocked.value = false
+        }
         if (external && clock() - since >= EXTERNAL_GRACE_MS) _chatsUnlocked.value = false
         val s = settings.value
         if (!s.appLock) return
@@ -92,11 +118,23 @@ class AppLock(
     /** Fingerabdruck bzw. PIN wird abgefragt ([LockPrompt]). */
     fun onPromptStarted() {
         authenticating = true
+        leftDuringPrompt = 0
+        promptFailedAt = 0
     }
 
-    /** Abfrage vorbei; [success] = ausgewiesen. */
+    /**
+     * Abfrage vorbei; [success] = ausgewiesen. Gescheitert bzw. abgebrochen, während die App im Hintergrund war (etwa Home
+     * während der Abfrage): Sie gilt seit dem Verlassen als im Hintergrund – sonst bliebe sie beliebig lange offen.
+     */
     fun onPromptFinished(success: Boolean) {
         authenticating = false
+        val left = leftDuringPrompt
+        leftDuringPrompt = 0
+        if (!success && left != 0L) {
+            backgroundSince = left
+            promptFailedAt = clock()
+            return
+        }
         backgroundSince = 0
         if (success) _locked.value = false
     }
@@ -131,5 +169,8 @@ class AppLock(
 
         /** So lange darf ein Abstecher dauern, ohne dass die App sperrt (mindestens). */
         const val EXTERNAL_GRACE_MS = 3 * 60_000L
+
+        /** So kurz nach einer im Hintergrund gescheiterten Abfrage gilt die Rückkehr als abgebrochener PIN-Bildschirm. */
+        const val PROMPT_RETURN_MS = 5_000L
     }
 }

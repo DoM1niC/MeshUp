@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -124,6 +125,17 @@ import kotlin.math.roundToInt
 /** Aufgenommene Videonotiz, die vor dem Senden noch angesehen wird ([VideoNoteReview]). */
 internal data class NoteTake(val file: File, val durationMs: Long, val limitReached: Boolean)
 
+/** [NoteTake] für den gespeicherten Zustand: Pfad, Dauer, Höchstlänge erreicht – nur, solange die Datei noch da ist. */
+private val NoteTakeSaver = listSaver<NoteTake?, Any>(
+    save = { take -> if (take == null) emptyList() else listOf(take.file.path, take.durationMs, take.limitReached) },
+    restore = { saved ->
+        val path = saved.getOrNull(0) as? String
+        val duration = saved.getOrNull(1) as? Long
+        val limit = saved.getOrNull(2) as? Boolean
+        if (path == null || duration == null || limit == null) null else NoteTake(File(path), duration, limit).takeIf { it.file.isFile }
+    },
+)
+
 /**
  * Eigene Kamera als Vollbild wie bei WhatsApp: schwarz und randlos, oben ✕, Zeit und Blitz, unten der runde Auslöser
  * (links Galerie, rechts Kamera wechseln) und darunter die Modi als Pillen – wechseln per Antippen oder Wischen.
@@ -159,7 +171,8 @@ fun CameraDialog(
     val context = LocalContext.current
     val shown = if (onVideoNote == null) modes - CameraMode.VIDEO_NOTE else modes
     var mode by rememberSaveable { mutableStateOf(CameraModes.initial(shown, initialMode)) }
-    var review by remember { mutableStateOf<NoteTake?>(null) }
+    // Übersteht einen Neuaufbau (etwa hell/dunkel): Die Aufnahme liegt im Cache – sonst wäre die Videonotiz kommentarlos weg.
+    var review by rememberSaveable(stateSaver = NoteTakeSaver) { mutableStateOf<NoteTake?>(null) }
     // Liegengebliebene Aufnahmen früherer Male wegräumen.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { CameraFiles.cleanUp(context) } } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {

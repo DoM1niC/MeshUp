@@ -81,7 +81,7 @@ private const val NODES_ANNOUNCE_DELAY_MS = 10_000L
 
 /** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
 class AppContainer(val app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + eu.threedns.meshup.util.BackgroundErrors)
 
     /** Versiegelt Schlüssel mit dem Android Keystore (auch für die Kontoübertragung). */
     val identityStore = IdentityStore(app)
@@ -511,8 +511,16 @@ class AppContainer(val app: Application) {
         eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox, db.net(), networks),
         eu.threedns.meshup.call.AndroidCallPlatform(app, notifier, voicePlayer),
     ).also { calls ->
-        // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf.
-        updater.installBlocked = { calls.state.value != null }
+        // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf – und nie, solange ein eigener Notruf oder
+        // ein Live-Standort läuft (beide Dienste starten erst beim nächsten Öffnen der App wieder, die Empfänger sähen so lange
+        // nichts mehr) oder Dateien bzw. Videos vorbereitet, geladen oder geliefert werden.
+        updater.installBlocked = {
+            calls.state.value != null ||
+                eu.threedns.meshup.sos.SosService.running ||
+                eu.threedns.meshup.location.LiveLocationService.running ||
+                mediaPrep.busy ||
+                transfers.busy
+        }
     }
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */

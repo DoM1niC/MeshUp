@@ -361,8 +361,11 @@ class StoryRepository(
         remove(listOf(story))
         val payload = Payload.StoryDelete(listOf(id))
         // Auch auf den anderen eigenen Geräten weg (mirror). Ein im Netz geposteter (status.own) ging nie an MeshUp-Kontakte.
-        val contacts = if (Stories.postedInNet(story)) emptyList() else recipients()
-        outbox.announce(outbox.sealToChat(null, contacts, payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
+        // An alle gespeicherten, nicht blockierten Kontakte – nicht nur an die, die ihn nach der Status-Privatsphäre von jetzt
+        // sehen dürften ([recipients]): Wer ihn beim Posten bekam und seither ausgenommen wurde, sähe ihn sonst bis zum Ablauf
+        // weiter. Wer ihn nie hatte, verwirft die unbekannte ID still ([receiveDelete]).
+        val targets = if (Stories.postedInNet(story)) emptyList() else deleteRecipients()
+        outbox.announce(outbox.sealToChat(null, targets, payload, messageId = Stories.envelopeTag(id), ttlMillis = Stories.TTL_MS, mirror = true).all)
         // Ging er auch ins Netz einer Bridge bzw. kam er von dort: dort ebenso löschen.
         if (story.netChatId == null && links.isEmpty()) return true
         return runCatching { net?.deleteStatus(story, links) ?: false }.onFailure { Log.w(TAG, "Status ${id.take(8)} im Netz nicht gelöscht", it) }.getOrDefault(false)
@@ -428,6 +431,9 @@ class StoryRepository(
             else -> saved
         }
     }
+
+    /** Wer vom Löschen eines eigenen Status erfährt: alle gespeicherten, nicht blockierten Kontakte, unabhängig von [StoryPrivacy]. */
+    private suspend fun deleteRecipients(): List<String> = contacts.savedUnblocked().map { it.key }.filterNot { identities.isMine(it) }
 
     /**
      * An alle, die ihn sehen dürfen – von einem Zweitgerät an ältere Kontakte gesammelt über das Hauptgerät (ein Umschlag) –

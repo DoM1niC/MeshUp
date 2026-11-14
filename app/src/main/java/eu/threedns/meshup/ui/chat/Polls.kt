@@ -899,7 +899,7 @@ fun CreatePollDialog(
                             val shown = if (start >= 0 && !dragged) animateFloatAsState(shift, label = "shift").value else 0f
                             OptionField(
                                 text = draft.text,
-                                focusRequester = optionFocus.getOrPut(draft.id) { FocusRequester() },
+                                focusRequester = remember { optionFocus.getOrPut(draft.id) { FocusRequester() } },
                                 dragged = dragged,
                                 translation = { if (dragged) dragOffset else shown },
                                 onText = { drafts = PollDrafts.edit(drafts, draft.id, lineBreakMovesOn(it)) },

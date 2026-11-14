@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -102,7 +101,7 @@ object SetAsRules {
 fun SetImageAsFlow(path: String, conversationId: String?, onClose: () -> Unit, onMessage: (String) -> Unit) {
     val container = LocalContainer.current
     val repo = container.repository
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val conversation by remember(conversationId) { conversationId?.let { repo.conversation(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(null)
     val members by remember(conversationId) { conversationId?.let { repo.groupMembers(it) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
@@ -141,8 +140,8 @@ fun SetImageAsFlow(path: String, conversationId: String?, onClose: () -> Unit, o
             title = stringResource(chosen.crop),
             onCancel = onClose,
             onDone = { cropped ->
-                val done = context.getString(chosen.done)
-                val notSaved = context.getString(R.string.setas_save_failed)
+                val done = resources.getString(chosen.done)
+                val notSaved = resources.getString(R.string.setas_save_failed)
                 container.appScope.launch {
                     val ok = runCatching { apply(container, chosen, conversationId, cropped) }
                         .onFailure { Log.w(TAG, "Festlegen als $chosen", it) }

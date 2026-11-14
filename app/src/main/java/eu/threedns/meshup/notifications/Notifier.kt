@@ -98,6 +98,12 @@ class Notifier(
     @Volatile
     private var lockedPosted = false
 
+    /**
+     * Chats, in denen gerade aus der Benachrichtigung geantwortet wird ([whileReplying]): Das Lesen davor nimmt sie nicht weg –
+     * [notifyReplied] zeigt gleich dieselben Nachrichten samt der Antwort.
+     */
+    private val replying: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     private data class ShownReaction(val reactorKey: String, val emoji: String, val preview: String, val messageId: String, val at: Long)
 
     init {
@@ -321,20 +327,25 @@ class Notifier(
         val conv = db.conversations().get(conversationId) ?: return
         val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).reversed()
         if (conv.muted && unread.isEmpty()) return
+        // Nichts Neues in diesem Chat (etwa gerade gelesen, Networks.markRead): Die gemeinsamen Benachrichtigungen melden sich
+        // nicht erneut – sonst klingelte „N neue Nachrichten“ wieder, weil andere Chats noch Ungelesenes haben.
+        val nothingNew = NotificationRefresh.nothingNew(unread.size, force)
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
         if (settings.settings.value.hideNotificationContent) {
             cancelConversation(conversationId)
-            postHidden(force)
+            // Gelesen: Die gemeinsame ist damit weg (cancelConversation), wie nach dem Lesen eines MeshUp-Chats.
+            if (!nothingNew) postHidden(force)
             return
         }
         // Gesperrter Chat: „Neue Nachricht“ ohne Absender, Inhalt, Bild und Antworten (LockedNotifications).
         if (conv.locked) {
             cancelConversation(conversationId)
-            postLocked(force = force && unread.isNotEmpty(), silent = false)
+            if (nothingNew) refreshLocked() else postLocked(force = force && unread.isNotEmpty(), silent = false)
             return
         }
-        if (unread.isEmpty() && !force) {
-            cancelConversation(conversationId)
+        if (nothingNew) {
+            // Direktantwort unterwegs: stehen lassen, [notifyReplied] baut sie mit der Antwort neu.
+            if (NotificationRefresh.removeWhenRead(conversationId in replying)) cancelConversation(conversationId)
             return
         }
         postConversation(conv, unread, fallbackText, silent = false)
@@ -469,6 +480,20 @@ class Notifier(
      * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln. Gezeigt werden dieselben Nachrichten
      * wie bisher und dahinter [sent] (null = nichts gesendet), nicht ältere, schon gelesene des Chats ([NotificationRefresh.replied]).
      */
+    /**
+     * Für die Direktantwort aus der Benachrichtigung: Während [block] (gelesen markieren) bleibt die Benachrichtigung des Chats
+     * stehen. In Netz-Chats meldet das Lesen „nichts Ungelesenes“ – das nähme sie sonst weg, und [notifyReplied] zeigte danach
+     * nur noch die eigene Antwort.
+     */
+    suspend fun <T> whileReplying(conversationId: String, block: suspend () -> T): T {
+        replying += conversationId
+        try {
+            return block()
+        } finally {
+            replying -= conversationId
+        }
+    }
+
     suspend fun notifyReplied(conversationId: String, sent: String?) {
         if (!settings.settings.value.notifications || !canPost() || settings.settings.value.hideNotificationContent) return
         val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return

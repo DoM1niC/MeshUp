@@ -175,6 +175,8 @@ fun SendLocationScreen(conversationId: String, thread: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
+    // Texte über LocalResources: folgt Änderungen der Konfiguration (Sprache), anders als context.getString.
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val provider = remember { LocationProvider(context) }
     val scope = rememberCoroutineScope()
     var permitted by remember { mutableStateOf(provider.hasPermission()) }
@@ -231,10 +233,10 @@ fun SendLocationScreen(conversationId: String, thread: String? = null) {
             val name = peer?.displayName()
             when (result.check) {
                 eu.threedns.meshup.data.LocationRequests.Check.OK -> nav.back()
-                eu.threedns.meshup.data.LocationRequests.Check.ALREADY_OPEN -> snackbar.showSnackbar(context.getString(R.string.locreq_already_open))
+                eu.threedns.meshup.data.LocationRequests.Check.ALREADY_OPEN -> snackbar.showSnackbar(resources.getString(R.string.locreq_already_open))
                 eu.threedns.meshup.data.LocationRequests.Check.ALREADY_SHARING ->
-                    snackbar.showSnackbar(context.getString(R.string.locreq_already_sharing, name.orEmpty()))
-                else -> snackbar.showSnackbar(context.getString(R.string.locreq_failed))
+                    snackbar.showSnackbar(resources.getString(R.string.locreq_already_sharing, name.orEmpty()))
+                else -> snackbar.showSnackbar(resources.getString(R.string.locreq_failed))
             }
         }
     }

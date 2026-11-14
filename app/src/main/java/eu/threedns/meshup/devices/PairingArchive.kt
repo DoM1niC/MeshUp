@@ -330,7 +330,7 @@ object PairingArchive {
                 require(allowedEntry(name)) { "$name gehört nicht in die Kopplungsdatei (Schlüssel bleiben auf dem Hauptgerät)" }
                 // Bilder sind schon komprimiert, die Datenbank nicht.
                 zip.setLevel(if (name.startsWith("db/")) Deflater.BEST_SPEED else Deflater.NO_COMPRESSION)
-                zip.putFile(name, file) {}
+                zip.putFile(name, file, {})
             }
             zip.finish()
             writer.finish()
@@ -538,7 +538,7 @@ object PairingArchive {
             for ((entry, file) in entries) {
                 coroutineContext.ensureActive()
                 require(allowedEntry(entry.entry)) { "${entry.entry} gehört nicht in die Nachlade-Datei" }
-                zip.putFile(entry.entry, file) {}
+                zip.putFile(entry.entry, file, {})
             }
             zip.finish()
             writer.finish()

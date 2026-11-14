@@ -194,7 +194,9 @@ fun SosScreen() {
     // Erst entscheiden, wenn die Datenbank geantwortet hat – sonst blitzte kurz der Auslöser auf.
     val state by remember { container.sos.observeActiveOwn().map { it to true } }.collectAsStateWithLifecycle(null to false)
     val (active, loaded) = state
-    val enabled by remember { container.settings.settings.map { it.sosEnabled } }.collectAsStateWithLifecycle(container.settings.settings.value.sosEnabled)
+    // Den StateFlow selbst beobachten (sein Wert ist sofort da) – nicht „.value“ in der Composition lesen.
+    val appSettings by container.settings.settings.collectAsStateWithLifecycle()
+    val enabled = appSettings.sosEnabled
     Scaffold(
         topBar = {
             TopAppBar(

@@ -288,8 +288,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         .flatMapLatest { keys -> if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }
         .map { list -> list.associateBy { it.key } }.state(emptyMap())
 
+    // Im App-Bereich wie Fotos und Dateien: Wer gleich nach dem Senden den Chat verlässt, bricht es nicht ab.
     fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
-        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt, threadRoot) }
+        c.appScope.launch(Dispatchers.Main.immediate) { repo.sendPoll(conversationId, question, options, multiple, endsAt, threadRoot) }
 
     // ---------------------------------------------------------------- Threads (data.Threads)
 
@@ -703,7 +704,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions, thread = threadRoot) }
+        // Im App-Bereich: Wer gleich nach dem Senden den Chat verlässt, bricht es nicht ab (Reihenfolge wie bisher im Hauptthread).
+        c.appScope.launch(Dispatchers.Main.immediate) {
+            repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions, thread = threadRoot)
+        }
     }
 
     // ---------------------------------------------------------------- Geplante Nachrichten
@@ -1263,7 +1267,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             return
         }
         val rec = c.voiceRecorder.stop() ?: return
-        viewModelScope.launch {
+        // Im App-Bereich: Das Senden löscht die Aufnahme gleich nach dem Einlesen – bräche es ab, weil man den Chat sofort
+        // verlässt, wäre die Sprachnachricht weg.
+        c.appScope.launch(Dispatchers.Main.immediate) {
             // Hat das Mikrofon keine Pegel gemeldet, die Wellenform aus der fertigen Datei rechnen.
             val waveform = if (VoiceWaveform.needsAnalysis(rec.waveform)) {
                 withContext(Dispatchers.IO) { VoiceAnalyzer.analyze(rec.file) } ?: rec.waveform
@@ -1395,11 +1401,20 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     /** Fremde Nachricht [m] als Admin bzw. Moderator der Gruppe für alle löschen dürfen? (ChatRepository.mayModerateDelete) */
     suspend fun mayModerateDelete(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = repo.mayModerateDelete(m)
 
-    fun delete(ids: Collection<String>, forEveryone: Boolean) {
-        viewModelScope.launch {
-            if (forEveryone) repo.deleteForEveryone(ids.toList()) else repo.deleteForMe(ids.toList())
+    /**
+     * Löschen – im App-Bereich, damit es auch geschieht, wenn man den Chat gleich verlässt. [delayMs]: erst danach („Für mich
+     * löschen“ blendet die Blasen vorher sichtbar aus).
+     */
+    fun delete(ids: Collection<String>, forEveryone: Boolean, delayMs: Long = 0) {
+        val list = ids.toList()
+        c.appScope.launch(Dispatchers.Main.immediate) {
+            if (delayMs > 0) delay(delayMs)
+            if (forEveryone) repo.deleteForEveryone(list) else repo.deleteForMe(list)
         }
     }
+
+    /** Zeile der Nachricht [messageId] aus diesem Chat (Antwort bzw. Bearbeitung nach einem Neuaufbau zurückholen); null = weg. */
+    suspend fun rowOf(messageId: String): MessageRow? = repo.messageRowNow(messageId)?.takeIf { it.message.conversationId == conversationId }
 
     /**
      * Fehlgeschlagene Nachrichten erneut senden (beim Album alle fehlgeschlagenen Teile). Läuft im App-Bereich

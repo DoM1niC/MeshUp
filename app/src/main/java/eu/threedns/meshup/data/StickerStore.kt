@@ -500,9 +500,12 @@ class StickerStore(
         return send(conversationId, s.id, replyTo, thread)
     }
 
-    /** Aufräumen: Sticker, die nichts mehr hält, samt Dateien. */
+    /**
+     * Aufräumen: Sticker, die nichts mehr hält, samt Dateien – nicht, was jünger als [ORPHAN_GRACE_MS] ist: Zwischen [put] und
+     * Favorit, Paket bzw. „benutzt“ (Paket importieren, erstellen und senden) hält einen neuen Sticker noch nichts.
+     */
     suspend fun sweep() = withContext(Dispatchers.IO) {
-        val ids = dao.orphans(RECENT_MAX)
+        val ids = dao.orphans(RECENT_MAX, orphanCutoff(System.currentTimeMillis()))
         if (ids.isEmpty()) return@withContext
         val rows = ids.mapNotNull { dao.get(it) }
         dao.delete(ids)
@@ -532,6 +535,12 @@ class StickerStore(
 
         /** So viele zuletzt gesendete bleiben gespeichert (auch ohne Favorit/Paket). */
         const val RECENT_MAX = 30
+
+        /** So lange bleibt ein neu aufgenommener Sticker, auch wenn ihn (noch) nichts hält ([sweep]). */
+        const val ORPHAN_GRACE_MS = 10 * 60_000L
+
+        /** Aufgeräumt wird nur, was vor diesem Zeitpunkt aufgenommen wurde; eine Zeit aus der Zukunft (Uhr verstellt) gilt nie als alt. */
+        fun orphanCutoff(now: Long): Long = now - ORPHAN_GRACE_MS
 
         fun extension(mime: String): String = when (mime) {
             Stickers.MIME_LOTTIE -> ".json"

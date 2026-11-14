@@ -762,7 +762,8 @@ class ChatRepository(
         if (Cards.kindOfFile(name, mime) == null) return@withContext null
         val size = compressor.sizeOf(uri)
         if (size > Cards.MAX_FILE_BYTES) return@withContext null
-        val bytes = runCatching { compressor.open(uri)?.use { it.readNBytes(Cards.MAX_FILE_BYTES + 1) } }.getOrNull() ?: return@withContext null
+        // Begrenzt von Hand gelesen ([readAtMost]): InputStream.readNBytes(int) gibt es erst ab Android 13.
+        val bytes = runCatching { compressor.open(uri)?.use { it.readAtMost(Cards.MAX_FILE_BYTES + 1) } }.getOrNull() ?: return@withContext null
         Cards.fromFile(bytes, name, mime, CardPhotos::shrink, CardPhotos::windowsZone)
     }
 
@@ -2272,8 +2273,10 @@ class ChatRepository(
      * (auch von uns), nichts wird neu verschlüsselt. Ein Album bleibt ein Album ([ForwardAlbums]).
      */
     suspend fun forward(messageIds: List<String>, conversationIds: List<String>): ForwardResult {
+        // Dieselbe Regel wie in der Oberfläche ([isForwardable]) – auch für Aufrufer, die IDs ungeprüft durchreichen (Computer):
+        // „Einmal ansehen“ geht nie als gewöhnliches Foto weiter.
         val source = messages.getMany(messageIds)
-            .filter { !it.deleted && it.kind in FORWARDABLE && !isUnsent(it) }
+            .filter { isForwardable(it) }
             .sortedBy { it.timestamp }
         val videos = source.filter { it.kind == MessageKind.FILE }
             .mapNotNullTo(HashSet()) { m -> m.id.takeIf { m.fileId?.let { id -> db.files().get(id) }?.mime?.startsWith("video/") == true } }
@@ -2445,6 +2448,8 @@ class ChatRepository(
             networks?.react(conv, m, emoji)
             return
         }
+        // Dieselbe Regel wie beim Empfang (IncomingHandler.onReaction): Was die anderen verwerfen, stünde sonst nur hier.
+        if (emoji != null && (emoji.length > IncomingHandler.MAX_EMOJI || emoji.any { it.isLetter() })) return
         val me = selfOf(conv)
         val existing = reactions.get(messageId, me)
         // Logische Uhr: nie früher als die letzte bekannte Änderung – auch wenn sie von einem eigenen Gerät mit vorgehender Uhr kam.
@@ -3047,6 +3052,10 @@ class ChatRepository(
             polls.deleteVotesForConversation(conversationId)
             polls.deleteForConversation(conversationId)
             pins.deleteForConversation(conversationId)
+            // Zustellstände blieben sonst für immer liegen (keine Fremdschlüssel). Eigene Umschläge, die noch unterwegs sind,
+            // bleiben: Leeren gilt nur hier, zugestellt wird trotzdem – sie verfallen mit ihrer Laufzeit.
+            receipts.deleteForConversation(conversationId)
+            receipts.deleteDeviceEnvelopesForConversation(conversationId)
             messages.deleteConversation(conversationId)
             conversations.setLast(conversationId, null, 0)
             conversations.clearUnread(conversationId)
@@ -3570,7 +3579,8 @@ class ChatRepository(
                 }
             }
         }
-        conversations.upsert(conv.copy(groupVersion = nextVersion(conv)))
+        // Das Kodieren der Bilder dauert: Was inzwischen nur hier geschah (neue Nachricht, Zähler, Entwurf), bleibt ([withLocalStateOf]).
+        db.withWriteTransaction { conversations.upsert(conv.copy(groupVersion = nextVersion(conv)).withLocalStateOf(conversations.get(groupId))) }
         if (avatar !is ImageEdit.Keep) {
             addSystemMessage(
                 groupId,
@@ -3661,8 +3671,11 @@ class ChatRepository(
         val sender = senderOf(conv) ?: return
         // An die übrigen Mitglieder – und an die eigenen anderen Geräte, die die Gruppe dann ebenfalls verlassen.
         val ids = sealToChat(conv, Payload.GroupLeave(groupId, now), sender)
-        groups.delete(groupId, me)
-        conversations.upsert(conv.copy(active = false, inviteSecret = null))
+        // In einem Zug, und mit dem, was seit dem Lesen der Zeile nur hier geschah (das Versiegeln für alle dauert, [withLocalStateOf]).
+        db.withWriteTransaction {
+            groups.delete(groupId, me)
+            conversations.upsert(conv.copy(active = false, inviteSecret = null).withLocalStateOf(conversations.get(groupId)))
+        }
         addSystemMessage(groupId, Strings.get(R.string.data_sys_group_left_you))
         outbox.announce(ids)
         // Ankündigungsgruppe verlassen = Community verlassen (MeshCommunities): hier vergessen, wie auf den eigenen Geräten.
@@ -3787,7 +3800,8 @@ class ChatRepository(
             if (changes.banned.isNotEmpty()) groups.upsertBans(changes.banned.map { (k, n) -> GroupBanEntity(groupId, k, n, now) })
             changes.unbanned.forEach { groups.deleteBan(groupId, it) }
             if (changes.added.isNotEmpty()) groups.upsertAll(changes.added.map { (k, a) -> GroupMemberEntity(groupId, k, a.name, false, anonymous = k in changes.anonymous) })
-            conversations.upsert(conv.copy(groupVersion = m.version))
+            // Was seit dem Lesen der Zeile nur hier geschah (das Signieren dauert), bleibt ([withLocalStateOf]).
+            conversations.upsert(conv.copy(groupVersion = m.version).withLocalStateOf(conversations.get(groupId)))
         }
         val names = members.associate { it.memberKey to it.name.ifBlank { null } } + bans.associate { it.memberKey to it.name.ifBlank { null } }
         suspend fun nameOf(k: String) = names[k] ?: displayName(k)
@@ -3899,6 +3913,11 @@ class ChatRepository(
         if (existing != null && existing.active && existing.groupVersion > 0) {
             // Schon drin — aber nur, wenn es wirklich die Gruppe dieses Links ist (Admin aus dem Link).
             if (groups.members(existing.id).any { it.memberKey == invite.adminKey && (it.admin || it.moderator) }) return existing.id
+            // Gruppe mit signierter ID: Die ID bindet den Gründer, ihr Stand hier ist bis zu ihm geprüft – unterschieben lässt sie
+            // sich nicht. Ein alter Link (sein Admin ist abgesetzt oder gegangen) bzw. ein gebauter Link mit fremdem „Admin“ würfe
+            // einen sonst aus der eigenen Gruppe: Mitglieder und Vertrauensdaten weg, und den nächsten Stand der echten Admins
+            // lehnte der Platzhalter ab („nicht der Admin aus dem Link“).
+            if (GroupStateCodec.isSignedId(existing.id) && groupTrust(existing.id)?.anchored(existing.id) == true) return existing.id
             // Sonst hat uns jemand eine gleichnamige Gruppen-ID untergeschoben: neu beitreten.
             groups.deleteAll(existing.id)
             groups.deleteTrust(existing.id)

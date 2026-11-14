@@ -117,7 +117,9 @@ object ICal {
                 }
             }
         }
-        return events.filter { props -> props.none { it.name == "RECURRENCE-ID" } }.mapNotNull { eventOf(it, zones, windowsZone) }
+        // Fremde Dateien: Ein Termin, der sich nicht lesen lässt (Werte jenseits des Kalenders), fällt weg – nie eine Ausnahme.
+        return events.filter { props -> props.none { it.name == "RECURRENCE-ID" } }
+            .mapNotNull { runCatching { eventOf(it, zones, windowsZone) }.getOrNull() }
     }
 
     private fun eventOf(props: List<ContentLine>, zones: Map<String, VTimeZone>, windowsZone: (String) -> String?): CalendarEvent? {
@@ -175,17 +177,30 @@ object ICal {
         val negative = s.startsWith("-")
         val m = Regex("^P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?$").find(s.removePrefix("-").removePrefix("+")) ?: return null
         val (w, d, h, min, sec) = m.destructured
-        fun n(x: String) = x.ifEmpty { "0" }.toLong()
-        val total = Duration.ofDays(n(w) * 7 + n(d)).plusHours(n(h)).plusMinutes(n(min)).plusSeconds(n(sec))
-        return if (negative) total.negated() else total
+        // Fremde Dateien: zu viele Ziffern bzw. Werte jenseits dessen, was Duration fasst – dann keine Dauer statt eines Absturzes.
+        fun n(x: String): Long = if (x.isEmpty()) 0L else x.toLongOrNull() ?: throw NumberFormatException(x)
+        return runCatching {
+            val days = Math.addExact(Math.multiplyExact(n(w), 7L), n(d))
+            val total = Duration.ofDays(days).plusHours(n(h)).plusMinutes(n(min)).plusSeconds(n(sec))
+            if (negative) total.negated() else total
+        }.getOrNull()
     }
 
+    /** Ende aus Beginn und Dauer; null bei negativer Dauer oder einem Ende jenseits des Kalenders (riesige Dauer aus fremder Datei). */
     private fun plus(start: EventTime, d: Duration): EventTime? {
         if (d.isNegative) return null
-        if (start.allDay) return start.copy(date = start.date.plusDays(d.toDays().coerceAtLeast(1)))
-        val end = start.dateTime().plus(d)
-        return EventTime(end.toLocalDate(), end.toLocalTime(), start.zone)
+        return runCatching {
+            if (start.allDay) {
+                start.copy(date = start.date.plusDays(d.toDays().coerceAtLeast(1)))
+            } else {
+                val end = start.dateTime().plus(d)
+                EventTime(end.toLocalDate(), end.toLocalTime(), start.zone)
+            }
+        }.getOrNull()?.takeIf { it.date.year <= MAX_YEAR }
     }
+
+    /** Spätestes Jahr eines errechneten Endes – so weit reichen auch die Datumsformate (vierstellig). */
+    private const val MAX_YEAR = 9999
 
     // ---------------------------------------------------------------- VTIMEZONE lesen
 

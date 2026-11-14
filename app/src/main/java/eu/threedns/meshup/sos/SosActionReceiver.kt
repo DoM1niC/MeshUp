@@ -16,7 +16,8 @@ class SosActionReceiver : BroadcastReceiver() {
             ACTION_COMING -> Payload.SosReply.COMING
             else -> return
         }
-        val container = (context.applicationContext as MeshUpApp).container
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val container = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container ?: return
         val pending = goAsync()
         container.appScope.launch {
             try {

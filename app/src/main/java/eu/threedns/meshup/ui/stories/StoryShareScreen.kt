@@ -12,12 +12,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,6 +41,7 @@ import eu.threedns.meshup.ui.nav.Chat
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -52,7 +53,7 @@ import kotlinx.coroutines.launch
 fun StoryShareScreen(storyId: String) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val repo = container.repository
     val story by produceState<eu.threedns.meshup.data.db.StoryEntity?>(null, storyId) { value = container.db.stories().get(storyId) }
     val chats by remember { repo.chatList() }.collectAsStateWithLifecycle(null)
@@ -63,7 +64,9 @@ fun StoryShareScreen(storyId: String) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var sending by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // Ist die Auswahl noch offen? Das Senden läuft im App-Bereich weiter und navigiert nur dann.
+    val shown = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { shown[0] = false } }
     val groupLabel = stringResource(R.string.chat_group)
     val broadcastLabel = stringResource(R.string.bc_list)
     val unlocked by container.appLock.chatsUnlocked.collectAsStateWithLifecycle()
@@ -80,24 +83,37 @@ fun StoryShareScreen(storyId: String) {
     fun send() {
         if (selected.isEmpty() || sending) return
         sending = true
-        scope.launch {
-            // Kontakte ohne Chat bekommen ihn jetzt (wie beim Weiterleiten).
-            val resolved = resolveTargets(container, selected.filter { id -> all.any { it.id == id } }, all)
-            val targets = resolved.conversations
-            resolved.failureText()?.let { container.shareHints.show(it) }
-            if (targets.isEmpty()) {
+        val chosen = selected.filter { id -> all.any { it.id == id } }
+        val known = all
+        // Im App-Bereich (Hauptthread) wie beim Weiterleiten: „Zurück“ während des Sendens bricht es nicht mittendrin ab – sonst
+        // bekäme nur ein Teil der Ziele den Status, ohne Hinweis. Fehler enden als Hinweis, nicht als Absturz.
+        container.appScope.launch(Dispatchers.Main.immediate) {
+            try {
+                // Kontakte ohne Chat bekommen ihn jetzt (wie beim Weiterleiten).
+                val resolved = resolveTargets(container, chosen, known)
+                val targets = resolved.conversations
+                resolved.failureText()?.let { container.shareHints.show(it) }
+                if (targets.isEmpty()) return@launch
+                val result = repo.shareStory(storyId, targets)
+                when {
+                    result.skipped > 0 -> container.shareHints.show(
+                        result.reason ?: Strings.plural(R.plurals.story_share_skipped, result.skipped, result.skipped),
+                    )
+                    targets.size > 1 -> Toast.makeText(appContext, Strings.plural(R.plurals.story_shared_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
+                }
+                // Wie beim Weiterleiten: bei genau einem Ziel direkt in diesen Chat (zurück geht es in den Status) – nur, solange
+                // die Auswahl noch offen ist.
+                if (shown[0]) {
+                    if (targets.size == 1 && result.sent == 1) nav.replace(Chat(targets[0])) else nav.back()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("StoryShare", "Status teilen fehlgeschlagen", e)
+                container.shareHints.show(Strings.get(R.string.chat_send_failed, e.message ?: e::class.simpleName.toString()))
+            } finally {
                 sending = false
-                return@launch
             }
-            val result = repo.shareStory(storyId, targets)
-            when {
-                result.skipped > 0 -> container.shareHints.show(
-                    result.reason ?: Strings.plural(R.plurals.story_share_skipped, result.skipped, result.skipped),
-                )
-                targets.size > 1 -> Toast.makeText(context, Strings.plural(R.plurals.story_shared_to_chats, targets.size, targets.size), Toast.LENGTH_SHORT).show()
-            }
-            // Wie beim Weiterleiten: bei genau einem Ziel direkt in diesen Chat (zurück geht es in den Status).
-            if (targets.size == 1 && result.sent == 1) nav.replace(Chat(targets[0])) else nav.back()
         }
     }
 

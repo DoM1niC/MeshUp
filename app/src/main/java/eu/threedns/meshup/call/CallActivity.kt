@@ -66,6 +66,8 @@ class CallActivity : ComponentActivity() {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             CallService.start(this)
+            // Lief das Gespräch schon (ohne Mikrofon), beginnt die Aufnahme jetzt.
+            calls.onMicrophoneGranted()
             if (answerAfterPermission) calls.accept()
             if (takeAfterPermission) calls.moveMedia(null)
         } else if (!takeAfterPermission) {
@@ -81,6 +83,7 @@ class CallActivity : ComponentActivity() {
         if (hasMic()) {
             if (Manifest.permission.CAMERA in result) calls.onCameraPermission(cameraGranted)
             CallService.start(this)
+            calls.onMicrophoneGranted()
             if (answerAfterPermission) calls.accept()
         } else {
             calls.hangUp()
@@ -121,7 +124,8 @@ class CallActivity : ComponentActivity() {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
-        if (calls.state.value == null) {
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) gibt es keinen Anruf: schließen statt abstürzen.
+        if (!(application as MeshUpApp).ready || calls.state.value == null) {
             finish()
             return
         }
@@ -138,7 +142,7 @@ class CallActivity : ComponentActivity() {
         )
         setContent {
             val container = (application as MeshUpApp).container
-            val prefs = container.settings.settings.value
+            val prefs by container.settings.settings.collectAsStateWithLifecycle()
             val me by container.settings.profile.collectAsStateWithLifecycle()
             // Auch im hellen Design dunkel – wie bei WhatsApp.
             MeshUpTheme(forceDark = true, accent = prefs.accentColor, dynamic = prefs.dynamicColor) {

@@ -205,6 +205,26 @@ class CommunityRulesTest {
         assertEquals(Payload.JoinRejected.NOT_IN_COMMUNITY, reason(CommunityRules.join(request(unlisted, proof), nele.hex, ctx(unlisted))))
     }
 
+    // ---------------------------------------------------------------- Ankündigungsgruppe gehört zur Community
+
+    @Test
+    fun aForeignGroupIsNeverTheAnnouncementGroup() {
+        // Die Gruppe nennt die Community in ihrem eigenen Stand: passt – auch nach dem Verlassen bzw. Auflösen (Stand bleibt).
+        assertTrue(CommunityRules.announcementFits(communityId, isGroup = true, version = now, parentId = communityId))
+        // Platzhalter nach dem Link (Beitritt angefragt, abgelehnt): noch ohne Stand, darf ohne Community sein.
+        assertTrue(CommunityRules.announcementFits(communityId, isGroup = true, version = 0, parentId = null))
+        assertTrue(CommunityRules.announcementFits(communityId, isGroup = true, version = -1, parentId = null))
+        assertTrue(CommunityRules.announcementFits(communityId, isGroup = true, version = 0, parentId = communityId))
+        // Eine Gruppe mit Stand, die zu keiner bzw. einer anderen Community gehört: Mallorys Community darf sie nicht nennen
+        // (und so mit „aufgelöst“ beenden).
+        val other = CommunityCodec.communityId(mallory.key, nonce)
+        assertFalse(CommunityRules.announcementFits(other, isGroup = true, version = now, parentId = null))
+        assertFalse(CommunityRules.announcementFits(other, isGroup = true, version = now, parentId = communityId))
+        assertFalse(CommunityRules.announcementFits(other, isGroup = true, version = 0, parentId = communityId))
+        // Kein Gruppen-Chat unter dieser ID (Broadcast-Liste, Community): nie.
+        assertFalse(CommunityRules.announcementFits(communityId, isGroup = false, version = now, parentId = communityId))
+    }
+
     // ---------------------------------------------------------------- Nur Admins senden
 
     @Test

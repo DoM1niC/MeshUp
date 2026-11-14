@@ -110,7 +110,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * „Chat-Backup“: Backup-Passwort, Backup von Hand (Datei per Storage Access Framework anlegen),
@@ -279,7 +278,9 @@ private fun BackupContent(snackbar: SnackbarHostState, restore: RestoreFlow) {
             onDismiss = { passwordDialog = null },
             onSet = { secret ->
                 backups.setPassword(secret)
-                snackbar.showSnackbar(Strings.get(R.string.backup_password_saved))
+                // Eigene Coroutine: showSnackbar kehrt erst zurück, wenn die Meldung wieder weg ist – so lange bliebe sonst
+                // der Dialog mit „Schlüssel wird abgeleitet“ stehen (und das Passwort im Speicher).
+                scope.launch { snackbar.showSnackbar(Strings.get(R.string.backup_password_saved)) }
             },
         )
         PasswordDialog.CHECK -> CheckPasswordDialog(onDismiss = { passwordDialog = null }, onCheck = backups::checkPassword)
@@ -388,7 +389,7 @@ private fun StatusCard(settings: BackupSettings, state: BackupState, onCancel: (
 @Composable
 internal fun lastBackupText(settings: BackupSettings): String {
     if (settings.lastSuccess <= 0) return stringResource(R.string.backup_last_never)
-    val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), Locale.getDefault()).format(Date(settings.lastSuccess))
+    val date = SimpleDateFormat(stringResource(R.string.backup_date_pattern), androidx.compose.ui.platform.LocalConfiguration.current.locales[0]).format(Date(settings.lastSuccess))
     return stringResource(if (settings.lastAutomatic) R.string.backup_last_value_auto else R.string.backup_last_value, date, Format.bytes(settings.lastBytes))
 }
 

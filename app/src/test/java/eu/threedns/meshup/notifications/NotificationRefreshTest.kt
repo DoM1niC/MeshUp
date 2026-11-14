@@ -114,4 +114,16 @@ class NotificationRefreshTest {
         // Höchstens die neuesten.
         assertEquals(listOf("c", "ich1"), NotificationRefresh.replied(listOf("a", "b", "c"), "ich1", 2))
     }
+
+    @Test
+    fun readingAChatNeitherRingsAgainNorRemovesTheNotificationBeingAnswered() {
+        // Gelesen (nichts Ungelesenes, kein Hinweis): nichts Neues – die gemeinsamen Benachrichtigungen bleiben still.
+        assertEquals(true, NotificationRefresh.nothingNew(0, force = false))
+        // Neue Nachricht bzw. erzwungener Hinweis („… hat dich zur Gruppe hinzugefügt“): meldet sich wie bisher.
+        assertEquals(false, NotificationRefresh.nothingNew(2, force = false))
+        assertEquals(false, NotificationRefresh.nothingNew(0, force = true))
+        // Gelesen: Benachrichtigung weg – außer es wird gerade aus ihr geantwortet (Netz-Chats), dann bleibt sie für die Antwort.
+        assertEquals(true, NotificationRefresh.removeWhenRead(replying = false))
+        assertEquals(false, NotificationRefresh.removeWhenRead(replying = true))
+    }
 }

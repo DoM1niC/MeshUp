@@ -2007,7 +2007,8 @@ data class Hello(
  */
 @Serializable
 data class Mention(val id: String, val start: Int, val length: Int) {
-    val end: Int get() = start + length
+    /** Ende des Bereichs – ohne Überlauf: [start] und [length] kommen aus dem Netz (Int.MAX_VALUE ergäbe sonst ein negatives Ende). */
+    val end: Int get() = (start.toLong() + length).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
     companion object {
         /** „@alle“: erwähnt jedes Mitglied – jede/r bekommt die Benachrichtigung wie bei einer persönlichen Erwähnung. */

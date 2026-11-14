@@ -19,6 +19,12 @@ class VoicePlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val voice = (application as MeshUpApp).container.voiceSession
         // Nach startForegroundService() muss startForeground() kommen – auch wenn die
         // Wiedergabe inzwischen vorbei ist, sonst beendet Android die App.
@@ -65,7 +71,8 @@ class VoicePlaybackService : Service() {
 /** Knöpfe der Medien-Benachrichtigung (bis Android 12) und Wegwischen. */
 class VoiceActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        (context.applicationContext as MeshUpApp).container.voiceSession.handle(intent.action)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container?.voiceSession?.handle(intent.action)
     }
 
     companion object {

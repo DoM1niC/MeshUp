@@ -209,6 +209,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Lautstärketasten auch an die Oberfläche melden (etwa „lauter“ hebt im Status die Stummschaltung auf) – ohne sie zu verbrauchen. */
+    // Lint (RestrictedApi): ComponentActivity.dispatchKeyEvent ist für Bibliotheken gedacht – hier nur überschrieben und weitergereicht.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         eu.threedns.meshup.ui.components.VolumeKeys.dispatch(event)
         return super.dispatchKeyEvent(event)
@@ -255,8 +257,11 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         when (intent.action) {
-            Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
-                events.trySend(AppEvent.OpenChat(it, intent.getStringExtra(Notifier.EXTRA_THREAD), intent.getStringExtra(Notifier.EXTRA_MESSAGE)))
+            // Nicht beim Wiederöffnen aus „Zuletzt verwendet“: Der Chat von damals ginge sonst erneut auf und gälte als gelesen.
+            Notifier.ACTION_OPEN_CHAT -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
+                    events.trySend(AppEvent.OpenChat(it, intent.getStringExtra(Notifier.EXTRA_THREAD), intent.getStringExtra(Notifier.EXTRA_MESSAGE)))
+                }
             }
             Notifier.ACTION_OPEN_STORY -> {
                 val author = intent.getStringExtra(Notifier.EXTRA_STORY_AUTHOR) ?: return
