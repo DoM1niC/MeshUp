@@ -41,7 +41,20 @@ data class GroupTrust(
      * kennen (Payload.GroupModeration.state). null = keiner (ältere Version bzw. noch kein signierter Stand).
      */
     @ByteString val adminState: ByteArray? = null,
+    /**
+     * Von einem Moderator aufgenommen (docs/gruppen-moderatoren.md): wer (Hex) und mit welcher Version der Aktion. Die Gruppe
+     * kennt dieses Gerät dann nur aus dem Stand, den der Moderator beilegte – bis ein Admin sie bestätigt
+     * ([admissionOpen]), fragt es bei den Admins nach und nimmt deren Absage an. null = nicht so aufgenommen.
+     */
+    val admittedBy: String? = null,
+    val admittedVersion: Long = 0,
 ) {
+    /**
+     * Steht die Bestätigung der Aufnahme durch einen Admin noch aus? [adminStateVersion] = Version des zuletzt angenommenen,
+     * von einem Admin signierten Stands ([adminState]): Ist er älter als die Aufnahme, hat seither kein Admin etwas gesagt.
+     */
+    fun admissionOpen(adminStateVersion: Long?): Boolean = admittedBy != null && (adminStateVersion ?: 0) < admittedVersion
+
     /** Gründer und Zufall passen zur ID [groupId] – die Gruppe (bzw. mit [domain] die Community) hat signierte Stände. */
     fun anchored(groupId: String, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): Boolean = domain.binds(groupId, founder, nonce)
 

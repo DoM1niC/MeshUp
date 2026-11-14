@@ -564,6 +564,10 @@ interface GroupDao {
     suspend fun deleteBan(groupId: String, memberKey: String)
 
     /** Vertrauensdaten der Gruppe (groups.GroupTrust) – null, solange keine gespeichert sind. */
+    /** Gruppen mit Vertrauensdaten (für die Rückfrage offener Aufnahmen, IncomingHandler.reaskAdmissions). */
+    @Query("SELECT groupId FROM group_trust")
+    suspend fun trustIds(): List<String>
+
     @Query("SELECT * FROM group_trust WHERE groupId = :groupId")
     suspend fun trust(groupId: String): GroupTrustEntity?
 

@@ -750,6 +750,8 @@ class AppContainer(val app: Application) {
                 runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
                 // Eigene „Einmal ansehen“ (nach 14 Tagen) und verwaiste Dateien: einmal am Tag reicht.
                 daily(DAILY_VIEW_ONCE) { repository.sweepViewOnce() }
+                // Von einem Moderator aufgenommen und noch von keinem Admin bestätigt: einmal am Tag erneut nachfragen.
+                daily(DAILY_ADMISSIONS) { incoming.reaskAdmissions() }
                 daily(DAILY_STORAGE) {
                     janitor.sweep()
                     // Exporte, die nach einem Tag noch im Cache liegen, braucht niemand mehr (geteilt bzw. gespeichert ist längst).
@@ -809,6 +811,7 @@ class AppContainer(val app: Application) {
 
         /** Schlüssel der täglichen Wartung ([daily]). */
         const val DAILY_VIEW_ONCE = "view_once_sweep"
+        const val DAILY_ADMISSIONS = "admission_asks"
         const val DAILY_STORAGE = "storage_sweep"
     }
 

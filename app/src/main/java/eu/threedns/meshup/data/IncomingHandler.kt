@@ -1668,41 +1668,71 @@ class IncomingHandler(
         askAdmission(m, base, self)
     }
 
-    /** Offene Rückfragen nach einer Aufnahme durch einen Moderator: Gruppe → Version der Aufnahme ([askAdmission]). */
-    private val admissionAsked = java.util.concurrent.ConcurrentHashMap<String, Long>()
-
     /**
-     * Nach der Aufnahme durch einen Moderator: bei den Admins aus dem beigelegten Stand [base] nachfragen
-     * ([Payload.JoinRequest.via], groups.GroupModRules.confirm). Der Stand ist gültig signiert, kann aber alt sein – ein längst
-     * abgesetzter Moderator legte sonst einen vor, in dem er es noch ist. Antwort: der geltende Stand, eine Absage
-     * ([onAdmissionDenied]) oder nichts (ältere Version, Admin nicht erreichbar): dann bleibt es bei der Aufnahme.
+     * Nach der Aufnahme durch einen Moderator: merken, wer aufgenommen hat (GroupTrust.admittedBy – übersteht Neustarts), und
+     * bei den Admins aus dem beigelegten Stand [base] nachfragen ([sendAdmissionAsk]).
      */
     private suspend fun askAdmission(m: Payload.GroupModeration, base: Payload.GroupUpdate, self: String) {
         val conv = conversations.get(m.groupId)?.takeIf { it.active && it.groupVersion == m.version } ?: return
-        val sender = repo.identities.keyPair(conv.selfKey) ?: return
         val by = m.by.toHex()
-        val admins = base.admins.filter { it.size == 32 }.map { it.toHex() }.filter { it != by && it != self }.distinct().take(MAX_ADMISSION_ASKS)
-        if (admins.isEmpty()) return
-        admissionAsked[m.groupId] = m.version
-        val request = Payload.JoinRequest(m.groupId, ByteArray(0), "", anonymous = conv.selfKey != null, via = m.by)
-        admins.forEach { admin ->
-            runCatching { outbox.announce(outbox.seal(admin, request, sender = sender)) }
-                .onFailure { Log.w(TAG, "Rückfrage zur Aufnahme in ${m.groupId.take(8)} an ${admin.take(8)} nicht gesendet", it) }
-        }
-        Log.i(TAG, "Aufnahme in ${m.groupId.take(8)} durch ${by.take(8)}: Rückfrage an ${admins.size} Admin(s)")
+        val trust = repo.groupTrust(m.groupId) ?: GroupTrust()
+        repo.saveGroupTrust(m.groupId, trust.copy(admittedBy = by, admittedVersion = m.version))
+        sendAdmissionAsk(conv, by, base.admins.filter { it.size == 32 }.map { it.toHex() }, self)
     }
 
     /**
-     * Absage eines Admins auf die Rückfrage ([askAdmission]): Der Aufnehmende ist bei ihm kein Moderator. Zählt nur, solange
-     * die Rückfrage offen ist und hier noch genau der Stand der Aufnahme gilt (kam inzwischen ein Stand eines Admins, hat der
-     * entschieden), und nur von jemandem, der hier Admin der Gruppe ist. Dann ist man nicht (mehr) dabei – die Gruppe bleibt
-     * mit einem Hinweis stehen.
+     * Rückfrage an die Admins ([Payload.JoinRequest.via], groups.GroupModRules.confirm): Der beigelegte Stand ist gültig
+     * signiert, kann aber alt sein – ein längst abgesetzter Moderator legte sonst einen vor, in dem er es noch ist. Antwort:
+     * der geltende Stand, eine Absage ([onAdmissionDenied]) oder nichts (ältere Version): dann bleibt es bei der Aufnahme, und
+     * [reaskAdmissions] fragt später noch einmal. Umschläge leben 14 Tage – ein Admin, der gerade nicht da ist, antwortet,
+     * sobald er wieder da ist.
+     */
+    private suspend fun sendAdmissionAsk(conv: ConversationEntity, by: String, adminKeys: List<String>, self: String) {
+        val sender = repo.identities.keyPair(conv.selfKey) ?: return
+        val admins = adminKeys.filter { it != by && it != self }.distinct().take(MAX_ADMISSION_ASKS)
+        if (admins.isEmpty()) return
+        val request = Payload.JoinRequest(conv.id, ByteArray(0), "", anonymous = conv.selfKey != null, via = by.hexToBytes())
+        admins.forEach { admin ->
+            runCatching { outbox.announce(outbox.seal(admin, request, sender = sender)) }
+                .onFailure { Log.w(TAG, "Rückfrage zur Aufnahme in ${conv.id.take(8)} an ${admin.take(8)} nicht gesendet", it) }
+        }
+        Log.i(TAG, "Aufnahme in ${conv.id.take(8)} durch ${by.take(8)}: Rückfrage an ${admins.size} Admin(s)")
+    }
+
+    /** Version des zuletzt angenommenen, von einem Admin signierten Stands (GroupTrust.adminState); null = keiner. */
+    private fun adminStateVersion(trust: GroupTrust): Long? =
+        trust.adminState?.let { runCatching { Codec.decodePayload(it) as? Payload.GroupUpdate }.getOrNull() }?.version
+
+    /**
+     * Aufnahmen durch einen Moderator, die noch kein Admin bestätigt hat, erneut nachfragen (einmal am Tag, AppContainer): Ein
+     * Admin mit älterer App-Version beantwortet die Rückfrage nicht – nach seinem Update schon. Erledigt ist es, sobald ein
+     * Stand eines Admins ankam (dann nennt er einen oder nicht) oder die Gruppe hier nicht mehr läuft.
+     */
+    suspend fun reaskAdmissions() {
+        for (id in groups.trustIds()) {
+            val trust = repo.groupTrust(id) ?: continue
+            val by = trust.admittedBy ?: continue
+            val conv = conversations.get(id)
+            if (conv == null || conv.type != ConversationType.GROUP || !conv.active || !trust.admissionOpen(adminStateVersion(trust))) {
+                // Bestätigt, beendet oder weg: nicht mehr nachfragen.
+                repo.saveGroupTrust(id, trust.copy(admittedBy = null, admittedVersion = 0))
+                continue
+            }
+            sendAdmissionAsk(conv, by, groups.members(id).filter { it.admin }.map { it.memberKey }, repo.selfOf(conv))
+        }
+    }
+
+    /**
+     * Absage eines Admins auf die Rückfrage: Der Aufnehmende ist bei ihm kein Moderator. Zählt nur, solange die Aufnahme
+     * unbestätigt ist (GroupTrust.admissionOpen – kam inzwischen ein Stand eines Admins, hat der entschieden), und nur von
+     * jemandem, der hier Admin der Gruppe ist. Dann ist man nicht (mehr) dabei – die Gruppe bleibt mit einem Hinweis stehen.
      */
     private suspend fun onAdmissionDenied(senderKey: String, conv: ConversationEntity) {
-        val asked = admissionAsked[conv.id] ?: return
-        if (!conv.active || conv.groupVersion != asked) return
+        if (!conv.active) return
+        val trust = repo.groupTrust(conv.id) ?: return
+        if (!trust.admissionOpen(adminStateVersion(trust))) return
         if (groups.members(conv.id).none { it.memberKey == senderKey && it.admin }) return
-        admissionAsked.remove(conv.id)
+        repo.saveGroupTrust(conv.id, trust.copy(admittedBy = null, admittedVersion = 0))
         db.withWriteTransaction { conversations.get(conv.id)?.let { conversations.upsert(it.copy(active = false, inviteSecret = null)) } }
         val text = Strings.get(R.string.data_sys_admission_not_confirmed)
         repo.addSystemMessage(conv.id, text, senderKey)
@@ -2270,7 +2300,7 @@ class IncomingHandler(
         private const val MODERATION_REPUBLISH_MIN_MS = 3_000L
 
         /** Rückfrage nach einer Aufnahme durch einen Moderator: an höchstens so viele Admins. */
-        private const val MAX_ADMISSION_ASKS = 3
+        private const val MAX_ADMISSION_ASKS = 8
         private const val MODERATION_REPUBLISH_SPREAD_MS = 12_000L
 
         /** Nachrichten-IDs: UUIDs und Ähnliches — keine Pfadzeichen, nichts Exotisches. */

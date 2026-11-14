@@ -202,4 +202,18 @@ class GroupModRulesTest {
         // Gesperrte nie, auch nicht über eine Moderatorin.
         assertEquals(GroupModRules.Confirm.DENY, GroupModRules.confirm(known, neu.hex, mara.hex))
     }
+
+    @Test
+    fun admissionStaysOpenUntilAnAdminStateIsNewer() {
+        val admitted = GroupTrust(admittedBy = mara.hex, admittedVersion = now)
+        // Nur der beigelegte (ältere) Stand bzw. gar keiner: noch unbestätigt – auch nach einem Neustart (steht in den Vertrauensdaten).
+        assertTrue(admitted.admissionOpen(now - 1))
+        assertTrue(admitted.admissionOpen(null))
+        assertTrue(GroupTrust.decode(admitted.encode())!!.admissionOpen(now - 1))
+        // Ein Stand eines Admins seit der Aufnahme: entschieden.
+        assertFalse(admitted.admissionOpen(now))
+        assertFalse(admitted.admissionOpen(now + 1))
+        // Nicht von einem Moderator aufgenommen: nie offen.
+        assertFalse(GroupTrust().admissionOpen(null))
+    }
 }
