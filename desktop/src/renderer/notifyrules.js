@@ -165,5 +165,13 @@
     }
   }
 
-  return Object.freeze({ BACKLOG_MS, MAX_KEYS, ChatNotifier, messageKey, unreadTotal });
+  /**
+   * Gehört das dauerhaft Gemerkte der Oberfläche (app.js noteAccount) zu einem anderen Konto als dem jetzigen? known: der
+   * Merker (Schlüssel des Handys bzw. „none“ = abgemeldet; null = noch nie gemerkt – dann gehört es zum jetzigen), now: jetzt.
+   */
+  function accountChanged(known, now) {
+    return known != null && known !== '' && known !== now;
+  }
+
+  return Object.freeze({ BACKLOG_MS, MAX_KEYS, ChatNotifier, messageKey, unreadTotal, accountChanged });
 });

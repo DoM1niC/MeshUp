@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, icon, t, toast, errorText, closeFloating, placeNear, toggledShut, avatar, currentChat, openChat, renderConversation,
    renderMessages, renderPanel, canUse, MeshThreads, MeshNetCaps, MeshDelivery, MeshPartial, scrollAnchor, scrollToMessage, msgById,
-   readingNow, chatTime, previewNodes, replyText, saveDraftOf, draftKey, stopTyping, stopRecording, PAGE, KIND, jumpTo, mergeLatest,
+   readingNow, chatTime, previewNodes, replyText, saveDraftOf, draftKey, stopTyping, stopRecording, PAGE, KIND, jumpTo, mergeLatest, resumeFailedEdit,
    panelHead, whenShown, pollMessages, applyChatExtras, withMain, markRead, senderColor, refreshStarred */
 
 /*
@@ -119,6 +119,8 @@ async function loadThread({ jump = null } = {}) {
     S.msgs = [...list, ...MeshDelivery.stillPending(S.msgs, list)];
     S.hasMore = list.length >= PAGE;
     renderMessages(!jump && !shown);
+    // Eine im Thread nicht gespeicherte Bearbeitung wieder aufnehmen, wenn das Feld frei ist (actions.js).
+    resumeFailedEdit();
     scheduleThreadList();
     if (jump) await jumpInThread(jump);
   } catch (e) {
@@ -144,6 +146,8 @@ function closeThread({ toRoot = false } = {}) {
   leaveThread();
   S.restoreScroll = toRoot ? null : th.main.anchor;
   renderConversation();
+  // Zurück im Chat: eine dort nicht gespeicherte Bearbeitung wieder aufnehmen (actions.js).
+  resumeFailedEdit({ enter: true });
   if (S.panel === 'threads') renderPanel();
   scheduleThreadList();
   if (toRoot) jumpTo(th.chat, th.root);

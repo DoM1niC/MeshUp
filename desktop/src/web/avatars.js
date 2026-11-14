@@ -48,6 +48,17 @@ class AvatarStore {
     }
   }
 
+  /** Alle gemerkten Profilbilder löschen (anderes Handy gekoppelt): Sie gehören zum bisherigen Konto. */
+  async clear() {
+    this.opened = null;
+    this.puts = 0;
+    try {
+      await this.storage?.delete(CACHE_NAME);
+    } catch {
+      // gesperrt – dann eben nicht
+    }
+  }
+
   async put(id, blob) {
     if (!AvatarStore.cacheable(id) || !blob) return;
     try {

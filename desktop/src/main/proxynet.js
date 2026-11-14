@@ -14,6 +14,11 @@
  *     „login“ (app bzw. electron-updater, loginFor). Alle Sitzungen (session-created) zeigen auf ihn. Ist der echte Proxy weg,
  *     antwortet er 502 – Chromium geht dann nicht direkt (keine „DIRECT“-Regel).
  *
+ * Umschalten ohne Lücke (reroute, applyNow): Wird der Proxy eingeschaltet oder geändert, gilt für Node.js sofort der neue Weg
+ * (laufende Aufbauten und Abrufe auf dem alten werden verworfen), und Chromium bekommt zuerst eine Regel, durch die nichts
+ * geht (BLOCKED), seine offenen Verbindungen gehen zu – erst dann startet der Weiterleiter und die Sitzungen zeigen auf ihn.
+ * Fällt der Weiterleiter aus, ebenso: erst zu, dann ein neuer. Nie „DIRECT“ als Rückfall.
+ *
  * Direkt bleiben: das Handy im selben WLAN (es verbindet sich zu uns; mDNS), Loopback (Chromiums eingebaute Ausnahmen) und
  * Links, die im Browser des Systems aufgehen (shell.openExternal – außerhalb von MeshUp).
  *
@@ -32,6 +37,11 @@ const DEFAULT_NODE = 'mesh-node1.3xd.eu:47480';
 /** Partition, die electron-updater für seine Abrufe nutzt (electronHttpExecutor.NET_SESSION_NAME). */
 const UPDATER_PARTITION = 'electron-updater';
 const TEST_TIMEOUT_MS = 20000;
+/**
+ * Regel für Chromium, durch die nichts hinausgeht: ein Proxy auf einem Port, an dem niemand lauscht (discard, 9) – ohne
+ * „DIRECT“ dahinter scheitert jede Anfrage, statt direkt zu gehen. Gilt, solange der Proxy an ist, aber (noch) kein Weiterleiter läuft.
+ */
+const BLOCKED = Object.freeze({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:9' });
 /** Kopfzeilen, die nur zwischen Chromium und dem Weiterleiter gelten. */
 const HOP_BY_HOP = new Set(['proxy-authorization', 'proxy-connection', 'connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 
@@ -69,9 +79,12 @@ function nodeAddress(text) {
  * Zugangsdaten zufällig je Start; nur auf 127.0.0.1.
  */
 class ProxyForwarder {
-  constructor(upstream, { dial = dialViaProxy } = {}) {
+  /** onDown(fehler): Der Weiterleiter ist von selbst ausgefallen (nicht über stop) – ProxyNet sperrt dann und startet einen neuen. */
+  constructor(upstream, { dial = dialViaProxy, onDown = null } = {}) {
     this.upstream = upstream;
     this.dial = dial;
+    this.onDown = onDown;
+    this.stopped = false;
     this.username = `meshup-${crypto.randomBytes(6).toString('hex')}`;
     this.password = crypto.randomBytes(24).toString('base64url');
     this.expected = Buffer.from(`Basic ${Buffer.from(`${this.username}:${this.password}`).toString('base64')}`);
@@ -93,10 +106,21 @@ class ProxyForwarder {
       });
     });
     this.port = this.server.address().port;
+    // Fehler des lauschenden Servers nach dem Start: nicht halb weiterlaufen – zu, und ProxyNet entscheidet (fail-closed).
+    this.server.on('error', (e) => this.down(e));
+    this.server.on('close', () => this.down(new Error('Weiterleiter beendet')));
     return this.port;
   }
 
+  down(error) {
+    if (this.stopped) return;
+    this.stop();
+    this.onDown?.(error);
+  }
+
   stop() {
+    if (this.stopped) return;
+    this.stopped = true;
     this.server.close();
     for (const s of this.sockets) s.destroy();
     this.sockets.clear();
@@ -115,13 +139,15 @@ class ProxyForwarder {
 
   /** Zugangsdaten für Chromium, wenn authInfo (Ereignis „login“) diesen Weiterleiter meint. */
   loginFor(authInfo) {
-    if (!authInfo?.isProxy || Number(authInfo.port) !== this.port) return null;
+    // Beendet: Der Port kann inzwischen einem fremden Programm gehören – ihm keine Zugangsdaten.
+    if (this.stopped || !authInfo?.isProxy || Number(authInfo.port) !== this.port) return null;
     const host = String(authInfo.host || '').replace(/^\[|\]$/g, '');
     if (host !== '127.0.0.1' && host !== 'localhost') return null;
     return { username: this.username, password: this.password };
   }
 
   authorized(req) {
+    if (this.stopped) return false;
     const given = Buffer.from(String(req.headers['proxy-authorization'] || ''));
     return given.length === this.expected.length && crypto.timingSafeEqual(given, this.expected);
   }
@@ -209,7 +235,8 @@ class ProxyForwarder {
 }
 
 /**
- * Einstellung, Weg ins Internet und Electron-Sitzungen. Ereignis 'change' (Zustand wie state()) nach jeder Änderung.
+ * Einstellung, Weg ins Internet und Electron-Sitzungen. Ereignisse: 'route' sofort, wenn sich der Weg ändert (wer noch auf dem
+ * alten verbunden ist – die Verbindung zum Mesh-Node –, trennt jetzt); 'change' (Zustand wie state()), wenn alles umgestellt ist.
  */
 class ProxyNet extends EventEmitter {
   /** store: main/store.js (Datenordner, codec für das Passwort); node: „host:port“ für den Test (MESHUP_RELAY). */
@@ -225,6 +252,11 @@ class ProxyNet extends EventEmitter {
     this.fetcher = null;
     this.sessions = new Set();
     this.electron = null;
+    /** Zählt die Wechsel des Wegs (reroute): Was davor begonnen hat – Aufbau, Abruf, Umstellen von Chromium –, gilt danach nicht mehr. */
+    this.route = 0;
+    this.routeAbort = new AbortController();
+    /** Umstellen von Chromium läuft nacheinander (apply) – zwei Änderungen kurz hintereinander überholen sich nicht. */
+    this.applying = Promise.resolve();
     this.refresh();
   }
 
@@ -291,11 +323,20 @@ class ProxyNet extends EventEmitter {
     }
     if (!next.username) next.password = '';
     this.settings = next;
-    this.save(next);
+    // Erst der Weg (sofort, fail-closed), dann die Platte: Scheitert das Speichern, geht trotzdem nichts mehr auf dem alten hinaus.
     this.refresh();
+    this.reroute();
+    let unsaved = null;
+    try {
+      this.save(next);
+    } catch (e) {
+      unsaved = e;
+    }
     await this.apply();
     this.log(this.proxy ? `Proxy an: ${proxyUrl(this.proxy)}` : 'Proxy aus – Verbindungen direkt');
     this.emit('change', this.state());
+    // Gilt für diesen Lauf, steht aber nicht auf der Platte – das muss die Oberfläche sagen (nach dem Neustart gälte das Alte).
+    if (unsaved) return { ok: false, code: 'PROXY_SAVE', message: `Proxy: Einstellung nicht gespeichert (${unsaved.message})`, state: this.state() };
     return { ok: true, state: this.state() };
   }
 
@@ -303,7 +344,15 @@ class ProxyNet extends EventEmitter {
 
   /** Verbindung zu host:port – über den Proxy, wenn er an ist; eingeschaltet, aber kaputt: Fehler statt direkt. */
   dial(host, port) {
-    if (this.proxy) return dialViaProxy(this.proxy, host, port);
+    const route = this.route;
+    // Hat sich der Weg während des Aufbaus geändert (Proxy an, aus oder ein anderer), gilt die Verbindung nicht mehr: Sie
+    // liefe sonst noch direkt bzw. über den alten Proxy weiter.
+    const current = (socket) => {
+      if (route === this.route) return socket;
+      socket.destroy();
+      throw new ProxyError('Proxy: Weg während des Verbindens geändert', 'PROXY_CHANGED');
+    };
+    if (this.proxy) return dialViaProxy(this.proxy, host, port).then(current);
     if (this.settings.enabled) return Promise.reject(new ProxyError('Proxy eingeschaltet, aber Angabe ungültig', this.error || 'PROXY_INVALID'));
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host, port });
@@ -312,7 +361,7 @@ class ProxyNet extends EventEmitter {
         resolve(socket);
       });
       socket.once('error', reject);
-    });
+    }).then(current);
   }
 
   /** fetch wie globalThis.fetch, aber über den Proxy, wenn er an ist. */
@@ -326,7 +375,27 @@ class ProxyNet extends EventEmitter {
       return this.fetcher(url, init);
     }
     if (this.settings.enabled) return Promise.reject(new ProxyError('Proxy eingeschaltet, aber Angabe ungültig', this.error || 'PROXY_INVALID'));
-    return globalThis.fetch(url, init);
+    // Direkt nur, solange der Weg so bleibt: Wird der Proxy eingeschaltet, bricht ein laufender Abruf ab (reroute).
+    const signals = [this.routeAbort.signal, ...(init?.signal ? [init.signal] : [])];
+    return globalThis.fetch(url, { ...init, signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0] });
+  }
+
+  /**
+   * Der Weg hat sich geändert (Proxy an, aus, ein anderer) – sofort und ohne zu warten: Was Node.js auf dem alten begonnen hat,
+   * gilt nicht mehr (dial verwirft, direkte Abrufe brechen ab, die Verbindungen über den alten Proxy gehen zu); der bisherige
+   * Weiterleiter endet samt seinen Tunneln, und ist der Proxy an, bekommt Chromium gleich die Regel, durch die nichts geht –
+   * noch bevor der neue Weiterleiter steht (applyNow stellt danach um). Ereignis 'route'.
+   */
+  reroute() {
+    this.route++;
+    this.routeAbort.abort(new ProxyError('Proxy: Weg geändert', 'PROXY_CHANGED'));
+    this.routeAbort = new AbortController();
+    this.fetcher?.close();
+    this.fetcher = null;
+    this.forwarder?.stop();
+    this.forwarder = null;
+    if (this.settings.enabled && this.electron) this.chromium(BLOCKED).catch(() => {});
+    this.emit('route');
   }
 
   /**
@@ -383,47 +452,86 @@ class ProxyNet extends EventEmitter {
     return this.forwarder?.loginFor(authInfo) || null;
   }
 
-  /** Weiterleiter starten bzw. beenden und alle Sitzungen umstellen. */
-  async apply() {
+  /**
+   * Weiterleiter starten bzw. beenden und alle Sitzungen umstellen – nacheinander: Eine zweite Änderung wartet, bis die erste
+   * durch ist (und die erste hört auf, sobald sie überholt ist).
+   */
+  apply() {
+    const run = this.applying.then(() => this.applyNow());
+    this.applying = run.catch((e) => this.log(`Proxy: Umstellen gescheitert (${e?.message || e})`));
+    return this.applying;
+  }
+
+  /**
+   * An: erst zu (BLOCKED für alle Sitzungen, offene Verbindungen des alten Wegs schließen), dann den Weiterleiter starten, dann
+   * auf ihn umstellen – dazwischen geht nichts direkt hinaus. Startet er nicht, bleibt es bei „zu“. Aus: zurück auf das System.
+   */
+  async applyNow() {
+    const route = this.route;
+    const stale = () => route !== this.route;
     const want = this.settings.enabled;
-    if (this.forwarder) {
-      this.forwarder.stop();
-      this.forwarder = null;
-    }
+    this.forwarder?.stop();
+    this.forwarder = null;
     this.fetcher?.close();
     this.fetcher = null;
     // Den Weiterleiter braucht nur Chromium – ohne Electron (Tests, tools/serve.js) keiner.
-    if (want && this.electron) {
-      const forwarder = new ProxyForwarder(() => this.proxy);
+    if (!this.electron) return;
+    if (want) {
+      await this.chromium(BLOCKED);
+      if (stale()) return;
+      const forwarder = new ProxyForwarder(() => this.proxy, { onDown: (e) => this.forwarderLost(forwarder, e) });
+      let started = false;
       try {
         await forwarder.start();
-        this.forwarder = forwarder;
+        started = true;
       } catch (e) {
         this.log(`Proxy: Weiterleiter nicht gestartet (${e.message}) – Chromium bleibt ohne Netz`);
       }
+      if (stale()) {
+        forwarder.stop();
+        return;
+      }
+      if (started) this.forwarder = forwarder;
+      else forwarder.stop();
     }
-    if (!this.electron) return;
-    await Promise.all([
-      ...[...this.sessions].map((s) => this.applySession(s).catch((e) => this.log(`Proxy: Sitzung nicht umgestellt (${e.message})`))),
-      // Abrufe ohne Sitzung (Laufzeit selbst, etwa Standortabfragen; Net im Utility-Prozess).
-      Promise.resolve(this.electron.app.setProxy?.(this.chromiumConfig())).catch((e) => this.log(`Proxy: app.setProxy (${e.message})`)),
+    await this.chromium(this.chromiumConfig());
+  }
+
+  /** Der Weiterleiter ist ausgefallen: nicht auf direkt zurück – sperren und einen neuen starten (applyNow). */
+  forwarderLost(forwarder, error) {
+    if (this.forwarder !== forwarder) return;
+    this.forwarder = null;
+    this.log(`Proxy: Weiterleiter ausgefallen (${error?.message || error}) – Chromium gesperrt, neuer Versuch`);
+    this.apply();
+  }
+
+  /** Alle Sitzungen und die Abrufe ohne Sitzung (Laufzeit selbst, etwa Standortabfragen; Net im Utility-Prozess) auf config. */
+  chromium(config) {
+    return Promise.all([
+      ...[...this.sessions].map((s) => this.applySession(s, config).catch((e) => this.log(`Proxy: Sitzung nicht umgestellt (${e.message})`))),
+      Promise.resolve()
+        .then(() => this.electron.app.setProxy?.(config))
+        .catch((e) => this.log(`Proxy: app.setProxy (${e.message})`)),
     ]);
   }
 
-  /** Proxy-Einstellung für Chromium: aus = wie das System; an = der Weiterleiter. */
+  /** Proxy-Einstellung für Chromium: aus = wie das System; an = der Weiterleiter – ohne ihn (noch nicht gestartet, ausgefallen) zu. */
   chromiumConfig() {
     if (!this.settings.enabled) return { mode: 'system' };
-    // Eingeschaltet, aber ohne Weiterleiter (sollte nie passieren): auf einen Port zeigen, an dem niemand lauscht – nie direkt.
-    return { mode: 'fixed_servers', proxyRules: this.forwarder ? this.forwarder.rules : 'http://127.0.0.1:9' };
+    return this.forwarder ? { mode: 'fixed_servers', proxyRules: this.forwarder.rules } : { ...BLOCKED };
   }
 
-  /** Eine Sitzung umstellen und ihre offenen Verbindungen schließen (die bisherigen liefen auf dem alten Weg). */
-  async applySession(s) {
-    await s.setProxy(this.chromiumConfig());
+  /**
+   * Eine Sitzung umstellen und ihre offenen Verbindungen schließen (die bisherigen liefen auf dem alten Weg – auch gepoolte,
+   * die Chromium sonst für die nächste Anfrage wiederverwendete).
+   */
+  async applySession(s, config = this.chromiumConfig()) {
+    await s.setProxy(config);
     await s.closeAllConnections?.();
   }
 
   stop() {
+    this.route++;
     this.forwarder?.stop();
     this.forwarder = null;
     this.fetcher?.close();
@@ -431,4 +539,4 @@ class ProxyNet extends EventEmitter {
   }
 }
 
-module.exports = { ProxyNet, ProxyForwarder, normalize, toProxy, nodeAddress, DEFAULT_NODE, UPDATER_PARTITION, FILE };
+module.exports = { ProxyNet, ProxyForwarder, BLOCKED, normalize, toProxy, nodeAddress, DEFAULT_NODE, UPDATER_PARTITION, FILE };

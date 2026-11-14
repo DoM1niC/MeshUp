@@ -274,3 +274,77 @@ test('Browser: Dateien im Speicher höchstens 128 MiB, große nach dem Speichern
   assert.equal(cache.get({ message: 'a' }, 'a.mp4'), null);
   assert.equal(cache.total, 1000);
 });
+
+test('Abgemeldet bzw. anderes Handy: Zwischenspeicher sofort leer, späte Antworten landen nicht mehr auf der Platte, Kennungen weg', async () => {
+  const { MediaStreams } = require('../src/main/files');
+  const parent = tempDir();
+  const dir = path.join(parent, 'media-cache');
+  const cache = new MediaCache(dir);
+  let release = null;
+  const images = new CachedRequests(cache, {
+    request: async () => {
+      await new Promise((r) => (release = r));
+      return { mime: 'image/jpeg', data: Buffer.from('altes konto').toString('base64') };
+    },
+    scope: () => 'phoneA',
+  });
+  // Schon gespeichert: ein Bild und eine Datei des bisherigen Kontos.
+  const kept = new CachedRequests(cache, { request: async () => ({ mime: 'image/jpeg', data: Buffer.from('foto').toString('base64') }), scope: () => 'phoneA' });
+  const photo = await kept.file('media', { message: 'm1' });
+  const doc = cache.file({ message: 'm2' }, 'vertrag.pdf');
+  fs.mkdirSync(path.dirname(doc), { recursive: true });
+  fs.writeFileSync(doc, 'geheim');
+  const local = new LocalFiles();
+  const token = local.add(photo);
+  // Eine Anfrage ist noch unterwegs, als abgemeldet wird.
+  const late = images.file('media', { message: 'm3' });
+  late.catch(() => {});
+  while (!release) await tick();
+  images.reset();
+  local.clear();
+  const cleared = cache.clear();
+  // Sofort – noch bevor das Löschen fertig ist – findet niemand mehr etwas.
+  assert.equal(fs.existsSync(photo), false);
+  assert.equal(fs.existsSync(doc), false);
+  assert.equal(local.path(token), null);
+  assert.equal((await local.respond(new Request(local.url(token)))).status, 404);
+  await cleared;
+  assert.deepEqual(fs.readdirSync(parent), [], 'weder der Ordner noch ein zur Seite geräumter Rest');
+  release();
+  await assert.rejects(late, (e) => e.code === 'CANCELLED');
+  assert.equal(fs.existsSync(dir), false, 'die späte Antwort des alten Kontos wurde nicht gespeichert');
+  // Danach geht es normal weiter (neues Handy): frischer Ordner.
+  const fresh = new CachedRequests(cache, { request: async () => ({ mime: 'image/png', data: Buffer.from('neu').toString('base64') }), scope: () => 'phoneB' });
+  assert.equal(fs.readFileSync(await fresh.file('media', { message: 'm1' }), 'utf8'), 'neu');
+  // Reste eines unterbrochenen Löschens räumt der nächste Start weg; ein leerer bzw. fehlender Ordner ist kein Fehler.
+  fs.mkdirSync(`${dir}.trash-1-abcd/x`, { recursive: true });
+  fs.writeFileSync(`${dir}.trash-1-abcd/x/media.jpg`, 'rest');
+  await cache.sweepTrash();
+  assert.deepEqual(fs.readdirSync(parent), ['media-cache']);
+  await new MediaCache(path.join(parent, 'gibt-es-nicht')).clear();
+  // Laufende Übertragungen: abgebrochen, ihre Adressen führen nirgends mehr hin.
+  const streams = new MediaStreams(cache);
+  const phone = { request: async (t) => (t === 'fileInfo' ? { size: 3000, chunkSize: 1000, chunks: 3, complete: true } : new Promise(() => {})) };
+  const dl = await streams.get(phone, { message: 'v1' }, 'clip.mp4');
+  const url = streams.url(dl);
+  streams.reset();
+  assert.equal(dl.state, 'cancelled');
+  assert.equal((await streams.respond(new Request(url))).status, 404);
+  assert.equal(streams.isRunning({ message: 'v1' }, 'clip.mp4'), false);
+});
+
+test('Browser: gemerkte Profilbilder gehen, wenn ein anderes Handy gekoppelt wird', async () => {
+  const caches = fakeCaches();
+  caches.delete = async (name) => caches.stores.delete(name);
+  const store = new AvatarStore(caches);
+  const id = 'a1a1_0123456789ab.jpg';
+  await store.put(id, new Blob([Buffer.from('jpeg')], { type: 'image/jpeg' }));
+  assert.ok(await store.get(id));
+  await store.clear();
+  assert.equal(await store.get(id), null);
+  assert.equal(await new AvatarStore(caches).get(id), null, 'auch nach dem Neuladen nicht mehr');
+  // Danach lässt sich wieder merken (neues Konto); ohne Cache Storage kein Fehler.
+  await store.put(id, new Blob([Buffer.from('neu')]));
+  assert.equal(Buffer.from(await (await store.get(id)).arrayBuffer()).toString(), 'neu');
+  await new AvatarStore(null).clear();
+});

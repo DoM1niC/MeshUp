@@ -57,6 +57,16 @@ test('Entwürfe überstehen das Neuladen (localStorage), leere fallen weg', asyn
     b.delete('c1');
     await new Promise((r) => setTimeout(r, 350));
     assert.equal(new DraftMap().size, 0);
+    // Anderes Handy gekoppelt: alle Entwürfe sofort weg – auch ein Speichern, das noch wartet, schreibt sie nicht zurück.
+    const c = new DraftMap();
+    c.set('c9', 'vom alten Konto');
+    await new Promise((r) => setTimeout(r, 350));
+    c.set('c10', 'noch nicht gespeichert');
+    c.clear();
+    assert.equal(c.size, 0);
+    assert.equal(globalThis.localStorage.getItem('meshup.drafts'), null);
+    await new Promise((r) => setTimeout(r, 350));
+    assert.equal(new DraftMap().size, 0);
   } finally {
     delete globalThis.localStorage;
   }

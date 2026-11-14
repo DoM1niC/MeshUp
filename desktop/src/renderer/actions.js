@@ -4,7 +4,7 @@
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls, reactionsEl */
+   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls, reactionsEl, draftKey, fieldMentions, autosize, composerChanged */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -154,15 +154,16 @@ function startReply(m) {
   document.getElementById('input')?.focus();
 }
 
-function startEdit(m) {
+/** draft: {text, mentions} statt des Texts der Nachricht – eine Bearbeitung, die nicht gespeichert wurde (resumeFailedEdit). */
+function startEdit(m, draft = null) {
   S.replyTo = null;
   S.editing = m;
   renderComposer();
   const input = document.getElementById('input');
   if (input) {
-    input.value = m.text || '';
+    input.value = draft ? draft.text : m.text || '';
     // Erwähnungen bleiben beim Bearbeiten erhalten (und lassen sich ergänzen, mentionsuggest.js).
-    setFieldMentions(input, editMentionsOf(m));
+    setFieldMentions(input, draft ? draft.mentions : editMentionsOf(m));
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     input.dispatchEvent(new Event('input'));
@@ -173,15 +174,62 @@ function startEdit(m) {
 async function saveEdit(raw, mentionsIn = []) {
   const m = S.editing;
   if (!m) return;
+  // Ansicht (Chat bzw. Thread darin), in der bearbeitet wurde – dorthin gehört der Text, falls das Speichern scheitert.
+  const view = draftKey();
   S.editing = null;
   renderComposer();
   const { text, mentions } = MeshMentions.trimmed(raw, mentionsIn, raw.length);
   const same = JSON.stringify(mentions) === JSON.stringify(editMentionsOf(m));
-  if (!text || (text === (m.text || '').trim() && same)) return;
+  if (!text || (text === (m.text || '').trim() && same)) return resumeFailedEdit();
   try {
     await api.rpc('edit', { message: m.id, text, ...(mentions.length || !same ? { mentions } : {}) });
   } catch (e) {
     toast(errorText(e));
+    // Nicht gespeichert: Der bearbeitete Text bleibt gemerkt und kommt zurück ins Bearbeiten-Feld dieser Nachricht.
+    S.failedEdits.set(view, { id: m.id, text, mentions });
+  }
+  resumeFailedEdit();
+}
+
+/**
+ * Eine Bearbeitung, die nicht gespeichert wurde (S.failedEdits, je Ansicht die letzte), wieder aufnehmen – sobald es passt
+ * (delivery.js editRetry): gleich nach dem Fehler, wenn das Feld frei ist; sonst nach dem Senden bzw. dem Ende einer anderen
+ * Bearbeitung, oder wenn man den Chat wieder betritt (enter). Gibt es die Nachricht nicht mehr, geht der Text in den Entwurf.
+ */
+function resumeFailedEdit({ enter = false } = {}) {
+  if (!S.failedEdits.size || !S.open) return;
+  const view = draftKey();
+  const f = S.failedEdits.get(view);
+  if (!f) return;
+  const input = document.getElementById('input');
+  const th = S.thread;
+  const action = MeshDelivery.editRetry({
+    message: msgById(f.id),
+    loading: !S.app?.connected || (th ? !!th.loading : S.loading === S.open),
+    hasMore: S.hasMore,
+    editing: !!S.editing,
+    recording: !!S.recording,
+    field: !!input,
+    fieldText: input?.value || '',
+    enter,
+  });
+  if (action === 'wait') return;
+  S.failedEdits.delete(view);
+  if (action === 'resume') {
+    startEdit(msgById(f.id), f);
+    return;
+  }
+  // Nachricht gelöscht bzw. nicht mehr bearbeitbar: Der Text geht nicht verloren – vor den Entwurf (mentions.js restored).
+  const now = S.editing || !input ? { text: S.drafts.get(view) || '', mentions: S.draftMentions.get(view) || [] } : { text: input.value, mentions: fieldMentions(input) };
+  const r = MeshMentions.restored(f.text, f.mentions, now.text, now.mentions);
+  S.drafts.set(view, r.text);
+  if (r.mentions.length) S.draftMentions.set(view, r.mentions);
+  else S.draftMentions.delete(view);
+  if (input && !S.editing) {
+    input.value = r.text;
+    setFieldMentions(input, r.mentions);
+    autosize(input);
+    composerChanged();
   }
 }
 

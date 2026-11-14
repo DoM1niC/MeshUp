@@ -151,6 +151,18 @@ class DraftMap extends Map {
     return had;
   }
 
+  /** Alle Entwürfe weg – auch im localStorage, und zwar gleich (anderes Handy gekoppelt: Die Seite lädt danach neu). */
+  clear() {
+    super.clear();
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    try {
+      localStorage.removeItem(DRAFTS_KEY);
+    } catch {
+      // gesperrt
+    }
+  }
+
   /**
    * Nichts mehr schreiben – beim Abmelden und wenn ein anderer Tab übernommen hat. Ein Speichern, das noch in den 300 ms
    * wartet (oder eins, das die Oberfläche danach noch auslöst), schrieb die Entwürfe sonst zurück in den localStorage.
@@ -317,6 +329,8 @@ class WebClient {
   }
 
   emit(name, ...args) {
+    // Konto gewechselt (forgetAccount): Bis die Seite neu geladen ist, erfährt die alte Oberfläche nichts vom neuen Handy.
+    if (this.resetting && name !== 'reset') return;
     for (const fn of this.listeners.get(name) || []) {
       try {
         fn(...args);
@@ -373,8 +387,13 @@ class WebClient {
   wire() {
     const { endpoint, link } = this;
     endpoint.on('pairing', () => this.pushState());
+    // Handy, dessen Inhalte diese Seite gerade zeigt bzw. gemerkt hat. Koppelt ein anderes (Dialog „Anderes Handy koppeln“),
+    // bleibt vom bisherigen nichts – dasselbe Handy, das nur neu koppelt oder verbindet, ändert nichts.
+    this.account = this.store.phone?.key || null;
     endpoint.on('paired', (session) => {
       link.watch([session.phoneKey]);
+      if (this.account && this.account !== session.phoneKey) this.forgetAccount();
+      this.account = session.phoneKey;
     });
     endpoint.on('session', (session) => {
       this.linkState = { state: 'connected', since: Date.now() };
@@ -410,7 +429,9 @@ class WebClient {
     endpoint.on('unlinked', (session) => {
       console.log(`${session.phoneName || 'Das Handy'} hat diesen Browser abgemeldet`);
       link.watch([]);
-      this.pushState();
+      // Vom Handy aus abgemeldet: wie ein anderes Handy – nichts vom bisherigen Konto bleibt, die Seite lädt neu (Kopplung).
+      this.account = null;
+      this.forgetAccount();
     });
     link.on('state', () => {
       this.pushState();
@@ -699,6 +720,34 @@ class WebClient {
   }
 
   // ---------------------------------------------------------------- Abmelden
+
+  /**
+   * Ein anderes Handy wurde gekoppelt: Was diese Seite vom bisherigen Konto hält, geht – Benachrichtigungen, Entwürfe
+   * (localStorage), ausgewählte und geladene Dateien (blob:-Adressen), gemerkte Profilbilder (Cache Storage). Dann lädt die
+   * Seite neu (Ereignis 'reset', main.js): Das ist der Anfangszustand der Oberfläche samt allem, was sie im Speicher hält;
+   * das neue Handy ist da schon gespeichert und verbindet sich gleich wieder. Bis dahin erfährt die alte Oberfläche nichts mehr.
+   * „Abmelden“ (logout) löscht ohnehin alles und lädt neu.
+   */
+  forgetAccount() {
+    if (this.resetting) return this.resetting;
+    this.closeChatNotes();
+    this.calls.reset();
+    this.drafts.clear();
+    this.drafts.discard();
+    this.local.clear();
+    this.cache.clear();
+    this.icons.clear();
+    this.sosKnown.clear();
+    try {
+      document.title = 'MeshUp';
+      navigator.clearAppBadge?.().catch(() => {});
+    } catch {
+      // ohne Zähler
+    }
+    // Erst wenn das neue Handy gespeichert ist (IndexedDB, store.queue) – sonst kennte die neu geladene Seite noch das alte.
+    this.resetting = Promise.allSettled([this.avatars.clear(), Promise.resolve().then(() => this.store.queue)]).then(() => this.emit('reset'));
+    return this.resetting;
+  }
 
   /** „Abmelden“: dem Handy Bescheid geben, dann alles löschen, was dieser Browser gespeichert hat. */
   async logout() {

@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow, MeshDelivery */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -189,6 +189,60 @@ function clearSending() {
 }
 
 /**
+ * Sprachnachricht ans Handy (v: {chat, bytes, durationMs, waveform, replyTo, thread?} wie api.sendVoice). Scheitert das
+ * Senden (Handy weg, antwortet nicht), bleibt die Aufnahme hier liegen (S.failedVoice, je Chat der Reihe nach) – die Karte über
+ * der Eingabe bietet „Erneut senden“ und „Löschen“ (renderSendingCard). Vorher war sie nach dem Hinweis einfach weg.
+ * true = gesendet.
+ */
+async function sendVoiceMessage(v) {
+  setSending(v.chat, { label: t('sending_voice'), progress: 0.5 });
+  let sent = false;
+  try {
+    await api.sendVoice(v);
+    sent = true;
+  } catch (err) {
+    S.failedVoice.set(v.chat, MeshDelivery.keepFailed(S.failedVoice.get(v.chat), v));
+    toast(t('send_failed', { error: errorText(err) }));
+  } finally {
+    setSending(v.chat, null);
+  }
+  return sent;
+}
+
+/** Liegen gebliebene Sprachnachricht des Chats noch einmal senden bzw. verwerfen (Knöpfe der Karte). */
+function retryFailedVoice(chat) {
+  const { first, rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (!first) return;
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  sendVoiceMessage(first);
+}
+
+function discardFailedVoice(chat) {
+  const { rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  if (chat === S.open) renderSendingCard();
+}
+
+/** Karte „nicht gesendet“ für die älteste liegen gebliebene Sprachnachricht des Chats: Dauer, „Erneut senden“, „Löschen“. */
+function failedVoiceCard(chat, list) {
+  const v = list[0];
+  const more = list.length > 1 ? ` (${list.length})` : '';
+  return h(
+    'div',
+    { class: 'sc-text sc-failed', role: 'status' },
+    h('span', { class: 'sc-failed-label' }, `${t('voice_message', { duration: duration(v.durationMs) })}${more} – ${t('not_sent')}`),
+    h(
+      'span',
+      { class: 'sc-actions' },
+      h('button', { class: 'link-btn', type: 'button', disabled: !S.app?.connected, onclick: () => retryFailedVoice(chat) }, t('retry')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => discardFailedVoice(chat) }, t('delete')),
+    ),
+  );
+}
+
+/**
  * Die Karte blendet ein und am Ende wieder aus (motion.js). Solange sie steht, werden nur Text und Balken nachgezogen –
  * so gleitet der Balken (vorher wurde er bei jedem Schritt neu gebaut und sprang).
  */
@@ -197,6 +251,13 @@ function renderSendingCard() {
   if (!box) return;
   const s = S.open && S.sending.get(S.open);
   if (!s) {
+    // Nichts unterwegs, aber eine Sprachnachricht dieses Chats ging nicht hinaus: Sie wartet hier auf „Erneut senden“.
+    const failed = S.open && S.failedVoice.get(S.open);
+    if (failed?.length) {
+      box.replaceChildren(failedVoiceCard(S.open, failed));
+      MeshMotion.show(box);
+      return;
+    }
     MeshMotion.hide(box, () => box.replaceChildren());
     return;
   }
@@ -568,19 +629,14 @@ async function startRecording() {
     const blob = new Blob(chunks, { type: 'audio/webm' });
     const data = new Uint8Array(await blob.arrayBuffer());
     setSending(chat, { label: t('sending_voice'), progress: 0.5 });
-    try {
-      // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
-      const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
-      // Im Thread aufgenommen (Stufe 36): thread mit.
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
-      if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
-      renderComposer();
-      if (rec.full) toast(t('voice_limit_sent'));
-    } catch (err) {
-      toast(t('send_failed', { error: errorText(err) }));
-    } finally {
-      setSending(chat, null);
-    }
+    // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
+    const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0)).catch(() => null)) || MeshVoiceWave.fromFrames(rec.frames);
+    // Im Thread aufgenommen (Stufe 36): thread mit. Scheitert das Senden, bleibt die Aufnahme liegen (sendVoiceMessage).
+    const sent = await sendVoiceMessage({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
+    if (!sent) return;
+    if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
+    renderComposer();
+    if (rec.full) toast(t('voice_limit_sent'));
   };
   const perFrame = Math.min(samples.length, Math.round((ctx.sampleRate * MeshVoiceWave.FRAME_MS) / 1000));
   rec.timer = setInterval(() => {

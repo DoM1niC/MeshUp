@@ -309,3 +309,159 @@ test('Computer unterwegs nur über den Proxy: Node, Kopplung durch den Tunnel, U
   await waitFor(() => link.state === 'offline', 8000);
   assert.match(String(link.error?.message), /Proxy 127\.0\.0\.1:9 nicht erreichbar/);
 });
+
+/** Electron nachgebaut: Sitzungen merken jede Proxy-Regel und jedes Schließen der Verbindungen, in der Reihenfolge der Aufrufe. */
+function fakeElectron({ delay = 5 } = {}) {
+  const log = [];
+  const makeSession = (name) => ({
+    name,
+    config: null,
+    async setProxy(config) {
+      log.push([name, 'set', config.mode === 'system' ? 'system' : config.proxyRules]);
+      await wait(delay);
+      this.config = config;
+    },
+    async closeAllConnections() {
+      log.push([name, 'close']);
+    },
+  });
+  const sessions = { default: makeSession('default'), updater: makeSession('updater') };
+  const handlers = {};
+  const app = {
+    on: (event, fn) => (handlers[event] = fn),
+    async setProxy(config) {
+      log.push(['app', 'set', config.mode === 'system' ? 'system' : config.proxyRules]);
+    },
+  };
+  const session = { defaultSession: sessions.default, fromPartition: () => sessions.updater };
+  return { app, session, sessions, handlers, log, makeSession };
+}
+
+test('Umschalten ohne Lücke: Chromium erst gesperrt (samt offenen Verbindungen), dann der Weiterleiter – nie direkt dazwischen', async (t) => {
+  const { BLOCKED } = require('../src/main/proxynet');
+  const el = fakeElectron();
+  const pn = new ProxyNet({ store: tempStore() });
+  t.after(() => pn.stop());
+  await pn.attach(el);
+  assert.deepEqual(el.log.filter((x) => x[1] === 'set').map((x) => x[2]), ['system', 'system', 'system'], 'aus: wie das System');
+  el.log.length = 0;
+
+  const done = pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: 9050 });
+  // Noch im selben Schritt – bevor irgendetwas abgewartet wurde – ist die Sperre für jede Sitzung unterwegs.
+  assert.deepEqual(el.log, [['default', 'set', BLOCKED.proxyRules], ['updater', 'set', BLOCKED.proxyRules]]);
+  assert.equal(pn.forwarder, null);
+  await done;
+  const rules = pn.forwarder.rules;
+  assert.match(rules, /^http:\/\/127\.0\.0\.1:\d+$/);
+  for (const name of ['default', 'updater']) {
+    const mine = el.log.filter((x) => x[0] === name);
+    const firstClose = mine.findIndex((x) => x[1] === 'close');
+    const firstRules = mine.findIndex((x) => x[2] === rules);
+    assert.ok(firstClose >= 0 && firstClose < firstRules, `${name}: alte Verbindungen zu, bevor der Weiterleiter gilt`);
+    assert.ok(mine.slice(0, firstRules).every((x) => x[1] === 'close' || x[2] === BLOCKED.proxyRules), `${name}: bis dahin nur gesperrt`);
+    assert.equal(mine.at(-1)[1], 'close', `${name}: nach dem Umstellen noch einmal alle Verbindungen zu`);
+    assert.equal(el.sessions[name].config.proxyRules, rules);
+  }
+  assert.ok(!el.log.some((x) => x[2] === 'system'), 'beim Einschalten nie „System“ (direkt)');
+
+  // Anderer Proxy: der bisherige Weiterleiter endet sofort (seine Tunnel liefen über den alten), wieder erst gesperrt.
+  const before = pn.forwarder;
+  el.log.length = 0;
+  const changed = pn.set({ enabled: true, type: 'http', host: '127.0.0.1', port: 3128 });
+  assert.equal(before.stopped, true);
+  assert.equal(before.loginFor({ isProxy: true, host: '127.0.0.1', port: before.port }), null, 'ein beendeter Weiterleiter gibt keine Zugangsdaten mehr heraus');
+  assert.equal(el.log[0][2], BLOCKED.proxyRules);
+  await changed;
+  assert.notEqual(pn.forwarder, before);
+  assert.equal(el.sessions.default.config.proxyRules, pn.forwarder.rules);
+
+  // Neue Sitzung (session-created) bekommt die geltende Regel.
+  const late = el.makeSession('late');
+  el.handlers['session-created'](late);
+  await waitFor(() => late.config);
+  assert.equal(late.config.proxyRules, pn.forwarder.rules);
+
+  // Aus: zurück auf das System, der Weiterleiter ist weg.
+  await pn.set({ enabled: false });
+  assert.equal(pn.forwarder, null);
+  for (const s of [el.sessions.default, el.sessions.updater, late]) assert.equal(s.config.mode, 'system');
+});
+
+test('Umschalten: zwei Änderungen kurz hintereinander überholen sich nicht; Start mit eingeschaltetem Proxy zuerst gesperrt', async (t) => {
+  const { BLOCKED } = require('../src/main/proxynet');
+  const el = fakeElectron({ delay: 15 });
+  const store = tempStore();
+  let pn = new ProxyNet({ store });
+  await pn.attach(el);
+  // Aus → an, ohne das Aus abzuwarten: Am Ende gilt der Weiterleiter – ein spätes „System“ vom Aus kommt nicht mehr durch.
+  await pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: 9050 });
+  const off = pn.set({ enabled: false });
+  const on = pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: 9051 });
+  await Promise.all([off, on]);
+  assert.equal(el.sessions.default.config.proxyRules, pn.forwarder.rules);
+  assert.equal(el.sessions.updater.config.proxyRules, pn.forwarder.rules);
+  // An → aus → ohne Abwarten: Am Ende „System“ und kein Weiterleiter mehr.
+  const on2 = pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: 9052 });
+  const off2 = pn.set({ enabled: false });
+  await Promise.all([on2, off2]);
+  assert.equal(pn.forwarder, null);
+  assert.equal(el.sessions.default.config.mode, 'system');
+  pn.stop();
+  // Start mit eingeschaltetem Proxy: Chromium ist gesperrt, bis der Weiterleiter steht.
+  store.writeJson('proxy.json', { enabled: true, type: 'socks5', host: '127.0.0.1', port: 9050 });
+  const el2 = fakeElectron();
+  pn = new ProxyNet({ store });
+  t.after(() => pn.stop());
+  await pn.attach(el2);
+  assert.equal(el2.log[0][2], BLOCKED.proxyRules, 'beim Start zuerst gesperrt');
+  assert.ok(!el2.log.some((x) => x[2] === 'system'));
+  assert.equal(el2.sessions.default.config.proxyRules, pn.forwarder.rules);
+});
+
+test('Weiterleiter fällt aus: Chromium gesperrt, dann ein neuer – nie direkt', async (t) => {
+  const { BLOCKED } = require('../src/main/proxynet');
+  const el = fakeElectron();
+  const pn = new ProxyNet({ store: tempStore() });
+  t.after(() => pn.stop());
+  await pn.attach(el);
+  await pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: 9050 });
+  const first = pn.forwarder;
+  el.log.length = 0;
+  first.server.emit('error', new Error('EMFILE'));
+  assert.equal(pn.forwarder, null);
+  assert.deepEqual(pn.chromiumConfig(), { ...BLOCKED }, 'ohne Weiterleiter gilt die Sperre');
+  assert.equal(pn.loginFor({ isProxy: true, host: '127.0.0.1', port: first.port }), null);
+  await waitFor(() => pn.forwarder && el.sessions.default.config?.proxyRules === pn.forwarder.rules);
+  assert.notEqual(pn.forwarder, first);
+  assert.equal(el.log.find((x) => x[1] === 'set')[2], BLOCKED.proxyRules, 'zuerst gesperrt');
+  assert.ok(!el.log.some((x) => x[2] === 'system'));
+});
+
+test('Weg geändert: Was Node.js auf dem alten begonnen hat, gilt nicht mehr (Aufbau, Abruf); „route“ kommt sofort', async (t) => {
+  const socks = await startSocksProxy({ hosts: {} });
+  // Antwortet erst nach einer Weile – solange „läuft“ der direkte Abruf bzw. Aufbau.
+  const slow = http.createServer((req, res) => setTimeout(() => res.end('spät'), 300));
+  const slowPort = await listen(slow);
+  const pn = new ProxyNet({ store: tempStore() });
+  t.after(() => {
+    pn.stop();
+    socks.close();
+    slow.closeAllConnections();
+    slow.close();
+  });
+  const routes = [];
+  pn.on('route', () => routes.push(pn.state().active));
+  const fetching = pn.fetch(`http://127.0.0.1:${slowPort}/`);
+  fetching.catch(() => {});
+  // Aufbau, der erst nach dem Umschalten fertig wird: Der Verbindungsaufbau selbst ist asynchron.
+  const dialing = pn.dial('127.0.0.1', slowPort);
+  dialing.catch(() => {});
+  const set = pn.set({ enabled: true, type: 'socks5', host: '127.0.0.1', port: socks.port });
+  assert.deepEqual(routes, [true], '„route“ noch vor dem ersten Abwarten');
+  await assert.rejects(fetching, (e) => e.code === 'PROXY_CHANGED' || e.name === 'AbortError');
+  await assert.rejects(dialing, (e) => e.code === 'PROXY_CHANGED');
+  await set;
+  // Der eigene Abbruch des Aufrufers gilt weiter.
+  await pn.set({ enabled: false });
+  await assert.rejects(pn.fetch(`http://127.0.0.1:${slowPort}/`, { signal: AbortSignal.timeout(30) }), (e) => e.name === 'TimeoutError' || e.name === 'AbortError');
+});

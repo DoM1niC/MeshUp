@@ -12,7 +12,7 @@
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
    chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
-   onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost */
+   onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost, resumeFailedEdit, COMM */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -238,6 +238,61 @@ function storedChatFilter() {
   }
 }
 
+/**
+ * Was die Oberfläche kontobezogen dauerhaft merkt (localStorage): gewählter Filter bzw. eigene Liste und Netz-Chip der
+ * Chatliste, Filter der Communitys, „Anrufliste gesehen bis“, „eigenen Status gesehen bis“. Einstellungen des Geräts (Design,
+ * Benachrichtigungen, Geschwindigkeiten, Emojis, Audio-Geräte) gehören nicht dazu.
+ */
+const ACCOUNT_KEYS = ['chatFilter', 'chatNetFilter', 'communityFilter', 'callsSeen', 'storyOwnSeenUpTo'];
+/** Merker im localStorage: Schlüssel des Handys, zu dem das Gemerkte gehört; ACCOUNT_NONE = abgemeldet. */
+const ACCOUNT_MARK = 'account';
+const ACCOUNT_NONE = 'none';
+
+/**
+ * Gehört, was dauerhaft gemerkt ist, noch zum gekoppelten Handy (key; null = keins)? Nach dem Abmelden bzw. dem Koppeln eines
+ * anderen Handys lädt die Oberfläche neu (main.js forgetAccount, im Browser api.js) – das ist ihr Anfangszustand, im Speicher
+ * bleibt nichts. Hier beim ersten Zustand danach geht auch das dauerhaft Gemerkte des bisherigen Kontos samt Entwürfen (im
+ * Browser im localStorage). Dasselbe Handy (auch neu verbunden oder neu gestartet): nichts. true = aufgeräumt.
+ */
+function noteAccount(key) {
+  const now = key || ACCOUNT_NONE;
+  let known = null;
+  try {
+    known = localStorage.getItem(ACCOUNT_MARK);
+  } catch {
+    return false;
+  }
+  if (!MeshNotify.accountChanged(known, now)) {
+    // Noch nie gemerkt (erster Start mit dieser Fassung): nur merken – das Vorhandene gehört zum gekoppelten Handy.
+    if (known !== now) storeAccount(now);
+    return false;
+  }
+  for (const k of ACCOUNT_KEYS) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // gesperrt
+    }
+  }
+  storeAccount(now);
+  S.filter = 'all';
+  S.netFilter = null;
+  S.callsSeen = 0;
+  // Beim Laden schon aus dem localStorage gelesen (communities.js).
+  COMM.filter = 'all';
+  S.drafts.clear();
+  S.draftMentions.clear();
+  return true;
+}
+
+function storeAccount(value) {
+  try {
+    localStorage.setItem(ACCOUNT_MARK, value);
+  } catch {
+    // nur für diese Sitzung
+  }
+}
+
 /** Zustand der Oberfläche. Nachrichten des offenen Chats chronologisch in msgs. */
 const S = {
   app: null,
@@ -287,6 +342,10 @@ const S = {
   // Erweiterungen (media.js, actions.js, panels.js)
   editing: null,
   sending: new Map(),
+  /** Sprachnachrichten, die nicht hinausgingen (media.js): Chat → [{chat, bytes, durationMs, …}] – warten auf „Erneut senden“. */
+  failedVoice: new Map(),
+  /** Bearbeitungen, die nicht gespeichert wurden (actions.js): Ansicht (draftKey) → {id, text, mentions}. */
+  failedEdits: new Map(),
   downloads: new Map(),
   /** Neue Nachrichten unter der sichtbaren Stelle (Zahl am Knopf „Nach unten“). */
   newBelow: 0,
@@ -4184,6 +4243,9 @@ async function openChat(id, { reopen = false } = {}) {
       return;
     }
     renderMessages(!shown);
+    // Chat (wieder) betreten: eine hier nicht gespeicherte Bearbeitung wieder aufnehmen (actions.js) – beim bloßen
+    // Neuverbinden nur, wenn das Feld leer ist.
+    resumeFailedEdit({ enter: !reopen });
     // Stand schon der Platzhalter da (Antwort brauchte länger), blendet der Verlauf statt seiner ein; sonst trägt das
     // Einblenden beim Wechsel.
     if (first && performance.now() - started > 300) MeshMotion.enter(document.getElementById('messages'), [{ opacity: 0 }, { opacity: 1 }], MeshMotion.DUR.base);
@@ -4365,7 +4427,7 @@ function composerTop() {
       'div',
       { class: 'reply-bar edit' },
       h('div', { class: 'quote' }, h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, icon('edit'), t('editing')), h('div', { class: 'q-text' }, previewNodes(S.editing.text, KIND.TEXT)))),
-      h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); } }, icon('close')),
+      h('button', { class: 'icon-btn', title: t('cancel_edit'), onclick: () => { S.editing = null; renderComposer(); resumeFailedEdit(); } }, icon('close')),
     );
   }
   if (S.replyTo) {
@@ -4763,6 +4825,8 @@ async function send() {
   S.msgs = [...S.msgs, { id: `pending-${Date.now()}`, outgoing: true, sender: t('you'), senderKey: '', kind: KIND.TEXT, text, time: Date.now(), status: STATUS.PENDING, reactions: [], ...(thread ? { thread } : {}) }];
   renderComposer();
   renderMessages(true, { animate: true });
+  // Das Feld ist leer: Eine Bearbeitung, die vorhin nicht gespeichert wurde, kommt jetzt zurück (actions.js).
+  resumeFailedEdit();
   try {
     // Stufe 21: mit Erwähnungen; ältere Handys überlesen sie und senden nur den Text.
     await api.rpc('send', { chat, text, replyTo, ...threadParams(thread), ...(mentions.length ? { mentions } : {}) });
@@ -5029,6 +5093,8 @@ function onState(st) {
   const session = st.connected ? st.link?.since || -1 : null;
   const fresh = !!st.connected && (!wasConnected || session !== S.session);
   S.session = session;
+  // Abgemeldet bzw. ein anderes Handy als beim letzten Mal: dauerhaft Gemerktes des bisherigen Kontos weg (noteAccount).
+  noteAccount(st.paired ? st.phone?.key : null);
   refreshRelinkDialog();
   // Ohne Handy kein Anruf am Computer (das Handy schickt den Stand nach dem Verbinden neu).
   if (wasConnected && !st.connected) {
@@ -5104,6 +5170,8 @@ document.addEventListener('keydown', (e) => {
     } else if (S.editing) {
       S.editing = null;
       renderComposer();
+      // Wartet hier noch eine Bearbeitung, die nicht gespeichert wurde (actions.js): Jetzt ist das Feld frei.
+      resumeFailedEdit();
     } else if (S.replyTo) {
       S.replyTo = null;
       renderComposer();

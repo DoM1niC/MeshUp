@@ -229,3 +229,14 @@ test('Stumm, aber erwähnt (Stufe 21): meldet sich bei der neuen Erwähnung – 
   // Gelesen: weg.
   assert.deepEqual(n.update([chat('g', { muted: true, unread: 0, lastId: 'g-m3', lastTime: T0 + 2000, mention: false })]).close, ['g']);
 });
+
+test('Dauerhaft Gemerktes gehört zum gekoppelten Handy: anderes Handy bzw. abgemeldet räumt auf, dasselbe nie', () => {
+  const { accountChanged } = require('../src/renderer/notifyrules');
+  assert.equal(accountChanged('keyA', 'keyA'), false, 'dasselbe Handy (neu verbunden, neu gestartet)');
+  assert.equal(accountChanged('keyA', 'keyB'), true, 'anderes Handy gekoppelt');
+  assert.equal(accountChanged('keyA', 'none'), true, 'abgemeldet');
+  assert.equal(accountChanged('none', 'keyA'), true, 'nach dem Abmelden gekoppelt');
+  assert.equal(accountChanged('none', 'none'), false);
+  assert.equal(accountChanged(null, 'keyA'), false, 'noch nie gemerkt: gehört zum jetzigen');
+  assert.equal(accountChanged('', 'keyA'), false);
+});

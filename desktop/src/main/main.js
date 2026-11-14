@@ -70,6 +70,10 @@ const local = new files.LocalFiles();
 let cache;
 let streams;
 let tiles;
+/** Bilder vom Handy auf der Platte (files.CachedRequests, wireFiles). */
+let images;
+/** Schlüssel des Handys, dessen Inhalte dieser Lauf gerade zeigt bzw. zwischengespeichert hat (null = keins) – siehe forgetAccount. */
+let accountKey = null;
 let tray = null;
 let quitting = false;
 /** Autostart (autostart.js): {atLogin, startHidden()}. */
@@ -379,6 +383,30 @@ function openExternal(url) {
   }
 }
 
+/**
+ * Abgemeldet (hier oder vom Handy aus) bzw. ein anderes Handy gekoppelt: Nichts vom bisherigen Konto bleibt sichtbar oder
+ * abrufbar. Hier im Hauptprozess: Benachrichtigungen und Zähler weg, Profilbilder der Benachrichtigungen, laufende
+ * Übertragungen, alle meshup-media:-Adressen, der Zwischenspeicher auf der Platte (Fotos, Profilbilder, Dateien – wird sofort
+ * zur Seite geräumt, dann gelöscht) und die Kartenkacheln. Die Oberfläche wird neu geladen – das ist ihr Anfangszustand: Was
+ * sie und ihre Teile im Speicher halten (Chats, Verlauf, Status, Kontakte, Anrufliste, Suche, Entwürfe, offene Dialoge,
+ * Betrachter, Sendeansicht, geladene Bilder), ist damit auf einmal weg, ohne dass ein Teil vergessen werden kann. Was sie
+ * kontobezogen dauerhaft merkt (localStorage), räumt sie beim Laden selbst weg (renderer/app.js noteAccount).
+ * Dasselbe Handy, das nur neu verbindet, löst das nie aus (start: 'paired' nur bei anderem Schlüssel).
+ */
+function forgetAccount() {
+  chatNotes?.closeAll();
+  setBadge(0);
+  icons?.clear();
+  calls?.reset();
+  sos?.known.clear();
+  streams?.reset();
+  images?.reset();
+  local.clear();
+  cache?.clear().catch((e) => console.warn('Zwischenspeicher nicht gelöscht:', e?.message || e));
+  tiles?.clear().catch((e) => console.warn('Kartenkacheln nicht gelöscht:', e?.message || e));
+  if (win && !win.isDestroyed()) win.webContents.reload();
+}
+
 function wireSession(session) {
   // Neue Verbindung: Die Oberfläche erfährt es vor dem ersten Ereignis dieser Sitzung – deren erste Chatliste ist der
   // Rückstau (renderer/notifyrules.js). Der Zustand (pushState) kommt erst etwas später.
@@ -585,10 +613,12 @@ function wireWindow() {
 
 function wireFiles() {
   cache = new files.MediaCache(files.cacheDir());
+  // Reste eines Löschens (forgetAccount), das ein früherer Lauf nicht mehr beendet hat.
+  cache.sweepTrash().catch(() => {});
   cache.prune().catch(() => {});
   streams = new files.MediaStreams(cache, transferEvent);
   // Bilder vom Handy auf der Platte statt als Blob in der Oberfläche (renderer/mediaload.js) – je gekoppeltem Handy.
-  const images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
+  images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
   handle('media-cached', async (_e, t, params) => {
     // Nicht zwischenspeicherbar (Kennung ohne Prüfsumme, unbekannte Angaben): wie bisher als Bytes für einen Blob.
     if (!images.ref(String(t), params)) {
@@ -814,10 +844,10 @@ async function start() {
   // Proxy vor allem, was ins Netz geht (Node, Weckrufe, Fenster, Updates): Sitzungen umgestellt, bevor es losgeht.
   proxyNet = new ProxyNet({ store, node: RELAY, log: (m) => console.log(m) });
   await proxyNet.attach({ app, session: electronSession });
-  proxyNet.on('change', (st) => {
-    server?.reconnectRelay();
-    win?.webContents.send('proxy:state', st);
-  });
+  // Weg geändert: Die Verbindung zum Mesh-Node und ihre Tunnel laufen noch auf dem alten – sofort zu, nicht erst, wenn
+  // Chromium umgestellt ist (proxynet.js reroute); sie bauen sich auf dem neuen Weg neu auf.
+  proxyNet.on('route', () => server?.reconnectRelay());
+  proxyNet.on('change', (st) => win?.webContents.send('proxy:state', st));
   // AppImage unter Linux: Eintrag im App-Menü, damit Dock und Fenster zusammenfinden (abschaltbar).
   // Früh, damit die Arbeitsfläche die Datei schon kennt, wenn das Fenster erscheint.
   startDesktopEntry({ store, icon: ICON, svg: ICON_SVG });
@@ -844,6 +874,12 @@ async function start() {
   server.on('pairing', (p) => {
     if (process.env.MESHUP_PRINT_PAIRING) console.log(`PAIRING ${p.uri}`);
     pushState();
+  });
+  // Neu gekoppelt (vor dem ersten Ereignis der neuen Sitzung): Ist es ein anderes Handy als bisher, bleibt vom alten nichts.
+  accountKey = store.phone?.key || null;
+  server.on('paired', (session) => {
+    if (accountKey && accountKey !== session.phoneKey) forgetAccount();
+    accountKey = session.phoneKey;
   });
   server.on('session', (session) => {
     link = { state: 'connected', since: Date.now() };
@@ -891,7 +927,11 @@ async function start() {
     if (server.session) server.session.probe();
     else wakeSoon(3000, true);
   });
-  server.on('unlinked', (session) => console.log(`${session.phoneName || 'Das Handy'} hat diesen Computer abgemeldet`));
+  server.on('unlinked', (session) => {
+    console.log(`${session.phoneName || 'Das Handy'} hat diesen Computer abgemeldet`);
+    accountKey = null;
+    forgetAccount();
+  });
   mdns = advertise({
     name: `MeshUp ${os.hostname().replace(/\.local$/, '')}`,
     port: server.port,
@@ -914,7 +954,9 @@ async function start() {
   });
   ipcMain.handle('unlink', async () => {
     server.unlink({ notify: true });
-    await pushState();
+    accountKey = null;
+    // Lädt die Oberfläche neu (Anfangszustand) – sie holt sich den Zustand dann selbst.
+    forgetAccount();
   });
   ipcMain.handle('refresh-pairing', async () => {
     server.rotateSecret();

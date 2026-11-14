@@ -148,6 +148,11 @@ const MeshProxyUi = (() => {
     try {
       const r = await api.set(settings);
       if (!r?.ok) {
+        // Nicht gespeichert, gilt aber für diesen Lauf (main/proxynet.js PROXY_SAVE): Die Seite zeigt, was wirklich gilt.
+        if (r?.state) {
+          state = r.state;
+          draft = P.draftFrom(state);
+        }
         toast(t('proxy_save_failed', { reason: t(P.errorKey(r?.code)) }));
         return;
       }

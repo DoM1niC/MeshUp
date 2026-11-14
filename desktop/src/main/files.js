@@ -102,6 +102,12 @@ class LocalFiles {
     return `${SCHEME}://f/${token}`;
   }
 
+  /** Alle Kennungen vergessen (abgemeldet, anderes Handy): Was die Oberfläche noch an Adressen hält, führt nirgends mehr hin. */
+  clear() {
+    this.paths.clear();
+    this.tokens.clear();
+  }
+
   /** Beschreibung für die Oberfläche; null, wenn es keine lesbare Datei ist. */
   async describe(file) {
     try {
@@ -577,6 +583,8 @@ class MediaStreams {
       await session.request('download', ref).catch(() => {});
       if (!wait) throw Object.assign(new Error('incomplete'), { code: 'FILE_INCOMPLETE', info });
     }
+    // Inzwischen vergessen (reset: abgemeldet, anderes Handy): nichts mehr auf die Platte.
+    if (this.running.get(target) !== entry) throw cancelled();
     const dl = new MediaDownload(session, ref, target, info, { ...this.options, wait: !info.complete });
     dl.token = crypto.randomBytes(12).toString('hex');
     this.tokens.set(dl.token, dl);
@@ -595,6 +603,16 @@ class MediaStreams {
     );
     await dl.start();
     return dl;
+  }
+
+  /**
+   * Abgemeldet bzw. anderes Handy: laufende Übertragungen abbrechen (ihre halben Dateien gehen weg) und alle Adressen
+   * (meshup-media://s/…) vergessen – auch die fertiger Dateien des bisherigen Kontos.
+   */
+  reset() {
+    for (const dl of this.tokens.values()) dl.cancel();
+    this.tokens.clear();
+    this.running.clear();
   }
 
   /** Läuft für diese Datei gerade eine Übertragung? */
@@ -631,6 +649,30 @@ class MediaStreams {
   }
 }
 
+const TRASH = '.trash-';
+
+/** Ordner sofort zur Seite räumen und dann löschen (siehe MediaCache.clear); geht das Umbenennen nicht, an Ort und Stelle. */
+async function clearDir(dir) {
+  const trash = `${dir}${TRASH}${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  let target = trash;
+  try {
+    fs.renameSync(dir, trash);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    target = dir;
+  }
+  await fsp.rm(target, { recursive: true, force: true, maxRetries: 3 });
+}
+
+/** Zur Seite geräumte Ordner („<dir>.trash-…“) löschen, die ein früherer Lauf nicht mehr geschafft hat. */
+async function sweepTrash(dir) {
+  const parent = path.dirname(dir);
+  const prefix = `${path.basename(dir)}${TRASH}`;
+  for (const name of await fsp.readdir(parent).catch(() => [])) {
+    if (name.startsWith(prefix)) await fsp.rm(path.join(parent, name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /** Zwischenspeicher für geladene Dateien (zum Abspielen und Öffnen), höchstens CACHE_LIMIT. */
 class MediaCache {
   constructor(dir) {
@@ -648,6 +690,19 @@ class MediaCache {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Alles löschen (abgemeldet, anderes Handy gekoppelt): Der Ordner wird sofort zur Seite geräumt (umbenannt) – ab da findet
+   * niemand mehr etwas darin, und Neues landet in einem frischen –, dann gelöscht. Liefert, wenn er weg ist.
+   */
+  async clear() {
+    await clearDir(this.dir);
+  }
+
+  /** Reste eines unterbrochenen clear() (MeshUp beendet, während gelöscht wurde) beim Start wegräumen. */
+  sweepTrash() {
+    return sweepTrash(this.dir);
   }
 
   /** Älteste Einträge löschen, bis der Speicher wieder unter der Grenze liegt; keep: Ordner, die bleiben. */
@@ -719,6 +774,14 @@ class CachedRequests {
     this.request = request;
     this.scope = scope;
     this.running = new Map();
+    /** Zählt reset(): Eine Antwort, die erst danach kommt, gehört zum vorigen Konto und landet nicht mehr auf der Platte. */
+    this.generation = 0;
+  }
+
+  /** Abgemeldet bzw. anderes Handy: Was noch unterwegs ist, wird verworfen statt gespeichert. */
+  reset() {
+    this.generation++;
+    this.running.clear();
   }
 
   /** Schlüssel im Zwischenspeicher; null, wenn die Anfrage nicht auf die Platte darf. */
@@ -751,17 +814,25 @@ class CachedRequests {
     // Die Suche gehört zur Anfrage: Mit ihrem veralteten „nichts da“ fragte eine gleiche Anfrage sonst noch einmal das Handy.
     let job = this.running.get(dir);
     if (!job) {
+      const generation = this.generation;
+      const current = () => {
+        if (generation !== this.generation) throw cancelled();
+      };
       job = (async () => {
         const hit = await this.find(dir);
+        current();
         if (hit) return hit;
         const r = await this.request(t, params);
+        current();
         const data = Buffer.from(String(r?.data || ''), 'base64');
         const file = path.join(dir, `media.${extOf(r?.mime)}`);
         await fsp.mkdir(dir, { recursive: true });
         await fsp.writeFile(`${file}.part`, data);
         await fsp.rename(`${file}.part`, file);
         return file;
-      })().finally(() => this.running.delete(dir));
+      })().finally(() => {
+        if (this.running.get(dir) === job) this.running.delete(dir);
+      });
       this.running.set(dir, job);
     }
     return job;
@@ -858,6 +929,8 @@ module.exports = {
   registerScheme,
   LocalFiles,
   MediaCache,
+  clearDir,
+  sweepTrash,
   safeFileName,
   runsOnOpen,
   CachedRequests,
