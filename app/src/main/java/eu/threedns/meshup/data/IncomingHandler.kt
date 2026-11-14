@@ -1614,7 +1614,13 @@ class IncomingHandler(
         val existing = conversations.get(m.groupId)
         if (existing != null && (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self)) return
         val now = System.currentTimeMillis()
-        if (existing != null && existing.groupVersion > 0) {
+        // Früher Mitglied (entfernt bzw. gegangen – die Gruppe steht hier noch, nur inaktiv) und jetzt wieder aufgenommen: Der
+        // eigene Stand ist dann veraltet (der Aufnehmende wurde vielleicht erst danach Moderator). Liegt ein neuerer Stand eines
+        // Admins bei, gilt der – geprüft wie bei einem Neuen. Ein beigelegter Stand, der nicht neuer ist, sagt dagegen nichts.
+        val rejoin = existing != null && existing.groupVersion > 0 && !existing.active &&
+            m.state?.let { it.groupId == m.groupId && it.version > existing.groupVersion } == true &&
+            m.add.any { it.key.size == 32 && it.key.toHex() == self }
+        if (existing != null && existing.groupVersion > 0 && !rejoin) {
             val members = groups.members(m.groupId)
             val bans = groups.bans(m.groupId)
             val known = GroupModRules.Known(
@@ -1641,7 +1647,7 @@ class IncomingHandler(
         if (m.add.none { it.key.size == 32 && it.key.toHex() == self }) return
         val placeholder = existing != null && existing.groupVersion <= 0
         val viaLink = placeholder && existing?.peerKey == senderKey
-        if (existing != null && !placeholder) return
+        if (existing != null && !placeholder && !rejoin) return
         if (!viaLink && (placeholder || !mayAddToGroup(senderKey))) {
             Log.i(TAG, "Aufnahme in ${m.groupId.take(8)} durch ${senderKey.take(8)} nicht erlaubt")
             return
@@ -1659,6 +1665,49 @@ class IncomingHandler(
         val merged = GroupModRules.applied(base, d.changes, m.version).copy(invite = null)
         val trust = repo.groupTrust(m.groupId) ?: GroupTrust()
         applyGroupState(senderKey, merged, self, own = false, existing, groups.members(m.groupId), trust, lastBy = check.by, signed = base)
+        askAdmission(m, base, self)
+    }
+
+    /** Offene Rückfragen nach einer Aufnahme durch einen Moderator: Gruppe → Version der Aufnahme ([askAdmission]). */
+    private val admissionAsked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Nach der Aufnahme durch einen Moderator: bei den Admins aus dem beigelegten Stand [base] nachfragen
+     * ([Payload.JoinRequest.via], groups.GroupModRules.confirm). Der Stand ist gültig signiert, kann aber alt sein – ein längst
+     * abgesetzter Moderator legte sonst einen vor, in dem er es noch ist. Antwort: der geltende Stand, eine Absage
+     * ([onAdmissionDenied]) oder nichts (ältere Version, Admin nicht erreichbar): dann bleibt es bei der Aufnahme.
+     */
+    private suspend fun askAdmission(m: Payload.GroupModeration, base: Payload.GroupUpdate, self: String) {
+        val conv = conversations.get(m.groupId)?.takeIf { it.active && it.groupVersion == m.version } ?: return
+        val sender = repo.identities.keyPair(conv.selfKey) ?: return
+        val by = m.by.toHex()
+        val admins = base.admins.filter { it.size == 32 }.map { it.toHex() }.filter { it != by && it != self }.distinct().take(MAX_ADMISSION_ASKS)
+        if (admins.isEmpty()) return
+        admissionAsked[m.groupId] = m.version
+        val request = Payload.JoinRequest(m.groupId, ByteArray(0), "", anonymous = conv.selfKey != null, via = m.by)
+        admins.forEach { admin ->
+            runCatching { outbox.announce(outbox.seal(admin, request, sender = sender)) }
+                .onFailure { Log.w(TAG, "Rückfrage zur Aufnahme in ${m.groupId.take(8)} an ${admin.take(8)} nicht gesendet", it) }
+        }
+        Log.i(TAG, "Aufnahme in ${m.groupId.take(8)} durch ${by.take(8)}: Rückfrage an ${admins.size} Admin(s)")
+    }
+
+    /**
+     * Absage eines Admins auf die Rückfrage ([askAdmission]): Der Aufnehmende ist bei ihm kein Moderator. Zählt nur, solange
+     * die Rückfrage offen ist und hier noch genau der Stand der Aufnahme gilt (kam inzwischen ein Stand eines Admins, hat der
+     * entschieden), und nur von jemandem, der hier Admin der Gruppe ist. Dann ist man nicht (mehr) dabei – die Gruppe bleibt
+     * mit einem Hinweis stehen.
+     */
+    private suspend fun onAdmissionDenied(senderKey: String, conv: ConversationEntity) {
+        val asked = admissionAsked[conv.id] ?: return
+        if (!conv.active || conv.groupVersion != asked) return
+        if (groups.members(conv.id).none { it.memberKey == senderKey && it.admin }) return
+        admissionAsked.remove(conv.id)
+        db.withWriteTransaction { conversations.get(conv.id)?.let { conversations.upsert(it.copy(active = false, inviteSecret = null)) } }
+        val text = Strings.get(R.string.data_sys_admission_not_confirmed)
+        repo.addSystemMessage(conv.id, text, senderKey)
+        notifier.notifyConversation(conv.id, force = true, fallbackText = text)
+        Log.w(TAG, "Aufnahme in ${conv.id.take(8)} von Admin ${senderKey.take(8)} nicht bestätigt – Gruppe hier beendet")
     }
 
     /**
@@ -1899,6 +1948,12 @@ class IncomingHandler(
     private suspend fun decideJoin(senderKey: String, r: Payload.JoinRequest, self: String, features: Int, afterWait: Boolean) {
         val conv = groupFor(r.groupId, self)?.takeIf { it.active } ?: return
         val admin = repo.isAdmin(conv.id)
+        // Rückfrage eines von einem Moderator Aufgenommenen ([askAdmission] bei ihm): keine Beitrittsanfrage – nur Admins antworten.
+        val askedVia = r.via
+        if (askedVia != null && r.secret.isEmpty() && r.community == null) {
+            if (admin && askedVia.size == 32) confirmAdmission(conv, senderKey, askedVia.toHex())
+            return
+        }
         // Moderatoren (Format 4) nehmen Anfragen über ihren Link an – als Moderations-Aktion; den Weg über die Community nicht.
         if (!admin && (!repo.isModerator(conv.id) || r.secret.isEmpty())) return
         val members = groups.members(conv.id)
@@ -1981,6 +2036,26 @@ class IncomingHandler(
 
     /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
     private val rejectedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Als Admin auf die Rückfrage eines von [via] Aufgenommenen antworten (groups.GroupModRules.confirm). */
+    private suspend fun confirmAdmission(conv: ConversationEntity, requester: String, via: String) {
+        val members = groups.members(conv.id)
+        val known = GroupModRules.Known(
+            version = conv.groupVersion,
+            members = members.map { it.memberKey }.toSet(),
+            admins = members.filter { it.admin }.map { it.memberKey }.toSet(),
+            moderators = members.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet(),
+            banned = groups.bans(conv.id).map { it.memberKey }.toSet(),
+        )
+        when (GroupModRules.confirm(known, requester, via)) {
+            GroupModRules.Confirm.STATE -> repo.sendGroupStateTo(conv.id, requester)
+            GroupModRules.Confirm.DENY -> {
+                Log.w(TAG, "Rückfrage von ${requester.take(8)} zu ${conv.id.take(8)}: ${via.take(8)} ist hier kein Moderator – Absage")
+                reject(conv, requester, Payload.JoinRejected.NOT_CONFIRMED)
+            }
+            GroupModRules.Confirm.WAIT -> Log.i(TAG, "Rückfrage von ${requester.take(8)} zu ${conv.id.take(8)}: Aufnahme durch ${via.take(8)} noch nicht hier")
+        }
+    }
 
     private suspend fun reject(conv: ConversationEntity, requester: String, reason: Int) {
         val now = System.currentTimeMillis()
@@ -2102,6 +2177,10 @@ class IncomingHandler(
     private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {
         if (!GroupInvite.isValidGroupId(r.groupId)) return
         val conv = groupFor(r.groupId, self) ?: return
+        if (r.reason == Payload.JoinRejected.NOT_CONFIRMED) {
+            onAdmissionDenied(senderKey, conv)
+            return
+        }
         // Nur gültig, solange wir auf Aufnahme warten — und nur vom Admin aus dem Link.
         if (conv.active || conv.groupVersion != 0L) return
         if (conv.peerKey != null && conv.peerKey != senderKey) return
@@ -2189,6 +2268,9 @@ class IncomingHandler(
 
         /** Admin-Geräte ziehen den Stand nach einer Moderations-Aktion nach so viel plus zufällig bis zu [MODERATION_REPUBLISH_SPREAD_MS] nach. */
         private const val MODERATION_REPUBLISH_MIN_MS = 3_000L
+
+        /** Rückfrage nach einer Aufnahme durch einen Moderator: an höchstens so viele Admins. */
+        private const val MAX_ADMISSION_ASKS = 3
         private const val MODERATION_REPUBLISH_SPREAD_MS = 12_000L
 
         /** Nachrichten-IDs: UUIDs und Ähnliches — keine Pfadzeichen, nichts Exotisches. */

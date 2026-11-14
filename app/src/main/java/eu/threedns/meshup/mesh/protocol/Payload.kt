@@ -363,6 +363,14 @@ sealed class Payload {
          * Geheimnis inzwischen nicht mehr gilt („Link zurücksetzen“), solange die Einladung bei ihm offen ist. Ältere überlesen es.
          */
         val invite: String? = null,
+        /**
+         * Rückfrage nach einer Aufnahme durch einen Moderator (docs/gruppen-moderatoren.md, groups.GroupModRules.confirm):
+         * [via] = dieser Moderator, [secret] leer, ohne [community]. Der Neue kennt die Gruppe nur aus dem Stand, den der
+         * Moderator beilegte – der kann alt sein. Ein Admin antwortet mit dem geltenden Stand (der Neue ist bei ihm Mitglied),
+         * mit [JoinRejected.NOT_CONFIRMED] (der Aufnehmende ist bei ihm kein Moderator) oder gar nicht (die Aktion kam bei ihm
+         * noch nicht an). Ältere überlesen das Feld und lehnen das leere Geheimnis ab – das überliest der Neue.
+         */
+        @ByteString val via: ByteArray? = null,
     ) : Payload()
 
     /** Antwort des Admins auf eine abgelehnte Beitrittsanfrage. */
@@ -378,6 +386,12 @@ sealed class Payload {
 
             /** Über die Community: nicht nachweisbar Mitglied (bzw. die Community ist dem Admin unbekannt). */
             const val NOT_IN_COMMUNITY = 4
+
+            /**
+             * Auf eine Rückfrage ([JoinRequest.via]): Die Aufnahme durch diesen Moderator gilt beim Admin nicht (er ist dort
+             * kein Moderator, bzw. der Anfragende ist gesperrt). Ältere erwarten die Antwort nicht und überlesen sie.
+             */
+            const val NOT_CONFIRMED = 5
         }
     }
 

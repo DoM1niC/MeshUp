@@ -240,4 +240,22 @@ class CommunityRulesTest {
         val held = GroupArrival.decide(known = true, ours = true, banned = false, member = false, version = 5, main = true, announce = true, admin = false)
         assertEquals(GroupArrival.Action.HOLD, held)
     }
+
+    @Test
+    fun aProofNotNewerThanTheOwnStateOfThatGroupProvesNothing() {
+        // Nele war in der Sport-Gruppe und wurde entfernt: Der Admin der Ankündigungsgruppe kennt den neueren Stand ohne sie.
+        val nele = Person()
+        val proof = groupState(sport, carl, sportNonce, carl, listOf(carl, nele))
+        fun reason(r: CommunityRules.Join) = (r as CommunityRules.Join.Reject).reason
+        fun join(known: Long?) = CommunityRules.join(
+            request(announcement, proof), nele.hex,
+            ctx(announcement).copy(localVersions = if (known == null) emptyMap() else mapOf(sport to known)),
+        )
+        assertEquals(CommunityRules.Join.Accept, join(null))
+        // Eigener Stand älter als der Nachweis: Der Nachweis ist neuer und gilt.
+        assertEquals(CommunityRules.Join.Accept, join(now - 1))
+        // Eigener Stand gleich alt oder neuer, und dort ist sie kein Mitglied (localMembers leer): kein Nachweis.
+        assertEquals(Payload.JoinRejected.NOT_IN_COMMUNITY, reason(join(now)))
+        assertEquals(Payload.JoinRejected.NOT_IN_COMMUNITY, reason(join(now + 1)))
+    }
 }

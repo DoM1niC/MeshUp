@@ -79,6 +79,30 @@ object GroupModRules {
         return Decision.Accept(changesOf(m, known))
     }
 
+    /** Antwort eines Admins auf die Rückfrage eines von einem Moderator Aufgenommenen ([Payload.JoinRequest.via]). */
+    enum class Confirm {
+        /** Bei mir Mitglied: den geltenden Stand schicken. */
+        STATE,
+
+        /** Gilt bei mir nicht und wird es auch nicht: absagen ([Payload.JoinRejected.NOT_CONFIRMED]). */
+        DENY,
+
+        /** Der Aufnehmende ist bei mir Moderator (bzw. Admin), die Aktion kam nur noch nicht an: nichts sagen. */
+        WAIT,
+    }
+
+    /**
+     * Was ein Admin mit dem Stand [known] einem Anfragenden [requester] sagt, den laut eigener Angabe [via] aufgenommen hat.
+     * Der Neue kennt die Gruppe nur aus dem Stand, den der Moderator beilegte; war der längst abgesetzt, legt er einen alten,
+     * gültig signierten Stand vor – das merkt nur, wer den geltenden kennt.
+     */
+    fun confirm(known: Known, requester: String, via: String): Confirm = when {
+        requester in known.members -> Confirm.STATE
+        requester in known.banned -> Confirm.DENY
+        via in known.moderators || via in known.admins -> Confirm.WAIT
+        else -> Confirm.DENY
+    }
+
     /** Was an [m] gegenüber [known] nicht erlaubt ist; null = alles erlaubt. */
     fun problem(m: Payload.GroupModeration, known: Known): String? {
         val keys = m.remove + m.unban + m.ban.map { it.key } + m.add.map { it.key }

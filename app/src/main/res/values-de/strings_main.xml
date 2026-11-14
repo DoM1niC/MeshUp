@@ -191,6 +191,10 @@
     <string name="contacts_name_in_group">Name in der Gruppe</string>
     <string name="contacts_join_hint">Ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind. Admins können Mitglieder entfernen oder sperren.</string>
     <string name="contacts_join">Beitreten</string>
+    <string name="contacts_join_conflict_title">Du bist schon in dieser Gruppe</string>
+    <string name="contacts_join_conflict_text">Du bist schon in einer Gruppe „%1$s“ mit derselben Kennung, aber wer diesen Link erstellt hat, ist dort weder Admin noch Moderator. Der Link kann alt sein – oder die Gruppe, in der du bist, ist nicht die aus dem Link. Wenn du neu beitrittst, verlässt du die bisherige Gruppe auf diesem Gerät.</string>
+    <string name="contacts_join_conflict_stay">Bei meiner Gruppe bleiben</string>
+    <string name="contacts_join_conflict_replace">Neu beitreten</string>
     <string name="contacts_start_call">Anruf starten</string>
     <string name="contacts_select_contact">Kontakt auswählen</string>
     <plurals name="contacts_count">

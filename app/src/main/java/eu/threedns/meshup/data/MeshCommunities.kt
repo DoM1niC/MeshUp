@@ -818,6 +818,10 @@ class MeshCommunities(
             announcement = announcement,
             groups = linked,
             localMembers = local,
+            // Auch Gruppen, in denen ich nicht mehr bin: Ihr letzter Stand hier ist die Untergrenze für einen Nachweis.
+            localVersions = sources.mapNotNull { s ->
+                conversations.get(s)?.takeIf { it.type == ConversationType.GROUP && it.groupVersion > 0 && it.parentId == id }?.let { s to it.groupVersion }
+            }.toMap(),
             banned = groups.bans(target.id).any { it.memberKey == requester },
             memberCount = groups.members(target.id).size,
         )

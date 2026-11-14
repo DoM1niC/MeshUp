@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,10 +64,15 @@ fun StoryPrivacyScreen() {
     val contacts by vm.savedContacts.collectAsStateWithLifecycle()
     val netTarget by vm.netStatusTarget.collectAsStateWithLifecycle()
     // Auswahl für „außer"/„nur": erst mit „Fertig" gespeichert.
-    var choosing by remember { mutableStateOf<Int?>(null) }
-    var selection by remember { mutableStateOf(emptySet<String>()) }
+    // Übersteht einen Neuaufbau der Activity – sonst wäre die halbe Auswahl weg.
+    var choosing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selection by rememberSaveable(
+        stateSaver = androidx.compose.runtime.saveable.listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() }),
+    ) { mutableStateOf(emptySet<String>()) }
 
     val mode = choosing
+    // Zurück in der Auswahl verwirft sie und führt zur Übersicht – nicht ganz aus der Seite.
+    androidx.activity.compose.BackHandler(enabled = mode != null) { choosing = null }
     if (mode != null) {
         Scaffold(
             topBar = {

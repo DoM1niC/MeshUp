@@ -52,6 +52,38 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
     val context = androidx.compose.ui.platform.LocalContext.current
     val groupName = invite.name.ifBlank { stringResource(R.string.contacts_group) }
 
+    // Widerspruch zu einer vorhandenen Gruppe ([ChatRepository.joinConflicts]): Rückfrage offen.
+    var conflict by remember { mutableStateOf(false) }
+    // [force] = die vorhandene Gruppe verwerfen und neu beitreten (nach der Rückfrage).
+    val join: (Boolean) -> Unit = { force ->
+        busy = true
+        scope.launch {
+            // Schon in einer Gruppe mit dieser ID, die den Admin aus dem Link nicht kennt (nur alte, unsignierte Gruppen):
+            // erst fragen – bleiben oder neu beitreten.
+            if (!force && runCatching { container.repository.joinConflicts(invite) }.getOrDefault(false)) {
+                busy = false
+                conflict = true
+                return@launch
+            }
+            // Ein gebauter bzw. kaputter Link (etwa mit der ID eines anderen Chats) darf die App nicht beenden.
+            val id = try {
+                container.repository.joinGroup(invite, name, anonymous, replace = force)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("JoinGroup", "Beitritt fehlgeschlagen", e)
+                busy = false
+                android.widget.Toast.makeText(
+                    context,
+                    eu.threedns.meshup.util.Strings.get(R.string.community_join_failed, groupName, e.message.orEmpty()),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                return@launch
+            }
+            onJoined(id)
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Avatar(null, 64.dp, group = true) },
@@ -98,30 +130,25 @@ fun JoinGroupDialog(invite: GroupInvite, onDismiss: () -> Unit, onJoined: (Strin
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !busy, onClick = {
-                busy = true
-                scope.launch {
-                    // Ein gebauter bzw. kaputter Link (etwa mit der ID eines anderen Chats) darf die App nicht beenden.
-                    val id = try {
-                        container.repository.joinGroup(invite, name, anonymous)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.util.Log.w("JoinGroup", "Beitritt fehlgeschlagen", e)
-                        busy = false
-                        android.widget.Toast.makeText(
-                            context,
-                            eu.threedns.meshup.util.Strings.get(R.string.community_join_failed, groupName, e.message.orEmpty()),
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                        return@launch
-                    }
-                    onJoined(id)
-                }
-            }) { Text(stringResource(R.string.contacts_join)) }
+            TextButton(enabled = name.isNotBlank() && !busy, onClick = { join(false) }) { Text(stringResource(R.string.contacts_join)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.contacts_cancel)) } },
     )
+    if (conflict) {
+        AlertDialog(
+            onDismissRequest = { conflict = false },
+            title = { Text(stringResource(R.string.contacts_join_conflict_title)) },
+            text = { Text(stringResource(R.string.contacts_join_conflict_text, groupName)) },
+            // Bleiben ist der sichere Weg: öffnet die vorhandene Gruppe, nichts ändert sich.
+            confirmButton = { TextButton(onClick = { conflict = false; onJoined(invite.groupId) }) { Text(stringResource(R.string.contacts_join_conflict_stay)) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    conflict = false
+                    join(true)
+                }) { Text(stringResource(R.string.contacts_join_conflict_replace), color = MaterialTheme.colorScheme.error) }
+            },
+        )
+    }
 }
 
 /**

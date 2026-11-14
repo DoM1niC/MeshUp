@@ -187,4 +187,19 @@ class GroupModRulesTest {
         assertTrue(GroupAuth.verifyModeration(decoded) is GroupAuth.Check.Valid)
         assertFalse(decoded.lists.isNotEmpty())
     }
+
+    @Test
+    fun adminAnswersTheNewMembersQuestion() {
+        // Schon Mitglied beim Admin: der geltende Stand.
+        assertEquals(GroupModRules.Confirm.STATE, GroupModRules.confirm(known, tom.hex, mara.hex))
+        // Noch nicht angekommen, aber von einer Moderatorin (bzw. dem Admin) aufgenommen: abwarten.
+        val fresh = Person()
+        assertEquals(GroupModRules.Confirm.WAIT, GroupModRules.confirm(known, fresh.hex, mara.hex))
+        assertEquals(GroupModRules.Confirm.WAIT, GroupModRules.confirm(known, fresh.hex, anna.hex))
+        // Von jemandem, der hier (nicht mehr) Moderator ist – etwa mit einem alten Stand, in dem er es noch war: Absage.
+        assertEquals(GroupModRules.Confirm.DENY, GroupModRules.confirm(known, fresh.hex, tom.hex))
+        assertEquals(GroupModRules.Confirm.DENY, GroupModRules.confirm(known.copy(moderators = setOf(otto.hex)), fresh.hex, mara.hex))
+        // Gesperrte nie, auch nicht über eine Moderatorin.
+        assertEquals(GroupModRules.Confirm.DENY, GroupModRules.confirm(known, neu.hex, mara.hex))
+    }
 }

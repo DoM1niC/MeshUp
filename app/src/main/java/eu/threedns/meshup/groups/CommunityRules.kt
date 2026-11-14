@@ -91,6 +91,11 @@ object CommunityRules {
         val groups: Set<String>,
         /** Mitglieder der nachweisenden Gruppen laut eigenen Ständen (Hex) – Ankündigungsgruppe bzw. verknüpfte Gruppen. */
         val localMembers: Set<String>,
+        /**
+         * Stand der nachweisenden Gruppen, die dieses Gerät selbst kennt (ID → Version): Ein Nachweis, der nicht neuer ist,
+         * sagt nichts, was hier nicht schon bekannt wäre – wer dort inzwischen entfernt wurde, legte sonst einen alten Stand vor.
+         */
+        val localVersions: Map<String, Long> = emptyMap(),
         val banned: Boolean,
         /** Mitglieder der Zielgruppe jetzt (für [MAX_MEMBERS] in der Ankündigungsgruppe). */
         val memberCount: Int,
@@ -123,15 +128,25 @@ object CommunityRules {
         if (toAnnouncement && ctx.memberCount >= MAX_MEMBERS) return Join.Reject(Payload.JoinRejected.FULL, "voll")
         if (requester in ctx.localMembers) return Join.Accept
         val sources = if (toAnnouncement) ctx.groups else setOf(ctx.announcement)
-        return if (proves(r.proof, requester, sources, community, isRevokedDevice)) Join.Accept else Join.Reject(Payload.JoinRejected.NOT_IN_COMMUNITY, "kein Nachweis")
+        return if (proves(r.proof, requester, sources, community, isRevokedDevice, ctx.localVersions)) Join.Accept else Join.Reject(Payload.JoinRejected.NOT_IN_COMMUNITY, "kein Nachweis")
     }
 
     /**
      * Weist [proof] nach, dass [requester] Mitglied einer der Gruppen [groupIds] ist, die zur Community [communityId] gehören?
      * Nur signierte Stände mit Format 2 (sonst wäre die Community nicht mitsigniert) und Kette bis zum Gründer der Gruppe.
+     * Kennt dieses Gerät die Gruppe selbst ([knownVersions], ID → Version des eigenen Stands), zählt nur ein neuerer Stand: Wer
+     * laut eigenem Stand nicht (mehr) Mitglied ist, weist es nicht mit einem alten nach.
      */
-    fun proves(proof: Payload.GroupUpdate?, requester: String, groupIds: Set<String>, communityId: String, isRevokedDevice: (String) -> Boolean = { false }): Boolean {
+    fun proves(
+        proof: Payload.GroupUpdate?,
+        requester: String,
+        groupIds: Set<String>,
+        communityId: String,
+        isRevokedDevice: (String) -> Boolean = { false },
+        knownVersions: Map<String, Long> = emptyMap(),
+    ): Boolean {
         if (proof == null || proof.groupId !in groupIds || proof.communityId != communityId) return false
+        knownVersions[proof.groupId]?.let { known -> if (proof.version <= known) return false }
         if (!GroupStateCodec.isSignedId(proof.groupId) || proof.auth?.sig2 == null) return false
         if (GroupAuth.verify(proof, chain = true, isRevokedDevice = isRevokedDevice) !is GroupAuth.Check.Valid) return false
         return proof.members.any { it.key.toHex() == requester } && proof.anonymous.none { it.toHex() == requester }

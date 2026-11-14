@@ -15,6 +15,7 @@
     <string name="data_sys_community_created_you">You created the community “%1$s”</string>
     <string name="data_sys_community_join_requested">Joining the community “%1$s” — waiting for an admin.</string>
     <string name="data_sys_join_rejected_full">Request to join declined — this community is full.</string>
+    <string name="data_sys_admission_not_confirmed">An admin didn\'t confirm that you were added — whoever added you is no longer a moderator of this group. You\'re not in the group.</string>
     <string name="data_sys_join_rejected_community">Request to join declined — the admin couldn\'t confirm you\'re in the community.</string>
     <string name="data_sys_member_joined_community">%1$s joined via the community</string>
     <!-- Oberfläche: Community-Seite, Neue Community, Gruppeninfo -->

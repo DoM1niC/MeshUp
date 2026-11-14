@@ -15,6 +15,7 @@
     <string name="data_sys_community_created_you">Du hast die Community „%1$s“ erstellt</string>
     <string name="data_sys_community_join_requested">Beitritt zur Community „%1$s“ – wartet auf einen Admin.</string>
     <string name="data_sys_join_rejected_full">Beitritt abgelehnt — diese Community ist voll.</string>
+    <string name="data_sys_admission_not_confirmed">Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe.</string>
     <string name="data_sys_join_rejected_community">Beitritt abgelehnt — der Admin konnte nicht bestätigen, dass du in der Community bist.</string>
     <string name="data_sys_member_joined_community">%1$s ist über die Community beigetreten</string>
     <!-- Oberfläche: Community-Seite, Neue Community, Gruppeninfo -->

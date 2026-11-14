@@ -3906,7 +3906,24 @@ class ChatRepository(
      * Beitritt über einen Einladungslink. [anonymous] erzeugt ein Pseudonym nur
      * für diese Gruppe; [name] ist der Name, den die Gruppe sieht.
      */
-    suspend fun joinGroup(invite: GroupInvite, name: String, anonymous: Boolean, inviteId: String? = null): String {
+    /**
+     * Steht der Link [invite] im Widerspruch zu einer Gruppe, in der man schon ist? Dieselbe ID, aber der Admin aus dem Link ist
+     * dort weder Admin noch Moderator – und die ID ist nicht signiert (alte Gruppen), sodass sich nicht prüfen lässt, welche
+     * die echte ist: Entweder ist der Link alt bzw. gebaut, oder die vorhandene Gruppe wurde einem untergeschoben. Das
+     * entscheidet der Nutzer ([joinGroup] mit replace), nicht ein Antippen.
+     */
+    suspend fun joinConflicts(invite: GroupInvite): Boolean {
+        if (!GroupInvite.isValidGroupId(invite.groupId)) return false
+        val existing = conversations.get(invite.groupId)?.takeIf { it.type == ConversationType.GROUP && it.active && it.groupVersion > 0 } ?: return false
+        if (groups.members(existing.id).any { it.memberKey == invite.adminKey && (it.admin || it.moderator) }) return false
+        return !(GroupStateCodec.isSignedId(existing.id) && groupTrust(existing.id)?.anchored(existing.id) == true)
+    }
+
+    /**
+     * Über einen Einladungslink beitreten. Ist man schon in einer Gruppe mit dieser ID, deren Admins den aus dem Link nicht
+     * kennen ([joinConflicts]), bleibt es bei der vorhandenen – außer mit [replace]: Dann wird sie verworfen und neu angefragt.
+     */
+    suspend fun joinGroup(invite: GroupInvite, name: String, anonymous: Boolean, inviteId: String? = null, replace: Boolean = false): String {
         require(GroupInvite.isValidGroupId(invite.groupId)) { "Ungültige Gruppen-ID" }
         val existing = conversations.get(invite.groupId)
         if (existing != null && existing.type != ConversationType.GROUP) error("Konversations-ID-Konflikt")
@@ -3918,7 +3935,10 @@ class ChatRepository(
             // einen sonst aus der eigenen Gruppe: Mitglieder und Vertrauensdaten weg, und den nächsten Stand der echten Admins
             // lehnte der Platzhalter ab („nicht der Admin aus dem Link“).
             if (GroupStateCodec.isSignedId(existing.id) && groupTrust(existing.id)?.anchored(existing.id) == true) return existing.id
-            // Sonst hat uns jemand eine gleichnamige Gruppen-ID untergeschoben: neu beitreten.
+            // Unsignierte ID (alte Gruppen): Ob der Link alt bzw. gebaut ist oder die vorhandene Gruppe untergeschoben wurde, lässt
+            // sich nicht prüfen. Ohne ausdrückliche Entscheidung ([replace], Rückfrage im Beitritts-Dialog) bleibt, was da ist –
+            // ein Antippen wirft niemanden mehr aus seiner Gruppe.
+            if (!replace) return existing.id
             groups.deleteAll(existing.id)
             groups.deleteTrust(existing.id)
         }
