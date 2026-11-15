@@ -416,7 +416,7 @@ function galleryItems() {
 
 /**
  * Vollbild zum Durchblättern; Videos spielen darin mit derselben Leiste wie in der Blase (video.js) –
- * kommt eins aus der Blase, läuft es an derselben Stelle weiter und beim Schließen dort weiter.
+ * kommt eins aus der Blase, läuft es an derselben Stelle weiter; beim Schließen kehrt es angehalten dorthin zurück.
  */
 function openViewer(messageId, source = null) {
   closeFloating();
@@ -437,7 +437,8 @@ function openViewer(messageId, source = null) {
   const overlay = h('div', { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } }, h('div', { class: 'v-head' }, info, tools), body, prev, next);
 
   function close() {
-    leaveViewerVideo(true);
+    // Schließen (✕, Klick daneben, Escape, „Im Chat zeigen“) hält das Video immer an – nichts läuft unsichtbar weiter.
+    leaveViewerVideo();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
   }
@@ -475,7 +476,7 @@ function openViewer(messageId, source = null) {
     current = list[index];
     const m = current;
     // Weitergeblättert: ein Video von vorhin hält an (und geht zurück in seine Blase).
-    leaveViewerVideo(false);
+    leaveViewerVideo();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));

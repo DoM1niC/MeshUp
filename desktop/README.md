@@ -60,7 +60,7 @@ Was geht:
   spielt in der Blase ab (das Seitenverhältnis bleibt) mit eigener schlanker Leiste – Play/Pause,
   Spulen per Klick oder Ziehen, Zeit, Ton an/aus und Vollbild: Das übergibt an die Vollbildansicht,
   dort läuft das Video an derselben Stelle weiter (und auf Wunsch im echten Vollbild); beim Schließen
-  geht es in der Blase weiter. Noch nicht geladene Videos streamen: Der Ladekreis zeigt den
+  (✕, Klick daneben, Escape) hält es an und steht an der Stelle in der Blase. Noch nicht geladene Videos streamen: Der Ladekreis zeigt den
   Fortschritt, abgespielt wird, sobald die ersten Stücke vom Handy da sind, Spulen holt die Stelle vor,
   ✕ bricht ab. Hat das Handy das Video selbst noch nicht, lädt es es, und der Computer wartet darauf.
   Danach liegt es im Zwischenspeicher und spielt auch ohne Handy. Es läuft immer nur ein Video mit Ton

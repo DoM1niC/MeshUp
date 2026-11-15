@@ -802,10 +802,12 @@ function wireFiles() {
     const types = mediaTypes(details);
     // Standort nur für den eigenen Punkt auf der Karte (map.js) – er bleibt auf dem Computer.
     if (permission === 'geolocation' || permission === 'speaker-selection') return callback(ownUi(wc, details?.requestingUrl));
+    // Echtes Vollbild eines Videos (video.js) – ohne das bleibt der Vollbild-Knopf ohne Wirkung.
+    if (permission === 'fullscreen') return callback(ownUi(wc, details?.requestingUrl || wc?.getURL()));
     callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
   });
   electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
-    if (permission === 'geolocation' || permission === 'speaker-selection') return ownUi(wc, details?.requestingUrl || origin);
+    if (permission === 'geolocation' || permission === 'speaker-selection' || permission === 'fullscreen') return ownUi(wc, details?.requestingUrl || origin);
     return permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]);
   });
 }

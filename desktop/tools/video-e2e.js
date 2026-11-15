@@ -510,8 +510,7 @@ async function run(page, { shots, files, chunkLog, pushMessages, dataDir, messag
   await waitFor('Ansicht zu', () => page.eval(`!document.querySelector('.viewer')`), 3000);
   await sleep(300);
   const returned = await videoState(page, 'v1');
-  check('Zweites Escape schließt – das Video läuft in der Blase weiter', returned.tag === 'v1' && returned.paused === false && returned.time > inViewer.time, `${inViewer.time.toFixed(2)} → ${returned.time.toFixed(2)} s`);
-  await page.click('#messages [data-vid="v1"] .vp-play');
+  check('Zweites Escape schließt – das Video hält an und steht an der Stelle in der Blase', returned.tag === 'v1' && returned.paused === true && returned.time >= inViewer.time, `${inViewer.time.toFixed(2)} → ${returned.time.toFixed(2)} s`);
 
   // ---------------------------------------------------------------- Laden in Stücken
   await scrollTo(page, '#messages [data-vid="vbig"]');
