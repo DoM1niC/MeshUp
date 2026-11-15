@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+d1ea4123 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+8f2f25de – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6060,7 +6060,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+d1ea4123" : "dev";
+  var VERSION = true ? "0.1.0+8f2f25de" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -15293,7 +15293,7 @@ function openViewer(messageId, source = null) {
     if (e.target === overlay || e.target === body) close();
   } }, h("div", { class: "v-head" }, info, tools), body, prev, next);
   function close() {
-    leaveViewerVideo(true);
+    leaveViewerVideo();
     overlay.remove();
     document.removeEventListener("keydown", onKey, true);
   }
@@ -15326,7 +15326,7 @@ function openViewer(messageId, source = null) {
   function show() {
     current = list[index];
     const m = current;
-    leaveViewerVideo(false);
+    leaveViewerVideo();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
     info.replaceChildren(h("b", {}, senderOf(m)), h("span", {}, fmtTime.format(m.time)));
@@ -16486,16 +16486,15 @@ function viewerVideo(m) {
   });
   return p.box;
 }
-function leaveViewerVideo(keepPlaying) {
+function leaveViewerVideo() {
   const p = VP.viewer;
   if (!p) return;
   VP.viewer = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {
   });
-  if (!keepPlaying) {
-    p.wantPlay = false;
-    p.video.pause();
-  }
+  p.wantPlay = false;
+  p.autoPaused = false;
+  p.video.pause();
   const slot = document.querySelector(`#messages .image.video[data-vid="${CSS.escape(p.id)}"]`);
   if (p.dead || !slot || slot === p.box || p.state === "idle") {
     destroyPlayer(p);
