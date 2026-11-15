@@ -69,6 +69,8 @@ data class VideoInfo(
     val bitrate: Int,
     val size: Long,
     val hasAudio: Boolean,
+    /** Bitrate der Tonspur des Originals in bit/s, 0 = unbekannt oder kein Ton. */
+    val audioBitrate: Int = 0,
 )
 
 data class VideoPlan(
@@ -111,6 +113,16 @@ object VideoPresets {
         MediaQuality.MEDIUM -> 96_000
         else -> 128_000
     }
+
+    /** Mehr bekommt der AAC-Encoder nie – auch nicht bei unkomprimiertem Ton im Original. */
+    const val MAX_AUDIO_BITRATE = 320_000
+
+    /**
+     * Ton, der nicht schlechter werden soll (Status): die Vorgabe der Stufe, aber nie weniger kbit/s als die Tonspur des
+     * Originals – umgewandelt wird sie ohnehin (AAC), mit weniger Bits käme hörbar Schlechteres heraus. 0 ohne Ton.
+     */
+    fun audioBitrateKeeping(info: VideoInfo, q: MediaQuality): Int =
+        if (!info.hasAudio) 0 else max(audioBitrate(q), min(info.audioBitrate, MAX_AUDIO_BITRATE))
 
     /** Auf die kurze Seite [limit] verkleinern (nie vergrößern), gerade Pixelzahlen für den Encoder. */
     fun scaled(width: Int, height: Int, limit: Int): Pair<Int, Int> {
@@ -223,7 +235,7 @@ class MediaCompressor(private val context: Context) {
             val frames = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toLongOrNull() ?: 0
             val hasAudio = meta(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             val fps = frameRate(uri) ?: if (frames > 0 && duration > 0) frames * 1000f / duration else 30f
-            VideoInfo(w, h, fps, duration, bitrate, sizeOf(uri), hasAudio)
+            VideoInfo(w, h, fps, duration, bitrate, sizeOf(uri), hasAudio, if (hasAudio) audioBitrate(uri) else 0)
         } finally {
             r.release()
         }
@@ -246,6 +258,40 @@ class MediaCompressor(private val context: Context) {
             ex.release()
         }
     }.getOrNull()?.takeIf { it in 1f..240f }
+
+    /**
+     * Bitrate der Tonspur in bit/s, 0 = nicht zu ermitteln. Die Angabe der Datei, sonst (Opus in MP4 trägt oft keine)
+     * gemessen an den ersten [AUDIO_MEASURE_US] der Spur – nur die Größen der Pakete, ohne sie zu lesen.
+     */
+    private fun audioBitrate(uri: Uri): Int = runCatching {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(context, uri, null)
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") != true) continue
+                if (f.containsKey(MediaFormat.KEY_BIT_RATE)) f.getInteger(MediaFormat.KEY_BIT_RATE).takeIf { it > 0 }?.let { return it }
+                ex.selectTrack(i)
+                val first = ex.sampleTime
+                if (first < 0) return 0
+                var bytes = 0L
+                var last = first
+                while (ex.sampleTime in first..first + AUDIO_MEASURE_US) {
+                    bytes += max(0L, ex.sampleSize)
+                    last = ex.sampleTime
+                    if (!ex.advance()) break
+                }
+                // Das letzte gezählte Paket dauert auch noch: bis zum nächsten bzw. zum Ende der Spur.
+                val end = ex.sampleTime.takeIf { it > last }
+                    ?: if (f.containsKey(MediaFormat.KEY_DURATION)) f.getLong(MediaFormat.KEY_DURATION) else last
+                val span = end - first
+                return if (span > 0) (bytes * 8_000_000 / span).toInt() else 0
+            }
+            0
+        } finally {
+            ex.release()
+        }
+    }.getOrDefault(0)
 
     /**
      * Echte Maße eines Fotos wie angezeigt (Drehung berücksichtigt), ohne es zu dekodieren; null = nicht lesbar. Für das
@@ -486,5 +532,8 @@ class MediaCompressor(private val context: Context) {
 
         /** Original zugeschnitten: Videobitrate nie darunter, falls die Angabe der Datei Unsinn ist. */
         private const val MIN_KEEP_BITRATE = 500_000
+
+        /** So viel vom Anfang der Tonspur reicht, um ihre Bitrate zu messen (auch bei stundenlangen Videos schnell). */
+        private const val AUDIO_MEASURE_US = 60_000_000L
     }
 }

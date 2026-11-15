@@ -293,7 +293,9 @@ class StoryRepository(
             report(p * 0.95f)
         }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
-        val plan = VideoPresets.plan(info, MediaQuality.MEDIUM).copy(transcode = true)
+        // Der Ton behält seine kbit/s: ein Status mit Musik soll nicht schlechter klingen als die Datei.
+        val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
+            .copy(transcode = true, audioBitrate = VideoPresets.audioBitrateKeeping(info, MediaQuality.MEDIUM))
         val clip = VideoTrim.forStatus(requested, info.durationMs, Stories.MAX_VIDEO_MS)
         val video = try {
             compressor.transcode(uri, info, plan, overlay = overlay, clip = clip, onProgress = onProgress)

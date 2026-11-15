@@ -43,6 +43,17 @@ class VideoPresetsTest {
     }
 
     @Test
+    fun statusAudioNeverGetsFewerBitsThanTheOriginal() {
+        fun keep(audio: Int, hasAudio: Boolean = true) =
+            VideoPresets.audioBitrateKeeping(phone4k.copy(hasAudio = hasAudio, audioBitrate = audio), MediaQuality.MEDIUM)
+        assertEquals("Opus 121 kbit/s bleibt bei 121", 121_388, keep(121_388))
+        assertEquals("unbekannt → Vorgabe der Stufe", 96_000, keep(0))
+        assertEquals("schwacher Ton wird nicht noch schwächer", 96_000, keep(48_000))
+        assertEquals("unkomprimierter Ton: Obergrenze des Encoders", VideoPresets.MAX_AUDIO_BITRATE, keep(1_536_000))
+        assertEquals("ohne Tonspur", 0, keep(121_388, hasAudio = false))
+    }
+
+    @Test
     fun chunkSizeStaysWithinLimits() {
         assertEquals(256 * 1024, FileTransfers.chunkSizeFor(50L * 1024 * 1024))
         assertEquals(512 * 1024, FileTransfers.chunkSizeFor(2L * 1024 * 1024 * 1024))
