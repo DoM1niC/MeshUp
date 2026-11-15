@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+8f2f25de – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+29805405 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 60;
+        const API_LEVEL = 61;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3413,7 +3413,9 @@
           // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
           groupModerators: 59,
           // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
-          netModerators: 60
+          netModerators: 60,
+          // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
+          storyTextScale: 61
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -6060,7 +6062,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+8f2f25de" : "dev";
+  var VERSION = true ? "0.1.0+29805405" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -6795,6 +6797,9 @@
     edit: "Edit",
     editing: "Edit message",
     font: "Font",
+    text_smaller: "Smaller text",
+    text_larger: "Larger text",
+    status_background: "Background colour",
     forward: "Forward",
     forward_partial: "Forwarded {sent}, {skipped} not possible",
     forward_recent: "Recent chats",
@@ -8192,6 +8197,9 @@
     edit: "Bearbeiten",
     editing: "Nachricht bearbeiten",
     font: "Schrift",
+    text_smaller: "Schrift kleiner",
+    text_larger: "Schrift größer",
+    status_background: "Hintergrundfarbe",
     forward: "Weiterleiten",
     forward_partial: "{sent} weitergeleitet, {skipped} nicht möglich",
     forward_recent: "Zuletzt",
@@ -9484,7 +9492,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
-  const API_LEVEL = 60;
+  const API_LEVEL = 61;
   const NEEDED = 3;
   const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
   const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -9679,7 +9687,9 @@
     // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
     groupModerators: 59,
     // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
-    netModerators: 60
+    netModerators: 60,
+    // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
+    storyTextScale: 61
   });
   function levelOf(hello) {
     const api = Number(hello?.api);
@@ -20456,79 +20466,205 @@ function statusMoreMenu(anchor) {
   if (toggledShut(".menu.status-more-menu")) return;
   placeNear(h("div", { class: "menu with-icons status-more-menu" }, menuButton(t("status_privacy"), "lock", () => storyPrivacyDialog(), false, "storyPrivacy")), anchor, false);
 }
-function netStatusToggle(checked) {
-  const net = S.storiesNet;
-  if (!net) return { el: null, checked: () => false };
-  const box = h("input", { type: "checkbox" });
-  box.checked = checked ?? !!net.default;
-  const hint = h("div", { class: "net-status-hint" }, t("also_net_hint", { name: net.label }));
-  const sync = () => {
-    hint.hidden = !box.checked;
-  };
-  box.addEventListener("change", sync);
-  sync();
-  const el = h("div", { class: "net-status-toggle" }, h("label", {}, box, " ", t("also_net_status", { name: net.label })), hint);
-  return { el, checked: () => box.checked };
-}
+const STORY_TEXT_SCALE_MIN = 0.5;
+const STORY_TEXT_SCALE_MAX = 4;
 function textStatusDialog() {
-  let bg = STORY_BACKGROUNDS[0];
+  closeFloating();
+  document.querySelector(".send-dialog")?.closeView?.();
+  let bg = 0;
   let font = 0;
-  const net = netStatusToggle();
-  const text = h("textarea", { class: "story-text-input", maxlength: "700", placeholder: t("type_status") });
-  attachEmojiSuggest(text);
-  text.addEventListener(
+  let scale = 1;
+  let shown = 1;
+  let net = !!S.storiesNet?.default;
+  const canScale = canUse("storyTextScale");
+  const field = h("textarea", { class: "story-text-input", maxlength: "700", rows: "1", placeholder: t("type_status"), "aria-label": t("type_status") });
+  attachEmojiSuggest(field);
+  const close = () => {
+    document.removeEventListener("wheel", onWheel, { capture: true });
+    resizer.disconnect();
+    overlay.remove();
+  };
+  field.addEventListener(
     "paste",
     (e) => pasteStatusImage(e, (file) => {
-      overlay.remove();
-      photoStatusDialog(file, { caption: MeshEmoticons.finishField(text).trim(), alsoNet: net.checked() });
+      close();
+      photoStatusDialog(file, { caption: MeshEmoticons.finishField(field).trim(), alsoNet: net });
     })
   );
-  const preview = h("div", { class: "story-preview" }, text);
-  const apply = () => {
-    preview.style.background = bg;
-    text.className = `story-text-input font-${font}`;
-  };
-  const overlay = h(
-    "div",
-    { class: "overlay", onclick: (e) => e.target === overlay && overlay.remove() },
-    h(
-      "div",
-      { class: "dialog story-dialog", role: "dialog" },
-      preview,
-      h("div", { class: "swatches" }, STORY_BACKGROUNDS.map((c) => h("button", { class: "swatch", style: { background: c }, title: c, onclick: () => {
-        bg = c;
-        apply();
-      } }))),
-      net.el,
-      h(
-        "div",
-        { class: "buttons" },
-        h("button", { onclick: () => {
-          font = (font + 1) % 3;
-          apply();
-        } }, t("font")),
-        h("button", { onclick: () => overlay.remove() }, t("cancel")),
-        h("button", {
-          onclick: async () => {
-            const value = MeshEmoticons.finishField(text).trim();
-            if (!value) return text.focus();
-            overlay.remove();
-            try {
-              await api.rpc("storyPost", { text: value, background: bg, font, ...net.checked() ? { alsoNet: true } : {} });
-              toast(t("status_posted"));
-              loadStories();
-            } catch (e) {
-              toast(errorText(e));
-            }
-            return void 0;
-          }
-        }, t("post"))
-      )
-    )
+  const measure = h("div", { class: "ts-measure", "aria-hidden": "true" });
+  const body = h("div", { class: "ts-body", onmousedown: (e) => {
+    if (e.target === body) {
+      e.preventDefault();
+      field.focus();
+    }
+  } }, measure, field);
+  const fontGlyph = h("span", { class: "ts-glyph" }, "T");
+  const sizeBtn = (label, cls, factor) => h(
+    "button",
+    { class: "ste-round", title: canScale ? label : lockTitle("storyTextScale", label), "aria-label": label, disabled: !canScale, onclick: () => zoom(factor) },
+    h("span", { class: `ts-glyph ${cls}` }, "A")
   );
+  const smaller = sizeBtn(t("text_smaller"), "small", 1 / 1.15);
+  const larger = sizeBtn(t("text_larger"), "large", 1.15);
+  const top = h(
+    "div",
+    { class: "ts-top" },
+    h("button", { class: "ste-round", title: t("close"), "aria-label": t("close"), onclick: () => close() }, icon("close")),
+    h("span", { class: "spacer" }),
+    smaller,
+    larger,
+    h("button", { class: "ste-round ts-font", title: t("font"), "aria-label": t("font"), onclick: () => {
+      font = (font + 1) % 3;
+      apply();
+      field.focus();
+    } }, fontGlyph),
+    h("button", { class: "ste-round ts-color", title: t("status_background"), "aria-label": t("status_background"), onclick: () => {
+      bg = (bg + 1) % STORY_BACKGROUNDS.length;
+      apply();
+      field.focus();
+    } }, icon("palette"))
+  );
+  const audience = h("div", { class: "sd-audience" });
+  const hint = h("div", { class: "ts-net-hint" });
+  const send = h("button", { class: "ts-send", title: t("post"), "aria-label": t("post"), onclick: () => post() }, icon("send"));
+  const frame = h("div", { class: "ts-frame" }, body, top, h("div", { class: "ts-bottom" }, hint, h("div", { class: "ts-row" }, audience, send)));
+  const overlay = h("div", { class: "send-dialog sd-status ts-dialog", role: "dialog", "aria-label": t("text_status") }, frame);
+  overlay.closeView = close;
+  function renderAudience() {
+    const who = h(
+      "button",
+      { class: "sd-pill", title: canUse("storyPrivacy") ? t("status_privacy") : lockTitle("storyPrivacy", t("status_privacy")), disabled: !canUse("storyPrivacy"), onclick: () => storyPrivacyDialog(() => overlay.isConnected && renderAudience()) },
+      icon("status"),
+      h("span", {}, storyPrivacyLabel())
+    );
+    const sn = S.storiesNet;
+    const alsoNet = sn ? h("button", { class: `sd-pill${net ? " on" : ""}`, role: "switch", "aria-checked": String(net), onclick: () => {
+      net = !net;
+      renderAudience();
+    } }, icon(net ? "check" : "bridge"), h("span", {}, t("also_net_status", { name: sn.label }))) : null;
+    setChildren(audience, who, alsoNet);
+    hint.textContent = sn && net ? t("also_net_hint", { name: sn.label }) : "";
+    hint.hidden = !(sn && net);
+  }
+  function layout() {
+    const width = frame.clientWidth;
+    if (!width) return;
+    const k = width / STORY_PHONE_WIDTH;
+    const padV = 96 * k;
+    const padH = 32 * k;
+    body.style.padding = `${padV}px ${padH}px`;
+    measure.style.left = measure.style.right = `${padH}px`;
+    const sample = field.value || field.placeholder;
+    measure.textContent = sample.endsWith("\n") ? `${sample}​` : sample;
+    const base = textStorySize(sample) * k;
+    const room = frame.clientHeight - 2 * padV;
+    const height = (s2) => {
+      measure.style.fontSize = `${base * s2}px`;
+      measure.style.lineHeight = `${base * s2 * 1.2}px`;
+      return measure.offsetHeight;
+    };
+    let s = scale;
+    if (height(s) > room + 1) {
+      let low = Math.min(STORY_TEXT_SCALE_MIN, s);
+      if (height(low) <= room + 1) {
+        let high = s;
+        for (let i = 0; i < 10; i++) {
+          const mid = (low + high) / 2;
+          if (height(mid) <= room + 1) low = mid;
+          else high = mid;
+        }
+      }
+      s = low;
+    }
+    shown = s;
+    const needed = height(s);
+    field.style.fontSize = measure.style.fontSize;
+    field.style.lineHeight = measure.style.lineHeight;
+    field.style.height = `${Math.min(needed, room)}px`;
+    field.style.overflowY = needed > room + 1 ? "auto" : "hidden";
+    send.hidden = !field.value.trim();
+    smaller.disabled = !canScale || shown <= STORY_TEXT_SCALE_MIN + 1e-3;
+    larger.disabled = !canScale || shown >= STORY_TEXT_SCALE_MAX - 1e-3 || shown < scale - 1e-3;
+  }
+  function apply() {
+    const color = STORY_BACKGROUNDS[bg];
+    frame.style.background = color;
+    send.style.color = color;
+    field.className = `story-text-input font-${font}`;
+    measure.className = `ts-measure font-${font}`;
+    fontGlyph.className = `ts-glyph font-${(font + 1) % 3}`;
+    layout();
+  }
+  function zoom(factor) {
+    if (!canScale || !Number.isFinite(factor) || factor <= 0) return;
+    scale = Math.min(Math.max(shown * factor, STORY_TEXT_SCALE_MIN), STORY_TEXT_SCALE_MAX);
+    layout();
+  }
+  async function post() {
+    const value = MeshEmoticons.finishField(field).trim();
+    if (!value) return field.focus();
+    layout();
+    const request = { text: value, background: STORY_BACKGROUNDS[bg], font, ...canScale ? { textScale: Math.round(shown * 1e3) / 1e3 } : {}, ...net && S.storiesNet ? { alsoNet: true } : {} };
+    close();
+    try {
+      await api.rpc("storyPost", request);
+      toast(t("status_posted"));
+      loadStories();
+    } catch (e) {
+      toast(errorText(e));
+    }
+    return void 0;
+  }
+  function onWheel(e) {
+    if (!e.ctrlKey || !overlay.contains(e.target)) return;
+    e.preventDefault();
+    zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 25e-4)));
+  }
+  document.addEventListener("wheel", onWheel, { capture: true, passive: false });
+  const touches = /* @__PURE__ */ new Map();
+  let pinch = 0;
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  frame.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) pinch = spread();
+  });
+  frame.addEventListener("pointermove", (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2 || !pinch) return;
+    const now = spread();
+    if (now > 0 && Math.abs(now - pinch) > 2) {
+      zoom(now / pinch);
+      pinch = now;
+    }
+  });
+  for (const type of ["pointerup", "pointercancel"]) {
+    frame.addEventListener(type, (e) => {
+      touches.delete(e.pointerId);
+      pinch = 0;
+    });
+  }
+  field.addEventListener("input", layout);
+  overlay.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      post();
+    }
+  });
+  const resizer = new ResizeObserver(layout);
   overlayRoot().append(overlay);
+  resizer.observe(frame);
+  renderAudience();
   apply();
-  text.focus();
+  field.focus();
+  loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
 }
 async function photoStatus() {
   try {
