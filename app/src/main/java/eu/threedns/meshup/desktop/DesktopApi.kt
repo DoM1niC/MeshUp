@@ -119,6 +119,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
@@ -4345,7 +4346,9 @@ internal class DesktopApi(
         val id = if (uploadId == null) {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val background = request.str("background")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0
-            stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet, fetchLink = true)
+            // Stufe 61: Schriftgröße vom Editor am Computer (relativ zur automatischen; ältere Computer schicken keine).
+            val textScale = (request["textScale"] as? JsonPrimitive)?.floatOrNull ?: 1f
+            stories.postText(text, background, request.int("font") ?: 0, textScale = textScale, alsoNet = alsoNet, fetchLink = true)
         } else {
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
             // Stufe 18: Videos (laut Typ oder am Kopf der Datei) wie in der App als Videostatus, sonst ein Foto wie bisher.

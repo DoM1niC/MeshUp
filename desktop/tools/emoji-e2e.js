@@ -526,7 +526,7 @@ async function main() {
     await page.key('Escape');
     const stillOpen = await page.eval(`!!document.querySelector('.story-text-input')`);
     check('… Vorschläge auch dort; Esc schließt erst die Liste', statusList && stillOpen);
-    await page.eval(`document.querySelector('.overlay')?.remove()`);
+    await page.eval(`document.querySelector('.ts-dialog')?.closeView()`);
 
     // ------------------------------------------------------------ Reaktionen: „+“
     await page.eval(`openReactions(S.msgs.find((m) => m.id === 'a1'), document.querySelector('.msg[data-id="a1"] .bubble'))`);

@@ -361,7 +361,7 @@ async function main() {
     await page.typeChars('Sonne :) und (y)');
     const status = await page.eval(`document.querySelector('.story-text-input').value`);
     check('Text-Status: „Sonne 🙂 und (y)“ beim Tippen', status === 'Sonne 🙂 und (y)', JSON.stringify(status));
-    await page.eval(`[...document.querySelectorAll('.story-dialog .buttons button')].at(-1).click()`);
+    await page.eval(`document.querySelector('.ts-dialog .ts-send').click()`);
     await waitFor('Status gepostet', () => state.stories.length === 1, 3000).catch(() => false);
     check('… gepostet als „Sonne 🙂 und 👍“', state.stories[0] === 'Sonne 🙂 und 👍', JSON.stringify(state.stories));
     await sleep(200);

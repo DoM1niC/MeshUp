@@ -406,13 +406,16 @@ import kotlinx.serialization.json.JsonPrimitive
  *     („Moderator“ statt „Admin“); [DesktopNetMembers.MEMBER] nimmt die Aktionen. „community“ [DesktopCommunities.MEMBERS] nennt
  *     sie in `roles`, [DesktopCommunities.MEMBER_ROLE] nimmt `{chat, member, moderator}` (Netz-Communitys). Ältere Handys: ohne
  *     Moderatoren-Einträge (phonecompat.js, `netModerators`).
+ * 61. Textstatus schreiben wie in der App (panels.js textStatusDialog): „storyPost“ mit `text` nimmt `textScale` (Schriftgröße relativ zur
+ *     automatischen, wie per Pinch im Editor; [eu.threedns.meshup.data.Stories.textScale] begrenzt sie). Keine neue Anfrage;
+ *     ältere Computer schicken keine – dann die automatische Größe (phonecompat.js, `storyTextScale`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 60
+    const val API_LEVEL = 61
     const val VERSION = 1
     const val CALLS = 1
 

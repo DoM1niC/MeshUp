@@ -296,6 +296,15 @@ test('Stufe 59: Moderatoren in MeshUp-Gruppen – ernennen, Mitglieder verwalten
   assert.ok(C.supports(59, 'groupModerators'));
 });
 
+test('Stufe 61: Schriftgröße eines Textstatus – nur ein Feld an „storyPost“, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 61);
+  assert.equal(C.FEATURE_LEVEL.storyTextScale, 61);
+  assert.ok(!C.supports(60, 'storyTextScale'), 'ältere Handys überlesen textScale – keine Größenwahl');
+  assert.ok(C.supports(61, 'storyTextScale'));
+  assert.equal(C.requiredLevel('storyPost'), 2);
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(61), 'keine neue Anfrage');
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

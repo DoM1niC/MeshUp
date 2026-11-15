@@ -257,6 +257,9 @@
  *      moderator/unmoderator und an Mitgliedern moderator: true; „netMember“ nimmt die Aktionen (panels.js netMemberMenu);
  *      „community“ members nennt sie in roles, memberRole nimmt {moderator} (communities.js). Ältere Handys: ohne
  *      Moderatoren-Einträge
+ *  61  Textstatus schreiben wie in der App (panels.js textStatusDialog) – keine neue Anfrage, nur ein Feld: „storyPost“ mit
+ *      text nimmt textScale (Schriftgröße relativ zur automatischen, 0,5–4 wie per Pinch am Handy). Ältere Handys überlesen
+ *      es – „Schrift kleiner/größer“ gibt es erst ab dieser Stufe, der Status hat dort die automatische Größe
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -266,7 +269,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 60;
+  const API_LEVEL = 61;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -472,6 +475,8 @@
     groupModerators: 59,
     // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
     netModerators: 60,
+    // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
+    storyTextScale: 61,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

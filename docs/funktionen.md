@@ -515,6 +515,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
   größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
   Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
+- **Textstatus am Computer und im Browser** wie in der App: statt eines kleinen Dialogs der Status in voller Größe im
+  Rahmen des Betrachters – getippt wird auf der Farbe, die Schrift so groß wie später (automatisch nach Länge, kleiner
+  statt abgeschnitten). Oben ✕, „A“ kleiner/größer (auch Strg+Mausrad bzw. zwei Finger; Stufe 61, `textScale` an
+  „storyPost“), „T“ für die Schrift und die Palette für die Farbe; unten wer ihn sieht, „Auch als …-Status“ und der runde
+  Senden-Knopf (Strg+Enter). Erwähnungen und die Linkvorschau als Entwurf gibt es dort noch nicht – die Vorschau holt
+  das Handy beim Posten (`desktop/src/renderer/panels.js` textStatusDialog)
 - **Sticker im Status:** Das Emoji-Werkzeug im Editor (Fotos und Videos) hat die Reiter „Emoji | Sticker“ wie das
   Emoji-Fach im Chat (der zuletzt gewählte bleibt). Antippen legt einen Sticker aus „Zuletzt benutzt“, Favoriten oder
   eigenen Paketen als Ebene aufs Bild (längste Seite 40 % der Bildbreite); er lässt sich wie ein Emoji verschieben, drehen,

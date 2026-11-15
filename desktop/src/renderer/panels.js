@@ -4,7 +4,7 @@
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
    MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
    sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread,
-   renderChatList, convAvatar, refreshRail */
+   renderChatList, convAvatar, refreshRail, lockTitle, setChildren, storyPrivacyDialog, storyPrivacyLabel, loadStoryPrivacy */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -2236,79 +2236,222 @@ function statusMoreMenu(anchor) {
   placeNear(h('div', { class: 'menu with-icons status-more-menu' }, menuButton(t('status_privacy'), 'lock', () => storyPrivacyDialog(), false, 'storyPrivacy')), anchor, false);
 }
 
-/**
- * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
- * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
- */
-function netStatusToggle(checked) {
-  const net = S.storiesNet;
-  if (!net) return { el: null, checked: () => false };
-  const box = h('input', { type: 'checkbox' });
-  box.checked = checked ?? !!net.default;
-  const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
-  const sync = () => {
-    hint.hidden = !box.checked;
-  };
-  box.addEventListener('change', sync);
-  sync();
-  const el = h('div', { class: 'net-status-toggle' }, h('label', {}, box, ' ', t('also_net_status', { name: net.label })), hint);
-  return { el, checked: () => box.checked };
-}
+/** Grenzen der gewählten Schriftgröße eines Textstatus relativ zur automatischen – wie Stories.TEXT_SCALE_MIN/MAX der App. */
+const STORY_TEXT_SCALE_MIN = 0.5;
+const STORY_TEXT_SCALE_MAX = 4;
 
+/**
+ * Textstatus wie in der App (TextStoryScreen): der Status in voller Größe im Rahmen des Betrachters statt in einem kleinen
+ * Dialog – getippt wird direkt auf der Farbe, die Schrift ist so groß wie später im Status (automatisch nach Länge,
+ * Maße wie fitTextStory) und wird kleiner, bevor etwas abgeschnitten würde. Oben ✕, die Schriftgröße (am Handy zwei
+ * Finger – hier „A“ kleiner/größer, Strg+Mausrad bzw. Zwei-Finger-Geste; ab Stufe 61 geht sie als textScale mit), „T“ für
+ * die nächste Schrift und die Palette für die nächste Farbe. Unten wer den Status sieht, „Auch als …-Status“ samt Hinweis
+ * und der runde Senden-Knopf, sobald Text dasteht. Strg+Enter postet, Esc schließt.
+ */
 function textStatusDialog() {
-  let bg = STORY_BACKGROUNDS[0];
+  closeFloating();
+  document.querySelector('.send-dialog')?.closeView?.();
+  let bg = 0;
   let font = 0;
-  const net = netStatusToggle();
-  const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
-  attachEmojiSuggest(text);
+  // Gewünschte Größe; gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt (shown).
+  let scale = 1;
+  let shown = 1;
+  let net = !!S.storiesNet?.default;
+  const canScale = canUse('storyTextScale');
+  const field = h('textarea', { class: 'story-text-input', maxlength: '700', rows: '1', placeholder: t('type_status'), 'aria-label': t('type_status') });
+  attachEmojiSuggest(field);
+  const close = () => {
+    document.removeEventListener('wheel', onWheel, { capture: true });
+    resizer.disconnect();
+    overlay.remove();
+  };
   // Bild eingefügt (Strg+V): weiter als Foto-Status, der getippte Text wird zur Bildunterschrift.
-  text.addEventListener('paste', (e) =>
+  field.addEventListener('paste', (e) =>
     pasteStatusImage(e, (file) => {
-      overlay.remove();
-      photoStatusDialog(file, { caption: MeshEmoticons.finishField(text).trim(), alsoNet: net.checked() });
+      close();
+      photoStatusDialog(file, { caption: MeshEmoticons.finishField(field).trim(), alsoNet: net });
     }),
   );
-  const preview = h('div', { class: 'story-preview' }, text);
-  const apply = () => {
-    preview.style.background = bg;
-    text.className = `story-text-input font-${font}`;
-  };
-  const overlay = h(
-    'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+  // Unsichtbarer Zwilling des Felds: misst, wie hoch der Text bei einer Größe wird (ein Textfeld kennt die Höhe seines
+  // Platzhalters nicht und lässt sich nicht senkrecht mittig setzen).
+  const measure = h('div', { class: 'ts-measure', 'aria-hidden': 'true' });
+  const body = h('div', { class: 'ts-body', onmousedown: (e) => { if (e.target === body) { e.preventDefault(); field.focus(); } } }, measure, field);
+  const fontGlyph = h('span', { class: 'ts-glyph' }, 'T');
+  const sizeBtn = (label, cls, factor) =>
     h(
-      'div',
-      { class: 'dialog story-dialog', role: 'dialog' },
-      preview,
-      h('div', { class: 'swatches' }, STORY_BACKGROUNDS.map((c) => h('button', { class: 'swatch', style: { background: c }, title: c, onclick: () => { bg = c; apply(); } }))),
-      net.el,
-      h(
-        'div',
-        { class: 'buttons' },
-        h('button', { onclick: () => { font = (font + 1) % 3; apply(); } }, t('font')),
-        h('button', { onclick: () => overlay.remove() }, t('cancel')),
-        h('button', {
-          onclick: async () => {
-            // Getippte Emoticons, die noch dastehen, werden vorher zu Emojis (emoticons.js).
-            const value = MeshEmoticons.finishField(text).trim();
-            if (!value) return text.focus();
-            overlay.remove();
-            try {
-              await api.rpc('storyPost', { text: value, background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
-              toast(t('status_posted'));
-              loadStories();
-            } catch (e) {
-              toast(errorText(e));
-            }
-            return undefined;
-          },
-        }, t('post')),
-      ),
-    ),
+      'button',
+      { class: 'ste-round', title: canScale ? label : lockTitle('storyTextScale', label), 'aria-label': label, disabled: !canScale, onclick: () => zoom(factor) },
+      h('span', { class: `ts-glyph ${cls}` }, 'A'),
+    );
+  const smaller = sizeBtn(t('text_smaller'), 'small', 1 / 1.15);
+  const larger = sizeBtn(t('text_larger'), 'large', 1.15);
+  const top = h(
+    'div',
+    { class: 'ts-top' },
+    h('button', { class: 'ste-round', title: t('close'), 'aria-label': t('close'), onclick: () => close() }, icon('close')),
+    h('span', { class: 'spacer' }),
+    smaller,
+    larger,
+    h('button', { class: 'ste-round ts-font', title: t('font'), 'aria-label': t('font'), onclick: () => { font = (font + 1) % 3; apply(); field.focus(); } }, fontGlyph),
+    h('button', { class: 'ste-round ts-color', title: t('status_background'), 'aria-label': t('status_background'), onclick: () => { bg = (bg + 1) % STORY_BACKGROUNDS.length; apply(); field.focus(); } }, icon('palette')),
   );
+  const audience = h('div', { class: 'sd-audience' });
+  const hint = h('div', { class: 'ts-net-hint' });
+  const send = h('button', { class: 'ts-send', title: t('post'), 'aria-label': t('post'), onclick: () => post() }, icon('send'));
+  const frame = h('div', { class: 'ts-frame' }, body, top, h('div', { class: 'ts-bottom' }, hint, h('div', { class: 'ts-row' }, audience, send)));
+  const overlay = h('div', { class: 'send-dialog sd-status ts-dialog', role: 'dialog', 'aria-label': t('text_status') }, frame);
+  overlay.closeView = close;
+
+  function renderAudience() {
+    const who = h(
+      'button',
+      { class: 'sd-pill', title: canUse('storyPrivacy') ? t('status_privacy') : lockTitle('storyPrivacy', t('status_privacy')), disabled: !canUse('storyPrivacy'), onclick: () => storyPrivacyDialog(() => overlay.isConnected && renderAudience()) },
+      icon('status'),
+      h('span', {}, storyPrivacyLabel()),
+    );
+    const sn = S.storiesNet;
+    const alsoNet = sn
+      ? h('button', { class: `sd-pill${net ? ' on' : ''}`, role: 'switch', 'aria-checked': String(net), onclick: () => { net = !net; renderAudience(); } }, icon(net ? 'check' : 'bridge'), h('span', {}, t('also_net_status', { name: sn.label })))
+      : null;
+    setChildren(audience, who, alsoNet);
+    // Eingeschaltet steht darunter, dass im Netz dessen eigene Status-Privatsphäre gilt (wie NetStatusToggle in der App).
+    hint.textContent = sn && net ? t('also_net_hint', { name: sn.label }) : '';
+    hint.hidden = !(sn && net);
+  }
+
+  /** Größe, Rand und Höhe wie im Betrachter (fitTextStory) – auf die Breite des Rahmens umgerechnet. */
+  function layout() {
+    const width = frame.clientWidth;
+    if (!width) return;
+    const k = width / STORY_PHONE_WIDTH;
+    const padV = 96 * k;
+    const padH = 32 * k;
+    body.style.padding = `${padV}px ${padH}px`;
+    measure.style.left = measure.style.right = `${padH}px`;
+    const sample = field.value || field.placeholder;
+    // Eine leere letzte Zeile zählt im Feld mit, im Zwilling erst mit einem Zeichen darin.
+    measure.textContent = sample.endsWith('\n') ? `${sample}​` : sample;
+    const base = textStorySize(sample) * k;
+    const room = frame.clientHeight - 2 * padV;
+    const height = (s) => {
+      measure.style.fontSize = `${base * s}px`;
+      measure.style.lineHeight = `${base * s * 1.2}px`;
+      return measure.offsetHeight;
+    };
+    let s = scale;
+    if (height(s) > room + 1) {
+      let low = Math.min(STORY_TEXT_SCALE_MIN, s);
+      if (height(low) <= room + 1) {
+        let high = s;
+        for (let i = 0; i < 10; i++) {
+          const mid = (low + high) / 2;
+          if (height(mid) <= room + 1) low = mid;
+          else high = mid;
+        }
+      }
+      s = low;
+    }
+    shown = s;
+    const needed = height(s);
+    field.style.fontSize = measure.style.fontSize;
+    field.style.lineHeight = measure.style.lineHeight;
+    field.style.height = `${Math.min(needed, room)}px`;
+    // Passt er selbst in der kleinsten Größe nicht: im Feld blättern statt abschneiden.
+    field.style.overflowY = needed > room + 1 ? 'auto' : 'hidden';
+    send.hidden = !field.value.trim();
+    smaller.disabled = !canScale || shown <= STORY_TEXT_SCALE_MIN + 0.001;
+    larger.disabled = !canScale || shown >= STORY_TEXT_SCALE_MAX - 0.001 || shown < scale - 0.001;
+  }
+
+  function apply() {
+    const color = STORY_BACKGROUNDS[bg];
+    frame.style.background = color;
+    send.style.color = color;
+    field.className = `story-text-input font-${font}`;
+    measure.className = `ts-measure font-${font}`;
+    // Der Knopf zeigt wie in der App die nächste Schrift.
+    fontGlyph.className = `ts-glyph font-${(font + 1) % 3}`;
+    layout();
+  }
+
+  /** Vom gezeigten Maßstab aus: Wer über den Rand hinaus vergrößert hat, wird beim Verkleinern sofort kleiner. */
+  function zoom(factor) {
+    if (!canScale || !Number.isFinite(factor) || factor <= 0) return;
+    scale = Math.min(Math.max(shown * factor, STORY_TEXT_SCALE_MIN), STORY_TEXT_SCALE_MAX);
+    layout();
+  }
+
+  async function post() {
+    // Getippte Emoticons, die noch dastehen, werden vorher zu Emojis (emoticons.js).
+    const value = MeshEmoticons.finishField(field).trim();
+    if (!value) return field.focus();
+    layout();
+    const request = { text: value, background: STORY_BACKGROUNDS[bg], font, ...(canScale ? { textScale: Math.round(shown * 1000) / 1000 } : {}), ...(net && S.storiesNet ? { alsoNet: true } : {}) };
+    close();
+    try {
+      await api.rpc('storyPost', request);
+      toast(t('status_posted'));
+      loadStories();
+    } catch (e) {
+      toast(errorText(e));
+    }
+    return undefined;
+  }
+
+  // Strg+Mausrad bzw. Zwei-Finger-Geste am Touchpad (kommt als Strg+Rad): Schriftgröße statt Seiten-Zoom.
+  function onWheel(e) {
+    if (!e.ctrlKey || !overlay.contains(e.target)) return;
+    e.preventDefault();
+    zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0025)));
+  }
+  document.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  // Zwei Finger auf dem Touchscreen wie am Handy.
+  const touches = new Map();
+  let pinch = 0;
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  frame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) pinch = spread();
+  });
+  frame.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2 || !pinch) return;
+    const now = spread();
+    if (now > 0 && Math.abs(now - pinch) > 2) {
+      zoom(now / pinch);
+      pinch = now;
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    frame.addEventListener(type, (e) => {
+      touches.delete(e.pointerId);
+      pinch = 0;
+    });
+  }
+  field.addEventListener('input', layout);
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      // Nicht weiter an die Oberfläche darunter (die schlösse sonst Leiste oder Antwort).
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      post();
+    }
+  });
+  const resizer = new ResizeObserver(layout);
   overlayRoot().append(overlay);
+  resizer.observe(frame);
+  renderAudience();
   apply();
-  text.focus();
+  field.focus();
+  // Wer ihn sieht, frisch vom Handy (in der App lässt es sich inzwischen geändert haben).
+  loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
 }
 
 async function photoStatus() {
