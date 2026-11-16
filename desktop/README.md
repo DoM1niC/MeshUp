@@ -344,7 +344,9 @@ Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
 [`nightly`](https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly):
 
 - **Linux:** [meshup-desktop-nightly-x86_64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage)
-  – ausführbar machen (`chmod +x meshup-desktop-nightly-x86_64.AppImage`) und starten; beim
+  bzw. für ARM (arm64/aarch64, etwa Raspberry Pi 4/5 oder Snapdragon-Laptops)
+  [meshup-desktop-nightly-arm64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage)
+  – ausführbar machen (`chmod +x meshup-desktop-nightly-*.AppImage`) und starten; beim
   ersten Start trägt sie sich ins App-Menü ein (siehe [Linux: AppImage im App-Menü und Dock](#linux-appimage-im-app-menü-und-dock))
 - **Windows:** [meshup-desktop-nightly-setup.exe](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe)
   – nicht signiert, daher fragt SmartScreen beim ersten Mal nach („Weitere Informationen“ →
@@ -477,8 +479,8 @@ Gespeichert in `proxy.json` im Datenordner (0600), das Passwort mit dem Schlüss
 
 Die AppImage, die Windows-Installation und die Mac-App aktualisieren sich selbst (`src/main/updater.js`,
 electron-updater). Kurz nach dem Start und danach alle vier Stunden – nach einem Fehler schon
-nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml`,
-`latest.yml` bzw. `latest-mac.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
+nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml` (auf arm64
+`latest-linux-arm64.yml`), `latest.yml` bzw. `latest-mac.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
 (die AppImage holt nur die geänderten Blöcke) und oben in der Chatliste bzw. über der
 Kopplungskarte steht „Update bereit“. **Neu starten** installiert sofort, sonst geschieht es
 beim nächsten Beenden („MeshUp beenden“ am Symbol im Infobereich – Schließen des Fensters

@@ -71,7 +71,7 @@
       "isAccessibleForFree": true,
       "license": "https://www.gnu.org/licenses/agpl-3.0.html",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
-      "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg"],
+      "downloadUrl": ["https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-arm64.dmg", "https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-mac-x64.dmg"],
       "image": "https://meshup.3xd.eu/assets/img/og-en.png",
       "screenshot": ["https://meshup.3xd.eu/assets/screens/android-chats-light-en.webp","https://meshup.3xd.eu/assets/screens/android-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/android-offline-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-call-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-status-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-security-dark-en.webp","https://meshup.3xd.eu/assets/screens/android-location-dark-en.webp","https://meshup.3xd.eu/assets/screens/desktop-chat-light-en.webp","https://meshup.3xd.eu/assets/screens/desktop-group-light-en.webp","https://meshup.3xd.eu/assets/screens/android-devices-dark-en.webp"],
       "inLanguage": ["de", "en"],
@@ -975,11 +975,17 @@
       <article class="card download-card">
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg></span>
         <h3>Linux</h3>
-        <p class="grow">AppImage for x86_64: make it executable (<code>chmod +x</code>) and run it. Updates itself.</p>
-        <a class="btn btn-secondary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
-          AppImage
-        </a>
+        <p class="grow">AppImage for x86_64 and ARM (arm64): make it executable (<code>chmod +x</code>) and run it. Updates itself.</p>
+        <div class="download-buttons">
+          <a class="btn btn-secondary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+            x86_64 (.AppImage)
+          </a>
+          <a class="btn btn-secondary" href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg>
+            ARM (.AppImage)
+          </a>
+        </div>
       </article>
       <article class="card download-card">
         <span class="icon-tile"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/></svg></span>
@@ -1167,7 +1173,7 @@
         <h3 id="fc-2">Download</h3>
         <ul>
           <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-nightly.apk">Android</a></li>
-          <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage">Linux</a></li>
+          <li><a href="#download">Linux</a></li>
           <li><a href="https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe">Windows</a></li>
           <li><a href="#download">macOS</a></li>
           <!-- WEB-CLIENT -->
