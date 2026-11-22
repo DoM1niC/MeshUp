@@ -612,14 +612,26 @@ internal class DesktopRejected(val reason: String) : java.io.IOException("Abgewi
  * auch ältere) geht raus, wenn wir [pingAfterMs] lang nichts gesendet oder nichts bekommen haben.
  * Große eigene Sendungen verlängern die Frist: Die Antwort steht dort hinter unseren Daten (gerechnet
  * mit [minRate] Byte/s). [probe] verlangt eine schnelle Antwort, etwa wenn die App in den Vordergrund kommt.
+ *
+ * Nach [deadAfterMs] Stille wird nicht gleich getrennt, sondern erst nachgefragt ([Action.PROBE], Antwort binnen
+ * [replyMs]): Im Standby stimmt die Stille oft nicht. Zeitgeber laufen im Tiefschlaf nicht, die Prüfung kommt dann spät –
+ * und ein Browser-Tab im Hintergrund pingt nur noch einmal je Minute (gedrosselte Zeitgeber), antwortet aber sofort.
  */
 internal class LinkLiveness(
     private val pingAfterMs: Long,
     private val deadAfterMs: Long,
     now: Long,
     private val minRate: Long = MIN_RATE,
+    private val replyMs: Long = REPLY_MS,
 ) {
-    enum class Action { NONE, PING, DEAD }
+    enum class Action {
+        NONE,
+        PING,
+
+        /** Zu lange still: Ping senden und [replyMs] wach auf die Antwort warten – erst danach [DEAD]. */
+        PROBE,
+        DEAD,
+    }
 
     private var lastReceived = now
     private var lastSent = now
@@ -662,7 +674,13 @@ internal class LinkLiveness(
         val backlog = backlogMs()
         return when {
             probeUntil != 0L && now >= probeUntil + backlog -> Action.DEAD
-            now - lastReceived >= deadAfterMs + backlog -> Action.DEAD
+            now - lastReceived >= deadAfterMs + backlog -> {
+                // Eine laufende Nachfrage entscheidet (oben); sonst jetzt nachfragen.
+                if (probeUntil != 0L) return Action.NONE
+                // Der Rückstau steckt schon in der Frist, die eben ablief – nicht noch einmal aufschlagen.
+                probeUntil = now + replyMs - backlog
+                Action.PROBE
+            }
             now - lastSent >= pingAfterMs -> Action.PING
             now - lastReceived >= pingAfterMs && now - lastPing >= pingAfterMs -> Action.PING
             else -> Action.NONE
@@ -673,8 +691,9 @@ internal class LinkLiveness(
     @Synchronized
     fun nextCheckIn(now: Long): Long {
         val backlog = backlogMs()
-        var next = minOf(lastReceived + deadAfterMs + backlog, lastSent + pingAfterMs, maxOf(lastReceived, lastPing) + pingAfterMs)
-        if (probeUntil != 0L) next = minOf(next, probeUntil + backlog)
+        var next = minOf(lastSent + pingAfterMs, maxOf(lastReceived, lastPing) + pingAfterMs)
+        // Läuft eine Nachfrage, entscheidet ihre Frist – die Stille selbst ist dann schon gemeldet.
+        next = minOf(next, if (probeUntil != 0L) probeUntil + backlog else lastReceived + deadAfterMs + backlog)
         return (next - now).coerceAtLeast(0)
     }
 
@@ -682,6 +701,9 @@ internal class LinkLiveness(
 
     companion object {
         const val MIN_RATE = 32L * 1024
+
+        /** Antwortfrist auf die Nachfrage nach langer Stille – großzügig für Mobilfunk und den Weg über den Mesh-Node. */
+        const val REPLY_MS = 5_000L
     }
 }
 

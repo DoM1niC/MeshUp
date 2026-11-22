@@ -257,6 +257,15 @@ class RelayLink extends Emitter {
     this.control?.send({ t: 'watch', keys: this.watching });
   }
 
+  /**
+   * Anklopfen: dieselben Schlüssel noch einmal beobachten. Der Node meldet uns dem Handy dann erneut als erreichbar –
+   * ein Handy am Node, das gerade nicht verbindet (wartet auf den nächsten Versuch, schläft im Standby), versucht es
+   * daraufhin sofort. Ältere Apps übergehen die wiederholte Meldung.
+   */
+  knock() {
+    if (this.watching.length) this.control?.send({ t: 'watch', keys: this.watching });
+  }
+
   isOnline(key) {
     return this.online.has(key);
   }

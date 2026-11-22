@@ -53,6 +53,13 @@ const MIN_RATE = 32 * 1024;
  * probe: nach dem Aufwachen oder bei Nutzung nach langer Stille – Antwort binnen 6 s.
  */
 const TIMING = Object.freeze({ pingActive: 10000, pingIdle: 25000, deadActive: 20000, deadIdle: 45000, probe: 6000, tick: 1000 });
+/**
+ * Kam die Prüfung so viel später als geplant, lief die Uhr hier nicht richtig: Browser drosseln Zeitgeber eines Tabs im
+ * Hintergrund (nach einigen Minuten auf einen je Minute), und ein Rechner im Ruhezustand hält sie ganz an. Die Stille seit
+ * dem letzten Lebenszeichen sagt dann nichts – in der Zeit ging auch kein eigener Ping hinaus. Statt zu trennen, wird
+ * nachgefragt; erst wenn darauf bis zur nächsten Prüfung nichts kam, ist das Handy weg.
+ */
+const LATE_TICK_MS = 5000;
 
 /** Zeitgeber, der den Prozess nicht wach hält (Node); im Browser ein gewöhnlicher. */
 function unref(timer) {
@@ -257,6 +264,7 @@ class Session extends Emitter {
     this.timing = timing;
     this.liveness = new Liveness({ now });
     reader.onData = () => this.liveness.received();
+    this.lastTick = now();
     this.ticker = unref(setInterval(() => this.tick(), timing.tick));
     socket.on('close', () => this.close());
     this.loop().catch((e) => this.close(e));
@@ -316,6 +324,15 @@ class Session extends Emitter {
 
   tick() {
     if (this.closed) return;
+    const now = this.liveness.now();
+    const late = now - this.lastTick >= this.timing.tick + LATE_TICK_MS;
+    this.lastTick = now;
+    // Verspätet (gedrosselter Tab, Ruhezustand): nachfragen statt nach der Stille zu urteilen – außer eine frühere
+    // Nachfrage blieb schon unbeantwortet (dann entscheidet check unten).
+    if (late && !this.liveness.probeUntil) {
+      this.probe();
+      return;
+    }
     const busy = this.active || this.pending.size > 0;
     const t = this.timing;
     const state = this.liveness.check(busy ? t.pingActive : t.pingIdle, busy ? t.deadActive : t.deadIdle);

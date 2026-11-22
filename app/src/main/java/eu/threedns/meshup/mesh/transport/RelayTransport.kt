@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -147,6 +148,15 @@ class RelayTransport(
 
     /** [linkKeys], die gerade an einem verbundenen Node sind (gegenseitig beobachtet) – per [openLink] erreichbar. */
     val linkOnline: StateFlow<Set<String>> = _linkOnline.asStateFlow()
+
+    private val _linkAnnounced = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Ein verknüpfter Computer bzw. Browser hat sich an einem Node gemeldet – jede Meldung, auch wenn er schon in
+     * [linkOnline] stand: Er hat sich dann neu angemeldet (Seite neu geladen, Rechner aus dem Ruhezustand) oder klopft an,
+     * weil er auf das Handy wartet. DesktopBridge verbindet daraufhin bzw. prüft die bestehende Sitzung.
+     */
+    val linkAnnounced: SharedFlow<String> = _linkAnnounced.asSharedFlow()
 
     /** Je verbundenem Node: Tunnel zu einem Schlüssel anfragen (connect) – liefert das Token oder null. */
     private val linkRequesters = ConcurrentHashMap<String, suspend (String) -> String?>()
@@ -745,6 +755,7 @@ class RelayTransport(
                 "online" -> {
                     val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
                     setLinkOnline(node, computers)
+                    computers.forEach { _linkAnnounced.tryEmit(it) }
                     online.retainAll(peers)
                     online += peers
                     peers.forEach { onPeerOnline(it) }
@@ -754,7 +765,9 @@ class RelayTransport(
                     if (key in linkKeys.value) {
                         // Verknüpfter Computer bzw. Browser: nur merken – verbinden tut DesktopBridge.
                         val now = linkOnlineByNode[node].orEmpty()
-                        setLinkOnline(node, if (m["online"]?.jsonPrimitive?.contentOrNull == "true") now + key else now - key)
+                        val there = m["online"]?.jsonPrimitive?.contentOrNull == "true"
+                        setLinkOnline(node, if (there) now + key else now - key)
+                        if (there) _linkAnnounced.tryEmit(key)
                         continue
                     }
                     if (m["online"]?.jsonPrimitive?.contentOrNull == "true") {

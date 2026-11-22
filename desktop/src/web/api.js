@@ -588,10 +588,19 @@ class WebClient {
     this.wakeTimer = setTimeout(() => this.wakePhone({ user }), delay);
   }
 
-  /** Weckt das Handy, wenn es weder verbunden noch am Node ist (es meldet sich dann von selbst). */
+  /**
+   * Holt das Handy heran, solange es nicht verbunden ist: Ist es am Node, klopft die Seite dort an (das Handy verbindet
+   * daraufhin sofort, statt auf seinen nächsten Versuch zu warten – im Standby kann der dauern); sonst weckt sie es über
+   * seine Push-Adresse.
+   */
   async wakePhone({ user = false } = {}) {
-    const push = this.store?.phone?.push;
-    if (this.stopped || !push || this.endpoint.session || this.link.state !== 'online' || this.link.isOnline(this.store.phone.key)) return;
+    if (this.stopped || !this.store?.phone || this.endpoint.session || this.link.state !== 'online') return;
+    if (this.link.isOnline(this.store.phone.key)) {
+      this.link.knock();
+      return;
+    }
+    const push = this.store.phone.push;
+    if (!push) return;
     if (!this.canWakePhone()) return;
     const sent = await this.waker.wake(push, { user });
     if (sent === null) return;

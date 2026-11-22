@@ -1177,12 +1177,34 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   etwas und trennt nach 20 s bzw. 45 s ohne alles vom Handy; das Handy pingt nach 25 s Stille und
   trennt nach 60 s. Große eigene Sendungen verlängern die Frist (gerechnet mit 32 KiB/s), denn die
   Antwort steht hinter den Daten. Nach dem Ruhezustand, beim Holen des Fensters und bei Anfragen
-  nach mehr als 5 s Stille fragt der Computer nach (Antwort binnen 6 s).
+  nach mehr als 5 s Stille fragt der Computer nach (Antwort binnen 6 s). **Stille allein trennt nicht
+  mehr, wenn die eigene Uhr nicht lief:** Kommt die Prüfung am Computer mehr als 5 s zu spät (Browser
+  drosseln die Zeitgeber eines Tabs im Hintergrund auf einen je Minute, im Ruhezustand stehen sie),
+  fragt er nach und trennt erst, wenn darauf bis zur nächsten Prüfung nichts kam – vorher fiel ein
+  Tab im Hintergrund bei schlafendem Handy etwa jede Minute aus der Verbindung. Das Handy fragt nach
+  60 s Stille ebenfalls erst nach (`LinkLiveness.Action.PROBE`, Antwort binnen 5 s).
 - **Schneller Reconnect** (Handy): Kommt die App in den Vordergrund, geht der Bildschirm an,
   wechselt das Netz oder kommt ein Weckruf, verbindet es sofort neu bzw. prüft die Verbindung
   (Antwort binnen 4 s); die Wartezeit fängt dann wieder bei 2 s an, die mDNS-Suche startet neu.
   Alle bekannten Adressen werden gleichzeitig angewählt (leicht versetzt), der Handshake läuft nur
   über die erste, die antwortet.
+- **Im Standby flott** (Handy, `LinkAwake.kt`): Im Doze laufen Zeitgeber nicht, und ein Paket weckt die
+  CPU nur für einen Augenblick. Ein Partial-WakeLock („MeshUp:desktop“) hält sie deshalb wach, solange
+  die Verbindung etwas zu tun hat – und nur dann: bis eine Anfrage beantwortet ist und 3 s danach
+  (Folgeanfragen), 1 s je Ereignis an den Computer (sammeln, senden), beim Verbinden, in kurzen
+  Pausen bis 5 s (neu verbinden nach einem Abriss, die ersten Fehlversuche) und während einer
+  Nachfrage. Ein verbundener, unbenutzter Computer hält das Handy nicht wach; sein Ping kostet wie
+  bisher nur die Zeit bis zum Pong. Vorher kamen Antworten und neue Nachrichten im Standby oft erst
+  mit dem nächsten Ping an (bis 25 s), und aus einer Sekunde Wartezeit wurden Minuten.
+- **Sitzungsende ohne Hängen** (Handy): Vorbei ist eine Sitzung, sobald die Leitung zu ist – jede
+  ihrer Aufgaben, die scheitert, schließt sie sofort. Auf das Aufräumen wartet die Schleife höchstens
+  2 s, dann verbindet sie neu. Vorher wartete sie ohne Frist: Hing eine Anfrage des Computers fest,
+  galt er weiter als „verbunden“, und bis zum Neustart der App gab es keinen neuen Versuch.
+- **Anklopfen am Mesh-Node** (Browser): Ist das Handy am Node, aber nicht verbunden, schickt die Seite
+  ihr `watch` erneut (sichtbar: beim Zurückkommen und jede Minute). Der Node meldet sie dem Handy dann
+  noch einmal als erreichbar, und das Handy verbindet sofort bzw. prüft eine Sitzung, die es noch für
+  offen hält (`RelayTransport.linkAnnounced`) – jede Meldung zählt, nicht nur der Wechsel von „weg“ zu
+  „da“. Ältere Apps übergehen die wiederholte Meldung.
 - **Im Standby verbunden** (Handy): Solange ein Computer verbunden ist, hält der Vordergrunddienst
   (`MeshService`, Typ connectedDevice) die App wach – auch im Push-Modus und ohne „Im Hintergrund
   erreichbar“, nach dem Neustart des Handys ebenso. Ein Vordergrunddienst darf auch im Doze ins Netz;

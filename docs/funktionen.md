@@ -1174,7 +1174,10 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange der
   Computer erreichbar ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
   Änderung an der Akku-Optimierung („Mit Computer verbunden“, kurz „Verbindet mit …“, dann ehrlich
-  „Computer … nicht erreichbar · zuletzt 14:52“). Mit Push schläft das Handy, wenn der Computer über
+  „Computer … nicht erreichbar · zuletzt 14:52“). Im Standby bleibt das Handy genau so lange wach,
+  wie am Computer etwas passiert (Anfrage, neue Nachricht, neu verbinden) – Antworten kommen nicht
+  erst mit dem nächsten Lebenszeichen an, und ein Browser-Tab im Hintergrund fällt nicht mehr aus
+  der Verbindung. Mit Push schläft das Handy, wenn der Computer über
   10 Minuten weg ist – kommt er wieder, weckt er es. Kennt er die aktuelle Push-Adresse noch nicht,
   wartet das Handy höchstens 30 Minuten, und „Verknüpfte Geräte“ sagt, wie er sie bekommt; ohne Push
   sucht der Dienst immer seltener, höchstens einen Tag lang. Am Computer gelesene Chats verschwinden
