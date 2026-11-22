@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+29805405 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+889d479f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3461,6 +3461,7 @@
       var REJECT_LINGER_MS = 2e3;
       var MIN_RATE = 32 * 1024;
       var TIMING = Object.freeze({ pingActive: 1e4, pingIdle: 25e3, deadActive: 2e4, deadIdle: 45e3, probe: 6e3, tick: 1e3 });
+      var LATE_TICK_MS = 5e3;
       function unref(timer) {
         timer?.unref?.();
         return timer;
@@ -3620,6 +3621,7 @@
           this.timing = timing;
           this.liveness = new Liveness({ now });
           reader.onData = () => this.liveness.received();
+          this.lastTick = now();
           this.ticker = unref(setInterval(() => this.tick(), timing.tick));
           socket.on("close", () => this.close());
           this.loop().catch((e) => this.close(e));
@@ -3670,6 +3672,13 @@
         }
         tick() {
           if (this.closed) return;
+          const now = this.liveness.now();
+          const late = now - this.lastTick >= this.timing.tick + LATE_TICK_MS;
+          this.lastTick = now;
+          if (late && !this.liveness.probeUntil) {
+            this.probe();
+            return;
+          }
           const busy = this.active || this.pending.size > 0;
           const t2 = this.timing;
           const state = this.liveness.check(busy ? t2.pingActive : t2.pingIdle, busy ? t2.deadActive : t2.deadIdle);
@@ -4218,6 +4227,14 @@
             if (!this.watching.includes(k)) this.setOnline(k, false);
           }
           this.control?.send({ t: "watch", keys: this.watching });
+        }
+        /**
+         * Anklopfen: dieselben Schlüssel noch einmal beobachten. Der Node meldet uns dem Handy dann erneut als erreichbar –
+         * ein Handy am Node, das gerade nicht verbindet (wartet auf den nächsten Versuch, schläft im Standby), versucht es
+         * daraufhin sofort. Ältere Apps übergehen die wiederholte Meldung.
+         */
+        knock() {
+          if (this.watching.length) this.control?.send({ t: "watch", keys: this.watching });
         }
         isOnline(key) {
           return this.online.has(key);
@@ -5573,10 +5590,19 @@
           clearTimeout(this.wakeTimer);
           this.wakeTimer = setTimeout(() => this.wakePhone({ user }), delay);
         }
-        /** Weckt das Handy, wenn es weder verbunden noch am Node ist (es meldet sich dann von selbst). */
+        /**
+         * Holt das Handy heran, solange es nicht verbunden ist: Ist es am Node, klopft die Seite dort an (das Handy verbindet
+         * daraufhin sofort, statt auf seinen nächsten Versuch zu warten – im Standby kann der dauern); sonst weckt sie es über
+         * seine Push-Adresse.
+         */
         async wakePhone({ user = false } = {}) {
-          const push = this.store?.phone?.push;
-          if (this.stopped || !push || this.endpoint.session || this.link.state !== "online" || this.link.isOnline(this.store.phone.key)) return;
+          if (this.stopped || !this.store?.phone || this.endpoint.session || this.link.state !== "online") return;
+          if (this.link.isOnline(this.store.phone.key)) {
+            this.link.knock();
+            return;
+          }
+          const push = this.store.phone.push;
+          if (!push) return;
           if (!this.canWakePhone()) return;
           const sent = await this.waker.wake(push, { user });
           if (sent === null) return;
@@ -6062,7 +6088,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+29805405" : "dev";
+  var VERSION = true ? "0.1.0+889d479f" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {

@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+29805405 – QR-Code (nachgeladen) */
+/*! MeshUp im Browser 0.1.0+889d479f – QR-Code (nachgeladen) */
 "use strict";
 (() => {
   var __getOwnPropNames = Object.getOwnPropertyNames;
