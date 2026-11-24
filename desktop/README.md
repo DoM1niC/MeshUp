@@ -1,5 +1,7 @@
 # MeshUp am Computer
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Electron-App, mit der man MeshUp am Computer nutzt – wie WhatsApp am Computer, aber ohne
 Server. Die Chats bleiben auf dem Handy. Der Computer lauscht im lokalen Netz, das Handy
 verbindet sich Ende-zu-Ende-verschlüsselt (Noise) und erledigt alles über dieselben Wege wie

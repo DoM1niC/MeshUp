@@ -1,5 +1,7 @@
 # MeshUp
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Serverloser Peer-to-Peer-Messenger für Android und den Computer: Geräte finden sich über WLAN und
 Bluetooth, Nachrichten reisen Ende-zu-Ende-verschlüsselt direkt oder über andere MeshUp-Geräte zum
 Empfänger – ohne Server, ohne Konto, ohne Telefonnummer.

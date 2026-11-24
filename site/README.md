@@ -1,5 +1,7 @@
 # Landingpage meshup.3xd.eu
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Statische, zweisprachige Seite (Deutsch unter `/`, Englisch unter `/en/`) für MeshUp: reines
 HTML/CSS, ein kleines Skript für Menü und Bildbetrachter; Hell/Dunkel folgt allein dem System. Keine externen Ressourcen, keine
 Cookies, keine Tracker – Schrift ist die des Geräts. Ausgeliefert von einem kleinen Node-Server

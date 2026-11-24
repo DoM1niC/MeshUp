@@ -1,5 +1,7 @@
 # MeshUp im Browser – `https://meshup.3xd.eu/web/`
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Gebaute Dateien von MeshUp im Browser (Quelltext: `desktop/src/web`, `desktop/src/shared`,
 `desktop/src/renderer`; Beschreibung in [desktop/README.md](../../desktop/README.md#meshup-im-browser)).
 Neu bauen mit `cd desktop && npm ci && npm run build:web` – das ersetzt alles in diesem Ordner außer dieser
@@ -64,7 +66,7 @@ Cache-Control: no-cache
   --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh`; Herkunft standardmäßig `https://meshup.3xd.eu`
   (`--ws-origins`).
 - Caddy auf dem Router: `relay/deploy/meshup-fcm.caddy` (enthält jetzt auch `handle /ws` →
-  `127.0.0.1:47483`). Prüfen siehe [relay/README.md](../../relay/README.md#einrichten-auf-dem-router).
+  `127.0.0.1:47483`). Prüfen siehe [relay/README.md](../../relay/README.md#einrichten-node-auf-messenger-caddy-auf-dem-router).
 - Handys brauchen MeshUp ab Desktop-Stufe 9 (Nightly mit „über den Mesh-Node“); ältere melden beim Scannen
   „Ungültiger Code“ – die Kopplungsseite sagt das dazu.
 

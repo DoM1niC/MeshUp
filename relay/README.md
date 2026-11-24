@@ -1,5 +1,7 @@
 # MeshUp Mesh-Node
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Verbindet MeshUp-Geräte über Netzgrenzen hinweg (Internet, Mobilfunk), wenn sie sich nicht
 direkt per WLAN oder Bluetooth finden. Der Node vermittelt verschlüsselte Tunnel zwischen zwei
 Geräten; darin läuft die normale Ende-zu-Ende-Verbindung der App. Kontakte oder Gerätelisten legt er
