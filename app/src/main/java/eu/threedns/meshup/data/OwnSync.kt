@@ -201,7 +201,7 @@ class OwnSync(
             is Payload.CommunityUpdate -> if (self == myKey) community(inner)
             is Payload.CommunityInviteAnswer -> if (self == myKey) communityInviteAnswer(inner)
             // Feed – nur mit dem Konto.
-            is Payload.FeedPost, is Payload.FeedDelete, is Payload.FeedFollow, is Payload.FeedLike, is Payload.FeedOwn, is Payload.FeedEdit -> if (self == myKey) feed(chat, inner)
+            is Payload.FeedPost, is Payload.FeedDelete, is Payload.FeedFollow, is Payload.FeedLike, is Payload.FeedVote, is Payload.FeedOwn, is Payload.FeedEdit -> if (self == myKey) feed(chat, inner)
             else -> Unit
         }
     }

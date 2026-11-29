@@ -1,7 +1,9 @@
 package eu.threedns.meshup.data
 
 import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.mesh.protocol.FeedPoll
 import eu.threedns.meshup.mesh.protocol.FeedRef
+import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.net.LinkPreview
@@ -37,6 +39,107 @@ object Feeds {
 
     /** Größe, die ein Foto höchstens haben darf, wenn [count] Fotos in den Beitrag sollen. */
     fun imageLimit(count: Int): Int = IMAGE_BUDGET / count.coerceIn(1, MAX_IMAGES)
+
+    /**
+     * „Fotos in hoher Qualität“ (FeedPrefs.hqPhotos): Im Umschlag reist je Foto nur eine Vorschau bis zu dieser Größe, das Foto
+     * selbst als P2P-Datei. Vier Vorschauen bleiben weit unter [IMAGE_BUDGET] – so passen auch nachgelieferte Beiträge bequem.
+     */
+    const val PREVIEW_LIMIT = 64 * 1024
+
+    /** Größte Foto-Datei, die ein Beitrag anbieten darf (Angabe des Absenders) – Spielraum über „Hoch“ hinaus. */
+    const val MAX_PHOTO_FILE_BYTES = 16L * 1024 * 1024
+
+    /** Datei-IDs (Hex) der Fotos eines Beitrags in hoher Qualität für die Datenbank (FeedPostEntity.photoFiles): je Zeile eine, in der Reihenfolge der Fotos. */
+    fun encodeFiles(ids: List<String>): String? = ids.joinToString("\n").ifEmpty { null }
+
+    fun decodeFiles(stored: String?): List<String> = stored.orEmpty().lines().filter { FILE_ID.matches(it) }
+
+    /**
+     * Taugen die Datei-Angebote [offers] als volle Fassungen von [images] Fotos? Genau eins je Foto, jedes ein Bild in
+     * vernünftiger Größe – sonst bleiben die Fotos im Umschlag alles (lieber die Vorschau als eine falsch zugeordnete Datei).
+     */
+    fun photoOffersFit(offers: List<FileOffer>, images: Int): Boolean =
+        offers.isNotEmpty() && offers.size == images && images <= MAX_IMAGES &&
+            offers.all { it.mime.startsWith("image/") && it.size in 1..MAX_PHOTO_FILE_BYTES } && offers.map { it.fileId.toList() }.distinct().size == offers.size
+
+    // ---------------------------------------------------------------- Umfragen
+
+    const val MIN_POLL_OPTIONS = 2
+    const val MAX_POLL_OPTIONS = 6
+    const val MAX_POLL_OPTION = 80
+
+    /** Laufzeiten zur Auswahl in Tagen; 0 = ohne Ende. */
+    val POLL_DAYS = listOf(1, 3, 7, 0)
+
+    /** Keine Stimme (FeedPostEntity.myVote, Payload.FeedVote.option beim Zurücknehmen). */
+    const val NO_VOTE = -1
+
+    /**
+     * Umfrage aus dem Editor: Antworten getrimmt (Zeilenumbrüche werden Leerzeichen), leere fallen weg, höchstens
+     * [MAX_POLL_OPTION] Zeichen. null, wenn danach nicht [MIN_POLL_OPTIONS] bis [MAX_POLL_OPTIONS] bleiben. [days] = Laufzeit
+     * ab [now] (0 = ohne Ende).
+     */
+    fun newPoll(options: List<String>, days: Int, now: Long): FeedPoll? {
+        val clean = options.map { it.replace('\n', ' ').replace('\r', ' ').trim().take(MAX_POLL_OPTION).trim() }.filter { it.isNotEmpty() }
+        if (clean.size !in MIN_POLL_OPTIONS..MAX_POLL_OPTIONS) return null
+        return FeedPoll(clean, if (days > 0) now + days.coerceAtMost(MAX_POLL_DAYS) * DAY_MS else 0)
+    }
+
+    /**
+     * Empfangene Umfrage: nur unverändert brauchbar oder gar nicht (null) – die Signatur gilt für genau diese Antworten, eine
+     * zurechtgestutzte Fassung ließe sich nicht mehr teilen.
+     */
+    fun validPoll(raw: FeedPoll?): FeedPoll? = raw?.takeIf { p ->
+        p.options.size in MIN_POLL_OPTIONS..MAX_POLL_OPTIONS && p.endsAt >= 0 &&
+            p.options.all { it.isNotBlank() && it.length <= MAX_POLL_OPTION && it == it.trim() && '\n' !in it && '\r' !in it }
+    }
+
+    /** Antworten für die Datenbank (FeedPostEntity.pollOptions): je Zeile eine. */
+    fun encodeOptions(options: List<String>): String? = options.joinToString("\n").ifEmpty { null }
+
+    fun decodeOptions(stored: String?): List<String> = stored?.split('\n').orEmpty().filter { it.isNotEmpty() }
+
+    /** Die Umfrage eines gespeicherten Beitrags, wie sie signiert wurde; null = keine. */
+    fun pollOf(options: String?, endsAt: Long): FeedPoll? = decodeOptions(options).takeIf { it.isNotEmpty() }?.let { FeedPoll(it, endsAt) }
+
+    /**
+     * Darf der Beitrag beim Bearbeiten seinen Text verlieren? Nur, wenn danach etwas zu zeigen bleibt (Foto oder Video) – und
+     * nie mit Umfrage: Ihre Frage ist der Text.
+     */
+    fun canLoseText(post: FeedPostEntity): Boolean = (post.mediaPath != null || post.fileId != null) && post.pollOptions == null
+
+    /** Ist die Umfrage zu Ende? ([endsAt] 0 = ohne Ende.) */
+    fun pollEnded(endsAt: Long, now: Long): Boolean = endsAt in 1..now
+
+    /**
+     * Nimmt der Verfasser die Stimme [option] an? Nur eine der [options] Antworten bzw. [NO_VOTE] (zurückgenommen), und nur
+     * solange die Umfrage läuft – danach auch kein Zurücknehmen mehr, der Endstand bleibt.
+     */
+    fun acceptVote(option: Int, options: Int, endsAt: Long, now: Long): Boolean =
+        options > 0 && (option == NO_VOTE || option in 0 until options) && !pollEnded(endsAt, now)
+
+    /** Stimmen je Antwort aus den einzelnen Stimmen [votes] (Nummer der Antwort; [NO_VOTE] und Unsinn zählen nicht). */
+    fun tally(options: Int, votes: List<Int>): List<Int> = IntArray(options.coerceAtLeast(0)).also { counts -> votes.forEach { if (it in counts.indices) counts[it]++ } }.toList()
+
+    /** Stand je Antwort für die Datenbank (FeedPostEntity.pollCounts): „3,0,1“; null = noch keiner. */
+    fun encodeCounts(counts: List<Int>): String? = counts.takeIf { it.isNotEmpty() }?.joinToString(",") { it.coerceAtLeast(0).toString() }
+
+    /** Stand je Antwort, auf [options] Antworten gebracht (fehlende = 0). */
+    fun decodeCounts(stored: String?, options: Int): List<Int> {
+        val known = stored.orEmpty().split(',').map { it.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0 }
+        return List(options.coerceAtLeast(0)) { known.getOrElse(it) { 0 } }
+    }
+
+    /** Stand [counts], nachdem ich von [old] auf [new] gewechselt habe ([NO_VOTE] = keine Stimme) – bis der Verfasser neu zählt. */
+    fun switchVote(counts: List<Int>, old: Int, new: Int): List<Int> = counts.mapIndexed { i, c ->
+        (c - (if (i == old) 1 else 0) + (if (i == new) 1 else 0)).coerceAtLeast(0)
+    }
+
+    /** Anteil der Antwort [index] an allen Stimmen (0..1). */
+    fun share(counts: List<Int>, index: Int): Float {
+        val total = counts.sum()
+        return if (total <= 0) 0f else (counts.getOrElse(index) { 0 }.toFloat() / total).coerceIn(0f, 1f)
+    }
 
     /** Höchstlänge eines Videos im Feed; ein längeres wird wie beim Status auf den Anfang gekürzt. */
     const val MAX_VIDEO_MS = 3 * 60_000L
@@ -199,6 +302,9 @@ object Feeds {
         image?.takeIf { it.size <= Stories.MAX_LINK_IMAGE },
     )
 
+    private val FILE_ID = Regex("^[0-9a-f]{32}$")
+    private const val DAY_MS = 24L * 3600_000
+    private const val MAX_POLL_DAYS = 30
     const val SHARE_PREFIX = "https://meshup.3xd.eu/p/"
     private const val MAX_REACTION_LENGTH = 16
     private const val MAX_REACTION_KINDS = 24

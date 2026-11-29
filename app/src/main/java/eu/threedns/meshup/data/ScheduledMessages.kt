@@ -52,7 +52,28 @@ import java.util.concurrent.ConcurrentHashMap
  * ungenauen Wecker mit 10-Minuten-Fenster ([Scheduling.INEXACT_WINDOW_MS]). Läuft die App, schaut
  * außerdem der 30-Sekunden-Takt im AppContainer nach fälligen Nachrichten. Nach einem Neustart des
  * Geräts (und nach Updates) stellt der BootReceiver den Wecker neu; Verpasstes geht dann sofort raus.
+ *
+ * Derselbe Wecker postet auch die geplanten Beiträge des Feeds ([ScheduledExtra], data.FeedRepository) – kein zweiter daneben.
  */
+/**
+ * Weiteres Geplantes am selben Wecker wie die geplanten Nachrichten – die geplanten Beiträge des Feeds (data.FeedRepository).
+ * [ScheduledMessages] fragt es bei jedem Wecker, Start, Neustart des Geräts und im 30-Sekunden-Takt mit ab, stellt den Wecker
+ * auf das Frühere von beidem und lässt die Ordner seiner Kopien (ScheduledFiles) beim Aufräumen stehen.
+ */
+interface ScheduledExtra {
+    /** Zeitpunkt des Nächsten (ohne das, was gerade rausgeht); null = nichts geplant. */
+    suspend fun next(): Long?
+
+    /** Alles bis [now] Fällige anstoßen; liefert die Anzahl. */
+    suspend fun sendDue(now: Long): Int
+
+    /** Warten, bis das Angestoßene raus ist (der Aufrufer begrenzt die Zeit). */
+    suspend fun awaitSending()
+
+    /** IDs, deren Kopien unter filesDir/scheduled/ noch gebraucht werden. */
+    suspend fun ids(): Set<String>
+}
+
 class ScheduledMessages(
     private val context: Context,
     db: AppDatabase,
@@ -66,6 +87,9 @@ class ScheduledMessages(
 
     /** Kopien geplanter Fotos, Videos und Dateien. */
     val files = ScheduledFiles(context, MediaCompressor(context))
+
+    /** Geplante Feed-Beiträge am selben Wecker ([ScheduledExtra]); setzt der AppContainer. */
+    var extra: ScheduledExtra? = null
 
     /** Etwas wurde verschickt – kurz verbinden, damit es gleich zugestellt wird (MeshController). */
     var onSent: () -> Unit = {}
@@ -247,9 +271,11 @@ class ScheduledMessages(
      * die nächste stellen; [rearm] = false stellt ihn nur neu, wenn etwas verschickt wurde. Liefert die Anzahl.
      */
     suspend fun sendDue(now: Long = System.currentTimeMillis(), rearm: Boolean = true): Int {
-        val count = mutex.withLock {
+        val messages = mutex.withLock {
             dao.due(now).count { due -> claim(due.id)?.let { send(it) } ?: false }
         }
+        // Geplante Feed-Beiträge: außerhalb der Sperre, ein Fehler dort hält die Nachrichten nicht auf.
+        val count = messages + (runCatching { extra?.sendDue(now) }.onFailure { Log.w(TAG, "Geplante Feed-Beiträge", it) }.getOrNull() ?: 0)
         if (rearm || count > 0) arm()
         if (count > 0) onSent()
         return count
@@ -261,7 +287,10 @@ class ScheduledMessages(
      * danach unter dem Vordergrunddienst des Vorbereitens weiter.
      */
     suspend fun awaitSending(timeoutMs: Long) {
-        withTimeoutOrNull(timeoutMs) { sending.toList().joinAll() }
+        withTimeoutOrNull(timeoutMs) {
+            sending.toList().joinAll()
+            extra?.awaitSending()
+        }
     }
 
     /** Beim Löschen eines Chats: seine geplanten Nachrichten gleich mit. */
@@ -273,7 +302,7 @@ class ScheduledMessages(
     }
 
     /** Beim Start: Kopien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, App beim Kopieren beendet). */
-    suspend fun sweepFiles(): Int = files.sweep(dao.allIds().toHashSet())
+    suspend fun sweepFiles(): Int = files.sweep(dao.allIds().toHashSet() + extra?.ids().orEmpty())
 
     /**
      * Nur wer die Nachricht zuerst entfernt, verschickt sie – so geht sie nie doppelt raus. Medien bleiben stehen, bis sie im
@@ -456,7 +485,10 @@ class ScheduledMessages(
         // Ohne die, die gerade rausgehen: Ihre Zeile steht noch (mit Zeitpunkt in der Vergangenheit) – der Wecker klingelte
         // sonst im Sekundentakt.
         val busy = inFlight.toList()
-        val next = if (busy.isEmpty()) dao.next() else dao.nextExcept(busy)
+        val next = Scheduling.earliest(
+            if (busy.isEmpty()) dao.next() else dao.nextExcept(busy),
+            runCatching { extra?.next() }.getOrNull(),
+        )
         val pending = pendingIntent()
         if (next == null) {
             am.cancel(pending)

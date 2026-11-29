@@ -281,9 +281,12 @@ data object FeedSettings : NavKey
 @Serializable
 data class FeedTag(val tag: String) : NavKey
 
-/** Fotos eines Feed-Beitrags groß und zum Durchwischen (ui.feed.FeedImageViewerScreen); [start] = das angetippte. */
+/**
+ * Fotos eines Feed-Beitrags groß und zum Durchwischen (ui.feed.FeedImageViewerScreen); [start] = das angetippte. [files]: bei
+ * „Fotos in hoher Qualität“ je Foto seine P2P-Datei (Hex) – dann sind [paths] die Vorschauen, bis die Datei geladen ist.
+ */
 @Serializable
-data class FeedImageViewer(val paths: List<String>, val start: Int = 0, val title: String = "") : NavKey
+data class FeedImageViewer(val paths: List<String>, val start: Int = 0, val title: String = "", val files: List<String> = emptyList()) : NavKey
 
 /** Beitrag [id] von [author] mit seinen Kommentaren (ui.feed.FeedThreadScreen). */
 @Serializable

@@ -187,6 +187,14 @@ class StorageSqlTest {
         // Löschen trifft Beiträge anderer mit Medien – nicht eigene, nicht Kommentare unter eigenen, nichts ohne Medien.
         val foreign = query(FEED_FOREIGN_WITH_MEDIA, mapOf("me" to "me")) { it.getString("id") }.toSet()
         assertEquals(setOf("photo", "video", "half", "link", "comment-on-anna"), foreign)
+        // Fotos in hoher Qualität: Der Beitrag zählt als „mit Medien“, die Bytes seiner Bild-Dateien anteilig (Videos nicht hier).
+        exec("UPDATE feed_posts SET photoFiles = 'f3' WHERE id = 'plain'")
+        file("f3", complete = true, own = false, size = 6000)
+        exec("UPDATE files SET messageId = 'feed:plain', mime = 'image/jpeg' WHERE fileId = 'f3'")
+        exec("UPDATE files SET messageId = 'feed:video' WHERE fileId = 'f1'")
+        assertEquals(8, query(FEED_MEDIA, emptyMap()) { it.getString("photoFiles") }.size)
+        assertEquals(listOf("f3" to 6000L), query(FEED_PHOTO_BYTES, emptyMap()) { it.getString("fileId") to it.getLong("bytes") })
+        assertTrue("plain" in query(FEED_FOREIGN_WITH_MEDIA, mapOf("me" to "me")) { it.getString("id") })
         // Bilder der Beiträge gelten als benutzt (Fotos in Chats mit demselben Pfad blieben sonst nicht liegen).
         val sql = STILL_REFERENCED.replace(":paths", "'/f/media/own.jpg', '/f/media/l_link.jpg', '/f/media/free.jpg'")
         assertEquals(setOf("/f/media/own.jpg", "/f/media/l_link.jpg"), query(sql, emptyMap()) { it.getString(1) }.toSet())

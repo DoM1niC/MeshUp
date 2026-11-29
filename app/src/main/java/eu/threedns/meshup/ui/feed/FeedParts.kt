@@ -6,7 +6,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,13 +30,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,12 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -276,6 +284,7 @@ fun FeedPostCard(
             post.text?.let {
                 Text(feedText(it, post.mentions, onMention = { key -> nav.open(FeedProfile(key)) }) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
+            if (post.pollOptions != null) FeedPoll(post) { vm.vote(post, it) }
             if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }
         }
@@ -445,12 +454,15 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
     val nav = LocalNavigator.current
     val first = post.mediaPath ?: return
     val all = remember(post.mediaPath, post.moreMedia) { listOf(Feeds.Media(first, post.width, post.height)) + Feeds.decodeMedia(post.moreMedia) }
+    // „Fotos in hoher Qualität“: je Foto seine P2P-Datei – gezeigt wird sie, sobald sie da ist, bis dahin die Vorschau.
+    val files = remember(post.photoFiles, all.size) { Feeds.decodeFiles(post.photoFiles).takeIf { it.size == all.size }.orEmpty() }
     val shape = RoundedCornerShape(16.dp)
     @Composable
     fun Tile(m: Feeds.Media, modifier: Modifier) {
-        val image = rememberLocalImage(m.path, if (all.size == 1) 1280 else 720)
-        val label = stringResource(R.string.feed_photo_n, all.indexOf(m) + 1, all.size)
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = label) { nav.open(FeedImageViewer(all.map { it.path }, all.indexOf(m), title)) }) {
+        val index = all.indexOf(m)
+        val image = rememberLocalImage(feedPhotoPath(files.getOrNull(index), m.path), if (all.size == 1) 1280 else 720)
+        val label = stringResource(R.string.feed_photo_n, index + 1, all.size)
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = label) { nav.open(FeedImageViewer(all.map { it.path }, index, title, files)) }) {
             if (image != null) Image(image, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
     }
@@ -471,6 +483,72 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) { pair.forEach { Tile(it, Modifier.weight(1f).aspectRatio(1.3f)) } }
             }
         }
+    }
+}
+
+/**
+ * Umfrage eines Beitrags im Stil der Umfragen im Chat (ui.chat.PollContent): je Antwort eine eingelassene Zeile, die der Anteil
+ * der Stimmen füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben (antippen wählt, noch einmal nimmt die Stimme
+ * zurück). Darunter die Zahl der Stimmen und das Ende; nach Ablauf „Umfrage beendet“, die Zeilen sind dann gesperrt. Wer wie
+ * gestimmt hat, zeigt die Karte nie – das weiß nur der Verfasser.
+ */
+@Composable
+private fun FeedPoll(post: FeedPostEntity, onVote: (Int) -> Unit) {
+    val options = remember(post.pollOptions) { Feeds.decodeOptions(post.pollOptions) }
+    if (options.isEmpty()) return
+    val counts = remember(post.pollCounts, options.size) { Feeds.decodeCounts(post.pollCounts, options.size) }
+    val total = counts.sum()
+    // Die Uhr läuft nur, solange die Umfrage noch enden kann.
+    val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), post.pollEndsAt) {
+        while (post.pollEndsAt > value) {
+            kotlinx.coroutines.delay((post.pollEndsAt - value).coerceIn(1_000L, 60_000L))
+            value = System.currentTimeMillis()
+        }
+    }
+    val ended = Feeds.pollEnded(post.pollEndsAt, now)
+    val accent = MaterialTheme.colorScheme.primary
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (ended) Icons.Filled.Lock else Icons.Outlined.Poll, null, tint = accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(if (ended) R.string.feed_poll_ended else R.string.feed_poll), style = MaterialTheme.typography.labelMedium, color = accent)
+        }
+        options.forEachIndexed { index, option ->
+            val selected = post.myVote == index
+            val count = counts.getOrElse(index) { 0 }
+            val share = Feeds.share(counts, index)
+            val animated by androidx.compose.animation.core.animateFloatAsState(share, label = "feedPoll")
+            val fill = accent.copy(alpha = if (selected) 0.34f else 0.16f)
+            val percent = stringResource(R.string.feed_poll_share, Math.round(share * 100))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .drawBehind { if (animated > 0f) drawRect(fill, size = size.copy(width = size.width * animated)) }
+                    .toggleable(value = selected, enabled = !ended, role = Role.RadioButton, onValueChange = { onVote(index) })
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape)
+                        .then(if (selected) Modifier.background(accent) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(option, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(percent, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                Text("$count", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            }
+        }
+        val votes = androidx.compose.ui.res.pluralStringResource(R.plurals.poll_votes, total, total)
+        val end = if (!ended && post.pollEndsAt > 0) " · " + stringResource(R.string.feed_poll_ends, Format.listTime(post.pollEndsAt) + ", " + Format.time(post.pollEndsAt)) else ""
+        Text(votes + end, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

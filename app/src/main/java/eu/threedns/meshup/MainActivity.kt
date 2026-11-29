@@ -503,7 +503,7 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.FeedPeople> { eu.threedns.meshup.ui.feed.FeedPeopleScreen() }
                     entry<eu.threedns.meshup.ui.nav.FeedSettings> { eu.threedns.meshup.ui.feed.FeedSettingsScreen() }
                     entry<eu.threedns.meshup.ui.nav.FeedTag> { eu.threedns.meshup.ui.feed.FeedTagScreen(it.tag) }
-                    entry<eu.threedns.meshup.ui.nav.FeedImageViewer> { eu.threedns.meshup.ui.feed.FeedImageViewerScreen(it.paths, it.start, it.title) }
+                    entry<eu.threedns.meshup.ui.nav.FeedImageViewer> { eu.threedns.meshup.ui.feed.FeedImageViewerScreen(it.paths, it.start, it.title, it.files) }
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }

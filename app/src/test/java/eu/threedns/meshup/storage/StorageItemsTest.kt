@@ -186,7 +186,29 @@ class StorageItemsTest {
         assertEquals(100_000L + 405_000L + 8_000L + 9_000_000L + 8_000L + 4_000_000L + 30_000L, usage.bytes)
         assertEquals(405_000L + 8_000L + 9_000_000L + 8_000L, usage.foreignBytes)
         assertEquals(4, usage.foreignPosts)
-        assertEquals(FeedUsage(), StorageItems.feed(emptyList(), "me", size))
+        assertEquals(FeedUsage(), StorageItems.feed(emptyList(), "me", size = size))
+    }
+
+    @Test
+    fun feedCountsPhotoFilesInHighQuality() {
+        val a = "0a".repeat(16)
+        val b = "0b".repeat(16)
+        val c = "0c".repeat(16)
+        val previews = mapOf("/f/media/a.jpg" to 40_000L, "/f/media/a-2.jpg" to 50_000L, "/f/media/s.jpg" to 30_000L)
+        val rows = listOf(
+            // Fremder Beitrag mit zwei Fotos in hoher Qualität: die Vorschauen und, was von den Dateien hier liegt.
+            feedRow("anna", mediaPath = "/f/media/a.jpg", moreMedia = "/f/media/a-2.jpg|800|600").copy(photoFiles = "$a\n$b"),
+            // Derselbe Beitrag, von mir geteilt (eigene Kopien der Vorschauen, dieselben Dateien): Die Dateien bleiben beim Löschen.
+            feedRow("ben", mediaPath = "/f/media/s.jpg").copy(photoFiles = c),
+            feedRow("me", mediaPath = "/f/media/s.jpg").copy(photoFiles = c),
+        )
+        val bytes = mapOf(a to 400_000L, b to 100_000L, c to 300_000L)
+        val usage = StorageItems.feed(rows, "me", bytes) { previews[it] ?: 0 }
+        assertEquals(90_000L + 500_000L + 30_000L + 300_000L, usage.bytes)
+        // Frei werden die fremden Vorschauen und die Dateien, an denen kein eigener Beitrag hängt.
+        assertEquals(90_000L + 500_000L + 30_000L, usage.foreignBytes)
+        // Ohne Angabe zu den Dateien (noch nichts geladen) zählen nur die Vorschauen.
+        assertEquals(120_000L, StorageItems.feed(rows, "me") { previews[it] ?: 0 }.bytes)
     }
 
     @Test

@@ -7,6 +7,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.devices.DeviceListRules
 import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.FeedPoll
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.FeedSignature
 import eu.threedns.meshup.mesh.protocol.FileOffer
@@ -22,12 +23,15 @@ import java.io.DataOutputStream
  *
  *     sig = XEdDSA(Konto bzw. Gerät des Kontos, "MeshUp-feed-post/1" ‖ SHA-256(Felder))
  *     Felder = Konto, ID, Zeit, Text, SHA-256 je Foto, SHA-256(Video: ID ‖ Schlüssel ‖ Block-Prüfsummen), Bezug (Beitrag), Bezug (Kommentar)
+ *              [, "poll", Antworten, Ende] [, "photos", SHA-256 je Foto-Datei (ID ‖ Schlüssel ‖ Block-Prüfsummen)]
  *
  * Jedes Feld mit Länge davor (fehlt es: −1), damit sich Grenzen nicht verschieben lassen. Die Linkvorschau ist nicht signiert –
  * der Link selbst steht im Text.
  */
 object FeedAuth {
     private val LABEL = "MeshUp-feed-post/1".toByteArray(Charsets.UTF_8)
+    private val POLL = "poll".toByteArray(Charsets.UTF_8)
+    private val PHOTOS = "photos".toByteArray(Charsets.UTF_8)
 
     /** Was signiert wird – aus den Feldern, wie sie im Beitrag stehen. [author] = Konto (Hex). */
     fun message(
@@ -39,6 +43,10 @@ object FeedAuth {
         file: FileOffer?,
         reply: FeedRef?,
         quote: FeedRef?,
+        /** Umfrage am Beitrag; null = keine. */
+        poll: FeedPoll? = null,
+        /** „Fotos in hoher Qualität“: die Datei-Angebote der Fotos; leer = keine. */
+        photos: List<FileOffer> = emptyList(),
     ): ByteArray {
         val out = ByteArrayOutputStream()
         val data = DataOutputStream(out)
@@ -58,6 +66,19 @@ object FeedAuth {
         field(file?.let { Crypto.sha256(it.fileId, it.key, it.hashes) })
         ref(reply)
         ref(quote)
+        // Erweiterungen hängen nur an, wenn es sie gibt – mit einer Marke davor, damit sie sich nicht verwechseln lassen. Ein
+        // Beitrag ohne sie ergibt dieselben Bytes wie vor ihrer Einführung (FeedAuthTest).
+        if (poll != null) {
+            field(POLL)
+            data.writeInt(poll.options.size)
+            poll.options.forEach { field(it.toByteArray(Charsets.UTF_8)) }
+            data.writeLong(poll.endsAt)
+        }
+        if (photos.isNotEmpty()) {
+            field(PHOTOS)
+            data.writeInt(photos.size)
+            photos.forEach { field(Crypto.sha256(it.fileId, it.key, it.hashes)) }
+        }
         data.flush()
         return LABEL + Crypto.sha256(out.toByteArray())
     }

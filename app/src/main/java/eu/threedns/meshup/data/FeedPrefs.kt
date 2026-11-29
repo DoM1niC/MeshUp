@@ -13,10 +13,15 @@ data class FeedPrefs(
     val notifyComments: Boolean = true,
     val notifyReactions: Boolean = true,
     val notifyMentions: Boolean = true,
+    /**
+     * „Fotos in hoher Qualität“: Fotos eigener Beiträge reisen als eigene Dateien direkt von Gerät zu Gerät (wie Videos), im
+     * Umschlag bleibt nur eine Vorschau (docs/feeds.md). Standard aus – dann passen alle Fotos in den Umschlag.
+     */
+    val hqPhotos: Boolean = false,
 ) {
     fun encode(): String = listOf(
         "keepDays=$keepDays", "autoplayVideos=$autoplayVideos", "notifyFollowers=$notifyFollowers", "notifyComments=$notifyComments",
-        "notifyReactions=$notifyReactions", "notifyMentions=$notifyMentions",
+        "notifyReactions=$notifyReactions", "notifyMentions=$notifyMentions", "hqPhotos=$hqPhotos",
     ).joinToString("\n")
 
     companion object {
@@ -34,6 +39,7 @@ data class FeedPrefs(
                 notifyComments = bool("notifyComments", d.notifyComments),
                 notifyReactions = bool("notifyReactions", d.notifyReactions),
                 notifyMentions = bool("notifyMentions", d.notifyMentions),
+                hqPhotos = bool("hqPhotos", d.hqPhotos),
             )
         }
     }

@@ -65,7 +65,12 @@ data class FeedMediaRow(
     val moreMedia: String?,
     val fileId: String?,
     val fileBytes: Long?,
+    /** Fotos in hoher Qualität (FeedPostEntity.photoFiles): ihre P2P-Dateien; die Bytes dazu liefert [StorageDao.feedPhotoBytes]. */
+    val photoFiles: String? = null,
 )
+
+/** Was eine P2P-Datei auf diesem Gerät belegt (anteilig zu den vorhandenen Blöcken). */
+data class FileBytesRow(val fileId: String, val bytes: Long)
 
 /**
  * Abfragen für „Chat exportieren“ und „Speicher verwalten“ – eigene Klasse statt weiterer Einträge in Daos.kt; das Schema bleibt
@@ -99,6 +104,10 @@ interface StorageDao {
     /** Beiträge im Feed, an denen Dateien hängen. */
     @Query(FEED_MEDIA)
     suspend fun feedMedia(): List<FeedMediaRow>
+
+    /** Größe der Foto-Dateien im Feed auf diesem Gerät (zu [FeedMediaRow.photoFiles]). */
+    @Query(FEED_PHOTO_BYTES)
+    suspend fun feedPhotoBytes(): List<FileBytesRow>
 
     /**
      * Beiträge anderer mit Medien – ohne Kommentare unter Beiträgen von [me] (die gehören zu den eigenen Beiträgen). Was
@@ -209,10 +218,17 @@ internal const val STILL_REFERENCED = """
     UNION SELECT linkImagePath FROM feed_posts WHERE linkImagePath IN (:paths)
 """
 
-private const val FEED_HAS_MEDIA = "(p.mediaPath IS NOT NULL OR p.linkImagePath IS NOT NULL OR p.moreMedia IS NOT NULL OR p.fileId IS NOT NULL)"
+private const val FEED_HAS_MEDIA =
+    "(p.mediaPath IS NOT NULL OR p.linkImagePath IS NOT NULL OR p.moreMedia IS NOT NULL OR p.fileId IS NOT NULL OR p.photoFiles IS NOT NULL)"
+
+/** Bilder als P2P-Datei im Feed (Fotos in hoher Qualität; GIFs zählen schon über feed_posts.fileId) mit dem, was hier davon liegt. */
+internal const val FEED_PHOTO_BYTES = """
+    SELECT fileId, size * haveCount / chunkCount AS bytes FROM files WHERE messageId LIKE 'feed:%' AND mime LIKE 'image/%' AND chunkCount > 0
+"""
 
 internal const val FEED_MEDIA = """
-    SELECT p.authorKey, p.replyAuthor, p.mediaPath, p.linkImagePath, p.moreMedia, p.fileId, f.size * f.haveCount / f.chunkCount AS fileBytes
+    SELECT p.authorKey, p.replyAuthor, p.mediaPath, p.linkImagePath, p.moreMedia, p.fileId, f.size * f.haveCount / f.chunkCount AS fileBytes,
+           p.photoFiles
     FROM feed_posts p LEFT JOIN files f ON f.fileId = p.fileId
     WHERE $FEED_HAS_MEDIA
 """

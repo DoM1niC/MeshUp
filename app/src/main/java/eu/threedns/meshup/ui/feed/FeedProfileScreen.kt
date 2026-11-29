@@ -65,6 +65,7 @@ fun FeedProfileScreen(key: String) {
     val state = people[key]
     val colors = MeshTheme.chat
     val scheduled by vm.scheduled.collectAsStateWithLifecycle()
+    val exactAlarms = eu.threedns.meshup.ui.chat.rememberExactAlarms { vm.canScheduleExact() }
     var linkDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (linkDialog) {
         // „Folge mir“: QR-Code und Link – wer ihn öffnet, fügt mich hinzu und folgt gleich.
@@ -163,15 +164,9 @@ fun FeedProfileScreen(key: String) {
                 item(key = "scheduled") {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, top = 12.dp, bottom = 8.dp, end = 8.dp)) {
                         Text(stringResource(R.string.feed_scheduled), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        scheduled.forEach { item ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                    Text(eu.threedns.meshup.ui.components.Format.listTime(item.at) + " · " + eu.threedns.meshup.ui.components.Format.time(item.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                                androidx.compose.material3.TextButton(onClick = { vm.cancelScheduled(item.id) }) { Text(stringResource(R.string.feed_delete)) }
-                            }
-                        }
+                        // Ohne „Wecker und Erinnerungen“ postet Android bis zu 10 Minuten später – derselbe Hinweis wie im Chat.
+                        if (!exactAlarms) eu.threedns.meshup.ui.chat.ExactAlarmHint(Modifier.padding(top = 8.dp, end = 8.dp))
+                        scheduled.forEach { item -> FeedScheduledRow(item, vm) }
                     }
                 }
             }
@@ -195,6 +190,52 @@ fun FeedProfileScreen(key: String) {
             }
             items(posts, key = { it.authorKey + "/" + it.id }) { post ->
                 FeedPostCard(post, vm, profile, contacts, onOpen = { nav.open(threadOf(post)) })
+            }
+        }
+    }
+}
+
+/**
+ * Ein geplanter Beitrag in der Liste „Geplant“: Zeitpunkt, Vorschau (Bild des ersten Fotos bzw. Videos, Text, was sonst
+ * dranhängt), „Jetzt posten“ und „Löschen“. Kam das Posten zweimal nicht ans Ende, steht statt des Zeitpunkts „Nicht gepostet“.
+ */
+@Composable
+private fun FeedScheduledRow(item: eu.threedns.meshup.data.db.FeedScheduledEntity, vm: FeedViewModel) {
+    val content = remember(item.content) { eu.threedns.meshup.data.FeedSchedule.decode(item.content) }
+    val failed = eu.threedns.meshup.data.FeedSchedule.failed(item)
+    val thumb = eu.threedns.meshup.ui.components.rememberLocalImage(remember(item.id, content.hasMedia) { if (content.hasMedia) vm.scheduledThumb(item.id) else null }, 160)
+    val extras = listOfNotNull(
+        when {
+            content.video != null && content.gif -> stringResource(R.string.feed_scheduled_gif)
+            content.video != null -> stringResource(R.string.feed_scheduled_video)
+            content.images.size == 1 -> stringResource(R.string.feed_scheduled_photo)
+            content.images.size > 1 -> stringResource(R.string.feed_scheduled_photos, content.images.size)
+            else -> null
+        },
+        if (content.hasPoll) stringResource(R.string.feed_poll) else null,
+    ).joinToString(" · ")
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (thumb != null) {
+            androidx.compose.foundation.Image(
+                thumb,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.padding(end = 12.dp).height(48.dp).width(48.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (failed) stringResource(R.string.feed_scheduled_failed) else stringResource(R.string.feed_scheduled_at, eu.threedns.meshup.ui.chat.scheduledLabel(item.sendAt)),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+            if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (extras.isNotEmpty()) Text(extras, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row {
+                androidx.compose.material3.TextButton(onClick = { vm.postScheduledNow(item.id) }) { Text(stringResource(R.string.feed_scheduled_now)) }
+                androidx.compose.material3.TextButton(onClick = { vm.cancelScheduled(item.id) }) {
+                    Text(stringResource(R.string.feed_delete), color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

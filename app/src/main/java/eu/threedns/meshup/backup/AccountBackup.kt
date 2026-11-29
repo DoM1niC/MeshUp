@@ -53,8 +53,9 @@ import kotlin.coroutines.coroutineContext
  *                                    Dokumente und Videos (Videos auf Wunsch nicht)
  * ```
  * Der Feed (docs/feeds.md) steckt damit ganz im Backup: Beiträge, Kommentare, Reaktionen und wer wem folgt in der Datenbank,
- * Fotos, Vorschau- und Linkbilder unter files/media, Videos und GIFs als P2P-Dateien unter files/files (Videos auf Wunsch
- * nicht – wie in Chats). Die Zustandsdateien sind neue Einträge im selben Archivformat: Ältere Versionen überspringen sie.
+ * Fotos, Vorschau- und Linkbilder unter files/media, Videos, GIFs und Fotos in hoher Qualität als P2P-Dateien unter files/files
+ * (Videos auf Wunsch nicht – wie in Chats), Stimmen an Umfragen (feed_votes) und geplante Beiträge (feed_scheduled, ihre Kopien
+ * unter files/scheduled). Die Zustandsdateien sind neue Einträge im selben Archivformat: Ältere Versionen überspringen sie.
  * Wiederherstellen geht in zwei Schritten: [stageImport] entschlüsselt in einen eigenen Ordner neben
  * den App-Daten und bereitet alles für dieses Gerät vor (Schlüssel neu im Keystore versiegelt, Pfade
  * angepasst, Fehlendes markiert). Nach dem Neustart tauscht [applyPending] die Daten aus, bevor
@@ -92,7 +93,15 @@ object AccountBackup {
      * wann der Feed angesehen ist und wer mir folgen darf (data.FeedRepository). Im Archiv als `files/<Name>`; auch in der
      * Kopplungsdatei (devices.PairingArchive).
      */
-    internal val STATE_FILES = listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft", "feed-scheduled")
+    internal val STATE_FILES = listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft")
+
+    /**
+     * Frühere Zustandsdateien, die nur noch beim Wiederherstellen eines älteren Backups angenommen werden: „feed-scheduled“
+     * (geplante Text-Beiträge) – heute die Tabelle feed_scheduled in der Datenbank, ihre Fotos und Videos unter `scheduled/`
+     * ([MEDIA_DIRS]). data.FeedRepository übernimmt die Datei beim nächsten Start in die Tabelle. Nie in der Kopplungsdatei:
+     * Geplantes bleibt auf dem Gerät, das es postet.
+     */
+    internal val LEGACY_STATE_FILES = listOf("feed-scheduled")
 
     internal val json = Json { ignoreUnknownKeys = true }
 
@@ -378,7 +387,8 @@ object AccountBackup {
         val keys = (listOf(IdentityStore.IDENTITY_FILE) + PAIR_FILES).map { "files/$it" to File(files, it) }
         val state = STATE_FILES.map { "files/$it" to File(files, it) }
         if (pair) return dbFiles + keys + state + PAIR_DIRS.map { "files/$it" to File(files, it) }
-        return dbFiles + keys + state + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
+        val legacy = LEGACY_STATE_FILES.map { "files/$it" to File(files, it) }
+        return dbFiles + keys + state + legacy + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
     }
 
     /**
@@ -433,7 +443,7 @@ object AccountBackup {
                             name == DATASTORE -> zip.extract(target(staged, "files/$DATASTORE")) { read += it; onProgress(read) }
                             name == "db/$DB_NAME" || name == "db/$DB_NAME-wal" ->
                                 zip.extract(target(staged, "databases/" + name.removePrefix("db/"))) { read += it; onProgress(read) }
-                            name.startsWith("files/") && name.removePrefix("files/") in STATE_FILES ->
+                            name.startsWith("files/") && name.removePrefix("files/") in STATE_FILES + LEGACY_STATE_FILES ->
                                 zip.extract(target(staged, name)) { read += it; onProgress(read) }
                             name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in PROFILE_DIRS + MEDIA_DIRS ->
                                 zip.extract(target(staged, name)) { read += it; onProgress(read) }

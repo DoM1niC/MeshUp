@@ -615,6 +615,14 @@ sealed class Payload {
          * weiter am Beitrag (so bleibt die Zustellung dieselbe), gezeigt wird er mit dem Bezug darüber.
          */
         val quote: FeedRef? = null,
+        /** Umfrage am Beitrag (die Frage ist [text]); signiert. Ältere Versionen überlesen sie und zeigen nur den Text. */
+        val poll: FeedPoll? = null,
+        /**
+         * „Fotos in hoher Qualität“: je Foto ([image], dann [images]) ein Datei-Angebot in derselben Reihenfolge – die Fotos im
+         * Umschlag sind dann nur Vorschauen, die volle Datei kommt P2P wie ein Video. Signiert (Prüfsumme je Angebot). Leer =
+         * die Fotos im Umschlag sind alles; ältere Versionen überlesen das Feld und behalten die Vorschauen.
+         */
+        val photos: List<FileOffer> = emptyList(),
     ) : Payload()
 
     /**
@@ -638,6 +646,16 @@ sealed class Payload {
     @Serializable
     @SerialName("feed-like")
     data class FeedLike(val author: String, val id: String, val at: Long, val liked: Boolean, val emoji: String? = null) : Payload()
+
+    /**
+     * Stimme in der Umfrage am Beitrag [id] von [author] (Konto, Hex) – nur an den Verfasser: [option] = Nummer der Antwort
+     * (ab 0), −1 = Stimme zurückgenommen. Je Konto gilt eine Stimme; die letzte Änderung nach [at] (Uhr des Abstimmenden)
+     * gewinnt. Der Verfasser zählt und verteilt nur die Zahlen ([FeedStats.votes]). Im Abgleich zwischen den eigenen Geräten:
+     * meine eigene Stimme.
+     */
+    @Serializable
+    @SerialName("feed-vote")
+    data class FeedVote(val author: String, val id: String, val option: Int, val at: Long) : Payload()
 
     /** Eigene Beiträge gelöscht – an alle Follower. Weitergereichte Kommentare löscht auch, wer sie weitergereicht hat. */
     @Serializable
@@ -689,6 +707,8 @@ sealed class Payload {
         val at: Long,
         /** Reaktionen je Emoji, häufigste zuerst; leer bei älteren Ständen (dann zählen alle als Herz). */
         val reactions: List<FeedReactionCount> = emptyList(),
+        /** Umfrage: Stimmen je Antwort in der Reihenfolge der Antworten; leer = kein Stand dazu (keine Umfrage bzw. ältere Version). */
+        val votes: List<Int> = emptyList(),
     ) : Payload()
 
     /**
@@ -1870,6 +1890,13 @@ data class FeedSignature(
     val list: SignedDeviceList? = null,
 )
 
+/**
+ * Umfrage an einem Feed-Beitrag ([Payload.FeedPost.poll]): 2 bis 6 Antworten, eine Stimme je Konto. [endsAt] = Ende nach der
+ * Uhr des Verfassers (0 = ohne Ende); danach nimmt er keine Stimmen mehr an.
+ */
+@Serializable
+data class FeedPoll(val options: List<String>, val endsAt: Long = 0)
+
 /** Ein weiteres Foto (JPEG) eines Beitrags ([Payload.FeedPost.images]). */
 @Serializable
 data class FeedImage(
@@ -1910,6 +1937,10 @@ data class FeedBoost(
     val auth: FeedSignature? = null,
     /** Kleines Profilbild des Verfassers (JPEG), wie es der Teilende kennt – für Empfänger, bei denen er kein Kontakt ist. */
     @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+    /** Umfrage des Originals ([Payload.FeedPost.poll]) – Stimmen gehen an dessen Verfasser. */
+    val poll: FeedPoll? = null,
+    /** Datei-Angebote der Fotos des Originals ([Payload.FeedPost.photos]) – die Dateien hält, wer teilt (und der Verfasser). */
+    val photos: List<FileOffer> = emptyList(),
 )
 
 @Serializable

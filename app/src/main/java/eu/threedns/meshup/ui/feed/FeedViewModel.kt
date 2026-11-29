@@ -144,11 +144,49 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
 
     fun saveDraft(text: String) = repo.saveDraft(text)
 
-    val scheduled: StateFlow<List<eu.threedns.meshup.data.FeedSchedule.Item>> = repo.scheduled
+    /** Geplante eigene Beiträge, der nächste zuerst (ohne die, die gerade gepostet werden). */
+    val scheduled: StateFlow<List<eu.threedns.meshup.data.db.FeedScheduledEntity>> = stateOf(repo.scheduled, emptyList())
 
-    fun schedule(text: String, at: Long) = repo.schedule(text, at)
+    /**
+     * Beitrag für [at] planen – mit Fotos ([images]) oder einem Video bzw. GIF ([video], [gif], [clip]) und auf Wunsch einer
+     * Umfrage ([pollOptions], [pollDays] Tage ab dem Posten; 0 = ohne Ende). [onDone] mit true, wenn er geplant ist.
+     */
+    fun schedule(
+        text: String,
+        at: Long,
+        images: List<Uri> = emptyList(),
+        video: Uri? = null,
+        gif: Boolean = false,
+        clip: eu.threedns.meshup.files.ClipRange? = null,
+        mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
+        pollOptions: List<String> = emptyList(),
+        pollDays: Int = 0,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        c.appScope.launch {
+            val ok = runCatching { repo.schedule(text, at, images, video, gif, clip, mentions, pollOptions, pollDays) != null }
+                .onFailure { Log.w("Feed", "Beitrag nicht geplant", it) }
+                .getOrDefault(false)
+            _messages.tryEmit(if (ok) eu.threedns.meshup.R.string.feed_schedule_done else eu.threedns.meshup.R.string.feed_schedule_failed)
+            viewModelScope.launch { onDone(ok) }
+        }
+    }
 
-    fun cancelScheduled(id: String) = repo.cancelScheduled(id)
+    fun cancelScheduled(id: String) = c.appScope.launch { repo.cancelScheduled(id) }
+
+    /** „Jetzt posten“ für einen geplanten Beitrag. */
+    fun postScheduledNow(id: String) = c.appScope.launch { repo.postScheduledNow(id) }
+
+    /** Vorschaubild eines geplanten Beitrags (Pfad) oder null. */
+    fun scheduledThumb(id: String): String? = repo.scheduledThumb(id)
+
+    /** Dürfen exakte Wecker gestellt werden? Sonst postet ein geplanter Beitrag bis zu 10 Minuten später. */
+    fun canScheduleExact(): Boolean = c.scheduler.canScheduleExact()
+
+    /** In der Umfrage an [post] abstimmen; dieselbe Antwort noch einmal nimmt die Stimme zurück. */
+    fun vote(post: FeedPostEntity, option: Int) = c.appScope.launch {
+        runCatching { repo.vote(post, option.takeIf { it != post.myVote }) }.onFailure { Log.w("Feed", "Stimme nicht abgegeben", it) }
+    }
 
     /** Mein „Folge mir“-Link: die Kontaktkarte mit dem Zusatz, nach dem Hinzufügen gleich zu folgen. */
     fun followLink(): String {
@@ -195,10 +233,21 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         clip: eu.threedns.meshup.files.ClipRange? = null,
         /** Erwähnungen im Text (nur bei Text- und Foto-Beiträgen). */
         mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
+        /** Umfrage: die Antworten (leer = keine) und die Laufzeit in Tagen (0 = ohne Ende). */
+        pollOptions: List<String> = emptyList(),
+        pollDays: Int = 0,
         onDone: (Boolean) -> Unit,
     ) {
         c.appScope.launch {
-            val ok = runCatching { (if (video != null && gif) repo.postGif(text, video, reply, quote, mentions) else if (video != null) repo.postVideo(text, video, reply, quote, clip, mentions) else repo.post(text, images, reply = reply, quote = quote, mentions = mentions)) != null }
+            val ok = runCatching {
+                val poll = if (pollOptions.isEmpty()) null else requireNotNull(eu.threedns.meshup.data.Feeds.newPoll(pollOptions, pollDays, System.currentTimeMillis()))
+                val id = when {
+                    video != null && gif -> repo.postGif(text, video, reply, quote, mentions, poll)
+                    video != null -> repo.postVideo(text, video, reply, quote, clip, mentions, poll)
+                    else -> repo.post(text, images, reply = reply, quote = quote, mentions = mentions, poll = poll)
+                }
+                id != null
+            }
                 .onFailure { Log.w("Feed", "Beitrag nicht gepostet", it) }
                 .getOrDefault(false)
             if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)
