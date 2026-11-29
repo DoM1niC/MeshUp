@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,7 +67,10 @@ import eu.threedns.meshup.ui.nav.FeedCompose
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 
-/** Neuer Beitrag bzw. Kommentar: Text, dazu höchstens ein Foto. */
+/**
+ * Neuer Beitrag bzw. Kommentar: Text, dazu bis zu vier Fotos oder ein Video bzw. GIF; an einem neuen Beitrag auf Wunsch eine
+ * Umfrage ([FeedPollEditor]) und „Später posten“ zu einer Schnellwahl oder einem frei gewählten Zeitpunkt.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedComposeScreen(route: FeedCompose) {
@@ -83,6 +87,11 @@ fun FeedComposeScreen(route: FeedCompose) {
     var text by rememberSaveable { mutableStateOf(if (plain) vm.draft() else route.text.take(Feeds.MAX_TEXT)) }
     var posted by remember { mutableStateOf(false) }
     var scheduleMenu by remember { mutableStateOf(false) }
+    var pickingTime by remember { mutableStateOf(false) }
+    // Umfrage: Antworten (mindestens zwei Felder) und Laufzeit in Tagen (0 = ohne Ende); die Frage ist der Text.
+    var pollOn by rememberSaveable { mutableStateOf(false) }
+    var pollOptions by rememberSaveable { mutableStateOf(listOf("", "")) }
+    var pollDays by rememberSaveable { mutableStateOf(Feeds.POLL_DAYS.first()) }
     val latestText = androidx.compose.runtime.rememberUpdatedState(text)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (plain) vm.saveDraft(if (posted) "" else latestText.value) } }
     // Eingabe mit Schreibmarke (für „@Name“-Vorschläge) und die Erwähnungen darin; erwähnen lässt sich, wer mir folgt.
@@ -130,7 +139,36 @@ fun FeedComposeScreen(route: FeedCompose) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val editing = route.editId
-    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty() || video != null || editing != null)
+    val answers = if (pollOn) pollOptions.map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+    // Mit Umfrage: eine Frage und mindestens zwei Antworten.
+    val pollReady = !pollOn || text.isNotBlank() && answers.size >= Feeds.MIN_POLL_OPTIONS
+    val canPost = !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null || editing != null)
+    val canSchedule = editing == null && reply == null && !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null)
+    // Planen: Fotos und Video kommen als Kopie in den App-Speicher, gepostet wird zum Zeitpunkt (FeedRepository.schedule).
+    val scheduleAt: (Long) -> Unit = { at ->
+        sending = true
+        vm.schedule(
+            text, at, images.map(Uri::parse), video?.let(Uri::parse), gif, clip, mentions, answers, pollDays,
+        ) { ok ->
+            if (ok) {
+                posted = true
+                nav.back()
+            } else {
+                sending = false
+            }
+        }
+    }
+    if (pickingTime) {
+        eu.threedns.meshup.ui.chat.ScheduleTimePicker(
+            initial = null,
+            confirmLabel = stringResource(R.string.sched_confirm),
+            onPick = { at ->
+                pickingTime = false
+                scheduleAt(at)
+            },
+            onDismiss = { pickingTime = false },
+        )
+    }
 
     video?.takeIf { trimming && !gif }?.let { source ->
         eu.threedns.meshup.ui.chat.VideoTrimDialog(
@@ -161,10 +199,12 @@ fun FeedComposeScreen(route: FeedCompose) {
                                 vm.edit(editing, text, mentions) { ok -> if (ok) nav.back() else sending = false }
                             } else if (file != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
-                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip, mentions = mentions) { }
+                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip, mentions = mentions, pollOptions = answers, pollDays = pollDays) { }
                                 nav.back()
                             } else {
-                                vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions) { ok -> if (ok) nav.back() else sending = false }
+                                vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions, pollOptions = answers, pollDays = pollDays) { ok ->
+                                    if (ok) nav.back() else { sending = false; posted = false }
+                                }
                             }
                         },
                         enabled = canPost,
@@ -232,6 +272,16 @@ fun FeedComposeScreen(route: FeedCompose) {
                         ) { Icon(Icons.Filled.Close, stringResource(R.string.feed_remove_photo), tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                 }
+                if (pollOn) {
+                    FeedPollEditor(
+                        options = pollOptions,
+                        days = pollDays,
+                        onOptions = { pollOptions = it },
+                        onDays = { pollDays = it },
+                        onRemove = { pollOn = false },
+                        modifier = Modifier.padding(start = 56.dp, top = 12.dp),
+                    )
+                }
                 if (reply == null && editing == null) {
                     Text(
                         stringResource(R.string.feed_compose_note),
@@ -268,10 +318,20 @@ fun FeedComposeScreen(route: FeedCompose) {
                 ) {
                     Icon(Icons.Outlined.Image, stringResource(R.string.feed_add_photo))
                 }
-                // Später posten: nur Text (Fotos und Videos aus der Galerie wären bis dahin vielleicht nicht mehr lesbar).
-                if (plain && images.isEmpty() && video == null) {
+                // Umfrage an einem neuen Beitrag (nicht an Kommentaren, nicht beim Bearbeiten).
+                if (reply == null && editing == null) {
+                    IconButton(onClick = { pollOn = !pollOn }, enabled = !sending) {
+                        Icon(
+                            Icons.Outlined.Poll,
+                            stringResource(if (pollOn) R.string.feed_poll_remove else R.string.feed_poll_add),
+                            tint = if (pollOn) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                        )
+                    }
+                }
+                // Später posten – auch mit Fotos, Video und Umfrage: Schnellwahl oder Datum und Uhrzeit.
+                if (reply == null && editing == null) {
                     Box {
-                        IconButton(onClick = { scheduleMenu = true }, enabled = text.isNotBlank() && !sending) {
+                        IconButton(onClick = { scheduleMenu = true }, enabled = canSchedule) {
                             Icon(Icons.Outlined.Schedule, stringResource(R.string.feed_schedule))
                         }
                         eu.threedns.meshup.ui.components.MeshDropdownMenu(expanded = scheduleMenu, onDismissRequest = { scheduleMenu = false }) {
@@ -292,12 +352,17 @@ fun FeedComposeScreen(route: FeedCompose) {
                                     text = { Text(stringResource(label)) },
                                     onClick = {
                                         scheduleMenu = false
-                                        vm.schedule(text, at)
-                                        posted = true
-                                        nav.back()
+                                        scheduleAt(at)
                                     },
                                 )
                             }
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(R.string.feed_schedule_pick)) },
+                                onClick = {
+                                    scheduleMenu = false
+                                    pickingTime = true
+                                },
+                            )
                         }
                     }
                 }
@@ -307,6 +372,71 @@ fun FeedComposeScreen(route: FeedCompose) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Umfrage im Editor: Felder für die Antworten ([Feeds.MIN_POLL_OPTIONS] bis [Feeds.MAX_POLL_OPTIONS], je höchstens
+ * [Feeds.MAX_POLL_OPTION] Zeichen) und die Laufzeit zur Auswahl ([Feeds.POLL_DAYS]; 0 = ohne Ende).
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FeedPollEditor(
+    options: List<String>,
+    days: Int,
+    onOptions: (List<String>) -> Unit,
+    onDays: (Int) -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Poll, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.feed_poll), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.feed_poll_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, stringResource(R.string.feed_poll_remove)) }
+        }
+        options.forEachIndexed { index, value ->
+            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = value,
+                    onValueChange = { next -> onOptions(options.toMutableList().also { it[index] = next.replace('\n', ' ').take(Feeds.MAX_POLL_OPTION) }) },
+                    label = { Text(stringResource(R.string.feed_poll_option, index + 1)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.weight(1f).padding(top = 4.dp),
+                )
+                if (options.size > Feeds.MIN_POLL_OPTIONS) {
+                    IconButton(onClick = { onOptions(options.filterIndexed { i, _ -> i != index }) }) {
+                        Icon(Icons.Filled.Close, stringResource(R.string.feed_poll_option_remove), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        if (options.size < Feeds.MAX_POLL_OPTIONS) {
+            androidx.compose.material3.TextButton(onClick = { onOptions(options + "") }) { Text(stringResource(R.string.feed_poll_option_add)) }
+        }
+        Text(stringResource(R.string.feed_poll_duration), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+            Feeds.POLL_DAYS.forEach { choice ->
+                androidx.compose.material3.FilterChip(
+                    selected = days == choice,
+                    onClick = { onDays(choice) },
+                    label = {
+                        Text(
+                            when (choice) {
+                                0 -> stringResource(R.string.feed_poll_no_end)
+                                1 -> stringResource(R.string.feed_poll_1day)
+                                else -> stringResource(R.string.feed_poll_days, choice)
+                            },
+                        )
+                    },
                 )
             }
         }

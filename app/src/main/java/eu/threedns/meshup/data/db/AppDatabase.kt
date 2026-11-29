@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 57
+const val DB_VERSION = 58
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -671,6 +671,29 @@ val MIGRATION_FEEDS = Migration(56, 57) { connection ->
     )
 }
 
+/**
+ * Feed, zweiter Teil (docs/feeds.md): Umfragen (Spalten an feed_posts, Stimmen in feed_votes), „Fotos in hoher Qualität“
+ * (feed_posts.photoFiles) und geplante Beiträge als Tabelle (feed_scheduled – vorher die Datei „feed-scheduled“, die
+ * data.FeedRepository beim ersten Start übernimmt). In sich geschlossen (FeedExtrasMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_FEED_EXTRAS = Migration(57, 58) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollOptions` TEXT")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollEndsAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollCounts` TEXT")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `myVote` INTEGER NOT NULL DEFAULT -1")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `votedAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `photoFiles` TEXT")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_votes` (`postId` TEXT NOT NULL, `voterKey` TEXT NOT NULL, `choice` INTEGER NOT NULL, " +
+            "`at` INTEGER NOT NULL, PRIMARY KEY(`postId`, `voterKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_scheduled` (`id` TEXT NOT NULL, `sendAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+            "`text` TEXT NOT NULL, `content` TEXT, `attempts` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -722,6 +745,8 @@ val MIGRATION_FEEDS = Migration(56, 57) { connection ->
         FeedPostEntity::class,
         FeedLikeEntity::class,
         FeedPersonEntity::class,
+        FeedVoteEntity::class,
+        FeedScheduledEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -796,6 +821,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_COMMUNITY_GAPS,
                     MIGRATION_GROUP_CALLS_OFF,
                     MIGRATION_FEEDS,
+                    MIGRATION_FEED_EXTRAS,
                 )
                 .build()
     }

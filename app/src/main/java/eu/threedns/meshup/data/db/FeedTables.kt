@@ -82,6 +82,22 @@ data class FeedPostEntity(
     val tags: String? = null,
     /** Geteilter Beitrag mit eigenem Kommentar des Teilenden („Zitat“): sein Text; [text] bleibt der des Originals. */
     val comment: String? = null,
+    /**
+     * Umfrage (seit DB 58, Payload.FeedPost.poll): [pollOptions] = die Antworten, je Zeile eine (data.Feeds.encodeOptions; null =
+     * keine Umfrage), [pollEndsAt] = Ende nach der Uhr des Verfassers (0 = ohne). [pollCounts] = Stimmen je Antwort – Stand laut
+     * Verfasser bzw. bei eigenen selbst gezählt (data.Feeds.encodeCounts). [myVote]/[votedAt]: meine eigene Stimme (−1 = keine).
+     */
+    val pollOptions: String? = null,
+    @ColumnInfo(defaultValue = "0") val pollEndsAt: Long = 0,
+    val pollCounts: String? = null,
+    @ColumnInfo(defaultValue = "-1") val myVote: Int = -1,
+    @ColumnInfo(defaultValue = "0") val votedAt: Long = 0,
+    /**
+     * „Fotos in hoher Qualität“ (seit DB 58, Payload.FeedPost.photos): je Foto die P2P-Datei (FileEntity, Hex) in der
+     * Reihenfolge [mediaPath], [moreMedia] – je Zeile eine (data.Feeds.encodeFiles). Die Fotos unter [mediaPath]/[moreMedia]
+     * sind dann die Vorschauen aus dem Umschlag. null = die Fotos im Umschlag sind alles.
+     */
+    val photoFiles: String? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -98,6 +114,38 @@ data class FeedLikeEntity(
     val liked: Boolean,
     val at: Long,
     val emoji: String,
+)
+
+/**
+ * Stimme in der Umfrage an einem eigenen Beitrag (nur beim Verfasser, seit DB 58): [choice] = Nummer der Antwort, −1 =
+ * zurückgenommen; die letzte Änderung nach [at] (Uhr von [voterKey]) gewinnt.
+ */
+@Entity(tableName = "feed_votes", primaryKeys = ["postId", "voterKey"])
+data class FeedVoteEntity(
+    val postId: String,
+    val voterKey: String,
+    val choice: Int,
+    val at: Long,
+)
+
+/**
+ * Geplanter eigener Beitrag (seit DB 58, data.FeedSchedule): zum Zeitpunkt [sendAt] postet ihn derselbe Wecker wie geplante
+ * Nachrichten (data.ScheduledMessages). [text] darf leer sein (nur Medien); [content] = Fotos bzw. Video und Umfrage als JSON
+ * (data.FeedSchedule.Content), die Dateien liegen als Kopie unter filesDir/scheduled/<ID>/ (data.ScheduledFiles).
+ */
+@Entity(tableName = "feed_scheduled")
+data class FeedScheduledEntity(
+    @PrimaryKey val id: String,
+    val sendAt: Long,
+    val createdAt: Long,
+    val text: String,
+    val content: String? = null,
+    /**
+     * Wie oft das Posten schon begonnen hat. Die Zeile bleibt, bis der Beitrag gepostet ist; nach
+     * data.FeedSchedule.MAX_ATTEMPTS Versuchen (Fehler oder Prozess mittendrin beendet) bleibt er als „nicht gepostet“ in der
+     * Liste stehen, statt bei jedem Start erneut zu beginnen.
+     */
+    @ColumnInfo(defaultValue = "0") val attempts: Int = 0,
 )
 
 /** Reaktionen mit [emoji] an einem eigenen Beitrag (FeedDao.reactionCounts). */
@@ -259,6 +307,32 @@ interface FeedDao {
     )
     suspend fun bumpReplies(author: String, id: String, delta: Int)
 
+    /** Stand der Umfrage am Beitrag selbst (laut Verfasser bzw. selbst gezählt). */
+    @Query("UPDATE feed_posts SET pollCounts = :counts WHERE authorKey = :author AND id = :id AND pollOptions IS NOT NULL")
+    suspend fun setPollCounts(author: String, id: String, counts: String?)
+
+    /** Stand der Umfrage des Originals auch an seinen geteilten Abbildern – wie [setBoostStats] nur ein neuerer als [at]. */
+    @Query("UPDATE feed_posts SET pollCounts = :counts WHERE boostAuthor = :author AND boostId = :id AND pollOptions IS NOT NULL AND statsAt < :at")
+    suspend fun setBoostPollCounts(author: String, id: String, counts: String?, at: Long)
+
+    /** Meine Stimme ([option] −1 = keine) am Beitrag selbst und an allen Abbildern, mit denen er hier geteilt wurde. */
+    @Query(
+        "UPDATE feed_posts SET myVote = :option, votedAt = :at WHERE votedAt < :at AND pollOptions IS NOT NULL AND " +
+            "((authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id))",
+    )
+    suspend fun setVote(author: String, id: String, option: Int, at: Long)
+
+    /** Sofort sichtbar, bis der Stand des Verfassers kommt: Stimmen am Beitrag und seinen Abbildern. */
+    @Query(
+        "UPDATE feed_posts SET pollCounts = :counts WHERE pollOptions IS NOT NULL AND " +
+            "((authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id))",
+    )
+    suspend fun showPollCounts(author: String, id: String, counts: String?)
+
+    /** Wie viele Beiträge (auch geteilte Abbilder) die Foto-Datei zeigen; [pattern] = ‘%<fileId>%’ (FeedPostEntity.photoFiles). */
+    @Query("SELECT COUNT(*) FROM feed_posts WHERE photoFiles LIKE :pattern")
+    suspend fun countByPhoto(pattern: String): Int
+
     /** Wie viele Beiträge (auch geteilte Abbilder) das Video [fileId] zeigen – erst mit dem letzten geht die Datei. */
     @Query("SELECT COUNT(*) FROM feed_posts WHERE fileId = :fileId")
     suspend fun countByFile(fileId: String): Int
@@ -307,6 +381,56 @@ interface FeedDao {
 
     @Query("DELETE FROM feed_likes WHERE postId = :postId")
     suspend fun deleteLikes(postId: String)
+
+    // Stimmen an Umfragen eigener Beiträge
+
+    @Query("SELECT * FROM feed_votes WHERE postId = :postId AND voterKey = :voter")
+    suspend fun vote(postId: String, voter: String): FeedVoteEntity?
+
+    @Upsert
+    suspend fun upsertVote(vote: FeedVoteEntity)
+
+    /** Die geltenden Stimmen (Nummer der Antwort) an meinem Beitrag – ohne zurückgenommene. */
+    @Query("SELECT choice FROM feed_votes WHERE postId = :postId AND choice >= 0")
+    suspend fun votes(postId: String): List<Int>
+
+    @Query("DELETE FROM feed_votes WHERE postId = :postId")
+    suspend fun deleteVotes(postId: String)
+
+    // Geplante eigene Beiträge
+
+    @Upsert
+    suspend fun upsertScheduled(post: FeedScheduledEntity)
+
+    @Query("SELECT * FROM feed_scheduled WHERE id = :id")
+    suspend fun scheduled(id: String): FeedScheduledEntity?
+
+    /** Geplante Beiträge, der nächste zuerst. */
+    @Query("SELECT * FROM feed_scheduled ORDER BY sendAt, id")
+    fun observeScheduled(): Flow<List<FeedScheduledEntity>>
+
+    /** Fällige, die noch von selbst gepostet werden dürfen (weniger als [maxAttempts] Versuche). */
+    @Query("SELECT * FROM feed_scheduled WHERE sendAt <= :now AND attempts < :maxAttempts ORDER BY sendAt, id")
+    suspend fun dueScheduled(now: Long, maxAttempts: Int): List<FeedScheduledEntity>
+
+    /** Zeitpunkt des nächsten (für den Wecker), ohne die, die gerade rausgehen ([busy]) oder aufgegeben sind; null = keiner. */
+    @Query("SELECT MIN(sendAt) FROM feed_scheduled WHERE id NOT IN (:busy) AND attempts < :maxAttempts")
+    suspend fun nextScheduled(busy: List<String>, maxAttempts: Int): Long?
+
+    /** Versuch merken, bevor gepostet wird; 0 = die Zeile gibt es nicht mehr. */
+    @Query("UPDATE feed_scheduled SET attempts = :attempts WHERE id = :id")
+    suspend fun setScheduledAttempts(id: String, attempts: Int): Int
+
+    /** Ohne Änderung schreiben, damit [observeScheduled] sich meldet (ein Beitrag, der gerade gepostet wurde, taucht wieder auf). */
+    @Query("UPDATE feed_scheduled SET attempts = attempts WHERE id = :id")
+    suspend fun touchScheduled(id: String)
+
+    /** Liefert 1, wenn er noch da war. */
+    @Query("DELETE FROM feed_scheduled WHERE id = :id")
+    suspend fun deleteScheduled(id: String): Int
+
+    @Query("SELECT id FROM feed_scheduled")
+    suspend fun scheduledIds(): List<String>
 
     // Folgen
 

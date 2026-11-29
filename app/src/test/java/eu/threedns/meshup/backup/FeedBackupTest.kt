@@ -136,9 +136,13 @@ class FeedBackupTest {
 
     @Test
     fun `die Zustandsdateien des Feeds gehören zum Archiv`() {
-        assertEquals(listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft", "feed-scheduled"), AccountBackup.STATE_FILES)
+        assertEquals(listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft"), AccountBackup.STATE_FILES)
+        // Geplante Beiträge stehen heute in der Datenbank (feed_scheduled); die frühere Datei nimmt nur noch das
+        // Wiederherstellen eines älteren Backups an (FeedRepository übernimmt sie dann in die Tabelle).
+        assertEquals(listOf("feed-scheduled"), AccountBackup.LEGACY_STATE_FILES)
+        assertTrue(AccountBackup.STATE_FILES.none { it in AccountBackup.LEGACY_STATE_FILES })
         val staged = File(dir, "staged").apply { mkdirs() }
-        for (name in AccountBackup.STATE_FILES) {
+        for (name in AccountBackup.STATE_FILES + AccountBackup.LEGACY_STATE_FILES) {
             // Als files/<Name> direkt im App-Ordner – in keinem der Medienordner, die ältere Versionen auspacken.
             assertEquals(File(staged, "files/$name").canonicalFile, AccountBackup.target(staged, "files/$name").canonicalFile)
             assertTrue('/' !in name)

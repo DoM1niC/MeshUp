@@ -109,7 +109,7 @@ class StorageUsage(
             s.linkImagePath?.let(referenced::add)
         }
         val feedRows = db.storage().feedMedia()
-        val feed = StorageItems.feed(feedRows, feeds().myKey, sizes::size)
+        val feed = StorageItems.feed(feedRows, feeds().myKey, feedPhotoBytes(), sizes::size)
         feedRows.forEach { referenced += Feeds.mediaPaths(it.mediaPath, it.moreMedia, it.linkImagePath) }
         sizes.retain(referenced)
         sizes.save()
@@ -185,12 +185,15 @@ class StorageUsage(
      * (FeedRepository.deleteForeignMedia) – eigene Beiträge und die Kommentare darunter bleiben. Liefert die freigegebenen
      * Bytes; danach wird neu gezählt.
      */
+    /** Was von den Foto-Dateien des Feeds (Fotos in hoher Qualität) hier liegt, je Datei-ID. */
+    private suspend fun feedPhotoBytes(): Map<String, Long> = db.storage().feedPhotoBytes().associate { it.fileId to it.bytes }
+
     suspend fun deleteFeedMedia(): Long = withContext(Dispatchers.IO) {
         val freed = lock.withLock {
             val me = feeds().myKey
-            val before = StorageItems.feed(db.storage().feedMedia(), me, sizes::size).bytes
+            val before = StorageItems.feed(db.storage().feedMedia(), me, feedPhotoBytes(), sizes::size).bytes
             val posts = feeds().deleteForeignMedia()
-            val after = StorageItems.feed(db.storage().feedMedia(), me, sizes::size).bytes
+            val after = StorageItems.feed(db.storage().feedMedia(), me, feedPhotoBytes(), sizes::size).bytes
             sizes.save()
             Log.i(TAG, "Feed: $posts Beiträge anderer mit Medien gelöscht, ${before - after} Bytes frei")
             (before - after).coerceAtLeast(0)

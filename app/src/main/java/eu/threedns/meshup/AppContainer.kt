@@ -541,7 +541,10 @@ class AppContainer(val app: Application) {
     }
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
-    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository, appScope)
+    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository, appScope).also {
+        // Geplante Feed-Beiträge hängen am selben Wecker (data.ScheduledExtra).
+        feeds.planner = it
+    }
 
     /** Ende eigener Umfragen: Endstand zum Ende der Laufzeit (Wecker wie bei den geplanten Nachrichten). */
     val pollEnds = eu.threedns.meshup.data.PollEnds(app, db, repository, appScope)

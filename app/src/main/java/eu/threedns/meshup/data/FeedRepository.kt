@@ -9,12 +9,15 @@ import eu.threedns.meshup.data.db.FeedFollowState
 import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.data.db.FeedScheduledEntity
+import eu.threedns.meshup.data.db.FeedVoteEntity
 import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
 import eu.threedns.meshup.files.GifMedia
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.PreparationCancelledException
 import eu.threedns.meshup.files.PreparationProgress
 import eu.threedns.meshup.files.VideoPresets
 import eu.threedns.meshup.files.VideoTrim
@@ -22,6 +25,7 @@ import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.FeedAuthor
 import eu.threedns.meshup.mesh.protocol.FeedBoost
 import eu.threedns.meshup.mesh.protocol.FeedImage
+import eu.threedns.meshup.mesh.protocol.FeedPoll
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.FeedReactionCount
 import eu.threedns.meshup.mesh.protocol.FeedSignature
@@ -40,6 +44,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +56,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -63,6 +70,10 @@ import java.util.concurrent.ConcurrentHashMap
  * - **Kommentare** sind Beiträge mit [Payload.FeedPost.reply]: an die eigenen Follower und an den Verfasser des Beitrags; der
  *   reicht sie an seine Follower weiter, damit alle dieselbe Unterhaltung sehen.
  * - **Herzen** gehen nur an den Verfasser; er verteilt die Zahlen ([Payload.FeedStats]), nicht die Namen.
+ * - **Umfragen** ([Payload.FeedPost.poll]) ebenso: Die Stimme ([Payload.FeedVote]) geht nur an den Verfasser, er zählt und
+ *   verteilt die Zahlen je Antwort.
+ * - **Fotos in hoher Qualität** ([FeedPrefs.hqPhotos]): im Umschlag Vorschauen, die Fotos selbst als P2P-Dateien wie Videos.
+ * - **Geplante Beiträge** postet derselbe Wecker wie geplante Nachrichten ([ScheduledMessages], [ScheduledExtra]).
  */
 class FeedRepository(
     private val db: AppDatabase,
@@ -178,34 +189,190 @@ class FeedRepository(
         scope.launch(Dispatchers.IO) { runCatching { if (text.isBlank()) draftFile.delete() else draftFile.writeText(text.take(Feeds.MAX_TEXT)) } }
     }
 
-    private val scheduledFile = media.stateFile("feed-scheduled")
-    private val _scheduled = MutableStateFlow(FeedSchedule.decode(runCatching { scheduledFile.readText() }.getOrNull()))
+    // ---------------------------------------------------------------- Geplante Beiträge
 
-    /** Geplante Beiträge (nur Text), frühester zuerst. Gepostet wird, sobald die Zeit da ist und die App läuft. */
-    val scheduled: kotlinx.coroutines.flow.StateFlow<List<FeedSchedule.Item>> = _scheduled
+    /** Geplante Beiträge, die gerade gepostet werden – ihre Zeile bleibt bis zum Ende stehen ([startScheduled]). */
+    private val postingScheduled: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val postingJobs: MutableSet<Job> = ConcurrentHashMap.newKeySet()
 
-    fun schedule(text: String, at: Long) = setScheduled(_scheduled.value + FeedSchedule.Item(UUID.randomUUID().toString(), at, text.take(Feeds.MAX_TEXT)))
+    /** Was der Wecker der geplanten Nachrichten für den Feed mit erledigt ([ScheduledMessages.extra]). */
+    private val scheduledExtra = object : ScheduledExtra {
+        // Nie eine leere Liste in „NOT IN“: ein Eintrag, den es nicht gibt.
+        override suspend fun next(): Long? = feed.nextScheduled(postingScheduled.toList().ifEmpty { listOf("") }, FeedSchedule.MAX_ATTEMPTS)
 
-    fun cancelScheduled(id: String) = setScheduled(_scheduled.value.filter { it.id != id })
+        override suspend fun sendDue(now: Long): Int = feed.dueScheduled(now, FeedSchedule.MAX_ATTEMPTS).count { startScheduled(it) }
 
-    private fun setScheduled(list: List<FeedSchedule.Item>) {
-        val sorted = list.sortedBy { it.at }
-        _scheduled.value = sorted
-        scope.launch(Dispatchers.IO) { runCatching { scheduledFile.writeText(FeedSchedule.encode(sorted)) } }
+        override suspend fun awaitSending() {
+            postingJobs.toList().joinAll()
+        }
+
+        override suspend fun ids(): Set<String> = feed.scheduledIds().toHashSet()
+    }
+
+    /**
+     * Wecker und Kopien der geplanten Nachrichten: Derselbe Mechanismus postet die geplanten Beiträge – zum Zeitpunkt, auch
+     * wenn die App nicht läuft, und nach einem Neustart des Geräts (BootReceiver). Setzt der AppContainer.
+     */
+    var planner: ScheduledMessages? = null
+        set(value) {
+            field = value
+            value?.extra = scheduledExtra
+        }
+
+    /** Geplante Beiträge, der nächste zuerst – ohne die, die gerade gepostet werden. */
+    val scheduled: Flow<List<FeedScheduledEntity>> = feed.observeScheduled().map { list -> list.filter { it.id !in postingScheduled } }
+
+    /** Vorschaubild des ersten Fotos bzw. des Videos eines geplanten Beitrags (Pfad) oder null. */
+    fun scheduledThumb(id: String): String? = planner?.files?.thumbOf(id)?.takeIf { it.isFile }?.absolutePath
+
+    /**
+     * Beitrag für [at] planen: Text, dazu bis zu [Feeds.MAX_IMAGES] Fotos oder ein Video bzw. GIF ([video], [gif], [clip]) und
+     * auf Wunsch eine Umfrage ([pollOptions], Laufzeit [pollDays] Tage ab dem Posten, 0 = ohne Ende). Fotos und Video kommen
+     * als Kopie in den App-Speicher ([ScheduledFiles]) – die Quelle darf bis dahin weg sein. Liefert die ID oder null (nichts
+     * zu posten, Zeitpunkt ungültig); wirft, wenn sich eine Quelle nicht kopieren lässt.
+     */
+    suspend fun schedule(
+        text: String,
+        at: Long,
+        images: List<Uri> = emptyList(),
+        video: Uri? = null,
+        gif: Boolean = false,
+        clip: ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
+        pollOptions: List<String> = emptyList(),
+        pollDays: Int = 0,
+    ): String? {
+        val (body, spans) = Mentions.trimmed(text, mentions, Feeds.MAX_TEXT)
+        val picked = if (video != null) emptyList() else images.take(Feeds.MAX_IMAGES)
+        val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }
+        if (!FeedSchedule.valid(body, picked.size, video != null, options, at, System.currentTimeMillis())) return null
+        val id = UUID.randomUUID().toString()
+        val sources = picked.map { ScheduledFiles.Source(it, ScheduledMedia.IMAGE) } +
+            listOfNotNull(video?.let { ScheduledFiles.Source(it, if (gif) ScheduledMedia.IMAGE else ScheduledMedia.VIDEO) })
+        val files = planner?.files
+        if (sources.isNotEmpty() && files == null) return null
+        val parts = if (files == null || sources.isEmpty()) emptyList() else files.copyIn(id, sources)
+        val content = FeedSchedule.Content(
+            images = if (video == null) parts.map { it.file } else emptyList(),
+            video = if (video != null) parts.firstOrNull()?.file else null,
+            gif = gif && video != null,
+            clipStartMs = clip?.startMs.takeIf { video != null && !gif },
+            clipEndMs = clip?.endMs.takeIf { video != null && !gif },
+            pollOptions = options,
+            pollDays = pollDays.coerceIn(0, 30),
+            mentions = Mentions.encode(spans),
+        )
+        try {
+            feed.upsertScheduled(FeedScheduledEntity(id, at, System.currentTimeMillis(), body, FeedSchedule.encode(content)))
+        } catch (e: Exception) {
+            files?.delete(id)
+            throw e
+        }
+        planner?.arm()
+        return id
+    }
+
+    /** Geplanten Beitrag löschen samt seinen Kopien – nicht mehr, wenn er gerade gepostet wird. */
+    suspend fun cancelScheduled(id: String) {
+        if (id in postingScheduled) return
+        feed.deleteScheduled(id)
+        planner?.files?.delete(id)
+        planner?.arm()
+    }
+
+    /** Geplanten Beitrag sofort posten („Jetzt posten“) – auch einen, der von selbst nicht mehr versucht wird. Liefert, ob begonnen. */
+    suspend fun postScheduledNow(id: String): Boolean {
+        val item = feed.scheduled(id) ?: return false
+        val started = startScheduled(item)
+        planner?.arm()
+        return started
+    }
+
+    /**
+     * Posten anstoßen – nur einmal je Beitrag ([postingScheduled]). Die Zeile bleibt stehen, bis der Beitrag gepostet ist: Endet
+     * der Prozess mittendrin (ein Video braucht Minuten), ist er beim nächsten Start noch da; der Versuch wird vorher gezählt.
+     */
+    private suspend fun startScheduled(item: FeedScheduledEntity): Boolean {
+        if (!postingScheduled.add(item.id)) return false
+        if (runCatching { feed.setScheduledAttempts(item.id, item.attempts + 1) }.getOrDefault(0) == 0) {
+            postingScheduled -= item.id
+            return false
+        }
+        // Ohne Medien gleich hier: Der Wecker (und der BootReceiver) wartet darauf, bevor Android die App wieder einfriert.
+        if (!FeedSchedule.decode(item.content).hasMedia) {
+            finishScheduled(item)
+            return true
+        }
+        // Fotos verkleinern und Videos umwandeln dauert: im Hintergrund weiter ([ScheduledExtra.awaitSending]; Videos unter
+        // dem Vordergrunddienst des Vorbereitens).
+        val job = scope.launch { finishScheduled(item) }
+        postingJobs += job
+        job.invokeOnCompletion {
+            postingJobs -= job
+            // Auch wenn der Job nie lief (Scope schon beendet): Merker freigeben, die Zeile bleibt dann fällig.
+            postingScheduled -= item.id
+        }
+        return true
+    }
+
+    private suspend fun finishScheduled(item: FeedScheduledEntity) {
+        try {
+            postScheduled(item)
+        } finally {
+            withContext(NonCancellable) {
+                postingScheduled -= item.id
+                // Blieb die Zeile stehen (Fehler), zeigt die Liste sie wieder – die Abfrage meldet sich nur bei einer Änderung.
+                runCatching { feed.touchScheduled(item.id) }
+                runCatching { planner?.arm() }
+                planner?.onSent?.invoke()
+            }
+        }
+    }
+
+    /** Einen geplanten Beitrag posten, wie er sofort gepostet würde; danach sind Zeile und Kopien weg. */
+    private suspend fun postScheduled(item: FeedScheduledEntity) {
+        val content = FeedSchedule.decode(item.content)
+        val files = planner?.files
+        fun copy(name: String): Uri? =
+            files?.dirOf(item.id)?.takeIf { '/' !in name && !name.startsWith(".") }?.let { File(it, name) }?.takeIf { it.isFile }?.let { Uri.fromFile(it) }
+        try {
+            val poll = if (content.hasPoll) Feeds.newPoll(content.pollOptions, content.pollDays, System.currentTimeMillis()) else null
+            val mentions = Mentions.decode(content.mentions)
+            val video = content.video?.let { copy(it) }
+            // Fehlt die Kopie (etwa ein Backup ohne Medien wiederhergestellt), geht, was noch da ist.
+            when {
+                video != null && content.gif -> postGif(item.text, video, mentions = mentions, poll = poll)
+                video != null -> postVideo(item.text, video, clip = content.clip, mentions = mentions, poll = poll)
+                else -> post(item.text, content.images.mapNotNull { copy(it) }, mentions = mentions, poll = poll)
+            }
+        } catch (e: PreparationCancelledException) {
+            // „Abbrechen“ in der Benachrichtigung: nicht von selbst erneut – er bleibt mit „Jetzt posten“ in der Liste.
+            Log.i(TAG, "Geplanter Beitrag abgebrochen")
+            runCatching { feed.setScheduledAttempts(item.id, FeedSchedule.MAX_ATTEMPTS) }
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Geplanter Beitrag nicht gepostet (Versuch ${item.attempts + 1})", e)
+            return
+        }
+        withContext(NonCancellable) {
+            runCatching { feed.deleteScheduled(item.id) }.onFailure { Log.w(TAG, "Geplanter Beitrag nicht ausgetragen", it) }
+            files?.delete(item.id)
+        }
     }
 
     init {
-        // Fällige geplante Beiträge posten – beim Start und danach jede Minute, solange die App läuft.
-        scope.launch {
-            while (true) {
+        // Frühere Ablage (Datei „feed-scheduled“, nur Text) einmal in die Tabelle übernehmen.
+        scope.launch(Dispatchers.IO) {
+            val file = media.stateFile("feed-scheduled")
+            if (!file.isFile) return@launch
+            runCatching {
                 val now = System.currentTimeMillis()
-                val due = _scheduled.value.filter { it.at <= now }
-                if (due.isNotEmpty()) {
-                    setScheduled(_scheduled.value - due.toSet())
-                    due.forEach { item -> runCatching { post(item.text) }.onFailure { Log.w(TAG, "Geplanter Beitrag nicht gepostet", it) } }
-                }
-                delay(60_000)
-            }
+                FeedSchedule.decodeLegacy(file.readText()).forEach { feed.upsertScheduled(FeedScheduledEntity(it.id, it.at, now, it.text.take(Feeds.MAX_TEXT))) }
+                file.delete()
+                planner?.arm()
+            }.onFailure { Log.w(TAG, "Geplante Beiträge nicht übernommen", it) }
         }
     }
 
@@ -269,6 +436,13 @@ class FeedRepository(
         quote: FeedRef? = null,
         /** Erwähnungen im [text] (Bereiche im ungekürzten Text); erwähnt bleibt nur, wer mir folgt – die anderen bleiben Text. */
         mentions: List<Mention> = emptyList(),
+        /** Umfrage am Beitrag ([Feeds.newPoll]); die Frage ist der [text] – ohne Text und an Kommentaren gibt es keine. */
+        poll: FeedPoll? = null,
+        /**
+         * Fotos als eigene Dateien in hoher Qualität (P2P wie Videos), im Umschlag nur je eine Vorschau; Vorgabe: die
+         * Einstellung „Fotos in hoher Qualität“ ([FeedPrefs.hqPhotos]).
+         */
+        highQuality: Boolean = prefs.value.hqPhotos,
     ): String? {
         // [quote]: Antwort auf diesen Kommentar – nur unter einem Beitrag.
         val answered = quote.takeIf { reply != null }
@@ -277,15 +451,21 @@ class FeedRepository(
         val audience = followers().toSet()
         val mentioned = if (body == null) emptyList() else Mentions.clean(spans.filter { it.id != Mention.ALL && it.id in audience }, body, Feeds.MAX_MENTIONS)
         val picked = images.take(Feeds.MAX_IMAGES)
-        val limit = Feeds.imageLimit(picked.size)
-        val encoded = withContext(Dispatchers.Default) { picked.map { uri -> media.encodeForMessage(uri, fits = { it.bytes.size <= limit }) } }
+        // Hohe Qualität: Im Umschlag reist je Foto nur eine kleine Vorschau, das Foto selbst als Datei ([preparePhotos]).
+        val hq = highQuality && picked.isNotEmpty()
+        val limit = if (hq) Feeds.PREVIEW_LIMIT else Feeds.imageLimit(picked.size)
+        val encoded = withContext(Dispatchers.Default) {
+            picked.map { uri -> media.encodeForMessage(uri, if (hq) MediaQuality.LOW else MediaQuality.MEDIUM, fits = { it.bytes.size <= limit }) }
+        }
         if (body == null && encoded.isEmpty()) return null
+        val question = pollFor(poll, body, reply)
         val preview = linkFor(body, link)
         val id = UUID.randomUUID().toString()
+        val offers = if (hq) preparePhotos(id, picked) else emptyList()
         val now = System.currentTimeMillis()
         val first = encoded.firstOrNull()
         val more = encoded.drop(1)
-        val auth = signOwn(FeedAuth.message(myKey, id, now, body, encoded.map { it.bytes }, null, reply, answered))
+        val auth = signOwn(FeedAuth.message(myKey, id, now, body, encoded.map { it.bytes }, null, reply, answered, question, offers))
         val entity = FeedPostEntity(
             authorKey = myKey,
             id = id,
@@ -308,11 +488,15 @@ class FeedRepository(
             quoteId = answered?.id,
             mentions = Mentions.encode(mentioned),
             tags = Feeds.encodeTags(Feeds.tags(body)),
+            pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
+            pollEndsAt = question?.endsAt ?: 0,
+            photoFiles = Feeds.encodeFiles(offers.map { it.fileId.toHex() }),
         )
         feed.insert(entity)
         val payload = Payload.FeedPost(
             id, now, body, image = first?.bytes, width = entity.width, height = entity.height, link = preview, reply = reply,
             images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered, auth = auth, mentions = mentioned,
+            poll = question, photos = offers,
         )
         distribute(id, payload, extra = listOfNotNull(reply?.author))
         if (reply != null) commented(reply)
@@ -331,8 +515,33 @@ class FeedRepository(
         quote: FeedRef? = null,
         clip: ClipRange? = null,
         mentions: List<Mention> = emptyList(),
+        /** Umfrage am Beitrag (wie bei [post]). */
+        poll: FeedPoll? = null,
     ): String? = prep.item(PreparationProgress.Kind.VIDEO, null) { report ->
-        prepareVideo(text, uri, reply, quote.takeIf { reply != null }, clip, mentions, report)
+        prepareVideo(text, uri, reply, quote.takeIf { reply != null }, clip, mentions, poll, report)
+    }
+
+    /** Die Umfrage, wie sie mitgeht: nur brauchbar ([Feeds.validPoll]), nur mit Frage ([body]) und nicht an einem Kommentar. */
+    private fun pollFor(poll: FeedPoll?, body: String?, reply: FeedRef?): FeedPoll? = Feeds.validPoll(poll).takeIf { body != null && reply == null }
+
+    /**
+     * „Fotos in hoher Qualität“: jedes Foto wie „Hoch“ im Chat (2560 px, MediaFiles.encodeForMessage) als P2P-Datei anbieten –
+     * in der Reihenfolge der Fotos. Scheitert eins, bleibt von den anderen nichts liegen.
+     */
+    private suspend fun preparePhotos(id: String, uris: List<Uri>): List<FileOffer> {
+        val done = ArrayList<FileOffer>()
+        try {
+            uris.forEachIndexed { i, uri ->
+                val full = withContext(Dispatchers.Default) { media.encodeForMessage(uri, MediaQuality.HIGH) }
+                done += transfers()
+                    .prepareOutgoing(full.bytes.inputStream(), "Feed_${id.take(8)}_${i + 1}.jpg", "image/jpeg", full.bytes.size.toLong(), Feeds.envelopeTag(id))
+                    .copy(width = full.width, height = full.height)
+            }
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { done.forEach { offer -> runCatching { transfers().delete(offer.fileId.toHex()) } } }
+            throw e
+        }
+        return done
     }
 
     /** Text und Erwähnungen eines neuen eigenen Beitrags: gekürzt, erwähnt bleibt nur, wer mir folgt. */
@@ -348,9 +557,19 @@ class FeedRepository(
      * mit dem ersten Bild als Vorschau – sie läuft bei den Empfängern in Schleife wie im Chat. Ist [uri] gar keine Animation
      * (oder zu groß), geht sie als gewöhnliches Foto.
      */
-    suspend fun postGif(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null, mentions: List<Mention> = emptyList()): String? {
+    suspend fun postGif(
+        text: String?,
+        uri: Uri,
+        reply: FeedRef? = null,
+        quote: FeedRef? = null,
+        mentions: List<Mention> = emptyList(),
+        /** Umfrage am Beitrag (wie bei [post]). */
+        poll: FeedPoll? = null,
+    ): String? {
         val bytes = withContext(Dispatchers.IO) { media.readBytes(uri, GifMedia.MAX_ANIMATED_BYTES) }
-        if (bytes == null || !GifMedia.looksAnimated(bytes.copyOf(minOf(bytes.size, 64)))) return post(text, listOf(uri), reply = reply, quote = quote, mentions = mentions)
+        if (bytes == null || !GifMedia.looksAnimated(bytes.copyOf(minOf(bytes.size, 64)))) {
+            return post(text, listOf(uri), reply = reply, quote = quote, mentions = mentions, poll = poll)
+        }
         val answered = quote.takeIf { reply != null }
         val id = UUID.randomUUID().toString()
         val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(uri, GifMedia.MIME) }
@@ -358,8 +577,9 @@ class FeedRepository(
             .copy(thumbnail = thumb?.first, width = thumb?.second?.first ?: 0, height = thumb?.second?.second ?: 0)
         val (body, mentioned) = textAndMentions(text, mentions)
         val preview = linkFor(body, null)
+        val question = pollFor(poll, body, reply)
         val now = System.currentTimeMillis()
-        val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, answered))
+        val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, answered, question))
         feed.insert(
             FeedPostEntity(
                 authorKey = myKey,
@@ -383,10 +603,12 @@ class FeedRepository(
                 quoteId = answered?.id,
                 mentions = Mentions.encode(mentioned),
                 tags = Feeds.encodeTags(Feeds.tags(body)),
+                pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
+                pollEndsAt = question?.endsAt ?: 0,
             ),
         )
         distribute(
-            id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth, mentions = mentioned),
+            id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth, mentions = mentioned, poll = question),
             extra = listOfNotNull(reply?.author),
         )
         if (reply != null) commented(reply)
@@ -400,6 +622,7 @@ class FeedRepository(
         quote: FeedRef?,
         requested: ClipRange?,
         mentions: List<Mention>,
+        poll: FeedPoll?,
         report: (Float) -> Unit,
     ): String? {
         val onProgress = { p: Float -> report(p * 0.95f) }
@@ -431,8 +654,9 @@ class FeedRepository(
             )
             val (body, mentioned) = textAndMentions(text, mentions)
             val preview = linkFor(body, null)
+            val question = pollFor(poll, body, reply)
             val now = System.currentTimeMillis()
-            val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, quote))
+            val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, quote, question))
             val entity = FeedPostEntity(
                 authorKey = myKey,
                 id = id,
@@ -456,10 +680,12 @@ class FeedRepository(
                 quoteId = quote?.id,
                 mentions = Mentions.encode(mentioned),
                 tags = Feeds.encodeTags(Feeds.tags(body)),
+                pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
+                pollEndsAt = question?.endsAt ?: 0,
             )
             feed.insert(entity)
             distribute(
-                id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth, mentions = mentioned),
+                id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth, mentions = mentioned, poll = question),
                 extra = listOfNotNull(reply?.author),
             )
             if (reply != null) commented(reply)
@@ -490,6 +716,38 @@ class FeedRepository(
         )
     }
 
+    /**
+     * Datei-Angebote der Fotos von [post] in hoher Qualität, wie sie signiert wurden – aus dem, was hier gespeichert ist. Leer =
+     * der Beitrag hat keine; null = eine Datei fehlt bzw. liegt (mit [complete]) hier noch nicht ganz.
+     */
+    private suspend fun photoOffers(post: FeedPostEntity, complete: Boolean): List<FileOffer>? =
+        Feeds.decodeFiles(post.photoFiles).map { id ->
+            val f = db.files().get(id)?.takeIf { !complete || it.complete } ?: return null
+            FileOffer(fileId = f.fileId.hexToBytes(), name = f.name, mime = f.mime, size = f.size, chunkSize = f.chunkSize, key = f.key, hashes = f.hashes)
+        }
+
+    /**
+     * Datei-Angebote der Fotos eines empfangenen Beitrags übernehmen: Sie laden nach den Regeln für Fotos (files.AutoDownload,
+     * wie im Chat), sonst beim Öffnen. Liefert FeedPostEntity.photoFiles; null = eins taugt nicht – dann keins.
+     */
+    private suspend fun registerPhotos(offers: List<FileOffer>, postId: String): String? {
+        val ids = ArrayList<String>()
+        for (offer in offers) {
+            val id = transfers().registerIncoming(offer.copy(thumbnail = null), Feeds.envelopeTag(postId), autoDownload = true)
+            if (id == null) {
+                releasePhotos(ids)
+                return null
+            }
+            ids += id
+        }
+        return Feeds.encodeFiles(ids)
+    }
+
+    /** Foto-Dateien freigeben, die kein Beitrag (auch kein geteiltes Abbild) mehr zeigt. */
+    private suspend fun releasePhotos(ids: List<String>) {
+        ids.forEach { id -> if (feed.countByPhoto("%$id%") == 0 && feed.countByFile(id) == 0) transfers().delete(id) }
+    }
+
     /** Weitere Fotos eines Beitrags ablegen (FeedPostEntity.moreMedia). */
     private fun saveMore(author: String, id: String, images: List<FeedImage>): String? = Feeds.encodeMedia(
         images.take(Feeds.MAX_IMAGES - 1).filter { it.bytes.size <= MediaFiles.MAX_IMAGE_BYTES * 2 }.mapIndexed { i, img ->
@@ -507,6 +765,9 @@ class FeedRepository(
         if (post.targetAuthor == myKey || post.isReply) return null
         // Ein Video lässt sich nur teilen, wenn es hier ganz liegt – wer teilt, hält die Blöcke für seine Follower bereit.
         val file = if (post.fileId != null) videoOffer(post) ?: return null else null
+        // Ebenso Fotos in hoher Qualität: Die Dateien müssen hier ganz liegen.
+        val photos = photoOffers(post, complete = true) ?: return null
+        val poll = Feeds.pollOf(post.pollOptions, post.pollEndsAt)
         // Ohne die Signatur des Verfassers nähme niemand das Abbild an (Beiträge aus der Zeit vor den Signaturen).
         val origAuth = FeedAuth.decode(post.auth) ?: return null
         val origSentAt = post.sentAt
@@ -540,7 +801,7 @@ class FeedRepository(
         val link = entity.linkUrl?.let { LinkPreviewInfo(it, entity.linkTitle, entity.linkDescription, linkImage) }
         val payload = Payload.FeedPost(
             id, now, note,
-            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth, thumbOf(post.targetAuthor)),
+            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth, thumbOf(post.targetAuthor), poll, photos),
         )
         distribute(id, payload)
         return id
@@ -563,7 +824,7 @@ class FeedRepository(
         val post = feed.get(myKey, id)?.takeIf { !it.isBoost } ?: return false
         val (body, mentioned) = textAndMentions(text, mentions)
         val encoded = Mentions.encode(mentioned)
-        if (body == post.text && encoded == post.mentions || body == null && post.mediaPath == null && post.fileId == null) return false
+        if (body == post.text && encoded == post.mentions || body == null && !Feeds.canLoseText(post)) return false
         val at = Feeds.nextAt(post.editedAt, System.currentTimeMillis())
         val auth = signOwn(messageOf(post, body))
         if (feed.setText(myKey, id, body, FeedAuth.encode(auth), at, encoded, Feeds.encodeTags(Feeds.tags(body))) == 0) return false
@@ -587,7 +848,10 @@ class FeedRepository(
         val reply = post.replyId?.let { FeedRef(post.replyAuthor ?: return@let null, it) }
         val quote = post.quoteId?.let { FeedRef(post.quoteAuthor ?: return@let null, it) }
         val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at
-        return FeedAuth.message(post.authorKey, post.id, sentAt, text, images, videoOffer(post), reply, quote)
+        return FeedAuth.message(
+            post.authorKey, post.id, sentAt, text, images, videoOffer(post), reply, quote,
+            Feeds.pollOf(post.pollOptions, post.pollEndsAt), photoOffers(post, complete = false).orEmpty(),
+        )
     }
 
     /** [sender] hat einen eigenen Beitrag bearbeitet – oder reicht die Änderung eines Kommentars unter seinem Beitrag weiter. */
@@ -597,7 +861,7 @@ class FeedRepository(
         if (!Feeds.validKey(author) || author == myKey) return
         val post = feed.get(author, p.id)?.takeIf { !it.isBoost && p.at > it.editedAt } ?: return
         val text = Feeds.cleanText(p.text)
-        if (text == null && post.mediaPath == null && post.fileId == null) return
+        if (text == null && !Feeds.canLoseText(post)) return
         val valid = withContext(Dispatchers.Default) { FeedAuth.verify(author, p.auth, messageOf(post, p.text), isRevokedDevice) }
         // Weitergereicht (nicht vom Verfasser selbst): nur unter einem Beitrag des Weiterreichenden und nur mit gültiger Signatur.
         if (author != sender && (!valid || post.replyAuthor != sender)) return
@@ -690,6 +954,66 @@ class FeedRepository(
         }
         outbox.announce(outbox.seal(target.author, payload, messageId = Feeds.envelopeTag(target.id)))
         syncOwn(target.author, payload)
+    }
+
+    // ---------------------------------------------------------------- Umfragen
+
+    /**
+     * In der Umfrage an [post] abstimmen (bei einem geteilten am Original): Antwort [option] (ab 0) wählen bzw. – null – die
+     * eigene Stimme zurücknehmen. Je Konto gilt eine Stimme; eine andere Antwort ersetzt die bisherige. Die Stimme geht nur an
+     * den Verfasser, der zählt und die Zahlen verteilt; am eigenen Beitrag zählt dieses Gerät selbst. Nach dem Ende geht nichts
+     * mehr. Liefert, ob sich etwas geändert hat.
+     */
+    suspend fun vote(post: FeedPostEntity, option: Int?): Boolean {
+        val target = Feeds.target(post)
+        val choice = option ?: Feeds.NO_VOTE
+        val own = target.author == myKey
+        val now = System.currentTimeMillis()
+        val payload = lock.withLock {
+            val current = (if (own) feed.get(myKey, target.id) else feed.get(post.authorKey, post.id)) ?: return false
+            val options = Feeds.decodeOptions(current.pollOptions).size
+            if (current.myVote == choice || !Feeds.acceptVote(choice, options, current.pollEndsAt, now)) return false
+            val at = Feeds.nextAt(current.votedAt, now)
+            feed.setVote(target.author, target.id, choice, at)
+            if (own) {
+                feed.upsertVote(FeedVoteEntity(target.id, myKey, choice, at))
+            } else {
+                // Sofort sichtbar, bis der Stand des Verfassers kommt.
+                val shown = Feeds.switchVote(Feeds.decodeCounts(current.pollCounts, options), current.myVote, choice)
+                feed.showPollCounts(target.author, target.id, Feeds.encodeCounts(shown))
+            }
+            Payload.FeedVote(target.author, target.id, choice, at)
+        }
+        if (own) recount(target.id) else outbox.announce(outbox.seal(target.author, payload, messageId = Feeds.envelopeTag(target.id)))
+        syncOwn(target.author, payload)
+        return true
+    }
+
+    /** Stimme von [sender] in der Umfrage an einem meiner Beiträge – nur, solange sie läuft. */
+    suspend fun receiveVote(sender: String, p: Payload.FeedVote) {
+        if (p.author != myKey || !Feeds.validId(p.id) || identities.isMine(sender) || contacts.get(sender)?.blocked == true) return
+        lock.withLock {
+            val post = feed.get(myKey, p.id) ?: return
+            if (!Feeds.acceptVote(p.option, Feeds.decodeOptions(post.pollOptions).size, post.pollEndsAt, System.currentTimeMillis())) return
+            if (!Feeds.newer(p.at, feed.vote(p.id, sender)?.at ?: 0)) return
+            feed.upsertVote(FeedVoteEntity(p.id, sender, p.option, p.at))
+        }
+        recount(p.id)
+    }
+
+    /** Anderswo abgestimmt bzw. die Stimme zurückgenommen. */
+    suspend fun receiveOwnVote(p: Payload.FeedVote) {
+        if (!Feeds.validKey(p.author) || !Feeds.validId(p.id) || p.at <= 0 || p.option < Feeds.NO_VOTE || p.option >= Feeds.MAX_POLL_OPTIONS) return
+        feed.setVote(p.author, p.id, p.option, p.at)
+        // Am eigenen Beitrag zählt die eigene Stimme wie die der anderen mit.
+        if (p.author != myKey) return
+        lock.withLock {
+            val post = feed.get(myKey, p.id) ?: return
+            if (p.option >= Feeds.decodeOptions(post.pollOptions).size) return
+            if (!Feeds.newer(p.at, feed.vote(p.id, myKey)?.at ?: 0)) return
+            feed.upsertVote(FeedVoteEntity(p.id, myKey, p.option, p.at))
+        }
+        recount(p.id)
     }
 
     // ---------------------------------------------------------------- Folgen
@@ -896,9 +1220,12 @@ class FeedRepository(
         val signedBy = boost?.author ?: author
         val signature = if (boost != null) boost.auth else p.auth
         val message = if (boost != null) {
-            FeedAuth.message(boost.author, boost.id, boost.sentAt, boost.text, listOfNotNull(boost.image) + boost.images.map { it.bytes }, boost.file, null, null)
+            FeedAuth.message(
+                boost.author, boost.id, boost.sentAt, boost.text, listOfNotNull(boost.image) + boost.images.map { it.bytes }, boost.file, null, null,
+                boost.poll, boost.photos,
+            )
         } else {
-            FeedAuth.message(author, p.id, p.sentAt, p.text, listOfNotNull(p.image) + p.images.map { it.bytes }, p.file, p.reply, p.quote)
+            FeedAuth.message(author, p.id, p.sentAt, p.text, listOfNotNull(p.image) + p.images.map { it.bytes }, p.file, p.reply, p.quote, p.poll, p.photos)
         }
         val valid = signedBy == myKey && boost == null && via == null && author == myKey ||
             withContext(Dispatchers.Default) { FeedAuth.verify(signedBy, signature, message, isRevokedDevice) }
@@ -918,6 +1245,13 @@ class FeedRepository(
         val mediaPath = imageBytes?.let { media.saveMessageImage(fileName(author, p.id), it) }
             ?: offer?.takeIf { fileId != null }?.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail(fileName(author, p.id), it) }
         val linkImagePath = link?.image?.let { media.saveLinkImage(fileName(author, p.id), it) }
+        // Fotos in hoher Qualität: genau ein Angebot je Foto, sonst bleiben die Fotos aus dem Umschlag alles.
+        val offers = if (boost != null) boost.photos else p.photos
+        val imageCount = if (imageBytes != null) 1 + Feeds.decodeMedia(moreMedia).size else 0
+        val photoFiles = if (Feeds.photoOffersFit(offers, imageCount)) registerPhotos(offers, p.id) else null
+        // Umfrage: nur mit Frage und nicht an Kommentaren. An einem Abbild gilt, was hier zum Original schon bekannt ist.
+        val poll = Feeds.validPoll(if (boost != null) boost.poll else p.poll).takeIf { text != null && p.reply == null }
+        val known = if (boost != null && poll != null) resolve(boost.author, boost.id)?.takeIf { it.pollOptions != null } else null
         val entity = FeedPostEntity(
             authorKey = author,
             id = p.id,
@@ -950,11 +1284,18 @@ class FeedRepository(
             // Nur am Beitrag selbst – ein Abbild trägt keine (sie wären dort nicht geprüft).
             mentions = if (boost == null) Mentions.encode(Mentions.clean(p.mentions.filter { it.id != Mention.ALL }, text, Feeds.MAX_MENTIONS)) else null,
             tags = Feeds.encodeTags(Feeds.tags(text)),
+            pollOptions = Feeds.encodeOptions(poll?.options.orEmpty()),
+            pollEndsAt = poll?.endsAt ?: 0,
+            pollCounts = known?.pollCounts,
+            myVote = known?.myVote ?: Feeds.NO_VOTE,
+            votedAt = known?.votedAt ?: 0,
+            photoFiles = photoFiles,
         )
         if (feed.insert(entity) == -1L) {
             media.delete(mediaPath)
             media.delete(linkImagePath)
             Feeds.decodeMedia(moreMedia).forEach { media.delete(it.path) }
+            releasePhotos(Feeds.decodeFiles(photoFiles))
             return null
         }
         // Verfasser, der hier kein Kontakt ist: Name und kleines Profilbild vom Teilenden bzw. Weiterreichenden merken.
@@ -985,7 +1326,13 @@ class FeedRepository(
             .ifEmpty { listOfNotNull((Feeds.DEFAULT_REACTION to p.likes.coerceIn(0, MAX_COUNT)).takeIf { it.second > 0 }) }
         val likes = counts.sumOf { it.second }.coerceIn(0, MAX_COUNT)
         val reactions = Feeds.encodeReactions(counts)
-        feed.get(sender, p.id)?.takeIf { p.at > it.statsAt }?.let { feed.setStats(sender, p.id, likes, replies, reactions, p.at) }
+        // Umfrage: Stimmen je Antwort; ohne Angabe (keine Umfrage, ältere Version) bleibt der Stand, wie er ist.
+        val votes = Feeds.encodeCounts(p.votes.take(Feeds.MAX_POLL_OPTIONS).map { it.coerceIn(0, MAX_COUNT) })
+        feed.get(sender, p.id)?.takeIf { p.at > it.statsAt }?.let {
+            feed.setStats(sender, p.id, likes, replies, reactions, p.at)
+            if (votes != null) feed.setPollCounts(sender, p.id, votes)
+        }
+        if (votes != null) feed.setBoostPollCounts(sender, p.id, votes, p.at)
         feed.setBoostStats(sender, p.id, likes, replies, reactions, p.at)
     }
 
@@ -1056,9 +1403,16 @@ class FeedRepository(
         val likes = counts.sumOf { it.second }
         val reactions = Feeds.encodeReactions(counts)
         val replies = feed.countReplies(myKey, id)
-        if (likes == post.likes && replies == post.replies && reactions == post.reactions) return
+        val options = Feeds.decodeOptions(post.pollOptions).size
+        val votes = if (options > 0) Feeds.encodeCounts(Feeds.tally(options, feed.votes(id))) else null
+        if (likes == post.likes && replies == post.replies && reactions == post.reactions && votes == post.pollCounts) return
         val at = Feeds.nextAt(post.statsAt, System.currentTimeMillis())
         feed.setStats(myKey, id, likes, replies, reactions, at)
+        if (options > 0) {
+            feed.setPollCounts(myKey, id, votes)
+            // Auch an Abbildern meines Beitrags, die andere geteilt haben und die hier liegen.
+            feed.setBoostPollCounts(myKey, id, votes, Long.MAX_VALUE)
+        }
         if (!identities.local.isPrimary) return
         pendingStats[id]?.cancel()
         pendingStats[id] = scope.launch {
@@ -1067,8 +1421,10 @@ class FeedRepository(
             pendingStats.remove(id)
             val now = feed.get(myKey, id) ?: return@launch
             val targets = followers().filterNot { identities.isMine(it) }
+            val answers = Feeds.decodeOptions(now.pollOptions).size
             val stats = Payload.FeedStats(
                 id, now.likes, now.replies, now.statsAt, Feeds.decodeReactions(now.reactions).map { FeedReactionCount(it.first, it.second) },
+                votes = if (answers > 0) Feeds.decodeCounts(now.pollCounts, answers) else emptyList(),
             )
             runCatching { outbox.announce(outbox.sealToChat(null, targets, stats, messageId = Feeds.envelopeTag(id)).all) }
                 .onFailure { Log.w(TAG, "Stand von ${id.take(8)} nicht verteilt", it) }
@@ -1125,19 +1481,23 @@ class FeedRepository(
         val image = media.read(post.mediaPath).takeIf { post.fileId == null }
         val link = post.linkUrl?.let { LinkPreviewInfo(it, post.linkTitle, post.linkDescription, media.read(post.linkImagePath)) }
         val more = readMore(post)
+        // In hoher Qualität gehen auch beim Nachliefern nur Vorschau und Angebot mit – die Datei holt sich, wer sie ansieht.
+        val photos = photoOffers(post, complete = false).orEmpty()
+        val poll = Feeds.pollOf(post.pollOptions, post.pollEndsAt)
         if (post.isBoost) {
             val boost = FeedBoost(
                 post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.sentAt.takeIf { it > 0 } ?: post.boostAt, post.text, image, post.width,
-                post.height, link, more, file, FeedAuth.decode(post.auth), thumbOf(post.boostAuthor!!),
+                post.height, link, more, file, FeedAuth.decode(post.auth), thumbOf(post.boostAuthor), poll, photos,
             )
             return Payload.FeedPost(post.id, post.at, post.comment, boost = boost)
         }
         // Eigene Beiträge aus der Zeit vor den Signaturen bekommen ihre jetzt (die Zeit von damals bleibt).
         val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at
         val auth = FeedAuth.decode(post.auth)
-            ?: signOwn(FeedAuth.message(myKey, post.id, sentAt, post.text, listOfNotNull(image) + more.map { it.bytes }, file, null, null))
+            ?: signOwn(FeedAuth.message(myKey, post.id, sentAt, post.text, listOfNotNull(image) + more.map { it.bytes }, file, null, null, poll, photos))
         return Payload.FeedPost(
             post.id, sentAt, post.text, image = image, width = post.width, height = post.height, link = link, images = more, file = file, auth = auth,
+            poll = poll, photos = photos,
         )
     }
 
@@ -1157,8 +1517,11 @@ class FeedRepository(
             }
             // Das Video geht erst mit dem letzten Beitrag, der es zeigt (geteilte Abbilder nutzen dieselbe Datei).
             p.fileId?.let { if (feed.countByFile(it) == 0) transfers().delete(it) }
+            // Ebenso die Fotos in hoher Qualität.
+            releasePhotos(Feeds.decodeFiles(p.photoFiles))
             if (p.authorKey == myKey) {
                 feed.deleteLikes(p.id)
+                feed.deleteVotes(p.id)
                 // Kommentare unter einem eigenen Beitrag gehen mit.
                 remove(feed.replies(myKey, p.id))
             }

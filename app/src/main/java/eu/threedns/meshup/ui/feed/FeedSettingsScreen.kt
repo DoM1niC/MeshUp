@@ -72,6 +72,10 @@ fun FeedSettingsScreen() {
                 SettingsSwitch(stringResource(R.string.feed_autoplay), stringResource(R.string.feed_autoplay_sub), prefs.autoplayVideos) { on ->
                     vm.setPrefs { it.copy(autoplayVideos = on) }
                 }
+                // Standard aus: Dann passen alle Fotos in den Umschlag und kommen auch über das Postfach eines Mesh-Nodes an.
+                SettingsSwitch(stringResource(R.string.feed_hq), stringResource(R.string.feed_hq_sub), prefs.hqPhotos) { on ->
+                    vm.setPrefs { it.copy(hqPhotos = on) }
+                }
             }
             SettingsGroup(stringResource(R.string.feed_notif_channel)) {
                 SettingsSwitch(stringResource(R.string.feed_notify_followers), null, prefs.notifyFollowers) { on -> vm.setPrefs { it.copy(notifyFollowers = on) } }

@@ -26,6 +26,9 @@ object Scheduling {
     /** Zeitpunkt in der Zukunft und nicht absurd weit weg? */
     fun isValid(at: Long, now: Long): Boolean = at > now && at - now <= MAX_AHEAD_MS
 
+    /** Der frühere von zwei Zeitpunkten (null = keiner) – der eine Wecker gilt Nachrichten und Feed-Beiträgen. */
+    fun earliest(a: Long?, b: Long?): Long? = if (a == null) b else if (b == null) a else minOf(a, b)
+
     /** Wie der Wecker gestellt wird. */
     enum class Alarm {
         /** setExactAndAllowWhileIdle: pünktlich, auch im Ruhemodus (Android < 12 oder erlaubt). */

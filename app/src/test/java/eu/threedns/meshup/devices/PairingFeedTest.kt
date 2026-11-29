@@ -115,6 +115,37 @@ class PairingFeedTest {
     }
 
     @Test
+    fun `Fotos in hoher Qualität, Stimmen und Geplantes`() {
+        val photo1 = "0a".repeat(16)
+        val photo2 = "0b".repeat(16)
+        val gone = "0c".repeat(16)
+        // Eigener Beitrag mit Umfrage und zwei Fotos in hoher Qualität; ein alter fremder Beitrag mit einem, der wegfällt.
+        post(me, "own1", at = 10, mediaPath = "/f/media/own1.jpg")
+        exec("UPDATE feed_posts SET photoFiles = ?, pollOptions = ?, pollCounts = '1,0', myVote = 0, votedAt = 5 WHERE id = 'own1'", "$photo1\n$photo2", "Ja\nNein")
+        for (i in 0 until 3) post(anna, "t$i", at = 1000L + i)
+        exec("UPDATE feed_posts SET photoFiles = ? WHERE id = 't0'", gone)
+        file(photo1, "feed:own1", mime = "image/jpeg")
+        file(photo2, "feed:own1", mime = "image/jpeg")
+        file(gone, "feed:t0", mime = "image/jpeg")
+        exec("INSERT INTO feed_votes (postId, voterKey, choice, at) VALUES ('own1', ?, 0, 14)", anna)
+        exec("INSERT INTO feed_scheduled (id, sendAt, createdAt, text) VALUES ('s1', 99, 1, 'später')")
+
+        clean(limit = 2)
+
+        // Die Manifeste der Fotos verbliebener Beiträge bleiben (das neue Gerät lädt sie per P2P), das des weggefallenen nicht.
+        assertEquals(setOf(photo1, photo2), query("SELECT fileId FROM files") { it.getString(1) }.toSet())
+        // Umfrage, Stand, eigene Stimme und wer wie gestimmt hat reisen mit.
+        assertEquals(listOf("Ja\nNein|1,0|0"), query("SELECT pollOptions || '|' || pollCounts || '|' || myVote FROM feed_posts WHERE id = 'own1'") { it.getString(1) })
+        assertEquals(1, query("SELECT COUNT(*) FROM feed_votes WHERE postId = 'own1'") { it.getInt(1) }.single())
+        // Geplantes bleibt auf dem Gerät, das es postet – sonst ginge es doppelt raus.
+        assertEquals(0, query("SELECT COUNT(*) FROM feed_scheduled") { it.getInt(1) }.single())
+        assertTrue(PairingArchive.CLEANUP.contains("DELETE FROM feed_scheduled"))
+        // Auch die frühere Datei der geplanten Beiträge gehört nicht in die Kopplungsdatei.
+        assertFalse(PairingArchive.allowedEntry("files/feed-scheduled"))
+        assertTrue(PairingArchive.allowedEntry("files/feed-settings"))
+    }
+
+    @Test
     fun `eine kleine Zeitleiste kommt ganz mit`() {
         post(me, "own1", at = 10)
         for (i in 0 until 5) post(anna, "t$i", at = 100L + i)

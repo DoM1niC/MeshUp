@@ -225,11 +225,12 @@ object StorageItems {
 
     /**
      * Was der Feed belegt ([rows] = Beiträge mit Dateien, [size] wie bei [of]): jede Datei einmal – ein geteiltes Video nutzt
-     * dieselbe P2P-Datei wie das Original. Frei wird beim Löschen der Beiträge anderer nur, woran kein eigener Beitrag (auch kein
+     * dieselbe P2P-Datei wie das Original, ebenso geteilte Fotos in hoher Qualität ([photoBytes] je Datei-ID). Frei wird beim Löschen der Beiträge anderer nur, woran kein eigener Beitrag (auch kein
      * eigenes Abbild und kein Kommentar unter einem eigenen Beitrag) hängt.
      */
-    fun feed(rows: List<FeedMediaRow>, me: String, size: (String) -> Long): FeedUsage {
-        val keptFiles = rows.filterNot { foreignFeedPost(it.authorKey, it.replyAuthor, me) }.mapNotNull { it.fileId }.toHashSet()
+    fun feed(rows: List<FeedMediaRow>, me: String, photoBytes: Map<String, Long> = emptyMap(), size: (String) -> Long): FeedUsage {
+        val keptFiles = rows.filterNot { foreignFeedPost(it.authorKey, it.replyAuthor, me) }
+            .flatMap { listOfNotNull(it.fileId) + Feeds.decodeFiles(it.photoFiles) }.toHashSet()
         val seen = HashSet<String>()
         var total = 0L
         var foreign = 0L
@@ -242,6 +243,13 @@ object StorageItems {
                 val bytes = size(path)
                 total += bytes
                 if (isForeign) foreign += bytes
+            }
+            // Fotos in hoher Qualität ([photoBytes] = was von ihren P2P-Dateien hier liegt).
+            for (photo in Feeds.decodeFiles(row.photoFiles)) {
+                if (!seen.add("f:$photo")) continue
+                val bytes = (photoBytes[photo] ?: 0).coerceAtLeast(0)
+                total += bytes
+                if (photo !in keptFiles) foreign += bytes
             }
             val fileId = row.fileId ?: continue
             if (!seen.add("f:$fileId")) continue

@@ -118,8 +118,15 @@ object PairingArchive {
         "SELECT mediaPath, moreMedia, linkImagePath FROM feed_posts WHERE authorKey = ?1 OR replyId IS NOT NULL OR rowid IN " +
             "(SELECT rowid FROM feed_posts WHERE authorKey != ?1 AND replyId IS NULL ORDER BY at DESC, id LIMIT ${limit.coerceAtLeast(0)})"
 
+    /**
+     * Bedingung für `files`: Die Datei gehört zu einem Beitrag im Feed – sein Video bzw. GIF (feed_posts.fileId) oder eins
+     * seiner Fotos in hoher Qualität (feed_posts.photoFiles, je Zeile eine Datei-ID).
+     */
+    internal const val FEED_FILE = "(fileId IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL) OR " +
+        "EXISTS (SELECT 1 FROM feed_posts WHERE photoFiles IS NOT NULL AND instr(photoFiles, files.fileId) > 0))"
+
     /** Dateien, die zu einer P2P-Datei im Verlauf oder im Feed gehören (Bedingung für `files`). */
-    private const val FILE_IN_USE = "(messageId IN (SELECT id FROM messages) OR fileId IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL))"
+    private const val FILE_IN_USE = "(messageId IN (SELECT id FROM messages) OR $FEED_FILE)"
 
     /** Verzeichnisse mit Dateien von Nachrichten – was davon mitkommt, entscheidet [mediaCopy]. */
     private val MEDIA_DIRS = listOf("media", "cards", "voice", "files")
@@ -145,6 +152,8 @@ object PairingArchive {
         "DELETE FROM envelopes",
         "DELETE FROM tombstones",
         "DELETE FROM scheduled_messages",
+        // Geplante Feed-Beiträge bleiben wie geplante Nachrichten auf dem Gerät, das sie postet – sonst gingen sie doppelt raus.
+        "DELETE FROM feed_scheduled",
         "DELETE FROM sos_responses",
         "DELETE FROM sos_alerts",
         "DELETE FROM story_views",
@@ -164,10 +173,9 @@ object PairingArchive {
         "DELETE FROM poll_votes WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM receipts WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM receipt_envelopes WHERE messageId NOT IN (SELECT id FROM messages)",
-        // Videos und GIFs der Beiträge im Feed hängen nicht an einer Nachricht (messageId „feed:…“): ihr Manifest bleibt, damit das
-        // neue Gerät sie per P2P laden kann.
-        "DELETE FROM files WHERE messageId IS NOT NULL AND messageId NOT IN (SELECT id FROM messages) " +
-            "AND fileId NOT IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL)",
+        // Videos, GIFs und Fotos in hoher Qualität der Beiträge im Feed hängen nicht an einer Nachricht (messageId „feed:…“): ihr
+        // Manifest bleibt, damit das neue Gerät sie per P2P laden kann.
+        "DELETE FROM files WHERE messageId IS NOT NULL AND messageId NOT IN (SELECT id FROM messages) AND NOT $FEED_FILE",
         // Feed: „Angefragt“ gilt auf einem Zweitgerät wie beim Abgleich als „folge ich“ (FeedRepository.receiveOwnFollow) – die
         // Bestätigung des Kontos könnte unterwegs sein und ging dann nur an die Geräte von vorher.
         "UPDATE feed_people SET following = 2 WHERE following = 1",
@@ -274,7 +282,7 @@ object PairingArchive {
                 "SELECT mediaPath, kind, NULL FROM messages WHERE mediaPath IS NOT NULL AND $own " +
                     "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL AND $own " +
                     "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND mime LIKE 'image/%' AND " +
-                    "(messageId IN (SELECT id FROM messages WHERE $own) OR fileId IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL))",
+                    "(messageId IN (SELECT id FROM messages WHERE $own) OR $FEED_FILE)",
                 null,
             ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } } +
                 sql.rawQuery(feedEstimateQuery(), arrayOf(container.myKey)).use { c -> feedFiles(c) }
