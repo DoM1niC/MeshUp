@@ -13,6 +13,9 @@ import eu.threedns.meshup.net.LinkPreview
 object Feeds {
     const val MAX_TEXT = 2000
 
+    /** Höchstens so viele Erwähnungen je Beitrag. */
+    const val MAX_MENTIONS = 20
+
     /** So viele eigene Beiträge bekommt ein neuer Follower nachgeliefert. */
     const val CATCH_UP = 20
 

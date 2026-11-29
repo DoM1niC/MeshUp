@@ -606,6 +606,11 @@ sealed class Payload {
         /** Signatur des Verfassers (data.FeedAuth) – Pflicht, sobald jemand anderes den Beitrag weiterreicht oder teilt. */
         val auth: FeedSignature? = null,
         /**
+         * Erwähnte Follower in [text] wie [Message.mentions]: [Mention.id] = Konto, Bereich samt „@“. Erwähnen lässt sich nur,
+         * wer den Beitrag ohnehin bekommt; wer erwähnt ist, bekommt eine Benachrichtigung. Nicht signiert (der Name steht im Text).
+         */
+        val mentions: List<Mention> = emptyList(),
+        /**
          * Antwort auf einen Kommentar: der Kommentar, auf den dieser antwortet. Nur zusammen mit [reply] – der Kommentar hängt
          * weiter am Beitrag (so bleibt die Zustellung dieselbe), gezeigt wird er mit dem Bezug darüber.
          */

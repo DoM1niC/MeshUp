@@ -154,10 +154,12 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         gif: Boolean = false,
         /** Gewählter Ausschnitt des Videos. */
         clip: eu.threedns.meshup.files.ClipRange? = null,
+        /** Erwähnungen im Text (nur bei Text- und Foto-Beiträgen). */
+        mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
         onDone: (Boolean) -> Unit,
     ) {
         c.appScope.launch {
-            val ok = runCatching { (if (video != null && gif) repo.postGif(text, video, reply, quote) else if (video != null) repo.postVideo(text, video, reply, quote, clip) else repo.post(text, images, reply = reply, quote = quote)) != null }
+            val ok = runCatching { (if (video != null && gif) repo.postGif(text, video, reply, quote) else if (video != null) repo.postVideo(text, video, reply, quote, clip) else repo.post(text, images, reply = reply, quote = quote, mentions = mentions)) != null }
                 .onFailure { Log.w("Feed", "Beitrag nicht gepostet", it) }
                 .getOrDefault(false)
             if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)

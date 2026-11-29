@@ -100,10 +100,17 @@ private val LINK = Regex("https?://[^\\s<>\"]+")
 
 /** Text eines Beitrags mit antippbaren Links und Hashtags ([onTag] mit dem Tag klein geschrieben, ohne „#“). */
 @Composable
-fun feedText(text: String, onTag: (String) -> Unit): AnnotatedString {
+fun feedText(
+    text: String,
+    /** Erwähnungen im Text (FeedPostEntity.mentions): hervorgehoben, antippen ruft [onMention] mit dem Konto. */
+    mentions: String? = null,
+    onMention: (String) -> Unit = {},
+    onTag: (String) -> Unit,
+): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
     val tagAction = androidx.compose.runtime.rememberUpdatedState(onTag)
-    return remember(text, color) {
+    val mentionAction = androidx.compose.runtime.rememberUpdatedState(onMention)
+    return remember(text, mentions, color) {
         // Links und Hashtags der Reihe nach; ein „#“ innerhalb eines Links (Anker) bleibt Teil des Links.
         val links = LINK.findAll(text).map { m ->
             val url = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
@@ -111,15 +118,20 @@ fun feedText(text: String, onTag: (String) -> Unit): AnnotatedString {
         }.toList()
         val tags = Feeds.tagRanges(text).filter { (range, _) -> links.none { range.first >= it.first && range.first < it.second } }
             .map { (range, tag) -> Triple(range.first, range.last + 1, tag as String?) }
+        // Erwähnungen: Bereiche „@Name“, als „@<Konto>“ markiert (ein Hashtag beginnt nie mit „@“).
+        val people = eu.threedns.meshup.util.Mentions.clean(eu.threedns.meshup.util.Mentions.decode(mentions), text, Feeds.MAX_MENTIONS)
+            .map { Triple(it.start, it.end, "@" + it.id as String?) }
         buildAnnotatedString {
             var last = 0
-            for ((start, end, tag) in (links + tags).sortedBy { it.first }) {
+            for ((start, end, tag) in (links + tags + people).sortedBy { it.first }) {
                 if (start < last) continue
                 append(text.substring(last, start))
                 val part = text.substring(start, end)
                 val style = TextLinkStyles(SpanStyle(color = color))
                 if (tag == null) {
                     withLink(LinkAnnotation.Url(part, style)) { append(part) }
+                } else if (tag.startsWith("@")) {
+                    withLink(LinkAnnotation.Clickable(tag, TextLinkStyles(SpanStyle(color = color, fontWeight = FontWeight.SemiBold))) { mentionAction.value(tag.drop(1)) }) { append(part) }
                 } else {
                     withLink(LinkAnnotation.Clickable("tag:$tag", style) { tagAction.value(tag) }) { append(part) }
                 }
@@ -247,7 +259,7 @@ fun FeedPostCard(
                 }
             }
             post.text?.let {
-                Text(feedText(it) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
+                Text(feedText(it, post.mentions, onMention = { key -> nav.open(FeedProfile(key)) }) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
             if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }

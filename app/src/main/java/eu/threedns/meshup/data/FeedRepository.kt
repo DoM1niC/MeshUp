@@ -28,6 +28,8 @@ import eu.threedns.meshup.mesh.protocol.FeedSignature
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
+import eu.threedns.meshup.mesh.protocol.Mention
+import eu.threedns.meshup.util.Mentions
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.notifications.Notifier
@@ -156,10 +158,21 @@ class FeedRepository(
      * zusammen in einen Umschlag passen). [link]: die fertige Linkvorschau aus dem Editor; sonst wird sie hier geladen. Liefert
      * die ID oder null (nichts zu posten).
      */
-    suspend fun post(text: String?, images: List<Uri> = emptyList(), link: LinkPreviewInfo? = null, reply: FeedRef? = null, quote: FeedRef? = null): String? {
+    suspend fun post(
+        text: String?,
+        images: List<Uri> = emptyList(),
+        link: LinkPreviewInfo? = null,
+        reply: FeedRef? = null,
+        quote: FeedRef? = null,
+        /** Erwähnungen im [text] (Bereiche im ungekürzten Text); erwähnt bleibt nur, wer mir folgt – die anderen bleiben Text. */
+        mentions: List<Mention> = emptyList(),
+    ): String? {
         // [quote]: Antwort auf diesen Kommentar – nur unter einem Beitrag.
         val answered = quote.takeIf { reply != null }
-        val body = Feeds.cleanText(text)
+        val (trimmed, spans) = Mentions.trimmed(text.orEmpty(), mentions, Feeds.MAX_TEXT)
+        val body = trimmed.ifBlank { null }
+        val audience = followers().toSet()
+        val mentioned = if (body == null) emptyList() else Mentions.clean(spans.filter { it.id != Mention.ALL && it.id in audience }, body, Feeds.MAX_MENTIONS)
         val picked = images.take(Feeds.MAX_IMAGES)
         val limit = Feeds.imageLimit(picked.size)
         val encoded = withContext(Dispatchers.Default) { picked.map { uri -> media.encodeForMessage(uri, fits = { it.bytes.size <= limit }) } }
@@ -190,11 +203,12 @@ class FeedRepository(
             replyId = reply?.id,
             quoteAuthor = answered?.author,
             quoteId = answered?.id,
+            mentions = Mentions.encode(mentioned),
         )
         feed.insert(entity)
         val payload = Payload.FeedPost(
             id, now, body, image = first?.bytes, width = entity.width, height = entity.height, link = preview, reply = reply,
-            images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered, auth = auth,
+            images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered, auth = auth, mentions = mentioned,
         )
         distribute(id, payload, extra = listOfNotNull(reply?.author))
         if (reply != null) commented(reply)
@@ -628,7 +642,13 @@ class FeedRepository(
         val now = System.currentTimeMillis()
         return when (Feeds.classify(p, sender, myKey, following)) {
             Feeds.Incoming.DROP -> null
-            Feeds.Incoming.FOLLOWED -> store(sender, null, p, via = null, now = now)?.also { answered(it) }
+            Feeds.Incoming.FOLLOWED -> store(sender, null, p, via = null, now = now)?.also {
+                answered(it)
+                // In einem Beitrag erwähnt: Bescheid sagen (nicht doppelt, wenn es schon die Antwort auf meinen Kommentar ist).
+                if (it.quoteAuthor != myKey && Mentions.decode(it.mentions).any { m -> m.id == myKey }) {
+                    notice(Notifier.FEED_MENTION, sender, null, it.replyAuthor ?: sender, it.replyId ?: it.id, it.text)
+                }
+            }
             Feeds.Incoming.RELAYED -> {
                 val author = p.author ?: return null
                 if (contacts.get(author.key)?.blocked == true) return null
@@ -726,6 +746,8 @@ class FeedRepository(
             quoteId = p.quote?.id,
             sentAt = boost?.sentAt ?: p.sentAt,
             auth = FeedAuth.encode(signature.takeIf { valid }),
+            // Nur am Beitrag selbst – ein Abbild trägt keine (sie wären dort nicht geprüft).
+            mentions = if (boost == null) Mentions.encode(Mentions.clean(p.mentions.filter { it.id != Mention.ALL }, text, Feeds.MAX_MENTIONS)) else null,
         )
         if (feed.insert(entity) == -1L) {
             media.delete(mediaPath)

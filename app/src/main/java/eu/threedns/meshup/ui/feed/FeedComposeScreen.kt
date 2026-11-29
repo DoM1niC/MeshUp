@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,6 +78,18 @@ fun FeedComposeScreen(route: FeedCompose) {
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
     val quote = remember(route) { if (reply != null && route.quoteAuthor != null && route.quoteId != null) FeedRef(route.quoteAuthor, route.quoteId) else null }
     var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
+    // Eingabe mit Schreibmarke (für „@Name“-Vorschläge) und die Erwähnungen darin; erwähnen lässt sich, wer mir folgt.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+    var mentionsJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val mentions = remember(mentionsJson) { eu.threedns.meshup.util.Mentions.decode(mentionsJson) }
+    val people by vm.people.collectAsStateWithLifecycle()
+    val query = if (route.editId == null) eu.threedns.meshup.util.Mentions.query(field.text, field.selection.end, mentions) else null
+    val suggestions = remember(query, people, contacts) {
+        if (query == null) emptyList() else FeedLists.followers(people.values)
+            .map { FeedLists.person(it, vm.myKey, profile, contacts) }
+            .mapNotNull { p -> eu.threedns.meshup.util.Mentions.match(p.name, query.text)?.let { score -> score to p } }
+            .sortedWith(compareBy({ it.first }, { it.second.name.lowercase() })).map { it.second }.take(5)
+    }
     var images by rememberSaveable { mutableStateOf(if (route.video == null) route.images.take(Feeds.MAX_IMAGES) else emptyList()) }
     // Ein Video statt Fotos: wird beim Posten wie ein Videostatus umgewandelt.
     var video by rememberSaveable { mutableStateOf(route.video) }
@@ -138,7 +151,7 @@ fun FeedComposeScreen(route: FeedCompose) {
                                 vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip) { }
                                 nav.back()
                             } else {
-                                vm.send(text, images.map(Uri::parse), reply, quote = quote) { ok -> if (ok) nav.back() else sending = false }
+                                vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions) { ok -> if (ok) nav.back() else sending = false }
                             }
                         },
                         enabled = canPost,
@@ -163,8 +176,14 @@ fun FeedComposeScreen(route: FeedCompose) {
                     Avatar(profile.avatarPath, 40.dp, name = profile.name, colorKey = vm.myKey, modifier = Modifier.padding(top = 8.dp))
                     Spacer(Modifier.width(4.dp))
                     TextField(
-                        value = text,
-                        onValueChange = { text = it.take(Feeds.MAX_TEXT) },
+                        value = field,
+                        onValueChange = { next ->
+                            val capped = if (next.text.length > Feeds.MAX_TEXT) next.copy(text = next.text.take(Feeds.MAX_TEXT)) else next
+                            val change = eu.threedns.meshup.util.Mentions.edit(field.text, capped.text, mentions, capped.selection.end)
+                            mentionsJson = eu.threedns.meshup.util.Mentions.encode(change.mentions)
+                            field = if (change.text == capped.text) capped else capped.copy(text = change.text, selection = androidx.compose.ui.text.TextRange(change.caret ?: change.text.length))
+                            text = field.text
+                        },
                         placeholder = { Text(stringResource(if (reply != null) R.string.feed_comment_hint else R.string.feed_compose_hint)) },
                         modifier = Modifier.weight(1f).heightIn(min = 120.dp).focusRequester(focus),
                         textStyle = MaterialTheme.typography.bodyLarge,
@@ -207,6 +226,26 @@ fun FeedComposeScreen(route: FeedCompose) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 56.dp, top = 16.dp, bottom = 16.dp),
                     )
+                }
+            }
+            // Vorschläge zu „@…“: Follower, deren Name passt – antippen setzt die Erwähnung ein.
+            if (query != null && suggestions.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    suggestions.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                val done = eu.threedns.meshup.util.Mentions.insert(field.text, mentions, query, p.key, p.name)
+                                mentionsJson = eu.threedns.meshup.util.Mentions.encode(done.mentions)
+                                field = androidx.compose.ui.text.input.TextFieldValue(done.text, androidx.compose.ui.text.TextRange(done.caret.coerceAtMost(done.text.length)))
+                                text = field.text
+                            }.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(p.avatarPath, 32.dp, name = p.name, colorKey = p.key)
+                            Spacer(Modifier.width(12.dp))
+                            Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        }
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
