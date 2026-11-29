@@ -276,7 +276,7 @@ class Notifier(
         val invites = NotificationChannel(CHANNEL_INVITES, Strings.get(R.string.notif_channel_invites), NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = Strings.get(R.string.notif_channel_invites_desc)
         }
-        ChannelGroups.create(nm, listOf(direct, groups, reactions, invites, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
+        ChannelGroups.create(nm, listOf(direct, groups, reactions, invites, feedChannel(), calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
         eu.threedns.meshup.util.StartupStamps.remember(context, CHANNELS_STAMP, eu.threedns.meshup.util.StartupStamps.stamp())
     }
 
@@ -1251,6 +1251,11 @@ class Notifier(
 
     // ---------------------------------------------------------------- Feed
 
+    /** Kanal „Feed“: neue Follower, Kommentare, Antworten, Reaktionen, Erwähnungen – mittlere Wichtigkeit, kein Chat. */
+    private fun feedChannel() = NotificationChannel(CHANNEL_FEED, Strings.get(R.string.feed_notif_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = Strings.get(R.string.feed_notif_channel_desc)
+    }
+
     /**
      * Feed (docs/feeds.md): neuer Follower, Kommentar bzw. Antwort oder Reaktion – „Anna folgt dir jetzt“, „Anna hat kommentiert“
      * mit dem Text, „Anna reagiert mit 👍“. Antippen öffnet den Beitrag ([postId] von [postAuthor]) bzw. ohne Beitrag den Feed von
@@ -1260,13 +1265,8 @@ class Notifier(
     suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?) {
         val s = settings.settings.value
         if (!s.notifications || !canPost()) return
-        if (manager.getNotificationChannel(CHANNEL_FEED) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_FEED, Strings.get(R.string.feed_notif_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = Strings.get(R.string.feed_notif_channel_desc)
-                },
-            )
-        }
+        // Für den Fall, dass die Kanäle vor diesem Stand angelegt wurden: nachholen (in der Gruppe „Nachrichten“).
+        context.getSystemService(NotificationManager::class.java).let { nm -> if (nm.getNotificationChannel(CHANNEL_FEED) == null) ChannelGroups.create(nm, feedChannel()) }
         val contact = db.contacts().get(actor)
         val who = contact?.displayName()?.ifBlank { null } ?: actorName?.ifBlank { null } ?: ChatRepository.fallbackName(actor)
         val id = ("feed:$kind:" + (postId ?: actor)).hashCode()
