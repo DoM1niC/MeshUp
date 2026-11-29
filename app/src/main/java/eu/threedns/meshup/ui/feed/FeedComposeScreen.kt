@@ -1,0 +1,188 @@
+package eu.threedns.meshup.ui.feed
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Feeds
+import eu.threedns.meshup.mesh.protocol.FeedRef
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.nav.FeedCompose
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+
+/** Neuer Beitrag bzw. Kommentar: Text, dazu höchstens ein Foto. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FeedComposeScreen(route: FeedCompose) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val vm: FeedViewModel = viewModel { FeedViewModel(container) }
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    FeedMessages(vm)
+    val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
+    var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
+    var images by rememberSaveable { mutableStateOf(listOfNotNull(route.image)) }
+    var sending by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Feeds.MAX_IMAGES)) { uris: List<Uri> ->
+        images = (images + uris.map { it.toString() }).distinct().take(Feeds.MAX_IMAGES)
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty())
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.Filled.Close, stringResource(R.string.feed_cancel)) } },
+                title = { Text(stringResource(if (reply != null) R.string.feed_new_comment else R.string.feed_new_post)) },
+                actions = {
+                    Button(
+                        onClick = {
+                            sending = true
+                            vm.send(text, images.map(Uri::parse), reply) { ok -> if (ok) nav.back() else sending = false }
+                        },
+                        enabled = canPost,
+                        modifier = Modifier.padding(end = 12.dp),
+                    ) { Text(stringResource(R.string.feed_post)) }
+                },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                if (reply != null) {
+                    val to = FeedLists.person(reply.author, vm.myKey, profile, contacts)
+                    Text(
+                        stringResource(R.string.feed_reply_to, to.name),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 56.dp, bottom = 4.dp),
+                    )
+                }
+                Row {
+                    Avatar(profile.avatarPath, 40.dp, name = profile.name, colorKey = vm.myKey, modifier = Modifier.padding(top = 8.dp))
+                    Spacer(Modifier.width(4.dp))
+                    TextField(
+                        value = text,
+                        onValueChange = { text = it.take(Feeds.MAX_TEXT) },
+                        placeholder = { Text(stringResource(if (reply != null) R.string.feed_comment_hint else R.string.feed_compose_hint)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 120.dp).focusRequester(focus),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                }
+                images.forEach { uri ->
+                    Box(Modifier.padding(start = 56.dp, top = 8.dp)) {
+                        FeedDraftImage(uri)
+                        IconButton(
+                            onClick = { images = images - uri },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                        ) { Icon(Icons.Filled.Close, stringResource(R.string.feed_remove_photo), tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                if (reply == null) {
+                    Text(
+                        stringResource(R.string.feed_compose_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 56.dp, top = 16.dp, bottom = 16.dp),
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !sending && images.size < Feeds.MAX_IMAGES,
+                ) {
+                    Icon(Icons.Outlined.Image, stringResource(R.string.feed_add_photo))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${text.length} / ${Feeds.MAX_TEXT}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Vorschau des gewählten Fotos (Galerie-URI bzw. Datei aus einem Chat). */
+@Composable
+private fun FeedDraftImage(uri: String) {
+    val container = LocalContainer.current
+    var bitmap by remember(uri) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(uri) {
+        bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { container.media.loadForCrop(Uri.parse(uri)) }.getOrNull()
+        }?.asImageBitmap()
+    }
+    val shape = RoundedCornerShape(16.dp)
+    val b = bitmap
+    if (b != null) {
+        Image(b, contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(shape))
+    } else {
+        Box(Modifier.fillMaxWidth().heightIn(min = 160.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
+    }
+}

@@ -1,0 +1,179 @@
+package eu.threedns.meshup.ui.feed
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Feeds
+import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.mesh.protocol.FeedRef
+import eu.threedns.meshup.ui.nav.FeedProfile
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+
+/**
+ * Ein Beitrag mit seinen Kommentaren; unten das Feld für einen eigenen. [author]/[id] nennen den Beitrag – liegt er hier nur
+ * als Abbild (jemand hat ihn geteilt), wird das gezeigt; liegt er gar nicht hier (etwa aus einem Chat geöffnet), ein Hinweis
+ * mit dem Weg zum Feed des Verfassers.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FeedThreadScreen(author: String, id: String) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val vm: FeedViewModel = viewModel { FeedViewModel(container) }
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    FeedMessages(vm)
+
+    // Die Zeile, unter der der Beitrag hier liegt (er selbst oder ein Abbild); danach laufend beobachtet.
+    var found by remember(author, id) { mutableStateOf<FeedPostEntity?>(null) }
+    var searched by remember(author, id) { mutableStateOf(false) }
+    LaunchedEffect(author, id) {
+        found = vm.find(author, id)
+        searched = true
+    }
+    val row = found
+    val live by remember(row?.authorKey, row?.id) {
+        if (row != null) vm.post(row.authorKey, row.id) else kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(row)
+    val post = live
+    val target = post?.let { Feeds.target(it) } ?: FeedRef(author, id)
+    val replies by remember(target) { vm.replies(target.author, target.id) }.collectAsStateWithLifecycle(emptyList())
+    var comment by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.feed_back)) } },
+                title = { Text(stringResource(R.string.feed_thread_title)) },
+            )
+        },
+        bottomBar = {
+            if (post != null) {
+                Row(
+                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    TextField(
+                        value = comment,
+                        onValueChange = { comment = it.take(Feeds.MAX_TEXT) },
+                        placeholder = { Text(stringResource(R.string.feed_comment_hint)) },
+                        modifier = Modifier.weight(1f),
+                        maxLines = 5,
+                        shape = RoundedCornerShape(28.dp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                    )
+                    Spacer(Modifier.padding(start = 8.dp))
+                    FilledIconButton(
+                        onClick = {
+                            sending = true
+                            vm.send(comment, emptyList(), target) { ok ->
+                                sending = false
+                                if (ok) comment = ""
+                            }
+                        },
+                        enabled = !sending && comment.isNotBlank(),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.feed_post)) }
+                }
+            }
+        },
+    ) { padding ->
+        if (post == null) {
+            if (!searched) return@Scaffold
+            // Gelöscht, oder ich folge dem Verfasser nicht: Dann liegt der Beitrag hier nicht.
+            val person = FeedLists.person(author, vm.myKey, profile, contacts)
+            Column(Modifier.fillMaxSize().padding(padding).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(stringResource(R.string.feed_unavailable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.feed_unavailable_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(20.dp))
+                FilledTonalButton(onClick = { nav.replace(FeedProfile(author)) }) { Text(stringResource(R.string.feed_open_profile, person.name)) }
+            }
+            return@Scaffold
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "post") { FeedPostCard(post, vm, profile, contacts) }
+            item(key = "title") {
+                Text(
+                    stringResource(R.string.feed_comments),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            if (replies.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        stringResource(R.string.feed_no_comments),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp),
+                    )
+                }
+            }
+            items(replies, key = { it.authorKey + "/" + it.id }) { reply ->
+                FeedPostCard(reply, vm, profile, contacts, comment = true)
+            }
+        }
+    }
+}

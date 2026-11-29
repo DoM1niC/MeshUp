@@ -487,6 +487,10 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId, it.before) }
                     entry<eu.threedns.meshup.ui.nav.StoryShare> { eu.threedns.meshup.ui.stories.StoryShareScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryForward> { eu.threedns.meshup.ui.stories.StoryForwardScreen(it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.FeedCompose> { eu.threedns.meshup.ui.feed.FeedComposeScreen(it) }
+                    entry<eu.threedns.meshup.ui.nav.FeedThread> { eu.threedns.meshup.ui.feed.FeedThreadScreen(it.author, it.id) }
+                    entry<eu.threedns.meshup.ui.nav.FeedProfile> { eu.threedns.meshup.ui.feed.FeedProfileScreen(it.key) }
+                    entry<eu.threedns.meshup.ui.nav.FeedPeople> { eu.threedns.meshup.ui.feed.FeedPeopleScreen() }
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }

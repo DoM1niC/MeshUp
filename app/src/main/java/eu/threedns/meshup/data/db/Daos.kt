@@ -2036,7 +2036,7 @@ interface EnvelopeDao {
     fun observeOutboxCount(): Flow<Int>
 
     /**
-     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status und ohne „zuletzt online“-Hinweise
+     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status, ohne Feed-Beiträge (data.Feeds.envelopeTag) und ohne „zuletzt online“-Hinweise
      * ([eu.threedns.meshup.data.Outbox.SEEN_TAG]): für sie weckt niemand per Push, und es wird kein Tunnel über einen
      * Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
@@ -2050,7 +2050,7 @@ interface EnvelopeDao {
             "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
             "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE 'feed:%' AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
             "GROUP BY COALESCE(deviceKey, recipientKey)",
     )
     fun observePendingDevices(): Flow<List<PendingDevice>>

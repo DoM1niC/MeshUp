@@ -103,6 +103,9 @@ class IncomingHandler(
     /** Einladungen zu Communitys (Payload.Message.communityInvite, Payload.CommunityInviteAnswer); setzt der AppContainer. */
     var invites: CommunityInvites? = null
 
+    /** Feed (Payload.FeedPost, Folgen, Herzen; data.FeedRepository); setzt der AppContainer. */
+    var feeds: FeedRepository? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -133,6 +136,7 @@ class IncomingHandler(
         groupLeft = { communities?.ownLeft(it) },
         communityInvite = { chat, m -> invites?.ownSent(chat, m) },
         communityInviteAnswer = { invites?.onAnswer(myKey, it, own = true) },
+        feed = { chat, p -> onOwnFeed(chat, p) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -597,6 +601,13 @@ class IncomingHandler(
             }
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, content)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, content)
+            // Feed (docs/feeds.md): nur zwischen Hauptidentitäten.
+            is Payload.FeedPost -> if (!pseudonym) feeds?.receive(senderKey, content)
+            is Payload.FeedFollow -> if (!pseudonym) feeds?.receiveFollow(senderKey, content)
+            is Payload.FeedFollowed -> if (!pseudonym) feeds?.receiveFollowed(senderKey, content)
+            is Payload.FeedLike -> if (!pseudonym) feeds?.receiveLike(senderKey, content)
+            is Payload.FeedDelete -> if (!pseudonym) feeds?.receiveDelete(senderKey, content)
+            is Payload.FeedStats -> if (!pseudonym) feeds?.receiveStats(senderKey, content)
             is Payload.Pin -> onPin(senderKey, content, recipientKey)
             is Payload.Opened -> onOpened(senderKey, content)
             is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, content)
@@ -631,6 +642,18 @@ class IncomingHandler(
             is Payload.NetRead, is Payload.NetCommand, is Payload.NetPair, is Payload.NetUnpair -> Unit
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
+    }
+
+    /** Feed von einem anderen eigenen Gerät: eigener Beitrag, gelöscht, gefolgt ([chat] = das Konto) bzw. ein eigenes Herz. */
+    private suspend fun onOwnFeed(chat: String?, p: Payload) {
+        val f = feeds ?: return
+        when (p) {
+            is Payload.FeedPost -> f.receiveOwnPost(p)
+            is Payload.FeedDelete -> f.receiveOwnDelete(p)
+            is Payload.FeedFollow -> OwnSync.normalizeKey(chat)?.let { f.receiveOwnFollow(it, p) }
+            is Payload.FeedLike -> f.receiveOwnLike(p)
+            else -> Unit
+        }
     }
 
     /**

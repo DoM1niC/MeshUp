@@ -1,0 +1,123 @@
+package eu.threedns.meshup.ui.feed
+
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import eu.threedns.meshup.AppContainer
+import eu.threedns.meshup.data.MyProfile
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.FeedFollowState
+import eu.threedns.meshup.data.db.FeedPersonEntity
+import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.data.displayName
+import eu.threedns.meshup.mesh.protocol.FeedRef
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Wer zu einem Beitrag gehört: Name und Profilbild. */
+data class FeedPerson(val key: String, val name: String, val avatarPath: String?)
+
+/** Ordnung der Personenlisten des Feeds, ohne Android – für Tests. */
+object FeedLists {
+    /** Name und Bild zu [key]: ich selbst, ein Kontakt, sonst [hint] (Name laut Beitrag) bzw. die Kurz-ID. */
+    fun person(key: String, myKey: String, me: MyProfile, contacts: Map<String, ContactEntity>, hint: String? = null): FeedPerson {
+        if (key == myKey) return FeedPerson(key, me.name.ifBlank { shortId(key) }, me.avatarPath)
+        val c = contacts[key]
+        val name = c?.displayName()?.ifBlank { null } ?: hint?.ifBlank { null } ?: shortId(key)
+        return FeedPerson(key, name, c?.avatarPath)
+    }
+
+    fun shortId(key: String) = "~" + key.take(8)
+
+    /** Wem ich folge (auch angefragt), nach Namen. */
+    fun following(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.following != FeedFollowState.NONE }.map { it.key }
+
+    fun followers(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.follower }.map { it.key }
+
+    /** Gespeicherte, nicht blockierte Kontakte als Vorschläge – wem ich noch nicht folge zuerst. */
+    fun suggestions(contacts: Collection<ContactEntity>, people: Map<String, FeedPersonEntity>, myKey: String): List<String> =
+        contacts.filter { it.saved && !it.blocked && it.key != myKey && !it.key.startsWith("x:") }
+            .sortedWith(compareBy<ContactEntity>({ (people[it.key]?.following ?: FeedFollowState.NONE) != FeedFollowState.NONE }, { it.displayName().lowercase() }))
+            .map { it.key }
+}
+
+class FeedViewModel(private val c: AppContainer) : ViewModel() {
+    private val repo = c.feeds
+    val myKey: String = repo.myKey
+    val profile: StateFlow<MyProfile> = c.settings.profile
+
+    private fun <T> stateOf(flow: Flow<T>, initial: T): StateFlow<T> = flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
+
+    /** Die Zeitleiste; null = die Datenbank hat noch nicht geantwortet. */
+    val timeline: StateFlow<List<FeedPostEntity>?> = stateOf(repo.observeTimeline(), null)
+    val contacts: StateFlow<Map<String, ContactEntity>> = stateOf(c.repository.allContacts().map { list -> list.associateBy { it.key } }, emptyMap())
+    val people: StateFlow<Map<String, FeedPersonEntity>> = stateOf(repo.observePeople().map { list -> list.associateBy { it.key } }, emptyMap())
+    val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.sharedChatList, emptyList())
+    val newPosts: StateFlow<Int> = stateOf(repo.observeNew(), 0)
+
+    private val _messages = MutableSharedFlow<Int>(extraBufferCapacity = 4)
+
+    /** Kurze Hinweise (String-Ressourcen) für einen Toast. */
+    val messages: SharedFlow<Int> = _messages
+
+    fun postsOf(author: String): Flow<List<FeedPostEntity>> = repo.observeByAuthor(author)
+
+    fun post(author: String, id: String): Flow<FeedPostEntity?> = repo.observePost(author, id)
+
+    fun replies(author: String, id: String): Flow<List<FeedPostEntity>> = repo.observeReplies(author, id)
+
+    fun likers(id: String): Flow<List<eu.threedns.meshup.data.db.FeedLikeEntity>> = repo.observeLikers(id)
+
+    /** Der Beitrag oder ein Abbild davon (geteilt), wie er hier liegt. */
+    suspend fun find(author: String, id: String): FeedPostEntity? = repo.resolve(author, id)
+
+    fun markSeen() = repo.markSeen()
+
+    // Im App-Bereich: Posten, Herzen und Folgen gehen auch raus, wenn die Seite gleich danach schließt.
+
+    /** Reaktion [emoji] setzen; dieselbe noch einmal (bzw. null) nimmt sie zurück. */
+    fun react(post: FeedPostEntity, emoji: String?) = c.appScope.launch { repo.setReaction(post, emoji?.takeIf { it != post.myReaction }) }
+
+    fun boost(post: FeedPostEntity) = c.appScope.launch {
+        if (repo.boost(post) != null) _messages.tryEmit(eu.threedns.meshup.R.string.feed_boosted)
+    }
+
+    fun delete(id: String) = c.appScope.launch { repo.delete(id) }
+
+    fun follow(key: String) = c.appScope.launch { repo.follow(key) }
+
+    fun unfollow(key: String) = c.appScope.launch { repo.unfollow(key) }
+
+    fun removeFollower(key: String) = c.appScope.launch { repo.removeFollower(key) }
+
+    /** Neuer Beitrag bzw. Kommentar; [onDone] mit true, wenn er gepostet ist. */
+    fun send(text: String, images: List<Uri>, reply: FeedRef?, onDone: (Boolean) -> Unit) {
+        c.appScope.launch {
+            val ok = runCatching { repo.post(text, images, reply = reply) != null }
+                .onFailure { Log.w("Feed", "Beitrag nicht gepostet", it) }
+                .getOrDefault(false)
+            if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)
+            viewModelScope.launch { onDone(ok) }
+        }
+    }
+
+    /** [post] als Nachricht mit Karte in die Chats [conversationIds]. */
+    fun share(post: FeedPostEntity, conversationIds: List<String>) = c.appScope.launch {
+        val (text, link) = repo.shareMessage(post)
+        var sent = 0
+        conversationIds.forEach { id ->
+            runCatching { c.repository.sendText(id, text, link = link, latePreview = false, keepDraft = true) }
+                .onSuccess { if (it != null) sent++ }
+                .onFailure { Log.w("Feed", "Teilen in einen Chat fehlgeschlagen", it) }
+        }
+        if (sent > 0) _messages.tryEmit(eu.threedns.meshup.R.string.feed_share_done)
+    }
+}

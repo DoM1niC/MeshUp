@@ -844,6 +844,11 @@ fun ChatScreen(
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) audioToSend = uri }
 
     fun openUrl(url: String) {
+        // Geteilter Feed-Beitrag (data.Feeds.shareUrl): in der App öffnen statt im Browser.
+        eu.threedns.meshup.data.Feeds.parseShareUrl(url)?.let { ref ->
+            nav.open(eu.threedns.meshup.ui.nav.FeedThread(ref.author, ref.id))
+            return
+        }
         runCatching {
             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
         }.onFailure { scope.launch { snackbar.showSnackbar(Strings.get(R.string.chat_no_browser)) } }
@@ -1175,6 +1180,22 @@ fun ChatScreen(
                                 scope.launch {
                                     if (!container.shareOut.share(list)) snackbar.showSnackbar(Strings.get(R.string.share_out_failed))
                                 }
+                            },
+                        )
+                    }
+                    // Eine Text- oder Foto-Nachricht als eigener Beitrag in den Feed (ui.feed.FeedComposeScreen, dort noch änderbar).
+                    val feedMessage = selected.singleOrNull()?.message?.takeIf {
+                        !it.deleted && it.sticker == null && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) &&
+                            (it.kind == MessageKind.TEXT && !it.text.isNullOrBlank() || it.kind == MessageKind.IMAGE && it.mediaPath != null)
+                    }
+                    if (feedMessage != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.feed_from_chat)) },
+                            onClick = {
+                                selectionMenu = false
+                                selection = emptySet()
+                                val image = feedMessage.mediaPath?.takeIf { feedMessage.kind == MessageKind.IMAGE }?.let { Uri.fromFile(java.io.File(it)).toString() }
+                                nav.open(eu.threedns.meshup.ui.nav.FeedCompose(text = feedMessage.text.orEmpty(), image = image))
                             },
                         )
                     }

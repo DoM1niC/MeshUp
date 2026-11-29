@@ -202,6 +202,9 @@ class AppContainer(val app: Application) {
     /** Status (Stories) von mir und meinen Kontakten. */
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
 
+    /** Feed (docs/feeds.md): eigene Beiträge und die derer, denen ich folge. */
+    val feeds = eu.threedns.meshup.data.FeedRepository(db, settings, identities, outbox, media, appScope)
+
     /**
      * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen – Lesestand und Benachrichtigungen, Kontakte, Chats,
      * Konto-Einstellungen, Profil, Status, Anrufliste, Häkchen. Ohne weitere eigene Geräte schickt es nichts.
@@ -279,6 +282,10 @@ class AppContainer(val app: Application) {
 
     /** Eigene Listen der Chatliste (data.ChatLists) – auf allen eigenen Handys und am Computer gleich. */
     val chatLists = eu.threedns.meshup.data.ChatLists(db, outbox, deviceLists, settings).also { incoming.chatLists = it }
+
+    init {
+        incoming.feeds = feeds
+    }
 
     /** MeshUp-Communitys ohne Server (docs/communities-meshup.md) – Ankündigungsgruppe, Gruppen, Einladen, Mehrgeräte. */
     val meshCommunities = eu.threedns.meshup.data.MeshCommunities(db, repository, outbox, media, settings).also {

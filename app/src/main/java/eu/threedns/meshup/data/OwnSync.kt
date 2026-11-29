@@ -91,6 +91,8 @@ class OwnSync(
     private val communityInvite: suspend (String?, Payload.Message) -> Unit = { _, _ -> },
     /** Auf einem eigenen Gerät angenommen, abgelehnt bzw. zurückgezogen (data.CommunityInvites.onAnswer). */
     private val communityInviteAnswer: suspend (Payload.CommunityInviteAnswer) -> Unit = {},
+    /** Feed (data.FeedRepository): eigener Beitrag, Löschen, Folgen ([String] = das Konto) bzw. Herz von einem eigenen Gerät. */
+    private val feed: suspend (String?, Payload) -> Unit = { _, _ -> },
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -198,6 +200,8 @@ class OwnSync(
             // MeshUp-Communitys – nur mit dem Konto.
             is Payload.CommunityUpdate -> if (self == myKey) community(inner)
             is Payload.CommunityInviteAnswer -> if (self == myKey) communityInviteAnswer(inner)
+            // Feed – nur mit dem Konto.
+            is Payload.FeedPost, is Payload.FeedDelete, is Payload.FeedFollow, is Payload.FeedLike -> if (self == myKey) feed(chat, inner)
             else -> Unit
         }
     }

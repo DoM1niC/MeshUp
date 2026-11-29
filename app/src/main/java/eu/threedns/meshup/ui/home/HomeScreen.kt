@@ -139,6 +139,10 @@ fun HomeScreen() {
         .collectAsStateWithLifecycle(remember { container.settings.profile.value.avatarPath })
     LaunchedEffect(ownAvatar) { ownAvatar?.let { eu.threedns.meshup.ui.components.AvatarImages.load(it, OWN_AVATAR_PX) } }
     var storySheet by remember { mutableStateOf(false) }
+    // Feed (ui.feed): zweiter Bereich im Reiter „Aktuelles“ neben dem Status – 0 = Status, 1 = Feed.
+    val feedVm: eu.threedns.meshup.ui.feed.FeedViewModel = viewModel { eu.threedns.meshup.ui.feed.FeedViewModel(container) }
+    val feedNew by feedVm.newPosts.collectAsStateWithLifecycle()
+    var updatesSection by rememberSaveable { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(Tab.CHATS) }
     val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var relaySheet by rememberSaveable { mutableStateOf(false) }
@@ -280,8 +284,11 @@ fun HomeScreen() {
                                         trailingIcon = { Text("$sharing", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                     )
                                 }
-                                if (tab == Tab.UPDATES) {
+                                if (tab == Tab.UPDATES && updatesSection == 0) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.story_privacy)) }, onClick = { menu = false; nav.open(StoryPrivacySettings) })
+                                }
+                                if (tab == Tab.UPDATES && updatesSection == 1) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.feed_people)) }, onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.FeedPeople) })
                                 }
                                 if (tab == Tab.CALLS && calls.isNotEmpty()) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.home_clear_call_log)) }, onClick = { menu = false; confirmClearCalls = true })
@@ -305,7 +312,7 @@ fun HomeScreen() {
                         Tab.UPDATES, Tab.CALLS -> null
                     }
                     // Neue Status: nur ein Punkt, wie bei WhatsApp – stummgeschaltete zählen nicht.
-                    val dot = t == Tab.UPDATES && storySections.hasNew
+                    val dot = t == Tab.UPDATES && (storySections.hasNew || feedNew > 0)
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t; selection = emptySet(); callSelection = emptySet() },
@@ -325,7 +332,11 @@ fun HomeScreen() {
             }
         },
         floatingActionButton = {
-            if (selection.isEmpty() && tab == Tab.UPDATES) {
+            if (selection.isEmpty() && tab == Tab.UPDATES && updatesSection == 1) {
+                FloatingActionButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.FeedCompose()) }, containerColor = colors.fab, contentColor = colors.onFab) {
+                    Icon(Icons.Filled.Edit, stringResource(R.string.feed_new_post))
+                }
+            } else if (selection.isEmpty() && tab == Tab.UPDATES) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     SmallFloatingActionButton(
                         onClick = { nav.open(TextStory()) },
@@ -412,7 +423,17 @@ fun HomeScreen() {
                                 }
                             },
                         )
-                        Tab.UPDATES -> UpdatesTab(vm = storiesVm, onAdd = { storySheet = true })
+                        Tab.UPDATES -> Column(Modifier.fillMaxSize()) {
+                            eu.threedns.meshup.ui.components.MeshSegmentedTabs(
+                                listOf(
+                                    stringResource(R.string.feed_section_status),
+                                    if (feedNew > 0 && updatesSection != 1) stringResource(R.string.feed_section_feed_new, feedNew) else stringResource(R.string.feed_section_feed),
+                                ),
+                                updatesSection,
+                                { updatesSection = it },
+                            )
+                            if (updatesSection == 0) UpdatesTab(vm = storiesVm, onAdd = { storySheet = true }) else eu.threedns.meshup.ui.feed.FeedTab(feedVm)
+                        }
                         Tab.COMMUNITIES -> {
                             eu.threedns.meshup.ui.communities.CommunitiesTab(
                                 vm = communitiesVm,

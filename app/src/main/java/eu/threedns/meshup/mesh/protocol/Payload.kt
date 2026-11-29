@@ -574,6 +574,78 @@ sealed class Payload {
     @SerialName("story-delete")
     data class StoryDelete(val ids: List<String>) : Payload()
 
+    // Feed (docs/feeds.md, data.FeedRepository): Beiträge an alle, die einem folgen – unabhängig vom Chat. Ältere Versionen
+    // kennen die Typen nicht und verwerfen sie still (die Quittung kommt trotzdem).
+
+    /**
+     * Beitrag im Feed, vom Verfasser an seine Follower (und die anderen eigenen Geräte). [reply] = Kommentar zu diesem Beitrag
+     * (geht zusätzlich an dessen Verfasser, der ihn an seine Follower weiterreicht – dann mit [author] = dem eigentlichen
+     * Verfasser). [boost] = „im Feed geteilt“: der fremde Beitrag als Abbild, der äußere Beitrag hat dann keinen eigenen Inhalt.
+     * [sentAt] ist die Uhr des Verfassers; Empfänger begrenzen sie auf ihre Empfangszeit.
+     */
+    @Serializable
+    @SerialName("feed-post")
+    data class FeedPost(
+        val id: String,
+        val sentAt: Long,
+        val text: String? = null,
+        /** Foto (JPEG). */
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+        val width: Int = 0,
+        val height: Int = 0,
+        /** Linkvorschau zum ersten Link im Text, vom Verfasser erzeugt wie an Nachrichten. */
+        val link: LinkPreviewInfo? = null,
+        val reply: FeedRef? = null,
+        val boost: FeedBoost? = null,
+        /** Weitere Fotos nach [image] (zusammen höchstens data.Feeds.MAX_IMAGES; alle müssen mit in den Umschlag passen). */
+        val images: List<FeedImage> = emptyList(),
+        /** Nur beim Weiterreichen eines Kommentars durch den Verfasser des kommentierten Beitrags: wer ihn schrieb. */
+        val author: FeedAuthor? = null,
+    ) : Payload()
+
+    /**
+     * Folgen ([follow]) bzw. nicht mehr folgen – an das Konto, dessen Feed gemeint ist. [at] = Uhr der Änderung, die letzte
+     * gewinnt. Im Abgleich zwischen den eigenen Geräten ([Own], Chat = das Konto) heißt es: „ich folge … (nicht mehr)“.
+     */
+    @Serializable
+    @SerialName("feed-follow")
+    data class FeedFollow(val follow: Boolean, val at: Long) : Payload()
+
+    /** Antwort auf [FeedFollow] mit follow = true: angenommen ([at] daraus). Danach kommen die letzten Beiträge nach. */
+    @Serializable
+    @SerialName("feed-followed")
+    data class FeedFollowed(val at: Long) : Payload()
+
+    /**
+     * Reaktion auf Beitrag [id] von [author] (Konto, Hex) – an den Verfasser: [liked] = gesetzt bzw. zurückgenommen, [emoji] =
+     * womit (null = Herz). Je Konto gilt eine Reaktion; die letzte Änderung nach [at] (Uhr des Reagierenden) gewinnt. Im
+     * Abgleich zwischen den eigenen Geräten: meine eigene Reaktion.
+     */
+    @Serializable
+    @SerialName("feed-like")
+    data class FeedLike(val author: String, val id: String, val at: Long, val liked: Boolean, val emoji: String? = null) : Payload()
+
+    /** Eigene Beiträge gelöscht – an alle Follower. Weitergereichte Kommentare löscht auch, wer sie weitergereicht hat. */
+    @Serializable
+    @SerialName("feed-delete")
+    data class FeedDelete(val ids: List<String>) : Payload()
+
+    /**
+     * Stand eines eigenen Beitrags an die Follower: wie vielen er gefällt und wie viele Kommentare er hat – damit alle
+     * dieselben Zahlen sehen, ohne dass jemand erfährt, wem er gefällt (das weiß nur der Verfasser).
+     */
+    @Serializable
+    @SerialName("feed-stats")
+    data class FeedStats(
+        val id: String,
+        /** Reaktionen insgesamt. */
+        val likes: Int,
+        val replies: Int,
+        val at: Long,
+        /** Reaktionen je Emoji, häufigste zuerst; leer bei älteren Ständen (dann zählen alle als Herz). */
+        val reactions: List<FeedReactionCount> = emptyList(),
+    ) : Payload()
+
     /**
      * Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. [at] = logische Uhr der Änderung (Mehrgeräte
      * Phase 4: die letzte gewinnt auch zwischen den eigenen Geräten); 0 = ältere Version, wird dann nicht kodiert.
@@ -1738,6 +1810,41 @@ data class GroupInviteInfo(
     override fun hashCode(): Int = listOf(jid, code, expiresAt, name, inviter, parent, caption).hashCode() * 31 + thumbnail.contentHashCode()
 }
 
+/** Verweis auf einen Beitrag im Feed: Konto des Verfassers (Hex) und seine ID. */
+@Serializable
+data class FeedRef(val author: String, val id: String)
+
+/** Ein weiteres Foto (JPEG) eines Beitrags ([Payload.FeedPost.images]). */
+@Serializable
+data class FeedImage(
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val bytes: ByteArray,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+/** Zahl der Reaktionen mit [emoji] an einem Beitrag ([Payload.FeedStats.reactions]). */
+@Serializable
+data class FeedReactionCount(val emoji: String, val count: Int)
+
+/** Verfasser eines weitergereichten Kommentars ([Payload.FeedPost.author]): Konto (Hex) und Name, wie ihn der Weiterreichende kennt. */
+@Serializable
+data class FeedAuthor(val key: String, val name: String = "")
+
+/** Im Feed geteilter Beitrag ([Payload.FeedPost.boost]) als Abbild: Verfasser, Zeit und Inhalt des Originals. */
+@Serializable
+data class FeedBoost(
+    val author: String,
+    val name: String = "",
+    val id: String,
+    val sentAt: Long,
+    val text: String? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val link: LinkPreviewInfo? = null,
+    val images: List<FeedImage> = emptyList(),
+)
+
 @Serializable
 data class LinkPreviewInfo(
     val url: String,
@@ -2005,10 +2112,13 @@ data class Hello(
          */
         const val FEATURE_ANNOUNCE_TALLY = 4096
 
+        /** Feed (docs/feeds.md): versteht [Payload.FeedPost], Folgen, „Gefällt mir“ und Kommentare. */
+        const val FEATURE_FEEDS = 8192
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
             FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES or
-            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT or FEATURE_ANNOUNCE_TALLY
+            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT or FEATURE_ANNOUNCE_TALLY or FEATURE_FEEDS
     }
 }
 

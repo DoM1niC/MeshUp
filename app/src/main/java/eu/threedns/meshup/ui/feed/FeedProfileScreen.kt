@@ -1,0 +1,141 @@
+package eu.threedns.meshup.ui.feed
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import eu.threedns.meshup.R
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.nav.FeedCompose
+import eu.threedns.meshup.ui.nav.FeedPeople
+import eu.threedns.meshup.ui.nav.LocalContainer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.theme.MeshTheme
+
+/** Feed eines Kontos: Kopf mit Bild, Name und „Folgen“ (beim eigenen: Follower und der Weg zu den Personen), darunter seine Beiträge. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FeedProfileScreen(key: String) {
+    val container = LocalContainer.current
+    val nav = LocalNavigator.current
+    val vm: FeedViewModel = viewModel { FeedViewModel(container) }
+    val profile by vm.profile.collectAsStateWithLifecycle()
+    val contacts by vm.contacts.collectAsStateWithLifecycle()
+    val people by vm.people.collectAsStateWithLifecycle()
+    val posts by remember(key) { vm.postsOf(key) }.collectAsStateWithLifecycle(emptyList())
+    FeedMessages(vm)
+    val me = key == vm.myKey
+    val person = FeedLists.person(key, vm.myKey, profile, contacts)
+    val state = people[key]
+    val colors = MeshTheme.chat
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.feed_back)) } },
+                title = { Text(stringResource(R.string.feed_title)) },
+            )
+        },
+        floatingActionButton = {
+            if (me) {
+                ExtendedFloatingActionButton(
+                    onClick = { nav.open(FeedCompose()) },
+                    icon = { Icon(Icons.Filled.Edit, null) },
+                    text = { Text(stringResource(R.string.feed_new_post)) },
+                    containerColor = colors.fab,
+                    contentColor = colors.onFab,
+                )
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "head") {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(20.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(person.avatarPath, 72.dp, name = person.name, colorKey = key)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (me) {
+                                Text(
+                                    stringResource(R.string.feed_profile_counts, FeedLists.followers(people.values).size, FeedLists.following(people.values).size),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else if (state?.follower == true) {
+                                Text(stringResource(R.string.feed_follows_you), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    if (me) {
+                        FilledTonalButton(onClick = { nav.open(FeedPeople) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.feed_people)) }
+                    } else {
+                        FollowButton(key, state, vm, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            item(key = "title") {
+                Text(
+                    stringResource(R.string.feed_profile_posts),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                )
+            }
+            if (posts.isEmpty()) {
+                item(key = "none") {
+                    Text(
+                        stringResource(if (me || state?.following != null && state.following != 0) R.string.feed_profile_empty else R.string.feed_profile_empty_follow),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp),
+                    )
+                }
+            }
+            items(posts, key = { it.authorKey + "/" + it.id }) { post ->
+                FeedPostCard(post, vm, profile, contacts, onOpen = { nav.open(threadOf(post)) })
+            }
+        }
+    }
+}

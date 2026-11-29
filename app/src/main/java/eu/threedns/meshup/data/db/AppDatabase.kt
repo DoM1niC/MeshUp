@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 56
+const val DB_VERSION = 57
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -630,6 +630,35 @@ val MIGRATION_GROUP_CALLS_OFF = Migration(55, 56) { connection ->
     connection.execSQL("UPDATE `conversations` SET `callsOff` = 1 WHERE `type` = 1 AND `announce` = 1")
 }
 
+/**
+ * 56 → 57: Feed (docs/feeds.md, data.FeedRepository) – die Tabellen feed_posts (Beiträge, Kommentare, geteilte Beiträge),
+ * feed_likes (wem eigene Beiträge gefallen) und feed_people (wem ich folge, wer mir folgt) samt Indizes. In sich geschlossen,
+ * damit sie sich beim Zusammenführen umnummerieren lässt (FeedMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_FEEDS = Migration(56, 57) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_posts` (`authorKey` TEXT NOT NULL, `id` TEXT NOT NULL, `authorName` TEXT, `at` INTEGER NOT NULL, " +
+            "`receivedAt` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `width` INTEGER NOT NULL DEFAULT 0, `height` INTEGER NOT NULL DEFAULT 0, " +
+            "`linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `replyAuthor` TEXT, `replyId` TEXT, " +
+            "`boostAuthor` TEXT, `boostId` TEXT, `boostName` TEXT, `boostAt` INTEGER NOT NULL DEFAULT 0, `via` TEXT, " +
+            "`likes` INTEGER NOT NULL DEFAULT 0, `replies` INTEGER NOT NULL DEFAULT 0, `statsAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`liked` INTEGER NOT NULL DEFAULT 0, `likedAt` INTEGER NOT NULL DEFAULT 0, `moreMedia` TEXT, `reactions` TEXT, `myReaction` TEXT, " +
+            "PRIMARY KEY(`authorKey`, `id`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_at` ON `feed_posts` (`at`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_replyAuthor_replyId` ON `feed_posts` (`replyAuthor`, `replyId`)")
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_boostAuthor_boostId` ON `feed_posts` (`boostAuthor`, `boostId`)")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_likes` (`postId` TEXT NOT NULL, `likerKey` TEXT NOT NULL, `liked` INTEGER NOT NULL, " +
+            "`at` INTEGER NOT NULL, `emoji` TEXT NOT NULL, PRIMARY KEY(`postId`, `likerKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_people` (`key` TEXT NOT NULL, `following` INTEGER NOT NULL DEFAULT 0, " +
+            "`followingAt` INTEGER NOT NULL DEFAULT 0, `follower` INTEGER NOT NULL DEFAULT 0, `followerAt` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`key`))",
+    )
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -678,6 +707,9 @@ val MIGRATION_GROUP_CALLS_OFF = Migration(55, 56) { connection ->
         ChatListMemberEntity::class,
         CommunityGroupEntity::class,
         CommunityInviteEntity::class,
+        FeedPostEntity::class,
+        FeedLikeEntity::class,
+        FeedPersonEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -719,6 +751,9 @@ abstract class AppDatabase : RoomDatabase() {
     /** MeshUp-Communitys (data.MeshCommunities). */
     abstract fun communities(): CommunityDao
 
+    /** Feed (data.FeedRepository). */
+    abstract fun feed(): FeedDao
+
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
@@ -748,6 +783,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_NET_WA_EXTRAS,
                     MIGRATION_COMMUNITY_GAPS,
                     MIGRATION_GROUP_CALLS_OFF,
+                    MIGRATION_FEEDS,
                 )
                 .build()
     }

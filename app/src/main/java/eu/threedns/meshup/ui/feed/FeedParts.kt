@@ -1,0 +1,476 @@
+package eu.threedns.meshup.ui.feed
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Feeds
+import eu.threedns.meshup.data.MyProfile
+import eu.threedns.meshup.data.db.ChatListRow
+import eu.threedns.meshup.data.db.ContactEntity
+import eu.threedns.meshup.data.db.ConversationType
+import eu.threedns.meshup.data.db.FeedFollowState
+import eu.threedns.meshup.data.db.FeedPersonEntity
+import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.ui.chat.ReactionBar
+import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.Format
+import eu.threedns.meshup.ui.components.rememberLocalImage
+import eu.threedns.meshup.ui.nav.FeedCompose
+import eu.threedns.meshup.ui.nav.FeedProfile
+import eu.threedns.meshup.ui.nav.FeedThread
+import eu.threedns.meshup.ui.nav.ImageViewer
+import eu.threedns.meshup.ui.nav.LocalNavigator
+
+private val LINK = Regex("https?://[^\\s<>\"]+")
+
+/** Text eines Beitrags mit antippbaren Links. */
+@Composable
+fun feedText(text: String): AnnotatedString {
+    val color = MaterialTheme.colorScheme.primary
+    return remember(text, color) {
+        buildAnnotatedString {
+            var last = 0
+            for (m in LINK.findAll(text)) {
+                append(text.substring(last, m.range.first))
+                val url = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
+                withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = color)))) { append(url) }
+                last = m.range.first + url.length
+            }
+            append(text.substring(last))
+        }
+    }
+}
+
+/**
+ * Ein Beitrag als Karte: Kopf (wer, wann, bei einem geteilten „… hat geteilt“), Text, Foto, Linkkarte und die Leiste mit
+ * Kommentieren, Im Feed teilen, Gefällt mir und In Chat teilen. [onOpen] öffnet die Unterhaltung (null = schon dort).
+ * [comment]: schlichter, als Kommentar unter einem Beitrag.
+ */
+@Composable
+fun FeedPostCard(
+    post: FeedPostEntity,
+    vm: FeedViewModel,
+    profile: MyProfile,
+    contacts: Map<String, ContactEntity>,
+    modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
+    comment: Boolean = false,
+) {
+    val nav = LocalNavigator.current
+    val author = FeedLists.person(post.targetAuthor, vm.myKey, profile, contacts, if (post.isBoost) post.boostName else post.authorName)
+    val mine = post.authorKey == vm.myKey
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmBoost by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(false) }
+    var likers by remember { mutableStateOf(false) }
+    var reactionBar by remember { mutableStateOf(false) }
+    var emojiDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (comment) 16.dp else 24.dp))
+            .background(if (comment) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        if (post.isBoost) {
+            val booster = FeedLists.person(post.authorKey, vm.myKey, profile, contacts, post.authorName)
+            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Repeat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (mine) stringResource(R.string.feed_boosted_by_me) else stringResource(R.string.feed_boosted_by, booster.name),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { nav.open(FeedProfile(author.key)) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(author.avatarPath, if (comment) 32.dp else 40.dp, name = author.name, colorKey = author.key)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(author.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        Format.listTime(if (post.isBoost) post.boostAt else post.at),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.feed_share_chat)) }, onClick = { menu = false; share = true })
+                    if (mine && !post.isBoost && post.likes > 0) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
+                    }
+                    if (mine) DropdownMenuItem(text = { Text(stringResource(R.string.feed_delete)) }, onClick = { menu = false; confirmDelete = true })
+                }
+            }
+        }
+        Column(Modifier.padding(end = 8.dp)) {
+            post.text?.let {
+                Text(feedText(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
+            }
+            FeedImages(post, author.name)
+            post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }
+        }
+        FeedReactionChips(post, canReact = post.targetAuthor != vm.myKey) { vm.react(post, it) }
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            if (!comment) {
+                FeedAction(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.feed_comment), post.replies, muted) {
+                    if (onOpen != null) onOpen() else nav.open(FeedCompose(post.targetAuthor, post.targetId))
+                }
+                if (post.targetAuthor != vm.myKey) {
+                    FeedAction(Icons.Outlined.Repeat, stringResource(R.string.feed_boost), 0, muted) { confirmBoost = true }
+                }
+            }
+            if (post.targetAuthor == vm.myKey) {
+                // Eigene Beiträge: nur die Zahl – antippen zeigt, wer reagiert hat.
+                FeedAction(Icons.Outlined.FavoriteBorder, stringResource(R.string.feed_liked_by), post.likes, muted) { if (post.likes > 0 && mine && !post.isBoost) likers = true }
+            } else {
+                // Tippen: Herz setzen bzw. die eigene Reaktion zurücknehmen; lange drücken: die Schnellleiste mit weiteren Emoji.
+                Box {
+                    FeedAction(
+                        if (post.myReaction != null) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        stringResource(if (post.myReaction != null) R.string.feed_unlike else R.string.feed_like),
+                        post.likes,
+                        if (post.myReaction != null) MaterialTheme.colorScheme.error else muted,
+                        onLongClick = { reactionBar = true },
+                    ) { vm.react(post, post.myReaction ?: Feeds.DEFAULT_REACTION) }
+                    if (reactionBar) {
+                        Popup(
+                            alignment = Alignment.BottomStart,
+                            offset = IntOffset(0, with(LocalDensity.current) { -48.dp.roundToPx() }),
+                            onDismissRequest = { reactionBar = false },
+                            properties = PopupProperties(focusable = true),
+                        ) {
+                            ReactionBar(
+                                current = post.myReaction,
+                                onPick = { reactionBar = false; vm.react(post, it) },
+                                onMore = { reactionBar = false; emojiDialog = true },
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { reactionBar = true }) {
+                    Icon(Icons.Outlined.AddReaction, stringResource(R.string.feed_react), tint = muted, modifier = Modifier.size(20.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            if (!comment) {
+                IconButton(onClick = { share = true }) { Icon(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.feed_share_chat), tint = muted, modifier = Modifier.size(20.dp)) }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            text = { Text(stringResource(R.string.feed_delete_confirm)) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(post.id) }) { Text(stringResource(R.string.feed_delete)) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
+    if (confirmBoost) {
+        AlertDialog(
+            onDismissRequest = { confirmBoost = false },
+            text = { Text(stringResource(R.string.feed_boost_confirm)) },
+            confirmButton = { TextButton(onClick = { confirmBoost = false; vm.boost(post) }) { Text(stringResource(R.string.feed_boost)) } },
+            dismissButton = { TextButton(onClick = { confirmBoost = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
+    if (share) FeedShareSheet(vm, onDismiss = { share = false }) { ids -> share = false; vm.share(post, ids) }
+    if (likers) FeedLikersSheet(post.id, vm, profile, contacts) { likers = false }
+    if (emojiDialog) FeedEmojiDialog(onDismiss = { emojiDialog = false }) { emojiDialog = false; vm.react(post, it) }
+}
+
+/** Fotos eines Beitrags: eins groß, zwei nebeneinander, drei bzw. vier im Raster – antippen öffnet das Bild. */
+@Composable
+private fun FeedImages(post: FeedPostEntity, title: String) {
+    val nav = LocalNavigator.current
+    val first = post.mediaPath ?: return
+    val all = remember(post.mediaPath, post.moreMedia) { listOf(Feeds.Media(first, post.width, post.height)) + Feeds.decodeMedia(post.moreMedia) }
+    val shape = RoundedCornerShape(16.dp)
+    @Composable
+    fun Tile(m: Feeds.Media, modifier: Modifier) {
+        val image = rememberLocalImage(m.path, if (all.size == 1) 1280 else 720)
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable { nav.open(ImageViewer(m.path, title)) }) {
+            if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        }
+    }
+    val gap = 3.dp
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(shape), verticalArrangement = Arrangement.spacedBy(gap)) {
+        when (all.size) {
+            1 -> {
+                val m = all[0]
+                val ratio = if (m.width > 0 && m.height > 0) (m.width.toFloat() / m.height).coerceIn(0.7f, 2.4f) else 1.5f
+                Tile(m, Modifier.fillMaxWidth().aspectRatio(ratio))
+            }
+            2 -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { all.forEach { Tile(it, Modifier.weight(1f).aspectRatio(0.9f)) } }
+            3 -> {
+                Tile(all[0], Modifier.fillMaxWidth().aspectRatio(1.9f))
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) { all.drop(1).forEach { Tile(it, Modifier.weight(1f).aspectRatio(1.3f)) } }
+            }
+            else -> all.take(4).chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) { pair.forEach { Tile(it, Modifier.weight(1f).aspectRatio(1.3f)) } }
+            }
+        }
+    }
+}
+
+/** Reaktionen je Emoji als Chips unter dem Beitrag; die eigene ist hervorgehoben, antippen setzt sie bzw. nimmt sie zurück. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FeedReactionChips(post: FeedPostEntity, canReact: Boolean, onPick: (String) -> Unit) {
+    val counts = remember(post.reactions) { Feeds.decodeReactions(post.reactions) }
+    // Nur Herzen: Die Zahl am Herz genügt.
+    if (counts.isEmpty() || counts.size == 1 && counts[0].first == Feeds.DEFAULT_REACTION) return
+    FlowRow(Modifier.padding(top = 10.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        counts.forEach { (emoji, count) ->
+            val own = emoji == post.myReaction
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+                    .then(if (canReact) Modifier.clickable { onPick(emoji) } else Modifier)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(emoji, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    "$count",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (own) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** „+“ der Schnellleiste: ein beliebiges Emoji von der Tastatur als Reaktion. */
+@Composable
+private fun FeedEmojiDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var value by remember { mutableStateOf("") }
+    val picked = value.trim().takeIf { it.isNotEmpty() && Feeds.reaction(it) == it }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.feed_react)) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it.take(16) },
+                placeholder = { Text(stringResource(R.string.feed_react_hint)) },
+                singleLine = true,
+            )
+        },
+        confirmButton = { TextButton(onClick = { picked?.let(onPick) }, enabled = picked != null) { Text(stringResource(R.string.feed_react)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.feed_cancel)) } },
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeedAction(icon: ImageVector, label: String, count: Int, tint: Color, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+        if (count > 0) {
+            Spacer(Modifier.width(6.dp))
+            Text("$count", style = MaterialTheme.typography.labelLarge, color = tint)
+        }
+    }
+    Spacer(Modifier.width(4.dp))
+}
+
+/** Linkvorschau an einem Beitrag: eingelassene Karte wie im Chat. */
+@Composable
+private fun FeedLinkCard(url: String, title: String?, description: String?, imagePath: String?) {
+    val uriHandler = LocalUriHandler.current
+    val image = rememberLocalImage(imagePath, 720)
+    val host = remember(url) { runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull() ?: url }
+    Row(
+        Modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { runCatching { uriHandler.openUri(url) } },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(76.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            title?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Link, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(host, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Knopf „Folgen / Angefragt / Folge ich“ für das Konto [key]. */
+@Composable
+fun FollowButton(key: String, person: FeedPersonEntity?, vm: FeedViewModel, modifier: Modifier = Modifier) {
+    when (person?.following ?: FeedFollowState.NONE) {
+        FeedFollowState.NONE -> Button(onClick = { vm.follow(key) }, modifier = modifier) { Text(stringResource(R.string.feed_follow)) }
+        FeedFollowState.REQUESTED -> OutlinedButton(onClick = { vm.unfollow(key) }, modifier = modifier) { Text(stringResource(R.string.feed_requested)) }
+        else -> FilledTonalButton(onClick = { vm.unfollow(key) }, modifier = modifier) { Text(stringResource(R.string.feed_following)) }
+    }
+}
+
+/** Titel und Bild eines Chats in der Auswahl. */
+private fun chatTitle(row: ChatListRow): String =
+    row.peerAlias?.ifBlank { null } ?: row.conversation.title?.ifBlank { null } ?: row.peerName?.ifBlank { null } ?: FeedLists.shortId(row.conversation.id)
+
+/** „Teilen an …“: Chats auswählen, in die der Beitrag als Nachricht mit Karte geht. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FeedShareSheet(vm: FeedViewModel, onDismiss: () -> Unit, onSend: (List<String>) -> Unit) {
+    val rows by vm.chats.collectAsStateWithLifecycle()
+    // Nicht in gesperrte, archivierte oder verlassene Chats und nicht unter einem Pseudonym.
+    val chats = remember(rows) { rows.filter { !it.conversation.locked && !it.conversation.archived && it.conversation.active && it.conversation.selfKey == null && it.conversation.type != ConversationType.BROADCAST } }
+    var selected by remember { mutableStateOf(emptyList<String>()) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.feed_share_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Button(onClick = { onSend(selected) }, enabled = selected.isNotEmpty()) { Text(stringResource(R.string.feed_share_send)) }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (chats.isEmpty()) {
+            Text(stringResource(R.string.feed_share_none), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+        }
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(chats, key = { it.conversation.id }) { row ->
+                val id = row.conversation.id
+                val checked = id in selected
+                val title = chatTitle(row)
+                Row(
+                    Modifier.fillMaxWidth().clickable { selected = if (checked) selected - id else selected + id }.padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(row.peerAvatar ?: row.conversation.avatarPath, 44.dp, group = row.conversation.type == ConversationType.GROUP, name = title, colorKey = id)
+                    Spacer(Modifier.width(14.dp))
+                    Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Checkbox(checked = checked, onCheckedChange = null)
+                }
+            }
+        }
+    }
+}
+
+/** Wem mein Beitrag gefällt. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FeedLikersSheet(postId: String, vm: FeedViewModel, profile: MyProfile, contacts: Map<String, ContactEntity>, onDismiss: () -> Unit) {
+    val nav = LocalNavigator.current
+    val likes by remember(postId) { vm.likers(postId) }.collectAsStateWithLifecycle(emptyList())
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(stringResource(R.string.feed_liked_by), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(likes, key = { it.likerKey }) { like ->
+                val key = like.likerKey
+                val p = FeedLists.person(key, vm.myKey, profile, contacts)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onDismiss(); nav.open(FeedProfile(key)) }.padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(p.avatarPath, 40.dp, name = p.name, colorKey = key)
+                    Spacer(Modifier.width(14.dp))
+                    Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(like.emoji, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Öffnet die Unterhaltung zu [post]. */
+fun threadOf(post: FeedPostEntity) = FeedThread(post.authorKey, post.id)

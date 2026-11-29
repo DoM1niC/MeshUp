@@ -255,6 +255,25 @@ data class StoryShare(val storyId: String) : NavKey
 @Serializable
 data class StoryForward(val storyId: String) : NavKey
 
+/**
+ * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar. [text] und [image] (Datei-URI) sind
+ * vorbelegt, etwa aus einer Chat-Nachricht („Im Feed posten“).
+ */
+@Serializable
+data class FeedCompose(val replyAuthor: String? = null, val replyId: String? = null, val text: String = "", val image: String? = null) : NavKey
+
+/** Beitrag [id] von [author] mit seinen Kommentaren (ui.feed.FeedThreadScreen). */
+@Serializable
+data class FeedThread(val author: String, val id: String) : NavKey
+
+/** Feed eines Kontos: seine Beiträge, Folgen bzw. – beim eigenen – Follower (ui.feed.FeedProfileScreen). */
+@Serializable
+data class FeedProfile(val key: String) : NavKey
+
+/** Wem ich folge, wer mir folgt, Vorschläge aus den Kontakten (ui.feed.FeedPeopleScreen). */
+@Serializable
+data object FeedPeople : NavKey
+
 /** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable
 data class StoryQueueItem(val uri: String, val video: Boolean)
