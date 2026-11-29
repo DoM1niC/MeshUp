@@ -67,4 +67,7 @@
     <string name="feed_react">Reagieren</string>
     <string name="feed_react_hint">Beliebiges Emoji</string>
     <string name="feed_play_video">Video abspielen</string>
+    <string name="feed_open_contact">Profil öffnen</string>
+    <string name="feed_open_posts">Beiträge ansehen</string>
+    <string name="feed_profile_all">Alle Beiträge</string>
 </resources>

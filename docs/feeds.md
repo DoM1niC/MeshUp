@@ -23,8 +23,9 @@ Oberfläche `ui/feed/`.
 | Reaktion | ein Emoji je Konto und Beitrag – auch am eigenen –, nur an den Verfasser; der verteilt die Zahlen, nicht die Namen |
 | Geteilter Beitrag | Abbild eines fremden Beitrags im eigenen Feed („… hat geteilt“) |
 
-In der App steht der Feed im Reiter „Aktuelles“ neben dem Status (Schalter „Status · Feed“). Das Profil eines Kontakts hat die
-Zeile „Feed“ mit seinen Beiträgen und „Folgen“.
+In der App steht der Feed im Reiter „Aktuelles“ neben dem Status (Schalter „Status · Feed“). Das Profil eines Kontakts zeigt
+unter „Feed“ den Knopf „Folgen“ und seine drei neuesten Beiträge, dahinter „Alle Beiträge“. Ein Tipp auf Bild oder Name an einem
+Beitrag bietet bei Kontakten „Profil öffnen“ und „Beiträge ansehen“ an.
 
 ## Folgen
 

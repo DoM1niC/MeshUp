@@ -68,4 +68,7 @@
     <string name="feed_react">React</string>
     <string name="feed_react_hint">Any emoji</string>
     <string name="feed_play_video">Play video</string>
+    <string name="feed_open_contact">Open profile</string>
+    <string name="feed_open_posts">View posts</string>
+    <string name="feed_profile_all">All posts</string>
 </resources>

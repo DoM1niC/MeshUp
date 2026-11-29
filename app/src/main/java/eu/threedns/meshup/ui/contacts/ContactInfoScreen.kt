@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -292,13 +291,10 @@ fun ContactInfoScreen(key: String) {
                     stringResource(R.string.star_title),
                     if (starred > 0) "$starred" else stringResource(R.string.star_none),
                 ) { nav.open(eu.threedns.meshup.ui.nav.Starred(key)) }
-                // Feed des Kontakts (ui.feed): seine Beiträge und „Folgen“ – nur MeshUp-Konten.
-                if (eu.threedns.meshup.data.Feeds.validKey(key)) {
-                    InfoRow(Icons.Outlined.DynamicFeed, stringResource(R.string.feed_contact_row), stringResource(R.string.feed_contact_row_sub)) {
-                        nav.open(eu.threedns.meshup.ui.nav.FeedProfile(key))
-                    }
                 }
-                }
+
+                // Feed des Kontakts (ui.feed): „Folgen“ und seine neuesten Beiträge – nur MeshUp-Konten.
+                if (eu.threedns.meshup.data.Feeds.validKey(key)) eu.threedns.meshup.ui.feed.FeedProfileSection(key)
 
                 SettingsGroup {
                 InfoSwitch(

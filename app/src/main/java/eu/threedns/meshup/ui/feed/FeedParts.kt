@@ -128,6 +128,8 @@ fun FeedPostCard(
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
     comment: Boolean = false,
+    /** Im Profil des Verfassers gezeigt: Bild und Name führen dann nirgendwohin. */
+    inProfile: Boolean = false,
 ) {
     val nav = LocalNavigator.current
     val author = FeedLists.person(post.targetAuthor, vm.myKey, profile, contacts, if (post.isBoost) post.boostName else post.authorName)
@@ -139,6 +141,7 @@ fun FeedPostCard(
     var likers by remember { mutableStateOf(false) }
     var reactionBar by remember { mutableStateOf(false) }
     var emojiDialog by remember { mutableStateOf(false) }
+    var personMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier
@@ -164,9 +167,22 @@ fun FeedPostCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { nav.open(FeedProfile(author.key)) },
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = !inProfile) {
+                    // Kontakte: Auswahl „Profil öffnen“ oder „Beiträge ansehen“; ich selbst und Unbekannte haben nur den Feed.
+                    if (author.key != vm.myKey && contacts.containsKey(author.key)) personMenu = true else nav.open(FeedProfile(author.key))
+                },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                MeshDropdownMenu(expanded = personMenu, onDismissRequest = { personMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.feed_open_contact)) },
+                        onClick = { personMenu = false; nav.open(eu.threedns.meshup.ui.nav.ContactInfo(author.key)) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.feed_open_posts)) },
+                        onClick = { personMenu = false; nav.open(FeedProfile(author.key)) },
+                    )
+                }
                 Avatar(author.avatarPath, if (comment) 32.dp else 40.dp, name = author.name, colorKey = author.key)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
