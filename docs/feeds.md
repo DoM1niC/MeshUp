@@ -77,9 +77,10 @@ Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Ve
 
 ## Feed und Chat
 
-- **Aus dem Feed in den Chat:** „In Chat teilen“ schickt eine gewöhnliche Nachricht mit Link
-  `https://meshup.3xd.eu/p/<Konto>/<ID>` und Linkvorschau (Verfasser, Text, erstes Bild). Ältere Versionen und der Computer
-  zeigen die Karte; diese Version öffnet beim Antippen den Beitrag in der App. Liegt er beim Empfänger nicht (er folgt dem
+- **Aus dem Feed in den Chat:** „In Chat teilen“ schickt eine gewöhnliche Nachricht, deren Text nur der Link
+  `https://meshup.3xd.eu/p/<Konto>/<ID>` ist, mit Linkvorschau (Verfasser, Text, erstes Bild). Diese Version zeigt daraus eine
+  eigene Karte „Beitrag im Feed“ (ui.chat.MessageBubble, FeedShareCard) ohne den Link und öffnet beim Antippen den Beitrag in
+  der App. Ältere Versionen und der Computer zeigen Link und Linkvorschau. Liegt der Beitrag beim Empfänger nicht (er folgt dem
   Verfasser nicht), steht dort ein Hinweis mit dem Weg zum Feed des Verfassers.
 - **Aus dem Chat in den Feed:** Eine ausgewählte Text- oder Foto-Nachricht → ⋮ → „Im Feed posten“ öffnet „Neuer Beitrag“ mit
   Text und Foto vorbelegt.

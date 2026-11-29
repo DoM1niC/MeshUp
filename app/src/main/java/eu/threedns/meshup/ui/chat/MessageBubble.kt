@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
@@ -1149,11 +1150,13 @@ private fun Bubble(
                     )
                     m.kind == MessageKind.LOCATION_REQUEST -> LocationRequestContent(row, extras.locating, actions.onShareLocation, actions.onDeclineLocation)
                     else -> {
-                        if (m.linkUrl != null) LinkCard(row, actions.onLink)
+                        // Geteilter Feed-Beitrag (data.Feeds.shareUrl): eigene Karte statt Linkvorschau, der Link selbst steht nicht im Text.
+                        val feedUrl = (m.linkUrl ?: bodyText?.trim())?.takeIf { eu.threedns.meshup.data.Feeds.parseShareUrl(it) != null }
+                        if (feedUrl != null) FeedShareCard(row, feedUrl, actions.onLink) else if (m.linkUrl != null) LinkCard(row, actions.onLink)
                         // Volle Breite der Blase: Ist sie wegen eines Zitats oder einer Linkvorschau breiter als der Text,
                         // steht die Uhrzeit trotzdem rechts unten (metaLayout mit minWidth) – nicht direkt am Textende.
                         TextWithMeta(
-                            bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
+                            bubbleText((bodyText ?: "").let { if (feedUrl != null && it.trim() == feedUrl) "" else it }, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
                             colors.onBubble,
                             meta = { MessageMeta(row) },
                             modifier = Modifier.bubbleText(),
@@ -1317,6 +1320,54 @@ private fun LinkCard(row: MessageRow, onOpen: (String) -> Unit) {
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) { texts() }
             }
+        }
+    }
+}
+
+/**
+ * Geteilter Feed-Beitrag (docs/feeds.md „Feed und Chat“) als Karte wie ein geteilter Status: „Beitrag im Feed“, das Bild groß,
+ * darunter Verfasser und Text. Antippen öffnet den Beitrag in der App ([onOpen] mit dem Link, ChatScreen.openUrl). Verfasser,
+ * Text und Bild kommen aus der mitgeschickten Vorschau; fehlt sie, bleibt die Karte mit dem Hinweis.
+ */
+@Composable
+private fun FeedShareCard(row: MessageRow, url: String, onOpen: (String) -> Unit) {
+    val m = row.message
+    val colors = MeshTheme.chat
+    val image = rememberLocalImage(m.linkImagePath, 720)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(ReplyRadius))
+            .background(colors.wallpaper)
+            .clickable { onOpen(url) },
+    ) {
+        Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DynamicFeed, null, tint = colors.tickRead, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.feed_shared_label), color = colors.tickRead, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+        if (image != null) {
+            Image(
+                image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio((image.width.toFloat() / image.height.coerceAtLeast(1)).coerceIn(1f, 2.4f)),
+            )
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            m.linkTitle?.let {
+                Text(it, color = colors.onBubble, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            m.linkDescription?.let {
+                Text(it, color = colors.onBubble, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                stringResource(R.string.feed_shared_open),
+                color = colors.tickRead,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
