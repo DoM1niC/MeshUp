@@ -1,18 +1,21 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 57 (eine Migration 56 → 57), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (Migrationen 56 → 57 `MIGRATION_FEEDS` und
+57 → 58 `MIGRATION_FEED_EXTRAS`), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62)); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
-Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedDelete, FeedStats, FeedEdit, FeedOwn),
-`data/Feeds.kt` (Regeln ohne Datenbank, geprüft in `FeedsTest`), `data/FeedAuth.kt` (Signaturen, `FeedAuthTest`), `data/FeedRepository.kt` (Abläufe), `data/db/FeedTables.kt` (Tabellen und Abfragen),
+Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedVote, FeedDelete, FeedStats, FeedEdit, FeedOwn),
+`data/Feeds.kt` (Regeln ohne Datenbank, geprüft in `FeedsTest` und `FeedExtrasTest`), `data/FeedAuth.kt` (Signaturen, `FeedAuthTest`),
+`data/FeedSchedule.kt` (geplante Beiträge), `data/FeedRepository.kt` (Abläufe), `data/db/FeedTables.kt` (Tabellen und Abfragen),
 Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
-[Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-57) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Reaktionen](#reaktionen) · [Umfragen](#umfragen) · [Fotos in hoher Qualität](#fotos-in-hoher-qualität) ·
+[Geplante Beiträge](#geplante-beiträge) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
+[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-58) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -22,6 +25,7 @@ Oberfläche `ui/feed/`.
 | Folgen | Anfrage an ein Konto; dessen Hauptgerät bestätigt und liefert die letzten 20 Beiträge nach |
 | Kommentar | Beitrag mit Verweis auf einen anderen; der Verfasser des kommentierten Beitrags reicht ihn an seine Follower weiter |
 | Reaktion | ein Emoji je Konto und Beitrag – auch am eigenen –, nur an den Verfasser; der verteilt die Zahlen, nicht die Namen |
+| Umfrage | 2 bis 6 Antworten an einem Beitrag, eine Stimme je Konto, auf Wunsch mit Ende; die Stimme geht nur an den Verfasser |
 | Geteilter Beitrag | Abbild eines fremden Beitrags im eigenen Feed („… hat geteilt“) |
 
 In der App steht der Feed im Reiter „Aktuelles“ neben dem Status (Schalter „Status · Feed“). Das Profil eines Kontakts zeigt
@@ -87,10 +91,87 @@ andere Reaktion ersetzt die bisherige. Der Verfasser zählt je Emoji und verteil
 des Beitrags). In der App: Herz antippen = Herz setzen bzw. zurücknehmen, lange drücken oder das Smiley = Schnellleiste wie im
 Chat; unter dem Beitrag stehen die Emoji mit Zahl.
 
+## Umfragen
+
+Ein Beitrag kann eine Umfrage tragen (`FeedPost.poll` = `FeedPoll(options, endsAt)`): 2 bis 6 Antworten, je höchstens 80 Zeichen;
+die Frage ist der Text des Beitrags (ohne Text keine Umfrage, an Kommentaren keine). Im Editor: Symbol „Umfrage“, Felder für die
+Antworten, Laufzeit 1 Tag, 3 Tage, 7 Tage oder ohne Ende (`Feeds.POLL_DAYS`; das Ende zählt ab dem Posten, nach der Uhr des
+Verfassers).
+
+Abstimmen läuft wie die Reaktionen: `FeedVote(author, id, option, at)` geht **nur an den Verfasser** – eine Stimme je Konto,
+eine andere Antwort ersetzt die bisherige, `option = −1` nimmt sie zurück; die spätere Änderung nach `at` gewinnt. Der Verfasser
+merkt sich die Stimmen (`feed_votes`), zählt je Antwort und verteilt den Stand mit `FeedStats.votes` (Zahlen in der Reihenfolge
+der Antworten, gebündelt wie die Reaktionen). **Wer wie gestimmt hat, erfährt niemand außer dem Verfasser** – und auch der sieht
+es in der App nicht (es steht nur in seiner Datenbank, zum Zählen). Nach dem Ende nimmt der Verfasser keine Stimme mehr an, auch
+kein Zurücknehmen (`Feeds.acceptVote`); der letzte Stand bleibt. Eine Benachrichtigung bei Stimmen gibt es nicht.
+
+Wer abstimmt, sieht seine Wahl sofort mitgezählt (`Feeds.switchVote`), bis der Stand des Verfassers kommt. Antworten und Ende
+sind signiert (siehe [Signaturen](#signaturen)); ein geteiltes Abbild trägt die Umfrage mit (`FeedBoost.poll`), Stimmen daran
+gelten dem Original und gehen an dessen Verfasser. Zwischen den eigenen Geräten gleicht sich die eigene Stimme ab (`FeedVote` im
+Abgleich). Beim Bearbeiten bleibt die Umfrage, wie sie ist; der Text (die Frage) lässt sich ändern, aber nicht leeren.
+
+In der Karte (`ui/feed/FeedParts.kt`, FeedPoll – im Stil der Umfragen im Chat): je Antwort eine antippbare Zeile, die der Anteil
+füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben, noch einmal antippen nimmt sie zurück. Darunter die Zahl der
+Stimmen und „Endet: …“, nach Ablauf „Umfrage beendet“ (Zeilen gesperrt).
+
+Ältere Versionen dieses Zweigs überlesen `poll` und zeigen nur den Text; `feed-vote` kennen sie nicht und verwerfen es still.
+
+## Fotos in hoher Qualität
+
+Einstellung **„Fotos in hoher Qualität“** (Feed-Einstellungen → Medien, `FeedPrefs.hqPhotos`, Standard **aus**). Aus: alles wie
+unter [Beiträge](#beiträge) – alle Fotos passen in den Umschlag und kommen auch über das Postfach eines Mesh-Nodes an.
+
+An: Jedes Foto reist als eigene Datei wie ein Video (`FeedPost.photos`, je Foto ein `FileOffer` in der Reihenfolge der Fotos;
+kodiert wie „Hoch“ im Chat: bis 2560 px, `MediaFiles.encodeForMessage(…, MediaQuality.HIGH)`). Im Umschlag bleibt je Foto eine
+Vorschau (höchstens 64 KB, `Feeds.PREVIEW_LIMIT`), damit sofort etwas zu sehen ist. Die Dateien kommen **nur P2P**: nicht über
+das Postfach eines Mesh-Nodes – Follower sehen das Foto erst in voller Qualität, wenn sie das Gerät des Verfassers (oder jemanden,
+der die Datei schon hat) erreichen; bis dahin die Vorschau. So sagt es auch der Text an der Einstellung.
+
+- **Empfänger:** Vorschau sofort. Die Dateien laden nach den Regeln für Fotos (`files/AutoDownload`, wie im Chat: im WLAN
+  immer, über Mobilfunk nach der Einstellung), sonst beim Öffnen im Bildbetrachter. Karte und Bildbetrachter zeigen die volle
+  Datei, sobald sie da ist (`feedPhotoPath`, entschlüsselte Kopie wie bei Originalfotos im Chat).
+- **Angenommen** werden die Angebote nur, wenn es genau eins je Foto ist, jedes ein Bild bis 16 MB (`Feeds.photoOffersFit`) –
+  sonst bleiben die Fotos aus dem Umschlag alles.
+- **Teilen im Feed** reicht Vorschauen und Angebote weiter (`FeedBoost.photos`); wer teilt, hält die Dateien bereit – teilen
+  lässt sich ein solcher Beitrag deshalb erst, wenn die Fotos hier ganz geladen sind (wie beim Video).
+- **Nachliefern** an neue Follower: In diesem Modus gehen nur Vorschau und Angebot mit – „erst Vorschau, Medien auf Abruf“.
+- **Aufräumen:** Die Datei geht mit dem letzten Beitrag, der sie zeigt (Löschen, Aufbewahrung, „Speicher verwalten“).
+
+Ältere Versionen dieses Zweigs überlesen `photos` und behalten die Vorschauen.
+
+## Geplante Beiträge
+
+„Später posten“ im Editor (Uhr-Symbol): Schnellwahl (in 1 Stunde, heute 20 Uhr, morgen 8 Uhr, in 24 Stunden) oder **„Datum und
+Uhrzeit wählen …“** mit der Material-3-Auswahl der geplanten Nachrichten (`ui.chat.ScheduleTimePicker`; höchstens ein Jahr im
+Voraus). Planen lässt sich alles, was sich posten lässt: Text, bis zu vier Fotos, ein Video (mit Ausschnitt) oder GIF, und eine
+Umfrage – nicht Kommentare.
+
+- **Ablage:** Tabelle `feed_scheduled` (Text, Zeitpunkt, `content` als JSON: Dateinamen der Kopien, Ausschnitt, Antworten und
+  Laufzeit der Umfrage, Erwähnungen – `FeedSchedule.Content`). Fotos und Video werden beim Planen in den App-Speicher kopiert
+  (`filesDir/scheduled/<ID>/`, `ScheduledFiles` – dieselbe Ablage wie bei geplanten Nachrichten); die Quelle in der Galerie darf
+  danach weg sein. Verkleinert, umgewandelt und signiert wird erst beim Posten: So gelten Zeit, Follower und die Einstellung
+  „Fotos in hoher Qualität“ von dann, und die Laufzeit der Umfrage zählt ab dem Posten.
+- **Posten:** Derselbe Mechanismus wie für geplante Nachrichten, kein zweiter daneben: `FeedRepository` hängt sich als
+  `ScheduledExtra` an `ScheduledMessages`. Dessen **einer** AlarmManager-Wecker steht auf dem Früheren von nächster Nachricht
+  und nächstem Beitrag (`Scheduling.earliest`), der `ScheduledSendReceiver` postet Fälliges auch, wenn die App nicht läuft, der
+  `BootReceiver` stellt den Wecker nach einem Neustart des Geräts (und nach Updates) neu und holt Verpasstes nach, und der
+  30-Sekunden-Takt im AppContainer schaut mit. Ohne „Wecker und Erinnerungen“ kann es bis zu 10 Minuten später werden (Hinweis
+  mit „Erlauben“ über der Liste). Text und Umfrage gehen gleich im Wecker raus; Fotos und Videos im Hintergrund weiter (Videos
+  unter dem Vordergrunddienst des Vorbereitens mit Fortschritt und „Abbrechen“).
+- **Nichts geht verloren, nichts in Schleife:** Die Zeile bleibt, bis der Beitrag gepostet ist; der Versuch wird vorher gezählt
+  (`attempts`). Nach einem Fehler oder einem Ende des Prozesses mittendrin wird einmal von selbst erneut gepostet, danach steht
+  der Beitrag als „Nicht gepostet“ in der Liste (`FeedSchedule.MAX_ATTEMPTS = 2`) – „Jetzt posten“ versucht es wieder.
+  „Abbrechen“ beim Umwandeln eines Videos führt gleich dorthin.
+- **Liste „Geplant“** im eigenen Feed: Zeitpunkt, Vorschaubild, Text, was dranhängt (Fotos, Video, GIF, Umfrage), „Jetzt
+  posten“ und „Löschen“ (löscht auch die Kopien). Kopien ohne Zeile räumt der Start auf (`ScheduledMessages.sweepFiles`).
+- **Frühere Ablage:** Die Datei `feed-scheduled` (nur Text) übernimmt `FeedRepository` beim ersten Start in die Tabelle.
+- Geplantes bleibt auf dem Gerät, auf dem es geplant wurde (kein Abgleich, nicht in der Kopplungsdatei) – sonst ginge es
+  doppelt raus. Im Backup ist es dabei (Datenbank und Ordner `scheduled`).
+
 ## Im Feed teilen
 
-„Im Feed teilen“ postet einen `FeedPost` mit `boost`: Konto, Name, ID, Zeit und Inhalt des Originals als Abbild. Reaktionen und
-Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Verfasser.
+„Im Feed teilen“ postet einen `FeedPost` mit `boost`: Konto, Name, ID, Zeit und Inhalt des Originals als Abbild. Reaktionen,
+Stimmen und Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Verfasser.
 
 ## Feed und Chat
 
@@ -106,8 +187,8 @@ Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Ve
 
 ## Mehrere Geräte
 
-Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die anderen eigenen Geräte, ebenso „ich folge …“ und die
-eigene Reaktion. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
+Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die anderen eigenen Geräte, ebenso „ich folge …“, die
+eigene Reaktion und die eigene Stimme in einer Umfrage. Geplante Beiträge bleiben auf dem Gerät, auf dem sie geplant wurden. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
 Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nur das Hauptgerät.
 
 **Neues eigenes Gerät koppeln:** Der Feed kommt mit der Kopplungsdatei (`devices/PairingArchive`, siehe
@@ -116,8 +197,8 @@ dafür nicht nötig. Das neue Gerät hat danach:
 
 - wem ich folge, wer mir folgt und wen ich ausgeblendet habe (`feed_people`); „Angefragt“ steht dort wie beim Abgleich als
   „folge ich“ – die Bestätigung des Kontos könnte unterwegs sein und ging dann nur an die Geräte von vorher;
-- alle eigenen Beiträge, Kommentare und geteilten Abbilder, die Kommentare anderer darunter und die Reaktionen samt wer
-  reagiert hat (`feed_likes`);
+- alle eigenen Beiträge, Kommentare und geteilten Abbilder, die Kommentare anderer darunter, die Reaktionen samt wer
+  reagiert hat (`feed_likes`) und die Stimmen an eigenen Umfragen (`feed_votes`);
 - die neuesten 100 Beiträge anderer aus der Zeitleiste (`PairingArchive.FEED_TIMELINE_LIMIT`) mit ihren Kommentaren, Zahlen und
   der eigenen Reaktion; ältere bleiben auf dem Hauptgerät;
 - Fotos, Vorschau- und Linkbilder dieser Beiträge **wie sie sind**, auch bei „nur Vorschaubilder“: Die Signatur eines Beitrags
@@ -125,7 +206,9 @@ dafür nicht nötig. Das neue Gerät hat danach:
 - „angesehen bis“ und „Wer darf mir folgen“ (die Dateien `feed-seen` und `feed-follow-policy`).
 
 Videos bleiben wie in Chats auf dem Hauptgerät: Ihr Manifest kommt mit, das neue Gerät zeigt sie als „nicht geladen“ und holt
-die Blöcke per P2P. GIFs kommen nur mit „Fotos und Sprachnachrichten in voller Größe“ mit. Die Signaturen (`auth`, `sentAt`)
+die Blöcke per P2P. GIFs und Fotos in hoher Qualität kommen nur mit „Fotos und Sprachnachrichten in voller Größe“ mit (sonst
+ihr Manifest – das neue Gerät zeigt die Vorschau und lädt nach). Geplante Beiträge kommen nicht mit (`feed_scheduled` wird in
+der Kopplungsdatei geleert, die frühere Datei `feed-scheduled` gehört nicht mehr hinein). Die Signaturen (`auth`, `sentAt`)
 reisen unverändert in der Datenbank. Geprüft in `PairingFeedTest` (Bereinigung gegen das echte Schema).
 
 ## Computer und Web (Stufe 62)
@@ -195,8 +278,8 @@ antippen öffnet den Player mit Ton. Sonst steht das Vorschaubild mit Abspielkno
   Benachrichtigungen je Art. Mehrere Reaktionen auf denselben Beitrag fassen sich zu einer Benachrichtigung zusammen.
 - **Teilen mit Kommentar:** Beim Teilen im Feed lässt sich ein eigener Text dazuschreiben (`FeedPost.text` neben `boost`,
   gespeichert als `comment`).
-- **Entwurf und geplante Beiträge:** Ein angefangener neuer Beitrag bleibt als Entwurf. Text-Beiträge lassen sich für später
-  planen; gepostet wird, sobald die Zeit da ist **und die App läuft** (kein eigener Wecker).
+- **Entwurf:** Ein angefangener neuer Beitrag bleibt als Entwurf (nur der Text). Später posten: siehe
+  [Geplante Beiträge](#geplante-beiträge).
 
 ## Signaturen
 
@@ -204,6 +287,12 @@ Jeder Beitrag trägt die Signatur seines Verfassers (`FeedPost.auth`, `data/Feed
 Gruppenständen – auf dem Hauptgerät ist das der Kontoschlüssel, ein Zweitgerät legt seine vom Konto signierte Geräteliste bei.
 Signiert sind Konto, ID, Zeit, Text, die Prüfsummen der Fotos bzw. des Videos und die Bezüge (Beitrag, Kommentar); Linkvorschau
 und Erwähnungen nicht (Link und Name stehen im Text).
+
+Seit DB 58 außerdem – **nur, wenn vorhanden**: die Umfrage (Marke `poll`, Antworten, Ende) und die Datei-Angebote der Fotos in
+hoher Qualität (Marke `photos`, je Angebot SHA-256 über Datei-ID ‖ Schlüssel ‖ Block-Prüfsummen, wie beim Video). Die Felder
+hängen hinten an; ein Beitrag ohne sie ergibt dieselben signierten Bytes wie zuvor, bestehende Signaturen gelten weiter
+(`FeedExtrasTest.postsWithoutPollOrPhotoFilesSignTheSameBytesAsBefore`). Die Vorschauen im Umschlag sind als Fotos mit signiert.
+Die Zahlen einer Umfrage (`FeedStats`) sind wie die der Reaktionen nicht signiert – sie kommen direkt vom Verfasser.
 
 - Direkt vom Verfasser Empfangenes ist schon durch den Umschlag belegt; die Signatur wird für späteres Teilen aufbewahrt.
 - **Geteilte Beiträge** (`FeedBoost.auth` = Signatur des Originals) und **weitergereichte Kommentare** gelten nur mit gültiger
@@ -224,25 +313,35 @@ ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
 Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
 
-## Daten (DB 57)
+## Daten (DB 58)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion; seit DB 58: `pollOptions` (Antworten, je Zeile eine), `pollEndsAt`, `pollCounts` (Stand „3,0,1“), `myVote`/`votedAt` = meine Stimme (−1 = keine), `photoFiles` = P2P-Dateien der Fotos in hoher Qualität (je Zeile eine Datei-ID, in der Reihenfolge der Fotos) |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
+| `feed_votes` | Stimmen an Umfragen eigener Beiträge (Konto, `choice` = Nummer der Antwort bzw. −1, Uhr) – nur beim Verfasser |
+| `feed_scheduled` | geplante eigene Beiträge: `sendAt`, `text`, `content` (JSON, `FeedSchedule.Content`), `attempts` |
 | `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet |
 
-Dateien: Fotos (`feed_…jpg`), Vorschaubilder der Videos (`…_thumb.jpg`) und Linkbilder (`…_link.jpg`) liegen unter
-`files/media`, Videos und GIFs als P2P-Datei unter `files/files` (Tabelle `files`, `messageId` = `feed:<ID>`). Zwei kleine
-Zustände sind Dateien direkt im App-Ordner: `feed-seen` (angesehen bis) und `feed-follow-policy` (wer mir folgen darf).
+Dateien: Fotos bzw. ihre Vorschauen (`feed_…jpg`), Vorschaubilder der Videos (`…_thumb.jpg`) und Linkbilder (`…_link.jpg`)
+liegen unter `files/media`, Videos, GIFs und Fotos in hoher Qualität als P2P-Datei unter `files/files` (Tabelle `files`,
+`messageId` = `feed:<ID>`), Kopien geplanter Beiträge unter `files/scheduled/<ID>/`. Kleine Zustände sind Dateien direkt im
+App-Ordner: `feed-seen` (angesehen bis), `feed-follow-policy` (wer mir folgen darf), `feed-settings` (Einstellungen, auch
+„Fotos in hoher Qualität“) und `feed-draft` (Entwurf).
+
+Die Migration 57 → 58 (`MIGRATION_FEED_EXTRAS`) fügt die sechs Spalten an `feed_posts` an und legt `feed_votes` und
+`feed_scheduled` an; `FeedExtrasMigrationTest` vergleicht sie mit den exportierten Schema-Dateien (`app/schemas/…/58.json`).
 
 ## Backup
 
 Das verschlüsselte Backup (`backup/AccountBackup`) sichert die Datenbank als Ganzes und die Ordner `media` und `files` – der
-Feed ist damit vollständig dabei: Beiträge, Kommentare, Reaktionen, Follower, „folge ich“ und Ausgeblendete, Fotos, Vorschau-
-und Linkbilder; Videos und GIFs wie in Chats (Videos auf Wunsch nicht – sie gelten nach dem Wiederherstellen als „nicht
-geladen“ und kommen per P2P von Geräten, die sie noch haben). Dazu die beiden Zustandsdateien als Einträge `files/feed-seen`
-und `files/feed-follow-policy` – im selben Archivformat (2); ältere Versionen überspringen unbekannte Einträge, ältere Backups
+Feed ist damit vollständig dabei: Beiträge, Kommentare, Reaktionen, Umfragen samt Stimmen, Follower, „folge ich“ und
+Ausgeblendete, Fotos, Vorschau- und Linkbilder; Videos, GIFs und Fotos in hoher Qualität wie in Chats (Videos auf Wunsch nicht
+– sie gelten nach dem Wiederherstellen als „nicht geladen“ und kommen per P2P von Geräten, die sie noch haben); geplante
+Beiträge (Tabelle und Ordner `scheduled`; in einem Backup ohne Medien fehlen ihre Kopien – gepostet wird dann, was noch da
+ist). Dazu die Zustandsdateien (`AccountBackup.STATE_FILES`: `feed-seen`, `feed-follow-policy`, `feed-settings`, `feed-draft`)
+als Einträge `files/<Name>` – im selben Archivformat (2); die frühere Datei `feed-scheduled` aus älteren Backups wird beim
+Wiederherstellen noch angenommen (`LEGACY_STATE_FILES`) und danach in die Tabelle übernommen; ältere Versionen überspringen unbekannte Einträge, ältere Backups
 ohne sie stellen den Feed mit „alles neu“ bzw. „alle dürfen folgen“ wieder her.
 
 Beim Wiederherstellen ziehen die Pfade der Beiträge in den App-Ordner des Geräts um (`mediaPath`, `linkImagePath`, jede Zeile
@@ -251,11 +350,11 @@ Geprüft in `FeedBackupTest`.
 
 ## Speicher verwalten
 
-Einstellungen → Speicher und Daten → Speicher verwalten zeigt den Feed als eigenen Posten: was Fotos, Vorschau- und Linkbilder,
-Videos und GIFs der Beiträge belegen und wie viel davon zu Beiträgen anderer gehört. „Löschen“ (mit Rückfrage) entfernt die
+Einstellungen → Speicher und Daten → Speicher verwalten zeigt den Feed als eigenen Posten: was Fotos (auch die Dateien in
+hoher Qualität, soweit geladen), Vorschau- und Linkbilder, Videos und GIFs der Beiträge belegen und wie viel davon zu Beiträgen anderer gehört. „Löschen“ (mit Rückfrage) entfernt die
 Beiträge anderer, an denen Medien hängen, samt diesen Dateien von diesem Gerät (`FeedRepository.deleteForeignMedia`) – nur
 hier, niemand erfährt es, und sie kommen nicht von selbst wieder. Es bleiben: eigene Beiträge und geteilte Abbilder, die
-Kommentare unter eigenen Beiträgen, Beiträge ohne Medien und ein Video, solange ein verbliebener Beitrag es zeigt. Die Medien
+Kommentare unter eigenen Beiträgen, Beiträge ohne Medien und ein Video bzw. eine Foto-Datei, solange ein verbliebener Beitrag sie zeigt. Die Medien
 des Feeds zählen im Balken oben zu den MeshUp-Medien.
 
 ## Vertraulichkeit und Grenzen
@@ -269,12 +368,20 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
 
 ## Was noch fehlt
 
-- Umfragen. Melden gibt es bewusst nicht: Ohne Server gibt es keine Stelle, die eine Meldung prüfen könnte – dafür Ausblenden,
+- Melden gibt es bewusst nicht: Ohne Server gibt es keine Stelle, die eine Meldung prüfen könnte – dafür Ausblenden,
   Blockieren und das Entfernen von Kommentaren unter eigenen Beiträgen.
-- Fotos in voller Qualität: Alle Fotos eines Beitrags müssen in einen Umschlag passen (bei vier Fotos 160 KB je Foto). Fotos
-  als eigene Dateien würden die Qualität heben, kämen dann aber nicht mehr über das Postfach eines Mesh-Nodes, sondern nur
-  direkt vom Verfasser – das ist eine Abwägung, noch nicht entschieden. Ebenso „erst Text, Medien auf Abruf“ beim Nachliefern.
-- Geplante Beiträge mit Fotos bzw. zu einer frei gewählten Zeit; Posten auch, wenn die App nicht läuft.
-- Am Computer/Web: was der zweite Durchgang dort noch nicht abdeckt (siehe „Computer und Web“).
+- Umfragen: nur eine Stimme je Konto (keine Mehrfachauswahl), kein vorzeitiges Beenden durch den Verfasser, keine Liste „wer
+  hat wie gestimmt“ für den Verfasser (die Daten dafür liegen in `feed_votes`), keine Benachrichtigung bei Stimmen. Das Ende
+  richtet sich nach der Uhr des Verfassers; ein Gerät mit falsch gehender Uhr zeigt „beendet“ zu früh oder zu spät an.
+- Fotos in hoher Qualität: „Hoch“ wie im Chat (bis 2560 px), nicht das unveränderte Original. Die Karte zeigt nicht an, dass
+  eine volle Datei noch fehlt bzw. lädt (man sieht die Vorschau). Das Nachliefern „erst Vorschau, Medien auf Abruf“ gilt nur
+  für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
+- Geplante Beiträge: Text und Zeitpunkt lassen sich nach dem Planen nicht bearbeiten (löschen und neu planen); der Entwurf
+  merkt sich weiter nur den Text.
+- Am Computer/Web: Umfragen (anzeigen, abstimmen, anlegen), geplante Beiträge und die Einstellung „Fotos in hoher Qualität“
+  fehlen dort noch – Beiträge mit Umfrage erscheinen als Text, Fotos in hoher Qualität als Vorschau. Sonst: was der zweite
+  Durchgang dort noch nicht abdeckt (siehe „Computer und Web“).
+- Umfragen, Fotos in hoher Qualität und der Wecker für geplante Beiträge sind bisher nur gebaut und mit Unit-Tests geprüft,
+  noch nicht auf Geräten erprobt.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.
