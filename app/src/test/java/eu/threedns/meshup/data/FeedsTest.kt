@@ -66,6 +66,16 @@ class FeedsTest {
     }
 
     @Test
+    fun answersToCommentsStayUnderThePost() {
+        val answer = Payload.FeedPost("p9", 1, "Stimmt", reply = FeedRef(anna, "hers"), quote = FeedRef(ben, "c1"))
+        assertEquals(Feeds.Incoming.FOLLOWED, Feeds.classify(answer, anna, me, following = true))
+        assertEquals(FeedRef(ben, "c1"), (Codec.decodePayload(Codec.encodePayload(answer)) as Payload.FeedPost).quote)
+        // Ohne Beitrag, unter dem er steht, gibt es keinen Bezug; Unsinn als Bezug auch nicht.
+        assertEquals(Feeds.Incoming.DROP, Feeds.classify(answer.copy(reply = null), anna, me, following = true))
+        assertEquals(Feeds.Incoming.DROP, Feeds.classify(answer.copy(quote = FeedRef("kurz", "c1")), anna, me, following = true))
+    }
+
+    @Test
     fun timesNeverLieInTheFuture() {
         val now = 1_800_000_000_000
         assertEquals(now - 5, Feeds.clampTime(now - 5, now))

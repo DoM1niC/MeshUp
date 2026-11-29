@@ -65,6 +65,9 @@ data class FeedPostEntity(
     /** Video (seit DB 58): P2P-Datei (FileEntity), [mediaPath] ist dann ihr Vorschaubild, [durationMs] die Länge. */
     val fileId: String? = null,
     @ColumnInfo(defaultValue = "0") val durationMs: Int = 0,
+    /** Antwort auf diesen Kommentar unter demselben Beitrag (seit DB 59, Payload.FeedPost.quote). */
+    val quoteAuthor: String? = null,
+    val quoteId: String? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey

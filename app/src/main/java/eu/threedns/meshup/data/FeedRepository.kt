@@ -118,7 +118,9 @@ class FeedRepository(
      * zusammen in einen Umschlag passen). [link]: die fertige Linkvorschau aus dem Editor; sonst wird sie hier geladen. Liefert
      * die ID oder null (nichts zu posten).
      */
-    suspend fun post(text: String?, images: List<Uri> = emptyList(), link: LinkPreviewInfo? = null, reply: FeedRef? = null): String? {
+    suspend fun post(text: String?, images: List<Uri> = emptyList(), link: LinkPreviewInfo? = null, reply: FeedRef? = null, quote: FeedRef? = null): String? {
+        // [quote]: Antwort auf diesen Kommentar – nur unter einem Beitrag.
+        val answered = quote.takeIf { reply != null }
         val body = Feeds.cleanText(text)
         val picked = images.take(Feeds.MAX_IMAGES)
         val limit = Feeds.imageLimit(picked.size)
@@ -145,11 +147,13 @@ class FeedRepository(
             linkImagePath = preview?.image?.let { media.saveLinkImage(fileName(myKey, id), it) },
             replyAuthor = reply?.author,
             replyId = reply?.id,
+            quoteAuthor = answered?.author,
+            quoteId = answered?.id,
         )
         feed.insert(entity)
         val payload = Payload.FeedPost(
             id, now, body, image = first?.bytes, width = entity.width, height = entity.height, link = preview, reply = reply,
-            images = more.map { FeedImage(it.bytes, it.width, it.height) },
+            images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered,
         )
         distribute(id, payload, extra = listOfNotNull(reply?.author))
         if (reply != null) commented(reply)
@@ -498,6 +502,8 @@ class FeedRepository(
             boostName = boost?.name?.take(MAX_NAME)?.ifBlank { null },
             boostAt = boost?.let { Feeds.clampTime(it.sentAt, now) } ?: 0,
             via = via,
+            quoteAuthor = p.quote?.author,
+            quoteId = p.quote?.id,
         )
         if (feed.insert(entity) == -1L) {
             media.delete(mediaPath)

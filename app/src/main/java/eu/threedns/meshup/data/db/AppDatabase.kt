@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 58
+const val DB_VERSION = 59
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -669,6 +669,15 @@ val MIGRATION_FEED_VIDEO = Migration(57, 58) { connection ->
     connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `durationMs` INTEGER NOT NULL DEFAULT 0")
 }
 
+/**
+ * 58 → 59: Antworten auf Kommentare im Feed (docs/feeds.md) – feed_posts.quoteAuthor und quoteId. Nur neue Spalten ohne Vorgabe;
+ * in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedQuoteMigrationTest).
+ */
+val MIGRATION_FEED_QUOTES = Migration(58, 59) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `quoteAuthor` TEXT")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `quoteId` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -795,6 +804,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_GROUP_CALLS_OFF,
                     MIGRATION_FEEDS,
                     MIGRATION_FEED_VIDEO,
+                    MIGRATION_FEED_QUOTES,
                 )
                 .build()
     }

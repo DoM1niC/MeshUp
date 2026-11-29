@@ -73,4 +73,6 @@
     <string name="feed_profile_all">All posts</string>
     <string name="feed_shared_label">Post in feed</string>
     <string name="feed_shared_open">View post</string>
+    <string name="feed_reply">Reply</string>
+    <string name="feed_replying_to">Replying to %1$s</string>
 </resources>

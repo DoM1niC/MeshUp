@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -87,6 +90,18 @@ fun FeedThreadScreen(author: String, id: String) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var known by remember(target) { mutableStateOf(-1) }
     var scrollToOwn by remember { mutableStateOf(false) }
+    // Antwort auf diesen Kommentar (steht über dem Eingabefeld, ✕ nimmt sie zurück).
+    var answering by remember(target) { mutableStateOf<FeedPostEntity?>(null) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Tastatur geht auf: Die letzten Kommentare rücken mit nach oben und bleiben über dem Eingabefeld sichtbar.
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    LaunchedEffect(imeVisible) {
+        if (imeVisible && answering == null && replies.isNotEmpty()) {
+            kotlinx.coroutines.delay(250)
+            listState.animateScrollToItem(replies.lastIndex + 2)
+        }
+    }
     LaunchedEffect(replies.size) {
         val grew = known in 0 until replies.size
         known = replies.size
@@ -154,7 +169,30 @@ fun FeedThreadScreen(author: String, id: String) {
                 }
             }
             items(replies, key = { it.authorKey + "/" + it.id }) { reply ->
-                FeedPostCard(reply, vm, profile, contacts, comment = true)
+                val quoted = reply.quoteId?.let { id -> replies.firstOrNull { it.id == id && it.authorKey == reply.quoteAuthor } }
+                val quote = reply.quoteAuthor?.let { key ->
+                    FeedLists.person(key, vm.myKey, profile, contacts, quoted?.authorName).name to quoted?.let { it.text ?: "" }
+                }
+                FeedPostCard(
+                    reply, vm, profile, contacts, comment = true, quote = quote,
+                    onReply = {
+                        answering = reply
+                        runCatching { focus.requestFocus() }
+                        keyboard?.show()
+                    },
+                )
+            }
+        }
+        answering?.let { to ->
+            val name = FeedLists.person(to.authorKey, vm.myKey, profile, contacts, to.authorName).name
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.feed_replying_to, name), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    to.text?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                IconButton(onClick = { answering = null }) { Icon(Icons.Filled.Close, stringResource(R.string.feed_cancel)) }
             }
         }
         Row(
@@ -165,7 +203,7 @@ fun FeedThreadScreen(author: String, id: String) {
                 value = comment,
                 onValueChange = { comment = it.take(Feeds.MAX_TEXT) },
                 placeholder = { Text(stringResource(R.string.feed_comment_hint)) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(focus),
                 maxLines = 5,
                 shape = RoundedCornerShape(28.dp),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -181,9 +219,15 @@ fun FeedThreadScreen(author: String, id: String) {
                 onClick = {
                     sending = true
                     scrollToOwn = true
-                    vm.send(comment, emptyList(), target) { ok ->
+                    val quote = answering?.let { FeedRef(it.authorKey, it.id) }
+                    vm.send(comment, emptyList(), target, quote = quote) { ok ->
                         sending = false
-                        if (ok) comment = "" else scrollToOwn = false
+                        if (ok) {
+                            comment = ""
+                            answering = null
+                        } else {
+                            scrollToOwn = false
+                        }
                     }
                 },
                 enabled = !sending && comment.isNotBlank(),

@@ -72,4 +72,6 @@
     <string name="feed_profile_all">Alle Beiträge</string>
     <string name="feed_shared_label">Beitrag im Feed</string>
     <string name="feed_shared_open">Beitrag ansehen</string>
+    <string name="feed_reply">Antworten</string>
+    <string name="feed_replying_to">Antwort an %1$s</string>
 </resources>

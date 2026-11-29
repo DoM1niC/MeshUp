@@ -111,6 +111,9 @@ object Feeds {
         if (reply != null && (!validKey(reply.author) || !validId(reply.id))) return Incoming.DROP
         val boost = p.boost
         if (boost != null && (reply != null || !validKey(boost.author) || !validId(boost.id))) return Incoming.DROP
+        // Antwort auf einen Kommentar nur unter einem Beitrag.
+        val quote = p.quote
+        if (quote != null && (reply == null || !validKey(quote.author) || !validId(quote.id))) return Incoming.DROP
         val relayedFor = p.author
         if (relayedFor != null) {
             // Weiterreichen darf nur der Verfasser des kommentierten Beitrags, und nur Kommentare anderer.

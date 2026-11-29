@@ -603,6 +603,11 @@ sealed class Payload {
         val file: FileOffer? = null,
         /** Nur beim Weiterreichen eines Kommentars durch den Verfasser des kommentierten Beitrags: wer ihn schrieb. */
         val author: FeedAuthor? = null,
+        /**
+         * Antwort auf einen Kommentar: der Kommentar, auf den dieser antwortet. Nur zusammen mit [reply] – der Kommentar hängt
+         * weiter am Beitrag (so bleibt die Zustellung dieselbe), gezeigt wird er mit dem Bezug darüber.
+         */
+        val quote: FeedRef? = null,
     ) : Payload()
 
     /**

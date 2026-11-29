@@ -130,6 +130,10 @@ fun FeedPostCard(
     comment: Boolean = false,
     /** Im Profil des Verfassers gezeigt: Bild und Name führen dann nirgendwohin. */
     inProfile: Boolean = false,
+    /** Kommentar: „Antworten“ (null = nicht angeboten). */
+    onReply: (() -> Unit)? = null,
+    /** Kommentar, der auf einen anderen antwortet: wem, und der Anfang von dessen Text (null = liegt hier nicht mehr). */
+    quote: Pair<String, String?>? = null,
 ) {
     val nav = LocalNavigator.current
     val author = FeedLists.person(post.targetAuthor, vm.myKey, profile, contacts, if (post.isBoost) post.boostName else post.authorName)
@@ -206,6 +210,17 @@ fun FeedPostCard(
             }
         }
         Column(Modifier.padding(end = 8.dp)) {
+            if (quote != null) {
+                // Bezug wie ein Zitat im Chat: eingelassen, mit Namen und einer Zeile vom Kommentar.
+                Column(
+                    Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(quote.first, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    quote.second?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             post.text?.let {
                 Text(feedText(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
@@ -253,6 +268,9 @@ fun FeedPostCard(
                 }
             }
             Spacer(Modifier.weight(1f))
+            if (onReply != null) {
+                TextButton(onClick = onReply) { Text(stringResource(R.string.feed_reply)) }
+            }
             if (!comment) {
                 IconButton(onClick = { share = true }) { Icon(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.feed_share_chat), tint = muted, modifier = Modifier.size(20.dp)) }
             }
