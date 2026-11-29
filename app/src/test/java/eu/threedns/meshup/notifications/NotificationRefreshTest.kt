@@ -126,4 +126,17 @@ class NotificationRefreshTest {
         assertEquals(true, NotificationRefresh.removeWhenRead(replying = false))
         assertEquals(false, NotificationRefresh.removeWhenRead(replying = true))
     }
+
+    @Test
+    fun aDismissedNotificationIsGoneEvenWhileJustPosted() {
+        val settling = { id: Int -> id == 1 || id == 2 }
+        // Eben gesendet und vom System noch nicht gemeldet: zählt als gezeigt.
+        assertEquals(emptyList<Int>(), NotificationRefresh.gone(listOf(1, 2), active = emptySet(), dismissed = emptySet(), settling))
+        // Weggewischt: sofort weg – keine stille Auffrischung holt sie zurück.
+        assertEquals(listOf(1), NotificationRefresh.gone(listOf(1, 2), active = emptySet(), dismissed = setOf(1), settling))
+        // Ohne Schonfrist zählt nur, was das System zeigt.
+        assertEquals(listOf(3), NotificationRefresh.gone(listOf(3, 4), active = setOf(4), dismissed = emptySet(), settling))
+        // Nach dem Wegwischen neu gekommen und gezeigt: nicht weg.
+        assertEquals(emptyList<Int>(), NotificationRefresh.gone(listOf(1), active = setOf(1), dismissed = setOf(1), settling))
+    }
 }

@@ -2051,7 +2051,8 @@ class Networks(
      */
     suspend fun markRead(conv: ConversationEntity, unread: List<MessageEntity>, timeline: Timeline = Timeline.All) {
         if (unread.isEmpty()) return
-        notifier.notifyConversation(conv.id)
+        // Still: weg bzw. nur noch mit dem, was ungelesen bleibt (etwa in einem Thread) – nicht neu gepostet.
+        notifier.onMessagesRead(conv.id, unread.map { it.id })
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
         // Ohne Lesebestätigungen erfährt das Netz nichts – die eigenen anderen Geräte schon (nur mit readmirror.v1, ein

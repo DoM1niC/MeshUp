@@ -75,6 +75,13 @@ object NotificationRefresh {
     fun removeWhenRead(replying: Boolean): Boolean = !replying
 
     /**
+     * Welche der offenen [members] zeigt das System nicht mehr ([active])? Eben Gesendetes zählt noch als gezeigt
+     * ([settling], das System übernimmt es nicht sofort) – außer der Nutzer hat es schon weggewischt ([dismissed]).
+     */
+    fun gone(members: Collection<Int>, active: Set<Int>, dismissed: Set<Int>, settling: (Int) -> Boolean): List<Int> =
+        members.filter { it !in active && (it in dismissed || !settling(it)) }
+
+    /**
      * Was eine Chat-Benachrichtigung danach zeigt: die übrigen ihrer Nachrichten (nach einer Antwort auch die
      * eigenen) und alle ungelesenen – ohne gelöschte, zeitlich sortiert, höchstens die [limit] neuesten.
      */

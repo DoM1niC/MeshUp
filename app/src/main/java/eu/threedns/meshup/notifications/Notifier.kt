@@ -84,6 +84,9 @@ class Notifier(
     private val messagesOf = HashMap<Int, List<String>>()
     private val postedAt = HashMap<Int, Long>()
 
+    /** Vom Nutzer eben weggewischt ([noteDismissed]): gilt sofort als weg, auch in der Schonfrist nach dem Senden. */
+    private val dismissed = HashSet<Int>()
+
     /** Wessen Bild beim Zeigen fehlte, je offener ID ([NotificationAvatars]) – kommt es, wird still neu gebaut. */
     private val avatarsOf = HashMap<Int, Set<String>>()
 
@@ -327,7 +330,7 @@ class Notifier(
         val conv = db.conversations().get(conversationId) ?: return
         val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).reversed()
         if (conv.muted && unread.isEmpty()) return
-        // Nichts Neues in diesem Chat (etwa gerade gelesen, Networks.markRead): Die gemeinsamen Benachrichtigungen melden sich
+        // Nichts Neues in diesem Chat (etwa gerade gelesen): Die gemeinsamen Benachrichtigungen melden sich
         // nicht erneut – sonst klingelte „N neue Nachrichten“ wieder, weil andere Chats noch Ungelesenes haben.
         val nothingNew = NotificationRefresh.nothingNew(unread.size, force)
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
@@ -393,6 +396,17 @@ class Notifier(
             NotificationRefresh.Action.Remove -> removeMembers(listOf(chat))
             is NotificationRefresh.Action.Update -> postConversation(conv ?: return, remaining, null, silent = true, onlyIfShown = true)
         }
+    }
+
+    /**
+     * Nachrichten eines Chats wurden hier gelesen ([ids]), etwa nur die Haupt-Timeline, während in einem Thread noch
+     * Ungelesenes steht: Die Benachrichtigung verschwindet bzw. zeigt still nur noch den Rest – nie neu gepostet (das
+     * klingelte noch einmal und holte eine weggewischte oder beim Antippen geschlossene zurück).
+     */
+    suspend fun onMessagesRead(conversationId: String, ids: Collection<String>) {
+        if (db.messages().hasUnread(conversationId)) return onMessagesDeleted(conversationId, ids)
+        // Direktantwort unterwegs: stehen lassen, [notifyReplied] baut sie mit der Antwort neu.
+        if (NotificationRefresh.removeWhenRead(conversationId in replying)) cancelConversation(conversationId)
     }
 
     /**
@@ -850,6 +864,16 @@ class Notifier(
         perform(reconcile() + groups.removeAll(listOf(reactionId(conversationId)), cancel = true), null)
     }
 
+    /**
+     * Der Lösch-Intent ist da – sofort merken, aufgeräumt wird erst nach [DISMISS_SETTLE_MS] ([onDismissed]). Ohne das zählte
+     * eine eben gesendete noch [SETTLE_MS] lang als gezeigt, und eine stille Auffrischung (Profilbild, fertige Datei,
+     * bearbeitet, anderswo gelesen) oder das Umhängen in eine andere Gruppe holte die weggewischte zurück.
+     */
+    fun noteDismissed(notificationId: Int) = synchronized(groupLock) {
+        restoreGroups()
+        if (notificationId in groups.members) dismissed += notificationId
+    }
+
     /** Vom Nutzer weggewischt (Lösch-Intent), auch mit der ganzen Gruppe. */
     fun onDismissed(notificationId: Int) = synchronized(groupLock) {
         restoreGroups()
@@ -863,7 +887,11 @@ class Notifier(
      */
     private fun reconcile(): List<NotificationGroups.Step> {
         val active = activeIds() ?: return emptyList()
-        val gone = groups.members.filter { it !in active && !recentlyPosted(it) }
+        // Das System zeigt sie: Die Schonfrist ist vorbei (fehlt sie danach, ist sie wirklich weg), und was nach dem
+        // Wegwischen neu kam, ist nicht mehr weggewischt.
+        postedAt.keys.removeAll(active)
+        dismissed.removeAll(active)
+        val gone = NotificationRefresh.gone(groups.members, active, dismissed, ::recentlyPosted)
         return if (gone.isEmpty()) emptyList() else groups.removeAll(gone, cancel = false)
     }
 
@@ -872,7 +900,7 @@ class Notifier(
         context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == null }.mapTo(HashSet()) { it.id }
     }.getOrNull()
 
-    private fun recentlyPosted(id: Int): Boolean = SystemClock.elapsedRealtime() - (postedAt[id] ?: 0L) <= SETTLE_MS
+    private fun recentlyPosted(id: Int): Boolean = postedAt[id]?.let { SystemClock.elapsedRealtime() - it <= SETTLE_MS } ?: false
 
     /**
      * Chat- oder Reaktions-Benachrichtigung zeigen. [line] steht in der Zusammenfassung, sobald mehr
@@ -923,12 +951,14 @@ class Notifier(
                     val n = builder.setGroup(step.group).build()
                     shown[id] = n
                     postedAt[id] = SystemClock.elapsedRealtime()
+                    dismissed -= id
                     post(id, n)
                 }
                 is NotificationGroups.Step.Regroup -> {
                     val old = shown[step.id] ?: continue
                     // Was das System nicht mehr zeigt, nicht verschieben – das zeigte sie neu.
-                    if (activeIds()?.contains(step.id) == false && !recentlyPosted(step.id)) continue
+                    val active = activeIds()
+                    if (active != null && NotificationRefresh.gone(listOf(step.id), active, dismissed, ::recentlyPosted).isNotEmpty()) continue
                     // Still verschieben: gleiche Benachrichtigung, nur in der anderen Gruppe, ohne erneut zu klingeln.
                     val moved = Notification.Builder.recoverBuilder(context, old).setGroup(step.group).setOnlyAlertOnce(true).build()
                     shown[step.id] = moved
@@ -948,6 +978,7 @@ class Notifier(
         avatarsOf.keys.retainAll(groups.members)
         reactionsOf.keys.retainAll(groups.members)
         postedAt.keys.retainAll(groups.members)
+        dismissed.retainAll(groups.members)
     }
 
     /** Nach einem Neustart: was das System noch von uns zeigt, als Ausgangsstand übernehmen. */

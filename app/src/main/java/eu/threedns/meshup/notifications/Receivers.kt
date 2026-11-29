@@ -54,6 +54,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 // die ganze Gruppe weggewischt, entfernt die Systemoberfläche die Benachrichtigungen einzeln
                 // nacheinander – erst danach aufräumen, sonst tauchte eine eben entfernte wieder auf.
                 val id = intent.getIntExtra(Notifier.EXTRA_NOTIFICATION_ID, 0)
+                // Gleich merken: Bis dahin holt keine stille Auffrischung die weggewischte zurück.
+                container.notifier.noteDismissed(id)
                 val pending = goAsync()
                 container.appScope.launch {
                     try {
