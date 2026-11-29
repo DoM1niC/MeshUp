@@ -17,6 +17,7 @@ import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.AccountSettings
+import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.files.OrientedImages
@@ -58,7 +59,12 @@ import kotlin.coroutines.coroutineContext
  *                            Sticker-Pakete liegen wie sie sind in media/
  * files/voice/…              nur mit „voller Größe“: Sprachnachrichten
  * files/files/…              nur mit „voller Größe“: als Original gesendete Fotos (P2P-Datei, verschlüsselte Blöcke)
+ * files/feed-seen, files/feed-follow-policy   kleine Zustände des Feeds (AccountBackup.STATE_FILES)
  * ```
+ * Der Feed (docs/feeds.md) kommt mit dem Schnappschuss: wem ich folge, wer mir folgt, Ausgeblendete, alle eigenen Beiträge samt
+ * Kommentaren und Reaktionen und die neuesten [FEED_TIMELINE_LIMIT] Beiträge anderer ([feedCleanup]). Seine Fotos, Vorschau- und
+ * Linkbilder kommen immer wie sie sind ([FEED_KIND]) – nicht als Vorschau: Die Signatur eines Beitrags gilt für genau diese
+ * Bytes (data.FeedAuth), und Nachladen in voller Größe gibt es nur für Nachrichten. Videos bleiben wie in Chats hier.
  * Was mitkommt, wählt der Nutzer am Hauptgerät ([PairContent], Phase 5a). Videos und andere Dateien kommen nie mit:
  * Das neue Gerät zeigt sie wie jede noch nicht geladene P2P-Datei und lädt sie bei Bedarf von einem direkt verbundenen
  * Gerät, das sie hat (dem Hauptgerät oder dem Absender) – Manifest und Schlüssel stehen im Schnappschuss. Fotos nur als
@@ -86,6 +92,34 @@ object PairingArchive {
 
     /** Art „Sticker“ für [mediaCopy]: klein und durchsichtig – wie er ist, nie als JPEG-Vorschau (Hintergrund würde schwarz). */
     const val STICKER_KIND = -1
+
+    /** Art „Datei eines Beitrags im Feed“ für [mediaCopy]: Foto, Vorschau- oder Linkbild – immer wie es ist. */
+    const val FEED_KIND = -2
+
+    /** So viele Beiträge anderer (die neuesten der Zeitleiste, ohne Kommentare) kommen beim Koppeln mit; eigene alle. */
+    const val FEED_TIMELINE_LIMIT = 100
+
+    /**
+     * Feed im Schnappschuss begrenzen (vor [CLEANUP], das danach die Dateien nicht mehr gezeigter Videos vergisst): Von den
+     * Beiträgen anderer bleiben die neuesten [limit] der Zeitleiste; von ihren Kommentaren die unter eigenen Beiträgen und die,
+     * deren Beitrag (oder ein geteiltes Abbild davon) noch da ist. Alles von [me] bleibt – Beiträge, Kommentare, Geteiltes –
+     * samt Reaktionen (feed_likes) und feed_people. Anweisungen mit ihren Werten.
+     */
+    fun feedCleanup(me: String, limit: Int = FEED_TIMELINE_LIMIT): List<Pair<String, Array<Any>>> = listOf(
+        "DELETE FROM feed_posts WHERE authorKey != ? AND replyId IS NULL AND rowid NOT IN " +
+            "(SELECT rowid FROM feed_posts WHERE authorKey != ? AND replyId IS NULL ORDER BY at DESC, id LIMIT ${limit.coerceAtLeast(0)})" to arrayOf<Any>(me, me),
+        "DELETE FROM feed_posts WHERE replyId IS NOT NULL AND authorKey != ? AND replyAuthor != ? " +
+            "AND NOT EXISTS (SELECT 1 FROM feed_posts p WHERE p.authorKey = feed_posts.replyAuthor AND p.id = feed_posts.replyId) " +
+            "AND NOT EXISTS (SELECT 1 FROM feed_posts b WHERE b.boostAuthor = feed_posts.replyAuthor AND b.boostId = feed_posts.replyId)" to arrayOf<Any>(me, me),
+    )
+
+    /** Was vom Feed in die Größenschätzung zählt ([estimate]): Dateien der Beiträge, die [feedCleanup] etwa übrig lässt. `?` = Konto. */
+    internal fun feedEstimateQuery(limit: Int = FEED_TIMELINE_LIMIT): String =
+        "SELECT mediaPath, moreMedia, linkImagePath FROM feed_posts WHERE authorKey = ?1 OR replyId IS NOT NULL OR rowid IN " +
+            "(SELECT rowid FROM feed_posts WHERE authorKey != ?1 AND replyId IS NULL ORDER BY at DESC, id LIMIT ${limit.coerceAtLeast(0)})"
+
+    /** Dateien, die zu einer P2P-Datei im Verlauf oder im Feed gehören (Bedingung für `files`). */
+    private const val FILE_IN_USE = "(messageId IN (SELECT id FROM messages) OR fileId IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL))"
 
     /** Verzeichnisse mit Dateien von Nachrichten – was davon mitkommt, entscheidet [mediaCopy]. */
     private val MEDIA_DIRS = listOf("media", "cards", "voice", "files")
@@ -130,7 +164,13 @@ object PairingArchive {
         "DELETE FROM poll_votes WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM receipts WHERE messageId NOT IN (SELECT id FROM messages)",
         "DELETE FROM receipt_envelopes WHERE messageId NOT IN (SELECT id FROM messages)",
-        "DELETE FROM files WHERE messageId IS NOT NULL AND messageId NOT IN (SELECT id FROM messages)",
+        // Videos und GIFs der Beiträge im Feed hängen nicht an einer Nachricht (messageId „feed:…“): ihr Manifest bleibt, damit das
+        // neue Gerät sie per P2P laden kann.
+        "DELETE FROM files WHERE messageId IS NOT NULL AND messageId NOT IN (SELECT id FROM messages) " +
+            "AND fileId NOT IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL)",
+        // Feed: „Angefragt“ gilt auf einem Zweitgerät wie beim Abgleich als „folge ich“ (FeedRepository.receiveOwnFollow) – die
+        // Bestätigung des Kontos könnte unterwegs sein und ging dann nur an die Geräte von vorher.
+        "UPDATE feed_people SET following = 2 WHERE following = 1",
     )
 
     /** Was zum Konto gehört, aber nicht in der Datenbank steht: Einstellungen und die Namen der eigenen Geräte. */
@@ -164,7 +204,7 @@ object PairingArchive {
         return when (relative.substringBefore('/')) {
             "media" -> when {
                 relative.endsWith("_thumb.jpg") || relative.endsWith("_link.jpg") || relative.endsWith(PREVIEW_SUFFIX) -> MediaCopy.AS_IS
-                kind == STICKER_KIND -> MediaCopy.AS_IS
+                kind == STICKER_KIND || kind == FEED_KIND -> MediaCopy.AS_IS
                 // Paketdatei eines geteilten Sticker-Pakets: ohne sie gäbe es nichts hinzuzufügen.
                 kind == MessageKind.STICKER_PACK -> MediaCopy.AS_IS
                 kind == MessageKind.IMAGE -> if (full) MediaCopy.AS_IS else MediaCopy.PREVIEW
@@ -233,9 +273,11 @@ object PairingArchive {
             val rows = sql.rawQuery(
                 "SELECT mediaPath, kind, NULL FROM messages WHERE mediaPath IS NOT NULL AND $own " +
                     "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL AND $own " +
-                    "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND mime LIKE 'image/%' AND messageId IN (SELECT id FROM messages WHERE $own)",
+                    "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND mime LIKE 'image/%' AND " +
+                    "(messageId IN (SELECT id FROM messages WHERE $own) OR fileId IN (SELECT fileId FROM feed_posts WHERE fileId IS NOT NULL))",
                 null,
-            ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } }
+            ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } } +
+                sql.rawQuery(feedEstimateQuery(), arrayOf(container.myKey)).use { c -> feedFiles(c) }
             // Umschläge (auch die für andere weitergeleiteten) bleiben hier – oft der Großteil der Datenbank.
             val used = (long("PRAGMA page_count") - long("PRAGMA freelist_count")) * long("PRAGMA page_size")
             rows to (used - long("SELECT COALESCE(SUM(size), 0) FROM envelopes")).coerceAtLeast(64L * 1024)
@@ -270,7 +312,7 @@ object PairingArchive {
         }
         try {
             AccountBackup.snapshotDatabase(context, work)
-            val media = cleanSnapshot(context, File(work, AccountBackup.DB_NAME), File(work, "media"), content)
+            val media = cleanSnapshot(context, File(work, AccountBackup.DB_NAME), File(work, "media"), content, container.myKey)
             // Nach dem Bereinigen (VACUUM) – ein WAL der Kopie (Android 10) ist dann meist eingearbeitet.
             val dbFiles = listOf(AccountBackup.DB_NAME, "${AccountBackup.DB_NAME}-wal").map { File(work, it) }
                 .filter { it.isFile && it.length() > 0 }.map { "db/${it.name}" to it }
@@ -278,7 +320,8 @@ object PairingArchive {
                 val root = File(context.filesDir, dir)
                 root.walkTopDown().filter { it.isFile }.map { "files/$dir/" + it.relativeTo(root).path to it }.toList()
             }
-            val files = images + media
+            val state = AccountBackup.STATE_FILES.map { "files/$it" to File(context.filesDir, it) }.filter { it.second.isFile }
+            val files = state + images + media
             val pending = PendingSettings(container.settings.accountSettings(), context.filesDir.absolutePath, names, snapshotAt)
             val manifest = AccountBackup.Manifest(
                 format = AccountBackup.FORMAT,
@@ -310,6 +353,7 @@ object PairingArchive {
      */
     fun allowedEntry(name: String): Boolean {
         if (name == "db/${AccountBackup.DB_NAME}" || name == "db/${AccountBackup.DB_NAME}-wal") return true
+        if (name.startsWith("files/") && name.removePrefix("files/") in AccountBackup.STATE_FILES) return true
         val parts = name.split('/')
         return parts.size >= 3 && parts[0] == "files" && parts[1] in IMAGE_DIRS + MEDIA_DIRS && parts.none { it.isEmpty() || it == "." || it == ".." }
     }
@@ -342,7 +386,7 @@ object PairingArchive {
      * Fotos als Vorschau nach [previews] (der Schnappschuss zeigt dann auf …_preview.jpg), Video- und Linkbilder wie
      * sie sind; mit [PairContent.FULL] Fotos und Sprachnachrichten selbst.
      */
-    private fun cleanSnapshot(context: Context, db: File, previews: File, content: PairContent): List<Pair<String, File>> {
+    private fun cleanSnapshot(context: Context, db: File, previews: File, content: PairContent, me: String): List<Pair<String, File>> {
         val filesDir = context.filesDir.absolutePath
         val out = LinkedHashMap<String, File>()
         val sql = SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE)
@@ -350,15 +394,17 @@ object PairingArchive {
             val now = System.currentTimeMillis()
             sql.beginTransaction()
             try {
+                for ((statement, args) in feedCleanup(me)) sql.execSQL(statement, args)
                 for (statement in CLEANUP) {
                     if (statement.contains('?')) sql.execSQL(statement, arrayOf<Any>(now, now)) else sql.execSQL(statement)
                 }
                 val rows = sql.rawQuery(
                     "SELECT mediaPath, CASE WHEN sticker IS NOT NULL THEN $STICKER_KIND ELSE kind END, NULL FROM messages WHERE mediaPath IS NOT NULL " +
                         "UNION ALL SELECT linkImagePath, NULL, NULL FROM messages WHERE linkImagePath IS NOT NULL " +
-                        "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND messageId IN (SELECT id FROM messages)",
+                        "UNION ALL SELECT path, NULL, mime FROM files WHERE complete = 1 AND $FILE_IN_USE",
                     null,
-                ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } }
+                ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), if (c.isNull(1)) null else c.getInt(1), c.getString(2))) } } +
+                    sql.rawQuery("SELECT mediaPath, moreMedia, linkImagePath FROM feed_posts", null).use { c -> feedFiles(c) }
                 for ((path, kind, mime) in rows.distinctBy { it.first }) {
                     if (!path.startsWith("$filesDir/")) continue
                     val relative = path.removePrefix("$filesDir/")
@@ -387,6 +433,11 @@ object PairingArchive {
             sql.close()
         }
         return out.toList()
+    }
+
+    /** Dateien der Beiträge im Feed aus Zeilen (mediaPath, moreMedia, linkImagePath) – als [FEED_KIND] für [mediaCopy]. */
+    private fun feedFiles(c: android.database.Cursor): List<Triple<String, Int?, String?>> = buildList {
+        while (c.moveToNext()) Feeds.mediaPaths(c.getString(0), c.getString(1), c.getString(2)).forEach { add(Triple(it, FEED_KIND, null)) }
     }
 
     /** Verkleinertes JPEG (längere Seite höchstens [PREVIEW_SIDE]), richtig gedreht. false = kein lesbares Bild. */
@@ -426,6 +477,8 @@ object PairingArchive {
                         name == SETTINGS -> pending = json.decodeFromString(PendingSettings.serializer(), zip.readBytes().decodeToString())
                         name == "db/${AccountBackup.DB_NAME}" || name == "db/${AccountBackup.DB_NAME}-wal" ->
                             zip.extract(AccountBackup.target(staged, "databases/" + name.removePrefix("db/"))) {}
+                        name.startsWith("files/") && name.removePrefix("files/") in AccountBackup.STATE_FILES ->
+                            zip.extract(AccountBackup.target(staged, name)) {}
                         name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in IMAGE_DIRS + MEDIA_DIRS ->
                             zip.extract(AccountBackup.target(staged, name)) {}
                         // Alles andere (auch Schlüssel – die gehören nie hierher) bleibt liegen.
