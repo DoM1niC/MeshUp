@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
@@ -372,8 +373,21 @@ private fun FeedVideo(post: FeedPostEntity, title: String) {
             }
             return@Box
         }
-        Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
+        // Video, das schon ganz hier liegt: läuft stumm in Schleife direkt in der Karte (wie GIFs, mit derselben Einstellung
+        // „automatisch abspielen“); antippen öffnet den Player mit Ton. Sonst das Vorschaubild mit Abspielknopf.
+        val inline = ready && status?.mime?.startsWith("video/") == true && eu.threedns.meshup.ui.chat.rememberGifAutoplay()
+        if (inline) {
+            eu.threedns.meshup.ui.chat.GifVideo(fileId, status?.mime ?: "video/mp4", playing = true, modifier = Modifier.matchParentSize())
+            Icon(
+                Icons.AutoMirrored.Filled.VolumeOff,
+                null,
+                tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(5.dp),
+            )
+        } else {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
         }
         if (post.durationMs > 0) {
             val seconds = post.durationMs / 1000
