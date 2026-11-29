@@ -278,6 +278,7 @@ async function main() {
     await waitFor('Feed eines Kontos', () => has('#feed-list.feed-profile .feed-hero'), 5000);
     check('Feed eines Kontos: Name, „Folgt dir“, „Folge ich“', /Lucas Brandt/.test(await text('.feed-hero h2')) && /Folgt dir/.test(await text('.feed-hero-text')) && (await text('.feed-hero .feed-follow')) === 'Folge ich');
     check('Feed eines Kontos: seine Beiträge, Kopf führt nirgendwohin', (await page.eval("document.querySelectorAll('#feed-list.feed-profile .feed-card').length")) >= 30 && (await page.eval("document.querySelector('#feed-list.feed-profile .feed-card .feed-person').disabled")));
+    check('Feed eines Kontos: Bild und Name führen zum Profil des Kontakts', await page.eval("document.querySelector('.feed-hero-top').tagName === 'BUTTON'"));
     await page.shot(shots, '04-profil');
     await page.eval("[...document.querySelectorAll('.feed-hero .feed-text-btn')].find((b) => /ausblenden/.test(b.textContent)).click()");
     await waitFor('ausgeblendet', () => last('mute')?.key === LUCAS && last('mute').muted === true, 4000);

@@ -2,7 +2,7 @@
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
    overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
-   MeshStoryMedia, isSticker, KIND */
+   MeshStoryMedia, isSticker, KIND, showSection */
 
 /*
  * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
@@ -739,7 +739,13 @@ function feedProfileEls(page) {
   const hero = h(
     'div',
     { class: 'feed-hero' },
-    h('div', { class: 'feed-hero-top' }, avatar(person.avatarId, 72, person.name, person.key), h('div', { class: 'feed-hero-text' }, h('h2', {}, person.name), sub ? h('span', {}, sub) : null)),
+    // Bild und Name führen wie im Chat zum Profil des Kontakts (beim eigenen zum eigenen Profil) – wie in der App.
+    h(
+      me || person.contact ? 'button' : 'div',
+      { class: 'feed-hero-top', type: me || person.contact ? 'button' : null, title: me || person.contact ? t('feed_open_contact') : null, onclick: me ? () => showSection('profile') : person.contact ? () => feedOpenChat(person.key, true) : null },
+      avatar(person.avatarId, 72, person.name, person.key),
+      h('div', { class: 'feed-hero-text' }, h('h2', {}, person.name), sub ? h('span', {}, sub) : null),
+    ),
     me
       ? h(
           'div',

@@ -15236,6 +15236,14 @@ mark.fold-hit {
   display: flex;
   align-items: center;
   gap: 16px;
+  width: 100%;
+  border-radius: 20px;
+  color: inherit;
+  text-align: left;
+}
+
+button.feed-hero-top:hover h2 {
+  text-decoration: underline;
 }
 
 .feed-hero-text {
