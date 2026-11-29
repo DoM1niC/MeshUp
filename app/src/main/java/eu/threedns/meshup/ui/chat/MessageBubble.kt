@@ -1155,13 +1155,20 @@ private fun Bubble(
                         if (feedUrl != null) FeedShareCard(row, feedUrl, actions.onLink) else if (m.linkUrl != null) LinkCard(row, actions.onLink)
                         // Volle Breite der Blase: Ist sie wegen eines Zitats oder einer Linkvorschau breiter als der Text,
                         // steht die Uhrzeit trotzdem rechts unten (metaLayout mit minWidth) – nicht direkt am Textende.
-                        TextWithMeta(
-                            bubbleText((bodyText ?: "").let { if (feedUrl != null && it.trim() == feedUrl) "" else it }, colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
-                            colors.onBubble,
-                            meta = { MessageMeta(row) },
-                            modifier = Modifier.bubbleText(),
-                            inlineContent = emojiContent,
-                        )
+                        if (feedUrl != null && bodyText?.trim() == feedUrl) {
+                            // Nur die Karte: keine leere Textzeile darunter – die Uhrzeit steht, wenn sie in die Blase gehört, allein rechts.
+                            if (LocalMetaInside.current) {
+                                Box(Modifier.fillMaxWidth().padding(top = 2.dp, end = 4.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
+                            }
+                        } else {
+                            TextWithMeta(
+                                bubbleText(bodyText ?: "", colors.tickRead, colors.onBubble, mentioned?.marks.orEmpty(), emojiMarks).highlighted(highlight, mark),
+                                colors.onBubble,
+                                meta = { MessageMeta(row) },
+                                modifier = Modifier.bubbleText(),
+                                inlineContent = emojiContent,
+                            )
+                        }
                         if (inviteLink != null) NetInviteLinkButton(row, inviteLink, actions)
                     }
                 }
