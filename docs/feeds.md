@@ -1,7 +1,7 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 63 (Migrationen 56 → 57 → … → 63), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 57 (eine Migration 56 → 57), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62)); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
@@ -12,7 +12,7 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-63) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-57) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -182,6 +182,22 @@ Bild und Name sind nicht signiert, sie stammen vom Teilenden.
 Ein Video, das schon ganz auf dem Gerät liegt, läuft in der Karte stumm in Schleife (Einstellung „GIFs automatisch abspielen“);
 antippen öffnet den Player mit Ton. Sonst steht das Vorschaubild mit Abspielknopf dort.
 
+## Folgen steuern, Entdecken, Einstellungen
+
+- **Wer darf mir folgen** (Feed-Einstellungen): alle, nur gespeicherte Kontakte, oder „Jede Anfrage bestätigen“ – dann steht die
+  Anfrage unter Personen → Follower mit „Annehmen“/„Ablehnen“ (`feed_people.requestAt`); bestätigt und nachgeliefert wird erst
+  beim Annehmen. Zwischen den eigenen Geräten gleicht sich das über `FeedOwn.follower` ab.
+- **„Folge mir“-Link** (eigener Feed): die Kontaktkarte `meshup://add?…&f=1` als Link und QR-Code – wer ihn öffnet, fügt das
+  Konto hinzu und folgt gleich. Ältere Versionen überlesen `f` und fügen nur hinzu.
+- **Blockieren** (auch am Beitrag): Das Konto folgt nicht mehr, ich ihm nicht mehr, seine Beiträge und Kommentare verschwinden.
+- **Suche** im Text der Zeitleiste und Hashtag-Filter fragen die Datenbank (`feed_posts.tags`).
+- **Feed-Einstellungen:** Aufbewahrung fremder Beiträge (30/90/365 Tage, für immer), Videos automatisch abspielen,
+  Benachrichtigungen je Art. Mehrere Reaktionen auf denselben Beitrag fassen sich zu einer Benachrichtigung zusammen.
+- **Teilen mit Kommentar:** Beim Teilen im Feed lässt sich ein eigener Text dazuschreiben (`FeedPost.text` neben `boost`,
+  gespeichert als `comment`).
+- **Entwurf und geplante Beiträge:** Ein angefangener neuer Beitrag bleibt als Entwurf. Text-Beiträge lassen sich für später
+  planen; gepostet wird, sobald die Zeit da ist **und die App läuft** (kein eigener Wecker).
+
 ## Signaturen
 
 Jeder Beitrag trägt die Signatur seines Verfassers (`FeedPost.auth`, `data/FeedAuth.kt`): XEdDSA mit dem Geräteschlüssel wie bei
@@ -208,13 +224,13 @@ ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
 Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
 
-## Daten (DB 63)
+## Daten (DB 57)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar (seit DB 59), `sentAt`/`auth` = Uhr und Signatur des Verfassers (seit DB 61), `editedAt` (seit DB 62), `mentions` (seit DB 63), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
-| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet (seit DB 60) |
+| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet |
 
 Dateien: Fotos (`feed_…jpg`), Vorschaubilder der Videos (`…_thumb.jpg`) und Linkbilder (`…_link.jpg`) liegen unter
 `files/media`, Videos und GIFs als P2P-Datei unter `files/files` (Tabelle `files`, `messageId` = `feed:<ID>`). Zwei kleine
@@ -253,12 +269,12 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
 
 ## Was noch fehlt
 
-- Am Computer/Web: Bearbeiten, GIFs, Zuschneiden, Erwähnungen und Benachrichtigungen des Feeds (dort bisher nur der Punkt an der
-  Leiste).
-- Koppeln: Beiträge anderer jenseits der neuesten 100 und Videos kommen nicht mit; „Wer darf mir folgen“ gleicht sich nach
-  dem Koppeln nicht zwischen den eigenen Geräten ab (nur der Stand beim Koppeln).
-- Backup ohne Medien: Beiträge, die nur aus einem Foto bestanden, stehen nach dem Wiederherstellen leer da.
-- Umfragen.
-- Vor dem Zusammenführen mit main: die Migrationen 57 bis 63 zu einer zusammenfassen.
+- Umfragen. Melden gibt es bewusst nicht: Ohne Server gibt es keine Stelle, die eine Meldung prüfen könnte – dafür Ausblenden,
+  Blockieren und das Entfernen von Kommentaren unter eigenen Beiträgen.
+- Fotos in voller Qualität: Alle Fotos eines Beitrags müssen in einen Umschlag passen (bei vier Fotos 160 KB je Foto). Fotos
+  als eigene Dateien würden die Qualität heben, kämen dann aber nicht mehr über das Postfach eines Mesh-Nodes, sondern nur
+  direkt vom Verfasser – das ist eine Abwägung, noch nicht entschieden. Ebenso „erst Text, Medien auf Abruf“ beim Nachliefern.
+- Geplante Beiträge mit Fotos bzw. zu einer frei gewählten Zeit; Posten auch, wenn die App nicht läuft.
+- Am Computer/Web: was der zweite Durchgang dort noch nicht abdeckt (siehe „Computer und Web“).
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.
