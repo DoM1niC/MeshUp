@@ -45,10 +45,10 @@ class DesktopLevel63Test {
         assertTrue(api.contains("DesktopFeeds.EDIT ->"))
         assertTrue(api.contains("DesktopFeeds.MENTIONABLE ->"))
         // Posten: Erwähnungen, Zuschnitt und GIF gehen an FeedRepository.
-        assertTrue(api.contains("f.post(text, reply = reply, quote = quote, mentions = mentions)"))
+        assertTrue(api.contains("f.post(text, reply = reply, quote = quote, mentions = mentions"))
         assertTrue(api.contains("trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)"))
-        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions)"))
-        assertTrue(api.contains("if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions)"))
+        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions"))
+        assertTrue(api.contains("if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions"))
         // Bearbeiten mit den Erwähnungen des neuen Texts.
         assertTrue(api.contains("feedJob { f.edit(id, text, mentions) }"))
         // Hinweise: von FeedRepository über den AppContainer an die Computer, die sie kennen.

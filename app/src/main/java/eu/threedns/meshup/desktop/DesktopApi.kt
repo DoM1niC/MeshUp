@@ -3378,7 +3378,13 @@ internal class DesktopApi(
         // Stufe 62: Video eines Beitrags im Feed (`feed: "<author>/<id>"`, DesktopFeeds.fileRef).
         request.str("feed")?.let { value ->
             val ref = DesktopFeeds.fileRef(value) ?: fail(R.string.desktop_error_file_missing)
-            return feeds?.resolve(ref.author, ref.id)?.fileId ?: fail(R.string.desktop_error_file_missing)
+            val row = feeds?.resolve(ref.author, ref.id) ?: fail(R.string.desktop_error_file_missing)
+            // Stufe 65: mit `photo` eins der Fotos in hoher Qualität (FeedPostEntity.photoFiles) statt des Videos bzw. GIFs.
+            if (DesktopFeeds.photoAsked(request)) {
+                val index = DesktopFeeds.photoIndex(request) ?: fail(R.string.desktop_error_file_missing)
+                return DesktopFeeds.photoFileId(row, index) ?: fail(R.string.desktop_error_file_missing)
+            }
+            return row.fileId ?: fail(R.string.desktop_error_file_missing)
         }
         fail(R.string.desktop_error_message_missing)
     }
@@ -4491,7 +4497,8 @@ internal class DesktopApi(
         val f = feeds ?: return
         // Die Zeitleiste (ein Eintrag genügt) und die Personen melden jede Änderung an den Tabellen des Feeds.
         // Stufe 64: auch die Einstellungen (Videos in der Karte von selbst abspielen).
-        combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }
+        // Stufe 65: auch die geplanten Beiträge (Liste „Geplant“ im eigenen Feed).
+        combine(combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }, f.scheduled) { new, _ -> new }
             .paced()
             .collect { session.send(DesktopFeeds.event(it)) }
     }
@@ -4535,7 +4542,17 @@ internal class DesktopApi(
             val gif = file?.takeIf { eu.threedns.meshup.files.GifMedia.isGifFile(it.mime) }
             // Stufe 64: Liegt das Video hier ganz vor, kann es am Computer in der Karte laufen (wie FeedParts.FeedVideo).
             val ready = file != null && gif == null && (file.complete || file.own) && file.mime.startsWith("video/")
-            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size, videoReady = ready, videoSize = file?.size ?: 0)
+            // Stufe 65: die Dateien der Fotos in hoher Qualität – der Computer zeigt sie, sobald sie hier ganz vorliegen.
+            val photos = eu.threedns.meshup.data.Feeds.decodeFiles(p.photoFiles).map { id ->
+                db.files().get(id)?.let { DesktopFeeds.PhotoFile(ready = it.complete || it.own, size = it.size) }
+            }
+            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size, videoReady = ready, videoSize = file?.size ?: 0, photoFiles = photos)
+        }
+
+        /** Stufe 65: die geplanten Beiträge für die Liste „Geplant“ ([DesktopFeeds.SCHEDULED], am eigenen Konto auch an [DesktopFeeds.AUTHOR]). */
+        suspend fun scheduled(session: Session): JsonArray {
+            val f = feedRepo()
+            return JsonArray(f.scheduled.first().map { DesktopFeeds.scheduledJson(it, f.scheduledThumb(it.id)?.let(session::register)) })
         }
 
         suspend fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
@@ -4588,6 +4605,9 @@ internal class DesktopApi(
                     // Stufe 64.
                     "requests" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.requests(people).size else null,
                     "autoplay" to f.prefs.value.autoplayVideos,
+                    // Stufe 65: Liste „Geplant“ im eigenen Feed (wie FeedProfileScreen).
+                    "scheduled" to if (mine) faces.scheduled(session) else null,
+                    "exactAlarms" to if (mine) scheduler.canScheduleExact() else null,
                 )
             }
             DesktopFeeds.POST -> {
@@ -4726,7 +4746,89 @@ internal class DesktopApi(
                 feedJob { repo.setBlocked(key, true) }
                 obj()
             }
+            // Stufe 65: in einer Umfrage abstimmen (wie die Zeilen in FeedParts.FeedPoll) – an einem Abbild gilt es dem Original.
+            DesktopFeeds.VOTE -> {
+                val row = feedPostOf(request)
+                val option = DesktopFeeds.voteOption(request) ?: fail(R.string.desktop_error_bad_request)
+                val options = eu.threedns.meshup.data.Feeds.decodeOptions(row.pollOptions).size
+                if (options == 0) fail(R.string.desktop_error_not_allowed)
+                if (option >= options) fail(R.string.desktop_error_bad_request)
+                obj("changed" to feedJob { f.vote(row, option.takeIf { it != eu.threedns.meshup.data.Feeds.NO_VOTE }) })
+            }
+            // Stufe 65: geplante Beiträge (FeedRepository.schedule, wie „Später posten“ und die Liste „Geplant“ der App).
+            DesktopFeeds.SCHEDULE -> feedSchedule(request)
+            DesktopFeeds.SCHEDULED -> obj("scheduled" to feedFaces().scheduled(session), "exactAlarms" to scheduler.canScheduleExact())
+            DesktopFeeds.CANCEL_SCHEDULED -> {
+                val id = DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request)
+                feedJob { f.cancelScheduled(id) }
+                obj()
+            }
+            DesktopFeeds.POST_SCHEDULED -> {
+                val id = DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request)
+                // false: Es gibt ihn nicht (mehr) bzw. er geht gerade schon raus.
+                if (!feedJob { f.postScheduledNow(id) }) fail(R.string.desktop_error_send_failed)
+                obj()
+            }
             else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    /** Umfrage aus `poll` ([DesktopFeeds.pollOf]) für einen neuen Beitrag: nur mit Text und nicht an einem Kommentar. */
+    private fun feedPollOf(request: JsonObject, text: String?, comment: Boolean): DesktopFeeds.PollDraft? {
+        val draft = DesktopFeeds.pollOf(request) ?: return null
+        if (draft == DesktopFeeds.INVALID_POLL || comment) fail(R.string.desktop_error_bad_request)
+        if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+        return draft
+    }
+
+    /**
+     * Beitrag vom Computer planen ([DesktopFeeds.SCHEDULE]) wie „Später posten“ der App (FeedRepository.schedule): Text, bis zu
+     * vier Fotos oder ein Video bzw. GIF (mit Ausschnitt), eine Umfrage. Die Uploads werden in den App-Speicher kopiert
+     * (ScheduledFiles) und sind danach weg; verkleinert, umgewandelt und gepostet wird zum Zeitpunkt.
+     */
+    private suspend fun feedSchedule(request: JsonObject): JsonObject {
+        val f = feedRepo()
+        val at = DesktopFeeds.scheduleAt(request) ?: fail(R.string.sched_error_time)
+        if (!Scheduling.isValid(at, System.currentTimeMillis())) fail(R.string.sched_error_time)
+        // Geplant wird nur ein Beitrag, kein Kommentar.
+        if (DesktopFeeds.nestedRef(request, "reply") != null) fail(R.string.desktop_error_bad_request)
+        val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
+        val text = request.str("text").orEmpty()
+        val mentions = DesktopMentions.parse(request)
+        val poll = feedPollOf(request, text, comment = false)
+        if (uploads.isEmpty() && eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+        val files = ArrayList<File>()
+        try {
+            uploads.forEach { files += uploadedFile(it.id.takeIf(UPLOAD_ID::matches) ?: fail(R.string.desktop_error_upload), it.size) }
+            val first = files.firstOrNull()
+            val head = first?.let { withContext(Dispatchers.IO) { runCatching { head(it) }.getOrDefault(ByteArray(0)) } } ?: ByteArray(0)
+            val video = first != null && DesktopStories.isVideo(uploads.first().mime, head)
+            val gif = first != null && !video && files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
+            // Ein Beitrag hat Fotos oder ein Video, nicht beides.
+            if (video && files.size > 1) fail(R.string.desktop_error_bad_request)
+            val clip = if (video) trimOf(request, first!!, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS) else null
+            val id = try {
+                feedJob {
+                    f.schedule(
+                        text, at,
+                        images = if (video || gif) emptyList() else files.map { Uri.fromFile(it) },
+                        video = first?.takeIf { video || gif }?.let { Uri.fromFile(it) },
+                        gif = gif,
+                        clip = clip,
+                        mentions = mentions,
+                        pollOptions = poll?.options.orEmpty(),
+                        pollDays = poll?.days ?: 0,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Beitrag vom Computer nicht geplant", e)
+                fail(R.string.desktop_error_upload)
+            }
+            return obj("scheduled" to (id ?: fail(R.string.desktop_error_send_failed)))
+        } finally {
+            files.forEach { it.parentFile?.deleteRecursively() }
         }
     }
 
@@ -4744,9 +4846,11 @@ internal class DesktopApi(
         val text = request.str("text")
         // Stufe 63: Erwähnungen im Text (auch mit Video oder GIF, wie in der App) – wer mir nicht folgt, bleibt Text.
         val mentions = DesktopMentions.parse(request)
+        // Stufe 65: Umfrage am Beitrag (`poll`) – ihr Ende zählt ab jetzt.
+        val poll = feedPollOf(request, text, comment = reply != null)?.let { eu.threedns.meshup.data.Feeds.newPoll(it.options, it.days, System.currentTimeMillis()) }
         if (uploads.isEmpty()) {
             if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
-            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote, mentions = mentions) } ?: fail(R.string.desktop_error_send_failed)))
+            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote, mentions = mentions, poll = poll) } ?: fail(R.string.desktop_error_send_failed)))
         }
         val files = ArrayList<File>()
         var kept = false
@@ -4760,15 +4864,15 @@ internal class DesktopApi(
                 // Stufe 63: nur ein Ausschnitt (trimStartMs/trimEndMs) – geprüft, bevor umgewandelt wird.
                 val clip = trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)
                 kept = true
-                return obj("post" to feedVideo(f, first, text, reply, quote, clip, mentions))
+                return obj("post" to feedVideo(f, first, text, reply, quote, clip, mentions, poll))
             }
             // Stufe 63: eine einzelne GIF-Datei geht unverändert mit und läuft in Schleife (ist sie gar keine Animation oder zu
             // groß, macht FeedRepository.postGif ein gewöhnliches Foto daraus).
             val gif = files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
             val id = try {
                 feedJob {
-                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions)
-                    else f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote, mentions = mentions)
+                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions, poll)
+                    else f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote, mentions = mentions, poll = poll)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -4791,10 +4895,11 @@ internal class DesktopApi(
         quote: eu.threedns.meshup.mesh.protocol.FeedRef?,
         clip: ClipRange? = null,
         mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
+        poll: eu.threedns.meshup.mesh.protocol.FeedPoll? = null,
     ): String {
         val posting = scope.async {
             try {
-                f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions)
+                f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions, poll)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

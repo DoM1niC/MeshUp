@@ -2,11 +2,13 @@ package eu.threedns.meshup.desktop
 
 import eu.threedns.meshup.contact.ContactCard
 import eu.threedns.meshup.data.FeedPrefs
+import eu.threedns.meshup.data.FeedSchedule
 import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.db.FeedFollowState
 import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.data.db.FeedScheduledEntity
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.util.Mentions
 import kotlinx.serialization.json.JsonArray
@@ -83,6 +85,31 @@ import kotlinx.serialization.json.contentOrNull
  *  - Am Video eines Beitrags `ready` (liegt am Handy ganz vor) und `size` (Bytes, 0 = unbekannt); [TIMELINE], [AUTHOR] und
  *    [POST] nennen `autoplay` (FeedPrefs.autoplayVideos): Dann läuft ein fertiges Video stumm in Schleife in der Karte.
  *  - Das Ereignis [EVENT] kommt auch, wenn sich die Einstellungen des Feeds ändern.
+ *
+ * Stufe 65 ([PLAN_API]) – Umfragen, geplante Beiträge und Fotos in hoher Qualität (docs/feeds.md):
+ *  - Am Beitrag `poll: {options, endsAt, counts, total, myVote, ended} | null` ([pollJson]; `myVote` −1 = keine Stimme,
+ *    `endsAt` 0 = ohne Ende) – auch an geteilten Abbildern. [VOTE] `{author, post, option}` → `{changed}`: abstimmen, eine
+ *    andere Antwort ersetzt die bisherige, `option: null` nimmt die Stimme zurück (FeedRepository.vote; an einem Abbild gilt
+ *    sie dem Original). NOT_ALLOWED: der Beitrag hat keine Umfrage; nach dem Ende ändert sich nichts (`changed: false`).
+ *  - [SEND] nimmt `poll: {options: [2 bis 6 Antworten], days}` ([pollOf]; `days` aus [Feeds.POLL_DAYS], 0 = ohne Ende) –
+ *    nur mit Text (NO_TEXT) und nicht an einem Kommentar (BAD_REQUEST).
+ *  - [SCHEDULE] `{text?, at, uploads?, mentions?, poll?, trimStartMs?, trimEndMs?}` → `{scheduled}`: Beitrag für `at` planen
+ *    (FeedRepository.schedule – Text, bis zu vier Fotos, ein Video bzw. GIF, Umfrage; keine Kommentare). Die Uploads werden
+ *    in den App-Speicher kopiert, gepostet wird über den Wecker der geplanten Nachrichten. Fehler: Zeitpunkt (Text von
+ *    sched_error_time), NO_TEXT, UPLOAD.
+ *  - [SCHEDULED] `{}` → `{scheduled: [{id, at, text, images, video, gif, poll, pollDays, thumbId, failed}], exactAlarms}`
+ *    ([scheduledJson]; der nächste zuerst, ohne die, die gerade gepostet werden) – dieselbe Liste nennt [AUTHOR] beim
+ *    eigenen Konto. [CANCEL_SCHEDULED] `{scheduled}` → `{}` löscht einen samt Kopien, [POST_SCHEDULED] `{scheduled}` → `{}`
+ *    postet ihn sofort (SEND_FAILED: gibt es nicht bzw. geht schon raus).
+ *  - [PREFS]/[SET_PREFS] kennen `hqPhotos` („Fotos in hoher Qualität“, FeedPrefs.hqPhotos) – beim Posten vom Computer gilt
+ *    wie in der App die Einstellung des Handys. An jedem Foto eines solchen Beitrags `full: {ready, size}` (die Datei in
+ *    voller Qualität; `ready` = liegt am Handy ganz vor); der Computer holt sie per „fileInfo“/„fileChunk“/„download“ mit
+ *    `feed: "<author>/<id>"` und `photo: <Nummer des Fotos ab 0>` ([photoIndex]), sonst zeigt er die Vorschau (`id`).
+ *  - Das Ereignis [EVENT] kommt auch, wenn sich die geplanten Beiträge ändern.
+ *
+ * Computer vor Stufe 65 überlesen `poll`, `full`, `hqPhotos` und `scheduled` (eine Umfrage steht dort als Text, ein Foto
+ * als Vorschau); Handys vor Stufe 65 kennen die neuen Aktionen nicht und überlesen `poll` an [SEND] – der Computer bietet
+ * das alles erst ab [PLAN_API] an.
  *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
@@ -161,10 +188,113 @@ internal object DesktopFeeds {
     const val SAVE_DRAFT = "saveDraft"
     const val BLOCK = "block"
 
+    /**
+     * Ab dieser Stufe: Umfragen ([VOTE], `poll`), geplante Beiträge ([SCHEDULE], [SCHEDULED], [CANCEL_SCHEDULED],
+     * [POST_SCHEDULED]) und Fotos in hoher Qualität (`hqPhotos`, `full`) – phonecompat.js `feedPolls`, `feedSchedule`,
+     * `feedHqPhotos`.
+     */
+    const val PLAN_API = 65
+    const val VOTE = "vote"
+    const val SCHEDULE = "schedule"
+    const val SCHEDULED = "scheduled"
+    const val CANCEL_SCHEDULED = "cancelScheduled"
+    const val POST_SCHEDULED = "postScheduled"
+
     val ACTIONS = setOf(
         TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY, EDIT, MENTIONABLE,
         ANSWER_REQUEST, FOLLOW_LINK, PREFS, SET_PREFS, DRAFT, SAVE_DRAFT, BLOCK,
+        VOTE, SCHEDULE, SCHEDULED, CANCEL_SCHEDULED, POST_SCHEDULED,
     )
+
+    // ---------------------------------------------------------------- Stufe 65: Umfragen, geplante Beiträge, Fotos in hoher Qualität
+
+    /** Umfrage eines Beitrags für den Computer; null = keine. [now] entscheidet über „beendet“ (Uhr des Handys). */
+    fun pollJson(p: FeedPostEntity, now: Long): JsonObject? {
+        val options = Feeds.decodeOptions(p.pollOptions)
+        if (options.isEmpty()) return null
+        val counts = Feeds.decodeCounts(p.pollCounts, options.size)
+        return obj(
+            "options" to JsonArray(options.map(::JsonPrimitive)),
+            "endsAt" to p.pollEndsAt,
+            "counts" to JsonArray(counts.map(::JsonPrimitive)),
+            "total" to counts.sum(),
+            "myVote" to (p.myVote.takeIf { it in options.indices } ?: Feeds.NO_VOTE),
+            "ended" to Feeds.pollEnded(p.pollEndsAt, now),
+        )
+    }
+
+    /** Umfrage eines neuen Beitrags aus [SEND] bzw. [SCHEDULE]: Antworten und Laufzeit in Tagen (0 = ohne Ende). */
+    data class PollDraft(val options: List<String>, val days: Int)
+
+    /** Platzhalter für eine Umfrage, die angegeben, aber unbrauchbar ist (BAD_REQUEST). */
+    val INVALID_POLL = PollDraft(emptyList(), -1)
+
+    /**
+     * `poll: {options, days}`; null = keine, [INVALID_POLL] = da, aber unbrauchbar (keine 2 bis 6 Antworten laut
+     * [Feeds.newPoll], `days` nicht aus [Feeds.POLL_DAYS]). Die Antworten bleiben, wie sie kamen – gesäubert wird beim Posten.
+     */
+    fun pollOf(request: JsonObject): PollDraft? {
+        val o = when (val raw = request["poll"]) {
+            null, JsonNull -> return null
+            is JsonObject -> raw
+            else -> return INVALID_POLL
+        }
+        val list = o["options"] as? JsonArray ?: return INVALID_POLL
+        val options = list.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return INVALID_POLL }
+        val days = if (o["days"].let { it == null || it is JsonNull }) 0 else o.int("days") ?: return INVALID_POLL
+        if (days !in Feeds.POLL_DAYS || Feeds.newPoll(options, days, 0) == null) return INVALID_POLL
+        return PollDraft(options, days)
+    }
+
+    /**
+     * Stimme aus [VOTE]: `option` fehlt bzw. null = zurücknehmen ([Feeds.NO_VOTE]), sonst die Nummer der Antwort (ab 0);
+     * null = Unsinn (BAD_REQUEST).
+     */
+    fun voteOption(request: JsonObject): Int? {
+        val raw = request["option"]
+        if (raw == null || raw is JsonNull) return Feeds.NO_VOTE
+        val p = raw as? JsonPrimitive ?: return null
+        if (p.isString) return null
+        return p.content.toIntOrNull()?.takeIf { it in 0 until Feeds.MAX_POLL_OPTIONS }
+    }
+
+    /** Zeitpunkt aus [SCHEDULE] (`at`, ms); null = fehlt. Ob er taugt, prüft data.Scheduling.isValid. */
+    fun scheduleAt(request: JsonObject): Long? = request.long("at")
+
+    /** Kennung eines geplanten Beitrags aus `scheduled` („id“ ist die Nummer der Anfrage); null = fehlt bzw. ungültig. */
+    fun scheduledId(request: JsonObject): String? = request.str("scheduled")?.takeIf(Feeds::validId)
+
+    /**
+     * Ein geplanter Beitrag für die Liste „Geplant“ am Computer: Zeitpunkt, Text und was dranhängt. [thumbId] = Kennung des
+     * Vorschaubilds für [MEDIA] oder null; `failed` = wird nicht mehr von selbst versucht („Jetzt posten“ versucht es wieder).
+     */
+    fun scheduledJson(item: FeedScheduledEntity, thumbId: String?): JsonObject {
+        val content = FeedSchedule.decode(item.content)
+        return obj(
+            "id" to item.id,
+            "at" to item.sendAt,
+            "text" to item.text,
+            "images" to content.images.size,
+            "video" to (content.video != null && !content.gif),
+            "gif" to (content.video != null && content.gif),
+            "poll" to JsonArray(content.pollOptions.map(::JsonPrimitive)),
+            "pollDays" to content.pollDays,
+            "thumbId" to thumbId,
+            "failed" to FeedSchedule.failed(item),
+        )
+    }
+
+    /** Die Datei eines Fotos in hoher Qualität am Handy: liegt sie ganz vor, und wie groß ist sie (0 = unbekannt). */
+    data class PhotoFile(val ready: Boolean, val size: Long)
+
+    /** Nummer des Fotos aus `photo` an „fileInfo“/„fileChunk“/„download“ (neben `feed`); null = keine bzw. Unsinn. */
+    fun photoIndex(request: JsonObject): Int? = request.int("photo")?.takeIf { it in 0 until Feeds.MAX_IMAGES }
+
+    /** Steht `photo` an der Anfrage (dann ist ein Foto gemeint, nicht das Video des Beitrags)? */
+    fun photoAsked(request: JsonObject): Boolean = request["photo"].let { it != null && it !is JsonNull }
+
+    /** Datei-ID des Fotos [index] von [p] in hoher Qualität (FeedPostEntity.photoFiles) oder null. */
+    fun photoFileId(p: FeedPostEntity, index: Int): String? = Feeds.decodeFiles(p.photoFiles).getOrNull(index)
 
     /** Längster Suchtext der Zeitleiste. */
     const val MAX_QUERY = 100
@@ -175,7 +305,7 @@ internal object DesktopFeeds {
     /** Mein „Folge mir“-Link (Stufe 64) wie FeedViewModel.followLink: die Kontaktkarte mit `f=1`. */
     fun followLink(myKey: String, name: String, nodes: List<String>): String = ContactCard(myKey, name, nodes, follow = true).toUri()
 
-    /** Einstellungen des Feeds für den Computer (Stufe 64, [PREFS]). */
+    /** Einstellungen des Feeds für den Computer (Stufe 64, [PREFS]; ab Stufe 65 mit `hqPhotos`). */
     fun prefsJson(p: FeedPrefs, policy: Int): JsonObject = obj(
         "prefs" to obj(
             "keepDays" to p.keepDays,
@@ -184,6 +314,8 @@ internal object DesktopFeeds {
             "notifyComments" to p.notifyComments,
             "notifyReactions" to p.notifyReactions,
             "notifyMentions" to p.notifyMentions,
+            // Stufe 65: „Fotos in hoher Qualität“.
+            "hqPhotos" to p.hqPhotos,
         ),
         "keepChoices" to JsonArray(FeedPrefs.KEEP_CHOICES.map(::JsonPrimitive)),
         "policy" to policyName(policy),
@@ -191,7 +323,7 @@ internal object DesktopFeeds {
 
     /**
      * Änderung aus [SET_PREFS] auf [old]: nur die genannten Felder; null = `keepDays` ist keine der Wahlmöglichkeiten bzw. ein
-     * Schalter ist kein Wahrheitswert (BAD_REQUEST). Was der Computer nicht kennt (etwa „Fotos in hoher Qualität“), bleibt.
+     * Schalter ist kein Wahrheitswert (BAD_REQUEST). Was der Computer nicht nennt (etwa „Fotos in hoher Qualität“ vor Stufe 65), bleibt.
      */
     fun prefsChange(request: JsonObject, old: FeedPrefs): FeedPrefs? {
         fun given(field: String) = request[field].let { it != null && it !is JsonNull }
@@ -204,6 +336,8 @@ internal object DesktopFeeds {
             notifyComments = flag("notifyComments", old.notifyComments) ?: return null,
             notifyReactions = flag("notifyReactions", old.notifyReactions) ?: return null,
             notifyMentions = flag("notifyMentions", old.notifyMentions) ?: return null,
+            // Stufe 65; Computer davor nennen das Feld nicht – dann bleibt es.
+            hqPhotos = flag("hqPhotos", old.hqPhotos) ?: return null,
         )
     }
 
@@ -368,6 +502,10 @@ internal object DesktopFeeds {
         /** Stufe 64: Das Video liegt am Handy ganz vor (FileEntity.complete bzw. own) – und wie groß es ist (0 = unbekannt). */
         videoReady: Boolean = false,
         videoSize: Long = 0,
+        /** Stufe 65: die Dateien der Fotos in hoher Qualität in der Reihenfolge der Fotos (null = zu diesem Foto keine). */
+        photoFiles: List<PhotoFile?> = emptyList(),
+        /** Stufe 65: Uhr für „Umfrage beendet“. */
+        now: Long = System.currentTimeMillis(),
     ): JsonObject {
         val who = face(p.authorKey, p.authorName)
         val gif = p.fileId != null && gifSize != null
@@ -382,7 +520,13 @@ internal object DesktopFeeds {
             "mine" to (p.authorKey == myKey),
             "at" to p.at,
             "text" to p.text,
-            "images" to JsonArray(images.take(Feeds.MAX_IMAGES).map { obj("id" to register(it.path), "w" to it.width, "h" to it.height) }),
+            "images" to JsonArray(
+                images.take(Feeds.MAX_IMAGES).mapIndexed { i, it ->
+                    // Stufe 65: `full` = die Datei in voller Qualität (nie an einem GIF – dessen Datei ist das GIF selbst).
+                    val full = photoFiles.getOrNull(i).takeIf { !gif }
+                    obj("id" to register(it.path), "w" to it.width, "h" to it.height, "full" to full?.let { f -> obj("ready" to f.ready, "size" to f.size.coerceAtLeast(0)) })
+                },
+            ),
             "video" to if (video) obj("ms" to p.durationMs, "w" to p.width, "h" to p.height, "thumbId" to p.mediaPath?.let(register), "ready" to videoReady, "size" to videoSize.coerceAtLeast(0)) else null,
             "link" to p.linkUrl?.let { obj("url" to it, "title" to p.linkTitle, "description" to p.linkDescription, "imageId" to p.linkImagePath?.let(register)) },
             "reply" to p.replyId?.let { obj("author" to p.replyAuthor, "id" to it) },
@@ -408,6 +552,8 @@ internal object DesktopFeeds {
             "canEdit" to canEdit(p, myKey),
             // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag – steht über dem Original.
             "comment" to p.comment?.takeIf { p.isBoost && it.isNotBlank() },
+            // Stufe 65: Umfrage (an Kommentaren gibt es keine).
+            "poll" to if (p.isReply) null else pollJson(p, now),
         )
     }
 
@@ -427,7 +573,10 @@ internal object DesktopFeeds {
     fun likerJson(like: FeedLikeEntity, face: Face, register: (String) -> String): JsonObject =
         obj("key" to like.likerKey, "name" to face.name, "avatarId" to face.avatarPath?.let(register), "emoji" to like.emoji, "at" to like.at)
 
-    /** Datei-Verweis `feed: "<author>/<id>"` an „fileInfo“, „fileChunk“ und „download“ (Video eines Beitrags). */
+    /**
+     * Datei-Verweis `feed: "<author>/<id>"` an „fileInfo“, „fileChunk“ und „download“: das Video bzw. GIF eines Beitrags – mit
+     * `photo` (Stufe 65, [photoIndex]) eins seiner Fotos in hoher Qualität.
+     */
     fun fileRef(value: String?): FeedRef? {
         val parts = value?.split('/') ?: return null
         if (parts.size != 2 || !Feeds.validKey(parts[0]) || !Feeds.validId(parts[1])) return null

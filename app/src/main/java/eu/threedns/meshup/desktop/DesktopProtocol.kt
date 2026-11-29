@@ -428,13 +428,20 @@ import kotlinx.serialization.json.JsonPrimitive
  *     am Video `ready`/`size`, an `timeline`/`author`/`post` `autoplay` (Video läuft in der Karte) und `requests` (Zahl).
  *     Ältere Handys: nichts davon (phonecompat.js, `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`,
  *     `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder.
+ * 65. Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität ([DesktopFeeds.PLAN_API]): am Beitrag `poll` `{options,
+ *     endsAt, counts, total, myVote, ended}`, „feed“ mit `vote` `{author, post, option}` (null nimmt die Stimme zurück), `send`
+ *     nimmt `poll` `{options, days}`; `schedule` `{text, at, uploads, mentions, poll, trimStartMs, trimEndMs}` (→ `scheduled`),
+ *     `scheduled` (Liste, auch an `author` beim eigenen Konto, mit `exactAlarms`), `cancelScheduled`/`postScheduled`
+ *     `{scheduled}`; `prefs`/`setPrefs` kennen `hqPhotos`, an Fotos `full` `{ready, size}` – die Datei per
+ *     „fileInfo“/„fileChunk“/„download“ mit `feed` und `photo` (Nummer des Fotos). Ältere Handys: nichts davon (phonecompat.js,
+ *     `feedPolls`, `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder (Umfrage als Text, Foto als Vorschau).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 64
+    const val API_LEVEL = 65
     const val VERSION = 1
     const val CALLS = 1
 
