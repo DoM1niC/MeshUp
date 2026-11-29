@@ -15754,3 +15754,166 @@ span.feed-row-name {
 .feed-info-all {
   justify-self: start;
 }
+
+/* Feed, Stufe 64: Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Videos in der Karte */
+.search.feed-search {
+  flex: none;
+  margin: 0;
+}
+
+.feed-people-btn {
+  position: relative;
+}
+
+.feed-requests-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--badge);
+  color: var(--on-badge);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.feed-people-btn .feed-requests-badge {
+  position: absolute;
+  top: 0;
+  right: -2px;
+}
+
+.feed-tabs .feed-requests-badge {
+  display: inline-block;
+  margin-left: 6px;
+}
+
+.feed-request-wants {
+  color: var(--accent);
+}
+
+.feed-request-row {
+  flex-wrap: wrap;
+  padding-right: 16px;
+}
+
+.feed-request-actions {
+  display: flex;
+  flex: 1 0 100%;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.feed-request-actions .pill {
+  flex: none;
+  justify-content: center;
+}
+
+.feed-boost-comment {
+  margin-bottom: 10px;
+}
+
+.feed-boost-comment .feed-text {
+  margin-top: 0;
+}
+
+.feed-boost-comment-input {
+  width: 100%;
+  min-height: 72px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.feed-inline-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.feed-video[data-playing] .feed-play {
+  display: none;
+}
+
+.feed-video-muted {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--on-media);
+  color: #fff;
+}
+
+.feed-video[data-playing] .feed-video-muted {
+  display: grid;
+}
+
+.feed-video-muted .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.feed-link-btn {
+  flex-basis: 100%;
+}
+
+.feed-hero-actions:has(.feed-link-btn) {
+  flex-wrap: wrap;
+}
+
+.feed-link-box {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 4px 4px 8px;
+}
+
+.feed-link-code {
+  width: 220px;
+  height: 220px;
+}
+
+.feed-link-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.feed-link-field {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.feed-link-box .buttons {
+  justify-self: stretch;
+}
+
+.feed-settings .set-note {
+  margin: 6px 16px 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}

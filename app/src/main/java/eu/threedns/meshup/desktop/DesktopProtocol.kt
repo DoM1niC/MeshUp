@@ -421,13 +421,20 @@ import kotlinx.serialization.json.JsonPrimitive
  *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) für Benachrichtigungen am Computer.
  *     Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto (phonecompat.js,
  *     `feedEdit`, `feedMentions`, `feedTrim`, `feedGif`, `feedNotices`); ältere Computer überlesen die Felder.
+ * 64. Feed – was die App schon konnte ([DesktopFeeds.MORE_API]): „feed“ mit `answerRequest` `{key, accept}` (Folge-Anfrage;
+ *     `people` nennt `requests`, Personen `requestAt`), `followLink` (→ `link`, Kontaktkarte mit f=1), `prefs`/`setPrefs`
+ *     (Aufbewahrung, Videos automatisch, Benachrichtigungen je Art), `draft`/`saveDraft` (Entwurf des Handys), `block` `{key}`;
+ *     `timeline` nimmt `query` (Suche – `tag` und `query` fragen die Datenbank), `boost` nimmt `comment` (am Beitrag `comment`);
+ *     am Video `ready`/`size`, an `timeline`/`author`/`post` `autoplay` (Video läuft in der Karte) und `requests` (Zahl).
+ *     Ältere Handys: nichts davon (phonecompat.js, `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`,
+ *     `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 63
+    const val API_LEVEL = 64
     const val VERSION = 1
     const val CALLS = 1
 

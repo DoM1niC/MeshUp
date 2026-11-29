@@ -692,6 +692,14 @@ function wireFiles() {
   // wandelt das Handy erst um (bis zu 5 Minuten warten; bricht die Verbindung vorher ab, wird der Beitrag trotzdem fertig).
   // Stufe 63: mentions (Erwähnungen im Text) und trimStartMs/trimEndMs (Abschnitt eines Videos) gehen mit – ältere Handys
   // überlesen sie, die Oberfläche schickt sie dann gar nicht erst.
+  // Feed, Stufe 64: QR-Code zu einem Text (der „Folge mir“-Link) als SVG-Adresse – eigener Zwischenspeicher, damit der zum
+  // Koppeln (qrSvg) bleibt.
+  handle('text-qr', async (_e, text) => {
+    const value = String(text ?? '').slice(0, 2000);
+    if (!value) throw new Error('Kein Text');
+    const svg = await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
   handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs }) => {
     const session = phone();
     const items = (Array.isArray(list) ? list : []).slice(0, 4);

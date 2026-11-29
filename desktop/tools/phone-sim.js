@@ -27,7 +27,7 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
- * Mit --api 63 --feed der Feed (DemoFeed; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Mit --api 64 --feed der Feed (DemoFeed; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
  *
@@ -2551,6 +2551,11 @@ function demoFiles(dir, onChange) {
  * Stufe 63 (api, vorbelegt; mit 62 verhält sich das Handy wie zuvor): „edit“ (mit mentions) und „mentionable“, „send“ mit mentions, mit
  * trimStartMs/trimEndMs (steht am Beitrag als trim) und einer GIF-Datei (am Beitrag gif statt video); notice(…) schickt das
  * Ereignis „feedNotice“.
+ *
+ * Stufe 64: request(key) lässt eine Folge-Anfrage eintreffen („people“ nennt sie in requests, „answerRequest“ beantwortet
+ * sie), „followLink“, „timeline“ mit query, „prefs“/„setPrefs“, „boost“ mit comment, „draft“/„saveDraft“, „block“; am Video
+ * ready und size (das Beispielvideo p2 gilt als noch nicht geladen, selbst gepostete liegen ganz vor), autoplay an den
+ * Antworten.
  */
 class DemoFeed {
   static ME = 'ab'.repeat(32);
@@ -2559,6 +2564,7 @@ class DemoFeed {
   static STEVEN = 'c3'.repeat(32);
   static TOM = 'd4'.repeat(32);
   static JANA = 'e5'.repeat(32);
+  static NORA = 'f6'.repeat(32);
   static SHARE_PREFIX = 'https://meshup.3xd.eu/p/';
 
   /** uploads: Map der hochgeladenen Dateien (upload → {name, bytes}); share(chat, text, link): Nachricht in einen Chat legen. */
@@ -2572,13 +2578,17 @@ class DemoFeed {
     this.requests = [];
     /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
     this.policy = 'everyone';
-    /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden). */
-    this.api = 63;
+    /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden; 64: Anfragen, Suche, Einstellungen …). */
+    this.api = 64;
+    /** Stufe 64: Einstellungen des Feeds (FeedPrefs), Entwurf, Blockierte. */
+    this.prefs = { keepDays: 90, autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true };
+    this.draft = '';
+    this.blocked = new Set();
     this.fresh = 2;
     this.seq = 0;
     this.images = new Map();
     this.videos = new Map();
-    this.names = new Map([[F.ME, profile.name], [F.LUCAS, 'Lucas Brandt'], [F.MAMA, 'Mama'], [F.STEVEN, 'Steven Burghardt'], [F.TOM, 'Tom Kälkert']]);
+    this.names = new Map([[F.ME, profile.name], [F.LUCAS, 'Lucas Brandt'], [F.MAMA, 'Mama'], [F.STEVEN, 'Steven Burghardt'], [F.TOM, 'Tom Kälkert'], [F.NORA, 'Nora Lindqvist']]);
     this.contacts = new Set([F.LUCAS, F.MAMA, F.STEVEN, F.TOM]);
     this.people = new Map([
       [F.LUCAS, { following: 2, follower: true, muted: false }],
@@ -2607,7 +2617,7 @@ class DemoFeed {
     add({ author: F.ME, id: 'c1', at: now - 10 * min, text: 'Neid! Nächstes Jahr komme ich mit.', reply: { author: F.LUCAS, id: 'p1' } });
     add({ author: F.STEVEN, id: 'c2', at: now - 9 * min, text: 'Ich auch 🙋', reply: { author: F.LUCAS, id: 'p1' }, quote: { author: F.ME, id: 'c1' } });
     const thumb = img('p2-thumb', 720, 1280, [40, 40, 60]);
-    add({ author: F.LUCAS, id: 'p2', at: now - 30 * min, text: 'Sonnenuntergang vom Steg', video: { ms: 42000, w: 720, h: 1280, thumb } });
+    add({ author: F.LUCAS, id: 'p2', at: now - 30 * min, text: 'Sonnenuntergang vom Steg', video: { ms: 42000, w: 720, h: 1280, thumb, ready: false } });
     this.videos.set(`${F.LUCAS}/p2`, { bytes: Buffer.from('demo-video-des-feeds'.repeat(64)), mime: 'video/mp4', name: 'Feed_p2.mp4' });
     add({ author: F.ME, id: 'p3', at: now - 55 * min, text: 'Erster eigener Beitrag vom Computer aus 😎 #urlaub', images: [img('p3-1', 1080, 1080, [180, 80, 120])], likes: 1, replies: 1, reactions: [{ emoji: '🎉', count: 1 }] });
     this.likers.set('p3', [{ key: F.LUCAS, emoji: '🎉', at: now - 50 * min }]);
@@ -2623,7 +2633,30 @@ class DemoFeed {
 
   person(key) {
     const s = this.people.get(key) || { following: 0, follower: false, muted: false };
-    return { key, name: this.nameOf(key), avatarId: null, mine: key === DemoFeed.ME, contact: this.contacts.has(key), following: s.following, follower: s.follower, muted: s.muted };
+    return {
+      key, name: this.nameOf(key), avatarId: null, mine: key === DemoFeed.ME, contact: this.contacts.has(key), following: s.following, follower: s.follower, muted: s.muted,
+      ...(this.api >= 64 ? { requestAt: s.follower ? 0 : s.requestAt || 0 } : {}),
+    };
+  }
+
+  /** Stufe 64: Video wie DesktopFeeds.postJson – ready (liegt am Handy ganz vor) und size. */
+  videoJson(p) {
+    const file = this.videos.get(`${p.author}/${p.id}`);
+    return { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null, ...(this.api >= 64 ? { ready: !!file && p.video.ready !== false, size: file ? file.bytes.length : 0 } : {}) };
+  }
+
+  /** Offene Folge-Anfragen, neueste zuerst (FeedLists.requests). */
+  openRequests() {
+    return [...this.people].filter(([, s]) => s.requestAt > 0 && !s.follower).sort((a, b) => b[1].requestAt - a[1].requestAt).map(([k]) => k);
+  }
+
+  /** Stufe 64: Folge-Anfrage von key trifft ein („Jede Anfrage bestätigen“) – Ereignis „feed“ und Hinweis „request“. */
+  request(key, at = Date.now()) {
+    const s = this.people.get(key) || { following: 0, follower: false, muted: false };
+    s.requestAt = at;
+    this.people.set(key, s);
+    this.changed();
+    this.notice({ kind: 'request', key });
   }
 
   /** Beitrag wie DesktopFeeds.postJson. */
@@ -2654,13 +2687,15 @@ class DemoFeed {
       ...(this.api >= 63
         ? {
             // Ein GIF steht nicht in video; sein erstes Bild zusätzlich als Foto (für ältere Computer).
-            video: p.video && !p.gif ? { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null } : null,
+            video: p.video && !p.gif ? this.videoJson(p) : null,
             gif: p.gif ? { w: p.gif.w, h: p.gif.h, thumbId: p.gif.thumb?.id ?? null, size: p.gif.size } : null,
             mentions: p.mentions || [],
             editedAt: p.editedAt || 0,
             canEdit: p.author === F.ME && !p.boost,
           }
         : {}),
+      // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag.
+      ...(this.api >= 64 ? { comment: p.boost && p.comment ? p.comment : null } : {}),
     };
   }
 
@@ -2744,26 +2779,35 @@ class DemoFeed {
         const counts = new Map();
         for (const p of all) for (const t of DemoFeed.tags(p.text)) counts.set(t, (counts.get(t) || 0) + 1);
         const tags = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 12).map(([t]) => t);
-        return { ...this.page(tag ? all.filter((p) => DemoFeed.tags(p.text).includes(tag)) : all, req), tags, new: this.fresh };
+        // Stufe 64: Suche im Text (wie FeedDao.observeFiltered – irgendwo im Text, Groß-/Kleinschreibung egal).
+        const query = this.api >= 64 && typeof req.query === 'string' && req.query.trim() ? req.query.trim().slice(0, 100).toLowerCase() : null;
+        const shown = all.filter((p) => (!tag || DemoFeed.tags(p.text).includes(tag)) && (!query || String(p.text || '').toLowerCase().includes(query)));
+        return { ...this.page(shown, req), tags, new: this.fresh, ...(this.api >= 64 ? { requests: this.openRequests().length, autoplay: this.prefs.autoplayVideos } : {}) };
       }
       case 'author': {
         if (!/^[0-9a-f]{64}$/.test(req.key || '')) throw bad();
         const mine = req.key === F.ME;
         const list = this.posts.filter((p) => p.author === req.key && !p.reply).sort((a, b) => b.at - a.at);
         const states = [...this.people.values()];
-        return { person: this.person(req.key), ...this.page(list, req), followers: mine ? states.filter((s) => s.follower).length : null, following: mine ? states.filter((s) => s.following).length : null };
+        return {
+          person: this.person(req.key), ...this.page(list, req), followers: mine ? states.filter((s) => s.follower).length : null, following: mine ? states.filter((s) => s.following).length : null,
+          ...(this.api >= 64 ? { requests: mine ? this.openRequests().length : null, autoplay: this.prefs.autoplayVideos } : {}),
+        };
       }
       case 'post': {
         const p = this.find(req.author, req.post);
         if (!p) return { found: false, person: this.person(req.author) };
         const t = p.boost ? p.boost : p;
         const replies = this.posts.filter((x) => x.reply && x.reply.author === t.author && x.reply.id === t.id).sort((a, b) => a.at - b.at);
-        return { found: true, post: this.json(p), replies: replies.map((x) => this.json(x)) };
+        return { found: true, post: this.json(p), replies: replies.map((x) => this.json(x)), ...(this.api >= 64 ? { autoplay: this.prefs.autoplayVideos } : {}) };
       }
       case 'people': {
         const by = (f) => [...this.people].filter(([, s]) => f(s)).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name));
         const suggestions = [...this.contacts].map((k) => this.person(k)).sort((a, b) => (a.following ? 1 : 0) - (b.following ? 1 : 0) || a.name.localeCompare(b.name));
-        return { following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted), policy: this.policy };
+        return {
+          following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted), policy: this.policy,
+          ...(this.api >= 64 ? { requests: this.openRequests().map((k) => this.person(k)) } : {}),
+        };
       }
       case 'send': {
         const text = String(req.text ?? '').trim().slice(0, 2000) || null;
@@ -2826,7 +2870,9 @@ class DemoFeed {
         const t = p.boost ? p.boost : { author: p.author, id: p.id, name: this.nameOf(p.author), at: p.at };
         if (t.author === F.ME || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
         const id = `n${++this.seq}`;
-        this.posts.push({ ...p, author: F.ME, id, at: Date.now(), boost: { author: t.author, id: t.id, name: t.name, at: t.at } });
+        // Stufe 64: mit eigenem Text (comment) – ältere Handys überlesen ihn.
+        const comment = this.api >= 64 ? String(req.comment ?? '').trim().slice(0, 2000) || null : null;
+        this.posts.push({ ...p, author: F.ME, id, at: Date.now(), boost: { author: t.author, id: t.id, name: t.name, at: t.at }, comment });
         this.changed();
         return { post: id };
       }
@@ -2906,6 +2952,64 @@ class DemoFeed {
       case 'mentionable': {
         if (this.api < 63) throw bad();
         return { people: [...this.people].filter(([, st]) => st.follower).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name)) };
+      }
+      // ---- Stufe 64
+      case 'answerRequest': {
+        if (this.api < 64 || !/^[0-9a-f]{64}$/.test(req.key || '') || typeof req.accept !== 'boolean') throw bad();
+        const st = this.people.get(req.key);
+        // Wie FeedRepository.answerRequest: ohne offene Anfrage geschieht nichts.
+        if (st?.requestAt > 0) {
+          st.follower = req.accept;
+          st.requestAt = 0;
+          this.changed();
+        }
+        return {};
+      }
+      case 'followLink':
+        if (this.api < 64) throw bad();
+        return { link: `meshup://add?k=${Buffer.from(F.ME, 'hex').toString('base64url')}&n=${encodeURIComponent(this.profile.name)}&f=1` };
+      case 'prefs':
+      case 'setPrefs': {
+        if (this.api < 64) throw bad();
+        if (req.action === 'setPrefs') {
+          const next = { ...this.prefs };
+          if (req.keepDays != null) {
+            if (![30, 90, 365, 0].includes(req.keepDays)) throw bad();
+            next.keepDays = req.keepDays;
+          }
+          for (const f of ['autoplayVideos', 'notifyFollowers', 'notifyComments', 'notifyReactions', 'notifyMentions']) {
+            if (req[f] == null) continue;
+            if (typeof req[f] !== 'boolean') throw bad();
+            next[f] = req[f];
+          }
+          this.prefs = next;
+          this.changed();
+        }
+        return { prefs: { ...this.prefs }, keepChoices: [30, 90, 365, 0], policy: this.policy };
+      }
+      case 'draft':
+        if (this.api < 64) throw bad();
+        return { text: this.draft };
+      case 'saveDraft':
+        if (this.api < 64) throw bad();
+        this.draft = String(req.text ?? '').trim() ? String(req.text).slice(0, 2000) : '';
+        return {};
+      case 'block': {
+        if (this.api < 64 || !/^[0-9a-f]{64}$/.test(req.key || '')) throw bad();
+        if (req.key === F.ME) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        // Wie FeedRepository.onBlocked: Er folgt mir nicht mehr, ich ihm nicht mehr, seine Beiträge und Kommentare verschwinden.
+        this.blocked.add(req.key);
+        this.people.delete(req.key);
+        this.contacts.delete(req.key);
+        const gone = this.posts.filter((x) => x.author === req.key);
+        this.posts = this.posts.filter((x) => x.author !== req.key);
+        for (const x of gone) {
+          if (!x.reply) continue;
+          const parent = this.posts.find((y) => y.author === x.reply.author && y.id === x.reply.id);
+          if (parent) parent.replies = Math.max(0, parent.replies - 1);
+        }
+        this.changed();
+        return {};
       }
       default:
         throw bad();

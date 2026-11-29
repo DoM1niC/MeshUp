@@ -1,5 +1,7 @@
 package eu.threedns.meshup.desktop
 
+import eu.threedns.meshup.contact.ContactCard
+import eu.threedns.meshup.data.FeedPrefs
 import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.db.FeedFollowState
 import eu.threedns.meshup.data.db.FeedLikeEntity
@@ -63,18 +65,43 @@ import kotlinx.serialization.json.contentOrNull
  *    Einstellungen (FeedPrefs: Follower, Kommentare, Reaktionen, Erwähnungen). Nur während der Verbindung, nichts wird
  *    nachgereicht.
  *
+ * Stufe 64 ([MORE_API]) – was die App schon konnte, der Computer aber noch nicht:
+ *  - [PEOPLE] nennt dazu `requests`: offene Folge-Anfragen (neueste zuerst; an der Person `requestAt`), [ANSWER_REQUEST]
+ *    `{key, accept}` → `{}` nimmt eine an bzw. lehnt sie ab (FeedRepository.answerRequest). [TIMELINE] und – beim eigenen
+ *    Konto – [AUTHOR] nennen ihre Zahl als `requests`.
+ *  - [FOLLOW_LINK] `{}` → `{link}`: mein „Folge mir“-Link (Kontaktkarte mit `f=1`, [followLink]) – der Computer zeigt ihn
+ *    als Link und QR-Code.
+ *  - [TIMELINE] nimmt `query` (Suche im Text, höchstens [MAX_QUERY] Zeichen); `tag` und `query` fragen die Datenbank
+ *    (FeedRepository.observeFiltered) wie in der App.
+ *  - [PREFS] `{}` → `{prefs: {keepDays, autoplayVideos, notifyFollowers, notifyComments, notifyReactions, notifyMentions},
+ *    keepChoices, policy}` und [SET_PREFS] `{keepDays?, autoplayVideos?, notify…?}` → dasselbe: die Einstellungen des Feeds
+ *    am Handy (FeedPrefs; „Wer darf mir folgen“ bleibt [POLICY]). BAD_REQUEST: `keepDays` nicht aus `keepChoices`.
+ *  - [BOOST] nimmt `comment`: Teilen mit eigenem Text; am Beitrag steht er als `comment` (über dem Original gezeigt).
+ *  - [DRAFT] `{}` → `{text}` und [SAVE_DRAFT] `{text}` → `{}`: der angefangene neue Beitrag des Handys (nur Text; leer = keiner).
+ *  - [BLOCK] `{key}` → `{}`: Konto blockieren (ChatRepository.setBlocked wie in der App – es folgt nicht mehr, ich ihm
+ *    nicht mehr, seine Beiträge und Kommentare verschwinden). NOT_ALLOWED beim eigenen Konto.
+ *  - Am Video eines Beitrags `ready` (liegt am Handy ganz vor) und `size` (Bytes, 0 = unbekannt); [TIMELINE], [AUTHOR] und
+ *    [POST] nennen `autoplay` (FeedPrefs.autoplayVideos): Dann läuft ein fertiges Video stumm in Schleife in der Karte.
+ *  - Das Ereignis [EVENT] kommt auch, wenn sich die Einstellungen des Feeds ändern.
+ *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
  * name, avatarId, contact, at} | null, likes, replies, reactions: [{emoji, count}], myReaction, canBoost, canDelete, contact}`
+ * – ab Stufe 64 dazu `comment` und am Video `ready`, `size`
  * (`contact`: der Verfasser ist ein gespeicherter Kontakt – „Profil öffnen“; `canDelete`: eigener Beitrag bzw. fremder Kommentar
  * unter einem eigenen). Bei einem geteilten Beitrag
  * sind `author`/`name` der, der teilt, und `boost` das Original (ihm gelten Reaktionen und Kommentare). Bilder (`images[].id`,
  * `thumbId`, `imageId`, `avatarId`) holt der Computer per [MEDIA] `{image}`; das Video per „fileInfo“/„fileChunk“/„download“ mit
  * `feed: "<author>/<id>"`.
  *
- * Person ([personJson]): `{key, name, avatarId, mine, contact, following (0 nein, 1 angefragt, 2 ja), follower, muted}`.
+ * Person ([personJson]): `{key, name, avatarId, mine, contact, following (0 nein, 1 angefragt, 2 ja), follower, muted}` – ab
+ * Stufe 64 dazu `requestAt`.
  *
  * Ereignis [EVENT] `{new}` beim Verbinden und bei jeder Änderung am Feed (Beiträge, Kommentare, Reaktionen, Folgen).
+ *
+ * Computer vor Stufe 64 überlesen `requests`, `comment`, `ready`, `size` und `autoplay`; Handys vor Stufe 64 kennen die
+ * neuen Aktionen nicht (BAD_REQUEST) und überlesen `query` und `comment` – der Computer bietet das alles erst ab
+ * [MORE_API] an.
  *
  * Ältere Computer (Stufe 62) bekommen [NOTICE] nicht und überlesen die neuen Felder; ältere Handys kennen die neuen Aktionen
  * nicht (BAD_REQUEST) – der Computer bietet sie erst ab [EXTRAS_API] an.
@@ -119,7 +146,66 @@ internal object DesktopFeeds {
     /** Hinweis des Feeds (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) – [noticeJson]. */
     const val NOTICE = "feedNotice"
 
-    val ACTIONS = setOf(TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY, EDIT, MENTIONABLE)
+    /**
+     * Ab dieser Stufe: Folge-Anfragen ([ANSWER_REQUEST]), „Folge mir“-Link ([FOLLOW_LINK]), Suche (`query`), Einstellungen
+     * ([PREFS], [SET_PREFS]), Teilen mit Kommentar, Entwurf ([DRAFT], [SAVE_DRAFT]), Blockieren ([BLOCK]) und Videos in der
+     * Karte (phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`,
+     * `feedBlock`, `feedInlineVideo`).
+     */
+    const val MORE_API = 64
+    const val ANSWER_REQUEST = "answerRequest"
+    const val FOLLOW_LINK = "followLink"
+    const val PREFS = "prefs"
+    const val SET_PREFS = "setPrefs"
+    const val DRAFT = "draft"
+    const val SAVE_DRAFT = "saveDraft"
+    const val BLOCK = "block"
+
+    val ACTIONS = setOf(
+        TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY, EDIT, MENTIONABLE,
+        ANSWER_REQUEST, FOLLOW_LINK, PREFS, SET_PREFS, DRAFT, SAVE_DRAFT, BLOCK,
+    )
+
+    /** Längster Suchtext der Zeitleiste. */
+    const val MAX_QUERY = 100
+
+    /** Suchtext aus [TIMELINE] (Stufe 64): ohne Rand, höchstens [MAX_QUERY] Zeichen; null = keiner. */
+    fun query(request: JsonObject): String? = request.str("query")?.trim()?.take(MAX_QUERY)?.takeIf { it.isNotEmpty() }
+
+    /** Mein „Folge mir“-Link (Stufe 64) wie FeedViewModel.followLink: die Kontaktkarte mit `f=1`. */
+    fun followLink(myKey: String, name: String, nodes: List<String>): String = ContactCard(myKey, name, nodes, follow = true).toUri()
+
+    /** Einstellungen des Feeds für den Computer (Stufe 64, [PREFS]). */
+    fun prefsJson(p: FeedPrefs, policy: Int): JsonObject = obj(
+        "prefs" to obj(
+            "keepDays" to p.keepDays,
+            "autoplayVideos" to p.autoplayVideos,
+            "notifyFollowers" to p.notifyFollowers,
+            "notifyComments" to p.notifyComments,
+            "notifyReactions" to p.notifyReactions,
+            "notifyMentions" to p.notifyMentions,
+        ),
+        "keepChoices" to JsonArray(FeedPrefs.KEEP_CHOICES.map(::JsonPrimitive)),
+        "policy" to policyName(policy),
+    )
+
+    /**
+     * Änderung aus [SET_PREFS] auf [old]: nur die genannten Felder; null = `keepDays` ist keine der Wahlmöglichkeiten bzw. ein
+     * Schalter ist kein Wahrheitswert (BAD_REQUEST).
+     */
+    fun prefsChange(request: JsonObject, old: FeedPrefs): FeedPrefs? {
+        fun given(field: String) = request[field].let { it != null && it !is JsonNull }
+        fun flag(field: String, now: Boolean): Boolean? = if (!given(field)) now else (request[field] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+        val keep = if (!given("keepDays")) old.keepDays else request.int("keepDays")?.takeIf { it in FeedPrefs.KEEP_CHOICES } ?: return null
+        return FeedPrefs(
+            keepDays = keep,
+            autoplayVideos = flag("autoplayVideos", old.autoplayVideos) ?: return null,
+            notifyFollowers = flag("notifyFollowers", old.notifyFollowers) ?: return null,
+            notifyComments = flag("notifyComments", old.notifyComments) ?: return null,
+            notifyReactions = flag("notifyReactions", old.notifyReactions) ?: return null,
+            notifyMentions = flag("notifyMentions", old.notifyMentions) ?: return null,
+        )
+    }
 
     /** Bekommt der Computer das Ereignis [NOTICE]? Ältere kennen es nicht. */
     fun noticeWanted(remoteApi: Int?): Boolean = (remoteApi ?: 0) >= EXTRAS_API
@@ -172,7 +258,7 @@ internal object DesktopFeeds {
     /**
      * „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE, FOLLOW_CONTACTS bzw.
      * FOLLOW_APPROVE („approve“ = jede Anfrage bestätigen; Computer bieten es ab Stufe 63 an, annehmen und ablehnen lässt sich
-     * eine Anfrage bisher nur am Handy).
+     * eine Anfrage dort ab Stufe 64, [ANSWER_REQUEST]).
      */
     val POLICIES = mapOf("everyone" to 0, "contacts" to 1, "approve" to 2)
 
@@ -279,6 +365,9 @@ internal object DesktopFeeds {
         register: (String) -> String,
         /** Größe der Datei, wenn [FeedPostEntity.fileId] ein GIF ist (MIME image/gif) – sonst null: ein Video. */
         gifSize: Long? = null,
+        /** Stufe 64: Das Video liegt am Handy ganz vor (FileEntity.complete bzw. own) – und wie groß es ist (0 = unbekannt). */
+        videoReady: Boolean = false,
+        videoSize: Long = 0,
     ): JsonObject {
         val who = face(p.authorKey, p.authorName)
         val gif = p.fileId != null && gifSize != null
@@ -294,7 +383,7 @@ internal object DesktopFeeds {
             "at" to p.at,
             "text" to p.text,
             "images" to JsonArray(images.take(Feeds.MAX_IMAGES).map { obj("id" to register(it.path), "w" to it.width, "h" to it.height) }),
-            "video" to if (video) obj("ms" to p.durationMs, "w" to p.width, "h" to p.height, "thumbId" to p.mediaPath?.let(register)) else null,
+            "video" to if (video) obj("ms" to p.durationMs, "w" to p.width, "h" to p.height, "thumbId" to p.mediaPath?.let(register), "ready" to videoReady, "size" to videoSize.coerceAtLeast(0)) else null,
             "link" to p.linkUrl?.let { obj("url" to it, "title" to p.linkTitle, "description" to p.linkDescription, "imageId" to p.linkImagePath?.let(register)) },
             "reply" to p.replyId?.let { obj("author" to p.replyAuthor, "id" to it) },
             "quote" to p.quoteId?.let { id -> p.quoteAuthor?.let { obj("author" to it, "id" to id, "name" to face(it, null).name) } },
@@ -317,6 +406,8 @@ internal object DesktopFeeds {
             "mentions" to mentionsJson(p),
             "editedAt" to p.editedAt,
             "canEdit" to canEdit(p, myKey),
+            // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag – steht über dem Original.
+            "comment" to p.comment?.takeIf { p.isBoost && it.isNotBlank() },
         )
     }
 
@@ -329,6 +420,8 @@ internal object DesktopFeeds {
         "following" to (state?.following ?: FeedFollowState.NONE),
         "follower" to (state?.follower == true),
         "muted" to (state?.muted == true),
+        // Stufe 64: offene Folge-Anfrage von diesem Konto (Uhr der Anfrage; 0 = keine).
+        "requestAt" to (state?.requestAt?.takeIf { !state.follower } ?: 0L),
     )
 
     fun likerJson(like: FeedLikeEntity, face: Face, register: (String) -> String): JsonObject =

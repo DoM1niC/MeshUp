@@ -1,14 +1,15 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufen 62 und 63), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
+ * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufen 62 bis 64), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
  * lokaler Mesh-Node mit WebSocket, der Web-Build hinter einem HTTP-Server mit der strengen CSP von meshup.3xd.eu, ein
  * unsichtbares Electron-Fenster, das ihn als gewöhnliche Webseite lädt, und das simulierte Handy mit dem Beispiel-Feed
  * (phone-sim.js DemoFeed), das sich über den Node verbindet. Die Oberfläche selbst prüft feed-e2e.js; hier, was im Browser
  * anders läuft (src/web/api.js): Bilder per „feedMedia“ als Blob, Posten mit Fotos (hochladen, dann „feed“ send), das Video
  * eines Beitrags über „fileInfo“/„fileChunk“, die Karte im Chat – und ab Stufe 63 Bearbeiten, Erwähnen (mentions über
- * feedPost), ein GIF (als Blob geladen und abgespielt), ein Video zuschneiden und das Ziel einer Benachrichtigung – alles
- * unter der CSP.
+ * feedPost), ein GIF (als Blob geladen und abgespielt), ein Video zuschneiden und das Ziel einer Benachrichtigung; ab Stufe
+ * 64 das Video in der Karte (als Blob), der QR-Code zum „Folge mir“-Link (nachgeladene Bibliothek), Suche, Folge-Anfrage
+ * aus der Benachrichtigung, Feed-Einstellungen, Teilen mit Kommentar, Entwurf und Blockieren – alles unter der CSP.
  *
  *   node tools/feed-web-e2e.js [--dir <Datenordner>] [--http-port 47492] [--debug-port 9392] [--keep] [--shots <Ordner>]
  */
@@ -34,7 +35,7 @@ function check(name, ok, detail = '') {
   return !!ok;
 }
 
-const { LUCAS, ME } = DemoFeed;
+const { LUCAS, NORA, TOM, ME } = DemoFeed;
 const card = (author, id) => `#feed-list [data-post="${author}/${id}"]`;
 
 async function main() {
@@ -71,10 +72,10 @@ async function main() {
     const pairing = parsePairing(st.pairing.uri);
     phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [pairing.key.toString('hex')] });
     const socket = await phone.tunnel(pairing.key.toString('hex'));
-    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 63, calls: 1, appVersion: '0.1.feed-web-e2e' } });
+    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 64, calls: 1, appVersion: '0.1.feed-web-e2e' } });
     conn.send({ t: 'event', e: 'chats', chats: (await demo({ t: 'chats' })).chats });
-    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 63 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
-    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 63', true);
+    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 64 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
+    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 64', true);
     const has = (sel) => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`);
     const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
@@ -202,6 +203,77 @@ async function main() {
     await waitFor('Video gepostet', () => last('send')?.uploads?.[0]?.mime === 'video/mp4', 15000);
     check('Video zuschneiden: „send“ mit trimStartMs 0 und trimEndMs 4000', last('send').trimStartMs === 0 && last('send').trimEndMs === 4000, JSON.stringify({ s: last('send').trimStartMs, e: last('send').trimEndMs }));
 
+    // ------------------------------------------------------------ Stufe 64
+    await waitFor('Dialog zu', async () => !(await has(`${D} .dialog.feed-compose`)));
+    // Video in der Karte: im Browser ganz geladen (blob:), stumm in Schleife.
+    const videoPost = await waitFor('Video-Beitrag', () => feed.posts.find((x) => x.author === ME && x.video && x.trim));
+    await waitFor('Karte mit Video', () => has(`${card(ME, videoPost.id)} .feed-video`), 8000);
+    const inlineSrc = await waitFor('Video in der Karte', () => page.eval(`(() => { const v = document.querySelector('${card(ME, videoPost.id)} .feed-video[data-inline] video.feed-inline-video'); return !!v && v.muted && v.loop && v.src; })()`), 12000);
+    const inlinePlays = await waitFor('Video läuft', () => page.eval(`(() => { const b = document.querySelector('${card(ME, videoPost.id)} .feed-video'); const v = b?.querySelector('video'); return !!v && b.dataset.playing === '1' && v.currentTime > 0; })()`), 10000).catch(() => false);
+    check('Video in der Karte: per „fileInfo“/„fileChunk“ geladen (blob:), läuft stumm in Schleife', /^blob:/.test(inlineSrc) && inlinePlays === true, `${String(inlineSrc).slice(0, 20)} läuft=${inlinePlays}`);
+
+    // Suche: fragt das Handy mit query.
+    await page.eval("(() => { const i = document.getElementById('feed-search'); i.focus(); i.value = 'steg'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await waitFor('Treffer', async () => last('timeline')?.query === 'steg' && (await page.eval("document.querySelectorAll('#feed-list .feed-card').length === 1")), 8000);
+    check('Suche: „timeline“ mit query, nur der Treffer', await has(card(LUCAS, 'p2')));
+    await page.eval("document.getElementById('feed-search').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await waitFor('Suche geleert', () => page.eval("document.querySelectorAll('#feed-list .feed-card').length >= 30"), 8000);
+
+    // „Folge mir“-Link: der QR-Code kommt mit der nachgeladenen Bibliothek (qrcode.js) – unter der CSP.
+    await page.eval(`openFeedProfile('${ME}'); true`);
+    await waitFor('eigener Feed', () => has('.feed-hero .feed-link-btn'), 8000);
+    await click('.feed-hero .feed-link-btn');
+    await waitFor('Link-Dialog', () => has(`${D} .dialog.feed-link-dialog .feed-link-field`), 8000);
+    const followLink = await page.eval(`document.querySelector('${D} .feed-link-field').value`);
+    await waitFor('QR-Code', () => page.eval(`(() => { const i = document.querySelector('${D} .feed-link-qr'); return !!i && /^data:image\\/svg/.test(i.src) && i.complete && i.naturalWidth > 0; })()`), 10000);
+    check('„Folge mir“-Link: Link vom Handy (f=1) und QR-Code im Browser', /^meshup:\/\/add\?k=[A-Za-z0-9_-]+&n=Anna&f=1$/.test(followLink), followLink);
+    await page.shot(shots && path.join(shots, 'feed-web-4-folge-mir.png'));
+    await click(`${D} .dialog.feed-link-dialog .pick-head .icon-btn`);
+
+    // Teilen mit Kommentar.
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has(card(LUCAS, 'p2')));
+    await page.eval(`[...document.querySelectorAll('${card(LUCAS, 'p2')} .feed-action')][1].click()`);
+    await waitFor('Kommentarfeld', () => has(`${D} .feed-boost-comment-input`));
+    await page.eval(`(() => { const i = document.querySelector('${D} .feed-boost-comment-input'); i.value = 'Aus dem Browser geteilt'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await click(`${D} .dialog .buttons button:last-child`);
+    await waitFor('geteilt', () => last('boost')?.comment === 'Aus dem Browser geteilt');
+    await waitFor('Kommentar an der Karte', async () => (await text('#feed-list .feed-card .feed-boost-comment')) === 'Aus dem Browser geteilt', 8000);
+    check('Teilen mit Kommentar: „boost“ mit comment, der Text steht über dem Original', true);
+
+    // Entwurf des Handys.
+    feed.draft = 'Am Handy angefangen';
+    await click('.feed-prompt');
+    await waitFor('Entwurf geladen', () => page.eval(`document.querySelector('${D} .feed-compose-text')?.value === 'Am Handy angefangen'`), 8000);
+    await page.eval(`(() => { const i = document.querySelector('${D} .feed-compose-text'); i.value = 'Im Browser weitergeschrieben'; i.dispatchEvent(new Event('input', { bubbles: true })); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`);
+    await waitFor('Entwurf am Handy', () => feed.draft === 'Im Browser weitergeschrieben', 8000);
+    check('Entwurf: geladen, beim Schließen ohne Rückfrage am Handy gespeichert', !(await has(`${D} .dialog`)));
+    feed.draft = '';
+
+    // Feed-Einstellungen.
+    await click('.side-head .feed-settings-btn');
+    await waitFor('Einstellungen', () => has('.settings-list.feed-settings .feed-pref-notifyReactions input'), 8000);
+    await click('.feed-settings .feed-pref-notifyReactions input');
+    await waitFor('Schalter', () => last('setPrefs')?.notifyReactions === false && feed.prefs.notifyReactions === false, 8000);
+    await click('.feed-settings input[name="feed-keep"][value="0"]');
+    await waitFor('Aufbewahrung', () => feed.prefs.keepDays === 0, 8000);
+    check('Feed-Einstellungen: Schalter und Aufbewahrung gehen ans Handy („setPrefs“)', true);
+    await page.shot(shots && path.join(shots, 'feed-web-5-einstellungen.png'));
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline'));
+
+    // Blockieren am Beitrag.
+    feed.handle({ action: 'mute', key: TOM, muted: false });
+    feed.requests.pop();
+    feed.changed();
+    await waitFor('Toms Beitrag', () => has(card(TOM, 'p4')), 8000);
+    await click(`${card(TOM, 'p4')} .feed-more`);
+    await page.eval("[...document.querySelectorAll('.menu:not(.leaving) button')].find((b) => b.textContent.trim() === 'Tom Kälkert blockieren').click()");
+    await waitFor('Rückfrage', () => has(`${D} .dialog .buttons button.danger`));
+    await click(`${D} .dialog .buttons button.danger`);
+    await waitFor('blockiert', async () => last('block')?.key === TOM && !(await has(card(TOM, 'p4'))), 8000);
+    check('Blockieren am Beitrag: Rückfrage, „block“ ans Handy, Beiträge weg', feed.blocked.has(TOM));
+
     // Hinweise: Ereignis „feedNotice“ → Benachrichtigung des Browsers (hier eine Attrappe mit Erlaubnis) → Klick öffnet den Beitrag.
     await page.eval("(() => { window.__notes = []; window.Notification = class { constructor(title, o) { this.title = title; this.o = o; window.__notes.push(this); } close() {} static get permission() { return 'granted'; } }; showSection('chats'); return true; })()");
     feed.notice({ kind: 'comment', key: LUCAS, author: ME, post: 'p3', text: 'Aus dem Netz' });
@@ -216,6 +288,16 @@ async function main() {
     await page.eval('window.__notes[1].onclick(); true');
     await waitFor('Feed des Kontos', async () => (await has('#feed-list.feed-profile .feed-hero')) && /Lucas Brandt/.test((await text('.feed-hero h2')) || ''));
     check('Neuer Follower: Klick öffnet den Feed des Kontos', (await page.eval('window.__notes[1].title')) === 'Lucas Brandt folgt dir jetzt');
+    // Stufe 64: Folge-Anfrage – der Klick auf die Benachrichtigung führt zu Personen → Follower; dort annehmen.
+    await page.eval("showSection('chats'); true");
+    feed.request(NORA);
+    await waitFor('Benachrichtigung zur Anfrage', () => page.eval('window.__notes.length === 3'));
+    await page.eval('window.__notes[2].onclick(); true');
+    await waitFor('Anfrage', () => has(`.feed-request-row[data-key="${NORA}"]`), 8000);
+    await page.shot(shots && path.join(shots, 'feed-web-6-anfrage.png'));
+    await click(`.feed-request-row[data-key="${NORA}"] .feed-request-accept`);
+    await waitFor('angenommen', async () => last('answerRequest')?.accept === true && feed.people.get(NORA).follower === true && !(await has('.feed-request-row')), 8000);
+    check('Folge-Anfrage: Benachrichtigung „… möchte dir folgen“ → Personen → Follower → „Annehmen“', (await page.eval('window.__notes[2].title')) === 'Nora Lindqvist möchte dir folgen');
 
     // Schmal wie auf einem Handy im Browser.
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });

@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld('meshup', {
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
   // Beitrag bzw. Kommentar im Feed mit Fotos oder einem Video (Stufe 62): hochladen, dann „feed“ send.
   feedPost: (args) => ipcRenderer.invoke('feed-post', args),
+  // QR-Code zu einem Text als SVG-Adresse (Feed, Stufe 64: „Folge mir“-Link).
+  textQr: (text) => ipcRenderer.invoke('text-qr', text),
   setProfilePhoto: (args) => ipcRenderer.invoke('set-profile-photo', args),
   // Bytes von WASM und Modellen zum Freistellen der Sticker (stickereditor.js) – die Oberfläche darf sie nicht selbst lesen.
   assetBytes: (name) => ipcRenderer.invoke('asset-bytes', name),

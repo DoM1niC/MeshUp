@@ -4490,7 +4490,8 @@ internal class DesktopApi(
     suspend fun pushFeed(session: Session) {
         val f = feeds ?: return
         // Die Zeitleiste (ein Eintrag genügt) und die Personen melden jede Änderung an den Tabellen des Feeds.
-        combine(f.observeNew(), f.observeTimeline(1), f.observePeople()) { new, _, _ -> new }
+        // Stufe 64: auch die Einstellungen (Videos in der Karte von selbst abspielen).
+        combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }
             .paced()
             .collect { session.send(DesktopFeeds.event(it)) }
     }
@@ -4530,8 +4531,11 @@ internal class DesktopApi(
 
         /** Stufe 63: Ist die Datei des Beitrags ein GIF, steht er als `gif` statt als `video` da (wie FeedParts.FeedVideo). */
         suspend fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject {
-            val gif = p.fileId?.let { db.files().get(it) }?.takeIf { eu.threedns.meshup.files.GifMedia.isGifFile(it.mime) }
-            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size)
+            val file = p.fileId?.let { db.files().get(it) }
+            val gif = file?.takeIf { eu.threedns.meshup.files.GifMedia.isGifFile(it.mime) }
+            // Stufe 64: Liegt das Video hier ganz vor, kann es am Computer in der Karte laufen (wie FeedParts.FeedVideo).
+            val ready = file != null && gif == null && (file.complete || file.own) && file.mime.startsWith("video/")
+            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size, videoReady = ready, videoSize = file?.size ?: 0)
         }
 
         suspend fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
@@ -4554,12 +4558,19 @@ internal class DesktopApi(
             DesktopFeeds.TIMELINE -> {
                 val faces = feedFaces()
                 val all = f.observeTimeline().first()
-                val (posts, more) = DesktopFeeds.page(DesktopFeeds.withTag(all, DesktopFeeds.tag(request)), DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
+                // Hashtag und (Stufe 64) Suchtext fragen die Datenbank wie in der App (FeedViewModel.timeline).
+                val tag = DesktopFeeds.tag(request)
+                val query = DesktopFeeds.query(request)
+                val shown = if (tag == null && query == null) all else f.observeFiltered(tag, query, eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT).first()
+                val (posts, more) = DesktopFeeds.page(shown, DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
                 obj(
                     "posts" to faces.posts(session, posts),
                     "more" to more,
                     "tags" to JsonArray(eu.threedns.meshup.data.Feeds.topTags(all.map { it.text }, DesktopFeeds.TOP_TAGS).map(::JsonPrimitive)),
                     "new" to f.observeNew().first(),
+                    // Stufe 64.
+                    "requests" to eu.threedns.meshup.ui.feed.FeedLists.requests(f.observePeople().first()).size,
+                    "autoplay" to f.prefs.value.autoplayVideos,
                 )
             }
             DesktopFeeds.AUTHOR -> {
@@ -4574,6 +4585,9 @@ internal class DesktopApi(
                     "more" to more,
                     "followers" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.followers(people).size else null,
                     "following" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.following(people).size else null,
+                    // Stufe 64.
+                    "requests" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.requests(people).size else null,
+                    "autoplay" to f.prefs.value.autoplayVideos,
                 )
             }
             DesktopFeeds.POST -> {
@@ -4583,7 +4597,12 @@ internal class DesktopApi(
                 val row = f.resolve(ref.author, ref.id)
                     ?: return obj("found" to false, "person" to faces.person(session, ref.author, f.observePeople().first().firstOrNull { it.key == ref.author }))
                 val target = eu.threedns.meshup.data.Feeds.target(row)
-                obj("found" to true, "post" to faces.post(session, row), "replies" to faces.posts(session, f.observeReplies(target.author, target.id).first()))
+                obj(
+                    "found" to true,
+                    "post" to faces.post(session, row),
+                    "replies" to faces.posts(session, f.observeReplies(target.author, target.id).first()),
+                    "autoplay" to f.prefs.value.autoplayVideos,
+                )
             }
             DesktopFeeds.PEOPLE -> {
                 val faces = feedFaces()
@@ -4597,6 +4616,8 @@ internal class DesktopApi(
                     "suggestions" to list(lists.suggestions(faces.contacts.values, people, f.myKey), byName = false),
                     "muted" to list(lists.muted(people.values)),
                     "policy" to DesktopFeeds.policyName(f.followPolicy.value),
+                    // Stufe 64: offene Folge-Anfragen, neueste zuerst (wie über den Followern in FeedPeopleScreen).
+                    "requests" to list(lists.requests(people.values), byName = false),
                 )
             }
             DesktopFeeds.SEND -> feedSend(request)
@@ -4608,7 +4629,9 @@ internal class DesktopApi(
             }
             DesktopFeeds.BOOST -> {
                 val row = feedPostOf(request)
-                obj("post" to (feedJob { f.boost(row) } ?: fail(R.string.desktop_error_not_allowed)))
+                // Stufe 64: mit eigenem Text (`comment`) – er steht bei den Followern über dem Original.
+                val comment = request.str("comment")
+                obj("post" to (feedJob { f.boost(row, comment) } ?: fail(R.string.desktop_error_not_allowed)))
             }
             DesktopFeeds.DELETE -> {
                 val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
@@ -4670,6 +4693,38 @@ internal class DesktopApi(
                 val people = f.observePeople().first().associateBy { it.key }
                 val keys = eu.threedns.meshup.ui.feed.FeedLists.followers(people.values).filter { faces.contacts[it]?.blocked != true }
                 obj("people" to JsonArray(keys.sortedBy { faces.face(it, null).name.lowercase() }.map { faces.person(session, it, people[it]) }))
+            }
+            // Stufe 64: offene Folge-Anfrage annehmen bzw. ablehnen (wie „Annehmen“/„Ablehnen“ unter Personen → Follower).
+            DesktopFeeds.ANSWER_REQUEST -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val accept = request.bool("accept") ?: fail(R.string.desktop_error_bad_request)
+                feedJob { f.answerRequest(key, accept) }
+                obj()
+            }
+            // Stufe 64: mein „Folge mir“-Link (FeedViewModel.followLink) – der Computer zeigt ihn als Link und QR-Code.
+            DesktopFeeds.FOLLOW_LINK -> {
+                val s = settings.settings.value
+                obj("link" to DesktopFeeds.followLink(f.myKey, settings.profile.value.name, eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes)))
+            }
+            // Stufe 64: Einstellungen des Feeds am Handy (ui.feed.FeedSettingsScreen).
+            DesktopFeeds.PREFS -> DesktopFeeds.prefsJson(f.prefs.value, f.followPolicy.value)
+            DesktopFeeds.SET_PREFS -> {
+                val next = DesktopFeeds.prefsChange(request, f.prefs.value) ?: fail(R.string.desktop_error_bad_request)
+                f.setPrefs { next }
+                DesktopFeeds.prefsJson(next, f.followPolicy.value)
+            }
+            // Stufe 64: der angefangene neue Beitrag – derselbe Entwurf wie in der App.
+            DesktopFeeds.DRAFT -> obj("text" to withContext(Dispatchers.IO) { f.draft() })
+            DesktopFeeds.SAVE_DRAFT -> {
+                f.saveDraft(request.str("text").orEmpty())
+                obj()
+            }
+            // Stufe 64: Konto blockieren wie FeedViewModel.block – der Feed räumt danach selbst auf (AppContainer → onBlocked).
+            DesktopFeeds.BLOCK -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                if (key == f.myKey) fail(R.string.desktop_error_not_allowed)
+                feedJob { repo.setBlocked(key, true) }
+                obj()
             }
             else -> fail(R.string.desktop_error_bad_request)
         }

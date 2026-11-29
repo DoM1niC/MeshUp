@@ -2,7 +2,8 @@
 
 /*
  * Regeln des Feeds am Computer (feed.js, Funktionsstufe 62; ab 63 Bearbeiten, GIFs, Zuschneiden,
- * Erwähnungen und Hinweise) ohne Oberfläche – dieselben wie in der App (data.Feeds,
+ * Erwähnungen und Hinweise; ab 64 Folge-Anfragen, Suche, Einstellungen, Teilen mit Kommentar, Entwurf und Videos in der
+ * Karte) ohne Oberfläche – dieselben wie in der App (data.Feeds,
  * ui.feed.FeedParts, docs/feeds.md): geteilte Beiträge im Chat erkennen, Hashtags und Links im Text, Bildraster, Reaktionen,
  * Seiten der Zeitleiste. Die Daten selbst kommen vom Handy (Anfrage „feed“, DesktopFeeds.kt).
  *
@@ -338,6 +339,84 @@
     return validKey(v?.key) ? { key: v.key } : null;
   }
 
+  // ---------------------------------------------------------------- Stufe 64
+
+  /** Längster Suchtext der Zeitleiste (DesktopFeeds.MAX_QUERY). */
+  const MAX_QUERY = 100;
+  /** Bis zu dieser Größe holt der Computer ein fertiges Video von selbst, um es in der Karte abzuspielen. */
+  const VIDEO_INLINE_MAX = 20 * 1024 * 1024;
+  /** Aufbewahrung fremder Beiträge in Tagen, wenn das Handy keine Auswahl nennt (FeedPrefs.KEEP_CHOICES; 0 = für immer). */
+  const KEEP_CHOICES = Object.freeze([30, 90, 365, 0]);
+  const PREF_FLAGS = Object.freeze(['autoplayVideos', 'notifyFollowers', 'notifyComments', 'notifyReactions', 'notifyMentions']);
+  const POLICIES = Object.freeze(['everyone', 'contacts', 'approve']);
+
+  /** Suchtext für „timeline“ (query): ohne Rand, höchstens MAX_QUERY Zeichen; null = keiner. */
+  function searchQuery(text) {
+    const q = String(text ?? '').trim().slice(0, MAX_QUERY);
+    return q || null;
+  }
+
+  /** Offene Folge-Anfragen aus „people“ (requests), neueste zuerst – nur brauchbare Konten, wer schon folgt, fällt weg. */
+  function requestsOf(view) {
+    return (Array.isArray(view?.requests) ? view.requests : [])
+      .filter((p) => p && validKey(p.key) && !p.follower)
+      .sort((a, b) => (Number(b.requestAt) || 0) - (Number(a.requestAt) || 0));
+  }
+
+  /** Liste „Follower“ ohne die, deren Anfrage noch offen ist (sie stehen darüber). */
+  function followersWithoutRequests(view) {
+    const open = new Set(requestsOf(view).map((p) => p.key));
+    return (view?.followers || []).filter((p) => !open.has(p.key));
+  }
+
+  /**
+   * Läuft das Video von p stumm in der Karte? Wenn es am Handy ganz vorliegt (ready), die Einstellung „Videos automatisch
+   * abspielen“ an ist (autoplay) und es nicht größer als max ist (unbekannte Größe: nein) – wie FeedParts.FeedVideo.
+   */
+  function inlineVideo(p, autoplay, max = VIDEO_INLINE_MAX) {
+    const v = p?.video;
+    if (!v || p.gif || autoplay !== true || v.ready !== true) return false;
+    const size = Number(v.size) || 0;
+    return size > 0 && size <= max;
+  }
+
+  /** Felder für „boost“ (Stufe 64): {comment} mit dem eigenen Text dazu – oder {} ohne. */
+  function boostFields(comment) {
+    const text = String(comment ?? '').trim().slice(0, MAX_TEXT);
+    return text ? { comment: text } : {};
+  }
+
+  /** Text des Entwurfs, wie ihn das Handy ablegt (FeedRepository.saveDraft): höchstens MAX_TEXT, nur Leerraum = keiner. */
+  function draftText(text) {
+    const s = String(text ?? '').slice(0, MAX_TEXT);
+    return s.trim() ? s : '';
+  }
+
+  /**
+   * Antwort von „prefs“ für die Seite der Einstellungen: {keepDays, keepChoices, policy, autoplayVideos, notify…} – Unbekanntes
+   * fällt auf die Vorgaben der App zurück (FeedPrefs).
+   */
+  function prefsOf(r) {
+    const p = r?.prefs || {};
+    const choices = (Array.isArray(r?.keepChoices) ? r.keepChoices : []).filter((d) => Number.isInteger(d) && d >= 0);
+    const keepChoices = choices.length ? choices : [...KEEP_CHOICES];
+    const out = { keepDays: keepChoices.includes(p.keepDays) ? p.keepDays : 90, keepChoices, policy: POLICIES.includes(r?.policy) ? r.policy : 'everyone' };
+    for (const f of PREF_FLAGS) out[f] = p[f] !== false;
+    return out;
+  }
+
+  /** Eine Änderung für „setPrefs“: {keepDays} (nur eine der Wahlmöglichkeiten) bzw. {<Schalter>: bool}; null = unbrauchbar. */
+  function prefsPatch(field, value, choices = KEEP_CHOICES) {
+    if (field === 'keepDays') return choices.includes(value) ? { keepDays: value } : null;
+    return PREF_FLAGS.includes(field) && typeof value === 'boolean' ? { [field]: value } : null;
+  }
+
+  /** Text der Mitteilung zum „Folge mir“-Link (zum Kopieren): nur ein meshup://add-Link mit f=1 – sonst null. */
+  function followLink(link) {
+    const s = String(link ?? '').trim();
+    return /^meshup:\/\/add\?[A-Za-z0-9_\-%.~=&+]+$/.test(s) && /[?&]f=1(&|$)/.test(s) ? s : null;
+  }
+
   /** Rückfrage vor dem Löschen: eigener Beitrag bzw. Kommentar – oder ein fremder Kommentar unter einem eigenen Beitrag. */
   function deleteKind(p) {
     if (!p?.canDelete && !p?.mine) return null;
@@ -393,5 +472,17 @@
     freshCount,
     notice,
     noticeTarget,
+    MAX_QUERY,
+    VIDEO_INLINE_MAX,
+    KEEP_CHOICES,
+    searchQuery,
+    requestsOf,
+    followersWithoutRequests,
+    inlineVideo,
+    boostFields,
+    draftText,
+    prefsOf,
+    prefsPatch,
+    followLink,
   });
 });

@@ -3,7 +3,7 @@
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
    overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
    MeshStoryMedia, isSticker, KIND, showSection, MeshMentions, attachMentionSuggest, fieldMentions, setFieldMentions, mentionSources,
-   trimEditor, MeshImageFile, notifyPrefs, cachedUrl */
+   trimEditor, MeshImageFile, notifyPrefs, cachedUrl, setToggle, setChoice */
 
 /*
  * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
@@ -17,12 +17,17 @@
  * posten und abspielen, ein Video vor dem Posten zuschneiden (videotrim.js), Follower erwähnen (mentionsuggest.js) und
  * Benachrichtigungen zu neuen Followern, Kommentaren, Antworten, Reaktionen und Erwähnungen (Ereignis „feedNotice“).
  *
+ * Ab Stufe 64, was die App schon länger kann: Folge-Anfragen annehmen bzw. ablehnen (Personen → Follower), der „Folge
+ * mir“-Link mit QR-Code (eigener Feed), Suche über der Zeitleiste, die Feed-Einstellungen des Handys (Zahnrad), Teilen mit
+ * eigenem Kommentar, der Entwurf des Handys für einen neuen Beitrag, „… blockieren“ am Beitrag und fertig geladene Videos,
+ * die stumm in der Karte laufen.
+ *
  * Im Chat wird aus einer Nachricht, deren Link ein geteilter Beitrag ist, die Karte „Beitrag im Feed“ (feedShareEl, app.js
  * bubbleEl) – ein Klick öffnet den Beitrag hier.
  */
 
 const FEED = {
-  /** Seiten über der Zeitleiste: {kind: 'thread', author, id} | {kind: 'profile', key} | {kind: 'people'} | {kind: 'tag', tag}. */
+  /** Seiten über der Zeitleiste: {kind: 'thread', author, id} | {kind: 'profile', key} | {kind: 'people'} | {kind: 'tag', tag} | {kind: 'settings'}. */
   stack: [],
   /** Neue fremde Beiträge seit dem letzten Blick (Punkt an der Leiste). */
   fresh: 0,
@@ -38,6 +43,14 @@ const FEED = {
   scrollEnd: null,
   /** Läuft gerade „Mehr laden“ (Schlüssel der Seite)? */
   more: null,
+  /** Stufe 64 – Suche über der Zeitleiste: was im Feld steht (input) und wonach gerade gefragt wird (query). */
+  input: '',
+  query: '',
+  searchTimer: null,
+  /** Stufe 64: „Videos automatisch abspielen“ laut Handy (autoplay an den Antworten) – dann laufen fertige Videos in der Karte. */
+  autoplay: false,
+  /** Stufe 64: Konten, deren Folge-Anfrage gemeldet wurde – ein Klick auf die Benachrichtigung führt zu den Anfragen. */
+  asked: new Set(),
 };
 
 const FEED_TIMELINE = Object.freeze({ kind: 'timeline' });
@@ -51,7 +64,8 @@ function feedPageKey(page) {
   if (page.kind === 'profile') return `profile:${page.key}`;
   if (page.kind === 'tag') return `tag:${page.tag}`;
   if (page.kind === 'people') return 'people';
-  return `timeline:${FEED.tag || ''}`;
+  if (page.kind === 'settings') return 'settings';
+  return `timeline:${FEED.tag || ''}${FEED.query ? `?${FEED.query}` : ''}`;
 }
 
 /** Bereich „Feed“ öffnen (nav.js showSection): immer zuerst die Zeitleiste. */
@@ -104,7 +118,11 @@ function openFeedTag(tag) {
 
 /** Anfrage „feed“ ans Handy. */
 function feedRpc(action, params = {}) {
-  return api.rpc('feed', { action, ...params });
+  return api.rpc('feed', { action, ...params }).then((r) => {
+    // Stufe 64: Zeitleiste, Feed eines Kontos und Beitrag nennen „Videos automatisch abspielen“ des Handys.
+    if (typeof r?.autoplay === 'boolean') FEED.autoplay = r.autoplay;
+    return r;
+  });
 }
 
 /** Ereignis „feed“ vom Handy: Zahl der neuen Beiträge, und die offene Seite neu holen. */
@@ -127,6 +145,8 @@ function onFeedNotice(m) {
   if (!prefs.messages) return;
   const n = MeshFeed.notice(m, prefs.preview);
   if (!n) return;
+  // Stufe 64: Eine Anfrage lässt sich hier beantworten – der Klick führt dann zu Personen → Follower.
+  if (m.kind === 'request') FEED.asked.add(m.key);
   if (S.focused && S.sideMode === 'feed' && !pageHidden()) return;
   api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null });
 }
@@ -136,7 +156,14 @@ function openFeedTarget(v) {
   const target = MeshFeed.noticeTarget(v);
   if (!target || !S.app?.connected || !canUse('feed')) return;
   if (target.id) openFeedPost(target.author, target.id);
+  else if (FEED.asked.has(target.key) && canUse('feedRequests')) openFeedRequests();
   else openFeedProfile(target.key);
+}
+
+/** Personen → Follower: Dort stehen offene Folge-Anfragen obenan (Stufe 64). */
+function openFeedRequests() {
+  FEED.peopleTab = 1;
+  openFeedPage({ kind: 'people' });
 }
 
 /** Zahl neuer Beiträge nachfragen, wenn das Ereignis „feed“ dieser Verbindung verpasst wurde (Seite neu geladen; app.js loadAll). */
@@ -155,8 +182,10 @@ function feedRequest(page, loaded = 0) {
   if (page.kind === 'thread') return ['post', { author: page.author, post: page.id }];
   if (page.kind === 'profile') return ['author', { key: page.key, limit }];
   if (page.kind === 'people') return ['people', {}];
+  if (page.kind === 'settings') return ['prefs', {}];
   if (page.kind === 'tag') return ['timeline', { tag: page.tag, limit }];
-  return ['timeline', { limit, ...(FEED.tag ? { tag: FEED.tag } : {}) }];
+  // Stufe 64: Suchtext – Hashtag und Suche fragt das Handy in seiner Datenbank ab.
+  return ['timeline', { limit, ...(FEED.tag ? { tag: FEED.tag } : {}), ...(FEED.query && canUse('feedSearch') ? { query: FEED.query } : {}) }];
 }
 
 /**
@@ -322,7 +351,61 @@ function feedImagesEl(p) {
   );
 }
 
-/** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge. */
+/** Video eines Beitrags als Datei für die Karte (Stufe 64) – gemerkt wie ein GIF (cachedMedia), im Browser als eigene blob:-Adresse. */
+function loadFeedVideo(p) {
+  const ref = MeshFeed.fileRef(p);
+  const name = `MeshUp-Feed-${p.id.slice(0, 8)}.mp4`;
+  return cachedMedia(
+    `feedinline:${MeshFeed.keyOf(p)}`,
+    async () => {
+      if (S.app?.web) {
+        const blob = new Blob([await api.mediaBytes(ref, name)], { type: 'video/mp4' });
+        return { url: URL.createObjectURL(blob), size: blob.size, blob };
+      }
+      return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+    },
+    { urgent: false },
+  );
+}
+
+/** Videos in den Karten laufen nur, solange sie zu sehen sind. */
+const feedVideoWatch =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) e.target.play?.().catch(() => {});
+          else e.target.pause?.();
+        }
+      })
+    : null;
+
+/**
+ * Stufe 64: Das Video läuft stumm in Schleife direkt in der Karte, wenn es am Handy ganz vorliegt und dort „Videos
+ * automatisch abspielen“ an ist (MeshFeed.inlineVideo) – geholt, sobald die Karte zu sehen ist. Der Klick öffnet weiter die
+ * Vollbildansicht mit Ton. Scheitert das Laden, bleibt das Vorschaubild mit Abspielknopf.
+ */
+function feedInlineVideo(box, p) {
+  if (!canUse('feedInlineVideo') || !MeshFeed.inlineVideo(p, FEED.autoplay)) return;
+  const show = (url) => {
+    if (box.dataset.inline) return;
+    const video = h('video', { class: 'feed-inline-video', src: url, loop: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true', tabindex: '-1' });
+    // Stumm, sonst dürfte es nicht von selbst anlaufen.
+    video.muted = true;
+    video.defaultMuted = true;
+    video.autoplay = true;
+    video.addEventListener('playing', () => { box.dataset.playing = '1'; }, { once: true });
+    video.addEventListener('error', () => { delete box.dataset.inline; delete box.dataset.playing; video.remove(); }, { once: true });
+    box.dataset.inline = '1';
+    box.append(video, h('span', { class: 'feed-video-muted', title: t('feed_video_muted'), 'aria-label': t('feed_video_muted') }, icon('muted')));
+    if (feedVideoWatch) feedVideoWatch.observe(video);
+    else video.play().catch(() => {});
+  };
+  const ready = cachedUrl(`feedinline:${MeshFeed.keyOf(p)}`);
+  if (ready) show(ready);
+  else MeshMediaLoad.whenVisible(box, () => loadFeedVideo(p).then((url) => box.isConnected && show(url), () => {}));
+}
+
+/** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge – ab Stufe 64 läuft ein fertiges gleich in der Karte (feedInlineVideo). */
 function feedVideoEl(p) {
   const v = p.video;
   const box = h(
@@ -342,6 +425,7 @@ function feedVideoEl(p) {
     v.ms > 0 ? h('span', { class: 'feed-duration' }, MeshFeed.videoTime(v.ms)) : null,
   );
   feedImageInto(box, v.thumbId);
+  feedInlineVideo(box, p);
   return box;
 }
 
@@ -569,12 +653,37 @@ function feedShareDialog(p) {
 }
 
 function feedBoostDialog(p) {
+  // Stufe 64: eigener Text dazu (optional) – er steht bei den Followern über dem Original.
+  const withComment = canUse('feedBoostComment');
+  const input = withComment ? h('textarea', { class: 'feed-boost-comment-input', rows: '3', maxlength: String(MeshFeed.MAX_TEXT), placeholder: t('feed_boost_comment'), 'aria-label': t('feed_boost_comment') }) : null;
   dialog({
     title: t('feed_boost_confirm'),
     confirm: t('feed_boost'),
+    extra: input,
     onConfirm: () =>
-      feedRpc('boost', { author: p.author, post: p.id })
+      feedRpc('boost', { author: p.author, post: p.id, ...(input ? MeshFeed.boostFields(input.value) : {}) })
         .then(() => toast(t('feed_boosted')))
+        .catch((e) => toast(errorText(e))),
+  });
+  input?.focus();
+}
+
+/** Stufe 64: „… blockieren“ am Beitrag (mit Rückfrage) – das Konto folgt nicht mehr, ich ihm nicht mehr, seine Beiträge verschwinden. */
+function feedBlockDialog(p) {
+  dialog({
+    title: t('feed_block', { name: p.name }),
+    text: t('feed_block_confirm', { name: p.name }),
+    confirm: t('feed_block_action'),
+    danger: true,
+    onConfirm: () =>
+      feedRpc('block', { key: p.author })
+        .then(() => {
+          toast(t('feed_blocked_done', { name: p.name }));
+          // Der offene Beitrag bzw. Feed dieses Kontos ist damit weg: zurück zur Zeitleiste.
+          const top = feedPage();
+          if ((top.kind === 'thread' && top.author === p.author) || (top.kind === 'profile' && top.key === p.author)) closeFeedPage();
+          else loadFeedPage({ quiet: true });
+        })
         .catch((e) => toast(errorText(e))),
   });
 }
@@ -639,6 +748,8 @@ function openFeedPostMenu(p, anchor, comment) {
     MeshFeed.deleteKind(p) ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
     // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
     !comment && !p.mine ? item(t('feed_mute', { name: p.name }), () => feedMute(p.author, true)) : null,
+    // Stufe 64: wie in der App direkt darunter „… blockieren“ (mit Rückfrage).
+    !comment && !p.mine && canUse('feedBlock') ? item(t('feed_block', { name: p.name }), () => feedBlockDialog(p), true) : null,
   );
   placeNear(menu, anchor, false);
 }
@@ -677,6 +788,8 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
     'article',
     { class: `feed-card${comment ? ' comment' : ''}${open ? ' clickable' : ''}`, 'data-post': MeshFeed.keyOf(p) },
     p.boost ? h('div', { class: 'feed-boosted' }, icon('repeat'), h('span', {}, p.mine ? t('feed_boosted_by_me') : t('feed_boosted_by', { name: p.name }))) : null,
+    // Stufe 64: geteilt mit eigenem Kommentar – der Text des Teilenden über dem Original (wie FeedParts).
+    p.boost && p.comment ? h('div', { class: 'feed-boost-comment' }, feedTextEl(p.comment)) : null,
     h(
       'div',
       { class: 'feed-head' },
@@ -760,11 +873,13 @@ function feedPostCards(posts, opts = {}) {
 /** Seitenleiste des Bereichs (app.js renderSidebar). */
 function feedSidebar() {
   // Wer gerade einen Kommentar tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
-  const typing = document.activeElement?.id === 'feed-comment' ? document.activeElement : null;
+  // Ebenso im Suchfeld über der Zeitleiste (Stufe 64).
+  const typing = ['feed-comment', 'feed-search'].includes(document.activeElement?.id) ? document.activeElement : null;
   if (typing) {
     const caret = [typing.selectionStart, typing.selectionEnd];
+    const field = typing.id;
     queueMicrotask(() => {
-      const input = document.getElementById('feed-comment');
+      const input = document.getElementById(field);
       input?.focus({ preventScroll: true });
       input?.setSelectionRange(...caret);
     });
@@ -774,7 +889,46 @@ function feedSidebar() {
   if (page.kind === 'profile') return feedProfileEls(page);
   if (page.kind === 'people') return feedPeopleEls();
   if (page.kind === 'tag') return feedTagEls(page);
+  if (page.kind === 'settings') return feedSettingsEls();
   return feedTimelineEls();
+}
+
+/** Stufe 64: Suchtext übernehmen und die Zeitleiste damit holen – gezeichnet wird, sobald das Handy geantwortet hat. */
+function applyFeedSearch() {
+  clearTimeout(FEED.searchTimer);
+  FEED.searchTimer = null;
+  const next = MeshFeed.searchQuery(FEED.input) || '';
+  if (next === FEED.query) return;
+  // Das Ergebnis der vorigen Suche wird nicht aufgehoben.
+  if (FEED.query) FEED.views.delete(feedPageKey(FEED_TIMELINE));
+  FEED.query = next;
+  if (S.sideMode !== 'feed' || feedPage().kind !== 'timeline') return;
+  if (FEED.views.has(feedPageKey(FEED_TIMELINE))) renderSidebar();
+  loadFeedPage();
+}
+
+/** Stufe 64: Suchfeld über der Zeitleiste – sucht im Text der Beiträge (am Handy, wie die Suche der App). */
+function feedSearchEl() {
+  if (!canUse('feedSearch')) return null;
+  const input = h('input', { id: 'feed-search', type: 'search', maxlength: String(MeshFeed.MAX_QUERY), placeholder: t('feed_search_hint'), 'aria-label': t('feed_search_hint'), value: FEED.input });
+  input.oninput = () => {
+    FEED.input = input.value;
+    clearTimeout(FEED.searchTimer);
+    FEED.searchTimer = setTimeout(applyFeedSearch, input.value ? 300 : 0);
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyFeedSearch();
+    } else if (e.key === 'Escape' && input.value) {
+      // Escape leert erst die Suche.
+      e.stopPropagation();
+      input.value = '';
+      FEED.input = '';
+      applyFeedSearch();
+    }
+  };
+  return h('label', { class: 'search feed-search' }, icon('search'), input);
 }
 
 /** Die Zeitleiste: oben „Was gibt's Neues?“ und der Weg zu den Personen, darunter die Hashtag-Chips und die Beiträge. */
@@ -788,7 +942,10 @@ function feedTimelineEls() {
     h('button', { class: 'feed-me', type: 'button', title: t('feed_my_posts'), 'aria-label': t('feed_my_posts'), disabled: !me?.key, onclick: () => openFeedProfile(me.key) }, avatar(me?.avatarId, 44, me?.name, me?.key)),
     h('button', { class: 'feed-prompt', type: 'button', onclick: () => openFeedCompose() }, t('feed_compose_prompt')),
   );
-  const chips = MeshFeed.tagChips(view?.tags, FEED.tag);
+  // Die Chips und die Zahl der Anfragen stehen auch da, solange eine Suche noch lädt (letzter bekannter Stand).
+  const known = view || [...FEED.views].filter(([k]) => k.startsWith('timeline:')).map(([, v]) => v).filter((v) => v.tags).at(-1);
+  const asking = canUse('feedRequests') ? MeshFeed.freshCount(known?.requests) : 0;
+  const chips = MeshFeed.tagChips(known?.tags, FEED.tag);
   const setTag = (tag) => {
     FEED.tag = FEED.tag === tag ? null : tag;
     renderSidebar();
@@ -806,7 +963,9 @@ function feedTimelineEls() {
     body = [feedLoadingEl(view)];
   } else if (!view.posts.length) {
     body = [
-      FEED.tag
+      FEED.query
+        ? h('div', { class: 'empty-list feed-search-empty' }, t('feed_search_empty'))
+        : FEED.tag
         ? h('div', { class: 'empty-list' }, t('feed_tag_empty'))
         : h('div', { class: 'feed-empty' }, h('b', {}, t('feed_empty_title')), h('span', {}, t('feed_empty_text')), h('button', { class: 'pill', type: 'button', onclick: () => openFeedPage({ kind: 'people' }) }, t('feed_find_people'))),
     ];
@@ -816,10 +975,17 @@ function feedTimelineEls() {
   return [
     sectionHead(
       t('feed_title'),
-      h('button', { class: 'icon-btn feed-people-btn', title: t('feed_people'), 'aria-label': t('feed_people'), onclick: () => openFeedPage({ kind: 'people' }) }, icon('group')),
+      // Stufe 64: offene Folge-Anfragen als Zahl an „Personen“ – der Klick führt dann gleich zu den Followern.
+      h(
+        'button',
+        { class: 'icon-btn feed-people-btn', title: asking ? t('feed_requests_open', { count: asking }) : t('feed_people'), 'aria-label': asking ? t('feed_requests_open', { count: asking }) : t('feed_people'), onclick: () => (asking ? openFeedRequests() : openFeedPage({ kind: 'people' })) },
+        icon('group'),
+        asking ? h('span', { class: 'feed-requests-badge' }, String(asking)) : null,
+      ),
+      canUse('feedSettings') ? h('button', { class: 'icon-btn feed-settings-btn', title: t('feed_settings'), 'aria-label': t('feed_settings'), onclick: () => openFeedPage({ kind: 'settings' }) }, icon('settings')) : null,
       h('button', { class: 'icon-btn feed-new', title: t('feed_new_post'), 'aria-label': t('feed_new_post'), onclick: () => openFeedCompose() }, icon('addCircle')),
     ),
-    feedListEl(key, 'feed-timeline', composeRow, filters, ...body),
+    feedListEl(key, 'feed-timeline', composeRow, feedSearchEl(), filters, ...body),
   ];
 }
 
@@ -876,6 +1042,8 @@ function feedProfileEls(page) {
           { class: 'feed-hero-actions' },
           h('button', { class: 'pill wide', type: 'button', onclick: () => openFeedPage({ kind: 'people' }) }, t('feed_people')),
           h('button', { class: 'pill wide primary', type: 'button', onclick: () => openFeedCompose() }, t('feed_new_post')),
+          // Stufe 64: „Folge mir“-Link als Link zum Kopieren und QR-Code (wie im eigenen Feed der App).
+          canUse('feedFollowLink') ? h('button', { class: 'feed-text-btn feed-link-btn', type: 'button', onclick: () => feedFollowLinkDialog() }, t('feed_follow_link')) : null,
         )
       : h(
           'div',
@@ -899,6 +1067,45 @@ function feedProfileEls(page) {
       feedMoreEl(view, key),
     ),
   ];
+}
+
+/**
+ * Stufe 64: mein „Folge mir“-Link (Kontaktkarte mit f=1 vom Handy) als QR-Code und Link zum Kopieren – wer ihn scannt oder
+ * öffnet, fügt mich in MeshUp hinzu und folgt gleich meinem Feed.
+ */
+async function feedFollowLinkDialog() {
+  let link;
+  try {
+    link = MeshFeed.followLink((await feedRpc('followLink')).link);
+    if (!link) throw new Error(t('feed_follow_link_failed'));
+  } catch (e) {
+    toast(errorText(e));
+    return null;
+  }
+  const qr = h('img', { class: 'feed-link-qr', alt: t('qr_alt') });
+  const field = h('input', { class: 'feed-link-field', type: 'text', readonly: true, value: link, 'aria-label': t('feed_follow_link'), onfocus: (e) => e.target.select() });
+  const copy = (text, done) => api.copyText(text).then(() => toast(t(done)), (e) => toast(errorText(e)));
+  const overlay = simpleDialog(t('feed_follow_link'), [
+    h(
+      'div',
+      { class: 'feed-link-box' },
+      h('div', { class: 'qr feed-link-code' }, qr),
+      h('p', { class: 'feed-link-hint' }, t('feed_follow_link_hint')),
+      field,
+      h(
+        'div',
+        { class: 'buttons' },
+        h('button', { class: 'feed-link-copy-text', type: 'button', onclick: () => copy(t('feed_follow_link_text', { link }), 'feed_follow_link_copied') }, t('feed_follow_link_copy_text')),
+        h('button', { class: 'primary feed-link-copy', type: 'button', onclick: () => copy(link, 'feed_follow_link_copied') }, t('feed_follow_link_copy')),
+      ),
+    ),
+  ]);
+  overlay.querySelector('.dialog')?.classList.add('feed-link-dialog');
+  // Der QR-Code kommt nach (im Browser erst mit seiner Bibliothek) – der Link steht schon da.
+  Promise.resolve(api.textQr ? api.textQr(link) : Promise.reject(new Error('qr')))
+    .then((svg) => { if (qr.isConnected) qr.src = svg; })
+    .catch(() => qr.closest('.feed-link-code')?.remove());
+  return overlay;
 }
 
 /** Aus dem Feed in den Chat mit einem Kontakt (wie „Profil öffnen“ der App – hier der Chat, dessen Kopf zur Info führt). */
@@ -936,10 +1143,10 @@ function feedPolicyDialog(current) {
       'div',
       { class: 'dialog feed-policy', role: 'dialog' },
       h('h3', {}, t('feed_policy_title')),
-      // Stufe 63: „Jede Anfrage bestätigen“ – annehmen bzw. ablehnen lässt sich eine Anfrage bisher nur am Handy.
+      // Stufe 63: „Jede Anfrage bestätigen“ – annehmen bzw. ablehnen lässt sich eine Anfrage hier ab Stufe 64, sonst am Handy.
       h('div', { role: 'radiogroup', 'aria-label': t('feed_policy_title') }, row('everyone', t('feed_policy_everyone')), row('contacts', t('feed_policy_contacts')), canUse('feedNotices') ? row('approve', t('feed_policy_approve')) : null),
       h('p', {}, t('feed_policy_note')),
-      canUse('feedNotices') ? h('p', { class: 'feed-policy-approve-note' }, t('feed_policy_approve_note')) : null,
+      canUse('feedNotices') ? h('p', { class: 'feed-policy-approve-note' }, t(canUse('feedRequests') ? 'feed_policy_approve_here' : 'feed_policy_approve_note')) : null,
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel'))),
     ),
   );
@@ -953,7 +1160,18 @@ function feedPeopleEls() {
   // Wer noch niemandem folgt, landet gleich bei den Kontakten; danach bleibt der Reiter stehen.
   if (FEED.peopleTab == null) FEED.peopleTab = view.following.length ? 0 : 2;
   const tab = FEED.peopleTab;
-  const list = [view.following, view.followers, view.suggestions, view.muted][tab] || [];
+  // Stufe 64: offene Folge-Anfragen stehen über den Followern (wie in der App).
+  const requests = canUse('feedRequests') ? MeshFeed.requestsOf(view) : [];
+  const asking = new Set(requests.map((p) => p.key));
+  const list = tab === 1 ? [...requests, ...MeshFeed.followersWithoutRequests({ ...view, requests })] : [view.following, view.followers, view.suggestions, view.muted][tab] || [];
+  const answer = (p, accept) =>
+    feedRpc('answerRequest', { key: p.key, accept })
+      .then(() => {
+        FEED.asked.delete(p.key);
+        if (accept) toast(t('feed_request_accepted', { name: p.name }));
+        loadFeedPage({ quiet: true });
+      })
+      .catch((err) => toast(errorText(err)));
   const setTab = (i) => {
     FEED.peopleTab = i;
     renderSidebar();
@@ -971,6 +1189,7 @@ function feedPeopleEls() {
           { class: 'menu feed-menu' },
           h('button', { onclick: () => { closeFloating(); setTab(3); } }, t('feed_muted_title')),
           h('button', { onclick: () => { closeFloating(); feedPolicyDialog(view.policy); } }, t('feed_policy_title')),
+          canUse('feedSettings') ? h('button', { onclick: () => { closeFloating(); openFeedPage({ kind: 'settings' }); } }, t('feed_settings')) : null,
         ),
         e.currentTarget,
         false,
@@ -985,10 +1204,25 @@ function feedPeopleEls() {
         'div',
         { class: 'seg-buttons feed-tabs', role: 'radiogroup', 'aria-label': t('feed_people') },
         ['feed_tab_following', 'feed_tab_followers', 'feed_tab_contacts'].map((label, i) =>
-          h('button', { type: 'button', role: 'radio', 'aria-checked': String(tab === i), class: tab === i ? 'on' : '', onclick: () => setTab(i) }, h('span', {}, t(label))),
+          h('button', { type: 'button', role: 'radio', 'aria-checked': String(tab === i), class: tab === i ? 'on' : '', onclick: () => setTab(i) }, h('span', {}, t(label)), i === 1 && requests.length ? h('span', { class: 'feed-requests-badge' }, String(requests.length)) : null),
         ),
       );
+  const requestRow = (p) =>
+    h(
+      'div',
+      { class: 'feed-person-row feed-request-row', 'data-key': p.key, 'data-request': '1', role: 'button', tabindex: '0', onclick: () => openFeedProfile(p.key) },
+      avatar(p.avatarId, 44, p.name, p.key),
+      h('span', { class: 'feed-row-name' }, h('span', {}, p.name), h('small', { class: 'feed-request-wants' }, t('feed_request_wants'))),
+      // Die Knöpfe stehen in einer eigenen Zeile darunter – neben dem Namen wäre die Leiste zu schmal.
+      h(
+        'div',
+        { class: 'feed-request-actions' },
+        h('button', { class: 'pill outline feed-request-decline', type: 'button', onclick: (e) => { e.stopPropagation(); answer(p, false); } }, t('feed_request_decline')),
+        h('button', { class: 'pill primary feed-request-accept', type: 'button', onclick: (e) => { e.stopPropagation(); answer(p, true); } }, t('feed_request_accept')),
+      ),
+    );
   const row = (p) =>
+    tab === 1 && asking.has(p.key) ? requestRow(p) :
     h(
       'div',
       { class: 'feed-person-row', 'data-key': p.key, role: 'button', tabindex: '0', onclick: () => openFeedProfile(p.key) },
@@ -1018,6 +1252,61 @@ function feedPeopleEls() {
     );
   const empty = ['feed_people_empty_following', 'feed_people_empty_followers', 'feed_people_empty_contacts', 'feed_muted_empty'][tab];
   return [head, tabs, feedListEl('people', `feed-people tab-${tab}`, list.length ? h('div', { class: 'feed-person-list' }, list.map(row)) : h('div', { class: 'feed-none' }, t(empty)))];
+}
+
+/**
+ * Stufe 64: Einstellungen des Feeds – die des Handys (FeedPrefs; dort unter Feed → Einstellungen), im Stil der übrigen
+ * Einstellungen: wer mir folgen darf, wie lange Beiträge anderer bleiben, Videos von selbst abspielen, Benachrichtigungen je
+ * Art. Jede Änderung geht sofort ans Handy („setPrefs“ bzw. „policy“).
+ */
+function feedSettingsEls() {
+  const view = FEED.views.get('settings');
+  const head = subHead(t('feed_settings'), () => closeFeedPage());
+  if (!view?.prefs) return [head, h('div', { class: 'chat-list settings-list feed-settings', 'data-page': 'feed' }, feedLoadingEl(view))];
+  const prefs = MeshFeed.prefsOf(view);
+  const store = (r) => {
+    const now = FEED.views.get('settings');
+    FEED.views.set('settings', { ...now, ...r, sig: '' });
+  };
+  const failed = (e) => {
+    toast(errorText(e));
+    loadFeedPage({ quiet: true });
+  };
+  const set = (field, value) => {
+    const patch = MeshFeed.prefsPatch(field, value, prefs.keepChoices);
+    if (!patch) return;
+    // Sofort sichtbar; das Handy bestätigt mit dem neuen Stand.
+    store({ prefs: { ...view.prefs, ...patch } });
+    if (field === 'autoplayVideos') FEED.autoplay = value;
+    feedRpc('setPrefs', patch).then(store, failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
+  };
+  const setPolicy = (policy) => {
+    store({ policy });
+    feedRpc('policy', { policy }).catch(failed).finally(() => feedPage().kind === 'settings' && renderSidebar());
+  };
+  const keepLabel = (days) => (days > 0 ? t('feed_keep_days', { count: days }) : t('feed_keep_forever'));
+  const toggle = (field, title, sub = null) => setToggle({ title, sub, checked: prefs[field], cls: `feed-pref-${field}`, onChange: (v) => set(field, v) });
+  return [
+    head,
+    h(
+      'div',
+      { class: 'chat-list settings-list feed-settings', 'data-page': 'feed' },
+      h('div', { class: 'list-label' }, t('feed_policy_title')),
+      setChoice('feed-policy', prefs.policy, [['everyone', t('feed_policy_everyone')], ['contacts', t('feed_policy_contacts')], ['approve', t('feed_policy_approve')]], setPolicy),
+      h('p', { class: 'set-note' }, t('feed_policy_note')),
+      h('div', { class: 'list-label' }, t('feed_keep_title')),
+      setChoice('feed-keep', String(prefs.keepDays), prefs.keepChoices.map((d) => [String(d), keepLabel(d)]), (d) => set('keepDays', Number(d))),
+      h('p', { class: 'set-note' }, t('feed_keep_note')),
+      h('div', { class: 'list-label' }, t('feed_settings_videos')),
+      toggle('autoplayVideos', t('feed_autoplay'), t('feed_autoplay_sub')),
+      h('div', { class: 'list-label' }, t('settings_notifications')),
+      toggle('notifyFollowers', t('feed_notify_followers')),
+      toggle('notifyComments', t('feed_notify_comments')),
+      toggle('notifyReactions', t('feed_notify_reactions')),
+      toggle('notifyMentions', t('feed_notify_mentions')),
+      h('p', { class: 'set-note' }, t('feed_notify_note')),
+    ),
+  ];
 }
 
 /** Ein Beitrag mit seinen Kommentaren; unten das Feld für einen eigenen. */
@@ -1211,7 +1500,9 @@ function feedTrimDialog(file, range, onDone) {
  * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist). Ab Stufe 63: eine GIF-Datei geht unverändert mit
  * (allein, wie ein Video), ein Video lässt sich vorher zuschneiden, „@“ schlägt Follower zum Erwähnen vor (mentions = schon
  * gesetzte Bereiche im text) – und edit = ein eigener Beitrag: Dann ändert der Dialog nur dessen Text („Bearbeiten“; Fotos,
- * Video und Bezug bleiben, die Erwähnungen wandern mit dem Text mit wie in der App).
+ * Video und Bezug bleiben, die Erwähnungen wandern mit dem Text mit wie in der App). Ab Stufe 64 bleibt ein angefangener
+ * neuer Beitrag als Entwurf – derselbe wie am Handy (nur Text, „draft“/„saveDraft“): Ein leerer Dialog füllt sich damit,
+ * Schließen bewahrt den Text auf (keine Rückfrage, solange keine Fotos gewählt sind), Posten leert ihn.
  */
 function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null } = {}) {
   closeFloating();
@@ -1226,6 +1517,11 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     text = edit.text || '';
     mentions = MeshFeed.mentionRanges(text, edit.mentions).map((m) => ({ id: m.mention, start: m.start, length: m.end - m.start }));
   }
+  // Stufe 64: Entwurf nur für den schlichten neuen Beitrag (wie FeedComposeScreen „plain“) – nicht für Kommentare, das
+  // Bearbeiten und vorbelegte Dialoge („Im Feed posten“, abgelegte Dateien).
+  const drafting = !edit && !reply && !text && !files.length && canUse('feedDraft');
+  let draftSaved = null;
+  let draftTimer = null;
   const comment = edit ? !!edit.reply : !!reply;
   const title = t(edit ? (comment ? 'feed_edit_comment' : 'feed_edit_post') : reply ? 'feed_new_comment' : 'feed_new_post');
   const hint = t(comment ? 'feed_comment_hint' : 'feed_compose_hint');
@@ -1245,6 +1541,17 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   /** Erwähnungen im Feld, bezogen auf den gekürzten Text (wie er gesendet wird). */
   const editMentions = () => MeshMentions.trimmed(input.value, fieldMentions(input), MeshFeed.MAX_TEXT).mentions;
   const dirty = () => (edit ? input.value.trim() !== String(edit.text || '').trim() : !!input.value.trim() || media.images.length > 0 || !!media.video);
+  /** Entwurf ans Handy, wenn er sich geändert hat (text '' leert ihn). */
+  const saveDraft = (value) => {
+    clearTimeout(draftTimer);
+    draftTimer = null;
+    if (!drafting) return;
+    const next = MeshFeed.draftText(value);
+    // Solange das Handy den Entwurf noch nicht genannt hat, wird nur geleert (nach dem Posten), nichts überschrieben.
+    if (draftSaved == null ? next !== '' : next === draftSaved) return;
+    draftSaved = next;
+    feedRpc('saveDraft', { text: next }).catch(() => {});
+  };
   const close = () => overlay.remove();
   const paint = () => {
     const list = media.video ? [media.video] : media.images;
@@ -1285,7 +1592,13 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       toast(errorText(e));
     }
   };
-  input.oninput = paint;
+  input.oninput = () => {
+    paint();
+    if (drafting && draftSaved != null) {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => saveDraft(input.value), 1500);
+    }
+  };
   input.onkeydown = (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !post.disabled) submit();
   };
@@ -1323,6 +1636,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       if (list.length) await api.feedPost({ text: body, files: list, ...refs, ...extra });
       else await feedRpc('send', { text: body, ...refs, ...extra });
       onPosted?.();
+      // Gepostet: Der Entwurf ist verbraucht.
+      saveDraft('');
       if (!video) close();
       else toast(t('feed_video_posted'));
       if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
@@ -1335,8 +1650,18 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   post.onclick = submit;
   const requestClose = () => {
     if (sending) return;
+    // Stufe 64: Der Text bleibt als Entwurf (auch geleert) – nachgefragt wird nur noch, wenn Fotos bzw. ein Video verloren gingen.
+    if (drafting && draftSaved != null) {
+      const keep = MeshFeed.draftText(input.value);
+      const changed = keep !== draftSaved;
+      saveDraft(input.value);
+      if (!media.images.length && !media.video) {
+        if (keep && changed) toast(t('feed_draft_saved'));
+        return close();
+      }
+    }
     if (!dirty()) return close();
-    dialog({ title: t('feed_discard'), confirm: t('feed_discard_confirm'), danger: true, onConfirm: close });
+    dialog({ title: t('feed_discard'), text: drafting && draftSaved ? t('feed_discard_draft_kept') : null, confirm: t('feed_discard_confirm'), danger: true, onConfirm: close });
   };
   cancel.onclick = requestClose;
   const box = h(
@@ -1382,6 +1707,27 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   paint();
   if (files.length) take(files);
   input.focus();
+  if (drafting) {
+    // Der Entwurf des Handys füllt das Feld, solange noch nichts getippt ist; erst danach wird gespeichert.
+    feedRpc('draft')
+      .then((r) => {
+        const saved = MeshFeed.draftText(r?.text);
+        if (!overlay.isConnected) return;
+        if (saved && !input.value) {
+          input.value = saved;
+          input.setSelectionRange(saved.length, saved.length);
+          overlay.dataset.draft = '1';
+          draftSaved = saved;
+          paint();
+        } else {
+          draftSaved = saved;
+          if (input.value) saveDraft(input.value);
+        }
+      })
+      .catch(() => {
+        // Ohne Antwort kein Entwurf – der Dialog arbeitet wie bisher.
+      });
+  }
   return overlay;
 }
 

@@ -271,6 +271,11 @@
  *      trimStartMs/trimEndMs und eine einzelne GIF-Datei (am Beitrag gif statt video, die Datei per „fileInfo“/„fileChunk“
  *      mit feed); am Beitrag mentions; Ereignis „feedNotice“ {kind, key, name, avatarId, author, post, text} für
  *      Benachrichtigungen. Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto
+ *  64  Feed – was die App schon konnte: „feed“ {action: answerRequest, key, accept} (Folge-Anfragen; people nennt requests),
+ *      {action: followLink} („Folge mir“-Link für Link und QR-Code), {action: prefs | setPrefs} (Einstellungen des Feeds),
+ *      {action: draft | saveDraft} (Entwurf des Handys), {action: block, key}; timeline nimmt query (Suche), boost nimmt
+ *      comment (am Beitrag comment); am Video ready/size und an den Antworten autoplay (Video läuft in der Karte). Ältere
+ *      Handys: nichts davon – Anfragen nur melden, Teilen ohne Kommentar, Videos nur im Vollbild
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -280,7 +285,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 63;
+  const API_LEVEL = 64;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -502,6 +507,22 @@
     feedTrim: 63,
     // Benachrichtigungen des Feeds (Ereignis „feedNotice“).
     feedNotices: 63,
+    // Feed, Stufe 64 – wieder nur Aktionen und Felder von „feed“: Folge-Anfragen annehmen bzw. ablehnen (answerRequest, requests),
+    feedRequests: 64,
+    // „Folge mir“-Link mit QR-Code (followLink),
+    feedFollowLink: 64,
+    // Suche im Text der Zeitleiste (query an timeline),
+    feedSearch: 64,
+    // Einstellungen des Feeds am Handy (prefs, setPrefs),
+    feedSettings: 64,
+    // Im Feed teilen mit eigenem Text (comment an boost und am Beitrag),
+    feedBoostComment: 64,
+    // der Entwurf des Handys für einen neuen Beitrag (draft, saveDraft),
+    feedDraft: 64,
+    // Konto am Beitrag blockieren (block),
+    feedBlock: 64,
+    // fertig geladene Videos laufen stumm in der Karte (ready/size am Video, autoplay).
+    feedInlineVideo: 64,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

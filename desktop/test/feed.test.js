@@ -508,3 +508,186 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
   const suggest = read('renderer/mentionsuggest.js');
   assert.ok(suggest.includes('const mentionSources = new Map();') && suggest.includes('!mentionSources.has(chat)'));
 });
+
+// ---------------------------------------------------------------- Stufe 64
+
+test('Stufe 64: Funktionen des Feeds, keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 64);
+  for (const f of ['feedRequests', 'feedFollowLink', 'feedSearch', 'feedSettings', 'feedBoostComment', 'feedDraft', 'feedBlock', 'feedInlineVideo']) {
+    assert.equal(C.FEATURE_LEVEL[f], 64, f);
+    assert.ok(!C.supports(63, f), f);
+    assert.ok(C.supports(64, f), f);
+  }
+  assert.equal(C.REQUEST_LEVEL.feed, 62, 'weiter die Anfrage „feed“ – nur neue Aktionen und Felder');
+});
+
+test('Stufe 64: Suchtext, Folge-Anfragen, Teilen mit Kommentar, Entwurf', () => {
+  assert.equal(F.searchQuery('  See  '), 'See');
+  assert.equal(F.searchQuery('   '), null);
+  assert.equal(F.searchQuery(null), null);
+  assert.equal(F.searchQuery('x'.repeat(300)).length, F.MAX_QUERY);
+  // Anfragen: neueste zuerst; wer schon folgt bzw. kein Konto ist, fällt weg. Darunter die Follower ohne sie.
+  const view = {
+    requests: [{ key: ANNA, name: 'Anna', requestAt: 5 }, { key: BEN, name: 'Ben', requestAt: 9 }, { key: 'kurz', requestAt: 99 }, { key: 'd'.repeat(64), follower: true, requestAt: 50 }, null],
+    followers: [{ key: 'e'.repeat(64) }, { key: ANNA }],
+  };
+  assert.deepEqual(F.requestsOf(view).map((p) => p.key), [BEN, ANNA]);
+  assert.deepEqual(F.followersWithoutRequests(view).map((p) => p.key), ['e'.repeat(64)]);
+  assert.deepEqual(F.requestsOf({}), []);
+  assert.deepEqual(F.requestsOf(null), []);
+  // Teilen mit Kommentar: nur mit Text ein Feld.
+  assert.deepEqual(F.boostFields('  Lest das!  '), { comment: 'Lest das!' });
+  assert.deepEqual(F.boostFields('   '), {});
+  assert.deepEqual(F.boostFields(undefined), {});
+  assert.equal(F.boostFields('x'.repeat(5000)).comment.length, F.MAX_TEXT);
+  // Entwurf: nur Leerraum = keiner; sonst unverändert bis zur Höchstlänge.
+  assert.equal(F.draftText('  \n '), '');
+  assert.equal(F.draftText(' Hallo '), ' Hallo ');
+  assert.equal(F.draftText('x'.repeat(5000)).length, F.MAX_TEXT);
+  assert.equal(F.draftText(null), '');
+});
+
+test('Stufe 64: Video läuft nur fertig geladen, mit „automatisch abspielen“ und bis zur Höchstgröße in der Karte', () => {
+  const p = { video: { ms: 4000, ready: true, size: 1000 } };
+  assert.equal(F.inlineVideo(p, true), true);
+  assert.equal(F.inlineVideo(p, false), false);
+  assert.equal(F.inlineVideo(p, undefined), false, 'ältere Handys nennen autoplay nicht');
+  assert.equal(F.inlineVideo({ video: { ready: false, size: 1000 } }, true), false);
+  assert.equal(F.inlineVideo({ video: { ready: true } }, true), false, 'unbekannte Größe');
+  assert.equal(F.inlineVideo({ video: { ready: true, size: F.VIDEO_INLINE_MAX + 1 } }, true), false);
+  assert.equal(F.inlineVideo({ video: { ready: true, size: F.VIDEO_INLINE_MAX } }, true), true);
+  assert.equal(F.inlineVideo({ video: { ready: true, size: 5 }, gif: { size: 5 } }, true), false);
+  assert.equal(F.inlineVideo({ images: [] }, true), false);
+});
+
+test('Stufe 64: Einstellungen des Feeds und „Folge mir“-Link', () => {
+  const prefs = F.prefsOf({ prefs: { keepDays: 30, autoplayVideos: false, notifyReactions: false }, keepChoices: [30, 90, 365, 0], policy: 'approve' });
+  assert.deepEqual(prefs, { keepDays: 30, keepChoices: [30, 90, 365, 0], policy: 'approve', autoplayVideos: false, notifyFollowers: true, notifyComments: true, notifyReactions: false, notifyMentions: true });
+  // Unbekanntes fällt auf die Vorgaben der App zurück.
+  assert.deepEqual(F.prefsOf({ prefs: { keepDays: 7 }, policy: 'x' }), { keepDays: 90, keepChoices: [30, 90, 365, 0], policy: 'everyone', autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true });
+  assert.deepEqual(F.prefsPatch('keepDays', 0), { keepDays: 0 });
+  assert.equal(F.prefsPatch('keepDays', 7), null);
+  assert.deepEqual(F.prefsPatch('notifyMentions', false), { notifyMentions: false });
+  assert.equal(F.prefsPatch('notifyMentions', 'nein'), null);
+  assert.equal(F.prefsPatch('policy', 'everyone'), null, '„Wer darf mir folgen“ bleibt die Aktion „policy“');
+  // Link: nur die Kontaktkarte mit f=1.
+  assert.equal(F.followLink(' meshup://add?k=abc_-1&n=Anna%20B&r=node.example%3A4433&f=1 '), 'meshup://add?k=abc_-1&n=Anna%20B&r=node.example%3A4433&f=1');
+  assert.equal(F.followLink('meshup://add?k=abc&n=Anna'), null, 'ohne f=1 kein „Folge mir“');
+  assert.equal(F.followLink('https://example.org/?f=1'), null);
+  assert.equal(F.followLink('meshup://add?k=a b&f=1'), null);
+  assert.equal(F.followLink(null), null);
+});
+
+test('Simuliertes Handy (DemoFeed), Stufe 64: Anfragen, Suche, Einstellungen, Kommentar beim Teilen, Entwurf, Blockieren', () => {
+  const events = [];
+  const feed = new DemoFeed({ emit: (m) => events.push(m), uploads: new Map(), profile: { name: 'Anna' }, chats: [], share: () => {} });
+  const { LUCAS, NORA, STEVEN, ME } = DemoFeed;
+  // Folge-Anfrage trifft ein: Hinweis, Zahl an der Zeitleiste, Liste unter „people“.
+  feed.request(NORA, 1000);
+  assert.ok(events.some((e) => e.e === 'feedNotice' && e.kind === 'request' && e.key === NORA));
+  assert.equal(feed.handle({ action: 'timeline', limit: 1 }).requests, 1);
+  let people = feed.handle({ action: 'people' });
+  assert.deepEqual(F.requestsOf(people).map((p) => [p.key, p.name, p.requestAt]), [[NORA, 'Nora Lindqvist', 1000]]);
+  assert.ok(!people.followers.some((p) => p.key === NORA), 'noch kein Follower');
+  assert.equal(feed.handle({ action: 'author', key: ME }).requests, 1);
+  assert.throws(() => feed.handle({ action: 'answerRequest', key: NORA }), /Ungültige Anfrage/);
+  feed.handle({ action: 'answerRequest', key: NORA, accept: true });
+  people = feed.handle({ action: 'people' });
+  assert.deepEqual(people.requests, []);
+  assert.ok(people.followers.some((p) => p.key === NORA && p.requestAt === 0));
+  // Ablehnen: weder Anfrage noch Follower.
+  feed.handle({ action: 'removeFollower', key: STEVEN });
+  feed.request(STEVEN, 2000);
+  feed.handle({ action: 'answerRequest', key: STEVEN, accept: false });
+  people = feed.handle({ action: 'people' });
+  assert.ok(!people.requests.length && !people.followers.some((p) => p.key === STEVEN));
+  // Suche im Text, auch zusammen mit einem Hashtag; blättern bleibt.
+  assert.deepEqual(feed.handle({ action: 'timeline', query: ' steg ' }).posts.map((p) => p.id), ['p2']);
+  assert.deepEqual(feed.handle({ action: 'timeline', query: 'URLAUB', tag: 'schweden' }).posts.map((p) => p.id), ['p1']);
+  assert.equal(feed.handle({ action: 'timeline', query: 'gibtesnicht' }).posts.length, 0);
+  const older = feed.handle({ action: 'timeline', query: 'Älterer Beitrag', limit: 30 });
+  assert.equal(older.posts.length, 30);
+  assert.equal(older.more, true);
+  assert.equal(feed.handle({ action: 'timeline', query: 'Älterer Beitrag', limit: 30, ...F.cursorOf(older.posts) }).posts.length, 4);
+  // „Folge mir“-Link.
+  assert.ok(F.followLink(feed.handle({ action: 'followLink' }).link));
+  // Einstellungen lesen und ändern; Unsinn wird abgewiesen.
+  assert.equal(F.prefsOf(feed.handle({ action: 'prefs' })).keepDays, 90);
+  const set = feed.handle({ action: 'setPrefs', keepDays: 365, autoplayVideos: false });
+  assert.equal(set.prefs.keepDays, 365);
+  assert.equal(set.prefs.autoplayVideos, false);
+  assert.equal(set.prefs.notifyComments, true);
+  assert.equal(feed.handle({ action: 'timeline', limit: 1 }).autoplay, false);
+  assert.throws(() => feed.handle({ action: 'setPrefs', keepDays: 7 }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'setPrefs', notifyMentions: 'ja' }), /Ungültige Anfrage/);
+  // Video: das Beispiel gilt als noch nicht geladen, hat aber eine Größe.
+  const video = feed.handle({ action: 'post', author: LUCAS, post: 'p2' }).post.video;
+  assert.equal(video.ready, false);
+  assert.ok(video.size > 0);
+  // Teilen mit Kommentar: am Abbild steht der Text des Teilenden, der Text bleibt der des Originals.
+  const id = feed.handle({ action: 'boost', author: LUCAS, post: 'p1', comment: '  Lest das! ' }).post;
+  const boosted = feed.handle({ action: 'post', author: ME, post: id }).post;
+  assert.equal(boosted.comment, 'Lest das!');
+  assert.match(boosted.text, /^Drei Tage am See/);
+  assert.equal(feed.handle({ action: 'post', author: LUCAS, post: 'p1' }).post.comment, null);
+  // Entwurf: derselbe wie am Handy.
+  assert.equal(feed.handle({ action: 'draft' }).text, '');
+  feed.handle({ action: 'saveDraft', text: 'Angefangen …' });
+  assert.equal(feed.handle({ action: 'draft' }).text, 'Angefangen …');
+  feed.handle({ action: 'saveDraft', text: '  ' });
+  assert.equal(feed.handle({ action: 'draft' }).text, '');
+  // Blockieren: folgt nicht mehr, Beiträge und Kommentare sind weg; das eigene Konto geht nicht.
+  assert.throws(() => feed.handle({ action: 'block', key: ME }), /nicht möglich/);
+  const before = feed.handle({ action: 'post', author: ME, post: 'p3' });
+  assert.equal(before.replies.length, 1);
+  feed.handle({ action: 'block', key: STEVEN });
+  assert.equal(feed.handle({ action: 'post', author: ME, post: 'p3' }).replies.length, 0);
+  assert.equal(feed.handle({ action: 'post', author: ME, post: 'p3' }).post.replies, 0);
+  feed.handle({ action: 'block', key: LUCAS });
+  people = feed.handle({ action: 'people' });
+  assert.ok(![...people.following, ...people.followers, ...people.suggestions].some((p) => p.key === LUCAS));
+  assert.ok(!feed.handle({ action: 'timeline', limit: 100 }).posts.some((p) => p.author === LUCAS));
+  // Ältere Handy-App (Stufe 63): nichts davon – die neuen Aktionen sind unbekannt, die neuen Felder fehlen.
+  feed.api = 63;
+  for (const action of ['answerRequest', 'followLink', 'prefs', 'setPrefs', 'draft', 'saveDraft', 'block']) assert.throws(() => feed.handle({ action, key: NORA, accept: true }), /Ungültige Anfrage/, action);
+  const old = feed.handle({ action: 'timeline', query: 'gibtesnicht' });
+  assert.ok(old.posts.length > 0, 'query wird überlesen');
+  assert.equal(old.requests, undefined);
+  assert.equal(old.autoplay, undefined);
+  assert.equal(feed.handle({ action: 'people' }).requests, undefined);
+  assert.equal(feed.handle({ action: 'post', author: ME, post: id }).post.comment, undefined);
+});
+
+test('Oberfläche, Stufe 64: Anfragen, Link, Suche, Einstellungen, Kommentar, Entwurf, Blockieren, Video in der Karte', () => {
+  const feed = read('renderer/feed.js');
+  // Jede Neuerung hängt an ihrer Funktion – ältere Handys bekommen sie nicht angeboten.
+  assert.ok(feed.includes("const requests = canUse('feedRequests') ? MeshFeed.requestsOf(view) : [];"));
+  assert.ok(feed.includes("feedRpc('answerRequest', { key: p.key, accept })"));
+  assert.ok(feed.includes("canUse('feedFollowLink') ? h('button', { class: 'feed-text-btn feed-link-btn'"));
+  assert.ok(feed.includes("MeshFeed.followLink((await feedRpc('followLink')).link)"));
+  assert.ok(feed.includes("...(FEED.query && canUse('feedSearch') ? { query: FEED.query } : {})"));
+  assert.ok(feed.includes("if (!canUse('feedSearch')) return null;"));
+  assert.ok(feed.includes("canUse('feedSettings') ? h('button', { class: 'icon-btn feed-settings-btn'"));
+  assert.ok(feed.includes("feedRpc('setPrefs', patch)"));
+  assert.ok(feed.includes("const withComment = canUse('feedBoostComment');"));
+  assert.ok(feed.includes("feedRpc('boost', { author: p.author, post: p.id, ...(input ? MeshFeed.boostFields(input.value) : {}) })"));
+  assert.ok(feed.includes("p.boost && p.comment ? h('div', { class: 'feed-boost-comment' }, feedTextEl(p.comment)) : null"));
+  assert.ok(feed.includes("const drafting = !edit && !reply && !text && !files.length && canUse('feedDraft');"));
+  assert.ok(feed.includes("feedRpc('saveDraft', { text: next })") && feed.includes("feedRpc('draft')"));
+  assert.ok(feed.includes("!comment && !p.mine && canUse('feedBlock') ? item(t('feed_block', { name: p.name }), () => feedBlockDialog(p), true) : null"));
+  assert.ok(feed.includes("feedRpc('block', { key: p.author })"));
+  assert.ok(feed.includes("if (!canUse('feedInlineVideo') || !MeshFeed.inlineVideo(p, FEED.autoplay)) return;"));
+  // Ausblenden steht weiter am Beitrag.
+  assert.ok(feed.includes("!comment && !p.mine ? item(t('feed_mute', { name: p.name }), () => feedMute(p.author, true)) : null"));
+  // Das Video in der Karte ist stumm und läuft in Schleife.
+  assert.ok(feed.includes('video.muted = true;') && feed.includes('loop: true'));
+  // QR-Code zum Link am Computer und im Browser.
+  assert.ok(read('preload.js').includes("textQr: (text) => ipcRenderer.invoke('text-qr', text)"));
+  assert.ok(read('main/main.js').includes("handle('text-qr'"));
+  assert.ok(read('web/api.js').includes('textQr: call(async (text) => {'));
+  // Texte auf Englisch und Deutsch.
+  const i18n = read('renderer/i18n.js');
+  for (const key of ['feed_request_wants', 'feed_request_accept', 'feed_request_decline', 'feed_follow_link', 'feed_follow_link_hint', 'feed_search_hint', 'feed_search_empty', 'feed_settings', 'feed_keep_title', 'feed_keep_days', 'feed_keep_forever', 'feed_autoplay', 'feed_notify_followers', 'feed_notify_comments', 'feed_notify_reactions', 'feed_notify_mentions', 'feed_boost_comment', 'feed_block', 'feed_block_confirm', 'feed_block_action', 'feed_draft_saved', 'feed_video_muted', 'feed_policy_approve_here']) {
+    assert.equal(i18n.split(`\n    ${key}: `).length, 3, key);
+  }
+});

@@ -879,6 +879,14 @@ class WebClient {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),
       copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
+      // QR-Code zu einem Text als SVG-Adresse (Feed, Stufe 64: „Folge mir“-Link) – die Bibliothek kommt wie beim Koppeln nach.
+      textQr: call(async (text) => {
+        const value = String(text ?? '').slice(0, 2000);
+        if (!value) throw new Error('Kein Text');
+        const QRCode = await qrLibrary();
+        const svg = await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      }),
       // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
       // viewOnce (Stufe 48): „Einmal ansehen“.
       sendMedia: call(async ({ chat, items, quality, replyTo, at, thread, viewOnce }) => {
