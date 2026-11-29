@@ -1177,9 +1177,9 @@ dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
   „Computer … nicht erreichbar · zuletzt 14:52“). Im Standby bleibt das Handy genau so lange wach,
   wie am Computer etwas passiert (Anfrage, neue Nachricht, neu verbinden) – Antworten kommen nicht
   erst mit dem nächsten Lebenszeichen an, und ein Browser-Tab im Hintergrund fällt nicht mehr aus
-  der Verbindung. Mit Push schläft das Handy, wenn der Computer über
-  10 Minuten weg ist – kommt er wieder, weckt er es. Kennt er die aktuelle Push-Adresse noch nicht,
-  wartet das Handy höchstens 30 Minuten, und „Verknüpfte Geräte“ sagt, wie er sie bekommt; ohne Push
+  der Verbindung. Mit Push schläft das Handy, sobald der Computer
+  weg ist – kommt er wieder, weckt er es. Kennt er die aktuelle Push-Adresse noch nicht, sagt
+  „Verknüpfte Geräte“, wie er sie bekommt; ohne Push
   sucht der Dienst immer seltener, höchstens einen Tag lang. Am Computer gelesene Chats verschwinden
   aus den Benachrichtigungen des Handys
 - **Klare Hinweise:** veraltete App auf dem Handy (mit Link zur Nightly, gesperrte Knöpfe statt

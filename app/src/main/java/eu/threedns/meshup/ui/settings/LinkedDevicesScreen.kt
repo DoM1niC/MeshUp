@@ -291,7 +291,7 @@ fun LinkedDevicesScreen(pairUri: String?) {
                         if (d.rejection != null && d.key !in connected) {
                             SettingsItem { RejectedCard(d) { scope.launch { bridge.unlink(d.key) } } }
                         } else if (d.key !in connected && LinkKeepAwake.needsAddress(d, appSettings.advertisedPushEndpoint)) {
-                            SettingsItem { PushAddressCard(appSettings.desktopKeepConnected) }
+                            SettingsItem { PushAddressCard() }
                         }
                     }
                 }
@@ -450,11 +450,10 @@ private fun RejectedCard(d: LinkedDesktop, modifier: Modifier = Modifier, onRemo
 
 /**
  * Push ist an, aber der Computer kennt die aktuelle Adresse nicht (nie mit Push verbunden oder Adresse seitdem neu) und
- * kann das Handy nicht wecken: wie er sie bekommt – und wie lange MeshUp bis dahin auf ihn wartet ([LinkKeepAwake.NO_WAKE_MS],
- * nur mit „Im Hintergrund verbunden bleiben“).
+ * kann das Handy nicht wecken: wie er sie bekommt. Gewartet wird auf ihn nicht ([LinkKeepAwake]).
  */
 @Composable
-private fun PushAddressCard(keepConnected: Boolean, modifier: Modifier = Modifier) {
+private fun PushAddressCard(modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxWidth()
@@ -462,14 +461,6 @@ private fun PushAddressCard(keepConnected: Boolean, modifier: Modifier = Modifie
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Text(stringResource(R.string.desktop_link_needs_push), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        if (keepConnected) {
-            Text(
-                stringResource(R.string.desktop_link_needs_push_wait, (LinkKeepAwake.NO_WAKE_MS / 60_000L).toInt()),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
     }
 }
 
@@ -618,7 +609,7 @@ private fun DeviceSheet(
                 RejectedCard(device, onRemove = onRemove)
             } else if (pushHint && !online) {
                 Spacer(Modifier.height(12.dp))
-                PushAddressCard(keepConnected)
+                PushAddressCard()
             }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -11,12 +11,10 @@
     <string name="desktop_link_status_refused">Connection refused</string>
     <string name="desktop_link_pairing_expired">The code has expired – show a new one on the computer</string>
     <string name="desktop_link_keep_title">Stay connected in the background</string>
-    <string name="desktop_link_keep_text">Keeps the connection while the computer is reachable – even in standby, no battery settings needed. If it’s gone, MeshUp waits another 10 minutes and then sleeps; the computer wakes your phone via push when it needs it. If it doesn’t know your current push address yet, MeshUp waits 30 minutes at most.</string>
+    <string name="desktop_link_keep_text">Keeps the connection while the computer is reachable – even in standby, no battery settings needed. Once it’s gone, MeshUp sleeps again; the computer wakes your phone via push when it needs it.</string>
     <string name="desktop_link_keep_text_no_push">Keeps the connection while the computer is reachable – even in standby, no battery settings needed. Without push, MeshUp stays active for this with a discreet notification and looks for the computer less and less often while it’s gone – for one day at most.</string>
     <!-- Push an, aber der Computer hat die aktuelle Adresse nicht (nie mit Push verbunden oder Adresse seitdem neu) -->
     <string name="desktop_link_needs_push">This computer doesn’t know your current push address yet – start MeshUp on the computer once while MeshUp is open here, so it can wake your phone.</string>
-    <!-- %1$d = minutes -->
-    <string name="desktop_link_needs_push_wait">Until then, MeshUp waits for it at most %1$d minutes after the last contact and then sleeps.</string>
     <string name="desktop_link_push_hint">Push is on: while MeshUp sleeps, your computer wakes your phone when it needs it.</string>
     <string name="desktop_link_notification">Connected to computer</string>
     <string name="desktop_link_notification_connecting">Connecting to “%1$s” …</string>
