@@ -276,6 +276,12 @@
  *      {action: draft | saveDraft} (Entwurf des Handys), {action: block, key}; timeline nimmt query (Suche), boost nimmt
  *      comment (am Beitrag comment); am Video ready/size und an den Antworten autoplay (Video läuft in der Karte). Ältere
  *      Handys: nichts davon – Anfragen nur melden, Teilen ohne Kommentar, Videos nur im Vollbild
+ *  65  Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität: am Beitrag poll {options, endsAt, counts, total, myVote,
+ *      ended}, „feed“ {action: vote, author, post, option} (null nimmt die Stimme zurück), send nimmt poll {options, days};
+ *      {action: schedule, text, at, uploads, mentions, poll, trimStartMs, trimEndMs} (→ scheduled), {action: scheduled}
+ *      (Liste, auch an author beim eigenen Konto, mit exactAlarms), {action: cancelScheduled | postScheduled, scheduled};
+ *      prefs/setPrefs kennen hqPhotos, an Fotos full {ready, size} – die Datei per „fileInfo“/„fileChunk“/„download“ mit
+ *      feed und photo. Ältere Handys: nichts davon – eine Umfrage steht als Text da, ein Foto als Vorschau
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -285,7 +291,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 64;
+  const API_LEVEL = 65;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -523,6 +529,12 @@
     feedBlock: 64,
     // fertig geladene Videos laufen stumm in der Karte (ready/size am Video, autoplay).
     feedInlineVideo: 64,
+    // Feed, Stufe 65 – Umfragen: anzeigen, abstimmen (vote) und beim Verfassen anlegen (poll an send),
+    feedPolls: 65,
+    // geplante Beiträge: „Später posten“ (schedule) und die Liste „Geplant“ im eigenen Feed (scheduled, cancelScheduled, postScheduled),
+    feedSchedule: 65,
+    // Fotos in hoher Qualität: der Schalter (hqPhotos an prefs/setPrefs) und die volle Datei je Foto (full, photo an den Datei-Anfragen).
+    feedHqPhotos: 65,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

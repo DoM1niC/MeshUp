@@ -242,8 +242,19 @@ Was geht:
   Handys in „Neuer Beitrag“ (lädt, speichert beim Tippen und Schließen, Posten leert), **„… blockieren“** am Beitrag (mit
   Rückfrage) und **Videos in der Karte** (am Handy fertig geladen und „automatisch abspielen“ an: stumm in Schleife, bis
   20 MB; Klick → Player mit Ton). Handys mit Stufe 63: nichts davon (phonecompat.js `feedRequests`, `feedFollowLink`,
-  `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Noch nicht am Computer:
-  geplante Beiträge, Umfragen (ein Beitrag mit Umfrage erscheint als Text), Fotos in hoher Qualität (dort die Vorschau). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
+  `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). **Ab Stufe 65:**
+  **Umfragen** (in der Karte je Antwort eine Zeile mit Balken, Prozent und Zahl; abstimmen, ändern, noch einmal anklicken
+  nimmt die Stimme zurück, „Umfrage beendet“ sperrt – auch an geteilten Abbildern; in „Neuer Beitrag“ das Umfrage-Symbol:
+  2 bis 6 Antworten, Laufzeit 1/3/7 Tage oder ohne Ende, die Frage ist der Text), **geplante Beiträge** (Uhr in „Neuer
+  Beitrag“ → „Später posten“: in 1 Stunde, heute 20 Uhr, morgen 8 Uhr, in 24 Stunden oder Datum und Uhrzeit mit dem Dialog
+  der geplanten Nachrichten; Text, Fotos, Video bzw. GIF, Umfrage – das Handy kopiert die Uploads und postet zum Zeitpunkt,
+  auch ohne Computer; im eigenen Feed die Liste „Geplant“ mit Zeit, Vorschaubild, „Jetzt posten“ und „Löschen“) und **Fotos
+  in hoher Qualität** (Schalter unter Feed-Einstellungen → Medien mit demselben Hinweis wie in der App; beim Posten vom
+  Computer gilt die Einstellung des Handys; Karte und Vollbild zeigen die volle Datei, sobald das Handy sie hat – in der
+  Karte von selbst bis 8 MB –, sonst die Vorschau mit „Vorschau“ an der Kachel bzw. „Volle Qualität lädt …“ im Vollbild,
+  das das Laden am Handy anstößt). Handys mit Stufe 64: nichts davon – eine Umfrage steht als Text da, ein Foto als
+  Vorschau (phonecompat.js `feedPolls`, `feedSchedule`, `feedHqPhotos`). Nicht am Computer: geplante Beiträge nachträglich
+  bearbeiten (auch in der App nicht), wer wie gestimmt hat. E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -901,8 +912,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
-node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 bis 64): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Entwurf, Blockieren, Video in der Karte, ältere App (Ports 47562, 9562)
-node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung, Video in der Karte, Suche, QR-Code zum „Folge mir“-Link, Einstellungen, Entwurf, Blockieren, Folge-Anfrage (Ports 47492, 9392; frischer --dir, sonst ist der Browser schon gekoppelt)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 bis 65): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Entwurf, Blockieren, Video in der Karte, Umfragen, „Später posten“ und „Geplant“, Fotos in hoher Qualität, ältere App (Ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung, Video in der Karte, Suche, QR-Code zum „Folge mir“-Link, Einstellungen, Entwurf, Blockieren, Folge-Anfrage, Umfrage, Planen mit Foto, Foto in hoher Qualität als Blob (Ports 47492, 9392; frischer --dir, sonst ist der Browser schon gekoppelt)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
@@ -1211,7 +1222,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `feed`). Ereignis „feedNotice“ `{kind: follow|request|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
     nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
     (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
-  - Stufe 64 (aktuell): Feed – was die App schon konnte, wieder nur Aktionen und Felder von „feed“: `answerRequest`
+  - Stufe 64: Feed – was die App schon konnte, wieder nur Aktionen und Felder von „feed“: `answerRequest`
     (`key`, `accept` → `{}`; `people` nennt dazu `requests`, Personen `requestAt`, `timeline` und der eigene `author` die Zahl
     `requests`), `followLink` (→ `{link}`: Kontaktkarte mit `f=1`), `prefs` und `setPrefs` (`keepDays`, `autoplayVideos`,
     `notifyFollowers`, `notifyComments`, `notifyReactions`, `notifyMentions` → `{prefs, keepChoices, policy}`; `keepDays` nur
@@ -1222,6 +1233,18 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     (`text-qr` im Hauptprozess, im Browser `textQr` mit der nachgeladenen Bibliothek). Ältere Handys: der Computer bietet
     nichts davon an (phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`, `feedBoostComment`,
     `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder
+  - Stufe 65 (aktuell): Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität, wieder nur Aktionen und Felder von
+    „feed“: am Beitrag `poll` (`{options, endsAt, counts, total, myVote, ended}`, `myVote` −1 = keine Stimme), `vote`
+    (`author`, `post`, `option` – `null` nimmt die Stimme zurück → `{changed}`; ohne Umfrage NOT_ALLOWED), `send` nimmt
+    `poll` (`{options, days}`: 2 bis 6 Antworten, `days` 1, 3, 7 oder 0 = ohne Ende; nur mit Text, nicht an Kommentaren);
+    `schedule` (`text`, `at`, `uploads`, `mentions`, `poll`, `trimStartMs`/`trimEndMs` → `{scheduled}`), `scheduled`
+    (→ `{scheduled: [{id, at, text, images, video, gif, poll, pollDays, thumbId, failed}], exactAlarms}` – dieselbe Liste
+    nennt `author` beim eigenen Konto), `cancelScheduled` und `postScheduled` (`scheduled`); `prefs`/`setPrefs` kennen
+    `hqPhotos`; an jedem Foto `full` (`{ready, size}` – die Datei in voller Qualität, per „fileInfo“/„fileChunk“/„download“
+    mit `feed: "<Konto>/<ID>"` und `photo: <Nummer ab 0>`). Das Ereignis „feed“ kommt auch bei geänderten geplanten
+    Beiträgen. Mit Fotos bzw. Video lädt der Computer erst hoch (`feed-post` im Hauptprozess, im Browser `feedPost`: mit
+    `at` wird geplant statt gepostet). Ältere Handys: der Computer bietet nichts davon an (phonecompat.js `feedPolls`,
+    `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

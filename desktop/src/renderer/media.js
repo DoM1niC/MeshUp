@@ -484,8 +484,9 @@ function openViewer(messageId, source = null) {
     pauseCustom();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
-    // Eigener Eintrag statt einer Nachricht (Feed, feed.js): custom = {title, time, load() → Adresse | video() → Element,
-    // save(), copy()} – dieselbe Ansicht, dasselbe Blättern.
+    // Eigener Eintrag statt einer Nachricht (Feed, feed.js): custom = {title, time, load() → Adresse | video() → Element |
+    // view(still) → Element (Foto, das sich selbst füllt – etwa erst Vorschau, dann die volle Datei; still() = wird noch
+    // gezeigt), save(), copy()} – dieselbe Ansicht, dasselbe Blättern.
     if (m.custom) {
       const c = m.custom;
       const run = (fn, done) => () => Promise.resolve().then(fn).then(() => done && toast(done)).catch((err) => toast(errorText(err)));
@@ -498,6 +499,10 @@ function openViewer(messageId, source = null) {
       );
       if (c.video) {
         body.replaceChildren(c.video());
+        return;
+      }
+      if (c.view) {
+        body.replaceChildren(c.view(() => current === m));
         return;
       }
       const img = h('img', { alt: '' });

@@ -233,9 +233,23 @@ What works:
   `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Protocol: “feed” actions
   `answerRequest` `{key, accept}`, `followLink`, `prefs`/`setPrefs`, `draft`/`saveDraft`, `block` `{key}`; `timeline` takes
   `query`, `boost` takes `comment`; `people` lists `requests`, posts carry `comment` and `video.ready`/`size`, replies carry
-  `autoplay`. Not yet on the computer: scheduled posts, polls (a post with a poll shows as text), high-quality photos (the preview
-  there). E2E: `tools/feed-e2e.js`, in the browser
-  `tools/feed-web-e2e.js`
+  `autoplay`. **From level 65:** **polls** (in the card one row per option with bar, percentage and count; vote, change,
+  click again to take the vote back, “Poll ended” locks the rows – also on shared copies; in “New post” the poll icon: 2 to
+  6 options, duration 1/3/7 days or no end, the question is the text), **scheduled posts** (clock in “New post” → “Post
+  later”: in 1 hour, tonight at 8 pm, tomorrow at 8 am, in 24 hours, or date and time with the dialog of scheduled
+  messages; text, photos, video or GIF, poll – the phone copies the uploads and posts at that time, even without the
+  computer; in your own feed the list “Scheduled” with time, thumbnail, “Post now” and “Delete”) and **high-quality photos**
+  (switch under Feed settings → Media with the same note as in the app; when posting from the computer the phone's
+  setting applies; card and full view show the full file once the phone has it – in the card automatically up to 8 MB –,
+  otherwise the preview with “Preview” on the tile or “Loading full quality…” in the full view, which makes the phone
+  fetch it). Phones at level 64: none of this – a poll shows as text, a photo as its preview (phonecompat.js `feedPolls`,
+  `feedSchedule`, `feedHqPhotos`). Protocol: posts carry `poll` `{options, endsAt, counts, total, myVote, ended}`; “feed”
+  actions `vote` `{author, post, option}` (`null` takes the vote back), `schedule` `{text, at, uploads, mentions, poll,
+  trimStartMs, trimEndMs}`, `scheduled` (also listed by `author` for your own account, with `exactAlarms`),
+  `cancelScheduled`/`postScheduled` `{scheduled}`; `send` takes `poll` `{options, days}`; `prefs`/`setPrefs` know
+  `hqPhotos`; photos carry `full` `{ready, size}`, fetched via “fileInfo”/“fileChunk”/“download” with `feed` and `photo`
+  (index). Not on the computer: editing a scheduled post afterwards (not in the app either), who voted for what. E2E:
+  `tools/feed-e2e.js`, in the browser `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per
   network (with the number of communities with unread items; the chip stays remembered in localStorage), searched with folding
@@ -899,8 +913,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # request live location: share, confirm on the phone, decline, expiry, older app (ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # notifications with a round profile picture, no backlog, one per message, read on the phone → closed and counter 0, blue check marks of own messages (ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # status quote opens the status (ports 47565, 9423)
-node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (levels 62 to 64): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, editing, mentions, GIF, trimming a video (needs ffmpeg), notifications, search, follow requests, “Follow me” link, settings, share with comment, draft, blocking, video in the card, older app (ports 47562, 9562)
-node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # feed in the browser: web build under the CSP via a local mesh node (ports 47492, 9392)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (levels 62 to 65): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, editing, mentions, GIF, trimming a video (needs ffmpeg), notifications, search, follow requests, “Follow me” link, settings, share with comment, draft, blocking, video in the card, polls, “Post later” and “Scheduled”, high-quality photos, older app (ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # feed in the browser: web build under the CSP via a local mesh node, incl. poll, scheduling with a photo, high-quality photo as blob (ports 47492, 9392; fresh --dir, otherwise the browser is already paired)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # status: sound and saving; readable on light content – white photo and video with gradient and shadow, light text statuses with dark font and dark icons (ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # status editor (level 40): text with highlight, emoji, sticker, drawing, dragging/mouse wheel/handles, keyboard, video, overlays/strokes on storyPost, level 39 locked; overview with rings and chips, viewer – images light/dark (ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # contacts and events as cards, save, open (ports 47555, 9413)

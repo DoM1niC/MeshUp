@@ -27,7 +27,7 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
- * Mit --api 64 --feed der Feed (DemoFeed; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Mit --api 65 --feed der Feed (DemoFeed; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
  *
@@ -1245,12 +1245,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'fileChunk':
       case 'download': {
         // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy.
-        const d = req.feed != null ? feed?.file(req.feed) : req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
+        // Stufe 65: mit photo ein Foto des Beitrags in hoher Qualität (DemoFeed.photos) – das kann am Handy selbst noch laden.
+        const d = req.feed != null ? feed?.file(req.feed, req.photo) : req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
         if (!d) throw new Error('Nur auf dem Handy verfügbar');
-        if (req.t === 'download') return {};
+        const loading = d.ready === false;
+        if (req.t === 'download') {
+          if (loading) d.wanted = true;
+          return {};
+        }
         const chunkSize = chunkSizeFor(d.bytes.length);
         const chunks = Math.max(1, Math.ceil(d.bytes.length / chunkSize));
-        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize, chunks, have: chunks, complete: true, wanted: false };
+        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize, chunks, have: loading ? 0 : chunks, complete: !loading, wanted: !!d.wanted };
+        if (loading) throw coded('Die Datei ist noch nicht vollständig auf dem Handy', 'FILE_INCOMPLETE');
         const index = Number(req.index) || 0;
         if (index < 0 || index >= chunks) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
         return { index, data: d.bytes.subarray(index * chunkSize, (index + 1) * chunkSize).toString('base64') };
@@ -2556,6 +2562,11 @@ function demoFiles(dir, onChange) {
  * sie), „followLink“, „timeline“ mit query, „prefs“/„setPrefs“, „boost“ mit comment, „draft“/„saveDraft“, „block“; am Video
  * ready und size (das Beispielvideo p2 gilt als noch nicht geladen, selbst gepostete liegen ganz vor), autoplay an den
  * Antworten.
+ * Stufe 65: Umfragen (poll am Beitrag, „vote“, poll an „send“ – arrive({… poll: {options, counts, endsAt, myVote}}) legt eine
+ * an), geplante Beiträge („schedule“, „scheduled“ – auch an „author“ beim eigenen Konto –, „cancelScheduled“,
+ * „postScheduled“; runDue() postet Fälliges wie der Wecker des Handys) und Fotos in hoher Qualität (hqPhotos an
+ * „prefs“/„setPrefs“; ist es an, tragen selbst gepostete Fotos full und kommen als Datei mit feed + photo; addHqPhoto legt
+ * eine fremde Datei an, die am Handy noch lädt – photoArrived lässt sie ankommen).
  */
 class DemoFeed {
   static ME = 'ab'.repeat(32);
@@ -2579,9 +2590,14 @@ class DemoFeed {
     /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
     this.policy = 'everyone';
     /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden; 64: Anfragen, Suche, Einstellungen …). */
-    this.api = 64;
-    /** Stufe 64: Einstellungen des Feeds (FeedPrefs), Entwurf, Blockierte. */
-    this.prefs = { keepDays: 90, autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true };
+    this.api = 65;
+    /** Stufe 64: Einstellungen des Feeds (FeedPrefs), Entwurf, Blockierte. Stufe 65: hqPhotos („Fotos in hoher Qualität“). */
+    this.prefs = { keepDays: 90, autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false };
+    /** Stufe 65: Dateien der Fotos in hoher Qualität ("<Konto>/<ID>#<Nummer>" → {bytes, mime, name, ready, wanted}). */
+    this.photos = new Map();
+    /** Stufe 65: geplante Beiträge ({id, at, text, files, video, gif, trim, mentions, poll, thumb, failed}); „Wecker und Erinnerungen“ erlaubt? */
+    this.scheduled = [];
+    this.exactAlarms = true;
     this.draft = '';
     this.blocked = new Set();
     this.fresh = 2;
@@ -2645,6 +2661,104 @@ class DemoFeed {
     return { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null, ...(this.api >= 64 ? { ready: !!file && p.video.ready !== false, size: file ? file.bytes.length : 0 } : {}) };
   }
 
+  /** Stufe 65: Umfrage wie DesktopFeeds.pollJson – oder null. */
+  pollJson(p) {
+    const q = p.reply ? null : p.poll;
+    if (!q) return null;
+    const counts = q.options.map((_, i) => Math.max(0, q.counts?.[i] || 0));
+    return { options: [...q.options], endsAt: q.endsAt || 0, counts, total: counts.reduce((a, b) => a + b, 0), myVote: Number.isInteger(q.myVote) ? q.myVote : -1, ended: q.endsAt > 0 && q.endsAt <= Date.now() };
+  }
+
+  /** Stufe 65: Umfrage eines neuen Beitrags wie DesktopFeeds.pollOf + Feeds.newPoll: {options, days} | null (keine) – Unsinn wirft BAD_REQUEST. */
+  pollDraft(req) {
+    if (req.poll == null) return null;
+    const bad = coded('Ungültige Anfrage', 'BAD_REQUEST');
+    if (this.api < 65) return null;
+    if (typeof req.poll !== 'object' || !Array.isArray(req.poll.options) || req.poll.options.some((o) => typeof o !== 'string')) throw bad;
+    const options = req.poll.options.map((o) => o.replace(/[\r\n]/g, ' ').trim().slice(0, 80).trim()).filter(Boolean);
+    const days = req.poll.days ?? 0;
+    if (options.length < 2 || options.length > 6 || ![1, 3, 7, 0].includes(days)) throw bad;
+    return { options, days };
+  }
+
+  /** Stufe 65: Liste „Geplant“ wie DesktopFeeds.scheduledJson, der nächste zuerst. */
+  scheduledJson() {
+    return [...this.scheduled]
+      .sort((a, b) => a.at - b.at)
+      .map((s) => ({ id: s.id, at: s.at, text: s.text, images: s.video || s.gif ? 0 : s.files.length, video: !!s.video, gif: !!s.gif, poll: s.poll ? [...s.poll.options] : [], pollDays: s.poll?.days || 0, thumbId: s.thumb, failed: !!s.failed }));
+  }
+
+  /** Stufe 65: Fälliges posten wie der Wecker des Handys (ScheduledMessages) – liefert die Zahl. */
+  runDue(now = Date.now()) {
+    const due = this.scheduled.filter((s) => s.at <= now && !s.failed);
+    for (const s of due) this.postScheduled(s);
+    if (due.length) this.changed();
+    return due.length;
+  }
+
+  postScheduled(s) {
+    this.scheduled = this.scheduled.filter((x) => x !== s);
+    if (s.thumb) this.images.delete(s.thumb);
+    return this.publish({ text: s.text || null, files: s.files, video: s.video, gif: s.gif, trim: s.trim, mentions: s.mentions, poll: s.poll });
+  }
+
+  /** Stufe 65: fremdes Foto in hoher Qualität – die Datei zu Foto index des Beitrags; ready false = lädt am Handy noch. */
+  addHqPhoto(author, id, index, bytes, ready = true) {
+    this.photos.set(`${author}/${id}#${index}`, { bytes, mime: 'image/png', name: `Feed_${id}_${index + 1}.png`, ready, wanted: false });
+  }
+
+  /** Stufe 65: Die Datei ist am Handy angekommen – Ereignis „feed“. */
+  photoArrived(author, id, index) {
+    const f = this.photos.get(`${author}/${id}#${index}`);
+    if (f) f.ready = true;
+    this.changed();
+  }
+
+  /**
+   * Neuen eigenen Beitrag anlegen („send“ bzw. ein geplanter, der fällig ist): files = [{bytes, mime}], video/gif = die eine
+   * Datei ist ein Video bzw. GIF. Liefert die ID.
+   */
+  publish({ text, files, video, gif, trim = null, mentions = [], poll = null, reply = null, quote = null }) {
+    const F = DemoFeed;
+    const id = `n${++this.seq}`;
+    const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply, quote: reply ? quote : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
+    if (trim) post.trim = trim;
+    if (this.api >= 63) post.mentions = mentions;
+    // Stufe 65: Das Ende der Umfrage zählt ab dem Posten.
+    if (poll) post.poll = { options: poll.options, endsAt: poll.days > 0 ? Date.now() + poll.days * 86400000 : 0, counts: poll.options.map(() => 0), myVote: -1 };
+    if (gif) {
+      post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
+      this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
+    } else if (video) {
+      post.video = { ms: trim ? trim.endMs - trim.startMs : 5000, w: 640, h: 360, thumb: null };
+      this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'video/mp4', name: `Feed_${id}.mp4` });
+    } else {
+      post.images = files.map((f, i) => {
+        const image = `feed_${id}-${i + 1}-0123456789ab.jpg`;
+        this.images.set(image, f.bytes);
+        // Stufe 65, „Fotos in hoher Qualität“: jedes Foto dazu als eigene Datei (hier dieselben Bytes), die eigene liegt ganz vor.
+        if (this.api >= 65 && this.prefs.hqPhotos) this.photos.set(`${F.ME}/${id}#${i}`, { bytes: f.bytes, mime: 'image/jpeg', name: `Feed_${id}_${i + 1}.jpg`, ready: true, wanted: false });
+        return { id: image, w: 800, h: 600 };
+      });
+    }
+    this.posts.push(post);
+    if (reply) {
+      const parent = this.posts.find((p) => p.author === reply.author && p.id === reply.id);
+      if (parent) parent.replies++;
+    }
+    return id;
+  }
+
+  /** Hochgeladene Dateien einer Anfrage (uploads) abholen: [{name, bytes, mime}] – unvollständig wirft UPLOAD. */
+  takeUploads(ups) {
+    return ups.map((u) => {
+      const f = this.uploads.get(u.upload);
+      if (!f || (u.size != null && f.bytes.length !== u.size)) throw coded('Übertragung vom Computer unvollständig – bitte noch einmal', 'UPLOAD');
+      this.uploads.delete(u.upload);
+      return { ...f, mime: u.mime || null };
+    });
+  }
+
   /** Offene Folge-Anfragen, neueste zuerst (FeedLists.requests). */
   openRequests() {
     return [...this.people].filter(([, s]) => s.requestAt > 0 && !s.follower).sort((a, b) => b[1].requestAt - a[1].requestAt).map(([k]) => k);
@@ -2671,7 +2785,13 @@ class DemoFeed {
       mine: p.author === F.ME,
       at: p.at,
       text: p.text,
-      images: p.images,
+      // Stufe 65: full = die Datei in voller Qualität (ready: liegt am Handy ganz vor) – null: nur die Vorschau.
+      images: this.api >= 65
+        ? p.images.map((img, i) => {
+            const f = this.photos.get(`${p.author}/${p.id}#${i}`);
+            return { ...img, full: f ? { ready: f.ready !== false, size: f.bytes.length } : null };
+          })
+        : p.images,
       video: p.video ? { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null } : null,
       link: p.link ? { url: p.link.url, title: p.link.title, description: p.link.description, imageId: p.link.image?.id ?? null } : null,
       reply: p.reply,
@@ -2696,6 +2816,8 @@ class DemoFeed {
         : {}),
       // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag.
       ...(this.api >= 64 ? { comment: p.boost && p.comment ? p.comment : null } : {}),
+      // Stufe 65: Umfrage.
+      ...(this.api >= 65 ? { poll: this.pollJson(p) } : {}),
     };
   }
 
@@ -2750,8 +2872,9 @@ class DemoFeed {
     return { mime: 'image/png', data: data.toString('base64') };
   }
 
-  /** Video eines Beitrags für „fileInfo“/„fileChunk“ (feed: "<Konto>/<ID>"). */
-  file(ref) {
+  /** Video eines Beitrags für „fileInfo“/„fileChunk“ (feed: "<Konto>/<ID>") – mit photo (Stufe 65) eins seiner Fotos in hoher Qualität. */
+  file(ref, photo = null) {
+    if (photo != null) return (this.api >= 65 && this.photos.get(`${ref}#${photo}`)) || null;
     return this.videos.get(String(ref)) || null;
   }
 
@@ -2792,6 +2915,8 @@ class DemoFeed {
         return {
           person: this.person(req.key), ...this.page(list, req), followers: mine ? states.filter((s) => s.follower).length : null, following: mine ? states.filter((s) => s.following).length : null,
           ...(this.api >= 64 ? { requests: mine ? this.openRequests().length : null, autoplay: this.prefs.autoplayVideos } : {}),
+          // Stufe 65: Liste „Geplant“ im eigenen Feed.
+          ...(this.api >= 65 ? { scheduled: mine ? this.scheduledJson() : null, exactAlarms: mine ? this.exactAlarms : null } : {}),
         };
       }
       case 'post': {
@@ -2814,43 +2939,90 @@ class DemoFeed {
         const ups = Array.isArray(req.uploads) ? req.uploads : [];
         if (ups.length > 4) throw bad();
         if (!text && !ups.length) throw coded('Kein Text', 'NO_TEXT');
-        const id = `n${++this.seq}`;
-        const files = ups.map((u) => {
-          const f = this.uploads.get(u.upload);
-          if (!f || (u.size != null && f.bytes.length !== u.size)) throw coded('Übertragung vom Computer unvollständig – bitte noch einmal', 'UPLOAD');
-          this.uploads.delete(u.upload);
-          return { ...f, mime: u.mime || null };
-        });
+        // Stufe 65: Umfrage – nur mit Text (ihrer Frage) und nicht an einem Kommentar.
+        const poll = this.pollDraft(req);
+        if (poll && req.reply) throw bad();
+        if (poll && !text) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
         const video = files.length === 1 && /^video\//.test(files[0].mime || '');
-        const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply: req.reply || null, quote: req.reply ? req.quote || null : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
         // Stufe 63: eine einzelne GIF-Datei unverändert (FeedRepository.postGif); Erwähnungen nur von Followern; Zuschnitt nur
         // an einem Video.
         const gif = this.api >= 63 && files.length === 1 && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
         if (this.api >= 63 && (req.trimStartMs != null || req.trimEndMs != null)) {
           if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
-          post.trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
         }
-        if (this.api >= 63) post.mentions = this.mentionsOf(text, req.mentions);
-        if (gif) {
-          post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
-          this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
-        } else if (video) {
-          post.video = { ms: post.trim ? post.trim.endMs - post.trim.startMs : 5000, w: 640, h: 360, thumb: null };
-          this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'video/mp4', name: `Feed_${id}.mp4` });
-        } else {
-          post.images = files.map((f, i) => {
-            const image = `feed_${id}-${i + 1}-0123456789ab.jpg`;
-            this.images.set(image, f.bytes);
-            return { id: image, w: 800, h: 600 };
-          });
-        }
-        this.posts.push(post);
-        if (req.reply) {
-          const parent = this.posts.find((p) => p.author === req.reply.author && p.id === req.reply.id);
-          if (parent) parent.replies++;
-        }
+        const id = this.publish({ text, files, video, gif, trim, mentions: this.mentionsOf(text, req.mentions), poll, reply: req.reply || null, quote: req.quote || null });
         this.changed();
         return { post: id };
+      }
+      // ---- Stufe 65
+      case 'vote': {
+        if (this.api < 65) throw bad();
+        const p = original(postOf());
+        const option = req.option ?? null;
+        if (option !== null && (!Number.isInteger(option) || option < 0 || option >= 6)) throw bad();
+        if (!p.poll || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        if (option !== null && option >= p.poll.options.length) throw bad();
+        const next = option ?? -1;
+        // Wie FeedRepository.vote: nach dem Ende bzw. ohne Änderung geschieht nichts.
+        if ((p.poll.endsAt > 0 && p.poll.endsAt <= Date.now()) || p.poll.myVote === next) return { changed: false };
+        const counts = p.poll.options.map((_, i) => Math.max(0, (p.poll.counts?.[i] || 0) - (i === p.poll.myVote ? 1 : 0) + (i === next ? 1 : 0)));
+        const poll = { ...p.poll, counts, myVote: next };
+        // Am Beitrag und an seinen geteilten Abbildern (FeedDao.setVote).
+        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) x.poll = poll;
+        this.changed();
+        return { changed: true };
+      }
+      case 'schedule': {
+        if (this.api < 65) throw bad();
+        const at = Number(req.at);
+        if (!(at > Date.now()) || at - Date.now() > 366 * 86400000) throw coded('Bitte einen Zeitpunkt in der Zukunft wählen (höchstens ein Jahr im Voraus).', 'FAILED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (req.reply || ups.length > 4) throw bad();
+        const poll = this.pollDraft(req);
+        if (!text && (poll || !ups.length)) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        const gif = files.length === 1 && !video && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
+        if (req.trimStartMs != null || req.trimEndMs != null) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        const id = `s${++this.seq}`;
+        // Vorschaubild des ersten Fotos (ScheduledFiles.thumbOf) – hier das Foto selbst.
+        let thumb = null;
+        if (files.length && !video && !gif) {
+          thumb = `thumb-${id}.jpg`;
+          this.images.set(thumb, files[0].bytes);
+        }
+        this.scheduled.push({ id, at, text: text || '', files, video, gif, trim, mentions: this.mentionsOf(text, req.mentions), poll, thumb, failed: false });
+        this.changed();
+        return { scheduled: id };
+      }
+      case 'scheduled':
+        if (this.api < 65) throw bad();
+        return { scheduled: this.scheduledJson(), exactAlarms: this.exactAlarms };
+      case 'cancelScheduled': {
+        if (this.api < 65 || typeof req.scheduled !== 'string') throw bad();
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        if (s) {
+          this.scheduled = this.scheduled.filter((x) => x !== s);
+          if (s.thumb) this.images.delete(s.thumb);
+          this.changed();
+        }
+        return {};
+      }
+      case 'postScheduled': {
+        if (this.api < 65 || typeof req.scheduled !== 'string') throw bad();
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        if (!s) throw coded('Senden fehlgeschlagen', 'SEND_FAILED');
+        this.postScheduled(s);
+        this.changed();
+        return {};
       }
       case 'react': {
         const p = original(postOf());
@@ -2977,7 +3149,8 @@ class DemoFeed {
             if (![30, 90, 365, 0].includes(req.keepDays)) throw bad();
             next.keepDays = req.keepDays;
           }
-          for (const f of ['autoplayVideos', 'notifyFollowers', 'notifyComments', 'notifyReactions', 'notifyMentions']) {
+          // Stufe 65: hqPhotos – ältere Handys überlesen es.
+          for (const f of ['autoplayVideos', 'notifyFollowers', 'notifyComments', 'notifyReactions', 'notifyMentions', ...(this.api >= 65 ? ['hqPhotos'] : [])]) {
             if (req[f] == null) continue;
             if (typeof req[f] !== 'boolean') throw bad();
             next[f] = req[f];
@@ -2985,7 +3158,8 @@ class DemoFeed {
           this.prefs = next;
           this.changed();
         }
-        return { prefs: { ...this.prefs }, keepChoices: [30, 90, 365, 0], policy: this.policy };
+        const { hqPhotos, ...older } = this.prefs;
+        return { prefs: this.api >= 65 ? { ...older, hqPhotos } : older, keepChoices: [30, 90, 365, 0], policy: this.policy };
       }
       case 'draft':
         if (this.api < 64) throw bad();

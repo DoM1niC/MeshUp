@@ -565,6 +565,12 @@ function trimOf(it) {
   return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
 }
 
+/** Umfrage an einem Feed-Beitrag (Stufe 65: poll {options, days}) – nur eine Liste von Texten; die Regeln prüft das Handy. */
+function feedPollOf(poll) {
+  const options = Array.isArray(poll?.options) ? poll.options.filter((o) => typeof o === 'string').slice(0, 6) : [];
+  return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0 } } : {};
+}
+
 /** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
 function mentionsOf(it) {
   const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === 'string') : [];
@@ -700,7 +706,8 @@ function wireFiles() {
     const svg = await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   });
-  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs }) => {
+  // Stufe 65: poll = Umfrage am Beitrag; mit at wird der Beitrag für diesen Zeitpunkt geplant („schedule“) statt gepostet.
+  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at }) => {
     const session = phone();
     const items = (Array.isArray(list) ? list : []).slice(0, 4);
     const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
@@ -714,7 +721,9 @@ function wireFiles() {
       uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
     }
     transferEvent({ feed: true, kind: 'upload', done: true });
-    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);
+    const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };
+    if (at != null) return session.request('feed', { action: 'schedule', text: text || null, at: Number(at), uploads, ...more }, 300000);
+    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...more }, 300000);
   });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.

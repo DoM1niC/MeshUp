@@ -6,7 +6,7 @@ Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
 Benachrichtigungen, seit Stufe 64 mit Folge-Anfragen, „Folge mir“-Link, Suche, Einstellungen, Teilen mit Kommentar, Entwurf,
-Blockieren und Videos in der Karte); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
+Blockieren und Videos in der Karte, seit Stufe 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
 Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedVote, FeedDelete, FeedStats, FeedEdit, FeedOwn),
@@ -225,10 +225,10 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | Anfrage `{t: "feed", action, …}` | Was sie tut |
 |---|---|
 | `timeline` `{limit?, beforeAt?, beforeId?, tag?, query?}` | Zeitleiste seitenweise (30, höchstens 100), `tag` filtert, `query` (Stufe 64) sucht im Text – beides fragt die Datenbank (`FeedRepository.observeFiltered`); dazu `tags` (die 12 häufigsten), `new` und ab Stufe 64 `requests` (Zahl offener Folge-Anfragen) |
-| `author` `{key, limit?, beforeAt?, beforeId?}` | Beiträge eines Kontos, `person`, beim eigenen `followers`/`following` |
+| `author` `{key, limit?, beforeAt?, beforeId?}` | Beiträge eines Kontos, `person`, beim eigenen `followers`/`following` – ab Stufe 65 dort auch `scheduled` (Liste „Geplant“) und `exactAlarms` |
 | `post` `{author, post}` | ein Beitrag (oder ein Abbild davon) samt Kommentaren – oder `found: false` mit `person` |
 | `people` | `following`, `followers`, `suggestions` (Kontakte), `muted` – ab Stufe 64 `requests` (offene Folge-Anfragen, neueste zuerst) |
-| `send` `{text?, uploads?, reply?, quote?}` | Beitrag bzw. Kommentar/Antwort; bis zu vier Fotos oder ein Video (vorher „upload“) |
+| `send` `{text?, uploads?, reply?, quote?, poll?}` | Beitrag bzw. Kommentar/Antwort; bis zu vier Fotos oder ein Video (vorher „upload“); ab Stufe 65 `poll` `{options, days}` (Umfrage – nur mit Text, nicht an Kommentaren) |
 | `react` `{author, post, emoji}` | Reaktion setzen, `emoji: null` nimmt sie zurück |
 | `boost` `{author, post, comment?}` · `delete` `{post, author?}` | Im Feed teilen (ab Stufe 64 mit eigenem Text `comment`) · löschen (mit `author` ein fremder Kommentar unter einem eigenen Beitrag) |
 | `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
@@ -239,18 +239,24 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `mentionable` (Stufe 63) | `people`: wen ich erwähnen kann – meine Follower, ohne Blockierte |
 | `answerRequest` `{key, accept}` (Stufe 64) | offene Folge-Anfrage annehmen bzw. ablehnen (`FeedRepository.answerRequest`) |
 | `followLink` (Stufe 64) | `link`: mein „Folge mir“-Link (Kontaktkarte `meshup://add?…&f=1`) |
-| `prefs` · `setPrefs` `{keepDays?, autoplayVideos?, notifyFollowers?, notifyComments?, notifyReactions?, notifyMentions?}` (Stufe 64) | Einstellungen des Feeds am Handy (`FeedPrefs`): `prefs`, `keepChoices`, `policy`; `setPrefs` ändert nur die genannten Felder (`keepDays` nur aus `keepChoices`, sonst BAD_REQUEST) |
+| `prefs` · `setPrefs` `{keepDays?, autoplayVideos?, notifyFollowers?, notifyComments?, notifyReactions?, notifyMentions?, hqPhotos?}` (Stufe 64) | Einstellungen des Feeds am Handy (`FeedPrefs`): `prefs`, `keepChoices`, `policy`; `setPrefs` ändert nur die genannten Felder (`keepDays` nur aus `keepChoices`, sonst BAD_REQUEST); `hqPhotos` („Fotos in hoher Qualität“) ab Stufe 65 |
 | `draft` · `saveDraft` `{text}` (Stufe 64) | der angefangene neue Beitrag des Handys (`text`; leer = keiner) |
 | `block` `{key}` (Stufe 64) | Konto blockieren (`ChatRepository.setBlocked`; das eigene: NOT_ALLOWED) |
+| `vote` `{author, post, option}` (Stufe 65) | in der Umfrage abstimmen (`FeedRepository.vote`): Nummer der Antwort ab 0, `null` nimmt die Stimme zurück → `{changed}`; ohne Umfrage NOT_ALLOWED, nach dem Ende `changed: false` |
+| `schedule` `{text?, at, uploads?, mentions?, poll?, trimStartMs?, trimEndMs?}` (Stufe 65) | Beitrag für `at` planen (`FeedRepository.schedule`) → `{scheduled}`; Text, bis zu vier Fotos, ein Video bzw. GIF, Umfrage – kein Kommentar |
+| `scheduled` · `cancelScheduled` `{scheduled}` · `postScheduled` `{scheduled}` (Stufe 65) | Liste „Geplant“ (`{scheduled: [{id, at, text, images, video, gif, poll, pollDays, thumbId, failed}], exactAlarms}`) · löschen samt Kopien · „Jetzt posten“ (SEND_FAILED: gibt es nicht bzw. geht schon raus) |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
 `avatarId`, `mine`, `contact`, `at`, `text`, `images`, `video`, `link`, `reply`, `quote`, `boost`, `likes`, `replies`,
 `reactions`, `myReaction`, `canBoost`, `canDelete` – ab Stufe 63 dazu `canEdit`, `editedAt`, `mentions` (`[{id, start, length}]`,
 Bereiche im `text`) und `gif` (`{w, h, thumbId, size}` statt `video`, wenn die Datei des Beitrags ein GIF ist), ab Stufe 64
 `comment` (eigener Text des Teilenden an einem geteilten Beitrag) und am `video` `ready` (liegt am Handy ganz vor) und
-`size`; `timeline`, `author` und `post` nennen dazu `autoplay` („Videos automatisch abspielen“), Personen `requestAt`. Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
+`size`; `timeline`, `author` und `post` nennen dazu `autoplay` („Videos automatisch abspielen“), Personen `requestAt`. Ab
+Stufe 65 dazu `poll` (`{options, endsAt, counts, total, myVote, ended}` bzw. null; `myVote` −1 = keine Stimme) und an jedem
+Foto in `images` `full` (`{ready, size}` – die Datei in voller Qualität liegt am Handy ganz vor bzw. lädt noch; null: nur die
+Vorschau). Bilder (Fotos bzw. ihre Vorschauen, Vorschaubild eines Videos oder geplanten Beitrags, Bild der Linkvorschau) kommen per
 `{t: "feedMedia", image}`, das Video eines Beitrags über die vorhandenen Datei-Anfragen („fileInfo“, „fileChunk“, „download“)
-mit `feed: "<Konto>/<ID>"`.
+mit `feed: "<Konto>/<ID>"` – mit `photo: <Nummer ab 0>` daneben die volle Datei eines Fotos.
 
 Was am Computer und im Browser geht – wie in der App: Zeitleiste mit Hashtag-Chips, Beitragskarte (Fotos im Raster mit Vollbild
 zum Durchblättern, Video, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl – auch am eigenen Beitrag), Beitrag mit
@@ -316,17 +322,51 @@ zeigen ein GIF als Standbild.
 Handys mit Stufe 63 bieten nichts davon an (Anfragen meldet der Computer dann nur, geteilt wird ohne Kommentar, Videos laufen
 im Vollbild); Computer mit Stufe 63 überlesen die neuen Felder.
 
+**Seit Stufe 65** (`DesktopFeeds.PLAN_API`; phonecompat.js `feedPolls`, `feedSchedule`, `feedHqPhotos` – wieder nur Aktionen
+und Felder von „feed“), die drei Dinge, die bis dahin nur die App konnte:
+
+- **Umfragen:** In der Karte wie in der App (im Stil der Umfragen im Chat) je Antwort eine Zeile, die der Anteil füllt, mit
+  Prozent und Zahl; die eigene Wahl ist hervorgehoben, eine andere Antwort ersetzt sie, noch einmal anklicken nimmt sie
+  zurück (`vote`, `option: null`). Darunter die Zahl der Stimmen und „Endet: …“, nach Ablauf „Umfrage beendet“ (Zeilen
+  gesperrt). Auch an geteilten Abbildern – die Stimme gilt dem Original. Die eigene Wahl zählt sofort mit, bis das Handy
+  den Stand schickt. In „Neuer Beitrag“ das Umfrage-Symbol: 2 bis 6 Antworten (je 80 Zeichen), Laufzeit 1 Tag, 3 Tage,
+  7 Tage oder ohne Ende; ohne Text (die Frage) lässt sich nicht posten. Nicht an Kommentaren und nicht beim Bearbeiten.
+- **Geplante Beiträge:** Die Uhr in „Neuer Beitrag“ öffnet „Später posten“: Schnellwahl (in 1 Stunde, heute 20 Uhr – nur
+  solange das noch kommt –, morgen 8 Uhr, in 24 Stunden; nach der Uhr des Computers) oder „Datum und Uhrzeit wählen …“ mit
+  dem Dialog der geplanten Nachrichten (`extras.js` `scheduleDialog`). Planen lässt sich Text, bis zu vier Fotos, ein Video
+  (mit Ausschnitt) bzw. GIF und eine Umfrage (`schedule`; mit Dateien lädt der Computer erst hoch). Das Handy kopiert die
+  Uploads in seinen Speicher (`ScheduledFiles`) und postet zum Zeitpunkt über denselben Wecker wie in der App – auch wenn
+  dann kein Computer verbunden ist; verkleinert, umgewandelt und signiert wird erst dann. Im eigenen Feed steht die Liste
+  „Geplant“ (aus `author`): Zeitpunkt, Vorschaubild, Text, was dranhängt, „Jetzt posten“ (`postScheduled`) und „Löschen“
+  mit Rückfrage (`cancelScheduled`); ohne „Wecker und Erinnerungen“ am Handy der Hinweis „bis zu 10 Minuten später“. Was
+  am Handy geplant wurde, steht ebenso da. Der Entwurf des Handys wird nach dem Planen geleert wie nach dem Posten.
+- **Fotos in hoher Qualität:** Der Schalter steht in den Feed-Einstellungen unter „Medien“ mit demselben Hinweis wie in der
+  App (nur von Gerät zu Gerät, bis dahin die Vorschau). Beim Posten und Planen vom Computer gilt die Einstellung des
+  Handys – der Computer schickt dieselbe Anfrage wie sonst, das Handy bereitet Vorschau und Datei auf. Karte und Vollbild
+  zeigen die volle Datei, sobald das Handy sie ganz hat (`full.ready`; über die Datei-Anfragen mit `feed` + `photo`) – in
+  der Karte von selbst bis 8 MB (`MeshFeed.PHOTO_INLINE_MAX`), größere erst im Vollbild. Lädt sie am Handy noch, zeigt die
+  Kachel die Vorschau mit einem dezenten „Vorschau“; das Vollbild zeigt die Vorschau mit „Volle Qualität lädt …“, stößt
+  das Laden am Handy an (wie der Bildbetrachter der App) und fragt alle 3 s nach, höchstens 2 Minuten. „Speichern“ und
+  „Kopieren“ im Vollbild nehmen die volle Datei, wenn sie geladen ist, sonst die Vorschau.
+
+Handys mit Stufe 64 bieten nichts davon an (eine Umfrage steht dort als Text, ein Foto als Vorschau, die
+Feed-Einstellungen lassen „Fotos in hoher Qualität“ unberührt); Computer mit Stufe 64 überlesen die neuen Felder.
+
 Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); beim Posten
 eines Videos zeigt der Computer nur das Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der
 Benachrichtigung); Hinweise des Feeds, die eintreffen, während kein Computer verbunden ist, meldet nur das Handy; die
 Einstellung „Inhalte verbergen“ des Handys gilt nicht für den Computer (dort entscheidet „Vorschau“ unter Einstellungen →
 Benachrichtigungen); der „Folge mir“-Link lässt sich am Computer kopieren, nicht über das Teilen-Menü des Systems
 weitergeben; der Entwurf wird beim Tippen mit kurzer Verzögerung gespeichert – wer gleichzeitig am Handy und am Computer
-schreibt, behält den zuletzt gespeicherten Text; Videos über 20 MB laufen nicht von selbst in der Karte. Noch nur am Handy:
-Umfragen (Beiträge mit Umfrage erscheinen am Computer als Text), Fotos in hoher Qualität (am Computer die Vorschau) samt der
-Einstellung dazu – die Feed-Einstellungen am Computer lassen sie unberührt – und geplante Beiträge.
+schreibt, behält den zuletzt gespeicherten Text; Videos über 20 MB laufen nicht von selbst in der Karte. Bei Umfragen,
+geplanten Beiträgen und Fotos in hoher Qualität: Die Schnellwahl „Später posten“ rechnet mit der Uhr des Computers; „Datum
+und Uhrzeit“ ist das Feld des Computers (kein Material-3-Wähler), höchstens ein Jahr im Voraus prüft das Handy; beim Planen
+eines Videos zeigt der Computer nur das Hochladen. Dass die volle Datei eines Fotos am Handy fertig geladen ist, erfährt die
+Karte erst mit dem nächsten Ereignis „feed“ bzw. beim Öffnen des Vollbilds (das Handy meldet den Abschluss einer Datei
+nicht eigens); von selbst lädt das Handy sie nach seinen Regeln für Fotos (WLAN bzw. Einstellung), der Computer stößt es
+nur im Vollbild an. Fotos in hoher Qualität über 8 MB zeigt die Karte als Vorschau.
 Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
-`DesktopLevel62Test`, `DesktopLevel63Test` und `DesktopLevel64Test` – nicht mit einem echten Handy.
+`DesktopLevel62Test` bis `DesktopLevel65Test` – nicht mit einem echten Handy.
 
 ## Fremde Verfasser und Videos in der Karte
 
@@ -446,15 +486,16 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
 - Umfragen: nur eine Stimme je Konto (keine Mehrfachauswahl), kein vorzeitiges Beenden durch den Verfasser, keine Liste „wer
   hat wie gestimmt“ für den Verfasser (die Daten dafür liegen in `feed_votes`), keine Benachrichtigung bei Stimmen. Das Ende
   richtet sich nach der Uhr des Verfassers; ein Gerät mit falsch gehender Uhr zeigt „beendet“ zu früh oder zu spät an.
-- Fotos in hoher Qualität: „Hoch“ wie im Chat (bis 2560 px), nicht das unveränderte Original. Die Karte zeigt nicht an, dass
-  eine volle Datei noch fehlt bzw. lädt (man sieht die Vorschau). Das Nachliefern „erst Vorschau, Medien auf Abruf“ gilt nur
+- Fotos in hoher Qualität: „Hoch“ wie im Chat (bis 2560 px), nicht das unveränderte Original. Die Karte der App zeigt nicht
+  an, dass eine volle Datei noch fehlt bzw. lädt (man sieht die Vorschau; am Computer steht dann „Vorschau“ an der Kachel).
+  Das Nachliefern „erst Vorschau, Medien auf Abruf“ gilt nur
   für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
 - Geplante Beiträge: Text und Zeitpunkt lassen sich nach dem Planen nicht bearbeiten (löschen und neu planen); der Entwurf
   merkt sich weiter nur den Text.
-- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Umfragen (anzeigen, abstimmen, anlegen – Beiträge mit
-  Umfrage erscheinen dort als Text), Fotos in hoher Qualität (dort die Vorschau) samt der Einstellung dazu, geplante
-  Beiträge; Hinweise nachreichen, die ohne verbundenen Computer eintrafen.
+- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Hinweise nachreichen, die ohne verbundenen Computer
+  eintrafen; die Karte erfährt nicht sofort, dass die volle Datei eines Fotos am Handy fertig geladen ist (erst mit dem
+  nächsten Ereignis „feed“ bzw. im Vollbild).
 - Umfragen, Fotos in hoher Qualität und der Wecker für geplante Beiträge sind bisher nur gebaut und mit Unit-Tests geprüft,
-  noch nicht auf Geräten erprobt.
+  noch nicht auf Geräten erprobt – am Computer/Web (Stufe 65) nur gegen das simulierte Handy, nicht gegen ein echtes.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.

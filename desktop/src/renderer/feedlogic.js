@@ -3,7 +3,7 @@
 /*
  * Regeln des Feeds am Computer (feed.js, Funktionsstufe 62; ab 63 Bearbeiten, GIFs, Zuschneiden,
  * Erwähnungen und Hinweise; ab 64 Folge-Anfragen, Suche, Einstellungen, Teilen mit Kommentar, Entwurf und Videos in der
- * Karte) ohne Oberfläche – dieselben wie in der App (data.Feeds,
+ * Karte; ab 65 Umfragen, geplante Beiträge und Fotos in hoher Qualität) ohne Oberfläche – dieselben wie in der App (data.Feeds,
  * ui.feed.FeedParts, docs/feeds.md): geteilte Beiträge im Chat erkennen, Hashtags und Links im Text, Bildraster, Reaktionen,
  * Seiten der Zeitleiste. Die Daten selbst kommen vom Handy (Anfrage „feed“, DesktopFeeds.kt).
  *
@@ -402,19 +402,173 @@
     const keepChoices = choices.length ? choices : [...KEEP_CHOICES];
     const out = { keepDays: keepChoices.includes(p.keepDays) ? p.keepDays : 90, keepChoices, policy: POLICIES.includes(r?.policy) ? r.policy : 'everyone' };
     for (const f of PREF_FLAGS) out[f] = p[f] !== false;
+    // Stufe 65: „Fotos in hoher Qualität“ – Vorgabe aus (FeedPrefs.hqPhotos).
+    out.hqPhotos = p.hqPhotos === true;
     return out;
   }
 
   /** Eine Änderung für „setPrefs“: {keepDays} (nur eine der Wahlmöglichkeiten) bzw. {<Schalter>: bool}; null = unbrauchbar. */
   function prefsPatch(field, value, choices = KEEP_CHOICES) {
     if (field === 'keepDays') return choices.includes(value) ? { keepDays: value } : null;
-    return PREF_FLAGS.includes(field) && typeof value === 'boolean' ? { [field]: value } : null;
+    return (PREF_FLAGS.includes(field) || field === 'hqPhotos') && typeof value === 'boolean' ? { [field]: value } : null;
   }
 
   /** Text der Mitteilung zum „Folge mir“-Link (zum Kopieren): nur ein meshup://add-Link mit f=1 – sonst null. */
   function followLink(link) {
     const s = String(link ?? '').trim();
     return /^meshup:\/\/add\?[A-Za-z0-9_\-%.~=&+]+$/.test(s) && /[?&]f=1(&|$)/.test(s) ? s : null;
+  }
+
+  // ---------------------------------------------------------------- Stufe 65: Umfragen
+
+  /** Umfrage: 2 bis 6 Antworten, je höchstens 80 Zeichen (Feeds.MIN_POLL_OPTIONS …). */
+  const POLL_MIN = 2;
+  const POLL_MAX = 6;
+  const POLL_OPTION_MAX = 80;
+  /** Laufzeiten zur Auswahl in Tagen; 0 = ohne Ende (Feeds.POLL_DAYS). */
+  const POLL_DAYS = Object.freeze([1, 3, 7, 0]);
+  /** Vorgabe im Dialog (wie FeedComposeScreen). */
+  const POLL_DEFAULT_DAYS = 1;
+
+  /**
+   * Die Umfrage von p, wie die Karte sie zeigt: {options, counts, total, myVote (−1 = keine), endsAt, ended} – oder null.
+   * ended: laut Handy oder nach dessen Ende (endsAt, 0 = ohne Ende) – wie Feeds.pollEnded.
+   */
+  function pollOf(p, now = Date.now()) {
+    const raw = p?.poll;
+    const options = (Array.isArray(raw?.options) ? raw.options : []).filter((o) => typeof o === 'string' && o);
+    if (options.length < POLL_MIN || options.length > POLL_MAX) return null;
+    const counts = options.map((_, i) => Math.max(0, Math.floor(Number(raw.counts?.[i]) || 0)));
+    const endsAt = Math.max(0, Number(raw.endsAt) || 0);
+    const myVote = Number.isInteger(raw.myVote) && raw.myVote >= 0 && raw.myVote < options.length ? raw.myVote : -1;
+    return { options, counts, total: counts.reduce((a, b) => a + b, 0), myVote, endsAt, ended: raw.ended === true || (endsAt > 0 && endsAt <= now) };
+  }
+
+  /** Zeilen der Umfrage: [{text, count, percent (0…100, gerundet), mine}] – der Anteil füllt die Zeile (Feeds.share). */
+  function pollRows(poll) {
+    if (!poll) return [];
+    return poll.options.map((text, i) => ({ text, count: poll.counts[i], percent: poll.total > 0 ? Math.round((poll.counts[i] / poll.total) * 100) : 0, mine: i === poll.myVote }));
+  }
+
+  /** Was ein Klick auf die Antwort index schickt: die eigene Wahl noch einmal nimmt sie zurück (null); nach dem Ende nichts (undefined). */
+  function voteChoice(poll, index) {
+    if (!poll || poll.ended || !Number.isInteger(index) || index < 0 || index >= poll.options.length) return undefined;
+    return index === poll.myVote ? null : index;
+  }
+
+  /** Beitrag, nachdem ich auf option (null = keine) gewechselt habe – sofort mitgezählt, bis der Stand des Verfassers kommt (Feeds.switchVote). */
+  function withVote(p, option, now = Date.now()) {
+    const poll = pollOf(p, now);
+    if (!poll) return p;
+    const next = option == null ? -1 : option;
+    const counts = poll.counts.map((c, i) => Math.max(0, c - (i === poll.myVote ? 1 : 0) + (i === next ? 1 : 0)));
+    return { ...p, poll: { ...p.poll, options: poll.options, counts, total: counts.reduce((a, b) => a + b, 0), myVote: next } };
+  }
+
+  /**
+   * Antworten aus dem Dialog, wie das Handy sie nimmt (Feeds.newPoll): getrimmt, Zeilenumbrüche werden Leerzeichen, leere
+   * fallen weg, höchstens POLL_OPTION_MAX Zeichen. null, wenn nicht POLL_MIN bis POLL_MAX bleiben.
+   */
+  function pollOptions(list) {
+    const clean = (Array.isArray(list) ? list : []).map((o) => String(o ?? '').replace(/[\r\n]/g, ' ').trim().slice(0, POLL_OPTION_MAX).trim()).filter(Boolean);
+    return clean.length >= POLL_MIN && clean.length <= POLL_MAX ? clean : null;
+  }
+
+  /** Felder für „send“ bzw. „schedule“: {poll: {options, days}} – oder {} ohne brauchbare Umfrage. */
+  function pollFields(list, days) {
+    const options = pollOptions(list);
+    return options ? { poll: { options, days: POLL_DAYS.includes(days) ? days : 0 } } : {};
+  }
+
+  /** Lässt sich der Beitrag mit dieser Umfrage posten? Die Frage ist der Text – ohne ihn nicht (und nicht ohne 2 bis 6 Antworten). */
+  function canPostPoll(text, list) {
+    const body = String(text || '').trim();
+    return body.length > 0 && body.length <= MAX_TEXT && !!pollOptions(list);
+  }
+
+  // ---------------------------------------------------------------- Stufe 65: geplante Beiträge
+
+  /** Höchstens so weit im Voraus lässt sich planen (data.Scheduling: ein Jahr). */
+  const SCHEDULE_MAX_AHEAD_MS = 366 * 24 * 3600000;
+
+  /** Taugt der Zeitpunkt? In der Zukunft und höchstens ein Jahr hin (das Handy prüft es noch einmal). */
+  function validScheduleTime(at, now = Date.now()) {
+    return Number.isFinite(at) && at > now && at - now <= SCHEDULE_MAX_AHEAD_MS;
+  }
+
+  /**
+   * Schnellwahl „Später posten“ wie in der App: in 1 Stunde, heute 20 Uhr (nur solange das noch kommt), morgen 8 Uhr, in 24
+   * Stunden – [{key, at}] nach der Uhr dieses Computers.
+   */
+  function scheduleChoices(now = Date.now()) {
+    const at = (days, hour) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + days);
+      d.setHours(hour, 0, 0, 0);
+      return d.getTime();
+    };
+    return [
+      { key: 'hour', at: now + 3600000 },
+      { key: 'tonight', at: at(0, 20) },
+      { key: 'tomorrow', at: at(1, 8) },
+      { key: 'day', at: now + 24 * 3600000 },
+    ].filter((c) => c.at > now);
+  }
+
+  /** Geplante Beiträge aus „author“ bzw. „scheduled“: nur brauchbare, der nächste zuerst. */
+  function scheduledOf(view) {
+    return (Array.isArray(view?.scheduled) ? view.scheduled : [])
+      .filter((s) => s && validId(s.id) && Number.isFinite(Number(s.at)))
+      .map((s) => ({
+        id: s.id,
+        at: Number(s.at),
+        text: typeof s.text === 'string' ? s.text : '',
+        images: Math.max(0, Math.min(MAX_IMAGES, Math.floor(Number(s.images) || 0))),
+        video: s.video === true,
+        gif: s.gif === true,
+        poll: (Array.isArray(s.poll) ? s.poll : []).filter((o) => typeof o === 'string' && o),
+        thumbId: typeof s.thumbId === 'string' && s.thumbId ? s.thumbId : null,
+        failed: s.failed === true,
+      }))
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  }
+
+  /** Was an einem geplanten Beitrag hängt, für die Zeile der Liste: [{kind: 'photo' | 'photos' | 'video' | 'gif' | 'poll', count}]. */
+  function scheduledParts(s) {
+    const out = [];
+    if (s?.video) out.push({ kind: 'video', count: 1 });
+    else if (s?.gif) out.push({ kind: 'gif', count: 1 });
+    else if (s?.images > 0) out.push({ kind: s.images === 1 ? 'photo' : 'photos', count: s.images });
+    if (s?.poll?.length) out.push({ kind: 'poll', count: s.poll.length });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- Stufe 65: Fotos in hoher Qualität
+
+  /** Die Datei eines Fotos in voller Qualität laut Handy: {ready, size} – oder null (das Foto ist nur die Vorschau). */
+  function fullPhoto(img) {
+    const f = img?.full;
+    return f && typeof f === 'object' ? { ready: f.ready === true, size: Math.max(0, Number(f.size) || 0) } : null;
+  }
+
+  /** Verweis auf die volle Datei des Fotos index für „fileInfo“/„fileChunk“/„download“: {feed: "<Konto>/<ID>", photo}. */
+  function photoRef(p, index) {
+    return { feed: keyOf(p), photo: index };
+  }
+
+  /** Bis zu dieser Größe holt die Karte die volle Datei eines Fotos von selbst; größere erst im Vollbild. */
+  const PHOTO_INLINE_MAX = 8 * 1024 * 1024;
+
+  /** Holt die Karte die volle Datei des Fotos von selbst? Wenn sie am Handy ganz vorliegt und nicht größer als max ist. */
+  function inlinePhoto(img, max = PHOTO_INLINE_MAX) {
+    const f = fullPhoto(img);
+    return !!f && f.ready && f.size <= max;
+  }
+
+  /** Zeigt die Karte noch die Vorschau, weil die volle Datei des Fotos am Handy noch lädt? */
+  function photoPending(img) {
+    const f = fullPhoto(img);
+    return !!f && !f.ready;
   }
 
   /** Rückfrage vor dem Löschen: eigener Beitrag bzw. Kommentar – oder ein fremder Kommentar unter einem eigenen Beitrag. */
@@ -484,5 +638,27 @@
     prefsOf,
     prefsPatch,
     followLink,
+    POLL_MIN,
+    POLL_MAX,
+    POLL_OPTION_MAX,
+    POLL_DAYS,
+    POLL_DEFAULT_DAYS,
+    pollOf,
+    pollRows,
+    voteChoice,
+    withVote,
+    pollOptions,
+    pollFields,
+    canPostPoll,
+    SCHEDULE_MAX_AHEAD_MS,
+    validScheduleTime,
+    scheduleChoices,
+    scheduledOf,
+    scheduledParts,
+    fullPhoto,
+    photoRef,
+    photoPending,
+    PHOTO_INLINE_MAX,
+    inlinePhoto,
   });
 });

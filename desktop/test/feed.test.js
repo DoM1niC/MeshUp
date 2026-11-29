@@ -497,10 +497,10 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
   assert.ok(read('preload.js').includes("onOpenFeed: on('open-feed')"));
   const main = read('main/main.js');
   assert.ok(main.includes("win.webContents.send('open-feed', target)"));
-  assert.ok(main.includes('...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);'));
+  assert.ok(main.includes('const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };'));
   const web = read('web/api.js');
   assert.ok(web.includes("onOpenFeed: on('openFeed')") && web.includes("c.emit('openFeed', target)"));
-  assert.ok(web.includes('...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);'));
+  assert.ok(web.includes('const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };'));
   // Texte der Hinweise auf Englisch und Deutsch.
   const i18n = read('renderer/i18n.js');
   for (const kind of ['follow', 'request', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
@@ -512,7 +512,7 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
 // ---------------------------------------------------------------- Stufe 64
 
 test('Stufe 64: Funktionen des Feeds, keine neue Anfrage', () => {
-  assert.equal(C.API_LEVEL, 64);
+  assert.ok(C.API_LEVEL >= 64);
   for (const f of ['feedRequests', 'feedFollowLink', 'feedSearch', 'feedSettings', 'feedBoostComment', 'feedDraft', 'feedBlock', 'feedInlineVideo']) {
     assert.equal(C.FEATURE_LEVEL[f], 64, f);
     assert.ok(!C.supports(63, f), f);
@@ -562,9 +562,9 @@ test('Stufe 64: Video läuft nur fertig geladen, mit „automatisch abspielen“
 
 test('Stufe 64: Einstellungen des Feeds und „Folge mir“-Link', () => {
   const prefs = F.prefsOf({ prefs: { keepDays: 30, autoplayVideos: false, notifyReactions: false }, keepChoices: [30, 90, 365, 0], policy: 'approve' });
-  assert.deepEqual(prefs, { keepDays: 30, keepChoices: [30, 90, 365, 0], policy: 'approve', autoplayVideos: false, notifyFollowers: true, notifyComments: true, notifyReactions: false, notifyMentions: true });
+  assert.deepEqual(prefs, { keepDays: 30, keepChoices: [30, 90, 365, 0], policy: 'approve', autoplayVideos: false, notifyFollowers: true, notifyComments: true, notifyReactions: false, notifyMentions: true, hqPhotos: false });
   // Unbekanntes fällt auf die Vorgaben der App zurück.
-  assert.deepEqual(F.prefsOf({ prefs: { keepDays: 7 }, policy: 'x' }), { keepDays: 90, keepChoices: [30, 90, 365, 0], policy: 'everyone', autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true });
+  assert.deepEqual(F.prefsOf({ prefs: { keepDays: 7 }, policy: 'x' }), { keepDays: 90, keepChoices: [30, 90, 365, 0], policy: 'everyone', autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false });
   assert.deepEqual(F.prefsPatch('keepDays', 0), { keepDays: 0 });
   assert.equal(F.prefsPatch('keepDays', 7), null);
   assert.deepEqual(F.prefsPatch('notifyMentions', false), { notifyMentions: false });
@@ -690,4 +690,293 @@ test('Oberfläche, Stufe 64: Anfragen, Link, Suche, Einstellungen, Kommentar, En
   for (const key of ['feed_request_wants', 'feed_request_accept', 'feed_request_decline', 'feed_follow_link', 'feed_follow_link_hint', 'feed_search_hint', 'feed_search_empty', 'feed_settings', 'feed_keep_title', 'feed_keep_days', 'feed_keep_forever', 'feed_autoplay', 'feed_notify_followers', 'feed_notify_comments', 'feed_notify_reactions', 'feed_notify_mentions', 'feed_boost_comment', 'feed_block', 'feed_block_confirm', 'feed_block_action', 'feed_draft_saved', 'feed_video_muted', 'feed_policy_approve_here']) {
     assert.equal(i18n.split(`\n    ${key}: `).length, 3, key);
   }
+});
+
+// ---------------------------------------------------------------- Stufe 65
+
+test('Stufe 65: Funktionen des Feeds, keine neue Anfrage', () => {
+  assert.equal(C.API_LEVEL, 65);
+  for (const f of ['feedPolls', 'feedSchedule', 'feedHqPhotos']) {
+    assert.equal(C.FEATURE_LEVEL[f], 65, f);
+    assert.ok(!C.supports(64, f), f);
+    assert.ok(C.supports(65, f), f);
+  }
+  assert.equal(C.REQUEST_LEVEL.feed, 62, 'weiter die Anfrage „feed“ – nur neue Aktionen und Felder');
+});
+
+test('Stufe 65: Umfrage – Zeilen, Abstimmen, Zurücknehmen, Ende, Antworten im Dialog', () => {
+  const now = 1_800_000_000_000;
+  const p = { author: ANNA, id: 'p1', poll: { options: ['See', 'Berge', 'Stadt'], counts: [3, 0, 1], total: 4, myVote: 2, endsAt: now + 1000, ended: false } };
+  const poll = F.pollOf(p, now);
+  assert.deepEqual(poll, { options: ['See', 'Berge', 'Stadt'], counts: [3, 0, 1], total: 4, myVote: 2, endsAt: now + 1000, ended: false });
+  assert.deepEqual(F.pollRows(poll), [
+    { text: 'See', count: 3, percent: 75, mine: false },
+    { text: 'Berge', count: 0, percent: 0, mine: false },
+    { text: 'Stadt', count: 1, percent: 25, mine: true },
+  ]);
+  // Eine andere Antwort ersetzt die bisherige, dieselbe noch einmal nimmt sie zurück.
+  assert.equal(F.voteChoice(poll, 0), 0);
+  assert.equal(F.voteChoice(poll, 2), null);
+  assert.equal(F.voteChoice(poll, 3), undefined);
+  assert.deepEqual(F.pollOf(F.withVote(p, 0, now), now).counts, [4, 0, 0]);
+  assert.equal(F.pollOf(F.withVote(p, 0, now), now).myVote, 0);
+  const none = F.pollOf(F.withVote(p, null, now), now);
+  assert.deepEqual([none.counts, none.total, none.myVote], [[3, 0, 0], 3, -1]);
+  // Ohne Stimmen: 0 %, keine Division durch null.
+  assert.deepEqual(F.pollRows(F.pollOf({ poll: { options: ['A', 'B'] } }, now)).map((r) => r.percent), [0, 0]);
+  // Beendet: laut Handy oder nach dessen Ende – dann geht nichts mehr; ohne Ende nie.
+  assert.equal(F.pollOf(p, now + 1000).ended, true);
+  assert.equal(F.pollOf({ poll: { ...p.poll, ended: true } }, now).ended, true);
+  assert.equal(F.voteChoice(F.pollOf(p, now + 1000), 0), undefined);
+  assert.equal(F.pollOf({ poll: { ...p.poll, endsAt: 0 } }, now * 2).ended, false);
+  // Unbrauchbar: keine bzw. zu wenige Antworten; Unsinn in Zahlen und Stimme wird geglättet.
+  assert.equal(F.pollOf({ poll: null }), null);
+  assert.equal(F.pollOf({ poll: { options: ['Nur eine'] } }), null);
+  assert.equal(F.pollOf({ text: 'ohne' }), null);
+  const odd = F.pollOf({ poll: { options: ['A', 'B'], counts: [-3, 'x'], myVote: 9 } }, now);
+  assert.deepEqual([odd.counts, odd.myVote], [[0, 0], -1]);
+  assert.equal(F.withVote({ text: 'ohne' }, 0).poll, undefined);
+  // Antworten aus dem Dialog wie Feeds.newPoll.
+  assert.deepEqual(F.pollOptions([' Ja ', '', 'Nein\nvielleicht', '   ']), ['Ja', 'Nein vielleicht']);
+  assert.equal(F.pollOptions(['Ja', ' ']), null);
+  assert.equal(F.pollOptions(['1', '2', '3', '4', '5', '6', '7']), null);
+  assert.equal(F.pollOptions(['x'.repeat(200), 'y'])[0].length, F.POLL_OPTION_MAX);
+  assert.deepEqual(F.pollFields(['Ja', 'Nein'], 3), { poll: { options: ['Ja', 'Nein'], days: 3 } });
+  assert.deepEqual(F.pollFields(['Ja', 'Nein'], 2), { poll: { options: ['Ja', 'Nein'], days: 0 } }, 'fremde Laufzeit: ohne Ende');
+  assert.deepEqual(F.pollFields(['Ja'], 3), {});
+  assert.deepEqual([...F.POLL_DAYS], [1, 3, 7, 0]);
+  // Die Frage ist der Text: ohne ihn keine Umfrage.
+  assert.equal(F.canPostPoll('Wohin?', ['See', 'Berge']), true);
+  assert.equal(F.canPostPoll('  ', ['See', 'Berge']), false);
+  assert.equal(F.canPostPoll('Wohin?', ['See']), false);
+});
+
+test('Stufe 65: geplante Beiträge – Schnellwahl, Zeitpunkt, Liste', () => {
+  const noon = new Date(2026, 10, 29, 12, 0, 0).getTime();
+  const choices = F.scheduleChoices(noon);
+  assert.deepEqual(choices.map((c) => c.key), ['hour', 'tonight', 'tomorrow', 'day']);
+  assert.equal(choices[0].at, noon + 3600000);
+  assert.equal(new Date(choices[1].at).getHours(), 20);
+  assert.equal(new Date(choices[1].at).getDate(), 29);
+  assert.equal(new Date(choices[2].at).getHours(), 8);
+  assert.equal(new Date(choices[2].at).getDate(), 30);
+  assert.equal(choices[3].at, noon + 24 * 3600000);
+  // Nach 20 Uhr gibt es „heute um 20 Uhr“ nicht mehr.
+  const late = new Date(2026, 10, 29, 21, 30, 0).getTime();
+  assert.deepEqual(F.scheduleChoices(late).map((c) => c.key), ['hour', 'tomorrow', 'day']);
+  assert.ok(F.scheduleChoices(late).every((c) => c.at > late));
+  // Zeitpunkt: in der Zukunft, höchstens ein Jahr hin.
+  assert.equal(F.validScheduleTime(noon + 60000, noon), true);
+  assert.equal(F.validScheduleTime(noon, noon), false);
+  assert.equal(F.validScheduleTime(noon + 400 * 86400000, noon), false);
+  assert.equal(F.validScheduleTime(NaN, noon), false);
+  // Liste: nur Brauchbares, der nächste zuerst.
+  const list = F.scheduledOf({
+    scheduled: [
+      { id: 's2', at: 2000, text: 'Später', images: 2, video: false, gif: false, poll: ['Ja', 'Nein'], thumbId: 'thumb-s2.jpg', failed: false },
+      { id: 's1', at: 1000, text: '', images: 0, video: true, gif: false, poll: [], thumbId: null, failed: true },
+      { id: '../x', at: 5 },
+      { id: 's3' },
+      null,
+    ],
+  });
+  assert.deepEqual(list.map((s) => s.id), ['s1', 's2']);
+  assert.deepEqual(list[1], { id: 's2', at: 2000, text: 'Später', images: 2, video: false, gif: false, poll: ['Ja', 'Nein'], thumbId: 'thumb-s2.jpg', failed: false });
+  assert.deepEqual(F.scheduledParts(list[1]), [{ kind: 'photos', count: 2 }, { kind: 'poll', count: 2 }]);
+  assert.deepEqual(F.scheduledParts(list[0]), [{ kind: 'video', count: 1 }]);
+  assert.deepEqual(F.scheduledParts({ images: 1 }), [{ kind: 'photo', count: 1 }]);
+  assert.deepEqual(F.scheduledParts({ gif: true, images: 0 }), [{ kind: 'gif', count: 1 }]);
+  assert.deepEqual(F.scheduledParts({ images: 0, poll: [] }), []);
+  assert.deepEqual(F.scheduledOf({}), []);
+  assert.deepEqual(F.scheduledOf({ scheduled: null }), []);
+});
+
+test('Stufe 65: Fotos in hoher Qualität – Schalter, volle Datei, Vorschau', () => {
+  assert.equal(F.prefsOf({ prefs: { hqPhotos: true } }).hqPhotos, true);
+  assert.equal(F.prefsOf({ prefs: {} }).hqPhotos, false, 'Vorgabe aus – auch bei einem Handy vor Stufe 65');
+  assert.deepEqual(F.prefsPatch('hqPhotos', true), { hqPhotos: true });
+  assert.equal(F.prefsPatch('hqPhotos', 'ja'), null);
+  const p = { author: ANNA, id: 'p1', images: [{ id: 'a', full: { ready: true, size: 2_000_000 } }, { id: 'b', full: { ready: false, size: 3_000_000 } }, { id: 'c', full: null }, { id: 'd' }] };
+  assert.deepEqual(F.fullPhoto(p.images[0]), { ready: true, size: 2_000_000 });
+  assert.deepEqual(F.fullPhoto(p.images[1]), { ready: false, size: 3_000_000 });
+  assert.equal(F.fullPhoto(p.images[2]), null);
+  assert.equal(F.fullPhoto(p.images[3]), null);
+  assert.deepEqual(p.images.map((img) => F.photoPending(img)), [false, true, false, false]);
+  assert.deepEqual(p.images.map((img) => F.inlinePhoto(img)), [true, false, false, false]);
+  assert.equal(F.inlinePhoto({ full: { ready: true, size: F.PHOTO_INLINE_MAX + 1 } }), false, 'große Dateien erst im Vollbild');
+  assert.deepEqual(F.photoRef(p, 1), { feed: `${ANNA}/p1`, photo: 1 });
+});
+
+test('Simuliertes Handy (DemoFeed), Stufe 65: Umfrage, Planen, Fotos in hoher Qualität', async () => {
+  const handler = demoHandler();
+  const feed = handler.addFeedDemo();
+  const { LUCAS, ME } = DemoFeed;
+  const events = [];
+  feed.emit = (m) => events.push(m);
+  // Umfrage anlegen: nur mit Text, nicht an einem Kommentar, 2 bis 6 Antworten, Laufzeit aus der Auswahl.
+  assert.throws(() => feed.handle({ action: 'send', text: '', poll: { options: ['Ja', 'Nein'], days: 1 } }), /Kein Text/);
+  assert.throws(() => feed.handle({ action: 'send', text: 'Frage', poll: { options: ['Ja'], days: 1 } }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'send', text: 'Frage', poll: { options: ['Ja', 'Nein'], days: 2 } }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'send', text: 'Frage', reply: { author: LUCAS, id: 'p1' }, poll: { options: ['Ja', 'Nein'], days: 1 } }), /Ungültige Anfrage/);
+  const before = Date.now();
+  const id = feed.handle({ action: 'send', text: 'Wohin nächstes Jahr?', ...F.pollFields(['See ', '', 'Berge'], 3) }).post;
+  let post = feed.handle({ action: 'post', author: ME, post: id }).post;
+  assert.deepEqual(post.poll.options, ['See', 'Berge']);
+  assert.deepEqual([post.poll.counts, post.poll.total, post.poll.myVote, post.poll.ended], [[0, 0], 0, -1, false]);
+  assert.ok(post.poll.endsAt >= before + 3 * 86400000);
+  // Abstimmen, ändern, zurücknehmen – am eigenen Beitrag und an einem fremden; Unsinn wird abgewiesen.
+  feed.arrive({ author: LUCAS, id: 'poll1', text: 'Grillen am Samstag?', poll: { options: ['Ja', 'Nein', 'Vielleicht'], counts: [2, 1, 0], endsAt: 0, myVote: -1 } });
+  assert.deepEqual(feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: 1 }), { changed: true });
+  assert.deepEqual(F.pollOf(feed.handle({ action: 'post', author: LUCAS, post: 'poll1' }).post).counts, [2, 2, 0]);
+  assert.deepEqual(feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: 1 }), { changed: false }, 'dieselbe Antwort ändert nichts');
+  feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: 0 });
+  post = feed.handle({ action: 'post', author: LUCAS, post: 'poll1' }).post;
+  assert.deepEqual([post.poll.counts, post.poll.myVote], [[3, 1, 0], 0]);
+  feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: null });
+  post = feed.handle({ action: 'post', author: LUCAS, post: 'poll1' }).post;
+  assert.deepEqual([post.poll.counts, post.poll.myVote], [[2, 1, 0], -1]);
+  assert.throws(() => feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: 3 }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'vote', author: LUCAS, post: 'poll1', option: '1' }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'vote', author: LUCAS, post: 'p1', option: 0 }), /nicht möglich/);
+  // Geteiltes Abbild: trägt die Umfrage mit, die Stimme daran gilt dem Original.
+  const boost = feed.handle({ action: 'boost', author: LUCAS, post: 'poll1' }).post;
+  feed.handle({ action: 'vote', author: ME, post: boost, option: 2 });
+  assert.equal(feed.handle({ action: 'post', author: LUCAS, post: 'poll1' }).post.poll.myVote, 2);
+  assert.deepEqual(feed.handle({ action: 'post', author: ME, post: boost }).post.poll.counts, [2, 1, 1]);
+  // Beendet: Es ändert sich nichts mehr.
+  feed.arrive({ author: LUCAS, id: 'poll2', text: 'Vorbei', poll: { options: ['A', 'B'], counts: [1, 0], endsAt: Date.now() - 1000, myVote: -1 } });
+  assert.equal(feed.handle({ action: 'post', author: LUCAS, post: 'poll2' }).post.poll.ended, true);
+  assert.deepEqual(feed.handle({ action: 'vote', author: LUCAS, post: 'poll2', option: 0 }), { changed: false });
+
+  // Planen: Zeitpunkt in der Zukunft, Text bzw. Fotos, Umfrage; die Liste steht auch am eigenen Feed.
+  assert.throws(() => feed.handle({ action: 'schedule', text: 'Zu spät', at: Date.now() - 1000 }), /Zukunft/);
+  assert.throws(() => feed.handle({ action: 'schedule', text: 'Zu weit', at: Date.now() + 400 * 86400000 }), /Zukunft/);
+  assert.throws(() => feed.handle({ action: 'schedule', text: ' ', at: Date.now() + 60000 }), /Kein Text/);
+  assert.throws(() => feed.handle({ action: 'schedule', text: 'x', at: Date.now() + 60000, reply: { author: LUCAS, id: 'p1' } }), /Ungültige Anfrage/);
+  const at = Date.now() + 3600000;
+  const s1 = feed.handle({ action: 'schedule', text: 'Später mit Umfrage', at, poll: { options: ['Ja', 'Nein'], days: 7 } }).scheduled;
+  for (const up of ['upload-s001', 'upload-s002']) await handler({ t: 'upload', upload: up, offset: 0, name: `${up}.png`, data: Buffer.from('bild').toString('base64') });
+  const s2 = (await handler({ t: 'feed', action: 'schedule', text: '', at: at - 60000, uploads: [{ upload: 'upload-s001', size: 4 }, { upload: 'upload-s002', size: 4 }] })).scheduled;
+  let planned = F.scheduledOf(feed.handle({ action: 'scheduled' }));
+  assert.deepEqual(planned.map((s) => s.id), [s2, s1], 'der nächste zuerst');
+  assert.deepEqual(F.scheduledParts(planned[0]), [{ kind: 'photos', count: 2 }]);
+  assert.deepEqual(F.scheduledParts(planned[1]), [{ kind: 'poll', count: 2 }]);
+  assert.ok(planned[0].thumbId, 'Vorschaubild des ersten Fotos');
+  assert.equal((await handler({ t: 'feedMedia', image: planned[0].thumbId })).data, Buffer.from('bild').toString('base64'));
+  assert.equal(feed.handle({ action: 'scheduled' }).exactAlarms, true);
+  assert.deepEqual(F.scheduledOf(feed.handle({ action: 'author', key: ME })).map((s) => s.id), [s2, s1]);
+  assert.equal(feed.handle({ action: 'author', key: LUCAS }).scheduled, null);
+  assert.ok(!feed.handle({ action: 'timeline', limit: 100 }).posts.some((p) => p.text === 'Später mit Umfrage'), 'noch nicht gepostet');
+  // „Jetzt posten“: Der Beitrag steht im Feed (die Laufzeit der Umfrage zählt ab jetzt), die Zeile ist weg.
+  feed.handle({ action: 'postScheduled', scheduled: s1 });
+  const posted = feed.handle({ action: 'timeline', limit: 100 }).posts.find((p) => p.text === 'Später mit Umfrage');
+  assert.deepEqual(posted.poll.options, ['Ja', 'Nein']);
+  assert.ok(posted.poll.endsAt > Date.now() + 6 * 86400000);
+  assert.throws(() => feed.handle({ action: 'postScheduled', scheduled: s1 }), /fehlgeschlagen/);
+  // Löschen; der Wecker postet Fälliges.
+  feed.handle({ action: 'cancelScheduled', scheduled: s2 });
+  assert.deepEqual(feed.handle({ action: 'scheduled' }).scheduled, []);
+  await assert.rejects(async () => handler({ t: 'feedMedia', image: planned[0].thumbId }), /nicht gefunden/);
+  feed.handle({ action: 'schedule', text: 'Vom Wecker', at: Date.now() + 5000 });
+  assert.equal(feed.runDue(Date.now() + 1000), 0);
+  assert.equal(feed.runDue(Date.now() + 6000), 1);
+  assert.ok(feed.handle({ action: 'author', key: ME }).posts.some((p) => p.text === 'Vom Wecker'));
+  assert.ok(events.some((e) => e.e === 'feed'), 'Ereignis „feed“ bei jeder Änderung');
+
+  // Fotos in hoher Qualität: Schalter in den Einstellungen; ist er an, tragen eigene Fotos die volle Datei.
+  assert.equal(feed.handle({ action: 'prefs' }).prefs.hqPhotos, false);
+  await handler({ t: 'upload', upload: 'upload-n001', offset: 0, name: 'n.png', data: Buffer.from('normal').toString('base64') });
+  const plain = (await handler({ t: 'feed', action: 'send', text: 'Ohne', uploads: [{ upload: 'upload-n001', size: 6 }] })).post;
+  assert.equal(feed.handle({ action: 'post', author: ME, post: plain }).post.images[0].full, null);
+  assert.equal(feed.handle({ action: 'setPrefs', hqPhotos: true }).prefs.hqPhotos, true);
+  assert.throws(() => feed.handle({ action: 'setPrefs', hqPhotos: 'ja' }), /Ungültige Anfrage/);
+  await handler({ t: 'upload', upload: 'upload-h001', offset: 0, name: 'h.png', data: Buffer.from('hohe-qualitaet').toString('base64') });
+  const hq = (await handler({ t: 'feed', action: 'send', text: 'Mit', uploads: [{ upload: 'upload-h001', size: 14 }] })).post;
+  assert.deepEqual(feed.handle({ action: 'post', author: ME, post: hq }).post.images[0].full, { ready: true, size: 14 });
+  const ref = F.photoRef({ author: ME, id: hq }, 0);
+  assert.equal((await handler({ t: 'fileInfo', ...ref })).complete, true);
+  assert.equal(Buffer.from((await handler({ t: 'fileChunk', ...ref, index: 0 })).data, 'base64').toString(), 'hohe-qualitaet');
+  await assert.rejects(async () => handler({ t: 'fileInfo', feed: `${ME}/${hq}`, photo: 1 }));
+  await assert.rejects(async () => handler({ t: 'fileInfo', feed: `${ME}/${hq}` }), /Handy/, 'ohne photo: das Video – ein Foto-Beitrag hat keins');
+  // Fremdes Foto, dessen Datei am Handy noch lädt: Vorschau; „download“ stößt das Laden an; danach die volle Datei.
+  feed.arrive({ author: LUCAS, id: 'hq1', text: 'Panorama', images: [{ id: 'feed_hq1-0123456789ab.jpg', w: 800, h: 600 }] });
+  feed.addHqPhoto(LUCAS, 'hq1', 0, Buffer.from('volles-foto'), false);
+  let image = feed.handle({ action: 'post', author: LUCAS, post: 'hq1' }).post.images[0];
+  assert.equal(F.photoPending(image), true);
+  const lucasRef = F.photoRef({ author: LUCAS, id: 'hq1' }, 0);
+  assert.equal((await handler({ t: 'fileInfo', ...lucasRef })).complete, false);
+  await handler({ t: 'download', ...lucasRef });
+  assert.equal((await handler({ t: 'fileInfo', ...lucasRef })).wanted, true);
+  await assert.rejects(async () => handler({ t: 'fileChunk', ...lucasRef, index: 0 }), /vollständig/);
+  feed.photoArrived(LUCAS, 'hq1', 0);
+  image = feed.handle({ action: 'post', author: LUCAS, post: 'hq1' }).post.images[0];
+  assert.equal(F.inlinePhoto(image), true);
+  assert.equal(Buffer.from((await handler({ t: 'fileChunk', ...lucasRef, index: 0 })).data, 'base64').toString(), 'volles-foto');
+
+  // Ältere Handy-App (Stufe 64): nichts davon – die Aktionen sind unbekannt, die Felder fehlen, poll an „send“ wird überlesen.
+  feed.api = 64;
+  for (const action of ['vote', 'schedule', 'scheduled', 'cancelScheduled', 'postScheduled']) {
+    assert.throws(() => feed.handle({ action, author: LUCAS, post: 'poll1', option: 0, text: 'x', at: Date.now() + 60000, scheduled: 's1' }), /Ungültige Anfrage/, action);
+  }
+  const old = feed.handle({ action: 'post', author: LUCAS, post: 'poll1' }).post;
+  assert.equal(old.poll, undefined);
+  assert.equal(old.text, 'Grillen am Samstag?', 'die Umfrage steht dort als Text');
+  assert.equal(feed.handle({ action: 'post', author: ME, post: hq }).post.images[0].full, undefined);
+  assert.equal(feed.handle({ action: 'prefs' }).prefs.hqPhotos, undefined);
+  assert.equal(feed.handle({ action: 'setPrefs', hqPhotos: false, notifyMentions: false }).prefs.notifyMentions, false);
+  feed.api = 65;
+  assert.equal(feed.handle({ action: 'prefs' }).prefs.hqPhotos, true, 'ein älterer Stand lässt „Fotos in hoher Qualität“ unberührt');
+  feed.api = 64;
+  assert.equal(feed.handle({ action: 'author', key: ME }).scheduled, undefined);
+  const noPoll = feed.handle({ action: 'send', text: 'Ohne Umfrage', poll: { options: ['Ja', 'Nein'], days: 1 } }).post;
+  feed.api = 65;
+  assert.equal(feed.handle({ action: 'post', author: ME, post: noPoll }).post.poll, null);
+});
+
+test('Oberfläche, Stufe 65: Umfrage, „Später posten“, Liste „Geplant“, Fotos in hoher Qualität', () => {
+  const feed = read('renderer/feed.js');
+  // Jede Neuerung hängt an ihrer Funktion – ältere Handys bekommen sie nicht angeboten.
+  assert.ok(feed.includes("if (!canUse('feedPolls')) return null;"));
+  assert.ok(feed.includes("feedRpc('vote', { author: p.author, post: p.id, option })"));
+  assert.ok(feed.includes('patchFeedPost(MeshFeed.withVote(p, option));'), 'die eigene Wahl zählt sofort mit');
+  assert.ok(feed.includes('comment ? null : feedPollEl(p),'), 'Umfrage in der Karte, nicht an Kommentaren');
+  assert.ok(feed.includes("const pollsOn = !edit && !reply && canUse('feedPolls');"));
+  assert.ok(feed.includes("const scheduleOn = !edit && !reply && canUse('feedSchedule');"));
+  assert.ok(feed.includes('...(poll && pollsOn ? MeshFeed.pollFields(poll.options, poll.days) : {}),'));
+  assert.ok(feed.includes("await feedRpc('schedule', { text: body, at, ...extra });"));
+  assert.ok(feed.includes('await api.feedPost({ text: body, files: list, at, ...extra });'));
+  assert.ok(feed.includes("if (!canUse('feedSchedule')) return null;"));
+  assert.ok(feed.includes("feedRpc('postScheduled', { scheduled: s.id })") && feed.includes("feedRpc('cancelScheduled', { scheduled: s.id })"));
+  assert.ok(feed.includes('me ? feedScheduledEls(view) : null,'), 'Liste „Geplant“ nur im eigenen Feed');
+  // Derselbe Zeitwahl-Dialog wie bei geplanten Nachrichten.
+  assert.ok(feed.includes("scheduleDialog({ title: t('feed_schedule'), text: preview, captions: [], confirm: t('feed_schedule_confirm'), onConfirm: (ms) => pick(ms) });"));
+  assert.ok(read('renderer/extras.js').includes('function scheduleDialog({ title, text, at, editText, captions, confirm, onConfirm })'));
+  // Fotos in hoher Qualität: Schalter mit dem ehrlichen Hinweis, volle Datei über die Datei-Anfragen, Vorschau mit Hinweis.
+  assert.ok(feed.includes("canUse('feedHqPhotos') ? toggle('hqPhotos', t('feed_hq'), t('feed_hq_sub')) : null,"));
+  assert.ok(feed.includes("return canUse('feedHqPhotos') ? MeshFeed.fullPhoto(p.images?.[i]) : null;"));
+  assert.ok(feed.includes('const ref = MeshFeed.photoRef(p, i);'));
+  assert.ok(feed.includes("tile.append(h('span', { class: 'feed-hq-pending'"));
+  assert.ok(feed.includes("...(feedFullOf(p, i) ? { view: (still) => feedPhotoView(p, i, still) } : {}),"));
+  assert.ok(read('renderer/media.js').includes('body.replaceChildren(c.view(() => current === m));'));
+  // Posten bzw. Planen mit Fotos am Computer und im Browser: poll und at gehen mit, at plant.
+  for (const file of ['main/main.js', 'web/api.js']) {
+    const src = read(file);
+    assert.ok(src.includes('function feedPollOf(poll) {'), file);
+    assert.ok(src.includes("action: 'schedule', text: text || null, at: Number(at), uploads, ...more }"), file);
+    assert.ok(src.includes('...feedPollOf(poll) };'), file);
+  }
+  // Keine nativen Auswahlfelder, Texte auf Englisch und Deutsch.
+  assert.ok(!/<select|h\('select'/.test(feed));
+  const i18n = read('renderer/i18n.js');
+  for (const key of [
+    'feed_poll', 'feed_poll_add', 'feed_poll_remove', 'feed_poll_hint', 'feed_poll_option', 'feed_poll_option_remove', 'feed_poll_option_add', 'feed_poll_duration', 'feed_poll_1day', 'feed_poll_days', 'feed_poll_no_end',
+    'feed_poll_ended', 'feed_poll_ends', 'feed_poll_share', 'feed_poll_vote', 'feed_poll_unvote', 'feed_schedule', 'feed_schedule_hour', 'feed_schedule_tonight', 'feed_schedule_tomorrow', 'feed_schedule_day',
+    'feed_schedule_pick', 'feed_schedule_confirm', 'feed_schedule_done', 'feed_schedule_failed', 'feed_scheduled', 'feed_scheduled_at', 'feed_scheduled_failed', 'feed_scheduled_now', 'feed_scheduled_posting',
+    'feed_scheduled_photo', 'feed_scheduled_photos', 'feed_scheduled_video', 'feed_scheduled_gif', 'feed_scheduled_delete_confirm', 'feed_scheduled_exact_hint', 'feed_settings_media', 'feed_hq', 'feed_hq_sub',
+    'feed_hq_preview', 'feed_hq_pending', 'feed_hq_loading', 'feed_hq_unavailable',
+  ]) {
+    assert.equal(i18n.split(`\n    ${key}: `).length, 3, key);
+  }
+  // Der Hinweis sagt, was der Schalter kostet: nur von Gerät zu Gerät, bis dahin die Vorschau.
+  assert.match(i18n, /feed_hq_sub: 'Fotos reisen dann als eigene Dateien direkt von Gerät zu Gerät – nicht über das Postfach eines Mesh-Nodes\./);
 });
