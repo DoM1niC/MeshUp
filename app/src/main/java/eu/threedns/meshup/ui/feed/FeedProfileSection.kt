@@ -19,7 +19,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.FeedFollowState
-import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DynamicFeed
+import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.nav.FeedProfile
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -45,20 +48,20 @@ fun FeedProfileSection(key: String) {
     val following = (state?.following ?: FeedFollowState.NONE) != FeedFollowState.NONE
 
     Column(Modifier.fillMaxWidth()) {
-        SettingsGroupTitle(stringResource(R.string.feed_title))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when {
+        // Eine Zeile auf eigener Fläche wie die übrigen Optionen des Profils: Symbol, „Feed“, Stand – rechts „Folgen“.
+        SettingsGroup {
+            SettingsRow(
+                title = stringResource(R.string.feed_title),
+                subtitle = when {
                     state?.follower == true -> stringResource(R.string.feed_follows_you)
                     posts.isEmpty() && !following -> stringResource(R.string.feed_profile_empty_follow)
                     posts.isEmpty() -> stringResource(R.string.feed_profile_empty)
                     else -> stringResource(R.string.feed_profile_posts)
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 12.dp),
+                icon = Icons.Outlined.DynamicFeed,
+                onClick = { nav.open(FeedProfile(key)) },
+                trailing = { FollowButton(key, state, vm) },
             )
-            FollowButton(key, state, vm)
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             posts.take(PROFILE_POSTS).forEach { post ->
