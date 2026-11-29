@@ -1,7 +1,7 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (Migrationen 56 → 57 → 58), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 60 (Migrationen 56 → 57 → … → 60), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. Bisher nur in der Android-App; Computer/Web und die Anbindung an ActivityPub (Mastodon & Co.)
 folgen, siehe [Was noch fehlt](#was-noch-fehlt).
 
@@ -11,7 +11,7 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Daten](#daten-db-58) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Daten](#daten-db-60) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -60,7 +60,18 @@ Push.
 Ein Kommentar ist ein `FeedPost` mit `reply` (Konto und ID des kommentierten Beitrags). Er geht an die eigenen Follower und an
 den Verfasser des Beitrags. Dessen Hauptgerät reicht ihn an die eigenen Follower weiter – mit `author` = wer ihn schrieb –,
 damit alle dieselbe Unterhaltung sehen. Weiterreichen darf nur der Verfasser des kommentierten Beitrags, und nur Kommentare
-anderer. Kommentare sind einstufig: Auch eine Antwort auf einen Kommentar hängt am Beitrag.
+anderer. Kommentare sind einstufig: Auch eine **Antwort auf einen Kommentar** hängt am Beitrag (so bleibt die Zustellung
+dieselbe) und nennt in `quote` den Kommentar, auf den sie antwortet – gezeigt als eingelassene Zeile über der Antwort.
+
+## Hashtags und Ausblenden
+
+„#Wort“ (ab zwei Zeichen) in einem Beitrag ist ein Hashtag (`Feeds.tags`): antippen zeigt die Beiträge der eigenen Zeitleiste mit
+diesem Tag; über der Zeitleiste stehen die häufigsten als Filter-Chips. Es gibt keine Suche über die eigene Zeitleiste hinaus –
+ohne Server kennt ein Gerät nur, was es bekommen hat.
+
+„Beiträge von … ausblenden“ (⋮ am Beitrag bzw. im Feed-Profil) nimmt die Beiträge eines Kontos aus der eigenen Zeitleiste
+(`feed_people.muted`), ohne zu entfolgen; das Konto erfährt es nicht. Rückgängig unter Personen → ⋮ → „Ausgeblendete“. Gilt nur
+auf diesem Gerät.
 
 ## Reaktionen
 
@@ -93,13 +104,13 @@ Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die ander
 eigene Reaktion. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
 Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nur das Hauptgerät.
 
-## Daten (DB 58)
+## Daten (DB 60)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar (seit DB 59), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
-| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr |
+| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet (seit DB 60) |
 
 ## Vertraulichkeit und Grenzen
 

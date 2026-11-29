@@ -112,6 +112,10 @@ fun FeedProfileScreen(key: String) {
                         FilledTonalButton(onClick = { nav.open(FeedPeople) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.feed_people)) }
                     } else {
                         FollowButton(key, state, vm, Modifier.fillMaxWidth())
+                        // Seine Beiträge aus der eigenen Zeitleiste nehmen bzw. wieder zeigen – hier im Profil bleiben sie sichtbar.
+                        androidx.compose.material3.TextButton(onClick = { vm.setMuted(key, state?.muted != true) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(if (state?.muted == true) R.string.feed_unmute_long else R.string.feed_mute_long))
+                        }
                     }
                 }
             }

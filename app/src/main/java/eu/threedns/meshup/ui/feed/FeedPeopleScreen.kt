@@ -67,6 +67,7 @@ fun FeedPeopleScreen() {
     val keys = when (shown) {
         0 -> FeedLists.following(people.values)
         1 -> FeedLists.followers(people.values)
+        3 -> FeedLists.muted(people.values)
         else -> FeedLists.suggestions(contacts.values, people, vm.myKey)
     }.let { list -> if (shown == 2) list else list.sortedBy { FeedLists.person(it, vm.myKey, profile, contacts).name.lowercase() } }
 
@@ -74,22 +75,36 @@ fun FeedPeopleScreen() {
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.feed_back)) } },
-                title = { Text(stringResource(R.string.feed_people)) },
+                title = { Text(stringResource(if (shown == 3) R.string.feed_muted_title else R.string.feed_people)) },
+                actions = {
+                    var more by remember { mutableStateOf(false) }
+                    if (shown != 3) {
+                        IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }
+                        MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.feed_muted_title)) }, onClick = { more = false; tab = 3 })
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            MeshSegmentedTabs(
-                listOf(stringResource(R.string.feed_tab_following), stringResource(R.string.feed_tab_followers), stringResource(R.string.feed_tab_contacts)),
-                shown,
-                { tab = it },
-            )
+            // „Ausgeblendete“ (aus dem ⋮-Menü) ist eine eigene Liste ohne Reiter; Zurück führt zu den Reitern.
+            androidx.activity.compose.BackHandler(enabled = shown == 3) { tab = 0 }
+            if (shown != 3) {
+                MeshSegmentedTabs(
+                    listOf(stringResource(R.string.feed_tab_following), stringResource(R.string.feed_tab_followers), stringResource(R.string.feed_tab_contacts)),
+                    shown,
+                    { tab = it },
+                )
+            }
             if (keys.isEmpty()) {
                 Text(
                     stringResource(
                         when (shown) {
                             0 -> R.string.feed_people_empty_following
                             1 -> R.string.feed_people_empty_followers
+                            3 -> R.string.feed_muted_empty
                             else -> R.string.feed_people_empty_contacts
                         },
                     ),
@@ -116,7 +131,11 @@ fun FeedPeopleScreen() {
                                     Text(stringResource(R.string.feed_follows_you), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            FollowButton(key, state, vm)
+                            if (shown == 3) {
+                                androidx.compose.material3.OutlinedButton(onClick = { vm.setMuted(key, false) }) { Text(stringResource(R.string.feed_unmute)) }
+                            } else {
+                                FollowButton(key, state, vm)
+                            }
                             if (shown == 1) {
                                 Box {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }

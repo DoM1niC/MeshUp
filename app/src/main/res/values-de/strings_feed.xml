@@ -74,4 +74,12 @@
     <string name="feed_shared_open">Beitrag ansehen</string>
     <string name="feed_reply">Antworten</string>
     <string name="feed_replying_to">Antwort an %1$s</string>
+    <string name="feed_mute">Beiträge von %1$s ausblenden</string>
+    <string name="feed_muted_done">Beiträge im Feed ausgeblendet</string>
+    <string name="feed_muted_title">Ausgeblendete</string>
+    <string name="feed_muted_empty">Du hast niemanden ausgeblendet.</string>
+    <string name="feed_unmute">Einblenden</string>
+    <string name="feed_mute_long">Beiträge in meinem Feed ausblenden</string>
+    <string name="feed_unmute_long">Beiträge wieder in meinem Feed zeigen</string>
+    <string name="feed_tag_empty">Keine Beiträge mit diesem Hashtag.</string>
 </resources>

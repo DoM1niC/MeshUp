@@ -75,6 +75,18 @@ object Feeds {
         if (parts.size != 3 || parts[0].isEmpty()) null else Media(parts[0], parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: 0)
     }
 
+    private val TAG = Regex("(?<![\\p{L}\\p{N}_#])#([\\p{L}\\p{N}_]{2,50})")
+
+    /** Stellen der Hashtags („#Wort“, ab zwei Zeichen) in [text]: Bereich samt „#“ und das Tag klein geschrieben, ohne „#“. */
+    fun tagRanges(text: String): List<Pair<IntRange, String>> = TAG.findAll(text).map { it.range to it.groupValues[1].lowercase() }.toList()
+
+    /** Hashtags in [text], klein geschrieben, je einmal, in der Reihenfolge des Texts. */
+    fun tags(text: String?): List<String> = text?.let { t -> tagRanges(t).map { it.second }.distinct() }.orEmpty()
+
+    /** Die häufigsten Hashtags über [texts] (je Beitrag einmal gezählt), häufigste zuerst. */
+    fun topTags(texts: List<String?>, limit: Int): List<String> =
+        texts.flatMap { tags(it) }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(limit).map { it.key }
+
     /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices). */
     fun envelopeTag(postId: String) = "feed:$postId"
 

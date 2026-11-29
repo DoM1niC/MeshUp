@@ -76,6 +76,16 @@ class FeedsTest {
     }
 
     @Test
+    fun hashtagsAreFoundAndCounted() {
+        assertEquals(listOf("mesh", "urlaub_2026", "über"), Feeds.tags("Los #Mesh, #urlaub_2026! #mesh und #Über, kein#tag, #x, ##doppelt"))
+        assertEquals(emptyList<String>(), Feeds.tags(null))
+        val (range, tag) = Feeds.tagRanges("Hi #Mesh").single()
+        assertEquals(3..7, range)
+        assertEquals("mesh", tag)
+        assertEquals(listOf("bb", "mesh", "aa"), Feeds.topTags(listOf("#mesh #mesh", "#mesh #bb", "#aa", null, "#bb"), 3))
+    }
+
+    @Test
     fun timesNeverLieInTheFuture() {
         val now = 1_800_000_000_000
         assertEquals(now - 5, Feeds.clampTime(now - 5, now))

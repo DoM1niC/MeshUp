@@ -18,7 +18,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import eu.threedns.meshup.data.Feeds
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,11 +72,16 @@ fun FeedTab(vm: FeedViewModel) {
     // Angesehen: der Punkt am Reiter verschwindet, auch für Beiträge, die währenddessen kommen.
     LaunchedEffect(timeline?.size) { vm.markSeen() }
 
-    val posts = timeline
-    if (posts == null) {
+    val all = timeline
+    if (all == null) {
         LoadingPlaceholder()
         return
     }
+    // Filter nach Hashtag: die häufigsten der Zeitleiste als Chips; der gewählte bleibt stehen, auch wenn er selten wird.
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    val topTags = remember(all) { Feeds.topTags(all.map { it.text }, 12) }
+    val chips = remember(topTags, tag) { (listOfNotNull(tag) + topTags).distinct() }
+    val posts = remember(all, tag) { FeedLists.withTag(all, tag) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
@@ -92,6 +105,15 @@ fun FeedTab(vm: FeedViewModel) {
                 }
                 Spacer(Modifier.width(4.dp))
                 IconButton(onClick = { nav.open(FeedPeople) }) { Icon(Icons.Outlined.Group, stringResource(R.string.feed_people)) }
+            }
+        }
+        if (chips.isNotEmpty()) {
+            item(key = "tags") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chips.forEach { t ->
+                        FilterChip(selected = t == tag, onClick = { tag = if (t == tag) null else t }, label = { Text("#$t") })
+                    }
+                }
             }
         }
         if (posts.isEmpty()) {

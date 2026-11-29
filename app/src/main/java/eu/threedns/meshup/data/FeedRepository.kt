@@ -391,6 +391,15 @@ class FeedRepository(
         }
     }
 
+    /** Beiträge von [key] in der eigenen Zeitleiste ausblenden bzw. wieder zeigen – nur auf diesem Gerät, er erfährt es nicht. */
+    suspend fun setMuted(key: String, muted: Boolean) {
+        if (!Feeds.validKey(key) || identities.isMine(key)) return
+        lock.withLock {
+            val old = feed.person(key) ?: FeedPersonEntity(key)
+            if (old.muted != muted) feed.upsertPerson(old.copy(muted = muted))
+        }
+    }
+
     /** Beiträge von [key] hier entfernen – außer seinen Kommentaren unter meinen Beiträgen. */
     private suspend fun forget(key: String) {
         remove(feed.allByAuthor(key).filter { it.replyAuthor != myKey } + feed.allVia(key))

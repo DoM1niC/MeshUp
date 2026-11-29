@@ -268,6 +268,10 @@ data class FeedCompose(
     val video: String? = null,
 ) : NavKey
 
+/** Beiträge der Zeitleiste mit dem Hashtag [tag] (klein geschrieben, ohne „#“; ui.feed.FeedTagScreen). */
+@Serializable
+data class FeedTag(val tag: String) : NavKey
+
 /** Fotos eines Feed-Beitrags groß und zum Durchwischen (ui.feed.FeedImageViewerScreen); [start] = das angetippte. */
 @Serializable
 data class FeedImageViewer(val paths: List<String>, val start: Int = 0, val title: String = "") : NavKey

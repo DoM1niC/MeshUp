@@ -42,6 +42,13 @@ object FeedLists {
 
     fun followers(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.follower }.map { it.key }
 
+    /** Konten, deren Beiträge ich ausgeblendet habe. */
+    fun muted(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.muted }.map { it.key }
+
+    /** Beiträge aus [posts] mit dem Hashtag [tag] (klein geschrieben, ohne „#“); null = alle. */
+    fun withTag(posts: List<FeedPostEntity>, tag: String?): List<FeedPostEntity> =
+        if (tag == null) posts else posts.filter { tag in eu.threedns.meshup.data.Feeds.tags(it.text) }
+
     /** Gespeicherte, nicht blockierte Kontakte als Vorschläge – wem ich noch nicht folge zuerst. */
     fun suggestions(contacts: Collection<ContactEntity>, people: Map<String, FeedPersonEntity>, myKey: String): List<String> =
         contacts.filter { it.saved && !it.blocked && it.key != myKey && !it.key.startsWith("x:") }
@@ -97,6 +104,12 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     fun unfollow(key: String) = c.appScope.launch { repo.unfollow(key) }
 
     fun removeFollower(key: String) = c.appScope.launch { repo.removeFollower(key) }
+
+    /** Beiträge von [key] in der Zeitleiste ausblenden bzw. wieder zeigen. */
+    fun setMuted(key: String, muted: Boolean) = c.appScope.launch {
+        repo.setMuted(key, muted)
+        if (muted) _messages.tryEmit(eu.threedns.meshup.R.string.feed_muted_done)
+    }
 
     /** Neuer Beitrag bzw. Kommentar; [onDone] mit true, wenn er gepostet ist. */
     fun send(text: String, images: List<Uri>, reply: FeedRef?, video: Uri? = null, quote: FeedRef? = null, onDone: (Boolean) -> Unit) {

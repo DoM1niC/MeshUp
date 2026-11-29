@@ -107,6 +107,8 @@ data class FeedPersonEntity(
     @ColumnInfo(defaultValue = "0") val followingAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val follower: Boolean = false,
     @ColumnInfo(defaultValue = "0") val followerAt: Long = 0,
+    /** Seine Beiträge sind in meiner Zeitleiste ausgeblendet (seit DB 60) – nur hier, er erfährt es nicht; ich folge ihm weiter. */
+    @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
 )
 
 @Dao
@@ -128,7 +130,12 @@ interface FeedDao {
     suspend fun anyBoostOf(author: String, id: String): FeedPostEntity?
 
     /** Die Zeitleiste: Beiträge und geteilte Beiträge, keine Kommentare – neueste zuerst. */
-    @Query("SELECT * FROM feed_posts WHERE replyId IS NULL ORDER BY at DESC, id LIMIT :limit")
+    @Query(
+        "SELECT * FROM feed_posts WHERE replyId IS NULL " +
+            "AND authorKey NOT IN (SELECT `key` FROM feed_people WHERE muted = 1) " +
+            "AND (boostAuthor IS NULL OR boostAuthor NOT IN (SELECT `key` FROM feed_people WHERE muted = 1)) " +
+            "ORDER BY at DESC, id LIMIT :limit",
+    )
     fun observeTimeline(limit: Int): Flow<List<FeedPostEntity>>
 
     @Query("SELECT * FROM feed_posts WHERE authorKey = :author AND replyId IS NULL ORDER BY at DESC, id LIMIT :limit")
@@ -196,7 +203,10 @@ interface FeedDao {
     @Query("SELECT * FROM feed_posts WHERE via = :via")
     suspend fun allVia(via: String): List<FeedPostEntity>
 
-    @Query("SELECT COUNT(*) FROM feed_posts WHERE replyId IS NULL AND authorKey != :me AND receivedAt > :since")
+    @Query(
+        "SELECT COUNT(*) FROM feed_posts WHERE replyId IS NULL AND authorKey != :me AND receivedAt > :since " +
+            "AND authorKey NOT IN (SELECT `key` FROM feed_people WHERE muted = 1)",
+    )
     fun observeNewSince(me: String, since: Long): Flow<Int>
 
     // Herzen an eigenen Beiträgen

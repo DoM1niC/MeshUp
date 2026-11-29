@@ -89,6 +89,7 @@ import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.FeedCompose
 import eu.threedns.meshup.ui.nav.FeedProfile
+import eu.threedns.meshup.ui.nav.FeedTag
 import eu.threedns.meshup.ui.nav.FeedThread
 import eu.threedns.meshup.ui.nav.FeedImageViewer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -96,18 +97,32 @@ import eu.threedns.meshup.ui.nav.VideoPlayer
 
 private val LINK = Regex("https?://[^\\s<>\"]+")
 
-/** Text eines Beitrags mit antippbaren Links. */
+/** Text eines Beitrags mit antippbaren Links und Hashtags ([onTag] mit dem Tag klein geschrieben, ohne „#“). */
 @Composable
-fun feedText(text: String): AnnotatedString {
+fun feedText(text: String, onTag: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
+    val tagAction = androidx.compose.runtime.rememberUpdatedState(onTag)
     return remember(text, color) {
+        // Links und Hashtags der Reihe nach; ein „#“ innerhalb eines Links (Anker) bleibt Teil des Links.
+        val links = LINK.findAll(text).map { m ->
+            val url = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
+            Triple(m.range.first, m.range.first + url.length, null as String?)
+        }.toList()
+        val tags = Feeds.tagRanges(text).filter { (range, _) -> links.none { range.first >= it.first && range.first < it.second } }
+            .map { (range, tag) -> Triple(range.first, range.last + 1, tag as String?) }
         buildAnnotatedString {
             var last = 0
-            for (m in LINK.findAll(text)) {
-                append(text.substring(last, m.range.first))
-                val url = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
-                withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = color)))) { append(url) }
-                last = m.range.first + url.length
+            for ((start, end, tag) in (links + tags).sortedBy { it.first }) {
+                if (start < last) continue
+                append(text.substring(last, start))
+                val part = text.substring(start, end)
+                val style = TextLinkStyles(SpanStyle(color = color))
+                if (tag == null) {
+                    withLink(LinkAnnotation.Url(part, style)) { append(part) }
+                } else {
+                    withLink(LinkAnnotation.Clickable("tag:$tag", style) { tagAction.value(tag) }) { append(part) }
+                }
+                last = end
             }
             append(text.substring(last))
         }
@@ -206,6 +221,11 @@ fun FeedPostCard(
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
                     }
                     if (mine) DropdownMenuItem(text = { Text(stringResource(R.string.feed_delete)) }, onClick = { menu = false; confirmDelete = true })
+                    // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
+                    if (!comment && post.authorKey != vm.myKey) {
+                        val who = FeedLists.person(post.authorKey, vm.myKey, profile, contacts, post.authorName)
+                        DropdownMenuItem(text = { Text(stringResource(R.string.feed_mute, who.name)) }, onClick = { menu = false; vm.setMuted(post.authorKey, true) })
+                    }
                 }
             }
         }
@@ -222,7 +242,7 @@ fun FeedPostCard(
                 }
             }
             post.text?.let {
-                Text(feedText(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
+                Text(feedText(it) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
             if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }

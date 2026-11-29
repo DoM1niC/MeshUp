@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.feed
 
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -96,11 +97,21 @@ fun FeedThreadScreen(author: String, id: String) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     // Tastatur geht auf: Die letzten Kommentare rücken mit nach oben und bleiben über dem Eingabefeld sichtbar.
     val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    LaunchedEffect(imeVisible) {
-        if (imeVisible && answering == null && replies.isNotEmpty()) {
-            kotlinx.coroutines.delay(250)
+    LaunchedEffect(imeVisible, answering) {
+        if (!imeVisible || replies.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(250)
+        val to = answering
+        if (to == null) {
             listState.animateScrollToItem(replies.lastIndex + 2)
+            return@LaunchedEffect
         }
+        // Antwort auf einen Kommentar: Er rückt direkt über das Eingabefeld, damit man sieht, worauf man antwortet.
+        val index = replies.indexOfFirst { it.id == to.id && it.authorKey == to.authorKey }.takeIf { it >= 0 }?.plus(2) ?: return@LaunchedEffect
+        listState.animateScrollToItem(index)
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
+        val free = info.viewportEndOffset - info.viewportStartOffset - item.size - info.afterContentPadding
+        if (free > 0) listState.animateScrollBy(-free.toFloat())
     }
     LaunchedEffect(replies.size) {
         val grew = known in 0 until replies.size
