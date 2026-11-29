@@ -75,6 +75,7 @@ fun FeedComposeScreen(route: FeedCompose) {
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     FeedMessages(vm)
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
+    val quote = remember(route) { if (reply != null && route.quoteAuthor != null && route.quoteId != null) FeedRef(route.quoteAuthor, route.quoteId) else null }
     var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
     var images by rememberSaveable { mutableStateOf(if (route.video == null) route.images.take(Feeds.MAX_IMAGES) else emptyList()) }
     // Ein Video statt Fotos: wird beim Posten wie ein Videostatus umgewandelt.
@@ -107,10 +108,10 @@ fun FeedComposeScreen(route: FeedCompose) {
                             val clip = video
                             if (clip != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
-                                vm.send(text, emptyList(), reply, video = Uri.parse(clip)) { }
+                                vm.send(text, emptyList(), reply, video = Uri.parse(clip), quote = quote) { }
                                 nav.back()
                             } else {
-                                vm.send(text, images.map(Uri::parse), reply) { ok -> if (ok) nav.back() else sending = false }
+                                vm.send(text, images.map(Uri::parse), reply, quote = quote) { ok -> if (ok) nav.back() else sending = false }
                             }
                         },
                         enabled = canPost,

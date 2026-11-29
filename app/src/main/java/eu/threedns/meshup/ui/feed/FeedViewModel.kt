@@ -114,7 +114,7 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     /** Neuer Beitrag bzw. Kommentar; [onDone] mit true, wenn er gepostet ist. */
     fun send(text: String, images: List<Uri>, reply: FeedRef?, video: Uri? = null, quote: FeedRef? = null, onDone: (Boolean) -> Unit) {
         c.appScope.launch {
-            val ok = runCatching { (if (video != null) repo.postVideo(text, video, reply) else repo.post(text, images, reply = reply, quote = quote)) != null }
+            val ok = runCatching { (if (video != null) repo.postVideo(text, video, reply, quote) else repo.post(text, images, reply = reply, quote = quote)) != null }
                 .onFailure { Log.w("Feed", "Beitrag nicht gepostet", it) }
                 .getOrDefault(false)
             if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)

@@ -256,7 +256,7 @@ data class StoryShare(val storyId: String) : NavKey
 data class StoryForward(val storyId: String) : NavKey
 
 /**
- * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar. [text], [images] (Fotos) bzw. [video]
+ * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar (mit Fotos oder Video: aus der Unterhaltung über die Büroklammer). [text], [images] (Fotos) bzw. [video]
  * (je Datei-URIs) sind vorbelegt, etwa aus Chat-Nachrichten („Im Feed posten“).
  */
 @Serializable
@@ -266,6 +266,9 @@ data class FeedCompose(
     val text: String = "",
     val images: List<String> = emptyList(),
     val video: String? = null,
+    /** Kommentar als Antwort auf diesen Kommentar (Payload.FeedPost.quote). */
+    val quoteAuthor: String? = null,
+    val quoteId: String? = null,
 ) : NavKey
 
 /** Beiträge der Zeitleiste mit dem Hashtag [tag] (klein geschrieben, ohne „#“; ui.feed.FeedTagScreen). */

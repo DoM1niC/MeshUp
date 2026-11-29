@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -218,6 +219,20 @@ fun FeedThreadScreen(author: String, id: String) {
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            // Kommentar mit Fotos oder Video: im großen Editor weiter – Text und Bezug gehen mit.
+            IconButton(
+                onClick = {
+                    nav.open(
+                        eu.threedns.meshup.ui.nav.FeedCompose(
+                            target.author, target.id, text = comment, quoteAuthor = answering?.authorKey, quoteId = answering?.id,
+                        ),
+                    )
+                    comment = ""
+                    answering = null
+                    scrollToOwn = true
+                },
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) { Icon(Icons.Filled.AttachFile, stringResource(R.string.feed_add_photo)) }
             TextField(
                 value = comment,
                 onValueChange = { comment = it.take(Feeds.MAX_TEXT) },

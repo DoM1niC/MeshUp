@@ -165,10 +165,10 @@ class FeedRepository(
      * seine kbit/s, höchstens [Feeds.MAX_VIDEO_MS] – ein längeres wird auf den Anfang gekürzt) und als P2P-Datei angeboten.
      * Liefert die ID oder null (Video nicht lesbar).
      */
-    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null): String? =
-        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, report) }
+    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null): String? =
+        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, quote.takeIf { reply != null }, report) }
 
-    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, report: (Float) -> Unit): String? {
+    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, quote: FeedRef?, report: (Float) -> Unit): String? {
         val onProgress = { p: Float -> report(p * 0.95f) }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
@@ -216,9 +216,11 @@ class FeedRepository(
                 linkImagePath = preview?.image?.let { media.saveLinkImage(fileName(myKey, id), it) },
                 replyAuthor = reply?.author,
                 replyId = reply?.id,
+                quoteAuthor = quote?.author,
+                quoteId = quote?.id,
             )
             feed.insert(entity)
-            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer), extra = listOfNotNull(reply?.author))
+            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote), extra = listOfNotNull(reply?.author))
             if (reply != null) commented(reply)
             return id
         } finally {
