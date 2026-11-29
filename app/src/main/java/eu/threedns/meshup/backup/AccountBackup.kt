@@ -10,6 +10,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.crypto.KeyPair
 import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
+import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.IdentityStore
 import eu.threedns.meshup.data.db.DB_VERSION
 import eu.threedns.meshup.ui.components.Format
@@ -47,9 +48,13 @@ import kotlin.coroutines.coroutineContext
  * keys/pseudonyms.json               Pseudonyme mit privatem Schlüssel (hex)
  * datastore/settings.preferences_pb  Einstellungen und Profil (DataStore)
  * db/meshup.db                       Schnappschuss der Datenbank (VACUUM INTO; Android 10: Kopie samt -wal)
+ * files/feed-seen, files/feed-follow-policy   kleine Zustände des Feeds ([STATE_FILES]; seit November 2026)
  * files/<Ordner>/…                   Profil- und Gruppenbilder, Hintergrund, Fotos, Sprachnachrichten,
  *                                    Dokumente und Videos (Videos auf Wunsch nicht)
  * ```
+ * Der Feed (docs/feeds.md) steckt damit ganz im Backup: Beiträge, Kommentare, Reaktionen und wer wem folgt in der Datenbank,
+ * Fotos, Vorschau- und Linkbilder unter files/media, Videos und GIFs als P2P-Dateien unter files/files (Videos auf Wunsch
+ * nicht – wie in Chats). Die Zustandsdateien sind neue Einträge im selben Archivformat: Ältere Versionen überspringen sie.
  * Wiederherstellen geht in zwei Schritten: [stageImport] entschlüsselt in einen eigenen Ordner neben
  * den App-Daten und bereitet alles für dieses Gerät vor (Schlüssel neu im Keystore versiegelt, Pfade
  * angepasst, Fehlendes markiert). Nach dem Neustart tauscht [applyPending] die Daten aus, bevor
@@ -81,6 +86,13 @@ object AccountBackup {
      * (data.ScheduledFiles), sonst stünden sie nach dem Wiederherstellen ohne ihre Dateien in der Liste.
      */
     private val MEDIA_DIRS = listOf("media", "voice", "files", "scheduled")
+
+    /**
+     * Kleine Zustände, die als einzelne Dateien direkt im App-Ordner liegen (MediaFiles.stateFile) und zum Konto gehören: bis
+     * wann der Feed angesehen ist und wer mir folgen darf (data.FeedRepository). Im Archiv als `files/<Name>`; auch in der
+     * Kopplungsdatei (devices.PairingArchive).
+     */
+    internal val STATE_FILES = listOf("feed-seen", "feed-follow-policy")
 
     internal val json = Json { ignoreUnknownKeys = true }
 
@@ -205,7 +217,8 @@ object AccountBackup {
                 root.walkTopDown().filter { it.isFile && it.absolutePath !in skip }.map { "files/$dir/" + it.relativeTo(root).path to it }.toList()
             }
             val datastore = File(context.filesDir, DATASTORE)
-            val total = (mediaFiles + dbFiles).sumOf { it.second.length() } + datastore.length()
+            val stateFiles = STATE_FILES.map { "files/$it" to File(context.filesDir, it) }.filter { it.second.isFile }
+            val total = (mediaFiles + dbFiles + stateFiles).sumOf { it.second.length() } + datastore.length()
             val manifest = Manifest(
                 format = FORMAT,
                 createdAt = System.currentTimeMillis(),
@@ -237,6 +250,7 @@ object AccountBackup {
                 BackupKeys.accountKey(container.local)?.let { zip.putEntry(BackupKeys.ENTRY, it) }
                 zip.putEntry("keys/pseudonyms.json", json.encodeToString(ListSerializer(Pseudonym.serializer()), pseudonyms).toByteArray())
                 if (datastore.exists()) zip.putFile(DATASTORE, datastore, count)
+                stateFiles.forEach { (name, file) -> zip.putFile(name, file, count) }
                 // Ohne Datenbank ist das Archiv wertlos: abbrechen statt wie bei einem Medium zu überspringen.
                 dbFiles.forEach { (name, file) -> zip.putFile(name, file, count, required = true) }
                 // Medien sind schon komprimiert (JPEG, MP4, Opus) – nicht noch einmal packen.
@@ -362,8 +376,9 @@ object AccountBackup {
         val files = context.filesDir
         val dbFiles = listOf("", "-wal", "-shm", "-journal").map { "databases/$DB_NAME$it" to File(db.path + it) }
         val keys = (listOf(IdentityStore.IDENTITY_FILE) + PAIR_FILES).map { "files/$it" to File(files, it) }
-        if (pair) return dbFiles + keys + PAIR_DIRS.map { "files/$it" to File(files, it) }
-        return dbFiles + keys + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
+        val state = STATE_FILES.map { "files/$it" to File(files, it) }
+        if (pair) return dbFiles + keys + state + PAIR_DIRS.map { "files/$it" to File(files, it) }
+        return dbFiles + keys + state + ("files/$DATASTORE" to File(files, DATASTORE)) + (PROFILE_DIRS + MEDIA_DIRS).map { "files/$it" to File(files, it) }
     }
 
     /**
@@ -418,6 +433,8 @@ object AccountBackup {
                             name == DATASTORE -> zip.extract(target(staged, "files/$DATASTORE")) { read += it; onProgress(read) }
                             name == "db/$DB_NAME" || name == "db/$DB_NAME-wal" ->
                                 zip.extract(target(staged, "databases/" + name.removePrefix("db/"))) { read += it; onProgress(read) }
+                            name.startsWith("files/") && name.removePrefix("files/") in STATE_FILES ->
+                                zip.extract(target(staged, name)) { read += it; onProgress(read) }
                             name.startsWith("files/") && name.removePrefix("files/").substringBefore('/') in PROFILE_DIRS + MEDIA_DIRS ->
                                 zip.extract(target(staged, name)) { read += it; onProgress(read) }
                             // Unbekannte Einträge (neuere Version) überspringen.
@@ -548,11 +565,32 @@ object AccountBackup {
         "files" to "path",
         "stories" to "mediaPath",
         "stories" to "linkImagePath",
+        // Feed: Foto bzw. Vorschaubild des Videos und Bild der Linkvorschau; weitere Fotos stehen in [PATH_LIST_COLUMNS].
+        "feed_posts" to "mediaPath",
+        "feed_posts" to "linkImagePath",
         // Profilbilder der Kontakte in Netzen, Vorschaubilder der Gruppen einer MeshUp-Community und Bilder von Einladungen.
         "ext_contacts" to "avatarPath",
         "community_groups" to "avatarPath",
         "community_invites" to "avatarPath",
     )
+
+    /** Spalten mit mehreren absoluten Pfaden: weitere Fotos eines Beitrags im Feed (data.Feeds.encodeMedia, je Zeile „Pfad|Breite|Höhe“). */
+    private val PATH_LIST_COLUMNS = listOf("feed_posts" to "moreMedia")
+
+    /**
+     * Anweisungen (mit ihren Werten), die alle absoluten Pfade vom App-Ordner [old] auf [new] umschreiben – je Spalte eine,
+     * damit eine in älteren Backups fehlende Tabelle die übrigen nicht aufhält.
+     */
+    internal fun rebaseStatements(old: String, new: String): List<Pair<String, Array<Any>>> =
+        PATH_COLUMNS.map { (table, column) ->
+            "UPDATE $table SET $column = ? || substr($column, ?) WHERE substr($column, 1, ?) = ?" to arrayOf<Any>(new, old.length + 1, old.length, old)
+        } + PATH_LIST_COLUMNS.map { (table, column) ->
+            "UPDATE $table SET $column = replace($column, ?, ?) WHERE $column IS NOT NULL" to arrayOf<Any>("$old/", "$new/")
+        }
+
+    /** Weitere Fotos eines Beitrags ([stored] = feed_posts.moreMedia) ohne die, deren Datei fehlt; null = keine mehr. */
+    internal fun keepMedia(stored: String, missing: (String) -> Boolean): String? =
+        Feeds.encodeMedia(Feeds.decodeMedia(stored).filterNot { missing(it.path) })
 
     /**
      * Die bereitgestellte Datenbank für dieses Gerät herrichten: Pseudonyme neu versiegelt, Pfade
@@ -570,15 +608,8 @@ object AccountBackup {
                 val old = m.filesDir
                 val new = context.filesDir.absolutePath
                 if (old != new) {
-                    for ((table, column) in PATH_COLUMNS) {
-                        // Ältere Backups kennen manche Tabellen noch nicht.
-                        runCatching {
-                            sql.execSQL(
-                                "UPDATE $table SET $column = ? || substr($column, ?) WHERE substr($column, 1, ?) = ?",
-                                arrayOf<Any>(new, old.length + 1, old.length, old),
-                            )
-                        }
-                    }
+                    // Ältere Backups kennen manche Tabellen noch nicht.
+                    for ((statement, args) in rebaseStatements(old, new)) runCatching { sql.execSQL(statement, args) }
                 }
                 markMissing(sql, new, stagedFiles)
                 sql.setTransactionSuccessful()
@@ -603,6 +634,21 @@ object AccountBackup {
         ids("SELECT id, linkImagePath FROM messages WHERE linkImagePath IS NOT NULL").forEach { sql.execSQL("UPDATE messages SET linkImagePath = NULL WHERE id = ?", arrayOf(it)) }
         ids("SELECT id, mediaPath FROM stories WHERE mediaPath IS NOT NULL").forEach { sql.execSQL("UPDATE stories SET mediaPath = NULL WHERE id = ?", arrayOf(it)) }
         ids("SELECT id, linkImagePath FROM stories WHERE linkImagePath IS NOT NULL").forEach { sql.execSQL("UPDATE stories SET linkImagePath = NULL WHERE id = ?", arrayOf(it)) }
+        // Feed: Fotos, Vorschau- und Linkbilder ebenso – der Beitrag bleibt mit dem, was noch da ist.
+        fun feedRows(column: String): List<Pair<Long, String>> = runCatching {
+            sql.rawQuery("SELECT rowid, $column FROM feed_posts WHERE $column IS NOT NULL", null).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+        }.getOrDefault(emptyList())
+        for (column in listOf("mediaPath", "linkImagePath")) {
+            feedRows(column).filter { missing(it.second) }.forEach { sql.execSQL("UPDATE feed_posts SET $column = NULL WHERE rowid = ?", arrayOf<Any>(it.first)) }
+        }
+        for ((row, stored) in feedRows("moreMedia")) {
+            val kept = keepMedia(stored) { missing(it) }
+            when (kept) {
+                stored -> Unit
+                null -> sql.execSQL("UPDATE feed_posts SET moreMedia = NULL WHERE rowid = ?", arrayOf<Any>(row))
+                else -> sql.execSQL("UPDATE feed_posts SET moreMedia = ? WHERE rowid = ?", arrayOf<Any>(kept, row))
+            }
+        }
         // Große Dateien und Videos: als „nicht geladen“ – wer sie noch hat, liefert sie erneut.
         ids("SELECT fileId, path FROM files").forEach {
             sql.execSQL("UPDATE files SET have = zeroblob(length(have)), haveCount = 0, complete = 0, wanted = 0, own = 0 WHERE fileId = ?", arrayOf(it))

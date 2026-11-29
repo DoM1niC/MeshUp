@@ -50,7 +50,7 @@ class DesktopLevel63Test {
         assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip)"))
         assertTrue(api.contains("if (gif) f.postGif(text, Uri.fromFile(first), reply, quote)"))
         // Hinweise: von FeedRepository über den AppContainer an die Computer, die sie kennen.
-        assertTrue(container.contains("desktop.feedNotice(kind, actor, name, postAuthor, postId, text)"))
+        assertTrue(container.contains("desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others)"))
         assertTrue(bridge.contains("if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }"))
         assertFalse(DesktopFeeds.noticeWanted(62))
         assertFalse(DesktopFeeds.noticeWanted(null))

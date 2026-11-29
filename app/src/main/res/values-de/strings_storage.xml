@@ -61,4 +61,15 @@
     <string name="storage_delete_text">%1$s werden nur auf diesem Gerät gelöscht. Die Nachrichten bleiben im Chat: Fotos als Platzhalter, Videos und Dateien lassen sich von Geräten, die sie noch haben, erneut laden.</string>
     <string name="storage_photo">Foto</string>
     <string name="storage_voice">Sprachnachricht</string>
+
+    <!-- Feed -->
+    <string name="storage_feed">Feed</string>
+    <string name="storage_feed_posts">Medien der Beiträge</string>
+    <string name="storage_feed_summary">%1$s · davon %2$s von anderen</string>
+    <string name="storage_feed_footer">Fotos, Videos, GIFs und Linkbilder der Beiträge im Feed. Löschen entfernt die Beiträge anderer mit Medien von diesem Gerät – eigene Beiträge und die Kommentare darunter bleiben.</string>
+    <string name="storage_feed_delete_title">Medien fremder Beiträge löschen?</string>
+    <plurals name="storage_feed_delete_text">
+        <item quantity="one">%1$d Beitrag anderer mit Fotos, Videos oder Linkbildern (%2$s) verschwindet von diesem Gerät und kommt nicht von selbst wieder. Eigene Beiträge und die Kommentare darunter bleiben.</item>
+        <item quantity="other">%1$d Beiträge anderer mit Fotos, Videos oder Linkbildern (%2$s) verschwinden von diesem Gerät und kommen nicht von selbst wieder. Eigene Beiträge und die Kommentare darunter bleiben.</item>
+    </plurals>
 </resources>

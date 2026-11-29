@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
@@ -60,6 +63,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -95,6 +100,9 @@ import eu.threedns.meshup.ui.nav.FeedThread
 import eu.threedns.meshup.ui.nav.FeedImageViewer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.VideoPlayer
+
+/** Spalte des Feeds: auf breiten Bildschirmen (Tablet, Querformat) höchstens lesebreit und mittig statt über die ganze Breite. */
+fun Modifier.feedColumn(): Modifier = this.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp)
 
 private val LINK = Regex("https?://[^\\s<>\"]+")
 
@@ -372,8 +380,22 @@ private fun FeedVideo(post: FeedPostEntity, title: String) {
             }
             return@Box
         }
-        Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
+        // Video, das schon ganz hier liegt: läuft stumm in Schleife direkt in der Karte (wie GIFs, mit derselben Einstellung
+        // „automatisch abspielen“); antippen öffnet den Player mit Ton. Sonst das Vorschaubild mit Abspielknopf.
+        val autoplay by container.feeds.prefs.collectAsStateWithLifecycle()
+        val inline = ready && status?.mime?.startsWith("video/") == true && autoplay.autoplayVideos
+        if (inline) {
+            eu.threedns.meshup.ui.chat.GifVideo(fileId, status?.mime ?: "video/mp4", playing = true, modifier = Modifier.matchParentSize())
+            Icon(
+                Icons.AutoMirrored.Filled.VolumeOff,
+                null,
+                tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(5.dp),
+            )
+        } else {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
         }
         if (post.durationMs > 0) {
             val seconds = post.durationMs / 1000
@@ -397,8 +419,9 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
     @Composable
     fun Tile(m: Feeds.Media, modifier: Modifier) {
         val image = rememberLocalImage(m.path, if (all.size == 1) 1280 else 720)
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable { nav.open(FeedImageViewer(all.map { it.path }, all.indexOf(m), title)) }) {
-            if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        val label = stringResource(R.string.feed_photo_n, all.indexOf(m) + 1, all.size)
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = label) { nav.open(FeedImageViewer(all.map { it.path }, all.indexOf(m), title)) }) {
+            if (image != null) Image(image, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
     }
     val gap = 3.dp
@@ -439,7 +462,7 @@ private fun FeedReactionChips(post: FeedPostEntity, onPick: (String) -> Unit) {
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(emoji, style = MaterialTheme.typography.bodyMedium)
+                Text(emoji, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { contentDescription = "$emoji $count" })
                 Spacer(Modifier.width(5.dp))
                 Text(
                     "$count",

@@ -34,6 +34,11 @@ Kontoschlüssel – Texte und Vorschaubilder oder auch Fotos und Sprachnachricht
 (Größe je Auswahl vorher, in voller Größe nur über WLAN oder Bluetooth; Videos und Dateien lädt das
 neue Gerät per P2P).
 
+Der Feed kommt mit derselben Datei: wem ich folge, wer mir folgt, Ausgeblendete, alle eigenen Beiträge
+samt Kommentaren und Reaktionen und die neuesten 100 Beiträge der Zeitleiste – deren Fotos immer wie
+sie sind (ihre Signatur gilt für genau diese Bytes), Videos per P2P. Einzelheiten in
+[feeds.md](feeds.md#mehrere-geräte).
+
 Bricht die Übertragung ab, setzt ein neuer Versuch hinter dem letzten geprüften Block fort (SHA-256
 je Block, Teilstand an Schnappschuss und Konto gebunden, nach 48 Stunden neu); Fotos lassen sich
 später vom Hauptgerät nachladen (FETCH); was das Hauptgerät selbst nicht hat, bleibt über einen
@@ -236,7 +241,7 @@ Listenvergleich offen), verbindet sich nicht mehr und bietet „Daten löschen�
 ## Backups
 
 Backups je Gerät mit eigener Kennung im Dateinamen, auf Zweitgeräten ohne Kontoschlüssel; nach dem
-Koppeln ein Backup des Hauptgeräts.
+Koppeln ein Backup des Hauptgeräts. Der Feed ist ganz dabei ([feeds.md](feeds.md#backup)).
 
 ## Anrufe auf mehreren Geräten
 

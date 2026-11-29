@@ -83,7 +83,12 @@ fun FeedComposeScreen(route: FeedCompose) {
     var mentionsJson by rememberSaveable { mutableStateOf<String?>(null) }
     val mentions = remember(mentionsJson) { eu.threedns.meshup.util.Mentions.decode(mentionsJson) }
     val people by vm.people.collectAsStateWithLifecycle()
-    val query = if (route.editId == null) eu.threedns.meshup.util.Mentions.query(field.text, field.selection.end, mentions) else null
+    val query = eu.threedns.meshup.util.Mentions.query(field.text, field.selection.end, mentions)
+    // Bearbeiten: die Erwähnungen des Beitrags übernehmen (einmal), damit sie beim Ändern des Texts mitwandern.
+    LaunchedEffect(route.editId) {
+        val id = route.editId ?: return@LaunchedEffect
+        vm.find(vm.myKey, id)?.takeIf { it.text == field.text }?.let { mentionsJson = it.mentions }
+    }
     val suggestions = remember(query, people, contacts) {
         if (query == null) emptyList() else FeedLists.followers(people.values)
             .map { FeedLists.person(it, vm.myKey, profile, contacts) }
@@ -145,10 +150,10 @@ fun FeedComposeScreen(route: FeedCompose) {
                             sending = true
                             val file = video
                             if (editing != null) {
-                                vm.edit(editing, text) { ok -> if (ok) nav.back() else sending = false }
+                                vm.edit(editing, text, mentions) { ok -> if (ok) nav.back() else sending = false }
                             } else if (file != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
-                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip) { }
+                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip, mentions = mentions) { }
                                 nav.back()
                             } else {
                                 vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions) { ok -> if (ok) nav.back() else sending = false }

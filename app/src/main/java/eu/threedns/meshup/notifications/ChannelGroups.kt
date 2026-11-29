@@ -28,7 +28,7 @@ object ChannelGroups {
 
     /** Kanäle je Bereich in der Reihenfolge der Einstellungen. */
     val channels: Map<Group, List<String>> = linkedMapOf(
-        Group.MESSAGES to listOf(Notifier.CHANNEL_DIRECT, Notifier.CHANNEL_GROUPS, Notifier.CHANNEL_NETWORKS, Notifier.CHANNEL_REACTIONS, Notifier.CHANNEL_INVITES),
+        Group.MESSAGES to listOf(Notifier.CHANNEL_DIRECT, Notifier.CHANNEL_GROUPS, Notifier.CHANNEL_NETWORKS, Notifier.CHANNEL_REACTIONS, Notifier.CHANNEL_INVITES, Notifier.CHANNEL_FEED),
         Group.CALLS to listOf(Notifier.CHANNEL_CALLS, Notifier.CHANNEL_MISSED, Notifier.CHANNEL_ONGOING_CALL),
         Group.SAFETY to listOf(Notifier.CHANNEL_SOS, Notifier.CHANNEL_SOS_STATUS, Notifier.CHANNEL_LIVE_LOCATION, Notifier.CHANNEL_RADIO),
         Group.BACKGROUND to listOf(

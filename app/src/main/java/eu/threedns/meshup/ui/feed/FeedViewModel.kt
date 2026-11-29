@@ -67,8 +67,24 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     /** Die Zeitleiste; null = die Datenbank hat noch nicht geantwortet. */
     private val limit = kotlinx.coroutines.flow.MutableStateFlow(eu.threedns.meshup.data.FeedRepository.TIMELINE_PAGE)
 
+    /** Filter der Zeitleiste: Hashtag (klein, ohne „#“) und Suchtext – beides fragt die Datenbank. */
+    val tag = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val query = kotlinx.coroutines.flow.MutableStateFlow("")
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val timeline: StateFlow<List<FeedPostEntity>?> = stateOf(limit.flatMapLatest { repo.observeTimeline(it) }, null)
+    val timeline: StateFlow<List<FeedPostEntity>?> = stateOf(
+        kotlinx.coroutines.flow.combine(limit, tag, query) { l, t, q -> Triple(l, t, q.trim()) }
+            .flatMapLatest { (l, t, q) -> if (t == null && q.isEmpty()) repo.observeTimeline(l) else repo.observeFiltered(t, q.ifEmpty { null }, l) },
+        null,
+    )
+
+    /** Die häufigsten Hashtags der neuesten Beiträge. */
+    val topTags: StateFlow<List<String>> = stateOf(repo.observeTopTags(), emptyList())
+
+    /** Einstellungen des Feeds (Aufbewahrung, Videos, Benachrichtigungen). */
+    val prefs: StateFlow<eu.threedns.meshup.data.FeedPrefs> = repo.prefs
+
+    fun setPrefs(change: (eu.threedns.meshup.data.FeedPrefs) -> eu.threedns.meshup.data.FeedPrefs) = repo.setPrefs(change)
 
     /** Ende der Liste erreicht: die nächste Seite dazu (bis zur Obergrenze). */
     fun loadMore() {
@@ -76,11 +92,6 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         if (shown >= limit.value && limit.value < eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT) {
             limit.value = (limit.value + eu.threedns.meshup.data.FeedRepository.TIMELINE_PAGE).coerceAtMost(eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT)
         }
-    }
-
-    /** Filter nach Hashtag: Er soll die ganze Zeitleiste durchsuchen, nicht nur die geladenen Seiten. */
-    fun loadAll() {
-        limit.value = eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT
     }
 
     /** Wer mir folgen darf (FeedRepository.FOLLOW_EVERYONE bzw. FOLLOW_CONTACTS). */
@@ -123,9 +134,9 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     fun delete(post: FeedPostEntity) = c.appScope.launch { if (post.authorKey == myKey) repo.delete(post.id) else repo.removeComment(post) }
 
     /** Text eines eigenen Beitrags ändern; [onDone] mit true, wenn es geklappt hat (oder nichts zu ändern war). */
-    fun edit(id: String, text: String, onDone: (Boolean) -> Unit) {
+    fun edit(id: String, text: String, mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(), onDone: (Boolean) -> Unit) {
         c.appScope.launch {
-            val ok = runCatching { repo.edit(id, text); true }.onFailure { Log.w("Feed", "Beitrag nicht geändert", it) }.getOrDefault(false)
+            val ok = runCatching { repo.edit(id, text, mentions); true }.onFailure { Log.w("Feed", "Beitrag nicht geändert", it) }.getOrDefault(false)
             if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)
             viewModelScope.launch { onDone(ok) }
         }
@@ -159,7 +170,7 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         onDone: (Boolean) -> Unit,
     ) {
         c.appScope.launch {
-            val ok = runCatching { (if (video != null && gif) repo.postGif(text, video, reply, quote) else if (video != null) repo.postVideo(text, video, reply, quote, clip) else repo.post(text, images, reply = reply, quote = quote, mentions = mentions)) != null }
+            val ok = runCatching { (if (video != null && gif) repo.postGif(text, video, reply, quote, mentions) else if (video != null) repo.postVideo(text, video, reply, quote, clip, mentions) else repo.post(text, images, reply = reply, quote = quote, mentions = mentions)) != null }
                 .onFailure { Log.w("Feed", "Beitrag nicht gepostet", it) }
                 .getOrDefault(false)
             if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)

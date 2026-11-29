@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 63
+const val DB_VERSION = 64
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -711,6 +711,15 @@ val MIGRATION_FEED_MENTIONS = Migration(62, 63) { connection ->
     connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `mentions` TEXT")
 }
 
+/**
+ * 63 → 64: Hashtags der Feed-Beiträge als Spalte (feed_posts.tags) – der Filter der Zeitleiste fragt die Datenbank statt alle
+ * Beiträge zu laden. Bestehende trägt die App beim Start nach (FeedRepository.backfillTags). In sich geschlossen
+ * (FeedTagsMigrationTest).
+ */
+val MIGRATION_FEED_TAGS = Migration(63, 64) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `tags` TEXT")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -842,6 +851,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_FEED_AUTH,
                     MIGRATION_FEED_EDIT,
                     MIGRATION_FEED_MENTIONS,
+                    MIGRATION_FEED_TAGS,
                 )
                 .build()
     }

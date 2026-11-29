@@ -53,6 +53,21 @@ data class StorageRow(
 data class StoryMediaRow(val mediaPath: String?, val linkImagePath: String?, val fileBytes: Long?)
 
 /**
+ * Dateien eines Beitrags im Feed für „Speicher verwalten“: Foto bzw. Vorschaubild, weitere Fotos (data.Feeds.decodeMedia),
+ * Linkbild und – bei Video oder GIF – die Bytes der P2P-Datei auf diesem Gerät. [authorKey]/[replyAuthor] entscheiden, ob er
+ * als fremd gilt (storage.StorageItems.feed).
+ */
+data class FeedMediaRow(
+    val authorKey: String,
+    val replyAuthor: String?,
+    val mediaPath: String?,
+    val linkImagePath: String?,
+    val moreMedia: String?,
+    val fileId: String?,
+    val fileBytes: Long?,
+)
+
+/**
  * Abfragen für „Chat exportieren“ und „Speicher verwalten“ – eigene Klasse statt weiterer Einträge in Daos.kt; das Schema bleibt
  * unverändert. Die Abfragen stehen als Konstanten da, damit StorageSqlTest sie gegen das echte Schema prüfen kann.
  */
@@ -80,6 +95,17 @@ interface StorageDao {
 
     @Query("SELECT s.mediaPath, s.linkImagePath, f.size * f.haveCount / f.chunkCount AS fileBytes FROM stories s LEFT JOIN files f ON f.fileId = s.fileId")
     suspend fun storyMedia(): List<StoryMediaRow>
+
+    /** Beiträge im Feed, an denen Dateien hängen. */
+    @Query(FEED_MEDIA)
+    suspend fun feedMedia(): List<FeedMediaRow>
+
+    /**
+     * Beiträge anderer mit Medien – ohne Kommentare unter Beiträgen von [me] (die gehören zu den eigenen Beiträgen). Was
+     * FeedRepository.deleteForeignMedia von diesem Gerät entfernt.
+     */
+    @Query(FEED_FOREIGN_WITH_MEDIA)
+    suspend fun foreignFeedPostsWithMedia(me: String): List<FeedPostEntity>
 
     // ---------------------------------------------------------------- Löschen (nur auf diesem Gerät)
 
@@ -179,4 +205,19 @@ internal const val STILL_REFERENCED = """
     UNION SELECT linkImagePath FROM messages WHERE linkImagePath IN (:paths)
     UNION SELECT mediaPath FROM stories WHERE mediaPath IN (:paths)
     UNION SELECT linkImagePath FROM stories WHERE linkImagePath IN (:paths)
+    UNION SELECT mediaPath FROM feed_posts WHERE mediaPath IN (:paths)
+    UNION SELECT linkImagePath FROM feed_posts WHERE linkImagePath IN (:paths)
+"""
+
+private const val FEED_HAS_MEDIA = "(p.mediaPath IS NOT NULL OR p.linkImagePath IS NOT NULL OR p.moreMedia IS NOT NULL OR p.fileId IS NOT NULL)"
+
+internal const val FEED_MEDIA = """
+    SELECT p.authorKey, p.replyAuthor, p.mediaPath, p.linkImagePath, p.moreMedia, p.fileId, f.size * f.haveCount / f.chunkCount AS fileBytes
+    FROM feed_posts p LEFT JOIN files f ON f.fileId = p.fileId
+    WHERE $FEED_HAS_MEDIA
+"""
+
+internal const val FEED_FOREIGN_WITH_MEDIA = """
+    SELECT p.* FROM feed_posts p
+    WHERE p.authorKey != :me AND (p.replyAuthor IS NULL OR p.replyAuthor != :me) AND $FEED_HAS_MEDIA
 """

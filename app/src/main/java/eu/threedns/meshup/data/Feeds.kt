@@ -78,6 +78,13 @@ object Feeds {
         if (parts.size != 3 || parts[0].isEmpty()) null else Media(parts[0], parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: 0)
     }
 
+    /**
+     * Dateien eines gespeicherten Beitrags auf diesem Gerät (Backup, Koppeln, „Speicher verwalten“): Foto bzw. Vorschaubild des
+     * Videos, weitere Fotos und das Bild der Linkvorschau. Das Video bzw. GIF selbst liegt als P2P-Datei (FileEntity) woanders.
+     */
+    fun mediaPaths(mediaPath: String?, moreMedia: String?, linkImagePath: String?): List<String> =
+        listOfNotNull(mediaPath) + decodeMedia(moreMedia).map { it.path } + listOfNotNull(linkImagePath)
+
     private val TAG = Regex("(?<![\\p{L}\\p{N}_#])#([\\p{L}\\p{N}_]{2,50})")
 
     /** Stellen der Hashtags („#Wort“, ab zwei Zeichen) in [text]: Bereich samt „#“ und das Tag klein geschrieben, ohne „#“. */
@@ -89,6 +96,12 @@ object Feeds {
     /** Die häufigsten Hashtags über [texts] (je Beitrag einmal gezählt), häufigste zuerst. */
     fun topTags(texts: List<String?>, limit: Int): List<String> =
         texts.flatMap { tags(it) }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(limit).map { it.key }
+
+    /** Hashtags eines Beitrags für die Datenbank (FeedPostEntity.tags): „ a b “ mit Leerzeichen außen, damit sich mit LIKE ‘% a %’ genau filtern lässt; null = keine. */
+    fun encodeTags(tags: List<String>): String? = tags.takeIf { it.isNotEmpty() }?.joinToString(" ", prefix = " ", postfix = " ")
+
+    /** Suchmuster für LIKE: Sonderzeichen entschärft (ESCAPE '\\'), irgendwo im Text. */
+    fun likePattern(query: String): String = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
     /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices). */
     fun envelopeTag(postId: String) = "feed:$postId"

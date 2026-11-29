@@ -13,7 +13,7 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-63) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-63) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -111,6 +111,24 @@ Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die ander
 eigene Reaktion. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
 Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nur das Hauptgerät.
 
+**Neues eigenes Gerät koppeln:** Der Feed kommt mit der Kopplungsdatei (`devices/PairingArchive`, siehe
+[mehrgeraete.md](mehrgeraete.md#koppeln)) – sie enthält ohnehin einen Schnappschuss der Datenbank, ein eigener Abgleich ist
+dafür nicht nötig. Das neue Gerät hat danach:
+
+- wem ich folge, wer mir folgt und wen ich ausgeblendet habe (`feed_people`); „Angefragt“ steht dort wie beim Abgleich als
+  „folge ich“ – die Bestätigung des Kontos könnte unterwegs sein und ging dann nur an die Geräte von vorher;
+- alle eigenen Beiträge, Kommentare und geteilten Abbilder, die Kommentare anderer darunter und die Reaktionen samt wer
+  reagiert hat (`feed_likes`);
+- die neuesten 100 Beiträge anderer aus der Zeitleiste (`PairingArchive.FEED_TIMELINE_LIMIT`) mit ihren Kommentaren, Zahlen und
+  der eigenen Reaktion; ältere bleiben auf dem Hauptgerät;
+- Fotos, Vorschau- und Linkbilder dieser Beiträge **wie sie sind**, auch bei „nur Vorschaubilder“: Die Signatur eines Beitrags
+  gilt für genau diese Bytes, eine verkleinerte Fassung ließe sich weder teilen noch nachliefern;
+- „angesehen bis“ und „Wer darf mir folgen“ (die Dateien `feed-seen` und `feed-follow-policy`).
+
+Videos bleiben wie in Chats auf dem Hauptgerät: Ihr Manifest kommt mit, das neue Gerät zeigt sie als „nicht geladen“ und holt
+die Blöcke per P2P. GIFs kommen nur mit „Fotos und Sprachnachrichten in voller Größe“ mit. Die Signaturen (`auth`, `sentAt`)
+reisen unverändert in der Datenbank. Geprüft in `PairingFeedTest` (Bereinigung gegen das echte Schema).
+
 ## Computer und Web (Stufe 62)
 
 Der Computer-Client und MeshUp im Browser (dieselbe Oberfläche, `desktop/src/renderer/feed.js`, Regeln in `feedlogic.js`) zeigen
@@ -181,6 +199,16 @@ Einstellung „Inhalte verbergen“ des Handys gilt nicht für den Computer (dor
 Benachrichtigungen). Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
 `DesktopLevel62Test` und `DesktopLevel63Test`.
 
+## Fremde Verfasser und Videos in der Karte
+
+Wer einen Beitrag teilt oder einen Kommentar weiterreicht, gibt ein kleines Profilbild des Verfassers mit (`FeedBoost.avatar`,
+`FeedAuthor.avatar`, höchstens 8 KB). Ist der Verfasser beim Empfänger kein Kontakt, legt die App ihn als ungespeicherten Kontakt
+an (wie Gruppenmitglieder) und trägt Name und Bild ein – nur, solange sein eigenes Profil nie ankam; das ersetzt beides später.
+Bild und Name sind nicht signiert, sie stammen vom Teilenden.
+
+Ein Video, das schon ganz auf dem Gerät liegt, läuft in der Karte stumm in Schleife (Einstellung „GIFs automatisch abspielen“);
+antippen öffnet den Player mit Ton. Sonst steht das Vorschaubild mit Abspielknopf dort.
+
 ## Signaturen
 
 Jeder Beitrag trägt die Signatur seines Verfassers (`FeedPost.auth`, `data/FeedAuth.kt`): XEdDSA mit dem Geräteschlüssel wie bei
@@ -215,6 +243,32 @@ Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
 | `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet (seit DB 60) |
 
+Dateien: Fotos (`feed_…jpg`), Vorschaubilder der Videos (`…_thumb.jpg`) und Linkbilder (`…_link.jpg`) liegen unter
+`files/media`, Videos und GIFs als P2P-Datei unter `files/files` (Tabelle `files`, `messageId` = `feed:<ID>`). Zwei kleine
+Zustände sind Dateien direkt im App-Ordner: `feed-seen` (angesehen bis) und `feed-follow-policy` (wer mir folgen darf).
+
+## Backup
+
+Das verschlüsselte Backup (`backup/AccountBackup`) sichert die Datenbank als Ganzes und die Ordner `media` und `files` – der
+Feed ist damit vollständig dabei: Beiträge, Kommentare, Reaktionen, Follower, „folge ich“ und Ausgeblendete, Fotos, Vorschau-
+und Linkbilder; Videos und GIFs wie in Chats (Videos auf Wunsch nicht – sie gelten nach dem Wiederherstellen als „nicht
+geladen“ und kommen per P2P von Geräten, die sie noch haben). Dazu die beiden Zustandsdateien als Einträge `files/feed-seen`
+und `files/feed-follow-policy` – im selben Archivformat (2); ältere Versionen überspringen unbekannte Einträge, ältere Backups
+ohne sie stellen den Feed mit „alles neu“ bzw. „alle dürfen folgen“ wieder her.
+
+Beim Wiederherstellen ziehen die Pfade der Beiträge in den App-Ordner des Geräts um (`mediaPath`, `linkImagePath`, jede Zeile
+von `moreMedia`); fehlt eine Datei (Backup ohne Medien), bleibt der Beitrag mit dem, was noch da ist, statt eines toten Pfads.
+Geprüft in `FeedBackupTest`.
+
+## Speicher verwalten
+
+Einstellungen → Speicher und Daten → Speicher verwalten zeigt den Feed als eigenen Posten: was Fotos, Vorschau- und Linkbilder,
+Videos und GIFs der Beiträge belegen und wie viel davon zu Beiträgen anderer gehört. „Löschen“ (mit Rückfrage) entfernt die
+Beiträge anderer, an denen Medien hängen, samt diesen Dateien von diesem Gerät (`FeedRepository.deleteForeignMedia`) – nur
+hier, niemand erfährt es, und sie kommen nicht von selbst wieder. Es bleiben: eigene Beiträge und geteilte Abbilder, die
+Kommentare unter eigenen Beiträgen, Beiträge ohne Medien und ein Video, solange ein verbliebener Beitrag es zeigt. Die Medien
+des Feeds zählen im Balken oben zu den MeshUp-Medien.
+
 ## Vertraulichkeit und Grenzen
 
 - Transport und Ablage sind verschlüsselt wie bei Nachrichten, aber ein Beitrag ist **nicht vertraulich**: Jeder Follower kann
@@ -226,10 +280,12 @@ Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie
 
 ## Was noch fehlt
 
-- Am Computer/Web: Erwähnungen an Beiträgen mit Video oder GIF (auch in der App nicht); Hinweise des Feeds nachreichen, die
-  ohne verbundenen Computer eintrafen.
-- Feed im Backup und in der Kopplungsdatei eines neuen Geräts; Eintrag unter „Speicher verwalten“.
-- Profilbilder von Verfassern, die kein Kontakt sind; Video direkt in der Karte abspielen; Umfragen.
+- Am Computer/Web: Hinweise des Feeds nachreichen, die ohne verbundenen Computer eintrafen; die Suche und die Einstellungen
+  des Feeds (Feed → ⋮ in der App) gibt es dort noch nicht, Videos laufen nicht in der Karte.
+- Koppeln: Beiträge anderer jenseits der neuesten 100 und Videos kommen nicht mit; „Wer darf mir folgen“ gleicht sich nach
+  dem Koppeln nicht zwischen den eigenen Geräten ab (nur der Stand beim Koppeln).
+- Backup ohne Medien: Beiträge, die nur aus einem Foto bestanden, stehen nach dem Wiederherstellen leer da.
+- Umfragen.
 - Vor dem Zusammenführen mit main: die Migrationen 57 bis 63 zu einer zusammenfassen.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.

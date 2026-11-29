@@ -273,6 +273,10 @@ data class FeedCompose(
     val editId: String? = null,
 ) : NavKey
 
+/** Einstellungen des Feeds (ui.feed.FeedSettingsScreen). */
+@Serializable
+data object FeedSettings : NavKey
+
 /** Beiträge der Zeitleiste mit dem Hashtag [tag] (klein geschrieben, ohne „#“; ui.feed.FeedTagScreen). */
 @Serializable
 data class FeedTag(val tag: String) : NavKey

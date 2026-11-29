@@ -78,6 +78,8 @@ data class FeedPostEntity(
     @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
     /** Erwähnte Konten in [text] (seit DB 63, Payload.FeedPost.mentions, util.Mentions.encode als JSON); null = keine. */
     val mentions: String? = null,
+    /** Hashtags im [text] (seit DB 64, data.Feeds.encodeTags: „ a b “) – für den Filter der Zeitleiste; null = keine. */
+    val tags: String? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -173,8 +175,40 @@ interface FeedDao {
     suspend fun relayedBy(via: String, ids: List<String>): List<FeedPostEntity>
 
     /** Text nach dem Bearbeiten samt neuer Signatur; nur, wenn die Änderung neuer ist als die bisherige. */
-    @Query("UPDATE feed_posts SET text = :text, auth = :auth, editedAt = :at, mentions = NULL WHERE authorKey = :author AND id = :id AND editedAt < :at")
-    suspend fun setText(author: String, id: String, text: String?, auth: ByteArray?, at: Long): Int
+    @Query(
+        "UPDATE feed_posts SET text = :text, auth = :auth, editedAt = :at, mentions = :mentions, tags = :tags " +
+            "WHERE authorKey = :author AND id = :id AND editedAt < :at",
+    )
+    suspend fun setText(author: String, id: String, text: String?, auth: ByteArray?, at: Long, mentions: String?, tags: String?): Int
+
+    /** Die Zeitleiste, gefiltert: [tag] = Muster ‘% tag %’ für einen Hashtag bzw. null; [text] = Suchmuster im Text bzw. null. */
+    @Query(
+        "SELECT * FROM feed_posts WHERE replyId IS NULL " +
+            "AND authorKey NOT IN (SELECT `key` FROM feed_people WHERE muted = 1) " +
+            "AND (boostAuthor IS NULL OR boostAuthor NOT IN (SELECT `key` FROM feed_people WHERE muted = 1)) " +
+            "AND (:tag IS NULL OR tags LIKE :tag) AND (:text IS NULL OR text LIKE :text ESCAPE '\\') " +
+            "ORDER BY at DESC, id LIMIT :limit",
+    )
+    fun observeFiltered(tag: String?, text: String?, limit: Int): Flow<List<FeedPostEntity>>
+
+    /** Beiträge mit „#“ im Text, deren Hashtags noch nicht eingetragen sind (aus der Zeit vor DB 64). */
+    @Query("SELECT * FROM feed_posts WHERE tags IS NULL AND text LIKE '%#%' LIMIT 500")
+    suspend fun untagged(): List<FeedPostEntity>
+
+    @Query("UPDATE feed_posts SET tags = :tags WHERE authorKey = :author AND id = :id")
+    suspend fun setTags(author: String, id: String, tags: String?)
+
+    /** Texte der neuesten Beiträge mit Hashtags – für die Chips über der Zeitleiste. */
+    @Query("SELECT text FROM feed_posts WHERE replyId IS NULL AND tags IS NOT NULL ORDER BY at DESC LIMIT 300")
+    fun observeTaggedTexts(): Flow<List<String>>
+
+    /** Der geteilte Beitrag hinter [url] wurde bearbeitet: Die Karten im Chat zeigen den neuen Text (nicht die gelöschter). */
+    @Query("UPDATE messages SET linkDescription = :text WHERE linkUrl = :url AND linkTitle IS NOT NULL AND linkTitle != ''")
+    suspend fun updateShared(url: String, text: String?)
+
+    /** Alle Kommentare eines Kontos unter Beiträgen von [me] – etwa beim Blockieren. */
+    @Query("SELECT * FROM feed_posts WHERE authorKey = :author AND replyAuthor = :me")
+    suspend fun commentsBy(author: String, me: String): List<FeedPostEntity>
 
     /** Kommentare mit diesen IDs unter Beiträgen von [author] – von wem auch immer (der Verfasser des Beitrags darf sie entfernen). */
     @Query("SELECT * FROM feed_posts WHERE replyAuthor = :author AND id IN (:ids)")
@@ -228,6 +262,16 @@ interface FeedDao {
     /** Fremde Beiträge (keine Kommentare unter eigenen), die vor [before] ankamen – zum Aufräumen. */
     @Query("SELECT * FROM feed_posts WHERE authorKey != :me AND (replyAuthor IS NULL OR replyAuthor != :me) AND receivedAt < :before LIMIT 500")
     suspend fun oldForeign(me: String, before: Long): List<FeedPostEntity>
+
+    /**
+     * Name und Profilbild eines Verfassers, der hier kein Kontakt ist (aus einem geteilten Beitrag bzw. weitergereichten
+     * Kommentar) – nur, solange sein eigenes Profil nie ankam (profileVersion 0) und nichts eingetragen ist.
+     */
+    @Query("UPDATE contacts SET avatarPath = :path, avatarHash = :hash WHERE `key` = :key AND avatarPath IS NULL AND profileVersion = 0 AND saved = 0")
+    suspend fun setStrangerAvatar(key: String, path: String, hash: String): Int
+
+    @Query("UPDATE contacts SET name = :name WHERE `key` = :key AND name = '' AND profileVersion = 0 AND saved = 0")
+    suspend fun setStrangerName(key: String, name: String)
 
     /** Alles, was [via] weitergereicht hat. */
     @Query("SELECT * FROM feed_posts WHERE via = :via")

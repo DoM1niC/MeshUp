@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Autorenew
@@ -562,6 +563,7 @@ private fun NotificationsPage() {
         Notifier.CHANNEL_NETWORKS to Icons.Outlined.Hub,
         Notifier.CHANNEL_REACTIONS to Icons.Outlined.AddReaction,
         Notifier.CHANNEL_INVITES to Icons.Outlined.GroupAdd,
+        Notifier.CHANNEL_FEED to Icons.Outlined.DynamicFeed,
         Notifier.CHANNEL_CALLS to Icons.Outlined.Call,
         Notifier.CHANNEL_MISSED to Icons.AutoMirrored.Outlined.PhoneMissed,
         Notifier.CHANNEL_ONGOING_CALL to Icons.Outlined.PhoneInTalk,

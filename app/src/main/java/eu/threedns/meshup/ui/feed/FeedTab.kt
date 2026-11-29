@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilledTonalButton
@@ -77,14 +78,16 @@ fun FeedTab(vm: FeedViewModel) {
         LoadingPlaceholder()
         return
     }
-    // Filter nach Hashtag: die häufigsten der Zeitleiste als Chips; der gewählte bleibt stehen, auch wenn er selten wird.
-    var tag by rememberSaveable { mutableStateOf<String?>(null) }
-    val topTags = remember(all) { Feeds.topTags(all.map { it.text }, 12) }
+    // Filter nach Hashtag (die häufigsten der neuesten Beiträge als Chips; der gewählte bleibt stehen) und Suche im Text –
+    // beides fragt die Datenbank, nicht nur die geladenen Seiten.
+    val tag by vm.tag.collectAsStateWithLifecycle()
+    val query by vm.query.collectAsStateWithLifecycle()
+    val topTags by vm.topTags.collectAsStateWithLifecycle()
     val chips = remember(topTags, tag) { (listOfNotNull(tag) + topTags).distinct() }
-    val posts = remember(all, tag) { FeedLists.withTag(all, tag) }
-    LaunchedEffect(tag) { if (tag != null) vm.loadAll() }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val posts = all
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().feedColumn(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -105,19 +108,43 @@ fun FeedTab(vm: FeedViewModel) {
                     Text(stringResource(R.string.feed_compose_prompt), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 }
                 Spacer(Modifier.width(4.dp))
+                IconButton(onClick = { searching = !searching; if (!searching) vm.query.value = "" }) {
+                    Icon(Icons.Outlined.Search, stringResource(R.string.feed_search))
+                }
                 IconButton(onClick = { nav.open(FeedPeople) }) { Icon(Icons.Outlined.Group, stringResource(R.string.feed_people)) }
+            }
+        }
+        if (searching) {
+            item(key = "search") {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { vm.query.value = it.take(80) },
+                    placeholder = { Text(stringResource(R.string.feed_search_hint)) },
+                    singleLine = true,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
         if (chips.isNotEmpty()) {
             item(key = "tags") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     chips.forEach { t ->
-                        FilterChip(selected = t == tag, onClick = { tag = if (t == tag) null else t }, label = { Text("#$t") })
+                        FilterChip(selected = t == tag, onClick = { vm.tag.value = if (t == tag) null else t }, label = { Text("#$t") })
                     }
                 }
             }
         }
-        if (posts.isEmpty()) {
+        if (posts.isEmpty() && (tag != null || query.isNotBlank())) {
+            item(key = "nohits") {
+                Text(
+                    stringResource(R.string.feed_search_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+                )
+            }
+        } else if (posts.isEmpty()) {
             item(key = "empty") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(R.string.feed_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

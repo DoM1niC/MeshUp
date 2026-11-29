@@ -652,7 +652,15 @@ sealed class Payload {
      */
     @Serializable
     @SerialName("feed-edit")
-    data class FeedEdit(val id: String, val text: String? = null, val at: Long, val auth: FeedSignature? = null, val author: String? = null) : Payload()
+    data class FeedEdit(
+        val id: String,
+        val text: String? = null,
+        val at: Long,
+        val auth: FeedSignature? = null,
+        val author: String? = null,
+        /** Erwähnungen im neuen [text] (wie [FeedPost.mentions]). */
+        val mentions: List<Mention> = emptyList(),
+    ) : Payload()
 
     /**
      * Nur im Abgleich zwischen den eigenen Geräten ([Own]): Beiträge des Kontos (Chat im Abgleich) im eigenen Feed ausgeblendet
@@ -1871,7 +1879,12 @@ data class FeedReactionCount(val emoji: String, val count: Int)
 
 /** Verfasser eines weitergereichten Kommentars ([Payload.FeedPost.author]): Konto (Hex) und Name, wie ihn der Weiterreichende kennt. */
 @Serializable
-data class FeedAuthor(val key: String, val name: String = "")
+data class FeedAuthor(
+    val key: String,
+    val name: String = "",
+    /** Kleines Profilbild (JPEG), wie es der Weiterreichende kennt – für Empfänger, bei denen der Verfasser kein Kontakt ist. */
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+)
 
 /** Im Feed geteilter Beitrag ([Payload.FeedPost.boost]) als Abbild: Verfasser, Zeit und Inhalt des Originals. */
 @Serializable
@@ -1890,6 +1903,8 @@ data class FeedBoost(
     val file: FileOffer? = null,
     /** Signatur des Verfassers des Originals über dessen Felder (data.FeedAuth) – ohne gültige nimmt niemand das Abbild an. */
     val auth: FeedSignature? = null,
+    /** Kleines Profilbild des Verfassers (JPEG), wie es der Teilende kennt – für Empfänger, bei denen er kein Kontakt ist. */
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
 )
 
 @Serializable

@@ -102,4 +102,22 @@
     <string name="feed_edit">Edit</string>
     <string name="feed_save">Save</string>
     <string name="feed_edited">edited</string>
+    <string name="feed_search">Search</string>
+    <string name="feed_search_hint">Search posts</string>
+    <string name="feed_search_empty">No posts found.</string>
+    <string name="feed_photo_n">Photo %1$d of %2$d</string>
+    <string name="feed_settings">Feed settings</string>
+    <string name="feed_policy_approve">Approve each request</string>
+    <string name="feed_keep_title">Keep posts from others</string>
+    <string name="feed_keep_note">Older posts from others are removed from this device once a day. Your own posts stay.</string>
+    <string name="feed_keep_days">%1$d days</string>
+    <string name="feed_keep_forever">Forever</string>
+    <string name="feed_media_title">Media</string>
+    <string name="feed_autoplay">Play videos automatically</string>
+    <string name="feed_autoplay_sub">Muted, in the post – once fully downloaded</string>
+    <string name="feed_notify_followers">New followers</string>
+    <string name="feed_notify_comments">Comments and replies</string>
+    <string name="feed_notify_reactions">Reactions</string>
+    <string name="feed_notify_mentions">Mentions</string>
+    <string name="feed_notif_reaction_more">%1$s and %2$d others reacted</string>
 </resources>

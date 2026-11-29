@@ -289,6 +289,7 @@ fun HomeScreen() {
                                 }
                                 if (tab == Tab.UPDATES && updatesSection == 1) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.feed_people)) }, onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.FeedPeople) })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.feed_settings)) }, onClick = { menu = false; nav.open(eu.threedns.meshup.ui.nav.FeedSettings) })
                                 }
                                 if (tab == Tab.CALLS && calls.isNotEmpty()) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.home_clear_call_log)) }, onClick = { menu = false; confirmClearCalls = true })

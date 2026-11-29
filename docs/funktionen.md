@@ -1071,6 +1071,10 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
   und Hochladen, alte Exporte). Was gerade benutzt werden könnte, ist jünger und bleibt; Geteiltes,
   das noch gesendet wird, Koppeln und Nachladen der eigenen Geräte, Backups und Updates fasst die
   Seite nicht an
+- **Feed** als eigener Posten: was die Medien der Beiträge belegen und wie viel davon zu Beiträgen
+  anderer gehört. „Löschen“ entfernt die Beiträge anderer mit Fotos, Videos, GIFs oder Linkbildern von
+  diesem Gerät (sie kommen nicht von selbst wieder); eigene Beiträge und die Kommentare darunter
+  bleiben ([feeds.md](feeds.md#speicher-verwalten))
 - **Schnell trotz vieler Medien:** gezählt wird im Hintergrund aus der Datenbank (Dateien mit ihrer
   Größe von dort), Fotos und Sprachnachrichten über gemerkte Dateigrößen – gemessen wird nur, was neu
   ist. Das letzte Ergebnis steht beim Öffnen sofort da

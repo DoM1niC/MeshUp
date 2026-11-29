@@ -56,10 +56,12 @@ import kotlinx.serialization.json.contentOrNull
  *  - Am Beitrag `mentions: [{id, start, length}]` (Bereiche im `text`, ein Klick öffnet den Feed des Kontos) und
  *    `gif: {w, h, thumbId, size} | null` – die Datei per „fileInfo“/„fileChunk“ mit `feed` wie ein Video. Ein GIF steht
  *    nicht in `video`; sein erstes Bild steht zusätzlich in `images`, damit ältere Computer ein Standbild zeigen.
- *  - Ereignis [NOTICE] `{kind, key, name, avatarId, author, post, text}` ([noticeJson]): Hinweis wie die Benachrichtigung der
- *    App (Notifier.notifyFeed) – `kind` follow | comment | answer | reaction | mention, `key`/`name` = wer, `author` + `post` =
- *    der Beitrag, den ein Klick öffnet (null: der Feed von `key`), `text` = Text des Kommentars bzw. das Emoji. Nur während
- *    der Verbindung, nichts wird nachgereicht.
+ *  - Ereignis [NOTICE] `{kind, key, name, avatarId, author, post, text, others}` ([noticeJson]): Hinweis wie die
+ *    Benachrichtigung der App (Notifier.notifyFeed) – `kind` follow | comment | answer | reaction | mention, `key`/`name` = wer,
+ *    `author` + `post` = der Beitrag, den ein Klick öffnet (null: der Feed von `key`), `text` = Text des Kommentars bzw. das
+ *    Emoji, `others` = so viele weitere haben auf denselben Beitrag reagiert. Es gelten die Schalter des Handys unter Feed →
+ *    Einstellungen (FeedPrefs: Follower, Kommentare, Reaktionen, Erwähnungen). Nur während der Verbindung, nichts wird
+ *    nachgereicht.
  *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
@@ -122,8 +124,11 @@ internal object DesktopFeeds {
     /** Bekommt der Computer das Ereignis [NOTICE]? Ältere kennen es nicht. */
     fun noticeWanted(remoteApi: Int?): Boolean = (remoteApi ?: 0) >= EXTRAS_API
 
-    /** Hinweis, wie ihn FeedRepository meldet (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag und Text bzw. Emoji. */
-    data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?)
+    /**
+     * Hinweis, wie ihn FeedRepository meldet (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag und Text bzw. Emoji;
+     * [others] = so viele weitere haben auf denselben Beitrag reagiert („Anna und 2 weitere haben reagiert“).
+     */
+    data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0)
 
     /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_MENTION). */
     val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention")
@@ -147,6 +152,7 @@ internal object DesktopFeeds {
             "author" to author.takeIf { post != null },
             "post" to post.takeIf { author != null },
             "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && it.isNotBlank() },
+            "others" to n.others.coerceAtLeast(0),
         )
     }
 
