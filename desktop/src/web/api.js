@@ -907,6 +907,22 @@ class WebClient {
         // vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
       }),
+      // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar.
+      feedPost: call(async ({ text, files: list, reply, quote }) => {
+        const session = c.phone();
+        const items = (Array.isArray(list) ? list : []).slice(0, 4);
+        const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
+        const uploads = [];
+        let done = 0;
+        for (const it of items) {
+          const base = done;
+          const r = await files.upload(session, source({ token: it.token, bytes: it.bytes, name: it.name || 'feed.jpg' }), (sent) => c.emit('transfer', { feed: true, kind: 'upload', sent: base + sent, total }));
+          done += r.size;
+          uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
+        }
+        c.emit('transfer', { feed: true, kind: 'upload', done: true });
+        return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}) }, 300000);
+      }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {
         const session = c.phone();

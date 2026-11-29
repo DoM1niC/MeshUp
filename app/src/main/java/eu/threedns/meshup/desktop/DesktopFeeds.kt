@@ -28,12 +28,13 @@ import kotlinx.serialization.json.contentOrNull
  *  - [PEOPLE] `{}` → `{following, followers, suggestions, muted}`: je eine Liste von Personen (Vorschläge = gespeicherte, nicht
  *    blockierte MeshUp-Kontakte, wem ich noch nicht folge zuerst).
  *  - [SEND] `{text?, uploads?: [{upload, size, mime?}], reply?: {author, id}, quote?: {author, id}}` → `{post}`: neuer Beitrag
- *    bzw. Kommentar. Bis zu vier Fotos (vorher per „upload“) oder ein Video (`mime` video/… bzw. am Kopf der Datei erkannt –
+ *    bzw. Kommentar (auch Kommentare und Antworten mit Fotos oder Video). Bis zu vier Fotos (vorher per „upload“) oder ein Video (`mime` video/… bzw. am Kopf der Datei erkannt –
  *    umgewandelt wie in der App, das dauert; der Computer wartet lange genug, geht die Verbindung vorher verloren, wird er
  *    trotzdem fertig). `quote` = Antwort auf diesen Kommentar. Fehler NO_TEXT (nichts zu posten), IMAGE, VIDEO, SEND_FAILED.
  *  - [REACT] `{author, post, emoji}` → `{}`: eigene Reaktion setzen, `emoji: null` nimmt sie zurück (auch am eigenen Beitrag).
  *  - [BOOST] `{author, post}` → `{post}`: im eigenen Feed teilen (NOT_ALLOWED: eigener Beitrag, Kommentar, Video noch nicht da).
- *  - [DELETE] `{post}` → `{}`: eigenen Beitrag bzw. Kommentar bei allen löschen.
+ *  - [DELETE] `{post, author?}` → `{}`: eigenen Beitrag bzw. Kommentar bei allen löschen; mit `author` = Konto eines anderen
+ *    dessen Kommentar unter einem eigenen Beitrag entfernen (bei mir und meinen Followern). Sonst NOT_ALLOWED.
  *  - [FOLLOW] `{key, follow}` → `{}`, [REMOVE_FOLLOWER] `{key}` → `{}`, [MUTE] `{key, muted}` → `{}` (ausblenden, nur am Handy
  *    und seinen Computern).
  *  - [SHARE] `{author, post, targets}` → wie „forward“ mit `targets` (`{sent, skipped, reason, chats, failed}`): als Nachricht
@@ -43,7 +44,9 @@ import kotlinx.serialization.json.contentOrNull
  *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
- * name, avatarId, at} | null, likes, replies, reactions: [{emoji, count}], myReaction, canBoost}`. Bei einem geteilten Beitrag
+ * name, avatarId, contact, at} | null, likes, replies, reactions: [{emoji, count}], myReaction, canBoost, canDelete, contact}`
+ * (`contact`: der Verfasser ist ein gespeicherter Kontakt – „Profil öffnen“; `canDelete`: eigener Beitrag bzw. fremder Kommentar
+ * unter einem eigenen). Bei einem geteilten Beitrag
  * sind `author`/`name` der, der teilt, und `boost` das Original (ihm gelten Reaktionen und Kommentare). Bilder (`images[].id`,
  * `thumbId`, `imageId`, `avatarId`) holt der Computer per [MEDIA] `{image}`; das Video per „fileInfo“/„fileChunk“/„download“ mit
  * `feed: "<author>/<id>"`.
@@ -163,7 +166,10 @@ internal object DesktopFeeds {
         (request["emoji"] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull?.takeIf { it.isNotBlank() }?.let(Feeds::reaction)
 
     /** Name und Bild zu einem Konto – wie ui.feed.FeedLists.person. */
-    class Face(val name: String, val avatarPath: String?)
+    class Face(val name: String, val avatarPath: String?, val contact: Boolean = false)
+
+    /** Darf ich [p] löschen? Eigene Beiträge und Kommentare – und fremde Kommentare unter einem eigenen Beitrag (entfernen). */
+    fun canDelete(p: FeedPostEntity, myKey: String): Boolean = p.authorKey == myKey || (p.isReply && p.replyAuthor == myKey)
 
     /**
      * Ein Beitrag für den Computer. [face] liefert Name und Bild zu einem Konto (mit dem Namen laut Beitrag als Ausweg),
@@ -189,7 +195,7 @@ internal object DesktopFeeds {
             "boost" to p.boostId?.let { id ->
                 p.boostAuthor?.let { key ->
                     val original = face(key, p.boostName)
-                    obj("author" to key, "id" to id, "name" to original.name, "avatarId" to original.avatarPath?.let(register), "at" to p.boostAt)
+                    obj("author" to key, "id" to id, "name" to original.name, "avatarId" to original.avatarPath?.let(register), "contact" to original.contact, "at" to p.boostAt)
                 }
             },
             "likes" to p.likes,
@@ -198,6 +204,8 @@ internal object DesktopFeeds {
             "myReaction" to p.myReaction,
             // Wie die App: teilen lässt sich, was nicht von mir stammt und kein Kommentar ist.
             "canBoost" to (p.targetAuthor != myKey && !p.isReply),
+            "canDelete" to canDelete(p, myKey),
+            "contact" to who.contact,
         )
     }
 

@@ -2,8 +2,9 @@
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
 Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 60 (Migrationen 56 → 57 → … → 60), Fähigkeit
-`Hello.FEATURE_FEEDS = 8192`. Bisher nur in der Android-App; Computer/Web und die Anbindung an ActivityPub (Mastodon & Co.)
-folgen, siehe [Was noch fehlt](#was-noch-fehlt).
+`Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
+([Computer und Web](#computer-und-web-stufe-62)); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
+[Was noch fehlt](#was-noch-fehlt).
 
 Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedDelete, FeedStats), `data/Feeds.kt` (Regeln
 ohne Datenbank, geprüft in `FeedsTest`), `data/FeedRepository.kt` (Abläufe), `data/db/FeedTables.kt` (Tabellen und Abfragen),
@@ -11,7 +12,7 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Daten](#daten-db-60) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Computer und Web](#computer-und-web-stufe-62) · [Daten](#daten-db-60) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -96,7 +97,7 @@ Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Ve
 - **Aus dem Feed in den Chat:** „In Chat teilen“ schickt eine gewöhnliche Nachricht, deren Text nur der Link
   `https://meshup.3xd.eu/p/<Konto>/<ID>` ist, mit Linkvorschau (Verfasser, Text, erstes Bild). Diese Version zeigt daraus eine
   eigene Karte „Beitrag im Feed“ (ui.chat.MessageBubble, FeedShareCard) ohne den Link und öffnet beim Antippen den Beitrag in
-  der App. Ältere Versionen und der Computer zeigen Link und Linkvorschau. Liegt der Beitrag beim Empfänger nicht (er folgt dem
+  der App – ebenso der Computer und der Browser ab Stufe 62. Ältere Versionen zeigen Link und Linkvorschau. Liegt der Beitrag beim Empfänger nicht (er folgt dem
   Verfasser nicht), steht dort ein Hinweis mit dem Weg zum Feed des Verfassers.
 - **Aus dem Chat in den Feed:** Nachrichten auswählen → ⋮ → „Im Feed posten“ öffnet „Neuer Beitrag“ vorbelegt: mit einer
   Textnachricht, mit bis zu vier Fotos (samt Bildunterschrift des ersten) oder mit einem Video. Fotos und Videos kommen wie bei
@@ -108,6 +109,47 @@ Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Ve
 Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die anderen eigenen Geräte, ebenso „ich folge …“ und die
 eigene Reaktion. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
 Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nur das Hauptgerät.
+
+## Computer und Web (Stufe 62)
+
+Der Computer-Client und MeshUp im Browser (dieselbe Oberfläche, `desktop/src/renderer/feed.js`, Regeln in `feedlogic.js`) zeigen
+den Feed als eigenen Bereich in der Leiste links. Sie halten nichts selbst: Das Handy hat alle Daten und führt alles aus
+(`desktop/DesktopFeeds.kt`, beantwortet in `DesktopApi` über `FeedRepository` – dieselben Wege wie in der App); jede Seite fragt
+es, das Ereignis „feed“ `{new}` (beim Verbinden und bei jeder Änderung an Beiträgen, Kommentaren, Reaktionen oder am Folgen) sagt,
+wann sie neu zu holen ist. Funktionsstufe 62 (`DesktopProtocol.API_LEVEL`, `phonecompat.js` `feed`); ältere Handys: Leiste
+gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
+
+| Anfrage `{t: "feed", action, …}` | Was sie tut |
+|---|---|
+| `timeline` `{limit?, beforeAt?, beforeId?, tag?}` | Zeitleiste seitenweise (30, höchstens 100), `tag` filtert; dazu `tags` (die 12 häufigsten) und `new` |
+| `author` `{key, limit?, beforeAt?, beforeId?}` | Beiträge eines Kontos, `person`, beim eigenen `followers`/`following` |
+| `post` `{author, post}` | ein Beitrag (oder ein Abbild davon) samt Kommentaren – oder `found: false` mit `person` |
+| `people` | `following`, `followers`, `suggestions` (Kontakte), `muted` |
+| `send` `{text?, uploads?, reply?, quote?}` | Beitrag bzw. Kommentar/Antwort; bis zu vier Fotos oder ein Video (vorher „upload“) |
+| `react` `{author, post, emoji}` | Reaktion setzen, `emoji: null` nimmt sie zurück |
+| `boost` `{author, post}` · `delete` `{post, author?}` | Im Feed teilen · löschen (mit `author` ein fremder Kommentar unter einem eigenen Beitrag) |
+| `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
+| `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
+| `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
+
+Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
+`avatarId`, `mine`, `contact`, `at`, `text`, `images`, `video`, `link`, `reply`, `quote`, `boost`, `likes`, `replies`,
+`reactions`, `myReaction`, `canBoost`, `canDelete`. Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
+`{t: "feedMedia", image}`, das Video eines Beitrags über die vorhandenen Datei-Anfragen („fileInfo“, „fileChunk“, „download“)
+mit `feed: "<Konto>/<ID>"`.
+
+Was am Computer und im Browser geht – wie in der App: Zeitleiste mit Hashtag-Chips, Beitragskarte (Fotos im Raster mit Vollbild
+zum Durchblättern, Video, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl – auch am eigenen Beitrag), Beitrag mit
+Kommentaren und Antworten samt Bezug (auch mit Fotos oder Video), Hashtag-Seite, Feed eines Kontos, Personen mit
+„Ausgeblendete“, „Neuer Beitrag“ (Text, bis zu vier Fotos oder ein Video per Auswahl, Ablegen oder Einfügen), Im Feed teilen,
+In Chat teilen, Löschen (auch fremde Kommentare unter eigenen Beiträgen), im Chat die Karte „Beitrag im Feed“ und „Im Feed
+posten“ im Menü einer Nachricht, in der Info eines Kontakts „Feed“ mit „Folgen“ und den neuesten Beiträgen; am Bild eines
+Kontakts die Auswahl „Profil öffnen“ (sein Chat mit der Info) oder „Beiträge ansehen“.
+
+Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); ein Video
+lässt sich vor dem Posten nicht zuschneiden (auch in der App nicht); beim Posten eines Videos zeigt der Computer nur das
+Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benachrichtigung). Geprüft mit
+`desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed) und `DesktopLevel62Test`.
 
 ## Daten (DB 60)
 
@@ -129,7 +171,7 @@ Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nu
 
 ## Was noch fehlt
 
-- Computer/Web (Anzeige und Posten), Benachrichtigungen (neuer Follower, Kommentar, Reaktion), Erwähnungen.
+- Benachrichtigungen (neuer Follower, Kommentar, Reaktion) – auch am Computer –, Erwähnungen.
 - Video zuschneiden vor dem Posten, Umfragen, Bearbeiten; Aufräumen alter Beiträge; Feed im Backup und in der Kopplungsdatei eines neuen Geräts.
 - Signaturen des Verfassers; Einstellung „Wer darf mir folgen“.
 - Seite hinter `https://meshup.3xd.eu/p/…` für Empfänger ohne MeshUp.

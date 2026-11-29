@@ -12,7 +12,8 @@
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
    chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
-   onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost, resumeFailedEdit, COMM */
+   onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost, resumeFailedEdit, COMM,
+   feedSidebar, onFeedEvent, feedPageOpen, closeFeedPage, feedShareOf, feedShareEl, loadFeedFresh, FEED */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -196,6 +197,9 @@ const ICONS = {
   // Archiv der Chatliste (Stufe 44): wie in der App Material „archive“ bzw. „unarchive“.
   archive: 'M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z',
   unarchive: 'M20.55 5.22l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.15.55L3.46 5.22C3.17 5.57 3 6.01 3 6.5V19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.49-.17-.93-.45-1.28zM12 9.5l5.5 5.5H14v2h-4v-2H6.5L12 9.5zM5.12 5l.82-1h12l.93 1H5.12z',
+  // Feed (feed.js): Leiste links (Material „dynamic_feed“) und „Im Feed teilen“ (Material „repeat“).
+  feed: 'M8 8H6v7c0 1.1.9 2 2 2h9v-2H8V8zm12-5h-8c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 8h-8V7h8v4zM4 12H2v7c0 1.1.9 2 2 2h9v-2H4v-7z',
+  repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
   trophy: 'M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z',
 };
 
@@ -997,6 +1001,8 @@ function renderSidebar() {
   if (S.sideMode === 'calls' || S.sideMode === 'communities' || S.sideMode === 'settings' || S.sideMode === 'profile') return side.replaceChildren(...navSidebar());
   if (S.sideMode === 'contacts') return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === 'status') return side.replaceChildren(...statusSidebar());
+  // Stufe 62: Feed (feed.js).
+  if (S.sideMode === 'feed') return side.replaceChildren(...feedSidebar().filter(Boolean));
   if (S.sideMode === 'starred') return side.replaceChildren(...starredSidebar());
   if (S.sideMode === 'archived') return renderArchivedSidebar(side);
   if (S.sideMode === 'listEdit') return side.replaceChildren(...chatListEditSidebar());
@@ -3487,6 +3493,15 @@ function bubbleEl(m, showSender) {
     bubble.classList.add('card-bubble');
     metaPad();
     add(stickerPackEl(m), metaEl(m));
+  } else if (feedShareOf(m)) {
+    // Geteilter Beitrag (Stufe 62, feed.js): Karte „Beitrag im Feed“ statt Link und Linkvorschau – der Text nur, wenn er mehr
+    // ist als der Link.
+    const shared = feedShareOf(m);
+    bubble.classList.add('card-bubble');
+    add(feedShareEl(m, shared));
+    if (shared.onlyLink) metaPad();
+    else add(caption(m.text || ''));
+    add(metaEl(m));
   } else {
     if (m.link) add(linkCardEl(m));
     // Einladungslink des Netzes (Stufe 52, netCaps.inviteLinks): darunter „Gruppe beitreten“ (extras.js).
@@ -4932,6 +4947,8 @@ async function loadAll() {
   if (canUse('chatLists')) MeshSessionPush.need('chatLists', since, () => loadChatLists());
   // Einladungen zu Communitys (Stufe 51, communities.js): das Handy schickt sie beim Verbinden selbst.
   if (canUse('communityInvites')) MeshSessionPush.need('communityInvites', since, () => loadCommunityInvites());
+  // Feed (Stufe 62, feed.js): Zahl neuer Beiträge für den Punkt an der Leiste – das Handy schickt sie beim Verbinden selbst.
+  if (canUse('feed')) MeshSessionPush.need('feed', since, () => loadFeedFresh());
   // Status gleich beim Verbinden: Ringe an Chatliste und Chat-Kopf wie in der App (das Handy schickt sie erst bei Änderungen).
   if (canUse('status')) loadStories({ quiet: true });
   try {
@@ -4983,6 +5000,9 @@ function onEvent(m) {
   } else if (m.e === 'chatLists') {
     // Stufe 45: eigene Listen (chatlists.js) – Chips, Filter und die offene Seite; ab Stufe 54 mit der Reihenfolge aller Chips.
     onChatListsEvent(m.lists, m.filters);
+  } else if (m.e === 'feed') {
+    // Stufe 62: Feed (feed.js) – neue Beiträge an der Leiste, die offene Seite neu holen.
+    onFeedEvent(m);
   } else if (m.e === 'communityInvites') {
     // Stufe 51: Einladungen zu Communitys (communities.js) – oben in der Leiste, Zähler am Symbol.
     onCommunityInvitesEvent(m.invites);
@@ -5191,6 +5211,9 @@ document.addEventListener('keydown', (e) => {
     } else if (communityPageOpen()) {
       // Seite einer Community: zurück zur Übersicht (communities.js).
       closeCommunityPage();
+    } else if (feedPageOpen()) {
+      // Seite im Feed (Beitrag, Konto, Personen, Hashtag): eine zurück (feed.js).
+      closeFeedPage();
     } else if (S.sideMode === 'contacts' || S.sideMode === 'starred' || S.sideMode === 'archived') {
       // Unteransichten der Chats; Bereiche der Leiste (Status, Anrufe …) bleiben offen.
       S.sideMode = 'chats';

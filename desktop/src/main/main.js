@@ -688,6 +688,24 @@ function wireFiles() {
     // Zeichnungen vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
     return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
   });
+  // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar. Ein Video
+  // wandelt das Handy erst um (bis zu 5 Minuten warten; bricht die Verbindung vorher ab, wird der Beitrag trotzdem fertig).
+  handle('feed-post', async (_e, { text, files: list, reply, quote }) => {
+    const session = phone();
+    const items = (Array.isArray(list) ? list : []).slice(0, 4);
+    const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
+    const uploads = [];
+    let done = 0;
+    for (const it of items) {
+      const file = it.token ? local.path(it.token) : null;
+      const base = done;
+      const r = await files.upload(session, file ? { path: file, name: it.name } : { bytes: it.bytes, name: it.name || 'feed.jpg' }, (sent) => transferEvent({ feed: true, kind: 'upload', sent: base + sent, total }));
+      done += r.size;
+      uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
+    }
+    transferEvent({ feed: true, kind: 'upload', done: true });
+    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}) }, 300000);
+  });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.
   handle('local-bytes', async (_e, token) => {

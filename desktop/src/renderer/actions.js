@@ -1,5 +1,5 @@
 'use strict';
-/* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
+/* global feedFromChat, messageFeedPost, floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
@@ -75,6 +75,8 @@ function openMessageMenu(m, anchor, point) {
   // Foto bzw. Video als eigener Status (panels.js messageStatus) – Videos erst ab Stufe 18 wie bei „Fotos & Videos“.
   const statusKind = sticker ? null : MeshStoryMedia.fromMessage(m);
   if (statusKind) items.push(menuButton(t('post_as_status'), 'status', () => messageStatus(m), false, statusKind === 'video' ? 'storyVideo' : 'status'));
+  // Als eigener Beitrag in den Feed (Stufe 62, feed.js): eine Textnachricht, bis zu vier Fotos (Album) oder ein Video.
+  if (feedFromChat(m)) items.push(menuButton(t('feed_from_chat'), 'feed', () => messageFeedPost(m)));
   // Album wie in der App als Ganzes: Markieren, Weiterleiten und Löschen gelten allen Teilen – Kopieren und Speichern dem
   // angeklickten Foto bzw. Video. Sind alle schon markiert, nimmt der Stern die Markierung wieder weg.
   const album = albumOf(m);

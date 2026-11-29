@@ -436,9 +436,13 @@ function openViewer(messageId, source = null) {
   const next = h('button', { class: 'v-nav next', title: t('next'), onclick: (e) => { e.stopPropagation(); go(1); } }, icon('right'));
   const overlay = h('div', { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } }, h('div', { class: 'v-head' }, info, tools), body, prev, next);
 
+  /** Videos eigener Einträge (custom, etwa aus dem Feed) anhalten – abgehängt liefe ihr Ton sonst weiter. */
+  const pauseCustom = () => body.querySelectorAll('video.v-custom').forEach((v) => v.pause());
+
   function close() {
     // Schließen (✕, Klick daneben, Escape, „Im Chat zeigen“) hält das Video immer an – nichts läuft unsichtbar weiter.
     leaveViewerVideo();
+    pauseCustom();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
   }
@@ -477,8 +481,30 @@ function openViewer(messageId, source = null) {
     const m = current;
     // Weitergeblättert: ein Video von vorhin hält an (und geht zurück in seine Blase).
     leaveViewerVideo();
+    pauseCustom();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
+    // Eigener Eintrag statt einer Nachricht (Feed, feed.js): custom = {title, time, load() → Adresse | video() → Element,
+    // save(), copy()} – dieselbe Ansicht, dasselbe Blättern.
+    if (m.custom) {
+      const c = m.custom;
+      const run = (fn, done) => () => Promise.resolve().then(fn).then(() => done && toast(done)).catch((err) => toast(errorText(err)));
+      setChildren(info, h('b', {}, c.title || ''), c.time ? h('span', {}, chatTime(c.time)) : null);
+      setChildren(
+        tools,
+        c.copy ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: run(c.copy, t('image_copied')) }, icon('copy')) : null,
+        c.save ? h('button', { class: 'icon-btn', title: t('save_as'), onclick: run(c.save) }, icon('download')) : null,
+        h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
+      );
+      if (c.video) {
+        body.replaceChildren(c.video());
+        return;
+      }
+      const img = h('img', { alt: '' });
+      body.replaceChildren(img);
+      c.load().then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      return;
+    }
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
     const save = h('button', { class: 'icon-btn', title: t('save_as'), onclick: () => saveMessageFile(m) }, icon('download'));
     const imageFile = MeshImageFile.showsAsImage(m);

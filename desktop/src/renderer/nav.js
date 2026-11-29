@@ -2,10 +2,10 @@
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
-   COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi */
+   COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi, FEED, showFeed */
 
 /*
- * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Anrufe und Communitys (communities.js), unten Einstellungen
+ * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Feed (feed.js), Anrufe und Communitys (communities.js), unten Einstellungen
  * und das eigene Profil. Jeder Bereich zeigt seine Liste in der Seitenleiste (S.sideMode); „Neuer Chat“ und „Markierte“
  * gehören zu den Chats. Unter 720 px Breite wird die Leiste zur Leiste unten (style.css), solange kein Chat offen ist.
  *
@@ -19,7 +19,7 @@
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', calls: 'calls', communities: 'communities', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', feed: 'feed', calls: 'calls', communities: 'communities', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';
@@ -41,6 +41,9 @@ function refreshRail() {
     lockTitle('status', t('status')),
     lockTitle('callLog', t('calls')),
     lockTitle('communities', t('communities')),
+    lockTitle('feed', t('feed_title')),
+    canUse('feed'),
+    FEED.fresh > 0,
     canUse('status'),
     canUse('callLog'),
     canUse('communities'),
@@ -83,6 +86,8 @@ function railItems() {
   return [
     btn('chats', 'chat', t('chats'), { badge: unread }),
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
+    // Stufe 62: Feed (feed.js) – wie in der App neben dem Status; Punkt bei neuen Beiträgen seit dem letzten Blick.
+    btn('feed', 'feed', t('feed_title'), { dot: FEED.fresh > 0 && section !== 'feed', disabled: !st.connected || !canUse('feed'), title: lockTitle('feed', t('feed_title')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
     // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
     // Stufe 51: Zahl offener Einladungen zu Communitys (wie am Reiter der App).
@@ -99,6 +104,9 @@ function showSection(key) {
   if (key === 'status') {
     // showStatus (panels.js) lädt die Status frisch vom Handy.
     showStatus();
+  } else if (key === 'feed') {
+    // Aus der Leiste immer erst die Zeitleiste (feed.js).
+    showFeed();
   } else if (key === 'calls') {
     showCalls();
   } else if (key === 'communities') {
@@ -138,6 +146,7 @@ function sectionWelcome() {
   const card = (iconName, title, text, lock) =>
     h('div', { class: 'welcome section-welcome' }, h('div', {}, h('span', { class: 'welcome-icon' }, icon(iconName)), h('h1', {}, title), text ? h('p', {}, text) : null, lock ? h('div', { class: 'lock' }, icon('lock'), lock) : null));
   if (section === 'calls') return card('call', t('calls_welcome_title'), canUse('calls') ? t('calls_welcome_text') : t('calls_web_off'), t('calls_lock'));
+  if (section === 'feed') return card('feed', t('feed_title'), t('feed_welcome_text'), null);
   if (section === 'communities') return card('community', t('communities_welcome_title'), t('communities_welcome_text'), null);
   if (section === 'settings') return card('settings', t('settings'), t('settings_welcome_text'), null);
   if (section === 'profile') return card('person', t('profile'), t('profile_name_hint'), t('welcome_lock'));

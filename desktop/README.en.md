@@ -203,6 +203,18 @@ What works:
   Admins see the switch “Group calls” in the group info under “Group settings” (in announcement groups too,
   where it is off at first; “chatInfo” `groupSettings.calls`/`canCalls`, “community” `settings {chat, calls}`). Older phones: no
   switch, buttons as before. E2E: `tools/mesh-community-e2e.js`
+- **Feed** (from feature level 62 of the phone, `src/renderer/feed.js`, rules in `feedlogic.js`; [Feed](../docs/feeds.md)): rail
+  entry “Feed” after “Status” (dot for new posts) with the timeline as in the app – “What’s new?” and hashtag chips as filter on
+  top, posts as cards: photo grid (1–4, click → full screen with paging), video with play button and length, link card,
+  reaction chips, heart and quick picker, comment, “Share in feed”, “Share to chat”, ⋮ with “Reactions”, “Delete” (also
+  other people’s comments under your own posts) and “Hide posts from …”. Pages: post with comments (replies with reference,
+  photos or a video via the image button or paste), feed of an account (follow, hide, open chat), people (Following ·
+  Followers · Contacts, ⋮ → Hidden, remove follower), hashtag; Esc goes one page back. “New post” as a dialog: text, up to
+  four photos or one video via picker, drop or paste. In chats a message whose link is a shared post becomes the card “Post in
+  feed”, the message menu offers “Post in feed”, and a contact’s info shows “Feed” with “Follow” and the three latest posts.
+  The computer stores nothing itself: every page asks the phone (“feed” with `action`), the event “feed” says when to refresh.
+  Older phones: rail entry locked, shared posts stay link and link preview. E2E: `tools/feed-e2e.js`, in the browser
+  `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per
   network (with the number of communities with unread items; the chip stays remembered in localStorage), searched with folding
@@ -297,7 +309,8 @@ What works:
 - **Outdated app on the phone:** a clear notice with a link to the nightly, unavailable buttons
   are locked and say why; **different phone:** a subtle notice and “Link again”
 - **Layout like WhatsApp Web** (`renderer/nav.js`): on the left a rail with Chats (number of chats with unread messages),
-  Status (dot for new ones), Calls (number of new missed ones) and Communities (number of open invitations), at the bottom Settings
+  Status (dot for new ones), Feed (dot for new posts), Calls (number of new missed ones) and Communities (number of open
+  invitations), at the bottom Settings
   and your own profile picture – in a
   narrow window it becomes a bar at the bottom as in the app. On startup a **loading screen** (`renderer/boot.js`:
   logo, “Loading your chats …” or “Connecting to …”, progress, “End-to-end encrypted”) until the
@@ -865,6 +878,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # request live location: share, confirm on the phone, decline, expiry, older app (ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # notifications with a round profile picture, no backlog, one per message, read on the phone → closed and counter 0, blue check marks of own messages (ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # status quote opens the status (ports 47565, 9423)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (level 62): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, older app (ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # feed in the browser: web build under the CSP via a local mesh node (ports 47492, 9392)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # status: sound and saving; readable on light content – white photo and video with gradient and shadow, light text statuses with dark font and dark icons (ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # status editor (level 40): text with highlight, emoji, sticker, drawing, dragging/mouse wheel/handles, keyboard, video, overlays/strokes on storyPost, level 39 locked; overview with rings and chips, viewer – images light/dark (ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # contacts and events as cards, save, open (ports 47555, 9413)

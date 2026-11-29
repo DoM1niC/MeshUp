@@ -1026,6 +1026,8 @@ function contactInfoEl(info) {
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
     mediaGroup(c?.id),
+    // Stufe 62: sein Feed wie im Profil der App – „Folgen“ und die neuesten Beiträge (feed.js).
+    info.blocked ? null : feedInfoGroup(info.key),
     infoGroup(null, c ? muteSwitch(c) : null, infoLine('lock', t('info_encryption'), t('info_encryption_sub')), timerAction(c, info), c ? favoriteAction(c) : null),
     info.groups?.length ? commonGroups(info.groups) : null,
     infoGroup(

@@ -33,7 +33,7 @@ class DesktopLevel62Test {
     private val anna = "b".repeat(64)
     private val ben = "c".repeat(64)
     private val names = mapOf(me to "Ich", anna to "Anna")
-    private val face = { key: String, hint: String? -> DesktopFeeds.Face(names[key] ?: hint ?: "~" + key.take(8), if (key == anna) "/media/anna_0123456789ab.jpg" else null) }
+    private val face = { key: String, hint: String? -> DesktopFeeds.Face(names[key] ?: hint ?: "~" + key.take(8), if (key == anna) "/media/anna_0123456789ab.jpg" else null, contact = key == anna) }
     private val register = { path: String -> File(path).name }
 
     private fun post(id: String, at: Long, author: String = anna, text: String? = "Hallo") = FeedPostEntity(authorKey = author, id = id, at = at, receivedAt = at, text = text)
@@ -149,6 +149,8 @@ class DesktopLevel62Test {
         assertEquals("p1", json.str("id"))
         assertEquals("Anna", json.str("name"))
         assertEquals("anna_0123456789ab.jpg", json.str("avatarId"))
+        assertEquals(true, json.bool("contact"))
+        assertEquals(false, json.bool("canDelete"))
         assertEquals(false, json.bool("mine"))
         assertEquals(true, json.bool("canBoost"))
         val images = json["images"] as JsonArray
@@ -207,6 +209,22 @@ class DesktopLevel62Test {
         assertEquals("Anna", quote.str("name"))
         // Kommentare lassen sich nicht im Feed teilen.
         assertEquals(false, json.bool("canBoost"))
+        assertEquals(false, json.bool("canDelete"))
+        assertEquals(false, json.bool("contact"))
+    }
+
+    @Test
+    fun deleteOwnPostsAndCommentsUnderThem() {
+        // Eigene Beiträge und Kommentare; fremde Kommentare nur unter einem eigenen Beitrag (FeedRepository.removeComment).
+        assertTrue(DesktopFeeds.canDelete(post("p", 1, author = me), me))
+        assertFalse(DesktopFeeds.canDelete(post("p", 1, author = anna), me))
+        val underMine = post("c", 2, author = ben).copy(replyAuthor = me, replyId = "p")
+        assertTrue(DesktopFeeds.canDelete(underMine, me))
+        assertEquals(true, DesktopFeeds.postJson(underMine, me, face, register).bool("canDelete"))
+        assertFalse(DesktopFeeds.canDelete(post("c", 2, author = ben).copy(replyAuthor = anna, replyId = "p"), me))
+        assertTrue(api.contains("if (author == f.myKey) f.delete(id) else f.removeComment(row)"))
+        // Kommentare und Antworten auch mit Video: der Bezug geht mit.
+        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote)"))
     }
 
     @Test

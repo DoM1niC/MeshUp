@@ -1,0 +1,512 @@
+'use strict';
+
+/**
+ * Ende-zu-Ende-Test: Feed am Computer (Funktionsstufe 62, feed.js), ohne echtes Handy. Startet MeshUp unsichtbar und koppelt
+ * ein simuliertes Handy (phone-sim.js) mit dem Beispiel-Feed (DemoFeed). Geprüft wird über das DevTools-Protokoll:
+ *
+ *  - Leiste links: „Feed“ nach „Status“, Punkt bei neuen Beiträgen; die Zeitleiste meldet „angesehen“,
+ *  - Beitragskarte: Fotos im Raster, Video mit Abspielknopf und Länge, Linkkarte, Reaktions-Chips, geteilter Beitrag
+ *    („… hat geteilt“), Ausgeblendete fehlen, weitere Seiten, Hashtag-Chips als Filter,
+ *  - Reagieren (Herz, Schnellauswahl), Beitrag mit Kommentaren und Bezug, Kommentieren und Antworten, Hashtag antippen,
+ *    Fotos im Vollbild durchblättern, Video im Vollbild,
+ *  - Feed eines Kontos („Profil öffnen“/„Beiträge ansehen“, Folgen), Personen (Reiter, Folgen, Follower entfernen,
+ *    Ausgeblendete einblenden),
+ *  - „Neuer Beitrag“ mit Text und Fotos (hochgeladen), Kommentar mit Foto, Löschen, fremden Kommentar entfernen, Im Feed teilen,
+ *  - In Chat teilen → im Chat die Karte „Beitrag im Feed“, ein Klick öffnet den Beitrag; „Im Feed posten“ aus dem Chat,
+ *    „Feed“ in der Info eines Kontakts,
+ *  - mit älterer Handy-App (Stufe 61) die Leiste gesperrt und im Chat Link und Linkvorschau wie bisher.
+ *
+ *   node tools/feed-e2e.js [--dir <absoluter Datenordner>] [--port 47562] [--debug-port 9562] [--shots <Ordner>]
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { KeyPair } = require('../src/main/noise');
+const { connectPhone, parsePairing, demoHandler, DemoFeed, demoPng } = require('./phone-sim');
+
+const ROOT = path.join(__dirname, '..');
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : fallback;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? '✔' : '✘'} ${name}${detail ? ` – ${detail}` : ''}`);
+  return !!ok;
+}
+
+async function waitFor(what, fn, timeout = 8000, interval = 50) {
+  const until = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      last = await fn();
+      if (last) return last;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > until) throw new Error(`Zeitüberschreitung: ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(interval);
+  }
+}
+
+/** Seite der Oberfläche über das DevTools-Protokoll (wie in community-e2e.js). */
+class Page {
+  static async open(port) {
+    const target = await waitFor(
+      'Seite der Oberfläche',
+      async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page' && /index\.html$/.test(t.url)),
+      30000,
+      250,
+    );
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
+    return new Page(ws);
+  }
+
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.problems = [];
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning')) {
+        this.problems.push(`${m.params.type}: ${m.params.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        this.problems.push(`exception: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
+      }
+      const p = this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id);
+      if (m.error) p.reject(new Error(m.error.message));
+      else p.resolve(m.result);
+    };
+  }
+
+  send(method, params = {}) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  async eval(expression) {
+    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  }
+
+  async shot(dir, name) {
+    if (!dir) return;
+    await sleep(300);
+    const r = await this.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(r.data, 'base64'));
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+const { LUCAS, MAMA, STEVEN, TOM, JANA, ME } = DemoFeed;
+const card = (author, id) => `#feed-list [data-post="${author}/${id}"]`;
+
+async function main() {
+  const dir = arg('dir', null) || fs.mkdtempSync(path.join(os.tmpdir(), 'meshup-feed-e2e-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const port = Number(arg('port', 47562));
+  const debugPort = Number(arg('debug-port', 9562));
+  const shots = arg('shots', null);
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const log = fs.createWriteStream(path.join(dir, 'electron.log'));
+  const env = { ...process.env, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stderr.pipe(log);
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const pairing = new Promise((resolve, reject) => {
+    let text = '';
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      text += d;
+      const m = /PAIRING (\S+)/.exec(text);
+      if (m) resolve(m[1]);
+    });
+    child.once('exit', (code) => reject(new Error(`Electron beendet (${code})`)));
+  });
+  let page = null;
+  let phone = null;
+  try {
+    const link = parsePairing(await pairing);
+    const demo = demoHandler(null, null, null, (m) => phone?.send(m));
+    const feed = demo.addFeedDemo();
+    const last = (action) => feed.requests.filter((r) => !action || r.action === action).at(-1) || null;
+    const count = (action) => feed.requests.filter((r) => r.action === action).length;
+    phone = await connectPhone({
+      address: `127.0.0.1:${port}`,
+      desktopKey: link.key,
+      identity: KeyPair.generate(),
+      secret: link.secret,
+      name: 'Simuliertes Handy',
+      handler: demo,
+      features: { calls: 1, api: 62, appVersion: '0.1.sim' },
+    });
+    page = await Page.open(debugPort);
+    await page.send('Runtime.enable');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
+    check('Handy meldet Stufe 62', (await page.eval('S.app?.phoneApi')) === 62, String(await page.eval('S.app?.phoneApi')));
+    await waitFor('Chatliste', () => page.eval(`!!document.querySelector('#chat-list [data-chat="aa11"]')`), 8000);
+    const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
+    const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
+    const has = (sel) => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`);
+    const menuItem = (label) => page.eval(`(() => { const b = [...document.querySelectorAll('.menu:not(.leaving) button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) throw new Error('Menüeintrag fehlt: ' + ${JSON.stringify(label)} + ' in ' + [...document.querySelectorAll('.menu:not(.leaving) button')].map((x) => x.textContent).join('|')); b.click(); return true; })()`);
+    const confirm = () => click('.overlay .dialog .buttons button:last-child');
+
+    // Leiste: „Feed“ nach „Status“, Punkt bei neuen Beiträgen (Ereignis „feed“ bzw. beim ersten Laden).
+    const rail = await page.eval("[...document.querySelectorAll('#rail .rail-btn')].map((b) => b.dataset.section)");
+    check('Leiste: „Feed“ nach „Status“', rail.join(',') === 'chats,status,feed,calls,communities,settings,profile', rail.join(','));
+    feed.changed();
+    await waitFor('Punkt am Feed', () => has('.rail-btn[data-section=feed] .rail-badge.dot'), 4000);
+    check('Leiste: Punkt bei neuen Beiträgen', true);
+
+    // Zeitleiste.
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has(card(LUCAS, 'p1')), 6000);
+    check('Zeitleiste: 30 Beiträge der ersten Seite', (await page.eval("document.querySelectorAll('#feed-list .feed-card').length")) === 30);
+    await waitFor('angesehen', () => count('seen') > 0, 4000);
+    check('Zeitleiste angesehen: „seen“ ans Handy, Punkt aus', !(await has('.rail-btn[data-section=feed] .rail-badge')));
+    check('Oben „Was gibt’s Neues?“ und die Personen', (await text('.feed-prompt')) === 'Was gibt’s Neues?' && (await has('.side-head .feed-people-btn')));
+    check('Karte: Name, Text mit Hashtag und Link', /Lucas Brandt/.test(await text(`${card(LUCAS, 'p1')} .feed-name`)) && (await page.eval(`document.querySelectorAll('${card(LUCAS, 'p1')} .feed-text a.feed-tag').length`)) === 2 && (await page.eval(`document.querySelectorAll('${card(LUCAS, 'p1')} .feed-text a:not(.feed-tag)').length`)) === 1);
+    check('Karte: drei Fotos im Raster', await page.eval(`document.querySelectorAll('${card(LUCAS, 'p1')} .feed-media.grid-three .feed-tile').length === 3`));
+    await waitFor('Foto geladen', () => has(`${card(LUCAS, 'p1')} .feed-tile img`), 6000);
+    check('Karte: Fotos kommen per „feedMedia“', true);
+    check('Karte: Linkkarte mit Titel', /Packliste Schweden/.test((await text(`${card(LUCAS, 'p1')} .link-card`)) || ''));
+    const chips = await page.eval(`[...document.querySelectorAll('${card(LUCAS, 'p1')} .feed-chips .reaction')].map((c) => c.textContent)`);
+    check('Karte: Reaktions-Chips mit Zahl', chips.join('|') === '❤️2|👍1', chips.join('|'));
+    check('Karte: Zahl der Kommentare und Reaktionen', (await page.eval(`[...document.querySelectorAll('${card(LUCAS, 'p1')} .feed-action span')].map((s) => s.textContent).join(',')`)) === '2,3');
+    check('Video: Abspielknopf und Länge', (await has(`${card(LUCAS, 'p2')} .feed-video .feed-play`)) && (await text(`${card(LUCAS, 'p2')} .feed-duration`)) === '0:42');
+    check('Geteilter Beitrag: „… hat geteilt“, Kopf = Original', /Lucas Brandt hat geteilt/.test(await text(`${card(LUCAS, 'b1')} .feed-boosted`)) && (await text(`${card(LUCAS, 'b1')} .feed-name`)) === 'Jana Weber');
+    check('Ausgeblendete (Tom) stehen nicht in der Zeitleiste', !(await has(card(TOM, 'p4'))));
+    check('Eigener Beitrag: kein „Im Feed teilen“', (await page.eval(`document.querySelectorAll('${card(ME, 'p3')} .feed-action').length`)) === 4 && (await page.eval(`document.querySelectorAll('${card(LUCAS, 'p1')} .feed-action').length`)) === 5);
+    await page.shot(shots, '01-zeitleiste');
+
+    // Weitere Seite.
+    await page.eval("(() => { const l = document.getElementById('feed-list'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); return true; })()");
+    await waitFor('zweite Seite', () => page.eval("document.querySelectorAll('#feed-list .feed-card').length > 30"), 5000);
+    check('Blättern: weitere Beiträge beim Rollen ans Ende', (await page.eval("document.querySelectorAll('#feed-list .feed-card').length")) === 38 && last('timeline').beforeId != null, String(await page.eval("document.querySelectorAll('#feed-list .feed-card').length")));
+    await page.eval("document.getElementById('feed-list').scrollTop = 0");
+
+    // Hashtag-Chips.
+    const tagChips = await page.eval("[...document.querySelectorAll('.feed-tags .chip')].map((c) => c.textContent)");
+    check('Hashtag-Chips: häufigste zuerst', tagChips[0] === '#urlaub' && tagChips.includes('#schweden') && tagChips.includes('#hafenfest'), tagChips.join(','));
+    await click('.feed-tags .chip[data-tag=urlaub]');
+    await waitFor('gefiltert', () => page.eval("document.querySelectorAll('#feed-list .feed-card').length === 2"), 5000);
+    check('Hashtag-Filter: nur Beiträge mit #urlaub, Chip gewählt', (await last('timeline').tag) === 'urlaub' && (await has('.feed-tags .chip.on[data-tag=urlaub]')));
+    await click('.feed-tags .chip[data-tag=urlaub]');
+    await waitFor('alle', () => page.eval("document.querySelectorAll('#feed-list .feed-card').length >= 30"), 5000);
+
+    // Reagieren: Herz, dann Schnellauswahl.
+    await click(`${card(LUCAS, 'p2')} .feed-heart`);
+    await waitFor('Herz', () => last('react')?.emoji === '❤️', 4000);
+    await waitFor('Herz gesetzt', () => has(`${card(LUCAS, 'p2')} .feed-heart.on`), 4000);
+    check('Herz: Reaktion ❤️ ans Handy, Herz gefüllt mit Zahl', last('react').post === 'p2' && (await text(`${card(LUCAS, 'p2')} .feed-heart span`)) === '1');
+    await click(`${card(LUCAS, 'p2')} .feed-react`);
+    await waitFor('Schnellauswahl', () => has('.popover.feed-reactions-pop'), 3000);
+    check('Schnellauswahl: sechs Emoji und „+“', (await page.eval("document.querySelectorAll('.feed-reactions-pop button').length")) === 7 && (await has('.feed-reactions-pop button.mine')));
+    await page.eval("[...document.querySelectorAll('.feed-reactions-pop button')].find((b) => b.textContent === '😂').click()");
+    await waitFor('😂', () => last('react')?.emoji === '😂', 4000);
+    await waitFor('Chip', () => page.eval(`document.querySelector('${card(LUCAS, 'p2')} .feed-chips .reaction.mine')?.textContent === '😂1'`), 4000);
+    check('Schnellauswahl: andere Reaktion ersetzt das Herz (Chip markiert)', true);
+    await click(`${card(LUCAS, 'p2')} .feed-chips .reaction.mine`);
+    await waitFor('zurückgenommen', () => last('react')?.emoji === null, 4000);
+    check('Eigenen Chip antippen nimmt die Reaktion zurück', true);
+    await click(`${card(ME, 'p3')} .feed-heart`);
+    await waitFor('eigener', () => last('react')?.post === 'p3', 4000);
+    check('Reagieren auch auf den eigenen Beitrag', last('react').author === ME && last('react').emoji === '❤️');
+
+    // Beitrag mit Kommentaren.
+    await click(`${card(LUCAS, 'p1')} .feed-body`);
+    await waitFor('Beitrag', () => has('#feed-list.feed-thread .feed-card.comment'), 5000);
+    check('Beitrag: Überschrift „Beitrag“, zwei Kommentare', (await text('.side-head.sub h2')) === 'Beitrag' && (await page.eval("document.querySelectorAll('#feed-list .feed-card.comment').length")) === 2);
+    check('Antwort auf einen Kommentar zeigt den Bezug', (await text(`${card(STEVEN, 'c2')} .feed-quote-name`)) === 'Anna' && /Neid!/.test(await text(`${card(STEVEN, 'c2')} .feed-quote-text`)));
+    await page.shot(shots, '02-beitrag');
+    await click(`${card(STEVEN, 'c2')} .feed-reply`);
+    await waitFor('Antwort an', () => has('.feed-answering'), 3000);
+    check('„Antworten“: „Antwort an Steven Burghardt“ über dem Eingabefeld, Feld hat den Fokus', /Antwort an Steven Burghardt/.test(await text('.feed-answering')) && (await page.eval("document.activeElement?.id === 'feed-comment'")));
+    await page.eval("(() => { const i = document.getElementById('feed-comment'); i.value = 'Dann zu dritt! #urlaub'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()");
+    await waitFor('Kommentar gesendet', () => last('send')?.text === 'Dann zu dritt! #urlaub', 4000);
+    check('Kommentar: „send“ mit reply und quote', last('send').reply?.id === 'p1' && last('send').reply?.author === LUCAS && last('send').quote?.id === 'c2');
+    await waitFor('Kommentar steht da', () => page.eval("document.querySelectorAll('#feed-list .feed-card.comment').length === 3"), 5000);
+    check('Neuer Kommentar erscheint mit Bezug, Feld ist leer', (await page.eval("document.getElementById('feed-comment').value")) === '' && !(await has('.feed-answering')) && (await page.eval("[...document.querySelectorAll('#feed-list .feed-card.comment')].at(-1).querySelector('.feed-quote-name')?.textContent")) === 'Steven Burghardt');
+    check('Eigener Kommentar: „Löschen“ im Menü, fremder unter fremdem Beitrag nicht', await page.eval(`(() => { const own = [...document.querySelectorAll('#feed-list .feed-card.comment')].at(-1); own.querySelector('.feed-more').click(); const a = [...document.querySelectorAll('.menu:not(.leaving) button')].map((b) => b.textContent); closeFloating(); document.querySelector('${card(STEVEN, 'c2')} .feed-more').click(); const b = [...document.querySelectorAll('.menu:not(.leaving) button')].map((x) => x.textContent); closeFloating(); return a.includes('Löschen') && !b.includes('Löschen'); })()`));
+
+    // Fotos im Vollbild durchblättern.
+    await click(`${card(LUCAS, 'p1')} .feed-tile`);
+    await waitFor('Vollbild', () => has('.viewer .v-body img'), 4000);
+    await waitFor('Bild im Vollbild', () => page.eval("!!document.querySelector('.viewer .v-body img')?.src"), 5000);
+    const firstSrc = await page.eval("document.querySelector('.viewer .v-body img').src");
+    check('Vollbild: Name des Verfassers, „Zurück“ versteckt, „Weiter“ da', (await text('.viewer .v-info b')) === 'Lucas Brandt' && (await page.eval("document.querySelector('.viewer .v-nav.prev').hidden && !document.querySelector('.viewer .v-nav.next').hidden")));
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
+    await waitFor('nächstes Foto', () => page.eval(`(() => { const s = document.querySelector('.viewer .v-body img')?.src; return !!s && s !== ${JSON.stringify(firstSrc)}; })()`), 5000);
+    check('Vollbild: Pfeil rechts blättert zum nächsten Foto', true);
+    await page.shot(shots, '03-vollbild');
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor('Vollbild zu', async () => !(await has('.viewer')), 3000);
+    check('Escape schließt das Vollbild, der Beitrag bleibt offen', await has('#feed-list.feed-thread'));
+
+    // Hashtag antippen → Seite des Hashtags; Escape zurück.
+    await click(`${card(LUCAS, 'p1')} .feed-text a.feed-tag[data-tag=schweden]`);
+    await waitFor('Hashtag-Seite', () => has('#feed-list.feed-tag-page .feed-card'), 5000);
+    check('Hashtag antippen: Seite „#schweden“ mit den Beiträgen', (await text('.side-head.sub h2')) === '#schweden' && (await page.eval("document.querySelectorAll('#feed-list .feed-card').length")) === 1);
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor('zurück im Beitrag', () => has('#feed-list.feed-thread'), 3000);
+    check('Escape führt eine Seite zurück', true);
+
+    // Profil: Kontakt → Auswahl; Beiträge ansehen.
+    await click(`${card(LUCAS, 'p1')} .feed-person`);
+    await waitFor('Auswahl', () => has('.menu.feed-person-menu'), 3000);
+    check('Bild/Name eines Kontakts: „Profil öffnen“ oder „Beiträge ansehen“', (await page.eval("[...document.querySelectorAll('.feed-person-menu:not(.leaving) button')].map((b) => b.textContent).join('|')")) === 'Profil öffnen|Beiträge ansehen');
+    await menuItem('Beiträge ansehen');
+    await waitFor('Feed eines Kontos', () => has('#feed-list.feed-profile .feed-hero'), 5000);
+    check('Feed eines Kontos: Name, „Folgt dir“, „Folge ich“', /Lucas Brandt/.test(await text('.feed-hero h2')) && /Folgt dir/.test(await text('.feed-hero-text')) && (await text('.feed-hero .feed-follow')) === 'Folge ich');
+    check('Feed eines Kontos: seine Beiträge, Kopf führt nirgendwohin', (await page.eval("document.querySelectorAll('#feed-list.feed-profile .feed-card').length")) >= 30 && (await page.eval("document.querySelector('#feed-list.feed-profile .feed-card .feed-person').disabled")));
+    await page.shot(shots, '04-profil');
+    await page.eval("[...document.querySelectorAll('.feed-hero .feed-text-btn')].find((b) => /ausblenden/.test(b.textContent)).click()");
+    await waitFor('ausgeblendet', () => last('mute')?.key === LUCAS && last('mute').muted === true, 4000);
+    await waitFor('Knopf dreht sich', () => page.eval("[...document.querySelectorAll('.feed-hero .feed-text-btn')].some((b) => /wieder in meinem Feed zeigen/.test(b.textContent))"), 4000);
+    check('Ausblenden im Profil: „mute“ ans Handy, Knopf bietet „wieder zeigen“', true);
+    await page.eval("[...document.querySelectorAll('.feed-hero .feed-text-btn')].find((b) => /wieder/.test(b.textContent)).click()");
+    await waitFor('eingeblendet', () => last('mute')?.muted === false, 4000);
+
+    // Personen.
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline .feed-card'), 5000);
+    await click('.side-head .feed-people-btn');
+    await waitFor('Personen', () => has('#feed-list.feed-people .feed-person-row'), 5000);
+    check('Personen: Reiter „Folge ich · Follower · Kontakte“, zuerst „Folge ich“', (await page.eval("[...document.querySelectorAll('.feed-tabs button')].map((b) => b.textContent).join('|')")) === 'Folge ich|Follower|Kontakte' && (await page.eval("[...document.querySelectorAll('.feed-person-row .feed-row-name > span')].map((s) => s.textContent).join('|')")) === 'Lucas Brandt|Tom Kälkert');
+    await page.eval("document.querySelectorAll('.feed-tabs button')[2].click()");
+    await waitFor('Kontakte', () => has(`.feed-person-row[data-key="${MAMA}"]`), 3000);
+    check('Kontakte: wem ich noch nicht folge zuerst, Knopf „Folgen“', (await page.eval("document.querySelector('.feed-person-row').dataset.key")) !== LUCAS && (await text(`.feed-person-row[data-key="${MAMA}"] .feed-follow`)) === 'Folgen');
+    await click(`.feed-person-row[data-key="${MAMA}"] .feed-follow`);
+    await waitFor('Angefragt', async () => (await text(`.feed-person-row[data-key="${MAMA}"] .feed-follow`)) === 'Angefragt', 5000);
+    check('Folgen: „follow“ ans Handy, Knopf „Angefragt“', last('follow').key === MAMA && last('follow').follow === true);
+    await page.shot(shots, '05-personen');
+    await page.eval("document.querySelectorAll('.feed-tabs button')[1].click()");
+    await waitFor('Follower', () => has(`.feed-person-row[data-key="${STEVEN}"]`), 3000);
+    await click(`.feed-person-row[data-key="${STEVEN}"] .icon-btn`);
+    await menuItem('Follower entfernen');
+    await waitFor('Follower weg', async () => last('removeFollower')?.key === STEVEN && !(await has(`.feed-person-row[data-key="${STEVEN}"]`)), 5000);
+    check('Follower entfernen: Menü ⋮, „removeFollower“ ans Handy', true);
+    await click('.side-head.sub .icon-btn:last-child');
+    await menuItem('Ausgeblendete');
+    await waitFor('Ausgeblendete', async () => (await text('.side-head.sub h2')) === 'Ausgeblendete', 3000);
+    check('Ausgeblendete: Tom mit „Einblenden“', (await text(`.feed-person-row[data-key="${TOM}"] .pill`)) === 'Einblenden' && !(await has('.feed-tabs')));
+    await click(`.feed-person-row[data-key="${TOM}"] .pill`);
+    await waitFor('eingeblendet', async () => last('mute')?.key === TOM && last('mute').muted === false && /niemanden ausgeblendet/.test((await text('#feed-list')) || ''), 5000);
+    check('Einblenden: „mute“ {muted: false}, Liste leer', true);
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor('zurück zu den Reitern', () => has('.feed-tabs'), 3000);
+    check('Escape aus „Ausgeblendete“ führt zu den Reitern', true);
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline'), 3000);
+    await waitFor('Tom wieder da', () => has(card(TOM, 'p4')), 5000);
+    check('Eingeblendet: Toms Beitrag steht wieder in der Zeitleiste', true);
+
+    // Neuer Beitrag: Text und zwei Fotos.
+    await click('.feed-prompt');
+    await waitFor('Dialog', () => has('.dialog.feed-compose'), 3000);
+    check('Neuer Beitrag: Hinweis „nicht vertraulich“, „Posten“ gesperrt, Zähler', /nicht vertraulich/.test(await text('.feed-compose-note')) && (await page.eval("document.querySelector('.feed-compose .feed-post').disabled")) && (await text('.feed-counter')) === '0 / 2000');
+    const png = demoPng(40, 30, [200, 60, 60]).toString('base64');
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), (c) => c.charCodeAt(0)); const file = (n) => new File([bytes], 'foto' + n + '.png', { type: 'image/png' }); const dt = new DataTransfer(); dt.items.add(file(1)); dt.items.add(file(2)); const o = document.querySelector('.feed-compose-overlay'); o.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('Vorschau', () => page.eval("document.querySelectorAll('.feed-drafts .feed-draft').length === 2"), 5000);
+    check('Fotos ablegen: zwei Vorschauen mit „Entfernen“', (await page.eval("document.querySelectorAll('.feed-drafts .feed-draft-remove').length")) === 2 && !(await page.eval("document.querySelector('.feed-compose .feed-post').disabled")));
+    await page.eval("(() => { const i = document.querySelector('.feed-compose-text'); i.value = 'Vom Computer gepostet #test'; i.dispatchEvent(new Event('input')); return true; })()");
+    await page.shot(shots, '06-neuer-beitrag');
+    await click('.feed-compose .feed-post');
+    await waitFor('gepostet', () => last('send')?.text === 'Vom Computer gepostet #test', 8000);
+    check('Posten: Fotos per „upload“, dann „send“ mit zwei uploads', last('send').uploads?.length === 2 && last('send').uploads.every((u) => u.mime === 'image/png' && u.size > 0) && !last('send').reply);
+    await waitFor('Dialog zu', async () => !(await has('.dialog.feed-compose')), 4000);
+    await waitFor('eigener Beitrag oben', () => page.eval("document.querySelector('#feed-list .feed-card')?.textContent.includes('Vom Computer gepostet')"), 5000);
+    check('Der neue Beitrag steht oben in der Zeitleiste mit zwei Fotos', await page.eval("document.querySelectorAll('#feed-list .feed-card')[0].querySelectorAll('.feed-media.grid-two .feed-tile').length === 2"));
+    const posted = feed.posts.find((p) => p.text === 'Vom Computer gepostet #test');
+
+    // Verwerfen fragt nach.
+    await click('.side-head .feed-new');
+    await waitFor('Dialog', () => has('.dialog.feed-compose'), 3000);
+    await page.eval("(() => { const i = document.querySelector('.feed-compose-text'); i.value = 'Entwurf'; i.dispatchEvent(new Event('input')); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()");
+    await waitFor('Rückfrage', () => page.eval("[...document.querySelectorAll('.overlay .dialog h3')].some((x) => /verwerfen/i.test(x.textContent))"), 3000);
+    check('Escape mit Entwurf: Rückfrage „Diesen Beitrag verwerfen?“', true);
+    await page.eval("[...document.querySelectorAll('.overlay')].at(-1).querySelector('.buttons button:last-child').click()");
+    await waitFor('verworfen', async () => !(await has('.overlay')), 3000);
+
+    // Löschen: eigener Beitrag.
+    await click(`${card(ME, posted.id)} .feed-more`);
+    await menuItem('Löschen');
+    await waitFor('Rückfrage', () => page.eval("/für alle löschen/.test(document.querySelector('.overlay .dialog h3')?.textContent || '')"), 3000);
+    await confirm();
+    await waitFor('gelöscht', async () => last('delete')?.post === posted.id && !(await has(card(ME, posted.id))), 5000);
+    check('Löschen: Rückfrage, „delete“ ans Handy, Beitrag weg', last('delete').author === undefined);
+
+    // Fremden Kommentar unter eigenem Beitrag entfernen; Kommentar mit Foto.
+    await click(`${card(ME, 'p3')} .feed-body`);
+    await waitFor('eigener Beitrag', () => has(card(STEVEN, 'c3')), 5000);
+    await click(`${card(ME, 'p3')} .feed-more`);
+    const ownMenu = await page.eval("(() => { const l = [...document.querySelectorAll('.menu:not(.leaving) button')].map((b) => b.textContent); closeFloating(); return l.join('|'); })()");
+    check('Eigener Beitrag: Menü mit „Reaktionen“ und „Löschen“', ownMenu === 'In Chat teilen|Reaktionen|Löschen', ownMenu);
+    await click(`${card(ME, 'p3')} .feed-more`);
+    await menuItem('Reaktionen');
+    await waitFor('Reaktionen', () => has('.overlay .dialog .feed-person-row'), 4000);
+    check('Reaktionen: wer womit reagiert hat', /Lucas Brandt/.test(await text('.overlay .dialog .feed-person-row')) && (await text('.overlay .feed-liker-emoji')) === '🎉');
+    await click('.overlay .dialog .pick-head .icon-btn');
+    await click('.feed-composer .feed-attach');
+    await waitFor('Kommentar-Dialog', () => has('.dialog.feed-compose.comment'), 3000);
+    check('Kommentar mit Foto: Dialog „Kommentar“ mit „Kommentar zu einem Beitrag von Anna“, ohne Hinweis', (await text('.feed-compose .pick-head h3')) === 'Kommentar' && /Kommentar zu einem Beitrag von Anna/.test(await text('.feed-reply-to')) && !(await has('.feed-compose-note')));
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'kommentar.png', { type: 'image/png' })); document.querySelector('.feed-compose-overlay').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('Vorschau', () => has('.feed-drafts .feed-draft'), 5000);
+    await click('.feed-compose .feed-post');
+    await waitFor('Kommentar mit Foto', () => last('send')?.uploads?.length === 1 && last('send').reply?.id === 'p3', 8000);
+    check('Kommentar mit Foto: „send“ mit upload und reply', last('send').reply.author === ME);
+    await waitFor('Foto im Kommentar', () => page.eval("!![...document.querySelectorAll('#feed-list .feed-card.comment')].at(-1)?.querySelector('.feed-media.grid-one')"), 5000);
+    check('Kommentar zeigt sein Foto', true);
+    await click(`${card(STEVEN, 'c3')} .feed-more`);
+    await menuItem('Löschen');
+    await waitFor('Rückfrage', () => page.eval("/unter deinem Beitrag/.test(document.querySelector('.overlay .dialog h3')?.textContent || '')"), 3000);
+    await confirm();
+    await waitFor('Kommentar entfernt', async () => last('delete')?.post === 'c3' && !(await has(card(STEVEN, 'c3'))), 5000);
+    check('Fremden Kommentar unter eigenem Beitrag entfernen: eigene Rückfrage, „delete“ mit author', last('delete').author === STEVEN);
+
+    // Im Feed teilen.
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has(card(LUCAS, 'p1')), 5000);
+    await page.eval(`[...document.querySelectorAll('${card(LUCAS, 'p1')} .feed-action')][1].click()`);
+    await waitFor('Rückfrage', () => page.eval("/mit deinen Followern teilen/.test(document.querySelector('.overlay .dialog h3')?.textContent || '')"), 3000);
+    await confirm();
+    await waitFor('geteilt', () => last('boost')?.post === 'p1', 4000);
+    await waitFor('Abbild', () => page.eval("/Du hast geteilt/.test(document.querySelector('#feed-list .feed-card .feed-boosted')?.textContent || '')"), 5000);
+    check('Im Feed teilen: Rückfrage, „boost“, oben „Du hast geteilt“', true);
+
+    // In Chat teilen → Karte im Chat → zurück in den Feed.
+    await click(`${card(LUCAS, 'p1')} .feed-share`);
+    await waitFor('Auswahl', () => has('.dialog.pick .pick-row[data-id="aa11"]'), 5000);
+    check('In Chat teilen: Auswahl „Teilen an …“', (await text('.dialog.pick .pick-head h3')) === 'Teilen an …');
+    await click('.dialog.pick .pick-row[data-id="aa11"]');
+    await click('.dialog.pick .pick-footer .send');
+    await waitFor('geteilt', () => last('share')?.post === 'p1', 5000);
+    check('In Chat teilen: „share“ mit dem Ziel', last('share').targets.join() === 'aa11' && last('share').author === LUCAS);
+    await waitFor('Auswahl zu', async () => !(await has('.dialog.pick')), 4000);
+    await page.eval("openChat('aa11')");
+    await waitFor('Karte im Chat', () => has('#messages .feed-share-card'), 6000);
+    const shareCard = await text('#messages .feed-share-card');
+    check('Im Chat: Karte „Beitrag im Feed“ mit Verfasser und Text statt Link', /Beitrag im Feed/.test(shareCard) && /Lucas Brandt/.test(shareCard) && /Drei Tage am See/.test(shareCard) && !(await page.eval("[...document.querySelectorAll('#messages .msg')].at(-1).textContent.includes('meshup.3xd.eu')")), shareCard?.slice(0, 80));
+    await page.shot(shots, '07-karte-im-chat');
+    await click('#messages .feed-share-card');
+    await waitFor('Beitrag im Feed', () => has(`#feed-list.feed-thread ${`[data-post="${LUCAS}/p1"]`}`), 5000);
+    check('Klick auf die Karte öffnet den Beitrag im Bereich „Feed“', (await page.eval('S.sideMode')) === 'feed' && (await page.eval("document.querySelector('.rail-btn[data-section=feed]').classList.contains('on')")));
+
+    // „Im Feed posten“ aus dem Chat.
+    check('Chat: „Im Feed posten“ nur für Text, Fotos und Videos', await page.eval("!!feedFromChat(msgById('a1')) && !feedFromChat(msgById('p2')) && !feedFromChat(msgById('a4'))"));
+    await page.eval("(() => { const row = document.querySelector('#messages .msg[data-id=\"a1\"]'); openMessageMenu(msgById('a1'), row); return true; })()");
+    await menuItem('Im Feed posten');
+    await waitFor('Dialog vorbelegt', () => page.eval("document.querySelector('.feed-compose-text')?.value === 'Hast du die neue Version schon?'"), 4000);
+    check('„Im Feed posten“: „Neuer Beitrag“ mit dem Text der Nachricht', true);
+    await click('.feed-compose .pick-head .icon-btn');
+    await page.eval("[...document.querySelectorAll('.overlay')].at(-1).querySelector('.buttons button:last-child').click()");
+    await waitFor('zu', async () => !(await has('.overlay')), 3000);
+
+    // Unbekannter Beitrag (aus einem Chat geöffnet, liegt hier nicht).
+    await page.eval(`openFeedPost('${JANA}', 'unbekannt')`);
+    await waitFor('liegt nicht vor', () => has('.feed-unavailable'), 5000);
+    check('Beitrag liegt hier nicht: Hinweis und „Feed von … öffnen“', /liegt hier nicht vor/.test(await text('.feed-unavailable')) && /Feed von/.test(await text('.feed-unavailable .pill')));
+
+    // Video im Vollbild.
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has(card(LUCAS, 'p2')), 5000);
+    await click(`${card(LUCAS, 'p2')} .feed-video`);
+    await waitFor('Video im Vollbild', () => has('.viewer .feed-video-view video.v-custom'), 8000);
+    check('Video: kommt über „fileInfo“/„fileChunk“ mit feed, spielt im Vollbild', true);
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await waitFor('Vollbild zu', async () => !(await has('.viewer')), 3000);
+
+    // Neuer Beitrag trifft ein, während ein anderer Bereich offen ist: Punkt an der Leiste.
+    await click('.rail-btn[data-section=chats]');
+    feed.arrive({ author: LUCAS, id: 'neu1', text: 'Gerade eingetroffen' });
+    await waitFor('Punkt', () => has('.rail-btn[data-section=feed] .rail-badge.dot'), 4000);
+    check('Neuer Beitrag in einem anderen Bereich: Punkt an „Feed“', true);
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('neuer Beitrag', () => has(card(LUCAS, 'neu1')), 5000);
+    feed.arrive({ author: LUCAS, id: 'neu2', text: 'Noch einer, live' });
+    await waitFor('live', () => has(card(LUCAS, 'neu2')), 5000);
+    check('Im Feed: ein neuer Beitrag erscheint von selbst (Ereignis „feed“)', true);
+
+    // Info eines Kontakts: „Feed“ mit „Folgen“ und den neuesten Beiträgen.
+    await page.eval("openChat('aa11')");
+    await waitFor('Chat', () => page.eval("S.open === 'aa11'"), 4000);
+    const infoWorks = await page.eval("(async () => { try { await api.rpc('chatInfo', { chat: 'aa11' }); return true; } catch { return false; } })()");
+    if (infoWorks) {
+      await page.eval("openPanel('info')");
+      await waitFor('Feed in der Info', () => has('.panel .feed-info .feed-card'), 6000);
+      check('Kontaktinfo: „Feed“ mit „Folge ich“, drei Beiträgen und „Alle Beiträge“', (await text('.panel .feed-info .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('.panel .feed-info .feed-card').length")) === 3 && (await text('.panel .feed-info-all')) === 'Alle Beiträge');
+      await page.shot(shots, '08-kontaktinfo');
+      await page.eval('closePanel()');
+    } else {
+      // Das simulierte Handy kennt die Info eines Einzelchats nicht: die Karte für sich prüfen.
+      await page.eval(`(() => { const box = feedInfoGroup('${LUCAS}'); box.id = 'feed-info-test'; document.body.append(box); return true; })()`);
+      await waitFor('Feed-Karte', () => has('#feed-info-test .feed-card'), 6000);
+      check('Kontaktinfo: „Feed“ mit „Folge ich“, drei Beiträgen und „Alle Beiträge“', (await text('#feed-info-test .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('#feed-info-test .feed-card').length")) === 3 && (await text('#feed-info-test .feed-info-all')) === 'Alle Beiträge');
+      await page.eval("document.getElementById('feed-info-test').remove()");
+    }
+
+    // Schmales Fenster (Handy im Browser): Der Feed füllt die Breite.
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 1, mobile: false });
+    await page.eval("closeChat(); showSection('feed'); true");
+    await waitFor('Zeitleiste schmal', () => has('#feed-list .feed-card'), 5000);
+    const narrow = await page.eval("(() => { const c = document.querySelector('#feed-list .feed-card').getBoundingClientRect(); return [Math.round(c.width), document.documentElement.scrollWidth <= window.innerWidth]; })()");
+    check('Schmal (400 px): Karten füllen die Breite, nichts ragt hinaus', narrow[0] > 330 && narrow[1] === true, narrow.join(' '));
+    await page.shot(shots, '09-schmal');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+
+    // Ältere Handy-App (Stufe 61): Leiste gesperrt, im Chat Link und Linkvorschau wie bisher.
+    await page.eval("S.app.phoneApi = 61; showSection('chats'); refreshRail(); true");
+    const old = await page.eval("(() => { const b = document.querySelector('.rail-btn[data-section=feed]'); return [b.disabled, b.title]; })()");
+    check('Ältere Handy-App: „Feed“ gesperrt mit Hinweis', old[0] === true && /aktualisier/i.test(old[1]), old.join(' | '));
+    await page.eval("openChat('aa11')");
+    await waitFor('Chat', () => has('#messages .msg'), 5000);
+    await page.eval('renderMessages(false); true');
+    await waitFor('Linkkarte', () => has('#messages a.link-card'), 5000);
+    check('Ältere Handy-App: geteilter Beitrag bleibt Link und Linkvorschau', !(await has('#messages .feed-share-card')) && (await page.eval("!feedFromChat(msgById('a1'))")));
+    await page.eval('S.app.phoneApi = 62; refreshRail(); true');
+
+    const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
+    check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));
+  } catch (e) {
+    if (page?.problems.length) console.error(page.problems.slice(0, 5).join('\n'));
+    throw e;
+  } finally {
+    phone?.close();
+    page?.close();
+    child.kill('SIGTERM');
+    const done = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+    if (!done) child.kill('SIGKILL');
+    log.end();
+    if (!process.argv.includes('--keep') && !arg('dir', null)) fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} Prüfungen bestanden`);
+  return failed.length ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e) => {
+    console.error('Abbruch:', e.message);
+    process.exit(2);
+  },
+);

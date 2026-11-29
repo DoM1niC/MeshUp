@@ -210,6 +210,21 @@ Was geht:
   statt der neuesten in der Karte, „Nachrichten in Communitys“ („search“ mit `communities: true`), „Filter zurücksetzen“, Esc
   leert die Suche, Strg+F springt hinein; aufgelöste MeshUp-Communitys am Ende. Ab acht Gruppen hat die Seite einer Community
   ein Suchfeld. MeshUp-Communitys tragen ab Stufe 57 `groupNames` (`[{id, name}]`). E2E: `tools/mesh-community-e2e.js`
+- **Feed** (ab Funktionsstufe 62 des Handys, `src/renderer/feed.js`, Regeln in `feedlogic.js`; [Feed](../docs/feeds.md#computer-und-web-stufe-62)):
+  Leiste „Feed“ nach „Status“ (Punkt bei neuen Beiträgen) mit der Zeitleiste wie in der App – oben „Was gibt’s Neues?“ und die
+  Hashtag-Chips als Filter, Beiträge als Karten: Fotos im Raster (1–4, Klick → Vollbild zum Durchblättern), Video mit Abspielknopf
+  und Länge, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl (Rechtsklick aufs Herz bzw. Smiley, „+“ = alle Emoji),
+  Kommentieren, „Im Feed teilen“, „In Chat teilen“ (Auswahl wie beim Weiterleiten), ⋮ mit „Reaktionen“, „Löschen“ (auch fremde
+  Kommentare unter eigenen Beiträgen) und „Beiträge von … ausblenden“. Seiten: Beitrag mit Kommentaren (Antworten mit Bezug,
+  Enter sendet, Fotos bzw. Video über das Bild-Symbol oder Einfügen), Feed eines Kontos (Folgen/Angefragt/Folge ich, ausblenden,
+  Chat öffnen), Personen (Folge ich · Follower · Kontakte, ⋮ → Ausgeblendete, Follower entfernen), Hashtag; Esc führt eine Seite
+  zurück. „Neuer Beitrag“ als Dialog: Text (2000 Zeichen), bis zu vier Fotos oder ein Video per Auswahl, Ablegen (auch auf die
+  Zeitleiste) oder Einfügen – Fotos verkleinert das Handy, ein Video wandelt es um (der Dialog wartet nicht darauf). Im Chat
+  wird eine Nachricht, deren Link ein geteilter Beitrag ist, zur Karte „Beitrag im Feed“ (Klick öffnet ihn im Feed), das Menü
+  einer Nachricht bietet „Im Feed posten“ (Text, bis zu vier Fotos eines Albums, ein Video), die Info eines Kontakts zeigt
+  „Feed“ mit „Folgen“ und seinen drei neuesten Beiträgen. Der Computer hält nichts selbst: Jede Seite fragt das Handy („feed“
+  mit `action`), das Ereignis „feed“ sagt, wann neu zu holen ist. Ältere Handys: Leiste gesperrt, geteilte Beiträge bleiben
+  Link und Linkvorschau (phonecompat.js, `feed`). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -297,7 +312,8 @@ Was geht:
 - **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
   sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
 - **Aufbau wie WhatsApp Web** (`renderer/nav.js`): links eine Leiste mit Chats (Zahl der Chats mit Ungelesenem),
-  Status (Punkt bei neuen), Anrufe (Zahl neuer verpasster) und Communitys (Zahl offener Einladungen), unten Einstellungen
+  Status (Punkt bei neuen), Feed (Punkt bei neuen Beiträgen), Anrufe (Zahl neuer verpasster) und Communitys (Zahl offener
+  Einladungen), unten Einstellungen
   und das eigene Profilbild – im
   schmalen Fenster wird sie zur Leiste unten wie in der App. Beim Start ein **Ladebildschirm** (`renderer/boot.js`:
   Logo, „Deine Chats werden geladen …“ bzw. „Verbinde mit …“, Fortschritt, „Ende-zu-Ende-verschlüsselt“), bis die
@@ -866,6 +882,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufe 62): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, ältere App (Ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat (Ports 47492, 9392)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
@@ -1155,6 +1173,15 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     ([MeshUp-Communitys](../docs/communities-meshup.md#computer-stufe-47)), 53 außerdem Community löschen, aus der Community
     entfernen und Bilder nicht beigetretener Gruppen ([Löschen](../docs/communities-meshup.md#löschen),
     [Mitglieder entfernen](../docs/communities-meshup.md#mitglieder-entfernen)); zusammengefasst auch oben unter „Was geht“
+  - Stufe 62 (aktuell): Feed – `{t: "feed", action, …}` mit `timeline` (`limit`, `beforeAt`, `beforeId`, `tag` →
+    `{posts, more, tags, new}`), `author` (`key` → `{person, posts, more, followers, following}`), `post` (`author`, `post` →
+    `{found, post, replies}` bzw. `{found: false, person}`), `people` (→ `{following, followers, suggestions, muted}`), `send`
+    (`text`, `uploads: [{upload, size, mime}]`, `reply`, `quote` → `{post}`; bis zu vier Fotos oder ein Video, vorher per
+    „upload“), `react` (`emoji` bzw. null), `boost`, `delete` (`post`, mit `author` ein fremder Kommentar unter einem eigenen
+    Beitrag), `follow` (`key`, `follow`), `removeFollower`, `mute` (`key`, `muted`), `share` (`targets` wie „forward“),
+    `likers`, `seen`; Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
+    eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
+    und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)

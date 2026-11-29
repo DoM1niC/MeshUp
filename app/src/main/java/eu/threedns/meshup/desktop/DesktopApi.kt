@@ -4503,14 +4503,17 @@ internal class DesktopApi(
         private val me = settings.profile.value
 
         fun face(key: String, hint: String?): DesktopFeeds.Face =
-            eu.threedns.meshup.ui.feed.FeedLists.person(key, myKey, me, contacts, hint).let { DesktopFeeds.Face(it.name, it.avatarPath) }
+            eu.threedns.meshup.ui.feed.FeedLists.person(key, myKey, me, contacts, hint).let { DesktopFeeds.Face(it.name, it.avatarPath, isContact(key)) }
+
+        /** Gespeicherter, nicht blockierter Kontakt – für ihn gibt es „Profil öffnen“ und den Chat. */
+        fun isContact(key: String): Boolean = contacts[key]?.let { it.saved && !it.blocked } == true
 
         fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject = DesktopFeeds.postJson(p, myKey, ::face, session::register)
 
         fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
 
         fun person(session: Session, key: String, state: eu.threedns.meshup.data.db.FeedPersonEntity?): JsonObject =
-            DesktopFeeds.personJson(key, myKey, face(key, null), state, contacts[key]?.let { it.saved && !it.blocked } == true, session::register)
+            DesktopFeeds.personJson(key, myKey, face(key, null), state, isContact(key), session::register)
     }
 
     private suspend fun feedFaces(): FeedFaces = FeedFaces(feedRepo().myKey, repo.allContacts().first().associateBy { it.key })
@@ -4584,8 +4587,15 @@ internal class DesktopApi(
             }
             DesktopFeeds.DELETE -> {
                 val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
-                f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
-                feedJob { f.delete(id) }
+                // Ohne `author` ein eigener Beitrag bzw. Kommentar; mit dem Konto eines anderen dessen Kommentar unter einem eigenen
+                // Beitrag (FeedRepository.removeComment, wie FeedViewModel.delete).
+                val author = when (val raw = request.str("author")) {
+                    null -> f.myKey
+                    else -> raw.takeIf(eu.threedns.meshup.data.Feeds::validKey) ?: fail(R.string.desktop_error_bad_request)
+                }
+                val row = f.get(author, id) ?: fail(R.string.desktop_error_message_not_found)
+                if (!DesktopFeeds.canDelete(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+                feedJob { if (author == f.myKey) f.delete(id) else f.removeComment(row) }
                 obj()
             }
             DesktopFeeds.FOLLOW -> {
@@ -4642,7 +4652,7 @@ internal class DesktopApi(
                 // Ein Beitrag hat Fotos oder ein Video, nicht beides.
                 if (files.size > 1) fail(R.string.desktop_error_bad_request)
                 kept = true
-                return obj("post" to feedVideo(f, first, text, reply))
+                return obj("post" to feedVideo(f, first, text, reply, quote))
             }
             val id = try {
                 feedJob { f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote) }
@@ -4659,10 +4669,16 @@ internal class DesktopApi(
     }
 
     /** Video-Beitrag vom Computer wie [storyVideo]: Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am Handy abgebrochen). */
-    private suspend fun feedVideo(f: eu.threedns.meshup.data.FeedRepository, file: File, text: String?, reply: eu.threedns.meshup.mesh.protocol.FeedRef?): String {
+    private suspend fun feedVideo(
+        f: eu.threedns.meshup.data.FeedRepository,
+        file: File,
+        text: String?,
+        reply: eu.threedns.meshup.mesh.protocol.FeedRef?,
+        quote: eu.threedns.meshup.mesh.protocol.FeedRef?,
+    ): String {
         val posting = scope.async {
             try {
-                f.postVideo(text, Uri.fromFile(file), reply)
+                f.postVideo(text, Uri.fromFile(file), reply, quote)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

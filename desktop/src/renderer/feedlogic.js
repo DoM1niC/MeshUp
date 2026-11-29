@@ -105,8 +105,8 @@
 
   /** Wer im Kopf der Karte steht: bei einem geteilten Beitrag der Verfasser des Originals mit dessen Zeit. */
   function head(p) {
-    if (p.boost) return { key: p.boost.author, name: p.boost.name, avatarId: p.boost.avatarId ?? null, at: p.boost.at };
-    return { key: p.author, name: p.name, avatarId: p.avatarId ?? null, at: p.at };
+    if (p.boost) return { key: p.boost.author, name: p.boost.name, avatarId: p.boost.avatarId ?? null, at: p.boost.at, contact: !!p.boost.contact };
+    return { key: p.author, name: p.name, avatarId: p.avatarId ?? null, at: p.at, contact: !!p.contact };
   }
 
   /**
@@ -204,11 +204,41 @@
     const video = allowVideo ? list.find((f) => /^video\//.test(f.mime || '')) : null;
     if (video) return { images: [], video, dropped: list.length - 1 };
     const photos = list.filter((f) => /^image\//.test(f.mime || ''));
+    // Nichts Brauchbares dabei: Was schon gewählt ist, bleibt.
+    if (!photos.length) return { images: have?.images || [], video: have?.video || null, dropped: list.length };
     const all = [...(have?.images || []), ...photos];
     return { images: all.slice(0, MAX_IMAGES), video: null, dropped: list.length - photos.length + Math.max(0, all.length - MAX_IMAGES) };
   }
 
+  /**
+   * „Im Feed posten“ aus dem Chat (wie die App, ChatScreen): parts = die Nachricht bzw. alle Teile ihres Albums, kindOf(m) =
+   * 'image' | 'video' | null (storymedia.js fromMessage; Sticker und „Einmal ansehen“ null). Liefert {text} für eine
+   * Textnachricht, {media: [...], video, text} für bis zu vier Fotos (Text = Bildunterschrift des ersten) oder ein Video – sonst null.
+   */
+  function fromChat(parts, kindOf, textKind = 0) {
+    const list = (parts || []).filter(Boolean);
+    if (!list.length) return null;
+    const kinds = list.map((m) => kindOf(m));
+    if (kinds.every(Boolean)) {
+      const photos = kinds.every((k) => k === 'image');
+      if (!(photos && list.length <= MAX_IMAGES) && list.length !== 1) return null;
+      const caption = list.find((m) => String(m.text || '').trim())?.text || '';
+      return { media: list, video: !photos, text: String(caption).slice(0, MAX_TEXT) };
+    }
+    const m = list.length === 1 ? list[0] : null;
+    if (!m || m.deleted || m.viewOnce || m.kind !== textKind || !String(m.text || '').trim()) return null;
+    return { text: String(m.text).slice(0, MAX_TEXT) };
+  }
+
+  /** Rückfrage vor dem Löschen: eigener Beitrag bzw. Kommentar – oder ein fremder Kommentar unter einem eigenen Beitrag. */
+  function deleteKind(p) {
+    if (!p?.canDelete && !p?.mine) return null;
+    return p.mine ? 'own' : 'comment';
+  }
+
   return Object.freeze({
+    fromChat,
+    deleteKind,
     SHARE_PREFIX,
     MAX_TEXT,
     MAX_IMAGES,

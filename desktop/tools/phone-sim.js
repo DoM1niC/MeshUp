@@ -27,6 +27,8 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
+ * Mit --api 62 --feed der Feed (DemoFeed): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
@@ -1117,8 +1119,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   let communities = null;
   // Stufe 47: MeshUp-Community ohne Bridge (DemoMeshCommunities), erst mit addMeshCommunityDemo.
   let meshCommunities = null;
+  // Stufe 62 (--feed): Feed (DemoFeed), erst mit addFeedDemo.
+  let feed = null;
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
+      case 'feed':
+        if (!feed) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        return feed.handle(req);
+      case 'feedMedia':
+        if (!feed) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        return feed.media(req);
+      case 'forwardTargets':
+        // Nur mit dem Feed (für „In Chat teilen“): die Chats als „Zuletzt“ – sonst wie bisher unbekannt.
+        if (!feed) throw new Error('Nur auf dem Handy verfügbar');
+        return feed.targets();
       case 'community':
         if (meshCommunities?.handles(req)) return meshCommunities.handle(req, communities);
         if (!communities) throw new Error('Nur auf dem Handy verfügbar');
@@ -1231,7 +1245,7 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'fileChunk':
       case 'download': {
         // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy.
-        const d = req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
+        const d = req.feed != null ? feed?.file(req.feed) : req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
         if (!d) throw new Error('Nur auf dem Handy verfügbar');
         if (req.t === 'download') return {};
         const chunkSize = chunkSizeFor(d.bytes.length);
@@ -1874,6 +1888,21 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     avatars.set('cg-zelt', { mime: 'image/png', data: demoPng(96, 96, [40, 140, 200]) });
     return communities;
   };
+  /** Stufe 62: Feed (DemoFeed) für „feed“, „feedMedia“ und das Video eines Beitrags; „In Chat teilen“ legt die Nachricht in den Chat. */
+  handler.addFeedDemo = () => {
+    feed ??= new DemoFeed({
+      emit,
+      uploads,
+      profile,
+      chats,
+      share: (chat, text, link) => {
+        const list = (messages[chat] ||= []);
+        list.push(msg(`fs${Date.now()}${list.length}`, { outgoing: true, sender: 'Du', text, link, time: Date.now(), status: 1 }));
+        emit?.({ t: 'event', e: 'messages', chat, messages: list.map(fresh) });
+      },
+    });
+    return feed;
+  };
   /** Stufe 47: MeshUp-Community (DemoMeshCommunities) in der Chatliste und für „community“. */
   handler.addMeshCommunityDemo = () => {
     meshCommunities ??= new DemoMeshCommunities(chats, emit);
@@ -2512,7 +2541,312 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, DemoMeshCommunities, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
+/**
+ * Feed (Stufe 62, DesktopFeeds.kt) zum Ausprobieren und für tools/feed-e2e.js – erst mit handler.addFeedDemo() bzw. --feed.
+ * Ich (Anna) folge Lucas (folgt mir auch) und Tom (ausgeblendet), Steven folgt mir, Mama ist ein Vorschlag; Jana ist kein
+ * Kontakt (ihr Beitrag kommt als von Lucas geteilt). Beiträge wie DesktopFeeds.postJson: Fotos (1–3), ein Video, Linkkarte,
+ * Hashtags, Reaktionen, Kommentare mit Bezug, dazu ältere Beiträge zum Blättern. Anfragen ändern den Stand wie das Handy und
+ * melden es mit dem Ereignis „feed“; was ankam, steht in requests.
+ */
+class DemoFeed {
+  static ME = 'ab'.repeat(32);
+  static LUCAS = 'a1'.repeat(32);
+  static MAMA = 'b2'.repeat(32);
+  static STEVEN = 'c3'.repeat(32);
+  static TOM = 'd4'.repeat(32);
+  static JANA = 'e5'.repeat(32);
+  static SHARE_PREFIX = 'https://meshup.3xd.eu/p/';
+
+  /** uploads: Map der hochgeladenen Dateien (upload → {name, bytes}); share(chat, text, link): Nachricht in einen Chat legen. */
+  constructor({ emit, uploads, profile, chats, share }) {
+    const F = DemoFeed;
+    this.emit = emit;
+    this.uploads = uploads;
+    this.profile = profile;
+    this.chats = chats;
+    this.share = share;
+    this.requests = [];
+    this.fresh = 2;
+    this.seq = 0;
+    this.images = new Map();
+    this.videos = new Map();
+    this.names = new Map([[F.ME, profile.name], [F.LUCAS, 'Lucas Brandt'], [F.MAMA, 'Mama'], [F.STEVEN, 'Steven Burghardt'], [F.TOM, 'Tom Kälkert']]);
+    this.contacts = new Set([F.LUCAS, F.MAMA, F.STEVEN, F.TOM]);
+    this.people = new Map([
+      [F.LUCAS, { following: 2, follower: true, muted: false }],
+      [F.STEVEN, { following: 0, follower: true, muted: false }],
+      [F.TOM, { following: 2, follower: false, muted: true }],
+    ]);
+    /** Wer auf meine Beiträge reagiert hat: Beitrag → [{key, emoji, at}]. */
+    this.likers = new Map();
+    this.posts = [];
+    const now = Date.now();
+    const min = 60000;
+    const img = (name, w, h, rgb) => {
+      const id = `feed_${name}-0123456789ab.jpg`;
+      this.images.set(id, demoPng(Math.round(w / 10), Math.round(h / 10), rgb));
+      return { id, w, h };
+    };
+    const add = (o) => {
+      this.posts.push({ text: null, images: [], video: null, link: null, reply: null, quote: null, boost: null, hint: null, likes: 0, replies: 0, reactions: [], myReaction: null, ...o });
+    };
+    add({
+      author: F.LUCAS, id: 'p1', at: now - 12 * min, text: 'Drei Tage am See – so darf es bleiben! #urlaub #schweden\nPackliste: https://3dns.eu/packliste',
+      images: [img('p1-1', 1600, 1200, [52, 120, 190]), img('p1-2', 1200, 1600, [70, 150, 90]), img('p1-3', 1600, 1200, [200, 140, 60])],
+      link: { url: 'https://3dns.eu/packliste', title: 'Packliste Schweden', description: 'Zelt, Gaskocher und alles, was dazugehört', image: img('p1-link', 400, 400, [30, 30, 80]) },
+      likes: 3, replies: 2, reactions: [{ emoji: '❤️', count: 2 }, { emoji: '👍', count: 1 }],
+    });
+    add({ author: F.ME, id: 'c1', at: now - 10 * min, text: 'Neid! Nächstes Jahr komme ich mit.', reply: { author: F.LUCAS, id: 'p1' } });
+    add({ author: F.STEVEN, id: 'c2', at: now - 9 * min, text: 'Ich auch 🙋', reply: { author: F.LUCAS, id: 'p1' }, quote: { author: F.ME, id: 'c1' } });
+    const thumb = img('p2-thumb', 720, 1280, [40, 40, 60]);
+    add({ author: F.LUCAS, id: 'p2', at: now - 30 * min, text: 'Sonnenuntergang vom Steg', video: { ms: 42000, w: 720, h: 1280, thumb } });
+    this.videos.set(`${F.LUCAS}/p2`, { bytes: Buffer.from('demo-video-des-feeds'.repeat(64)), mime: 'video/mp4', name: 'Feed_p2.mp4' });
+    add({ author: F.ME, id: 'p3', at: now - 55 * min, text: 'Erster eigener Beitrag vom Computer aus 😎 #urlaub', images: [img('p3-1', 1080, 1080, [180, 80, 120])], likes: 1, replies: 1, reactions: [{ emoji: '🎉', count: 1 }] });
+    this.likers.set('p3', [{ key: F.LUCAS, emoji: '🎉', at: now - 50 * min }]);
+    add({ author: F.STEVEN, id: 'c3', at: now - 40 * min, text: 'Läuft!', reply: { author: F.ME, id: 'p3' } });
+    add({ author: F.LUCAS, id: 'b1', at: now - 90 * min, text: 'Wer kommt am Samstag zum Hafenfest? #hafenfest', boost: { author: F.JANA, id: 'j1', name: 'Jana Weber', at: now - 120 * min }, likes: 4, reactions: [{ emoji: '❤️', count: 4 }] });
+    add({ author: F.TOM, id: 'p4', at: now - 100 * min, text: 'Ausgeblendeter Beitrag von Tom' });
+    for (let i = 1; i <= 34; i++) add({ author: F.LUCAS, id: `old${i}`, at: now - (200 + i) * min, text: `Älterer Beitrag ${i}` });
+  }
+
+  nameOf(key, hint = null) {
+    return this.names.get(key) || hint || `~${key.slice(0, 8)}`;
+  }
+
+  person(key) {
+    const s = this.people.get(key) || { following: 0, follower: false, muted: false };
+    return { key, name: this.nameOf(key), avatarId: null, mine: key === DemoFeed.ME, contact: this.contacts.has(key), following: s.following, follower: s.follower, muted: s.muted };
+  }
+
+  /** Beitrag wie DesktopFeeds.postJson. */
+  json(p) {
+    const F = DemoFeed;
+    const target = p.boost ? p.boost.author : p.author;
+    return {
+      author: p.author,
+      id: p.id,
+      name: this.nameOf(p.author),
+      avatarId: null,
+      mine: p.author === F.ME,
+      at: p.at,
+      text: p.text,
+      images: p.images,
+      video: p.video ? { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null } : null,
+      link: p.link ? { url: p.link.url, title: p.link.title, description: p.link.description, imageId: p.link.image?.id ?? null } : null,
+      reply: p.reply,
+      quote: p.quote ? { ...p.quote, name: this.nameOf(p.quote.author) } : null,
+      boost: p.boost ? { author: p.boost.author, id: p.boost.id, name: this.nameOf(p.boost.author, p.boost.name), avatarId: null, contact: this.contacts.has(p.boost.author), at: p.boost.at } : null,
+      likes: p.likes,
+      replies: p.replies,
+      reactions: p.reactions,
+      myReaction: p.myReaction,
+      canBoost: target !== F.ME && !p.reply,
+      canDelete: p.author === F.ME || (!!p.reply && p.reply.author === F.ME),
+      contact: this.contacts.has(p.author),
+    };
+  }
+
+  find(author, id) {
+    return this.posts.find((p) => p.author === author && p.id === id) || this.posts.find((p) => p.boost && p.boost.author === author && p.boost.id === id) || null;
+  }
+
+  /** Zeitleiste wie FeedDao.observeTimeline: keine Kommentare, ohne Ausgeblendete, neueste zuerst. */
+  timeline() {
+    const muted = (key) => this.people.get(key)?.muted === true;
+    return this.posts.filter((p) => !p.reply && !muted(p.author) && !(p.boost && muted(p.boost.author))).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  }
+
+  page(list, req) {
+    const limit = Math.min(100, Math.max(1, Number(req.limit) || 30));
+    const rest = req.beforeAt == null ? list : list.filter((p) => p.at < req.beforeAt || (p.at === req.beforeAt && p.id > String(req.beforeId || '')));
+    return { posts: rest.slice(0, limit).map((p) => this.json(p)), more: rest.length > limit };
+  }
+
+  static tags(text) {
+    return [...new Set([...String(text || '').matchAll(/(?<![\p{L}\p{N}_#])#([\p{L}\p{N}_]{2,50})/gu)].map((m) => m[1].toLowerCase()))];
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'feed', new: this.fresh });
+  }
+
+  /** Neuer fremder Beitrag trifft ein (für Tests): Punkt an der Leiste, Ereignis „feed“. */
+  arrive(o) {
+    this.posts.push({ text: null, images: [], video: null, link: null, reply: null, quote: null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null, at: Date.now(), ...o });
+    if (!o.reply) this.fresh++;
+    this.changed();
+  }
+
+  media(req) {
+    const data = this.images.get(String(req.image));
+    if (!data) throw coded('Datei nicht gefunden', 'FILE_MISSING');
+    return { mime: 'image/png', data: data.toString('base64') };
+  }
+
+  /** Video eines Beitrags für „fileInfo“/„fileChunk“ (feed: "<Konto>/<ID>"). */
+  file(ref) {
+    return this.videos.get(String(ref)) || null;
+  }
+
+  targets() {
+    return {
+      sections: [{ section: 'recent', network: null, targets: this.chats.filter((c) => !c.broadcast).map((c) => ({ id: c.id, title: c.title, subtitle: null, avatarId: null, group: !!c.group, broadcast: false, netLabel: null, favorite: false, newChat: false })) }],
+      loading: null,
+    };
+  }
+
+  handle(req) {
+    const F = DemoFeed;
+    const bad = () => coded('Ungültige Anfrage', 'BAD_REQUEST');
+    this.requests.push(req);
+    const postOf = () => {
+      const p = this.find(req.author, req.post);
+      if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+      return p;
+    };
+    const original = (p) => (p.boost ? this.posts.find((x) => x.author === p.boost.author && x.id === p.boost.id) || p : p);
+    switch (req.action) {
+      case 'timeline': {
+        const all = this.timeline();
+        const tag = req.tag ? String(req.tag).toLowerCase() : null;
+        const counts = new Map();
+        for (const p of all) for (const t of DemoFeed.tags(p.text)) counts.set(t, (counts.get(t) || 0) + 1);
+        const tags = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 12).map(([t]) => t);
+        return { ...this.page(tag ? all.filter((p) => DemoFeed.tags(p.text).includes(tag)) : all, req), tags, new: this.fresh };
+      }
+      case 'author': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '')) throw bad();
+        const mine = req.key === F.ME;
+        const list = this.posts.filter((p) => p.author === req.key && !p.reply).sort((a, b) => b.at - a.at);
+        const states = [...this.people.values()];
+        return { person: this.person(req.key), ...this.page(list, req), followers: mine ? states.filter((s) => s.follower).length : null, following: mine ? states.filter((s) => s.following).length : null };
+      }
+      case 'post': {
+        const p = this.find(req.author, req.post);
+        if (!p) return { found: false, person: this.person(req.author) };
+        const t = p.boost ? p.boost : p;
+        const replies = this.posts.filter((x) => x.reply && x.reply.author === t.author && x.reply.id === t.id).sort((a, b) => a.at - b.at);
+        return { found: true, post: this.json(p), replies: replies.map((x) => this.json(x)) };
+      }
+      case 'people': {
+        const by = (f) => [...this.people].filter(([, s]) => f(s)).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name));
+        const suggestions = [...this.contacts].map((k) => this.person(k)).sort((a, b) => (a.following ? 1 : 0) - (b.following ? 1 : 0) || a.name.localeCompare(b.name));
+        return { following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted) };
+      }
+      case 'send': {
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (ups.length > 4) throw bad();
+        if (!text && !ups.length) throw coded('Kein Text', 'NO_TEXT');
+        const id = `n${++this.seq}`;
+        const files = ups.map((u) => {
+          const f = this.uploads.get(u.upload);
+          if (!f || (u.size != null && f.bytes.length !== u.size)) throw coded('Übertragung vom Computer unvollständig – bitte noch einmal', 'UPLOAD');
+          this.uploads.delete(u.upload);
+          return { ...f, mime: u.mime || null };
+        });
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply: req.reply || null, quote: req.reply ? req.quote || null : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
+        if (video) {
+          post.video = { ms: 5000, w: 640, h: 360, thumb: null };
+          this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'video/mp4', name: `Feed_${id}.mp4` });
+        } else {
+          post.images = files.map((f, i) => {
+            const image = `feed_${id}-${i + 1}-0123456789ab.jpg`;
+            this.images.set(image, f.bytes);
+            return { id: image, w: 800, h: 600 };
+          });
+        }
+        this.posts.push(post);
+        if (req.reply) {
+          const parent = this.posts.find((p) => p.author === req.reply.author && p.id === req.reply.id);
+          if (parent) parent.replies++;
+        }
+        this.changed();
+        return { post: id };
+      }
+      case 'react': {
+        const p = original(postOf());
+        const emoji = typeof req.emoji === 'string' && req.emoji ? req.emoji : null;
+        const counts = new Map(p.reactions.map((r) => [r.emoji, r.count]));
+        if (p.myReaction) counts.set(p.myReaction, (counts.get(p.myReaction) || 0) - 1);
+        if (emoji) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+        const reactions = [...counts].filter(([, n]) => n > 0).map(([e, count]) => ({ emoji: e, count })).sort((a, b) => b.count - a.count);
+        const likes = reactions.reduce((n, r) => n + r.count, 0);
+        // Wie FeedDao.setLiked/showReactions: am Beitrag und an seinen geteilten Abbildern.
+        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) Object.assign(x, { reactions, likes, myReaction: emoji });
+        this.changed();
+        return {};
+      }
+      case 'boost': {
+        const p = postOf();
+        const t = p.boost ? p.boost : { author: p.author, id: p.id, name: this.nameOf(p.author), at: p.at };
+        if (t.author === F.ME || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        const id = `n${++this.seq}`;
+        this.posts.push({ ...p, author: F.ME, id, at: Date.now(), boost: { author: t.author, id: t.id, name: t.name, at: t.at } });
+        this.changed();
+        return { post: id };
+      }
+      case 'delete': {
+        const author = req.author ?? F.ME;
+        const i = this.posts.findIndex((p) => p.author === author && p.id === req.post);
+        if (i < 0) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        const p = this.posts[i];
+        if (!(p.author === F.ME || (p.reply && p.reply.author === F.ME))) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        this.posts.splice(i, 1);
+        if (p.reply) {
+          const parent = this.posts.find((x) => x.author === p.reply.author && x.id === p.reply.id);
+          if (parent) parent.replies = Math.max(0, parent.replies - 1);
+        } else {
+          this.posts = this.posts.filter((x) => !(x.reply && x.reply.author === p.author && x.reply.id === p.id));
+        }
+        this.changed();
+        return {};
+      }
+      case 'follow': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '') || req.key === F.ME) throw bad();
+        const s = this.people.get(req.key) || { following: 0, follower: false, muted: false };
+        // Angefragt, bis das Gegenüber bestätigt – in der Demo bestätigt Mama nie, alle anderen sofort.
+        s.following = req.follow === false ? 0 : req.key === F.MAMA ? 1 : 2;
+        this.people.set(req.key, s);
+        if (req.follow === false) this.posts = this.posts.filter((p) => p.author !== req.key || (p.reply && p.reply.author === F.ME));
+        this.changed();
+        return {};
+      }
+      case 'removeFollower': {
+        const s = this.people.get(req.key);
+        if (s) s.follower = false;
+        this.changed();
+        return {};
+      }
+      case 'mute': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '') || req.key === F.ME) throw bad();
+        const s = this.people.get(req.key) || { following: 0, follower: false, muted: false };
+        s.muted = req.muted !== false;
+        this.people.set(req.key, s);
+        this.changed();
+        return {};
+      }
+      case 'share': {
+        const p = original(postOf());
+        const url = `${F.SHARE_PREFIX}${p.author}/${p.id}`;
+        const ids = (Array.isArray(req.targets) ? req.targets : []).filter((id) => this.chats.some((c) => c.id === id && !c.broadcast));
+        for (const chat of ids) this.share(chat, url, { url, title: this.nameOf(p.author), description: p.text, hasImage: false });
+        return { sent: ids.length, skipped: 0, reason: null, chats: ids.length, failed: [] };
+      }
+      case 'likers':
+        return { likers: (this.likers.get(req.post) || []).map((l) => ({ key: l.key, name: this.nameOf(l.key), avatarId: null, emoji: l.emoji, at: l.at })) };
+      case 'seen':
+        this.fresh = 0;
+        this.changed();
+        return {};
+      default:
+        throw bad();
+    }
+  }
+}
+
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, DemoMeshCommunities, DemoFeed, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
@@ -2565,6 +2899,7 @@ if (require.main === module) {
     if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
     if (process.argv.includes('--mentions')) handler.addMentionDemo();
     if (process.argv.includes('--communities')) handler.addCommunityDemo();
+    if (process.argv.includes('--feed')) handler.addFeedDemo();
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
     if (process.argv.includes('--stickers')) handler.addStickerDemo();
     if (process.argv.includes('--emoji')) handler.addCustomEmojiDemo();

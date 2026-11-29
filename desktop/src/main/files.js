@@ -744,9 +744,9 @@ class MediaCache {
  * Sticker (Stufe 35): „media“ mit sticker: true (das Medium einer Nachricht) und „stickerMedia“ mit der SHA-256 des Stickers
  * (sticker), auch als Standbild (still).
  */
-const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia', 'customEmoji']);
+const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia', 'customEmoji', 'feedMedia']);
 /** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
-const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still', 'emoji']);
+const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still', 'emoji', 'image']);
 /** Kennung eines Stickers bzw. eines eigenen Emojis eines Netzes (Stufe 41) auf dem Handy: SHA-256 seines Inhalts – nie für einen anderen. */
 const STICKER_ID = /^[0-9a-f]{64}$/i;
 /**
@@ -754,6 +754,12 @@ const STICKER_ID = /^[0-9a-f]{64}$/i;
  * (MediaFiles.saveAvatar: „<besitzer>_<12 hex>.jpg“) bzw. einmalig (Link-Bilder „…-<12 hex>_link.jpg“).
  */
 const STABLE_AVATAR = /(_[0-9a-f]{12}\.(jpe?g|png|webp)|-[0-9a-f]{12}_link\.jpg)$/i;
+
+/**
+ * Bilder des Feeds (Stufe 62, „feedMedia“ mit image): Kennung = Dateiname auf dem Handy mit einmaligem Zusatz
+ * (MediaFiles.unique: „…-<12 hex>.jpg“, auch „_thumb“ und „_link“) – nie für ein anderes Bild.
+ */
+const STABLE_FEED_IMAGE = /-[0-9a-f]{12}(_thumb|_link)?\.jpg$/i;
 
 /** Dateiendung zum MIME-Typ – der Dateiname bestimmt, als was meshup-media: die Datei ausliefert. */
 function extOf(mime) {
@@ -796,6 +802,8 @@ class CachedRequests {
     if (!Object.keys(clean).length) return null;
     if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
     if (t === 'stickerMedia' && !STICKER_ID.test(String(clean.sticker || ''))) return null;
+    if (t === 'feedMedia' && !STABLE_FEED_IMAGE.test(String(clean.image || ''))) return null;
+    if (t !== 'feedMedia' && 'image' in clean) return null;
     if (t === 'customEmoji' && !STICKER_ID.test(String(clean.emoji || ''))) return null;
     return { cached: t, scope: String(this.scope() || ''), ...clean };
   }

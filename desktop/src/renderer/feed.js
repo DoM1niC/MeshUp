@@ -1,7 +1,8 @@
 'use strict';
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
-   overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren */
+   overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
+   MeshStoryMedia, isSticker, KIND */
 
 /*
  * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
@@ -32,8 +33,6 @@ const FEED = {
   scrollEnd: null,
   /** Läuft gerade „Mehr laden“ (Schlüssel der Seite)? */
   more: null,
-  /** Hochladen eines neuen Beitrags (0…1) bzw. null. */
-  upload: null,
 };
 
 const FEED_TIMELINE = Object.freeze({ kind: 'timeline' });
@@ -108,6 +107,18 @@ function onFeedEvent(m) {
   FEED.fresh = Number(m.new) || 0;
   if (S.sideMode === 'feed') whenShown('feed', () => S.sideMode === 'feed' && loadFeedPage({ quiet: true }));
   else refreshRail();
+  // „Feed“ in der Info eines Kontakts (Leiste rechts) zieht nach.
+  whenShown('feedInfo', refreshFeedInfo);
+}
+
+/** Zahl neuer Beiträge nachfragen, wenn das Ereignis „feed“ dieser Verbindung verpasst wurde (Seite neu geladen; app.js loadAll). */
+async function loadFeedFresh() {
+  try {
+    FEED.fresh = Number((await feedRpc('timeline', { limit: 1 })).new) || 0;
+    refreshRail();
+  } catch {
+    // dann beim nächsten Ereignis
+  }
 }
 
 /** Was eine Seite vom Handy braucht. */
@@ -447,16 +458,19 @@ function feedBoostDialog(p) {
 }
 
 function feedDeleteDialog(p) {
+  const own = MeshFeed.deleteKind(p) === 'own';
   dialog({
-    title: t('feed_delete_confirm'),
+    // Eigener Beitrag: bei allen löschen; fremder Kommentar unter einem eigenen Beitrag: bei mir und meinen Followern entfernen.
+    title: t(own ? 'feed_delete_confirm' : 'feed_remove_comment_confirm'),
     confirm: t('feed_delete'),
     danger: true,
     onConfirm: () =>
-      feedRpc('delete', { post: p.id })
+      feedRpc('delete', own ? { post: p.id } : { post: p.id, author: p.author })
         .then(() => {
           // Der offene Beitrag ist weg: zurück, statt „liegt hier nicht vor“.
           const top = feedPage();
           if (top.kind === 'thread' && top.author === p.author && top.id === p.id) closeFeedPage();
+          else loadFeedPage({ quiet: true });
         })
         .catch((e) => toast(errorText(e))),
   });
@@ -498,11 +512,18 @@ function openFeedPostMenu(p, anchor, comment) {
     { class: 'menu feed-menu' },
     item(t('feed_share_chat'), () => feedShareDialog(p)),
     p.mine && !p.boost && p.likes > 0 ? item(t('feed_liked_by'), () => feedLikersDialog(p)) : null,
-    p.mine ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
+    MeshFeed.deleteKind(p) ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
     // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
     !comment && !p.mine ? item(t('feed_mute', { name: p.name }), () => feedMute(p.author, true)) : null,
   );
   placeNear(menu, anchor, false);
+}
+
+/** Am Bild bzw. Namen eines Kontakts: „Profil öffnen“ (sein Chat mit der Info rechts) oder „Beiträge ansehen“. */
+function openFeedPersonMenu(key, anchor) {
+  closeFloating();
+  const item = (label, onClick) => h('button', { onclick: () => { closeFloating(); onClick(); } }, label);
+  placeNear(h('div', { class: 'menu feed-menu feed-person-menu' }, item(t('feed_open_contact'), () => feedOpenChat(key, true)), item(t('feed_open_posts'), () => openFeedProfile(key))), anchor, false);
 }
 
 /**
@@ -543,7 +564,9 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
           disabled: inProfile,
           onclick: (e) => {
             e.stopPropagation();
-            openFeedProfile(who.key);
+            // Kontakte: Auswahl „Profil öffnen“ oder „Beiträge ansehen“; ich selbst und Unbekannte haben nur den Feed (wie die App).
+            if (who.contact && who.key !== S.profile?.key) openFeedPersonMenu(who.key, e.currentTarget);
+            else openFeedProfile(who.key);
           },
         },
         avatar(who.avatarId, comment ? 32 : 40, who.name, who.key),
@@ -749,10 +772,12 @@ function feedProfileEls(page) {
 }
 
 /** Aus dem Feed in den Chat mit einem Kontakt (wie „Profil öffnen“ der App – hier der Chat, dessen Kopf zur Info führt). */
-async function feedOpenChat(key) {
+async function feedOpenChat(key, info = false) {
   try {
     const r = await api.rpc('startChat', { key });
-    if (r?.chat) openChat(r.chat);
+    if (!r?.chat) return;
+    await openChat(r.chat);
+    if (info) openPanel('info');
   } catch (e) {
     toast(errorText(e));
   }
@@ -889,6 +914,27 @@ function feedThreadEls(page) {
     }
   };
   sendBtn.onclick = send;
+  // Kommentar bzw. Antwort mit Fotos oder Video: im Dialog wie ein neuer Beitrag – Text und Bezug gehen mit.
+  const withMedia = (files = []) =>
+    openFeedCompose({
+      files,
+      text: input.value,
+      reply: target,
+      replyName: MeshFeed.head(post).name,
+      quote: draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null,
+      onPosted: () => {
+        FEED.drafts.delete(key);
+        FEED.scrollEnd = key;
+      },
+    });
+  const attach = h('button', { class: 'icon-btn feed-attach', type: 'button', title: t('feed_add_photo'), 'aria-label': t('feed_add_photo'), onclick: () => withMedia() }, icon('image'));
+  input.onpaste = (e) => {
+    const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));
+    if (!images.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fromFileList(images).then(withMedia).catch((err) => toast(errorText(err)));
+  };
   input.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -911,7 +957,11 @@ function feedThreadEls(page) {
   const reply = (r) => () => {
     FEED.drafts.set(key, { text: document.getElementById('feed-comment')?.value ?? draft.text, answering: { author: r.author, id: r.id, name: r.name, text: r.text || '' } });
     renderSidebar();
-    queueMicrotask(() => document.getElementById('feed-comment')?.focus());
+    queueMicrotask(() => {
+      document.getElementById('feed-comment')?.focus();
+      // Der Kommentar, auf den man antwortet, bleibt über dem Eingabefeld sichtbar.
+      document.querySelector(`#feed-list [data-post="${CSS.escape(MeshFeed.keyOf(r))}"]`)?.scrollIntoView({ block: 'end' });
+    });
   };
   return [
     head,
@@ -924,7 +974,7 @@ function feedThreadEls(page) {
       ...replies.map((r) => feedCard(r, { comment: true, quote: MeshFeed.quoteOf(r, replies), onReply: reply(r) })),
     ),
     answering,
-    h('div', { class: 'feed-composer' }, input, sendBtn),
+    h('div', { class: 'feed-composer' }, attach, input, sendBtn),
   ];
 }
 
@@ -948,14 +998,17 @@ function feedDraftTile(f, onRemove) {
  * hoch und das Handy verkleinert sie, bis alle in einen Umschlag passen; ein Video wandelt das Handy um (das dauert – der
  * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist).
  */
-function openFeedCompose({ files = [], text = '' } = {}) {
+function openFeedCompose({ files = [], text = '', reply = null, replyName = '', quote = null, onPosted = null } = {}) {
   closeFloating();
   if (!S.app?.connected) return null;
   document.querySelector('.overlay.feed-compose-overlay')?.remove();
   let media = { images: [], video: null };
   let sending = false;
   const me = S.profile;
-  const input = h('textarea', { class: 'feed-compose-text', maxlength: String(MeshFeed.MAX_TEXT), placeholder: t('feed_compose_hint'), 'aria-label': t('feed_compose_hint'), rows: '4' });
+  const title = t(reply ? 'feed_new_comment' : 'feed_new_post');
+  const hint = t(reply ? 'feed_comment_hint' : 'feed_compose_hint');
+  const refs = reply ? { reply, ...(quote ? { quote } : {}) } : {};
+  const input = h('textarea', { class: 'feed-compose-text', maxlength: String(MeshFeed.MAX_TEXT), placeholder: hint, 'aria-label': hint, rows: '4' });
   input.value = text.slice(0, MeshFeed.MAX_TEXT);
   const tiles = h('div', { class: 'feed-drafts' });
   const counter = h('span', { class: 'feed-counter' });
@@ -1006,8 +1059,9 @@ function openFeedCompose({ files = [], text = '' } = {}) {
       toast(t('feed_video_posting'));
     }
     try {
-      if (list.length) await api.feedPost({ text: body, files: list });
-      else await feedRpc('send', { text: body });
+      if (list.length) await api.feedPost({ text: body, files: list, ...refs });
+      else await feedRpc('send', { text: body, ...refs });
+      onPosted?.();
       if (!video) close();
       else toast(t('feed_video_posted'));
       if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
@@ -1026,9 +1080,16 @@ function openFeedCompose({ files = [], text = '' } = {}) {
   cancel.onclick = requestClose;
   const box = h(
     'div',
-    { class: 'dialog feed-compose', role: 'dialog', 'aria-label': t('feed_new_post') },
-    h('div', { class: 'pick-head' }, h('h3', {}, t('feed_new_post')), h('button', { class: 'icon-btn', title: t('close'), 'aria-label': t('close'), onclick: requestClose }, icon('close'))),
-    h('div', { class: 'feed-compose-body' }, avatar(me?.avatarId, 40, me?.name, me?.key), h('div', { class: 'feed-compose-main' }, input, tiles, h('p', { class: 'feed-compose-note' }, t('feed_compose_note')))),
+    { class: `dialog feed-compose${reply ? ' comment' : ''}`, role: 'dialog', 'aria-label': title },
+    h('div', { class: 'pick-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', title: t('close'), 'aria-label': t('close'), onclick: requestClose }, icon('close'))),
+    reply ? h('div', { class: 'feed-reply-to' }, t('feed_reply_to', { name: replyName })) : null,
+    h(
+      'div',
+      { class: 'feed-compose-body' },
+      avatar(me?.avatarId, 40, me?.name, me?.key),
+      // Der Hinweis „nicht vertraulich“ steht nur am eigenen Beitrag (wie in der App).
+      h('div', { class: 'feed-compose-main' }, input, tiles, reply ? null : h('p', { class: 'feed-compose-note' }, t('feed_compose_note'))),
+    ),
     h('div', { class: 'feed-compose-foot' }, add, counter, h('span', { class: 'feed-space' }), h('div', { class: 'buttons' }, cancel, post)),
   );
   const overlay = h('div', { class: 'overlay feed-compose-overlay', onclick: (e) => e.target === overlay && requestClose() }, box);
@@ -1152,4 +1213,87 @@ function feedShareEl(m, ref) {
 /** Geteilter Beitrag in der Nachricht m, wenn das Handy den Feed kann – sonst null (Link und Linkvorschau wie bisher). */
 function feedShareOf(m) {
   return canUse('feed') ? MeshFeed.shareOf(m) : null;
+}
+
+// ------------------------------------------------------------------ Aus dem Chat: „Im Feed posten“
+
+/** Was sich aus der Nachricht m (bzw. ihrem Album) in den Feed posten lässt (MeshFeed.fromChat) – sonst null. */
+function feedFromChat(m) {
+  if (!canUse('feed') || !m || m.deleted) return null;
+  return MeshFeed.fromChat(albumOf(m) || [m], (x) => (isSticker(x) ? null : MeshStoryMedia.fromMessage(x)), KIND.TEXT);
+}
+
+/**
+ * „Im Feed posten“ im Menü einer Nachricht (actions.js) wie in der App: öffnet „Neuer Beitrag“ vorbelegt – mit dem Text, mit bis
+ * zu vier Fotos (samt Bildunterschrift des ersten) oder mit einem Video. Fotos und Videos kommen dafür vom Handy.
+ */
+async function messageFeedPost(m) {
+  const from = feedFromChat(m);
+  if (!from) return;
+  if (!from.media) {
+    openFeedCompose({ text: from.text });
+    return;
+  }
+  try {
+    if (from.video) toast(t('status_from_chat_loading'));
+    const files = [];
+    for (const x of from.media) {
+      if (x.kind === KIND.IMAGE) {
+        const bytes = await mediaBytes(x.id, { message: x.id });
+        files.push({ bytes, name: `MeshUp_${stamp(x.time)}.jpg`, size: bytes.length, mime: 'image/jpeg', url: URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) });
+      } else {
+        const local = await api.mediaLocal({ message: x.id }, x.file.name || 'file');
+        if (!local) throw new Error(t('photo_unavailable'));
+        files.push({ ...local, name: x.file.name || local.name, mime: x.file.mime || local.mime });
+      }
+    }
+    openFeedCompose({ files, text: from.text });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+// ------------------------------------------------------------------ Im Profil eines Kontakts: „Feed“
+
+/** So viele Beiträge zeigt die Info eines Kontakts direkt; der Rest steht hinter „Alle Beiträge“ (wie FeedProfileSection). */
+const FEED_INFO_POSTS = 3;
+
+/**
+ * Der Feed des Kontos key in der Info eines Kontakts (panels.js contactInfoEl) wie in der App: „Folgen“, seine neuesten
+ * Beiträge und der Weg zu allen. Füllt sich, sobald das Handy geantwortet hat; null, wenn das Handy den Feed nicht kann.
+ */
+function feedInfoGroup(key) {
+  if (!canUse('feed') || !MeshFeed.validKey(key) || key === S.profile?.key) return null;
+  const box = h('div', { class: 'feed-info', 'data-key': key });
+  fillFeedInfo(box);
+  return box;
+}
+
+async function fillFeedInfo(box) {
+  const key = box.dataset.key;
+  let r;
+  try {
+    r = await feedRpc('author', { key, limit: FEED_INFO_POSTS + 1 });
+  } catch {
+    return;
+  }
+  if (!box.isConnected && box.dataset.filled) return;
+  const sig = JSON.stringify(r);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.dataset.filled = '1';
+  const person = r.person;
+  const posts = r.posts || [];
+  const line = person.follower ? t('feed_follows_you') : posts.length ? t('feed_profile_posts') : t(person.following ? 'feed_profile_empty' : 'feed_profile_empty_follow');
+  setChildren(
+    box,
+    h('div', { class: 'list-label' }, t('feed_title')),
+    h('div', { class: 'feed-info-head' }, h('span', {}, line), feedFollowButton(person, () => fillFeedInfo(box))),
+    posts.slice(0, FEED_INFO_POSTS).map((p) => feedCard(p, { open: () => openFeedPost(p.author, p.id), inProfile: true })),
+    posts.length > FEED_INFO_POSTS || r.more ? h('button', { class: 'feed-text-btn feed-info-all', type: 'button', onclick: () => openFeedProfile(key) }, t('feed_profile_all')) : null,
+  );
+}
+
+function refreshFeedInfo() {
+  for (const box of document.querySelectorAll('.feed-info[data-key]')) fillFeedInfo(box);
 }
