@@ -38,6 +38,7 @@ fun FeedTagScreen(tag: String) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     FeedMessages(vm)
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadAll() }
     val posts = remember(timeline, tag) { FeedLists.withTag(timeline.orEmpty(), tag) }
     Scaffold(
         topBar = {

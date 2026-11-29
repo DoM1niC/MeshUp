@@ -93,4 +93,8 @@
     <string name="feed_notif_answer">%1$s replied to your comment</string>
     <string name="feed_notif_mention">%1$s mentioned you in a post</string>
     <string name="feed_notif_reaction">%1$s reacted with %2$s</string>
+    <string name="feed_policy_title">Who can follow me</string>
+    <string name="feed_policy_everyone">Everyone</string>
+    <string name="feed_policy_contacts">Only my contacts</string>
+    <string name="feed_policy_note">Applies to new requests. Existing followers stay; remove them one by one under Followers.</string>
 </resources>

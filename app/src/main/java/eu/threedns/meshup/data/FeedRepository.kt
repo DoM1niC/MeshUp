@@ -105,8 +105,36 @@ class FeedRepository(
 
     fun markSeen() {
         val now = System.currentTimeMillis()
+        val before = seenAt.value
         seenAt.value = now
-        scope.launch(Dispatchers.IO) { runCatching { seenFile.writeText(now.toString()) } }
+        scope.launch(Dispatchers.IO) {
+            runCatching { seenFile.writeText(now.toString()) }
+            // Auch auf den anderen eigenen Geräten angesehen – höchstens einmal je Minute, nicht bei jedem neuen Beitrag im Bild.
+            if (now - before > SEEN_SYNC_MS) syncOwn(myKey, Payload.FeedOwn(seenAt = now))
+        }
+    }
+
+    private val policyFile = media.stateFile("feed-follow-policy")
+    private val _followPolicy = MutableStateFlow(runCatching { policyFile.readText().trim().toInt() }.getOrDefault(FOLLOW_EVERYONE))
+
+    /** Wer mir folgen darf: [FOLLOW_EVERYONE] (alle, die nicht blockiert sind) oder [FOLLOW_CONTACTS] (nur gespeicherte Kontakte). */
+    val followPolicy: kotlinx.coroutines.flow.StateFlow<Int> = _followPolicy
+
+    /** Gilt für neue Anfragen; wer schon folgt, bleibt (einzeln entfernen unter Personen → Follower). */
+    fun setFollowPolicy(policy: Int) {
+        _followPolicy.value = policy
+        scope.launch(Dispatchers.IO) { runCatching { policyFile.writeText(policy.toString()) } }
+    }
+
+    /**
+     * Aufräumen (einmal am Tag): fremde Beiträge, die länger als [KEEP_MS] hier liegen, samt Medien. Eigene Beiträge und die
+     * Kommentare darunter bleiben, bis man sie löscht.
+     */
+    suspend fun cleanup(now: Long = System.currentTimeMillis()) {
+        val old = feed.oldForeign(myKey, now - KEEP_MS)
+        if (old.isEmpty()) return
+        remove(old, clearShared = false)
+        Log.i(TAG, "${old.size} alte Beiträge aufgeräumt")
     }
 
     suspend fun get(author: String, id: String): FeedPostEntity? = feed.get(author, id)
@@ -415,6 +443,22 @@ class FeedRepository(
         if (!Feeds.validKey(key) || identities.isMine(key)) return
         lock.withLock {
             val old = feed.person(key) ?: FeedPersonEntity(key)
+            if (old.muted == muted) return
+            feed.upsertPerson(old.copy(muted = muted))
+        }
+        syncOwn(key, Payload.FeedOwn(muted = muted))
+    }
+
+    /** Anderswo ausgeblendet bzw. wieder gezeigt ([key] = das Konto) oder der Feed dort angesehen. */
+    suspend fun receiveOwnState(key: String?, p: Payload.FeedOwn) {
+        if (p.seenAt > seenAt.value && p.seenAt <= System.currentTimeMillis() + 60_000) {
+            seenAt.value = p.seenAt
+            runCatching { seenFile.writeText(p.seenAt.toString()) }
+        }
+        val muted = p.muted ?: return
+        if (key == null || identities.isMine(key)) return
+        lock.withLock {
+            val old = feed.person(key) ?: FeedPersonEntity(key)
             if (old.muted != muted) feed.upsertPerson(old.copy(muted = muted))
         }
     }
@@ -434,7 +478,10 @@ class FeedRepository(
 
     /** [Payload.FeedFollow] von [sender]: Er folgt mir (nicht mehr). Bestätigt und nachgeliefert wird vom Hauptgerät. */
     suspend fun receiveFollow(sender: String, p: Payload.FeedFollow) {
-        if (identities.isMine(sender) || contacts.get(sender)?.blocked == true) return
+        val contact = contacts.get(sender)
+        if (identities.isMine(sender) || contact?.blocked == true) return
+        // Nur Kontakte dürfen folgen (Einstellung): Fremde bleiben ohne Antwort bei „Angefragt“. Entfolgen geht immer.
+        if (p.follow && _followPolicy.value == FOLLOW_CONTACTS && contact?.saved != true) return
         val changed = lock.withLock {
             val old = feed.person(sender) ?: FeedPersonEntity(sender)
             if (!Feeds.newer(p.at, old.followerAt)) return@withLock false
@@ -700,14 +747,14 @@ class FeedRepository(
         return Payload.FeedPost(post.id, post.at, post.text, image = image, width = post.width, height = post.height, link = link, images = readMore(post), file = file)
     }
 
-    private suspend fun remove(list: List<FeedPostEntity>) {
+    private suspend fun remove(list: List<FeedPostEntity>, clearShared: Boolean = true) {
         list.forEach { p ->
             media.delete(p.mediaPath)
             media.delete(p.linkImagePath)
             Feeds.decodeMedia(p.moreMedia).forEach { media.delete(it.path) }
             feed.delete(p.authorKey, p.id)
             // In Chats geteilt: Die Karte dort zeigt den Inhalt nicht weiter (ein Abbild lässt das Original unberührt).
-            if (!p.isBoost) {
+            if (!p.isBoost && clearShared) {
                 val url = Feeds.shareUrl(p.authorKey, p.id)
                 runCatching {
                     feed.sharedImages(url).forEach { media.delete(it) }
@@ -729,6 +776,15 @@ class FeedRepository(
     companion object {
         private const val TAG = "Feed"
         const val TIMELINE_LIMIT = 500
+
+        /** Erste Seite der Zeitleiste und Schrittweite beim Nachladen. */
+        const val TIMELINE_PAGE = 60
+        const val FOLLOW_EVERYONE = 0
+        const val FOLLOW_CONTACTS = 1
+
+        /** So lange bleiben fremde Beiträge auf dem Gerät. */
+        const val KEEP_MS = 90L * 24 * 3600_000
+        private const val SEEN_SYNC_MS = 60_000L
         private const val FOLLOW_TAG = "feed:follow"
         private const val MAX_NAME = 80
         private const val MAX_COUNT = 1_000_000

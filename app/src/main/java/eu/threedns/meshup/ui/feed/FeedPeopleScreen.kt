@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,6 +72,34 @@ fun FeedPeopleScreen() {
         else -> FeedLists.suggestions(contacts.values, people, vm.myKey)
     }.let { list -> if (shown == 2) list else list.sortedBy { FeedLists.person(it, vm.myKey, profile, contacts).name.lowercase() } }
 
+    var policyDialog by remember { mutableStateOf(false) }
+    val policy by vm.followPolicy.collectAsStateWithLifecycle()
+    if (policyDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { policyDialog = false },
+            title = { Text(stringResource(R.string.feed_policy_title)) },
+            text = {
+                Column {
+                    listOf(
+                        eu.threedns.meshup.data.FeedRepository.FOLLOW_EVERYONE to R.string.feed_policy_everyone,
+                        eu.threedns.meshup.data.FeedRepository.FOLLOW_CONTACTS to R.string.feed_policy_contacts,
+                    ).forEach { (value, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.setFollowPolicy(value); policyDialog = false }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = policy == value, onClick = null)
+                            Spacer(Modifier.width(14.dp))
+                            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    Text(stringResource(R.string.feed_policy_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { policyDialog = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -82,6 +111,7 @@ fun FeedPeopleScreen() {
                         IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }
                         MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.feed_muted_title)) }, onClick = { more = false; tab = 3 })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.feed_policy_title)) }, onClick = { more = false; policyDialog = true })
                         }
                     }
                 },

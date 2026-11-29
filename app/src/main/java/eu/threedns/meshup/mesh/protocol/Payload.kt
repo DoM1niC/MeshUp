@@ -638,6 +638,14 @@ sealed class Payload {
     data class FeedDelete(val ids: List<String>) : Payload()
 
     /**
+     * Nur im Abgleich zwischen den eigenen Geräten ([Own]): Beiträge des Kontos (Chat im Abgleich) im eigenen Feed ausgeblendet
+     * bzw. wieder gezeigt ([muted] gesetzt) – oder der Feed bis [seenAt] angesehen (Punkt am Reiter). Kontakte schicken das nie.
+     */
+    @Serializable
+    @SerialName("feed-own")
+    data class FeedOwn(val muted: Boolean? = null, val seenAt: Long = 0) : Payload()
+
+    /**
      * Stand eines eigenen Beitrags an die Follower: wie vielen er gefällt und wie viele Kommentare er hat – damit alle
      * dieselben Zahlen sehen, ohne dass jemand erfährt, wem er gefällt (das weiß nur der Verfasser).
      */

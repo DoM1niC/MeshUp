@@ -211,6 +211,10 @@ interface FeedDao {
     @Query("SELECT COUNT(*) FROM feed_posts WHERE fileId = :fileId")
     suspend fun countByFile(fileId: String): Int
 
+    /** Fremde Beiträge (keine Kommentare unter eigenen), die vor [before] ankamen – zum Aufräumen. */
+    @Query("SELECT * FROM feed_posts WHERE authorKey != :me AND (replyAuthor IS NULL OR replyAuthor != :me) AND receivedAt < :before LIMIT 500")
+    suspend fun oldForeign(me: String, before: Long): List<FeedPostEntity>
+
     /** Alles, was [via] weitergereicht hat. */
     @Query("SELECT * FROM feed_posts WHERE via = :via")
     suspend fun allVia(via: String): List<FeedPostEntity>

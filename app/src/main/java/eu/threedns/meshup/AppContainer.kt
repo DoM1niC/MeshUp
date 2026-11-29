@@ -744,6 +744,8 @@ class AppContainer(val app: Application) {
             delay(MAINTENANCE_DELAY_MS)
             // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), löschen.
             runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }
+            // Feed: fremde Beiträge, die länger als 90 Tage hier liegen.
+            runCatching { feeds.cleanup() }.onFailure { Log.w("MeshUp", "Aufräumen Feed", it) }
             // Lange Sprachnachrichten, deren Blöcke fertig wurden, während die App nicht lief.
             runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) }
             // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
