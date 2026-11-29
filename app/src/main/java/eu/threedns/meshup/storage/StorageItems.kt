@@ -1,7 +1,9 @@
 package eu.threedns.meshup.storage
 
 import eu.threedns.meshup.R
+import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.TextSource
+import eu.threedns.meshup.data.db.FeedMediaRow
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.StorageRow
@@ -55,8 +57,15 @@ data class StorageGroup(val items: Int = 0, val bytes: Long = 0)
 data class ChatUsage(val conversationId: String, val bytes: Long, val items: Int)
 
 /**
+ * Der Feed in „Speicher verwalten“: [bytes] = Fotos, Vorschau- und Linkbilder, Videos und GIFs aller Beiträge auf diesem Gerät;
+ * [foreignBytes] davon geben [foreignPosts] Beiträge anderer frei, wenn man sie hier löscht (FeedRepository.deleteForeignMedia).
+ */
+@Serializable
+data class FeedUsage(val bytes: Long = 0, val foreignBytes: Long = 0, val foreignPosts: Int = 0)
+
+/**
  * Ergebnis einer Zählung (storage.StorageUsage) – gemerkt, damit „Speicher verwalten“ sofort etwas zeigt, während im Hintergrund
- * neu gezählt wird. [mediaBytes] = alle Medien der Chats und Status, jedes einmal.
+ * neu gezählt wird. [mediaBytes] = alle Medien der Chats, Status und des Feeds, jedes einmal.
  */
 @Serializable
 data class StorageReport(
@@ -66,6 +75,7 @@ data class StorageReport(
     val forwarded: StorageGroup = StorageGroup(),
     val mediaBytes: Long = 0,
     val storyBytes: Long = 0,
+    val feed: FeedUsage = FeedUsage(),
 )
 
 /** Auswahl der Kacheln: ein Chat, alles über 5 MB oder Weitergeleitetes (als Text für die Navigation). */
@@ -194,7 +204,7 @@ object StorageItems {
     }
 
     /** Chats nach Größe (größte zuerst), „Größer als 5 MB“, Weitergeleitetes und alle Medien zusammen – jedes Medium einmal. */
-    fun summarize(items: List<StorageItem>, scannedAt: Long, storyBytes: Long = 0): StorageReport {
+    fun summarize(items: List<StorageItem>, scannedAt: Long, storyBytes: Long = 0, feed: FeedUsage = FeedUsage()): StorageReport {
         val chats = items.groupBy { it.conversationId }.map { (id, list) ->
             ChatUsage(id, distinctBytes(list), list.count { it.listed })
         }.filter { it.bytes > 0 }.sortedWith(compareByDescending<ChatUsage> { it.bytes }.thenBy { it.conversationId })
@@ -204,9 +214,42 @@ object StorageItems {
             chats = chats,
             large = group(listed.filter { it.bytes > LARGE_BYTES }),
             forwarded = group(listed.filter { it.forwarded }),
-            mediaBytes = distinctBytes(items) + storyBytes,
+            mediaBytes = distinctBytes(items) + storyBytes + feed.bytes,
             storyBytes = storyBytes,
+            feed = feed,
         )
+    }
+
+    /** Fremd im Sinn von „Speicher verwalten“: nicht von [me] und kein Kommentar unter einem Beitrag von [me]. */
+    fun foreignFeedPost(authorKey: String, replyAuthor: String?, me: String): Boolean = authorKey != me && replyAuthor != me
+
+    /**
+     * Was der Feed belegt ([rows] = Beiträge mit Dateien, [size] wie bei [of]): jede Datei einmal – ein geteiltes Video nutzt
+     * dieselbe P2P-Datei wie das Original. Frei wird beim Löschen der Beiträge anderer nur, woran kein eigener Beitrag (auch kein
+     * eigenes Abbild und kein Kommentar unter einem eigenen Beitrag) hängt.
+     */
+    fun feed(rows: List<FeedMediaRow>, me: String, size: (String) -> Long): FeedUsage {
+        val keptFiles = rows.filterNot { foreignFeedPost(it.authorKey, it.replyAuthor, me) }.mapNotNull { it.fileId }.toHashSet()
+        val seen = HashSet<String>()
+        var total = 0L
+        var foreign = 0L
+        var posts = 0
+        for (row in rows) {
+            val isForeign = foreignFeedPost(row.authorKey, row.replyAuthor, me)
+            if (isForeign) posts++
+            for (path in Feeds.mediaPaths(row.mediaPath, row.moreMedia, row.linkImagePath)) {
+                if (!seen.add("p:$path")) continue
+                val bytes = size(path)
+                total += bytes
+                if (isForeign) foreign += bytes
+            }
+            val fileId = row.fileId ?: continue
+            if (!seen.add("f:$fileId")) continue
+            val bytes = (row.fileBytes ?: 0).coerceAtLeast(0)
+            total += bytes
+            if (fileId !in keptFiles) foreign += bytes
+        }
+        return FeedUsage(total, foreign, posts)
     }
 
     /** Was [filter] zeigt (nur Kacheln). */

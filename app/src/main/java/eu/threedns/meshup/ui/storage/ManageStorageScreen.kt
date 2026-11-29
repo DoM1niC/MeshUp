@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.Shortcut
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
@@ -87,7 +88,7 @@ private fun size(bytes: Long) = StorageItems.size(bytes, AppTexts)
 /**
  * „Speicher verwalten“ wie bei WhatsApp (Einstellungen > Speicher und Daten): oben der Speicher des Geräts als Balken (MeshUp-
  * Medien, übriges MeshUp, Apps und sonstiges, frei), darunter „Größer als 5 MB“ und Weitergeleitetes, die Zwischenspeicher zum
- * Leeren und die Chats nach Größe. Zeigt sofort die letzte Zählung und zählt im Hintergrund neu (storage.StorageUsage).
+ * Leeren, der Feed (Medien der Beiträge; die der Beiträge anderer lassen sich hier löschen) und die Chats nach Größe. Zeigt sofort die letzte Zählung und zählt im Hintergrund neu (storage.StorageUsage).
  */
 @Composable
 fun ManageStorageScreen() {
@@ -110,6 +111,7 @@ fun ManageStorageScreen() {
     var caches by remember { mutableStateOf<Map<CacheKind, Long>?>(null) }
     LaunchedEffect(cacheTick) { caches = usage.caches.sizes() }
     var confirmClear by remember { mutableStateOf<CacheKind?>(null) }
+    var confirmFeed by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -148,6 +150,19 @@ fun ManageStorageScreen() {
                         ) {
                             TextButton(enabled = (bytes ?: 0) > 0, onClick = { confirmClear = kind }) { Text(stringResource(R.string.storage_clear)) }
                         }
+                    }
+                }
+            }
+            item {
+                val feed = report?.feed
+                SettingsGroup(stringResource(R.string.storage_feed), footer = stringResource(R.string.storage_feed_footer)) {
+                    SettingsRow(
+                        title = stringResource(R.string.storage_feed_posts),
+                        subtitle = feed?.let { stringResource(R.string.storage_feed_summary, size(it.bytes), size(it.foreignBytes)) }
+                            ?: stringResource(R.string.storage_scanning),
+                        icon = Icons.Outlined.DynamicFeed,
+                    ) {
+                        TextButton(enabled = (feed?.foreignPosts ?: 0) > 0, onClick = { confirmFeed = true }) { Text(stringResource(R.string.storage_delete)) }
                     }
                 }
             }
@@ -207,6 +222,27 @@ fun ManageStorageScreen() {
                 }) { Text(stringResource(R.string.storage_clear)) }
             },
             dismissButton = { TextButton(onClick = { confirmClear = null }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+
+    if (confirmFeed) {
+        val feed = report?.feed
+        val posts = feed?.foreignPosts ?: 0
+        AlertDialog(
+            onDismissRequest = { confirmFeed = false },
+            title = { Text(stringResource(R.string.storage_feed_delete_title)) },
+            text = { Text(pluralStringResource(R.plurals.storage_feed_delete_text, posts, posts, size(feed?.foreignBytes ?: 0))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFeed = false
+                    scope.launch {
+                        val freed = usage.deleteFeedMedia()
+                        device = usage.device(report?.mediaBytes ?: 0)
+                        snackbar.showSnackbar(Strings.get(R.string.storage_freed, size(freed)))
+                    }
+                }) { Text(stringResource(R.string.storage_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmFeed = false }) { Text(stringResource(R.string.settings_cancel)) } },
         )
     }
 }

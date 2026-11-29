@@ -61,4 +61,15 @@
     <string name="storage_delete_text">%1$s will be deleted from this device only. The messages stay in the chat: photos as placeholders, videos and files can be downloaded again from devices that still have them.</string>
     <string name="storage_photo">Photo</string>
     <string name="storage_voice">Voice message</string>
+
+    <!-- Feed -->
+    <string name="storage_feed">Feed</string>
+    <string name="storage_feed_posts">Media of posts</string>
+    <string name="storage_feed_summary">%1$s · %2$s of it from others</string>
+    <string name="storage_feed_footer">Photos, videos, GIFs and link images of the posts in the feed. Deleting removes other people\'s posts with media from this device – your own posts and the comments below them stay.</string>
+    <string name="storage_feed_delete_title">Delete media of other people\'s posts?</string>
+    <plurals name="storage_feed_delete_text">
+        <item quantity="one">%1$d post by others with photos, videos or link images (%2$s) will disappear from this device and won\'t come back on its own. Your own posts and the comments below them stay.</item>
+        <item quantity="other">%1$d posts by others with photos, videos or link images (%2$s) will disappear from this device and won\'t come back on their own. Your own posts and the comments below them stay.</item>
+    </plurals>
 </resources>
