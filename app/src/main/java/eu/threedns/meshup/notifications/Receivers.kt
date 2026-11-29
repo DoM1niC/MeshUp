@@ -88,7 +88,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD)
                         val sent = if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread) else null
                         // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
+                        // Die App ist zu: kurz verbinden wie bei einer geplanten Nachricht – im Push-Modus schläft die Engine sonst,
+                        // und die Antwort bliebe mit der Uhr liegen, bis jemand MeshUp öffnet.
+                        if (sent != null) container.controller.onScheduledSend()
                         container.notifier.notifyReplied(conversationId, sent)
+                        // Verweigert Android den Dienst, hält nur dieser Empfänger die App wach: kurz warten, bis sie raus ist.
+                        if (sent != null) {
+                            kotlinx.coroutines.withTimeoutOrNull(REPLY_WAIT_MS) {
+                                while (container.db.messages().get(sent)?.status == eu.threedns.meshup.data.db.MessageStatus.PENDING) delay(250)
+                            }
+                        }
                     }
                     ACTION_MARK_READ -> {
                         container.repository.markRead(conversationId)
@@ -104,6 +113,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        /** So lange wartet der Empfänger höchstens, bis eine Antwort aus der Benachrichtigung gesendet ist (goAsync erlaubt etwa 10 s). */
+        private const val REPLY_WAIT_MS = 6_000L
         const val ACTION_REPLY = "eu.threedns.meshup.REPLY"
         const val ACTION_MARK_READ = "eu.threedns.meshup.MARK_READ"
         const val ACTION_REACTION_SEEN = "eu.threedns.meshup.REACTION_SEEN"
