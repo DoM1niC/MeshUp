@@ -349,6 +349,7 @@ class AppContainer(val app: Application) {
             { transfers },
             appScope,
             eu.threedns.meshup.storage.StorageCaches(app, db, { chatExporter }) { mediaPrep.busy },
+            { feeds },
         )
     }
 

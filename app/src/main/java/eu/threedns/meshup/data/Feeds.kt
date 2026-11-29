@@ -78,6 +78,13 @@ object Feeds {
         if (parts.size != 3 || parts[0].isEmpty()) null else Media(parts[0], parts[1].toIntOrNull() ?: 0, parts[2].toIntOrNull() ?: 0)
     }
 
+    /**
+     * Dateien eines gespeicherten Beitrags auf diesem Gerät (Backup, Koppeln, „Speicher verwalten“): Foto bzw. Vorschaubild des
+     * Videos, weitere Fotos und das Bild der Linkvorschau. Das Video bzw. GIF selbst liegt als P2P-Datei (FileEntity) woanders.
+     */
+    fun mediaPaths(mediaPath: String?, moreMedia: String?, linkImagePath: String?): List<String> =
+        listOfNotNull(mediaPath) + decodeMedia(moreMedia).map { it.path } + listOfNotNull(linkImagePath)
+
     private val TAG = Regex("(?<![\\p{L}\\p{N}_#])#([\\p{L}\\p{N}_]{2,50})")
 
     /** Stellen der Hashtags („#Wort“, ab zwei Zeichen) in [text]: Bereich samt „#“ und das Tag klein geschrieben, ohne „#“. */

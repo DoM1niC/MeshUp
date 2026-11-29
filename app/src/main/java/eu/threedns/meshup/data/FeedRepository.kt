@@ -200,6 +200,20 @@ class FeedRepository(
     /** Der Beitrag selbst oder – liegt er hier nicht – ein Abbild, mit dem ihn jemand geteilt hat. */
     suspend fun resolve(author: String, id: String): FeedPostEntity? = feed.get(author, id) ?: feed.anyBoostOf(author, id)
 
+    /**
+     * „Speicher verwalten“ (storage.StorageUsage): die Beiträge anderer, an denen Medien hängen (Fotos, Video oder GIF,
+     * Linkbild), samt diesen Dateien von diesem Gerät entfernen – nur hier, niemand erfährt es, und sie kommen nicht von selbst
+     * wieder. Eigene Beiträge (auch geteilte Abbilder), die Kommentare unter eigenen Beiträgen und Beiträge ohne Medien bleiben;
+     * ein Video geht erst, wenn kein verbliebener Beitrag es mehr zeigt. Liefert die Zahl der entfernten Beiträge.
+     */
+    suspend fun deleteForeignMedia(): Int {
+        val posts = db.storage().foreignFeedPostsWithMedia(myKey)
+        if (posts.isEmpty()) return 0
+        remove(posts, clearShared = false)
+        Log.i(TAG, "${posts.size} Beiträge anderer mit Medien von diesem Gerät entfernt")
+        return posts.size
+    }
+
     // ---------------------------------------------------------------- Posten
 
     /**

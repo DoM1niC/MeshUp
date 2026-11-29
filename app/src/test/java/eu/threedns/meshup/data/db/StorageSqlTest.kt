@@ -152,6 +152,46 @@ class StorageSqlTest {
         assertEquals(listOf(0, 0, 0, 0, 0), state)
     }
 
+    private fun feedPost(
+        author: String,
+        id: String,
+        mediaPath: String? = null,
+        linkImagePath: String? = null,
+        moreMedia: String? = null,
+        fileId: String? = null,
+        replyAuthor: String? = null,
+    ) = exec(
+        "INSERT INTO feed_posts (authorKey, id, at, receivedAt, text, mediaPath, linkImagePath, moreMedia, fileId, replyAuthor, replyId) VALUES (?, ?, 1, 1, 'Text', ?, ?, ?, ?, ?, ?)",
+        author, id, mediaPath, linkImagePath, moreMedia, fileId, replyAuthor, replyAuthor?.let { "p" },
+    )
+
+    @Test
+    fun feedMediaAndWhatDeletingRemoves() {
+        file("f1", complete = true, own = false, size = 8000)
+        file("f2", complete = false, own = false, size = 4000)
+        exec("UPDATE files SET haveCount = 1 WHERE fileId = 'f2'")
+        feedPost("me", "own", mediaPath = "/f/media/own.jpg")
+        feedPost("me", "text")
+        feedPost("anna", "photo", mediaPath = "/f/media/a.jpg", moreMedia = "/f/media/a-2.jpg|8|6")
+        feedPost("anna", "video", mediaPath = "/f/media/v_thumb.jpg", fileId = "f1")
+        feedPost("anna", "half", fileId = "f2")
+        feedPost("anna", "link", linkImagePath = "/f/media/l_link.jpg")
+        feedPost("anna", "plain")
+        feedPost("anna", "comment-on-mine", mediaPath = "/f/media/c.jpg", replyAuthor = "me")
+        feedPost("ben", "comment-on-anna", mediaPath = "/f/media/d.jpg", replyAuthor = "anna")
+
+        // Nur Beiträge mit Dateien; die Bytes der P2P-Datei anteilig zu den vorhandenen Blöcken.
+        val media = query(FEED_MEDIA, emptyMap()) { rs -> rs.getString("authorKey") to rs.getObject("fileBytes")?.let { (it as Number).toLong() } }
+        assertEquals(7, media.size)
+        assertEquals(setOf(8000L, 1000L), media.mapNotNull { it.second }.toSet())
+        // Löschen trifft Beiträge anderer mit Medien – nicht eigene, nicht Kommentare unter eigenen, nichts ohne Medien.
+        val foreign = query(FEED_FOREIGN_WITH_MEDIA, mapOf("me" to "me")) { it.getString("id") }.toSet()
+        assertEquals(setOf("photo", "video", "half", "link", "comment-on-anna"), foreign)
+        // Bilder der Beiträge gelten als benutzt (Fotos in Chats mit demselben Pfad blieben sonst nicht liegen).
+        val sql = STILL_REFERENCED.replace(":paths", "'/f/media/own.jpg', '/f/media/l_link.jpg', '/f/media/free.jpg'")
+        assertEquals(setOf("/f/media/own.jpg", "/f/media/l_link.jpg"), query(sql, emptyMap()) { it.getString(1) }.toSet())
+    }
+
     @Test
     fun chatQueriesUseTheirIndex() {
         for (sql in listOf(EXPORT_PAGE, STORAGE_ROWS_OF_CHAT, EXPORT_INLINE_PATHS, "SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId")) {
