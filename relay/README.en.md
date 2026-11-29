@@ -30,7 +30,7 @@ Also optional: a [WebSocket endpoint](#websocket-meshup-in-the-browser) for Mesh
 node src/index.js --port 47480 --host :: --name mesh-node1 --data ./data --status-port 47481
 node src/index.js … --directory off   # without the directory
 node src/index.js … --fcm-port 47482  # FCM wake-ups on 127.0.0.1:47482 (see below)
-node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
+node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts 3dns.eu,push-gateway.messenger.3dns.eu,ntfy.sh
                                       # WebSocket for the browser on 127.0.0.1:47483, wake-ups for it
 node src/index.js … --stats-port 47484 # public statistics on 127.0.0.1:47484 (/stats, /stats.json)
 node src/index.js … --mailbox on      # mailbox (data/mailbox), limits: see "Mailbox"

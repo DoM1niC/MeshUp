@@ -63,7 +63,7 @@ Cache-Control: no-cache
 
 - Mesh-Node ab dem Stand mit `relay/src/ws.js` und `relay/src/wake.js` – Unit-Datei
   `relay/deploy/meshup-relay.service` startet ihn mit `--ws-port 47483 --fcm-hosts mesh-node1.3xd.eu
-  --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh`; Herkunft standardmäßig `https://meshup.3xd.eu`
+  --wake-hosts 3dns.eu,push-gateway.messenger.3dns.eu,ntfy.sh`; Herkunft standardmäßig `https://meshup.3xd.eu`
   (`--ws-origins`).
 - Caddy auf dem Router: `relay/deploy/meshup-fcm.caddy` (enthält jetzt auch `handle /ws` →
   `127.0.0.1:47483`). Prüfen siehe [relay/README.md](../../relay/README.md#einrichten-node-auf-messenger-caddy-auf-dem-router).

@@ -9,7 +9,7 @@ WorkingDirectory=/opt/meshup_relay
 # Läuft auf messenger (10.0.0.8); der Router leitet TCP 47480 per DNAT hierher (IPv4 und IPv6, /etc/nftables/nat) und
 # reicht /fcm, /ws und /stats über Caddy an 10.0.0.8:47482–47484 weiter – nur dessen X-Real-IP gilt (--trusted-proxies:
 # die Adressen, von denen der Router hier ankommt). Der Status (47481) bleibt auf localhost.
-ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /opt/meshup_relay/data --status-port 47481 --fcm-port 47482 --fcm-host 10.0.0.8 --ws-port 47483 --ws-host 10.0.0.8 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484 --stats-host 10.0.0.8 --trusted-proxies 10.0.254.254,2002:dc3::254 --mailbox on --mailbox-days 7 --mailbox-mb 200
+ExecStart=/usr/bin/node /opt/meshup_relay/src/index.js --port 47480 --host :: --name mesh-node1 --data /opt/meshup_relay/data --status-port 47481 --fcm-port 47482 --fcm-host 10.0.0.8 --ws-port 47483 --ws-host 10.0.0.8 --fcm-hosts mesh-node1.3xd.eu --wake-hosts 3dns.eu,push-gateway.messenger.3dns.eu,ntfy.sh --stats-port 47484 --stats-host 10.0.0.8 --trusted-proxies 10.0.254.254,fd27:6c11:4d35:0::254 --mailbox on --mailbox-days 7 --mailbox-mb 200
 Restart=always
 RestartSec=3s
 # Eigener Systembenutzer (install.sh legt ihn an). In /opt/meshup_relay/data (0700) liegen nur der Schlüssel des Nodes und das
