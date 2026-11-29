@@ -1,18 +1,18 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 60 (Migrationen 56 → 57 → … → 60), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 63 (Migrationen 56 → 57 → … → 63), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62)); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
-Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedDelete, FeedStats), `data/Feeds.kt` (Regeln
-ohne Datenbank, geprüft in `FeedsTest`), `data/FeedRepository.kt` (Abläufe), `data/db/FeedTables.kt` (Tabellen und Abfragen),
+Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedDelete, FeedStats, FeedEdit, FeedOwn),
+`data/Feeds.kt` (Regeln ohne Datenbank, geprüft in `FeedsTest`), `data/FeedAuth.kt` (Signaturen, `FeedAuthTest`), `data/FeedRepository.kt` (Abläufe), `data/db/FeedTables.kt` (Tabellen und Abfragen),
 Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Computer und Web](#computer-und-web-stufe-62) · [Daten](#daten-db-60) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-63) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -154,11 +154,37 @@ lässt sich vor dem Posten nicht zuschneiden (auch in der App nicht); beim Poste
 Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benachrichtigung). Geprüft mit
 `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed) und `DesktopLevel62Test`.
 
-## Daten (DB 60)
+## Signaturen
+
+Jeder Beitrag trägt die Signatur seines Verfassers (`FeedPost.auth`, `data/FeedAuth.kt`): XEdDSA mit dem Geräteschlüssel wie bei
+Gruppenständen – auf dem Hauptgerät ist das der Kontoschlüssel, ein Zweitgerät legt seine vom Konto signierte Geräteliste bei.
+Signiert sind Konto, ID, Zeit, Text, die Prüfsummen der Fotos bzw. des Videos und die Bezüge (Beitrag, Kommentar); Linkvorschau
+und Erwähnungen nicht (Link und Name stehen im Text).
+
+- Direkt vom Verfasser Empfangenes ist schon durch den Umschlag belegt; die Signatur wird für späteres Teilen aufbewahrt.
+- **Geteilte Beiträge** (`FeedBoost.auth` = Signatur des Originals) und **weitergereichte Kommentare** gelten nur mit gültiger
+  Signatur – sonst werden sie verworfen. Wer teilt oder weiterreicht, kann also weder Inhalt noch Verfasser fälschen.
+- Beiträge aus der Zeit vor den Signaturen lassen sich nicht im Feed teilen; eigene bekommen ihre Signatur beim Nachliefern.
+
+## Bearbeiten und Erwähnungen
+
+`FeedEdit(id, text, at, auth)` ändert den Text eines eigenen Beitrags bzw. Kommentars bei allen, die ihn bekommen haben (Fotos,
+Video und Bezug bleiben; die neue Signatur gilt für den neuen Text; die spätere Änderung gewinnt). Kommentar-Änderungen reicht
+der Verfasser des Beitrags weiter – dort gelten sie nur mit gültiger Signatur. Geteilte Abbilder ändern sich nicht mit.
+
+`FeedPost.mentions` nennt erwähnte Follower („@Name“, Vorschläge beim Schreiben). Erwähnen lässt sich nur, wer den Beitrag
+ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
+
+## Benachrichtigungen
+
+Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
+Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
+
+## Daten (DB 63)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar (seit DB 59), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar (seit DB 59), `sentAt`/`auth` = Uhr und Signatur des Verfassers (seit DB 61), `editedAt` (seit DB 62), `mentions` (seit DB 63), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
 | `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet (seit DB 60) |
 
@@ -166,17 +192,17 @@ Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benac
 
 - Transport und Ablage sind verschlüsselt wie bei Nachrichten, aber ein Beitrag ist **nicht vertraulich**: Jeder Follower kann
   ihn im Feed teilen oder in einen Chat schicken. Die App sagt das beim Verfassen.
-- Geteilte Beiträge und weitergereichte Kommentare sind **nicht signiert**: Wer teilt bzw. weiterreicht, könnte Inhalt und
-  Verfasser fälschen. Angezeigt wird deshalb immer, über wen der Beitrag kam. Signaturen des Verfassers sind der nächste Schritt
-  und Voraussetzung für die Brücke zu ActivityPub.
+- Fremde Beiträge, die länger als 90 Tage auf dem Gerät liegen, räumt die App einmal am Tag auf; eigene bleiben.
+- „Wer darf mir folgen“ (Personen → ⋮): alle, die nicht blockiert sind, oder nur gespeicherte Kontakte.
 - Ohne Server gibt es keine Suche und kein Entdecken über die eigenen Kontakte, Gruppen und geteilte Beiträge hinaus.
 - Der Verfasser muss erreichbar sein (direkt, über einen Mesh-Node oder dessen Postfach), damit Folgen bestätigt wird.
 
 ## Was noch fehlt
 
-- Benachrichtigungen des Feeds auch am Computer bzw. im Browser (bisher nur am Handy), Erwähnungen.
-- Video zuschneiden vor dem Posten, Umfragen, Bearbeiten; Aufräumen alter Beiträge; Feed im Backup und in der Kopplungsdatei eines neuen Geräts.
-- Signaturen des Verfassers; Einstellung „Wer darf mir folgen“.
-- Seite hinter `https://meshup.3xd.eu/p/…` für Empfänger ohne MeshUp.
+- Am Computer/Web: Bearbeiten, GIFs, Zuschneiden, Erwähnungen und Benachrichtigungen des Feeds (dort bisher nur der Punkt an der
+  Leiste).
+- Feed im Backup und in der Kopplungsdatei eines neuen Geräts; Eintrag unter „Speicher verwalten“.
+- Profilbilder von Verfassern, die kein Kontakt sind; Video direkt in der Karte abspielen; Umfragen.
+- Vor dem Zusammenführen mit main: die Migrationen 57 bis 63 zu einer zusammenfassen.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.
