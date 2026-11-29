@@ -532,6 +532,16 @@ async function main() {
     check('Klick auf die Erwähnung öffnet den Feed des Kontos', true);
     await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline'), 3000);
+    // Bearbeiten behält die Erwähnung: Sie wandert mit dem Text mit und geht mit „edit“ ans Handy.
+    await click(`${card(ME, mentionPost.id)} .feed-more`);
+    await menuItem('Bearbeiten');
+    await waitFor('Bearbeiten-Dialog', () => has('.overlay:not(.leaving) .dialog.feed-compose.edit'), 3000);
+    await page.eval("(() => { const i = document.querySelector('.overlay:not(.leaving) .feed-compose-text'); i.focus(); i.setRangeText('Lieben ', 0, 0, 'end'); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+    await click('.overlay:not(.leaving) .feed-compose .feed-post');
+    await waitFor('edit mit Erwähnung', () => last('edit')?.text === 'Lieben Gruß an @Lucas Brandt', 5000);
+    check('Bearbeiten: die Erwähnung wandert mit (mentions an „edit“)', JSON.stringify(last('edit').mentions) === JSON.stringify([{ id: LUCAS, start: 15, length: 13 }]), JSON.stringify(last('edit').mentions));
+    await waitFor('Karte nach dem Bearbeiten', async () => (await text(`${card(ME, mentionPost.id)} .feed-text a.feed-mention`)) === '@Lucas Brandt' && /^Lieben Gruß/.test((await text(`${card(ME, mentionPost.id)} .feed-text`)) || ''), 5000);
+    check('Karte: Erwähnung bleibt nach dem Bearbeiten hervorgehoben', await has(`${card(ME, mentionPost.id)} .feed-edited`));
     // Im Kommentarfeld ebenso.
     await click(`${card(ME, 'p3')} .feed-body`);
     await waitFor('Beitrag', () => has('#feed-comment'), 5000);
@@ -587,12 +597,14 @@ async function main() {
     const commentNote = await waitFor('Benachrichtigung', () => notes().find((n) => n.title === 'Lucas Brandt hat deinen Beitrag kommentiert'), 5000);
     check('Hinweis „Kommentar“: Benachrichtigung mit Namen und Text', commentNote.body === 'Stark gemacht!' && commentNote.chat === 'feed:comment:p3', JSON.stringify(commentNote));
     feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'p3', text: '🎉' });
+    feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'c1', text: '👍', others: 2 });
     feed.notice({ kind: 'follow', key: MAMA });
     feed.notice({ kind: 'answer', key: LUCAS, author: LUCAS, post: 'p1', text: 'Abgemacht' });
     feed.notice({ kind: 'mention', key: LUCAS, author: LUCAS, post: 'p2', text: 'Schau mal @Anna' });
-    await waitFor('alle Arten', () => notes().length >= 5, 5000);
+    await waitFor('alle Arten', () => notes().length >= 6, 5000);
     const titles = notes().map((n) => n.title);
     check('Hinweise: Reaktion, neuer Follower, Antwort, Erwähnung', titles.includes('Lucas Brandt reagiert mit 🎉') && titles.includes('Mama folgt dir jetzt') && titles.includes('Lucas Brandt hat auf deinen Kommentar geantwortet') && titles.includes('Lucas Brandt hat dich in einem Beitrag erwähnt'), titles.join(' | '));
+    check('Mehrere Reaktionen auf einen Beitrag: „… und 2 weitere haben reagiert“', titles.includes('Lucas Brandt und 2 weitere haben reagiert'), titles.join(' | '));
     check('Neuer Follower: eine Benachrichtigung je Konto, ohne Text', notes().find((n) => n.title === 'Mama folgt dir jetzt').body === '' && notes().find((n) => n.title === 'Mama folgt dir jetzt').chat === `feed:follow:${MAMA}`);
     await page.eval(`openFeedTarget({ author: '${ME}', id: 'p3' }); true`);
     await waitFor('Beitrag aus der Benachrichtigung', () => has(`#feed-list.feed-thread [data-post="${ME}/p3"]`), 5000);

@@ -279,12 +279,15 @@
   }
 
   /**
-   * Lässt sich die Änderung speichern? Der Text muss sich geändert haben und – ohne Fotos, Video oder GIF – etwas übrig
-   * lassen (FeedRepository.edit).
+   * Lässt sich die Änderung speichern? Text oder Erwähnungen (mentions = die im neuen Text, null = unverändert) müssen sich
+   * geändert haben, und – ohne Fotos, Video oder GIF – muss Text übrig bleiben (FeedRepository.edit).
    */
-  function canSaveEdit(p, text) {
+  function canSaveEdit(p, text, mentions = null) {
     const body = String(text || '').trim();
-    if (body.length > MAX_TEXT || body === String(p?.text || '').trim()) return false;
+    if (body.length > MAX_TEXT) return false;
+    const ids = (list, s) => JSON.stringify(mentionRanges(s, list).map((m) => [m.mention, m.start, m.end]));
+    const same = body === String(p?.text || '').trim() && (mentions == null || ids(mentions, body) === ids(p?.mentions, body));
+    if (same) return false;
     return body.length > 0 || !!mediaKind(p);
   }
 
@@ -318,9 +321,11 @@
     const post = validKey(m.author) && validId(m.post) ? { author: m.author, id: m.post } : null;
     const text = typeof m.text === 'string' ? m.text.trim() : '';
     const reaction = m.kind === 'reaction';
+    // Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen: „Anna und 2 weitere haben reagiert“.
+    const others = reaction ? freshCount(m.others) : 0;
     return {
-      title: `feed_notice_${m.kind}`,
-      params: { name: String(m.name || '').trim() || '?', emoji: reaction ? text || DEFAULT_REACTION : '' },
+      title: others > 0 ? 'feed_notice_reaction_more' : `feed_notice_${m.kind}`,
+      params: { name: String(m.name || '').trim() || '?', emoji: reaction ? text || DEFAULT_REACTION : '', count: others },
       body: preview && !reaction && m.kind !== 'follow' ? text.slice(0, 200) : '',
       target: post || { key: m.key },
       tag: `feed:${m.kind}:${post ? post.id : m.key}`,

@@ -151,7 +151,7 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
 | `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
 | `policy` `{policy}` | „Wer darf mir folgen“: `everyone` oder `contacts` (der Stand steht in `people` als `policy`) |
-| `edit` `{post, text}` (Stufe 63) | Text eines eigenen Beitrags bzw. Kommentars ändern (kein geteiltes Abbild; ohne Text muss ein Foto, Video oder GIF bleiben) |
+| `edit` `{post, text, mentions?}` (Stufe 63) | Text eines eigenen Beitrags bzw. Kommentars ändern (kein geteiltes Abbild; ohne Text muss ein Foto, Video oder GIF bleiben) |
 | `mentionable` (Stufe 63) | `people`: wen ich erwähnen kann – meine Follower, ohne Blockierte |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
@@ -174,17 +174,20 @@ Personen → ⋮; in der Chatliste „Beitrag im Feed“ statt des Links, an der
 keine neue Anfrage, nur Aktionen und Felder von „feed“ und ein Ereignis):
 
 - **Bearbeiten:** ⋮ → „Bearbeiten“ an eigenen Beiträgen und Kommentaren öffnet den Dialog mit dem bisherigen Text
-  (`edit`); an der Karte steht danach „· bearbeitet“ (`editedAt`). Fotos, Video und Bezug bleiben, Erwähnungen fallen weg.
+  (`edit`); an der Karte steht danach „· bearbeitet“ (`editedAt`). Fotos, Video und Bezug bleiben; die Erwähnungen wandern
+  mit dem Text mit und gehen als `mentions` mit.
 - **GIFs:** Eine GIF-Datei geht allein und unverändert mit (`send` erkennt sie am MIME-Typ bzw. am Kopf → `postGif`); die Karte
   lädt sie über die Datei-Anfragen und spielt sie in Schleife (bis 8 MB von selbst, sonst auf Klick; Klick → Vollbild).
 - **Zuschneiden:** Schere an der Vorschau eines Videos – derselbe Editor wie beim Status (`videotrim.js`), höchstens 3 Minuten;
   `send` nimmt `trimStartMs`/`trimEndMs`, geschnitten wird am Handy beim Umwandeln.
 - **Erwähnungen:** „@“ im Dialog und im Kommentarfeld schlägt die eigenen Follower vor (`mentionable`, `mentionsuggest.js`);
-  `send` nimmt `mentions`. Im Text hervorgehoben, ein Klick öffnet den Feed des Kontos. Wie in der App nur bei Text bzw.
-  Fotos (nicht mit Video oder GIF).
+  `send` und `edit` nehmen `mentions` – wie in der App auch an Beiträgen mit Video oder GIF. Im Text hervorgehoben, ein
+  Klick öffnet den Feed des Kontos.
 - **Benachrichtigungen:** Das Handy reicht jeden Hinweis (dieselbe Stelle wie `Notifier.notifyFeed`, also nie für
-  Ausgeblendete) als Ereignis „feedNotice“ `{kind, key, name, avatarId, author, post, text}` an verbundene Computer weiter –
-  unabhängig davon, ob es selbst benachrichtigt. Der Computer bzw. Browser zeigt dazu eine Benachrichtigung nach seinen
+  Ausgeblendete und nur für die Arten, die unter Feed → Einstellungen am Handy eingeschaltet sind) als Ereignis „feedNotice“
+  `{kind, key, name, avatarId, author, post, text, others}` an verbundene Computer weiter – unabhängig davon, ob das Handy
+  selbst Benachrichtigungen zeigen darf. Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen (`others`: „Anna und 2
+  weitere haben reagiert“). Der Computer bzw. Browser zeigt dazu eine Benachrichtigung nach seinen
   eigenen Einstellungen (aus bzw. ohne Text), je Beitrag und Art eine; ein Klick öffnet den Beitrag bzw. den Feed des Kontos.
   Keine, während der Feed offen und das Fenster vorn ist. Nur was während der Verbindung geschieht – nachgereicht wird nichts.
 - An der Leiste steht die Zahl neuer Beiträge statt eines Punkts.

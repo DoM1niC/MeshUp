@@ -4659,8 +4659,9 @@ internal class DesktopApi(
                 val text = request.str("text")
                 // Ohne Text muss etwas anderes zu zeigen bleiben.
                 if (eu.threedns.meshup.data.Feeds.cleanText(text) == null && row.mediaPath == null && row.fileId == null) fail(R.string.desktop_error_no_text)
-                // false = nichts geändert (derselbe Text) – für den Computer kein Fehler.
-                feedJob { f.edit(id, text) }
+                // Die Erwähnungen gelten für den neuen Text (`mentions` wie bei „send“); false = nichts geändert – kein Fehler.
+                val mentions = DesktopMentions.parse(request)
+                feedJob { f.edit(id, text, mentions) }
                 obj()
             }
             // Stufe 63: wen ich erwähnen kann – meine Follower (wie die Vorschläge in FeedComposeScreen).
@@ -4686,7 +4687,7 @@ internal class DesktopApi(
         if (reply == DesktopFeeds.INVALID || quote == DesktopFeeds.INVALID) fail(R.string.desktop_error_bad_request)
         val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
         val text = request.str("text")
-        // Stufe 63: Erwähnungen im Text (nur bei Text bzw. Fotos, wie in der App) – wer mir nicht folgt, bleibt Text.
+        // Stufe 63: Erwähnungen im Text (auch mit Video oder GIF, wie in der App) – wer mir nicht folgt, bleibt Text.
         val mentions = DesktopMentions.parse(request)
         if (uploads.isEmpty()) {
             if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
@@ -4704,14 +4705,14 @@ internal class DesktopApi(
                 // Stufe 63: nur ein Ausschnitt (trimStartMs/trimEndMs) – geprüft, bevor umgewandelt wird.
                 val clip = trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)
                 kept = true
-                return obj("post" to feedVideo(f, first, text, reply, quote, clip))
+                return obj("post" to feedVideo(f, first, text, reply, quote, clip, mentions))
             }
             // Stufe 63: eine einzelne GIF-Datei geht unverändert mit und läuft in Schleife (ist sie gar keine Animation oder zu
             // groß, macht FeedRepository.postGif ein gewöhnliches Foto daraus).
             val gif = files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
             val id = try {
                 feedJob {
-                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote)
+                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions)
                     else f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote, mentions = mentions)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -4734,10 +4735,11 @@ internal class DesktopApi(
         reply: eu.threedns.meshup.mesh.protocol.FeedRef?,
         quote: eu.threedns.meshup.mesh.protocol.FeedRef?,
         clip: ClipRange? = null,
+        mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
     ): String {
         val posting = scope.async {
             try {
-                f.postVideo(text, Uri.fromFile(file), reply, quote, clip)
+                f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

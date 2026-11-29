@@ -214,15 +214,14 @@ What works:
   feed”, the message menu offers “Post in feed”, and a contact’s info shows “Feed” with “Follow” and the three latest posts.
   The computer stores nothing itself: every page asks the phone (“feed” with `action`), the event “feed” says when to refresh.
   Older phones: rail entry locked, shared posts stay link and link preview. **From level 63**, as in the app since: **edit**
-  your own posts and comments (⋮ → “Edit”, the card shows “· edited”; photos, video and reference stay, mentions are
-  removed), post **GIFs** (one file on its own, unchanged) and play them looping in the card, **trim a video before posting**
+  your own posts and comments (⋮ → “Edit”, the card shows “· edited”; photos, video and reference stay, mentions move
+  with the text), post **GIFs** (one file on its own, unchanged) and play them looping in the card, **trim a video before posting**
   (scissors on the preview, the same editor as for a status, at most 3 minutes), **mention followers** (“@” suggests them –
-  in the dialog and in the comment field; highlighted in the text, a click opens the account’s feed; only with text or
-  photos) and **notifications** for new followers, comments, replies, reactions and mentions (event “feedNotice”; follows
-  Settings → Notifications of this computer, one per post and kind, a click opens the post or the account’s feed; none while
+  in the dialog and in the comment field; highlighted in the text, a click opens the account’s feed) and **notifications** for new followers, comments, replies, reactions and mentions (event “feedNotice”; which kinds is set on
+  the phone under Feed → Settings, whether and with text under Settings → Notifications of this computer; one per post and kind, a click opens the post or the account’s feed; none while
   the feed is open in front; only what happens while connected). Phones at level 62: none of this, a GIF goes as a photo
   (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`). Protocol: “feed” actions `edit`
-  `{post, text}` and `mentionable`; `send` takes `mentions`, `trimStartMs`/`trimEndMs` and a single GIF file; posts carry
+  `{post, text, mentions}` and `mentionable`; `send` takes `mentions`, `trimStartMs`/`trimEndMs` and a single GIF file; posts carry
   `canEdit`, `editedAt`, `mentions`, `gif`. E2E: `tools/feed-e2e.js`, in the browser `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per

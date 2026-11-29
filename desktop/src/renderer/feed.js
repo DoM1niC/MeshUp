@@ -1209,7 +1209,7 @@ function feedTrimDialog(file, range, onDone) {
  * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist). Ab Stufe 63: eine GIF-Datei geht unverändert mit
  * (allein, wie ein Video), ein Video lässt sich vorher zuschneiden, „@“ schlägt Follower zum Erwähnen vor (mentions = schon
  * gesetzte Bereiche im text) – und edit = ein eigener Beitrag: Dann ändert der Dialog nur dessen Text („Bearbeiten“; Fotos,
- * Video und Bezug bleiben, Erwähnungen fallen weg wie in der App).
+ * Video und Bezug bleiben, die Erwähnungen wandern mit dem Text mit wie in der App).
  */
 function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null } = {}) {
   closeFloating();
@@ -1220,11 +1220,14 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   let trim = null;
   let sending = false;
   const me = S.profile;
-  if (edit) text = edit.text || '';
+  if (edit) {
+    text = edit.text || '';
+    mentions = MeshFeed.mentionRanges(text, edit.mentions).map((m) => ({ id: m.mention, start: m.start, length: m.end - m.start }));
+  }
   const comment = edit ? !!edit.reply : !!reply;
   const title = t(edit ? (comment ? 'feed_edit_comment' : 'feed_edit_post') : reply ? 'feed_new_comment' : 'feed_new_post');
   const hint = t(comment ? 'feed_comment_hint' : 'feed_compose_hint');
-  const mentionsOn = !edit && canUse('feedMentions');
+  const mentionsOn = canUse('feedMentions');
   const refs = reply ? { reply, ...(quote ? { quote } : {}) } : {};
   const input = h('textarea', { class: 'feed-compose-text', maxlength: String(MeshFeed.MAX_TEXT), placeholder: hint, 'aria-label': hint, rows: '4' });
   input.value = text.slice(0, MeshFeed.MAX_TEXT);
@@ -1237,6 +1240,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   const add = h('button', { class: 'icon-btn feed-add-photo', type: 'button', title: t('feed_add_photo'), 'aria-label': t('feed_add_photo') }, icon('image'));
   const post = h('button', { class: 'primary feed-post', type: 'button' }, t('feed_post'));
   const cancel = h('button', { type: 'button' }, t('cancel'));
+  /** Erwähnungen im Feld, bezogen auf den gekürzten Text (wie er gesendet wird). */
+  const editMentions = () => MeshMentions.trimmed(input.value, fieldMentions(input), MeshFeed.MAX_TEXT).mentions;
   const dirty = () => (edit ? input.value.trim() !== String(edit.text || '').trim() : !!input.value.trim() || media.images.length > 0 || !!media.video);
   const close = () => overlay.remove();
   const paint = () => {
@@ -1255,7 +1260,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     counter.textContent = `${input.value.length} / ${MeshFeed.MAX_TEXT}`;
     add.disabled = sending || !!media.video || media.images.length >= MeshFeed.MAX_IMAGES;
     if (edit) {
-      post.disabled = sending || !MeshFeed.canSaveEdit(edit, input.value);
+      post.disabled = sending || !MeshFeed.canSaveEdit(edit, input.value, mentionsOn ? editMentions() : null);
       post.textContent = t('save');
       return;
     }
@@ -1288,7 +1293,9 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     paint();
     if (edit) {
       try {
-        await feedRpc('edit', { post: edit.id, text: input.value.trim() });
+        // Die Erwähnungen gelten für den neuen Text; ohne Stufe „feedMentions“ gar keine Angabe.
+        const next = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
+        await feedRpc('edit', { post: edit.id, text: next.text, ...(mentionsOn ? { mentions: next.mentions } : {}) });
         close();
         if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
       } catch (e) {
@@ -1303,8 +1310,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     const list = (media.video ? [media.video] : media.images).map((f) => ({ token: f.token, bytes: f.bytes, name: f.name, mime: f.mime, size: f.size }));
     // Ein GIF wandelt das Handy nicht um – der Dialog wartet wie bei Fotos.
     const video = !!media.video && !MeshFeed.isGif(media.video.mime);
-    // Erwähnungen gehen wie in der App nur mit Text bzw. Fotos mit, der Zuschnitt nur mit einem Video.
-    const extra = { ...(trimmed.mentions.length && !media.video ? { mentions: trimmed.mentions } : {}), ...(video && canUse('feedTrim') ? MeshFeed.trimFields(trim) : {}) };
+    // Erwähnungen gehen wie in der App mit jedem Beitrag mit (auch mit Video oder GIF), der Zuschnitt nur mit einem Video.
+    const extra = { ...(trimmed.mentions.length ? { mentions: trimmed.mentions } : {}), ...(video && canUse('feedTrim') ? MeshFeed.trimFields(trim) : {}) };
     // Ein Video wandelt das Handy erst um – das dauert; der Dialog wartet nicht darauf.
     if (video) {
       close();
@@ -1340,7 +1347,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       { class: 'feed-compose-body' },
       avatar(me?.avatarId, 40, me?.name, me?.key),
       // Der Hinweis „nicht vertraulich“ steht nur am eigenen Beitrag (wie in der App).
-      h('div', { class: 'feed-compose-main' }, input, tiles, edit ? (MeshFeed.mentionRanges(edit.text, edit.mentions).length ? h('p', { class: 'feed-compose-note' }, t('feed_edit_mentions_note')) : null) : reply ? null : h('p', { class: 'feed-compose-note' }, t('feed_compose_note'))),
+      h('div', { class: 'feed-compose-main' }, input, tiles, edit || reply ? null : h('p', { class: 'feed-compose-note' }, t('feed_compose_note'))),
     ),
     h('div', { class: 'feed-compose-foot' }, edit ? null : add, counter, h('span', { class: 'feed-space' }), h('div', { class: 'buttons' }, cancel, post)),
   );

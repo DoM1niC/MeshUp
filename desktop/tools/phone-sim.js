@@ -2548,7 +2548,7 @@ function demoFiles(dir, onChange) {
  * Hashtags, Reaktionen, Kommentare mit Bezug, dazu ältere Beiträge zum Blättern. Anfragen ändern den Stand wie das Handy und
  * melden es mit dem Ereignis „feed“; was ankam, steht in requests.
  *
- * Stufe 63 (api, vorbelegt; mit 62 verhält sich das Handy wie zuvor): „edit“ und „mentionable“, „send“ mit mentions, mit
+ * Stufe 63 (api, vorbelegt; mit 62 verhält sich das Handy wie zuvor): „edit“ (mit mentions) und „mentionable“, „send“ mit mentions, mit
  * trimStartMs/trimEndMs (steht am Beitrag als trim) und einer GIF-Datei (am Beitrag gif statt video); notice(…) schickt das
  * Ereignis „feedNotice“.
  */
@@ -2664,10 +2664,18 @@ class DemoFeed {
     };
   }
 
+  /** Erwähnungen einer Anfrage wie FeedRepository: brauchbare Bereiche im Text, nur wer mir folgt. */
+  mentionsOf(text, mentions) {
+    if (!text || !Array.isArray(mentions)) return [];
+    return mentions
+      .filter((m) => m && this.people.get(m.id)?.follower && Number.isInteger(m.start) && Number.isInteger(m.length) && text[m.start] === '@' && m.start + m.length <= text.length)
+      .map((m) => ({ id: m.id, start: m.start, length: m.length }));
+  }
+
   /** Stufe 63: Hinweis wie Notifier.notifyFeed – Ereignis „feedNotice“ (kind follow | comment | answer | reaction | mention). */
-  notice({ kind, key, author = null, post = null, text = null }) {
+  notice({ kind, key, author = null, post = null, text = null, others = 0 }) {
     if (this.api < 63) return;
-    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text });
+    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text, others });
   }
 
   find(author, id) {
@@ -2771,16 +2779,14 @@ class DemoFeed {
         });
         const video = files.length === 1 && /^video\//.test(files[0].mime || '');
         const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply: req.reply || null, quote: req.reply ? req.quote || null : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
-        // Stufe 63: eine einzelne GIF-Datei unverändert (FeedRepository.postGif); Erwähnungen nur bei Text bzw. Fotos und nur
-        // von Followern; Zuschnitt nur an einem Video.
+        // Stufe 63: eine einzelne GIF-Datei unverändert (FeedRepository.postGif); Erwähnungen nur von Followern; Zuschnitt nur
+        // an einem Video.
         const gif = this.api >= 63 && files.length === 1 && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
         if (this.api >= 63 && (req.trimStartMs != null || req.trimEndMs != null)) {
           if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
           post.trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
         }
-        if (this.api >= 63 && text && !video && !gif && Array.isArray(req.mentions)) {
-          post.mentions = req.mentions.filter((m) => m && this.people.get(m.id)?.follower && Number.isInteger(m.start) && Number.isInteger(m.length) && text[m.start] === '@' && m.start + m.length <= text.length).map((m) => ({ id: m.id, start: m.start, length: m.length }));
-        }
+        if (this.api >= 63) post.mentions = this.mentionsOf(text, req.mentions);
         if (gif) {
           post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
           this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
@@ -2888,9 +2894,10 @@ class DemoFeed {
         if (p.boost) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
         const text = String(req.text ?? '').trim().slice(0, 2000) || null;
         if (!text && !p.images.length && !p.video && !p.gif) throw coded('Kein Text', 'NO_TEXT');
-        if (text !== p.text) {
-          // Wie FeedDao.setText: neuer Text, „bearbeitet“, Erwähnungen fallen weg.
-          Object.assign(p, { text, editedAt: Date.now(), mentions: [] });
+        const mentions = this.mentionsOf(text, req.mentions);
+        if (text !== p.text || JSON.stringify(mentions) !== JSON.stringify(p.mentions || [])) {
+          // Wie FeedDao.setText: neuer Text mit seinen Erwähnungen, „bearbeitet“.
+          Object.assign(p, { text, editedAt: Date.now(), mentions });
           this.changed();
         }
         return {};

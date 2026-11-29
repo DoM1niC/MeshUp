@@ -47,8 +47,10 @@ class DesktopLevel63Test {
         // Posten: Erwähnungen, Zuschnitt und GIF gehen an FeedRepository.
         assertTrue(api.contains("f.post(text, reply = reply, quote = quote, mentions = mentions)"))
         assertTrue(api.contains("trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)"))
-        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip)"))
-        assertTrue(api.contains("if (gif) f.postGif(text, Uri.fromFile(first), reply, quote)"))
+        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions)"))
+        assertTrue(api.contains("if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions)"))
+        // Bearbeiten mit den Erwähnungen des neuen Texts.
+        assertTrue(api.contains("feedJob { f.edit(id, text, mentions) }"))
         // Hinweise: von FeedRepository über den AppContainer an die Computer, die sie kennen.
         assertTrue(container.contains("desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others)"))
         assertTrue(bridge.contains("if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }"))
@@ -144,8 +146,11 @@ class DesktopLevel63Test {
         assertNull(follow.str("author"))
         assertNull(follow.str("post"))
         assertNull(follow.str("text"))
-        // Reaktion: das Emoji als Text.
-        assertEquals("👍", DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_REACTION, anna, null, me, "p1", "👍"), face(anna, null), register)!!.str("text"))
+        assertEquals(0, comment.int("others"))
+        // Reaktion: das Emoji als Text, dazu wie viele weitere reagiert haben.
+        val reaction = DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_REACTION, anna, null, me, "p1", "👍", others = 2), face(anna, null), register)!!
+        assertEquals("👍", reaction.str("text"))
+        assertEquals(2, reaction.int("others"))
         // Unbekannte Art, ungültiges Konto: nichts; ein ungültiger Beitrag fällt weg.
         assertNull(DesktopFeeds.noticeJson(DesktopFeeds.Notice(99, anna, null, null, null, null), face(anna, null), register))
         assertNull(DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_FOLLOW, "kurz", null, null, null, null), face(anna, null), register))

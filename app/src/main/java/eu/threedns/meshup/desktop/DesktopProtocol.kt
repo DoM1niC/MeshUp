@@ -414,11 +414,11 @@ import kotlinx.serialization.json.JsonPrimitive
  *     per `{t: "feedMedia", image}`, das Video eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`;
  *     Ereignis „feed“ {new} beim Verbinden und bei jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge
  *     im Chat bleiben Link und Linkvorschau (phonecompat.js, `feed`).
- * 63. Feed wie in der App seit Stufe 62 ([DesktopFeeds.EXTRAS_API]): „feed“ mit `edit` `{post, text}` (eigenen Beitrag bzw.
+ * 63. Feed wie in der App seit Stufe 62 ([DesktopFeeds.EXTRAS_API]): „feed“ mit `edit` `{post, text, mentions}` (eigenen Beitrag bzw.
  *     Kommentar bearbeiten; am Beitrag `canEdit`, `editedAt`) und `mentionable` (wen ich erwähnen kann); `send` nimmt
  *     `mentions`, für ein Video `trimStartMs`/`trimEndMs` und eine einzelne GIF-Datei (am Beitrag `gif` statt `video`, die
  *     Datei per „fileInfo“/„fileChunk“ mit `feed`); am Beitrag `mentions`; Ereignis „feedNotice“ `{kind, key, name, avatarId,
- *     author, post, text}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) für Benachrichtigungen am Computer.
+ *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) für Benachrichtigungen am Computer.
  *     Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto (phonecompat.js,
  *     `feedEdit`, `feedMentions`, `feedTrim`, `feedGif`, `feedNotices`); ältere Computer überlesen die Felder.
  *

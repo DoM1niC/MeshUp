@@ -225,12 +225,13 @@ Was geht:
   „Feed“ mit „Folgen“ und seinen drei neuesten Beiträgen. Der Computer hält nichts selbst: Jede Seite fragt das Handy („feed“
   mit `action`), das Ereignis „feed“ sagt, wann neu zu holen ist. Ältere Handys: Leiste gesperrt, geteilte Beiträge bleiben
   Link und Linkvorschau (phonecompat.js, `feed`). **Ab Stufe 63** wie in der App seither: eigene Beiträge und Kommentare
-  **bearbeiten** (⋮ → „Bearbeiten“, an der Karte „· bearbeitet“; Fotos, Video und Bezug bleiben, Erwähnungen fallen weg),
+  **bearbeiten** (⋮ → „Bearbeiten“, an der Karte „· bearbeitet“; Fotos, Video und Bezug bleiben, Erwähnungen wandern mit),
   **GIFs** posten (eine Datei allein, unverändert) und in der Karte in Schleife abspielen (Klick → Vollbild), ein **Video vor
   dem Posten zuschneiden** (Schere an der Vorschau, derselbe Editor wie beim Status, höchstens 3 Minuten), **Follower
   erwähnen** („@“ schlägt sie vor – im Dialog und im Kommentarfeld; im Text hervorgehoben, ein Klick öffnet den Feed des
-  Kontos; nur bei Text bzw. Fotos) und **Benachrichtigungen** zu neuen Followern, Kommentaren, Antworten, Reaktionen und
-  Erwähnungen (Ereignis „feedNotice“; nach Einstellungen → Benachrichtigungen dieses Computers, je Beitrag und Art eine, ein
+  Kontos) und **Benachrichtigungen** zu neuen Followern, Kommentaren, Antworten, Reaktionen und
+  Erwähnungen (Ereignis „feedNotice“; wofür, bestimmen die Schalter des Handys unter Feed → Einstellungen, ob und mit Text
+  die Einstellungen → Benachrichtigungen dieses Computers; je Beitrag und Art eine, ein
   Klick öffnet den Beitrag bzw. den Feed des Kontos; nicht, während der Feed offen und vorn ist; nur was während der
   Verbindung geschieht). Handys mit Stufe 62: nichts davon, ein GIF geht als Foto (phonecompat.js `feedEdit`, `feedMentions`,
   `feedGif`, `feedTrim`, `feedNotices`). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
@@ -1192,13 +1193,13 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
     und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
   - Stufe 63 (aktuell): Feed wie in der App seit Stufe 62 – keine neue Anfrage, nur Aktionen und Felder von „feed“: `edit`
-    (`post`, `text` → `{}`; eigener Beitrag bzw. Kommentar, kein geteiltes Abbild – sonst NOT_ALLOWED, ohne Text und ohne
-    Medien NO_TEXT) und `mentionable` (→ `{people}`: meine Follower); `send` nimmt `mentions: [{id, start, length}]` (nur bei
-    Text bzw. Fotos; erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` (höchstens 3 Minuten, sonst
+    (`post`, `text`, `mentions` → `{}`; eigener Beitrag bzw. Kommentar, kein geteiltes Abbild – sonst NOT_ALLOWED, ohne Text und ohne
+    Medien NO_TEXT) und `mentionable` (→ `{people}`: meine Follower); `send` nimmt `mentions: [{id, start, length}]`
+    (erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` (höchstens 3 Minuten, sonst
     BAD_REQUEST) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt – unverändert als Datei). Am Beitrag
     dazu `canEdit`, `editedAt` (0 = nie), `mentions` und `gif: {w, h, thumbId, size} | null` (statt `video`; das erste Bild
     steht zusätzlich in `images`, damit Computer mit Stufe 62 ein Standbild zeigen; die Datei per „fileInfo“/„fileChunk“ mit
-    `feed`). Ereignis „feedNotice“ `{kind: follow|comment|answer|reaction|mention, key, name, avatarId, author, post, text}`
+    `feed`). Ereignis „feedNotice“ `{kind: follow|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
     nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
     (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer

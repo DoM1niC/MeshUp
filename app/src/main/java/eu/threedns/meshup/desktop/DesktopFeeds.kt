@@ -45,12 +45,12 @@ import kotlinx.serialization.json.contentOrNull
  *  - [SEEN] `{}` → `{}`: Feed angesehen – der Punkt am Reiter der App und an der Leiste des Computers geht aus.
  *
  * Stufe 63 ([EXTRAS_API]) – was in der App seit Stufe 62 dazukam:
- *  - [EDIT] `{post, text}` → `{}`: Text eines eigenen Beitrags bzw. Kommentars ändern (FeedRepository.edit; Fotos, Video und
- *    Bezug bleiben, Erwähnungen fallen weg). NOT_ALLOWED: nicht meiner bzw. ein geteiltes Abbild; NO_TEXT: ohne Text bliebe
+ *  - [EDIT] `{post, text, mentions?}` → `{}`: Text eines eigenen Beitrags bzw. Kommentars ändern (FeedRepository.edit; Fotos,
+ *    Video und Bezug bleiben; `mentions` = die Erwähnungen im neuen Text, wie bei [SEND]). NOT_ALLOWED: nicht meiner bzw. ein geteiltes Abbild; NO_TEXT: ohne Text bliebe
  *    nichts zu zeigen. Am Beitrag stehen dazu `canEdit` und `editedAt` (0 = nie bearbeitet).
  *  - [MENTIONABLE] `{}` → `{people}`: wen ich in einem Beitrag erwähnen kann – meine Follower (nicht blockiert), nach Name.
- *  - [SEND] nimmt `mentions: [{id, start, length}]` (wie „send“ im Chat, [DesktopMentions.parse]; nur bei Text bzw. Fotos –
- *    erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` ([DesktopVideoTrim], höchstens
+ *  - [SEND] nimmt `mentions: [{id, start, length}]` (wie „send“ im Chat, [DesktopMentions.parse]; erwähnt bleibt, wer mir
+ *    folgt), für ein Video `trimStartMs`/`trimEndMs` ([DesktopVideoTrim], höchstens
  *    [Feeds.MAX_VIDEO_MS]) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt): Sie geht unverändert als
  *    Datei (FeedRepository.postGif) und läuft bei den Empfängern in Schleife.
  *  - Am Beitrag `mentions: [{id, start, length}]` (Bereiche im `text`, ein Klick öffnet den Feed des Kontos) und
