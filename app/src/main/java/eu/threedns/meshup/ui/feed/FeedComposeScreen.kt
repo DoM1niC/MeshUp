@@ -80,12 +80,22 @@ fun FeedComposeScreen(route: FeedCompose) {
     var images by rememberSaveable { mutableStateOf(if (route.video == null) route.images.take(Feeds.MAX_IMAGES) else emptyList()) }
     // Ein Video statt Fotos: wird beim Posten wie ein Videostatus umgewandelt.
     var video by rememberSaveable { mutableStateOf(route.video) }
+    // Eine GIF-Datei geht unverändert als Datei mit (läuft in Schleife); ein Video lässt sich vorher zuschneiden.
+    var gif by rememberSaveable { mutableStateOf(false) }
+    var clipStart by rememberSaveable { mutableStateOf(-1L) }
+    var clipEnd by rememberSaveable { mutableStateOf(-1L) }
+    val clip = if (clipStart >= 0 && clipEnd > clipStart) eu.threedns.meshup.files.ClipRange(clipStart, clipEnd) else null
+    var trimming by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var sending by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Feeds.MAX_IMAGES)) { uris: List<Uri> ->
         val picked = uris.firstOrNull { context.contentResolver.getType(it)?.startsWith("video/") == true }
-        if (picked != null) {
-            video = picked.toString()
+        val animated = uris.firstOrNull { eu.threedns.meshup.files.GifMedia.isGifFile(context.contentResolver.getType(it)) }
+        if (picked != null || animated != null) {
+            video = (picked ?: animated).toString()
+            gif = picked == null
+            clipStart = -1
+            clipEnd = -1
             images = emptyList()
         } else if (uris.isNotEmpty()) {
             video = null
@@ -96,6 +106,20 @@ fun FeedComposeScreen(route: FeedCompose) {
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val canPost = !sending && (text.isNotBlank() || images.isNotEmpty() || video != null)
 
+    video?.takeIf { trimming && !gif }?.let { source ->
+        eu.threedns.meshup.ui.chat.VideoTrimDialog(
+            source = Uri.parse(source),
+            initial = clip,
+            maxMs = Feeds.MAX_VIDEO_MS,
+            onDismiss = { trimming = false },
+            onDone = { range ->
+                trimming = false
+                clipStart = range?.startMs ?: -1
+                clipEnd = range?.endMs ?: -1
+            },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -105,10 +129,10 @@ fun FeedComposeScreen(route: FeedCompose) {
                     Button(
                         onClick = {
                             sending = true
-                            val clip = video
-                            if (clip != null) {
+                            val file = video
+                            if (file != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
-                                vm.send(text, emptyList(), reply, video = Uri.parse(clip), quote = quote) { }
+                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip) { }
                                 nav.back()
                             } else {
                                 vm.send(text, images.map(Uri::parse), reply, quote = quote) { ok -> if (ok) nav.back() else sending = false }
@@ -161,7 +185,12 @@ fun FeedComposeScreen(route: FeedCompose) {
                 }
                 video?.let { uri ->
                     Box(Modifier.padding(start = 56.dp, top = 8.dp)) {
-                        FeedDraftImage(uri, video = true)
+                        FeedDraftImage(uri, video = !gif)
+                        if (!gif) {
+                            androidx.compose.material3.FilledTonalButton(onClick = { trimming = true }, modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)) {
+                                Text(stringResource(if (clip != null) R.string.feed_trimmed else R.string.feed_trim))
+                            }
+                        }
                         IconButton(
                             onClick = { video = null },
                             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),

@@ -96,4 +96,6 @@
     <string name="feed_policy_everyone">Alle</string>
     <string name="feed_policy_contacts">Nur meine Kontakte</string>
     <string name="feed_policy_note">Gilt für neue Anfragen. Wer schon folgt, bleibt; einzeln entfernen unter „Follower“.</string>
+    <string name="feed_trim">Zuschneiden</string>
+    <string name="feed_trimmed">Zugeschnitten</string>
 </resources>

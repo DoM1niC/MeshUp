@@ -38,6 +38,21 @@ class MediaFiles(private val context: Context) {
     // Eindeutige Namen: eine fremde Nachricht mit gleicher ID kann so keine Datei überschreiben.
     private fun unique(messageId: String) = "${safe(messageId)}-${Crypto.randomBytes(6).toHex()}"
 
+    /** Inhalt von [uri] ganz im Speicher (etwa eine GIF-Datei für den Feed); null, wenn er größer als [max] oder nicht lesbar ist. */
+    fun readBytes(uri: Uri, max: Long): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                if (out.size() > max) return null
+            }
+            out.toByteArray()
+        }
+    }.getOrNull()
+
     fun saveThumbnail(messageId: String, bytes: ByteArray): String {
         val file = File(mediaDir, "${unique(messageId)}_thumb.jpg")
         file.writeBytes(bytes)

@@ -74,6 +74,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
+import kotlinx.coroutines.launch
 import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.MyProfile
 import eu.threedns.meshup.data.db.ChatListRow
@@ -319,11 +320,20 @@ fun FeedPostCard(
     if (emojiDialog) FeedEmojiDialog(onDismiss = { emojiDialog = false }) { emojiDialog = false; vm.react(post, it) }
 }
 
-/** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge – antippen öffnet den Player (er lädt, was noch fehlt). */
+/**
+ * Video bzw. GIF eines Beitrags. Video: Vorschaubild mit Abspielknopf und Länge – antippen öffnet den Player (er lädt, was noch
+ * fehlt). GIF: läuft in Schleife, sobald die Datei da ist; vorher das erste Bild mit „GIF“, antippen lädt sie.
+ */
 @Composable
 private fun FeedVideo(post: FeedPostEntity, title: String) {
     val nav = LocalNavigator.current
+    val container = eu.threedns.meshup.ui.nav.LocalContainer.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val fileId = post.fileId ?: return
+    val status by remember(fileId) { container.db.files().observeStatus(fileId) }.collectAsStateWithLifecycle(null)
+    val isGif = eu.threedns.meshup.files.GifMedia.isGifFile(status?.mime)
+    val ready = status?.let { it.complete || it.own } == true
+    val animation = eu.threedns.meshup.ui.chat.rememberGifDrawable(fileId.takeIf { isGif }, ready, status?.size ?: 0)
     val image = rememberLocalImage(post.mediaPath, 1280)
     val ratio = if (post.width > 0 && post.height > 0) (post.width.toFloat() / post.height).coerceIn(0.7f, 2.4f) else 16f / 9f
     Box(
@@ -333,10 +343,20 @@ private fun FeedVideo(post: FeedPostEntity, title: String) {
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
-            .clickable { nav.open(VideoPlayer(fileId, title)) },
+            .clickable {
+                if (!isGif) nav.open(VideoPlayer(fileId, title)) else if (!ready) scope.launch { runCatching { container.transfers.startDownload(fileId) } }
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (isGif) {
+            if (animation != null) {
+                eu.threedns.meshup.ui.chat.GifImage(animation, playing = true, modifier = Modifier.matchParentSize())
+            } else {
+                eu.threedns.meshup.ui.chat.GifPlayBadge()
+            }
+            return@Box
+        }
         Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
         }

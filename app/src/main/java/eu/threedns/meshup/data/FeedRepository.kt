@@ -9,7 +9,9 @@ import eu.threedns.meshup.data.db.FeedFollowState
 import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.files.ClipRange
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.GifMedia
 import eu.threedns.meshup.files.MediaCompressor
 import eu.threedns.meshup.files.MediaPreparation
 import eu.threedns.meshup.files.MediaQuality
@@ -204,15 +206,60 @@ class FeedRepository(
      * seine kbit/s, höchstens [Feeds.MAX_VIDEO_MS] – ein längeres wird auf den Anfang gekürzt) und als P2P-Datei angeboten.
      * Liefert die ID oder null (Video nicht lesbar).
      */
-    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null): String? =
-        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, quote.takeIf { reply != null }, report) }
+    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null, clip: ClipRange? = null): String? =
+        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, quote.takeIf { reply != null }, clip, report) }
 
-    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, quote: FeedRef?, report: (Float) -> Unit): String? {
+    /**
+     * Neuer eigener Beitrag bzw. Kommentar mit einem GIF: die Datei unverändert als P2P-Datei (bis [GifMedia.MAX_ANIMATED_BYTES]),
+     * mit dem ersten Bild als Vorschau – sie läuft bei den Empfängern in Schleife wie im Chat. Ist [uri] gar keine Animation
+     * (oder zu groß), geht sie als gewöhnliches Foto.
+     */
+    suspend fun postGif(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null): String? {
+        val bytes = withContext(Dispatchers.IO) { media.readBytes(uri, GifMedia.MAX_ANIMATED_BYTES) }
+        if (bytes == null || !GifMedia.looksAnimated(bytes.copyOf(minOf(bytes.size, 64)))) return post(text, listOf(uri), reply = reply, quote = quote)
+        val answered = quote.takeIf { reply != null }
+        val id = UUID.randomUUID().toString()
+        val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(uri, GifMedia.MIME) }
+        val offer = transfers().prepareOutgoing(bytes.inputStream(), "Feed_$id.gif", GifMedia.MIME, bytes.size.toLong(), Feeds.envelopeTag(id)) { }
+            .copy(thumbnail = thumb?.first, width = thumb?.second?.first ?: 0, height = thumb?.second?.second ?: 0)
+        val body = Feeds.cleanText(text)
+        val preview = linkFor(body, null)
+        val now = System.currentTimeMillis()
+        val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, answered))
+        feed.insert(
+            FeedPostEntity(
+                authorKey = myKey,
+                id = id,
+                at = now,
+                receivedAt = now,
+                sentAt = now,
+                auth = FeedAuth.encode(auth),
+                text = body,
+                mediaPath = thumb?.first?.let { media.saveThumbnail(fileName(myKey, id), it) },
+                width = offer.width,
+                height = offer.height,
+                fileId = offer.fileId.toHex(),
+                linkUrl = preview?.url,
+                linkTitle = preview?.title,
+                linkDescription = preview?.description,
+                linkImagePath = preview?.image?.let { media.saveLinkImage(fileName(myKey, id), it) },
+                replyAuthor = reply?.author,
+                replyId = reply?.id,
+                quoteAuthor = answered?.author,
+                quoteId = answered?.id,
+            ),
+        )
+        distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth), extra = listOfNotNull(reply?.author))
+        if (reply != null) commented(reply)
+        return id
+    }
+
+    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, quote: FeedRef?, requested: ClipRange?, report: (Float) -> Unit): String? {
         val onProgress = { p: Float -> report(p * 0.95f) }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
             .copy(transcode = true, audioBitrate = VideoPresets.audioBitrateKeeping(info, MediaQuality.MEDIUM))
-        val clip = VideoTrim.forStatus(null, info.durationMs, Feeds.MAX_VIDEO_MS)
+        val clip = VideoTrim.forStatus(requested, info.durationMs, Feeds.MAX_VIDEO_MS)
         val video = try {
             compressor.transcode(uri, info, plan, clip = clip, onProgress = onProgress)
         } catch (e: CancellationException) {
@@ -591,7 +638,7 @@ class FeedRepository(
         }
         val text = Feeds.cleanText(boost?.text ?: p.text)
         // Video: das Manifest merken (die Blöcke kommen P2P, kleine von selbst) – dann gibt es keine Fotos.
-        val offer = (if (boost != null) boost.file else p.file)?.takeIf { it.mime.startsWith("video/") }
+        val offer = (if (boost != null) boost.file else p.file)?.takeIf { it.mime.startsWith("video/") || GifMedia.isGifFile(it.mime) }
         val fileId = offer?.let { transfers().registerIncoming(it, Feeds.envelopeTag(p.id), autoDownload = it.size <= AUTO_DOWNLOAD_BYTES) }
         val imageBytes = (if (boost != null) boost.image else p.image)?.takeIf { fileId == null && it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 }
         if (text == null && imageBytes == null && fileId == null) return null
@@ -760,7 +807,10 @@ class FeedRepository(
         val image = withContext(Dispatchers.Default) {
             (media.read(post.mediaPath) ?: media.read(post.linkImagePath))?.let { runCatching { LinkPreviewImages.fit(it) }.getOrNull() }
         }
-        return Feeds.shareText(url) to Feeds.sharePreview(url, name, post.text, image)
+        // Ein Video (kein GIF) trägt „▶“ vor dem Text, damit die Karte im Chat es zu erkennen gibt.
+        val isVideo = post.fileId?.let { db.files().get(it)?.mime?.startsWith("video/") } == true
+        val text = if (isVideo) listOfNotNull("▶", post.text).joinToString(" ") else post.text
+        return Feeds.shareText(url) to Feeds.sharePreview(url, name, text, image)
     }
 
     // ---------------------------------------------------------------- Hilfen

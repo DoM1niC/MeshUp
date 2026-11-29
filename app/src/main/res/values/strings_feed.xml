@@ -97,4 +97,6 @@
     <string name="feed_policy_everyone">Everyone</string>
     <string name="feed_policy_contacts">Only my contacts</string>
     <string name="feed_policy_note">Applies to new requests. Existing followers stay; remove them one by one under Followers.</string>
+    <string name="feed_trim">Trim</string>
+    <string name="feed_trimmed">Trimmed</string>
 </resources>
