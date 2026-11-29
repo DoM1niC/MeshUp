@@ -599,6 +599,8 @@ sealed class Payload {
         val boost: FeedBoost? = null,
         /** Weitere Fotos nach [image] (zusammen höchstens data.Feeds.MAX_IMAGES; alle müssen mit in den Umschlag passen). */
         val images: List<FeedImage> = emptyList(),
+        /** Video: nur das Manifest (mit Vorschaubild, Maßen und Dauer), die Blöcke kommen P2P – wie beim Status. Dann ohne Fotos. */
+        val file: FileOffer? = null,
         /** Nur beim Weiterreichen eines Kommentars durch den Verfasser des kommentierten Beitrags: wer ihn schrieb. */
         val author: FeedAuthor? = null,
     ) : Payload()
@@ -1843,6 +1845,8 @@ data class FeedBoost(
     val height: Int = 0,
     val link: LinkPreviewInfo? = null,
     val images: List<FeedImage> = emptyList(),
+    /** Video des Originals als Manifest – die Blöcke hält, wer teilt (und der Verfasser). */
+    val file: FileOffer? = null,
 )
 
 @Serializable

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -83,6 +83,21 @@ fun FeedThreadScreen(author: String, id: String) {
     val target = post?.let { Feeds.target(it) } ?: FeedRef(author, id)
     val replies by remember(target) { vm.replies(target.author, target.id) }.collectAsStateWithLifecycle(emptyList())
     var comment by rememberSaveable { mutableStateOf("") }
+    // Neuer Kommentar (eben abgeschickt oder gerade eingetroffen, während das Ende zu sehen ist): dorthin rollen.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var known by remember(target) { mutableStateOf(-1) }
+    var scrollToOwn by remember { mutableStateOf(false) }
+    LaunchedEffect(replies.size) {
+        val grew = known in 0 until replies.size
+        known = replies.size
+        if (!grew) return@LaunchedEffect
+        val atEnd = !listState.canScrollForward
+        if (scrollToOwn || atEnd) {
+            scrollToOwn = false
+            // Beitrag und Überschrift stehen vor den Kommentaren.
+            listState.animateScrollToItem(replies.lastIndex + 2)
+        }
+    }
     var sending by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -91,42 +106,6 @@ fun FeedThreadScreen(author: String, id: String) {
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.feed_back)) } },
                 title = { Text(stringResource(R.string.feed_thread_title)) },
             )
-        },
-        bottomBar = {
-            if (post != null) {
-                Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    TextField(
-                        value = comment,
-                        onValueChange = { comment = it.take(Feeds.MAX_TEXT) },
-                        placeholder = { Text(stringResource(R.string.feed_comment_hint)) },
-                        modifier = Modifier.weight(1f),
-                        maxLines = 5,
-                        shape = RoundedCornerShape(28.dp),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                    )
-                    Spacer(Modifier.padding(start = 8.dp))
-                    FilledIconButton(
-                        onClick = {
-                            sending = true
-                            vm.send(comment, emptyList(), target) { ok ->
-                                sending = false
-                                if (ok) comment = ""
-                            }
-                        },
-                        enabled = !sending && comment.isNotBlank(),
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.feed_post)) }
-                }
-            }
         },
     ) { padding ->
         if (post == null) {
@@ -147,8 +126,11 @@ fun FeedThreadScreen(author: String, id: String) {
             }
             return@Scaffold
         }
+        // Wie im Chat: Liste und Eingabefeld teilen sich den Platz über der Tastatur – das Feld sitzt direkt auf ihr.
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -174,6 +156,40 @@ fun FeedThreadScreen(author: String, id: String) {
             items(replies, key = { it.authorKey + "/" + it.id }) { reply ->
                 FeedPostCard(reply, vm, profile, contacts, comment = true)
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            TextField(
+                value = comment,
+                onValueChange = { comment = it.take(Feeds.MAX_TEXT) },
+                placeholder = { Text(stringResource(R.string.feed_comment_hint)) },
+                modifier = Modifier.weight(1f),
+                maxLines = 5,
+                shape = RoundedCornerShape(28.dp),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+            Spacer(Modifier.padding(start = 8.dp))
+            FilledIconButton(
+                onClick = {
+                    sending = true
+                    scrollToOwn = true
+                    vm.send(comment, emptyList(), target) { ok ->
+                        sending = false
+                        if (ok) comment = "" else scrollToOwn = false
+                    }
+                },
+                enabled = !sending && comment.isNotBlank(),
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.feed_post)) }
+        }
         }
     }
 }

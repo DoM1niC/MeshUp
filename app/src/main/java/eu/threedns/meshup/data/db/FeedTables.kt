@@ -62,6 +62,9 @@ data class FeedPostEntity(
     val moreMedia: String? = null,
     val reactions: String? = null,
     val myReaction: String? = null,
+    /** Video (seit DB 58): P2P-Datei (FileEntity), [mediaPath] ist dann ihr Vorschaubild, [durationMs] die Länge. */
+    val fileId: String? = null,
+    @ColumnInfo(defaultValue = "0") val durationMs: Int = 0,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -181,6 +184,10 @@ interface FeedDao {
             "(authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id)",
     )
     suspend fun bumpReplies(author: String, id: String, delta: Int)
+
+    /** Wie viele Beiträge (auch geteilte Abbilder) das Video [fileId] zeigen – erst mit dem letzten geht die Datei. */
+    @Query("SELECT COUNT(*) FROM feed_posts WHERE fileId = :fileId")
+    suspend fun countByFile(fileId: String): Int
 
     /** Alles, was [via] weitergereicht hat. */
     @Query("SELECT * FROM feed_posts WHERE via = :via")

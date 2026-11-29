@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -76,13 +77,23 @@ fun FeedComposeScreen(route: FeedCompose) {
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
     var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
     var images by rememberSaveable { mutableStateOf(listOfNotNull(route.image)) }
+    // Ein Video statt Fotos: wird beim Posten wie ein Videostatus umgewandelt.
+    var video by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var sending by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Feeds.MAX_IMAGES)) { uris: List<Uri> ->
-        images = (images + uris.map { it.toString() }).distinct().take(Feeds.MAX_IMAGES)
+        val picked = uris.firstOrNull { context.contentResolver.getType(it)?.startsWith("video/") == true }
+        if (picked != null) {
+            video = picked.toString()
+            images = emptyList()
+        } else if (uris.isNotEmpty()) {
+            video = null
+            images = (images + uris.map { it.toString() }).distinct().take(Feeds.MAX_IMAGES)
+        }
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty())
+    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty() || video != null)
 
     Scaffold(
         topBar = {
@@ -93,7 +104,14 @@ fun FeedComposeScreen(route: FeedCompose) {
                     Button(
                         onClick = {
                             sending = true
-                            vm.send(text, images.map(Uri::parse), reply) { ok -> if (ok) nav.back() else sending = false }
+                            val clip = video
+                            if (clip != null) {
+                                // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
+                                vm.send(text, emptyList(), reply, video = Uri.parse(clip)) { }
+                                nav.back()
+                            } else {
+                                vm.send(text, images.map(Uri::parse), reply) { ok -> if (ok) nav.back() else sending = false }
+                            }
                         },
                         enabled = canPost,
                         modifier = Modifier.padding(end = 12.dp),
@@ -102,7 +120,7 @@ fun FeedComposeScreen(route: FeedCompose) {
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 if (reply != null) {
                     val to = FeedLists.person(reply.author, vm.myKey, profile, contacts)
@@ -140,6 +158,15 @@ fun FeedComposeScreen(route: FeedCompose) {
                         ) { Icon(Icons.Filled.Close, stringResource(R.string.feed_remove_photo), tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                 }
+                video?.let { uri ->
+                    Box(Modifier.padding(start = 56.dp, top = 8.dp)) {
+                        FeedDraftImage(uri, video = true)
+                        IconButton(
+                            onClick = { video = null },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+                        ) { Icon(Icons.Filled.Close, stringResource(R.string.feed_remove_photo), tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
                 if (reply == null) {
                     Text(
                         stringResource(R.string.feed_compose_note),
@@ -151,8 +178,8 @@ fun FeedComposeScreen(route: FeedCompose) {
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    enabled = !sending && images.size < Feeds.MAX_IMAGES,
+                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                    enabled = !sending && images.size < Feeds.MAX_IMAGES && video == null,
                 ) {
                     Icon(Icons.Outlined.Image, stringResource(R.string.feed_add_photo))
                 }
@@ -170,12 +197,25 @@ fun FeedComposeScreen(route: FeedCompose) {
 
 /** Vorschau des gewählten Fotos (Galerie-URI bzw. Datei aus einem Chat). */
 @Composable
-private fun FeedDraftImage(uri: String) {
+private fun FeedDraftImage(uri: String, video: Boolean = false) {
     val container = LocalContainer.current
     var bitmap by remember(uri) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(uri) {
         bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { container.media.loadForCrop(Uri.parse(uri)) }.getOrNull()
+            runCatching {
+                if (video) {
+                    // Ein Bild vom Anfang des Videos.
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(container.app, Uri.parse(uri))
+                        retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 1080, 1080)
+                    } finally {
+                        retriever.release()
+                    }
+                } else {
+                    container.media.loadForCrop(Uri.parse(uri))
+                }
+            }.getOrNull()
         }?.asImageBitmap()
     }
     val shape = RoundedCornerShape(16.dp)

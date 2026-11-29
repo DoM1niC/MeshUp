@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.MeshSegmentedTabs
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.settingsItemSurface
@@ -120,7 +120,7 @@ fun FeedPeopleScreen() {
                             if (shown == 1) {
                                 Box {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }
-                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_remove_follower)) }, onClick = { menu = false; vm.removeFollower(key) })
                                     }
                                 }

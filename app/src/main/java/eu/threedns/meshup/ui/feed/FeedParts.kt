@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -84,6 +84,7 @@ import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
 import eu.threedns.meshup.ui.chat.ReactionBar
 import eu.threedns.meshup.ui.components.Avatar
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.FeedCompose
@@ -91,6 +92,7 @@ import eu.threedns.meshup.ui.nav.FeedProfile
 import eu.threedns.meshup.ui.nav.FeedThread
 import eu.threedns.meshup.ui.nav.ImageViewer
 import eu.threedns.meshup.ui.nav.LocalNavigator
+import eu.threedns.meshup.ui.nav.VideoPlayer
 
 private val LINK = Regex("https?://[^\\s<>\"]+")
 
@@ -178,7 +180,7 @@ fun FeedPostCard(
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.feed_share_chat)) }, onClick = { menu = false; share = true })
                     if (mine && !post.isBoost && post.likes > 0) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
@@ -191,10 +193,10 @@ fun FeedPostCard(
             post.text?.let {
                 Text(feedText(it), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
-            FeedImages(post, author.name)
+            if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }
         }
-        FeedReactionChips(post, canReact = post.targetAuthor != vm.myKey) { vm.react(post, it) }
+        FeedReactionChips(post) { vm.react(post, it) }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             if (!comment) {
@@ -205,10 +207,7 @@ fun FeedPostCard(
                     FeedAction(Icons.Outlined.Repeat, stringResource(R.string.feed_boost), 0, muted) { confirmBoost = true }
                 }
             }
-            if (post.targetAuthor == vm.myKey) {
-                // Eigene Beiträge: nur die Zahl – antippen zeigt, wer reagiert hat.
-                FeedAction(Icons.Outlined.FavoriteBorder, stringResource(R.string.feed_liked_by), post.likes, muted) { if (post.likes > 0 && mine && !post.isBoost) likers = true }
-            } else {
+            run {
                 // Tippen: Herz setzen bzw. die eigene Reaktion zurücknehmen; lange drücken: die Schnellleiste mit weiteren Emoji.
                 Box {
                     FeedAction(
@@ -265,6 +264,39 @@ fun FeedPostCard(
     if (emojiDialog) FeedEmojiDialog(onDismiss = { emojiDialog = false }) { emojiDialog = false; vm.react(post, it) }
 }
 
+/** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge – antippen öffnet den Player (er lädt, was noch fehlt). */
+@Composable
+private fun FeedVideo(post: FeedPostEntity, title: String) {
+    val nav = LocalNavigator.current
+    val fileId = post.fileId ?: return
+    val image = rememberLocalImage(post.mediaPath, 1280)
+    val ratio = if (post.width > 0 && post.height > 0) (post.width.toFloat() / post.height).coerceIn(0.7f, 2.4f) else 16f / 9f
+    Box(
+        Modifier
+            .padding(top = 10.dp)
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black)
+            .clickable { nav.open(VideoPlayer(fileId, title)) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        Box(Modifier.size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, stringResource(R.string.feed_play_video), tint = Color.White, modifier = Modifier.size(34.dp))
+        }
+        if (post.durationMs > 0) {
+            val seconds = post.durationMs / 1000
+            Text(
+                "%d:%02d".format(seconds / 60, seconds % 60),
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
 /** Fotos eines Beitrags: eins groß, zwei nebeneinander, drei bzw. vier im Raster – antippen öffnet das Bild. */
 @Composable
 private fun FeedImages(post: FeedPostEntity, title: String) {
@@ -302,7 +334,7 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
 /** Reaktionen je Emoji als Chips unter dem Beitrag; die eigene ist hervorgehoben, antippen setzt sie bzw. nimmt sie zurück. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedReactionChips(post: FeedPostEntity, canReact: Boolean, onPick: (String) -> Unit) {
+private fun FeedReactionChips(post: FeedPostEntity, onPick: (String) -> Unit) {
     val counts = remember(post.reactions) { Feeds.decodeReactions(post.reactions) }
     // Nur Herzen: Die Zahl am Herz genügt.
     if (counts.isEmpty() || counts.size == 1 && counts[0].first == Feeds.DEFAULT_REACTION) return
@@ -313,7 +345,7 @@ private fun FeedReactionChips(post: FeedPostEntity, canReact: Boolean, onPick: (
                 Modifier
                     .clip(CircleShape)
                     .background(if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-                    .then(if (canReact) Modifier.clickable { onPick(emoji) } else Modifier)
+                    .clickable { onPick(emoji) }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

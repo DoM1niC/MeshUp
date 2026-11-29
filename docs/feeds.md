@@ -1,7 +1,7 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 57 (Migration 56 → 57), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (Migrationen 56 → 57 → 58), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. Bisher nur in der Android-App; Computer/Web und die Anbindung an ActivityPub (Mastodon & Co.)
 folgen, siehe [Was noch fehlt](#was-noch-fehlt).
 
@@ -11,16 +11,16 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Daten](#daten-db-57) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Daten](#daten-db-58) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
 | Teil | Was es ist |
 |---|---|
-| Beitrag | Text (bis 2000 Zeichen), bis zu vier Fotos, Linkvorschau zum ersten Link. Bleibt, bis der Verfasser ihn löscht |
+| Beitrag | Text (bis 2000 Zeichen), bis zu vier Fotos oder ein Video, Linkvorschau zum ersten Link. Bleibt, bis der Verfasser ihn löscht |
 | Folgen | Anfrage an ein Konto; dessen Hauptgerät bestätigt und liefert die letzten 20 Beiträge nach |
 | Kommentar | Beitrag mit Verweis auf einen anderen; der Verfasser des kommentierten Beitrags reicht ihn an seine Follower weiter |
-| Reaktion | ein Emoji je Konto und Beitrag, nur an den Verfasser; der verteilt die Zahlen, nicht die Namen |
+| Reaktion | ein Emoji je Konto und Beitrag – auch am eigenen –, nur an den Verfasser; der verteilt die Zahlen, nicht die Namen |
 | Geteilter Beitrag | Abbild eines fremden Beitrags im eigenen Feed („… hat geteilt“) |
 
 In der App steht der Feed im Reiter „Aktuelles“ neben dem Status (Schalter „Status · Feed“). Das Profil eines Kontakts hat die
@@ -44,6 +44,11 @@ Je Richtung gewinnt die Änderung mit der späteren Uhr (`at`), egal in welcher 
 `FeedPost` geht an alle Follower und – als eigener – an die anderen eigenen Geräte. Alle Fotos müssen mit in den Umschlag passen
 (768 KB): zusammen höchstens 640 KB, bei vier Fotos also 160 KB je Foto; sie werden dafür verkleinert wie Chat-Fotos. Die
 Linkvorschau erzeugt der Verfasser vor dem Verteilen (wie an Nachrichten), sofern Linkvorschauen eingeschaltet sind.
+
+**Videos** werden wie ein Videostatus umgewandelt (mittlere Qualität, der Ton behält seine kbit/s, höchstens 3 Minuten – ein
+längeres wird auf den Anfang gekürzt) und reisen als Manifest (`FeedPost.file`, mit Vorschaubild, Maßen und Dauer); die Blöcke
+kommen P2P, bis 30 MB von selbst, sonst beim Abspielen. Ein geteiltes Video hält auch bereit, wer es teilt – teilen lässt es
+sich deshalb erst, wenn es hier ganz geladen ist. Ein Beitrag hat Fotos oder ein Video, nicht beides.
 
 Angenommen wird ein Beitrag nur von Konten, denen man folgt (`Feeds.classify`). Die Zeit ist die Uhr des Verfassers, höchstens
 die Empfangszeit. `FeedDelete` löscht eigene Beiträge bei allen Followern. Feed-Umschläge (`feed:<id>`) wecken niemanden per
@@ -84,11 +89,11 @@ Eigene Beiträge und ihr Löschen gehen im Abgleich (`Payload.Own`) an die ander
 eigene Reaktion. Follower, Reaktionen anderer und Kommentare kommen an alle Geräte des Kontos; jedes zählt selbst. Bestätigen,
 Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nur das Hauptgerät.
 
-## Daten (DB 57)
+## Daten (DB 58)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
 | `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr |
 
@@ -105,7 +110,7 @@ Nachliefern, Weiterreichen von Kommentaren und das Verteilen der Zahlen macht nu
 ## Was noch fehlt
 
 - Computer/Web (Anzeige und Posten), Benachrichtigungen (neuer Follower, Kommentar, Reaktion), Erwähnungen.
-- Videos, Umfragen, Bearbeiten; Aufräumen alter Beiträge; Feed im Backup und in der Kopplungsdatei eines neuen Geräts.
+- Video zuschneiden vor dem Posten, Umfragen, Bearbeiten; Aufräumen alter Beiträge; Feed im Backup und in der Kopplungsdatei eines neuen Geräts.
 - Signaturen des Verfassers; Einstellung „Wer darf mir folgen“.
 - Seite hinter `https://meshup.3xd.eu/p/…` für Empfänger ohne MeshUp.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren

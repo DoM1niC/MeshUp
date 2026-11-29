@@ -14,8 +14,8 @@
     <string name="feed_post">Posten</string>
     <string name="feed_compose_hint">Schreib etwas …</string>
     <string name="feed_comment_hint">Kommentar schreiben …</string>
-    <string name="feed_add_photo">Foto hinzufügen</string>
-    <string name="feed_remove_photo">Foto entfernen</string>
+    <string name="feed_add_photo">Fotos oder Video hinzufügen</string>
+    <string name="feed_remove_photo">Entfernen</string>
     <string name="feed_compose_note">Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen.</string>
     <string name="feed_post_failed">Der Beitrag konnte nicht gesendet werden.</string>
     <string name="feed_back">Zurück</string>
@@ -66,4 +66,5 @@
     <string name="feed_reply_to">Kommentar zu einem Beitrag von %1$s</string>
     <string name="feed_react">Reagieren</string>
     <string name="feed_react_hint">Beliebiges Emoji</string>
+    <string name="feed_play_video">Video abspielen</string>
 </resources>

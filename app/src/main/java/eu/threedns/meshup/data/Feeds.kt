@@ -35,6 +35,12 @@ object Feeds {
     /** Größe, die ein Foto höchstens haben darf, wenn [count] Fotos in den Beitrag sollen. */
     fun imageLimit(count: Int): Int = IMAGE_BUDGET / count.coerceIn(1, MAX_IMAGES)
 
+    /** Höchstlänge eines Videos im Feed; ein längeres wird wie beim Status auf den Anfang gekürzt. */
+    const val MAX_VIDEO_MS = 3 * 60_000L
+
+    /** Länge empfangener Videos höchstens (Angabe des Absenders) – Spielraum für spätere Versionen. */
+    const val MAX_RECEIVED_VIDEO_MS = MAX_VIDEO_MS * 2
+
     /** Reaktion ohne Angabe: das Herz. */
     const val DEFAULT_REACTION = "❤️"
 
@@ -120,7 +126,7 @@ object Feeds {
     /** Hat der Beitrag etwas zu zeigen? Ein geteilter braucht den Inhalt des Originals, sonst Text oder Bild. */
     fun hasContent(p: Payload.FeedPost): Boolean {
         val b = p.boost
-        return if (b != null) !b.text.isNullOrBlank() || b.image != null else !p.text.isNullOrBlank() || p.image != null
+        return if (b != null) !b.text.isNullOrBlank() || b.image != null || b.file != null else !p.text.isNullOrBlank() || p.image != null || p.file != null
     }
 
     /** Darf [key] der neue Stand „folgt mir (nicht)“ mit Uhr [at] ersetzen, wenn zuletzt [knownAt] galt? Die spätere Änderung gewinnt. */

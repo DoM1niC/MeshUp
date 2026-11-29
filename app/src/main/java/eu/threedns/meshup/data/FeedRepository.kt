@@ -2,15 +2,25 @@ package eu.threedns.meshup.data
 
 import android.net.Uri
 import android.util.Log
+import eu.threedns.meshup.crypto.hexToBytes
+import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.FeedFollowState
 import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
+import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.files.MediaCompressor
+import eu.threedns.meshup.files.MediaPreparation
+import eu.threedns.meshup.files.MediaQuality
+import eu.threedns.meshup.files.PreparationProgress
+import eu.threedns.meshup.files.VideoPresets
+import eu.threedns.meshup.files.VideoTrim
 import eu.threedns.meshup.mesh.protocol.Codec
 import eu.threedns.meshup.mesh.protocol.FeedAuthor
 import eu.threedns.meshup.mesh.protocol.FeedBoost
 import eu.threedns.meshup.mesh.protocol.FeedImage
+import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.FeedReactionCount
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
@@ -18,6 +28,7 @@ import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.net.LinkPreviewFetcher
 import eu.threedns.meshup.net.LinkPreviewImages
 import eu.threedns.meshup.net.firstUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,6 +63,10 @@ class FeedRepository(
     private val outbox: Outbox,
     private val media: MediaFiles,
     private val scope: CoroutineScope,
+    private val compressor: MediaCompressor,
+    /** Videos umwandeln unter dem Vordergrunddienst, mit Fortschritt und „Abbrechen“ – wie beim Status. */
+    private val prep: MediaPreparation,
+    private val transfers: () -> FileTransfers,
 ) {
     private val feed = db.feed()
     private val contacts = db.contacts()
@@ -141,6 +156,90 @@ class FeedRepository(
         return id
     }
 
+    /**
+     * Neuer eigener Beitrag bzw. Kommentar mit einem Video: umgewandelt wie ein Videostatus (mittlere Qualität, der Ton behält
+     * seine kbit/s, höchstens [Feeds.MAX_VIDEO_MS] – ein längeres wird auf den Anfang gekürzt) und als P2P-Datei angeboten.
+     * Liefert die ID oder null (Video nicht lesbar).
+     */
+    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null): String? =
+        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, report) }
+
+    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, report: (Float) -> Unit): String? {
+        val onProgress = { p: Float -> report(p * 0.95f) }
+        val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
+        val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
+            .copy(transcode = true, audioBitrate = VideoPresets.audioBitrateKeeping(info, MediaQuality.MEDIUM))
+        val clip = VideoTrim.forStatus(null, info.durationMs, Feeds.MAX_VIDEO_MS)
+        val video = try {
+            compressor.transcode(uri, info, plan, clip = clip, onProgress = onProgress)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Hardware-Decoder gescheitert, versuche Software-Decoder: ${e.message}")
+            compressor.transcode(uri, info, plan, softwareDecoder = true, clip = clip, onProgress = onProgress)
+        }
+        try {
+            val id = UUID.randomUUID().toString()
+            val fileUri = Uri.fromFile(video)
+            val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(fileUri, "video/mp4") }
+            val probed = withContext(Dispatchers.IO) { compressor.probe(fileUri) }
+            val input = withContext(Dispatchers.IO) { video.inputStream() }
+            val offer = transfers().prepareOutgoing(input, "Feed_$id.mp4", "video/mp4", video.length(), Feeds.envelopeTag(id)) {
+                report(0.95f + it * 0.05f)
+            }.copy(
+                thumbnail = thumb?.first,
+                width = probed?.width ?: plan.width,
+                height = probed?.height ?: plan.height,
+                durationMs = (probed?.durationMs ?: clip?.lengthMs ?: info.durationMs).toInt(),
+            )
+            val body = Feeds.cleanText(text)
+            val preview = linkFor(body, null)
+            val now = System.currentTimeMillis()
+            val entity = FeedPostEntity(
+                authorKey = myKey,
+                id = id,
+                at = now,
+                receivedAt = now,
+                text = body,
+                mediaPath = thumb?.first?.let { media.saveThumbnail(fileName(myKey, id), it) },
+                width = offer.width,
+                height = offer.height,
+                fileId = offer.fileId.toHex(),
+                durationMs = offer.durationMs,
+                linkUrl = preview?.url,
+                linkTitle = preview?.title,
+                linkDescription = preview?.description,
+                linkImagePath = preview?.image?.let { media.saveLinkImage(fileName(myKey, id), it) },
+                replyAuthor = reply?.author,
+                replyId = reply?.id,
+            )
+            feed.insert(entity)
+            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer), extra = listOfNotNull(reply?.author))
+            if (reply != null) commented(reply)
+            return id
+        } finally {
+            video.delete()
+        }
+    }
+
+    /** Manifest des Videos von [post] – solange die Datei hier ganz liegt (eigenes bzw. schon geladenes). */
+    private suspend fun videoOffer(post: FeedPostEntity): FileOffer? {
+        val f = db.files().get(post.fileId ?: return null)?.takeIf { it.complete } ?: return null
+        return FileOffer(
+            fileId = f.fileId.hexToBytes(),
+            name = f.name,
+            mime = f.mime,
+            size = f.size,
+            chunkSize = f.chunkSize,
+            key = f.key,
+            hashes = f.hashes,
+            thumbnail = media.read(post.mediaPath),
+            width = post.width,
+            height = post.height,
+            durationMs = post.durationMs,
+        )
+    }
+
     /** Weitere Fotos eines Beitrags ablegen (FeedPostEntity.moreMedia). */
     private fun saveMore(author: String, id: String, images: List<FeedImage>): String? = Feeds.encodeMedia(
         images.take(Feeds.MAX_IMAGES - 1).filter { it.bytes.size <= MediaFiles.MAX_IMAGE_BYTES * 2 }.mapIndexed { i, img ->
@@ -155,19 +254,23 @@ class FeedRepository(
     /** [post] im eigenen Feed teilen (bei einem schon geteilten das Original). Eigene lassen sich nicht teilen. */
     suspend fun boost(post: FeedPostEntity): String? {
         if (post.targetAuthor == myKey || post.isReply) return null
+        // Ein Video lässt sich nur teilen, wenn es hier ganz liegt – wer teilt, hält die Blöcke für seine Follower bereit.
+        val file = if (post.fileId != null) videoOffer(post) ?: return null else null
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val image = media.read(post.mediaPath)
         val more = readMore(post)
         val linkImage = media.read(post.linkImagePath)
         val name = post.boostName ?: nameOf(post.authorKey, post.authorName)
+        // Bei einem Video ist das Bild sein Vorschaubild: Es reist im Manifest, nicht als Foto.
+        val photo = image.takeIf { file == null }
         val entity = post.copy(
             authorKey = myKey,
             id = id,
             authorName = null,
             at = now,
             receivedAt = now,
-            mediaPath = image?.let { media.saveMessageImage(fileName(myKey, id), it) },
+            mediaPath = image?.let { if (file != null) media.saveThumbnail(fileName(myKey, id), it) else media.saveMessageImage(fileName(myKey, id), it) },
             moreMedia = saveMore(myKey, id, more),
             linkImagePath = linkImage?.let { media.saveLinkImage(fileName(myKey, id), it) },
             boostAuthor = post.targetAuthor,
@@ -180,7 +283,7 @@ class FeedRepository(
         val link = entity.linkUrl?.let { LinkPreviewInfo(it, entity.linkTitle, entity.linkDescription, linkImage) }
         val payload = Payload.FeedPost(
             id, now,
-            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, entity.boostAt, entity.text, image, entity.width, entity.height, link, more),
+            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, entity.boostAt, entity.text, photo, entity.width, entity.height, link, more, file),
         )
         distribute(id, payload)
         return id
@@ -222,12 +325,24 @@ class FeedRepository(
 
     /**
      * Auf [post] reagieren (bei einem geteilten am Original): [emoji] setzen bzw. – null – die eigene Reaktion zurücknehmen. Je
-     * Konto gilt eine Reaktion; eine andere ersetzt die bisherige. Eigene Beiträge nicht.
+     * Konto gilt eine Reaktion; eine andere ersetzt die bisherige. Auch am eigenen Beitrag – dann zählt dieses Gerät selbst.
      */
     suspend fun setReaction(post: FeedPostEntity, emoji: String?) {
         val target = Feeds.target(post)
-        if (target.author == myKey) return
         val reaction = emoji?.let { Feeds.reaction(it) }
+        if (target.author == myKey) {
+            val payload = lock.withLock {
+                val current = feed.get(myKey, target.id) ?: return
+                if (current.myReaction == reaction) return
+                val at = Feeds.nextAt(current.likedAt, System.currentTimeMillis())
+                feed.setLiked(myKey, target.id, reaction != null, reaction, at)
+                feed.upsertLike(FeedLikeEntity(target.id, myKey, reaction != null, at, reaction ?: Feeds.DEFAULT_REACTION))
+                Payload.FeedLike(myKey, target.id, at, reaction != null, reaction)
+            }
+            recount(target.id)
+            syncOwn(myKey, payload)
+            return
+        }
         val payload = lock.withLock {
             val current = feed.get(post.authorKey, post.id) ?: return
             if (current.myReaction == reaction) return
@@ -348,12 +463,16 @@ class FeedRepository(
         if (feed.get(author, p.id) != null) return null
         val boost = p.boost
         val text = Feeds.cleanText(boost?.text ?: p.text)
-        val imageBytes = (boost?.image ?: p.image)?.takeIf { it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 }
-        if (text == null && imageBytes == null) return null
+        // Video: das Manifest merken (die Blöcke kommen P2P, kleine von selbst) – dann gibt es keine Fotos.
+        val offer = (if (boost != null) boost.file else p.file)?.takeIf { it.mime.startsWith("video/") }
+        val fileId = offer?.let { transfers().registerIncoming(it, Feeds.envelopeTag(p.id), autoDownload = it.size <= AUTO_DOWNLOAD_BYTES) }
+        val imageBytes = (if (boost != null) boost.image else p.image)?.takeIf { fileId == null && it.size <= MediaFiles.MAX_IMAGE_BYTES * 2 }
+        if (text == null && imageBytes == null && fileId == null) return null
         // Weitere Fotos gibt es nur nach einem ersten.
         val moreMedia = if (imageBytes != null) saveMore(author, p.id, boost?.images ?: p.images) else null
         val link = Feeds.link(boost?.link ?: p.link, text)
         val mediaPath = imageBytes?.let { media.saveMessageImage(fileName(author, p.id), it) }
+            ?: offer?.takeIf { fileId != null }?.thumbnail?.takeIf { it.size <= 200 * 1024 }?.let { media.saveThumbnail(fileName(author, p.id), it) }
         val linkImagePath = link?.image?.let { media.saveLinkImage(fileName(author, p.id), it) }
         val entity = FeedPostEntity(
             authorKey = author,
@@ -363,8 +482,10 @@ class FeedRepository(
             receivedAt = now,
             text = text,
             mediaPath = mediaPath,
-            width = (boost?.width ?: p.width).coerceIn(0, 10_000),
-            height = (boost?.height ?: p.height).coerceIn(0, 10_000),
+            width = (if (fileId != null) offer.width else boost?.width ?: p.width).coerceIn(0, 10_000),
+            height = (if (fileId != null) offer.height else boost?.height ?: p.height).coerceIn(0, 10_000),
+            fileId = fileId,
+            durationMs = if (fileId != null) offer.durationMs.coerceIn(0, Feeds.MAX_RECEIVED_VIDEO_MS.toInt()) else 0,
             moreMedia = moreMedia,
             linkUrl = link?.url,
             linkTitle = link?.title,
@@ -458,6 +579,14 @@ class FeedRepository(
     suspend fun receiveOwnLike(p: Payload.FeedLike) {
         if (!Feeds.validKey(p.author) || !Feeds.validId(p.id) || p.at <= 0) return
         feed.setLiked(p.author, p.id, p.liked, if (p.liked) Feeds.reaction(p.emoji) else null, p.at)
+        // Am eigenen Beitrag zählt die eigene Reaktion wie die der anderen mit.
+        if (p.author != myKey) return
+        lock.withLock {
+            feed.get(myKey, p.id) ?: return
+            if (!Feeds.newer(p.at, feed.like(p.id, myKey)?.at ?: 0)) return
+            feed.upsertLike(FeedLikeEntity(p.id, myKey, p.liked, p.at, Feeds.reaction(p.emoji)))
+        }
+        recount(p.id)
     }
 
     // ---------------------------------------------------------------- Zählen
@@ -508,13 +637,14 @@ class FeedRepository(
     }
 
     private suspend fun payloadOf(post: FeedPostEntity): Payload.FeedPost {
-        val image = media.read(post.mediaPath)
+        val file = videoOffer(post)
+        val image = media.read(post.mediaPath).takeIf { post.fileId == null }
         val link = post.linkUrl?.let { LinkPreviewInfo(it, post.linkTitle, post.linkDescription, media.read(post.linkImagePath)) }
         if (post.isBoost) {
-            val boost = FeedBoost(post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.boostAt, post.text, image, post.width, post.height, link, readMore(post))
+            val boost = FeedBoost(post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.boostAt, post.text, image, post.width, post.height, link, readMore(post), file)
             return Payload.FeedPost(post.id, post.at, boost = boost)
         }
-        return Payload.FeedPost(post.id, post.at, post.text, image = image, width = post.width, height = post.height, link = link, images = readMore(post))
+        return Payload.FeedPost(post.id, post.at, post.text, image = image, width = post.width, height = post.height, link = link, images = readMore(post), file = file)
     }
 
     private suspend fun remove(list: List<FeedPostEntity>) {
@@ -523,6 +653,8 @@ class FeedRepository(
             media.delete(p.linkImagePath)
             Feeds.decodeMedia(p.moreMedia).forEach { media.delete(it.path) }
             feed.delete(p.authorKey, p.id)
+            // Das Video geht erst mit dem letzten Beitrag, der es zeigt (geteilte Abbilder nutzen dieselbe Datei).
+            p.fileId?.let { if (feed.countByFile(it) == 0) transfers().delete(it) }
             if (p.authorKey == myKey) {
                 feed.deleteLikes(p.id)
                 // Kommentare unter einem eigenen Beitrag gehen mit.
@@ -542,5 +674,6 @@ class FeedRepository(
         private const val MAX_REACTION_KINDS = 24
         private const val LINK_WAIT_MS = 8_000L
         private const val STATS_DELAY_MS = 3_000L
+        private const val AUTO_DOWNLOAD_BYTES = 30L * 1024 * 1024
     }
 }
