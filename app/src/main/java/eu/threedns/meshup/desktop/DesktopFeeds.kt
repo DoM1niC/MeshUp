@@ -191,13 +191,13 @@ internal object DesktopFeeds {
 
     /**
      * Änderung aus [SET_PREFS] auf [old]: nur die genannten Felder; null = `keepDays` ist keine der Wahlmöglichkeiten bzw. ein
-     * Schalter ist kein Wahrheitswert (BAD_REQUEST).
+     * Schalter ist kein Wahrheitswert (BAD_REQUEST). Was der Computer nicht kennt (etwa „Fotos in hoher Qualität“), bleibt.
      */
     fun prefsChange(request: JsonObject, old: FeedPrefs): FeedPrefs? {
         fun given(field: String) = request[field].let { it != null && it !is JsonNull }
         fun flag(field: String, now: Boolean): Boolean? = if (!given(field)) now else (request[field] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
         val keep = if (!given("keepDays")) old.keepDays else request.int("keepDays")?.takeIf { it in FeedPrefs.KEEP_CHOICES } ?: return null
-        return FeedPrefs(
+        return old.copy(
             keepDays = keep,
             autoplayVideos = flag("autoplayVideos", old.autoplayVideos) ?: return null,
             notifyFollowers = flag("notifyFollowers", old.notifyFollowers) ?: return null,

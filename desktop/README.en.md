@@ -233,7 +233,8 @@ What works:
   `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Protocol: “feed” actions
   `answerRequest` `{key, accept}`, `followLink`, `prefs`/`setPrefs`, `draft`/`saveDraft`, `block` `{key}`; `timeline` takes
   `query`, `boost` takes `comment`; `people` lists `requests`, posts carry `comment` and `video.ready`/`size`, replies carry
-  `autoplay`. Not yet on the computer: scheduled posts, polls. E2E: `tools/feed-e2e.js`, in the browser
+  `autoplay`. Not yet on the computer: scheduled posts, polls (a post with a poll shows as text), high-quality photos (the preview
+  there). E2E: `tools/feed-e2e.js`, in the browser
   `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per

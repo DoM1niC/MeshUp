@@ -106,6 +106,10 @@ class DesktopLevel64Test {
         assertEquals(old.copy(keepDays = 0, notifyMentions = false), DesktopFeeds.prefsChange(request("""{"keepDays":0,"notifyMentions":false}"""), old))
         assertEquals(old.copy(autoplayVideos = false), DesktopFeeds.prefsChange(request("""{"autoplayVideos":false,"keepDays":null}"""), old))
         assertEquals(old, DesktopFeeds.prefsChange(request("""{}"""), old))
+        // Was der Computer nicht kennt, bleibt: Eine Änderung von dort schaltet „Fotos in hoher Qualität“ nicht aus.
+        val hq = FeedPrefs.decode(FeedPrefs().encode().replace("hqPhotos=false", "hqPhotos=true"))
+        assertEquals(hq.encode().replace("notifyMentions=true", "notifyMentions=false"), DesktopFeeds.prefsChange(request("""{"notifyMentions":false}"""), hq)!!.encode())
+        assertTrue(hq.encode().contains("hqPhotos=true"))
         // Unsinn: keine der Wahlmöglichkeiten bzw. kein Wahrheitswert.
         assertNull(DesktopFeeds.prefsChange(request("""{"keepDays":7}"""), old))
         assertNull(DesktopFeeds.prefsChange(request("""{"keepDays":"viel"}"""), old))

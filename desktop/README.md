@@ -243,7 +243,7 @@ Was geht:
   Rückfrage) und **Videos in der Karte** (am Handy fertig geladen und „automatisch abspielen“ an: stumm in Schleife, bis
   20 MB; Klick → Player mit Ton). Handys mit Stufe 63: nichts davon (phonecompat.js `feedRequests`, `feedFollowLink`,
   `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Noch nicht am Computer:
-  geplante Beiträge, Umfragen. E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
+  geplante Beiträge, Umfragen (ein Beitrag mit Umfrage erscheint als Text), Fotos in hoher Qualität (dort die Vorschau). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
