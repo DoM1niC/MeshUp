@@ -552,7 +552,7 @@ class AppContainer(val app: Application) {
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
-    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers, chatLists)
+    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers, chatLists, feeds)
     val controller = MeshController(this)
 
     init {

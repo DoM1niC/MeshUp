@@ -260,6 +260,12 @@
  *  61  Textstatus schreiben wie in der App (panels.js textStatusDialog) – keine neue Anfrage, nur ein Feld: „storyPost“ mit
  *      text nimmt textScale (Schriftgröße relativ zur automatischen, 0,5–4 wie per Pinch am Handy). Ältere Handys überlesen
  *      es – „Schrift kleiner/größer“ gibt es erst ab dieser Stufe, der Status hat dort die automatische Größe
+ *  62  Feed wie in der App (feed.js, docs/feeds.md): „feed“ {action: timeline|author|post|people|send|react|boost|delete|
+ *      follow|removeFollower|mute|share|likers|seen, …} – Zeitleiste und Beiträge eines Kontos seitenweise (limit, beforeAt,
+ *      beforeId; timeline auch mit tag), ein Beitrag samt Kommentaren, Personen, Posten (text, uploads, reply, quote),
+ *      Reagieren, Im Feed teilen, Löschen, Folgen, Ausblenden, In Chat teilen (targets wie „forward“); Bilder per „feedMedia“
+ *      {image}, das Video per „fileInfo“/„fileChunk“ mit feed: "<Konto>/<ID>"; Ereignis „feed“ {new} beim Verbinden und bei
+ *      jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -269,7 +275,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 61;
+  const API_LEVEL = 62;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -311,6 +317,7 @@
   const LEVEL_52 = 'joinInvite';
   const LEVEL_53 = 'chatListOrder';
   const LEVEL_54 = 'chatFilterOrder chatFilterHide';
+  const LEVEL_62 = 'feed feedMedia';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -348,6 +355,7 @@
       ...LEVEL_52.split(' ').map((t) => [t, 52]),
       ...LEVEL_53.split(' ').map((t) => [t, 53]),
       ...LEVEL_54.split(' ').map((t) => [t, 54]),
+      ...LEVEL_62.split(' ').map((t) => [t, 62]),
     ]),
   );
 
@@ -477,6 +485,8 @@
     netModerators: 60,
     // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
     storyTextScale: 61,
+    // Feed: Leiste „Feed“ (Zeitleiste, Beiträge, Kommentare, Personen), Karte „Beitrag im Feed“ im Chat („feed“, „feedMedia“).
+    feed: 62,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

@@ -163,6 +163,8 @@ internal class DesktopApi(
     private val stickers: eu.threedns.meshup.data.StickerStore? = null,
     /** Eigene Listen der Chatliste (Stufe 45, [DesktopChatLists]); null = keine (Tests). */
     private val chatLists: eu.threedns.meshup.data.ChatLists? = null,
+    /** Feed (Stufe 62, [DesktopFeeds]); null = keiner (Tests). */
+    private val feeds: eu.threedns.meshup.data.FeedRepository? = null,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -586,6 +588,9 @@ internal class DesktopApi(
         DesktopNetBlock.SEARCH -> netSearch(session, request)
         // Stufe 46: Communitys (DesktopCommunities, community.v1).
         DesktopCommunities.REQUEST -> community(session, request)
+        // Stufe 62: Feed (DesktopFeeds) – Beiträge, Kommentare, Reaktionen, Folgen; Bilder dazu per „feedMedia“.
+        DesktopFeeds.REQUEST -> feed(session, request)
+        DesktopFeeds.MEDIA -> media(session.pathOf(request.str("image")), "image/jpeg")
         "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callResume", "callCamera", "callSignal",
         "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
@@ -3370,6 +3375,11 @@ internal class DesktopApi(
             return m.fileId ?: fail(R.string.desktop_error_file_missing)
         }
         request.str("story")?.let { id -> return stories.get(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
+        // Stufe 62: Video eines Beitrags im Feed (`feed: "<author>/<id>"`, DesktopFeeds.fileRef).
+        request.str("feed")?.let { value ->
+            val ref = DesktopFeeds.fileRef(value) ?: fail(R.string.desktop_error_file_missing)
+            return feeds?.resolve(ref.author, ref.id)?.fileId ?: fail(R.string.desktop_error_file_missing)
+        }
         fail(R.string.desktop_error_message_missing)
     }
 
@@ -4467,6 +4477,236 @@ internal class DesktopApi(
         settings.setStoryPrivacy(change.mode, DesktopStories.privacyKeys(change, stored, offered))
         DesktopStories.allowSaveOf(request)?.takeIf { it != s.storyAllowSave }?.let { settings.setStoryAllowSave(it) }
         return obj()
+    }
+
+    // ---------------------------------------------------------------- Feed (Stufe 62, DesktopFeeds)
+
+    private fun feedRepo(): eu.threedns.meshup.data.FeedRepository = feeds ?: fail(R.string.desktop_error_phone_only)
+
+    /**
+     * Ereignis „feed“ (Stufe 62): beim Verbinden und bei jeder Änderung an Beiträgen, Kommentaren, Reaktionen oder am Folgen –
+     * mit der Zahl neuer fremder Beiträge seit dem letzten Blick. Der Computer holt die offene Ansicht dann neu.
+     */
+    suspend fun pushFeed(session: Session) {
+        val f = feeds ?: return
+        // Die Zeitleiste (ein Eintrag genügt) und die Personen melden jede Änderung an den Tabellen des Feeds.
+        combine(f.observeNew(), f.observeTimeline(1), f.observePeople()) { new, _, _ -> new }
+            .paced()
+            .collect { session.send(DesktopFeeds.event(it)) }
+    }
+
+    /** Läuft im Bereich der Verknüpfung zu Ende, auch wenn der Computer die Verbindung verliert (wie in der App im App-Bereich). */
+    private suspend fun <T> feedJob(block: suspend () -> T): T = scope.async { block() }.await()
+
+    /** Namen und Bilder für den Feed wie ui.feed.FeedLists.person: ich, ein Kontakt, sonst der Name laut Beitrag bzw. die Kurz-ID. */
+    private inner class FeedFaces(val myKey: String, val contacts: Map<String, ContactEntity>) {
+        private val me = settings.profile.value
+
+        fun face(key: String, hint: String?): DesktopFeeds.Face =
+            eu.threedns.meshup.ui.feed.FeedLists.person(key, myKey, me, contacts, hint).let { DesktopFeeds.Face(it.name, it.avatarPath) }
+
+        fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject = DesktopFeeds.postJson(p, myKey, ::face, session::register)
+
+        fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
+
+        fun person(session: Session, key: String, state: eu.threedns.meshup.data.db.FeedPersonEntity?): JsonObject =
+            DesktopFeeds.personJson(key, myKey, face(key, null), state, contacts[key]?.let { it.saved && !it.blocked } == true, session::register)
+    }
+
+    private suspend fun feedFaces(): FeedFaces = FeedFaces(feedRepo().myKey, repo.allContacts().first().associateBy { it.key })
+
+    /** Der Beitrag aus `author` + `post` – er selbst oder ein Abbild, mit dem ihn jemand geteilt hat. */
+    private suspend fun feedPostOf(request: JsonObject): eu.threedns.meshup.data.db.FeedPostEntity {
+        val ref = DesktopFeeds.ref(request) ?: fail(R.string.desktop_error_bad_request)
+        return feedRepo().resolve(ref.author, ref.id) ?: fail(R.string.desktop_error_message_not_found)
+    }
+
+    private suspend fun feed(session: Session, request: JsonObject): JsonObject {
+        val f = feedRepo()
+        return when (DesktopFeeds.action(request) ?: fail(R.string.desktop_error_bad_request)) {
+            DesktopFeeds.TIMELINE -> {
+                val faces = feedFaces()
+                val all = f.observeTimeline().first()
+                val (posts, more) = DesktopFeeds.page(DesktopFeeds.withTag(all, DesktopFeeds.tag(request)), DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
+                obj(
+                    "posts" to faces.posts(session, posts),
+                    "more" to more,
+                    "tags" to JsonArray(eu.threedns.meshup.data.Feeds.topTags(all.map { it.text }, DesktopFeeds.TOP_TAGS).map(::JsonPrimitive)),
+                    "new" to f.observeNew().first(),
+                )
+            }
+            DesktopFeeds.AUTHOR -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                val people = f.observePeople().first()
+                val (posts, more) = DesktopFeeds.page(f.observeByAuthor(key).first(), DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
+                val mine = key == f.myKey
+                obj(
+                    "person" to faces.person(session, key, people.firstOrNull { it.key == key }),
+                    "posts" to faces.posts(session, posts),
+                    "more" to more,
+                    "followers" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.followers(people).size else null,
+                    "following" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.following(people).size else null,
+                )
+            }
+            DesktopFeeds.POST -> {
+                val ref = DesktopFeeds.ref(request) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                // Liegt er hier nicht (gelöscht, oder ich folge dem Verfasser nicht): der Weg zu dessen Feed, wie in der App.
+                val row = f.resolve(ref.author, ref.id)
+                    ?: return obj("found" to false, "person" to faces.person(session, ref.author, f.observePeople().first().firstOrNull { it.key == ref.author }))
+                val target = eu.threedns.meshup.data.Feeds.target(row)
+                obj("found" to true, "post" to faces.post(session, row), "replies" to faces.posts(session, f.observeReplies(target.author, target.id).first()))
+            }
+            DesktopFeeds.PEOPLE -> {
+                val faces = feedFaces()
+                val people = f.observePeople().first().associateBy { it.key }
+                val lists = eu.threedns.meshup.ui.feed.FeedLists
+                fun list(keys: List<String>, byName: Boolean = true) =
+                    JsonArray((if (byName) keys.sortedBy { faces.face(it, null).name.lowercase() } else keys).map { faces.person(session, it, people[it]) })
+                obj(
+                    "following" to list(lists.following(people.values)),
+                    "followers" to list(lists.followers(people.values)),
+                    "suggestions" to list(lists.suggestions(faces.contacts.values, people, f.myKey), byName = false),
+                    "muted" to list(lists.muted(people.values)),
+                )
+            }
+            DesktopFeeds.SEND -> feedSend(request)
+            DesktopFeeds.REACT -> {
+                val row = feedPostOf(request)
+                val emoji = DesktopFeeds.reaction(request)
+                feedJob { f.setReaction(row, emoji) }
+                obj()
+            }
+            DesktopFeeds.BOOST -> {
+                val row = feedPostOf(request)
+                obj("post" to (feedJob { f.boost(row) } ?: fail(R.string.desktop_error_not_allowed)))
+            }
+            DesktopFeeds.DELETE -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
+                feedJob { f.delete(id) }
+                obj()
+            }
+            DesktopFeeds.FOLLOW -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val follow = request.bool("follow") != false
+                feedJob { if (follow) f.follow(key) else f.unfollow(key) }
+                obj()
+            }
+            DesktopFeeds.REMOVE_FOLLOWER -> {
+                f.removeFollower(DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request))
+                obj()
+            }
+            DesktopFeeds.MUTE -> {
+                f.setMuted(DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request), request.bool("muted") != false)
+                obj()
+            }
+            DesktopFeeds.SHARE -> feedShare(request)
+            DesktopFeeds.LIKERS -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                obj("likers" to JsonArray(f.observeLikers(id).first().map { DesktopFeeds.likerJson(it, faces.face(it.likerKey, null), session::register) }))
+            }
+            DesktopFeeds.SEEN -> {
+                f.markSeen()
+                obj()
+            }
+            else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    /**
+     * Neuer Beitrag bzw. Kommentar vom Computer ([DesktopFeeds.SEND]) – derselbe Weg wie „Posten“ in der App
+     * (FeedRepository.post bzw. postVideo): Fotos werden verkleinert, bis alle in einen Umschlag passen; ein Video wird
+     * umgewandelt wie ein Videostatus und läuft dabei unter dem Vordergrunddienst weiter, auch wenn der Computer nicht mehr wartet.
+     */
+    private suspend fun feedSend(request: JsonObject): JsonObject {
+        val f = feedRepo()
+        val reply = DesktopFeeds.nestedRef(request, "reply")
+        val quote = DesktopFeeds.nestedRef(request, "quote")
+        if (reply == DesktopFeeds.INVALID || quote == DesktopFeeds.INVALID) fail(R.string.desktop_error_bad_request)
+        val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
+        val text = request.str("text")
+        if (uploads.isEmpty()) {
+            if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote) } ?: fail(R.string.desktop_error_send_failed)))
+        }
+        val files = ArrayList<File>()
+        var kept = false
+        try {
+            uploads.forEach { files += uploadedFile(it.id.takeIf(UPLOAD_ID::matches) ?: fail(R.string.desktop_error_upload), it.size) }
+            val first = files.first()
+            val head = withContext(Dispatchers.IO) { runCatching { head(first) }.getOrDefault(ByteArray(0)) }
+            if (DesktopStories.isVideo(uploads.first().mime, head)) {
+                // Ein Beitrag hat Fotos oder ein Video, nicht beides.
+                if (files.size > 1) fail(R.string.desktop_error_bad_request)
+                kept = true
+                return obj("post" to feedVideo(f, first, text, reply))
+            }
+            val id = try {
+                feedJob { f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Beitrag vom Computer nicht gepostet", e)
+                fail(R.string.desktop_error_image)
+            }
+            return obj("post" to (id ?: fail(R.string.desktop_error_send_failed)))
+        } finally {
+            if (!kept) files.forEach { it.parentFile?.deleteRecursively() }
+        }
+    }
+
+    /** Video-Beitrag vom Computer wie [storyVideo]: Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am Handy abgebrochen). */
+    private suspend fun feedVideo(f: eu.threedns.meshup.data.FeedRepository, file: File, text: String?, reply: eu.threedns.meshup.mesh.protocol.FeedRef?): String {
+        val posting = scope.async {
+            try {
+                f.postVideo(text, Uri.fromFile(file), reply)
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+        val id = try {
+            posting.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Die Verbindung ist weg: weiterwerfen (das Video wird trotzdem fertig); sonst wurde das Posten selbst beendet.
+            currentCoroutineContext().ensureActive()
+            fail(R.string.desktop_error_send_failed)
+        } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message)
+        } catch (e: Exception) {
+            Log.w(TAG, "Video-Beitrag vom Computer nicht gepostet", e)
+            fail(R.string.desktop_error_send_failed)
+        }
+        return id ?: fail(R.string.desktop_error_video)
+    }
+
+    /**
+     * Beitrag in Chats teilen ([DesktopFeeds.SHARE]) wie „In Chat teilen“ der App: eine gewöhnliche Nachricht, deren Text nur der
+     * Link ist, mit Linkvorschau (FeedRepository.shareMessage). Ziele aus „forwardTargets“ – wer noch keinen Chat hat, bekommt
+     * ihn; wie in der App nicht in Broadcast-Listen, verlassene Chats und Chats unter einem Pseudonym (der Link nennt das Konto).
+     */
+    private suspend fun feedShare(request: JsonObject): JsonObject {
+        val f = feedRepo()
+        val row = feedPostOf(request)
+        val picker = forwardPicker("")
+        val resolved = PickerSources.resolve(repo, db, DesktopProtocol.forwardIds(targetsOf(request), picker.all.map { it.id }), picker.all)
+        val (text, link) = f.shareMessage(row)
+        var sent = 0
+        var skipped = 0
+        for (id in resolved.conversations) {
+            val c = repo.getConversation(id)
+            if (c == null || c.locked || !c.active || c.selfKey != null || c.type == ConversationType.BROADCAST) {
+                skipped++
+                continue
+            }
+            val ok = runCatching { repo.sendText(id, text, link = link, latePreview = false, keepDraft = true) }
+                .onFailure { Log.w(TAG, "Beitrag nicht in den Chat geteilt", it) }
+                .getOrNull() != null
+            if (ok) sent++ else skipped++
+        }
+        return DesktopProtocol.forwardResult(sent, skipped, null, sent, resolved.failed)
     }
 
     /** Foto richtig gedreht (EXIF bzw. HEIF), auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */

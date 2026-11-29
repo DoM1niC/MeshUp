@@ -409,13 +409,18 @@ import kotlinx.serialization.json.JsonPrimitive
  * 61. Textstatus schreiben wie in der App (panels.js textStatusDialog): „storyPost“ mit `text` nimmt `textScale` (Schriftgröße relativ zur
  *     automatischen, wie per Pinch im Editor; [eu.threedns.meshup.data.Stories.textScale] begrenzt sie). Keine neue Anfrage;
  *     ältere Computer schicken keine – dann die automatische Größe (phonecompat.js, `storyTextScale`).
+ * 62. Feed am Computer wie in der App ([DesktopFeeds], docs/feeds.md): `{t: "feed", action, …}` mit timeline, author, post,
+ *     people, send, react, boost, delete, follow, removeFollower, mute, share, likers, seen (Felder dort); Bilder der Beiträge
+ *     per `{t: "feedMedia", image}`, das Video eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`;
+ *     Ereignis „feed“ {new} beim Verbinden und bei jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge
+ *     im Chat bleiben Link und Linkvorschau (phonecompat.js, `feed`).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 61
+    const val API_LEVEL = 62
     const val VERSION = 1
     const val CALLS = 1
 

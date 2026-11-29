@@ -1,0 +1,1155 @@
+'use strict';
+/* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
+   forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
+   overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren */
+
+/*
+ * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
+ * Leiste links mit der Zeitleiste, darüber „Was gibt's Neues?“ und die Hashtag-Chips; Seiten für einen Beitrag mit
+ * Kommentaren, den Feed eines Kontos, die Personen und einen Hashtag; „Neuer Beitrag“ als Dialog (Text, bis zu vier Fotos
+ * oder ein Video – per Auswahl, Ablegen oder Einfügen). Der Computer hält nichts selbst: Jede Seite fragt das Handy
+ * (Anfrage „feed“, DesktopFeeds.kt), das Ereignis „feed“ sagt, wann sie neu zu holen ist. Regeln ohne Oberfläche in
+ * feedlogic.js (MeshFeed).
+ *
+ * Im Chat wird aus einer Nachricht, deren Link ein geteilter Beitrag ist, die Karte „Beitrag im Feed“ (feedShareEl, app.js
+ * bubbleEl) – ein Klick öffnet den Beitrag hier.
+ */
+
+const FEED = {
+  /** Seiten über der Zeitleiste: {kind: 'thread', author, id} | {kind: 'profile', key} | {kind: 'people'} | {kind: 'tag', tag}. */
+  stack: [],
+  /** Neue fremde Beiträge seit dem letzten Blick (Punkt an der Leiste). */
+  fresh: 0,
+  /** Gewählter Hashtag-Chip über der Zeitleiste. */
+  tag: null,
+  /** Daten je Seite (Schlüssel feedPageKey) – die Antwort des Handys, dazu sig (zum Vergleichen) und loading/error. */
+  views: new Map(),
+  /** Reiter der Personen-Seite: 0 Folge ich, 1 Follower, 2 Kontakte, 3 Ausgeblendete; null = noch nicht gewählt. */
+  peopleTab: null,
+  /** Entwürfe der Kommentare je Beitrag: {text, answering}. */
+  drafts: new Map(),
+  /** Nach dem nächsten Zeichnen ans Ende der Kommentare rollen (eigener Kommentar abgeschickt). */
+  scrollEnd: null,
+  /** Läuft gerade „Mehr laden“ (Schlüssel der Seite)? */
+  more: null,
+  /** Hochladen eines neuen Beitrags (0…1) bzw. null. */
+  upload: null,
+};
+
+const FEED_TIMELINE = Object.freeze({ kind: 'timeline' });
+
+function feedPage() {
+  return FEED.stack[FEED.stack.length - 1] || FEED_TIMELINE;
+}
+
+function feedPageKey(page) {
+  if (page.kind === 'thread') return `thread:${page.author}/${page.id}`;
+  if (page.kind === 'profile') return `profile:${page.key}`;
+  if (page.kind === 'tag') return `tag:${page.tag}`;
+  if (page.kind === 'people') return 'people';
+  return `timeline:${FEED.tag || ''}`;
+}
+
+/** Bereich „Feed“ öffnen (nav.js showSection): immer zuerst die Zeitleiste. */
+function showFeed() {
+  closeFloating();
+  FEED.stack = [];
+  S.sideMode = 'feed';
+  renderSidebar();
+  loadFeedPage();
+}
+
+/** Offen ist eine Seite über der Zeitleiste (Esc führt zurück, app.js). */
+function feedPageOpen() {
+  return S.sideMode === 'feed' && FEED.stack.length > 0;
+}
+
+function openFeedPage(page) {
+  closeFloating();
+  const top = feedPage();
+  if (S.sideMode !== 'feed' || feedPageKey(top) !== feedPageKey(page)) FEED.stack.push(page);
+  S.sideMode = 'feed';
+  renderSidebar();
+  loadFeedPage();
+}
+
+function closeFeedPage() {
+  // „Ausgeblendete“ ist eine eigene Liste ohne Reiter – Zurück führt erst zu den Reitern (wie in der App).
+  if (feedPage().kind === 'people' && FEED.peopleTab === 3) {
+    FEED.peopleTab = 0;
+    renderSidebar();
+    return;
+  }
+  FEED.stack.pop();
+  renderSidebar();
+  loadFeedPage();
+}
+
+/** Beitrag im Feed öffnen – auch aus dem Chat (Karte „Beitrag im Feed“). */
+function openFeedPost(author, id) {
+  openFeedPage({ kind: 'thread', author, id });
+}
+
+function openFeedProfile(key) {
+  openFeedPage({ kind: 'profile', key });
+}
+
+function openFeedTag(tag) {
+  openFeedPage({ kind: 'tag', tag });
+}
+
+/** Anfrage „feed“ ans Handy. */
+function feedRpc(action, params = {}) {
+  return api.rpc('feed', { action, ...params });
+}
+
+/** Ereignis „feed“ vom Handy: Zahl der neuen Beiträge, und die offene Seite neu holen. */
+function onFeedEvent(m) {
+  FEED.fresh = Number(m.new) || 0;
+  if (S.sideMode === 'feed') whenShown('feed', () => S.sideMode === 'feed' && loadFeedPage({ quiet: true }));
+  else refreshRail();
+}
+
+/** Was eine Seite vom Handy braucht. */
+function feedRequest(page, loaded = 0) {
+  const limit = MeshFeed.refreshLimit(loaded);
+  if (page.kind === 'thread') return ['post', { author: page.author, post: page.id }];
+  if (page.kind === 'profile') return ['author', { key: page.key, limit }];
+  if (page.kind === 'people') return ['people', {}];
+  if (page.kind === 'tag') return ['timeline', { tag: page.tag, limit }];
+  return ['timeline', { limit, ...(FEED.tag ? { tag: FEED.tag } : {}) }];
+}
+
+/**
+ * Die offene Seite vom Handy holen und – nur wenn sich etwas geändert hat – neu zeichnen. quiet: ohne Meldung, wenn es nicht
+ * geht (Auffrischen nach einem Ereignis).
+ */
+async function loadFeedPage({ quiet = false } = {}) {
+  if (!S.app?.connected || !canUse('feed')) return;
+  const page = feedPage();
+  const key = feedPageKey(page);
+  const old = FEED.views.get(key);
+  const [action, params] = feedRequest(page, old?.posts?.length || 0);
+  try {
+    const r = await feedRpc(action, params);
+    const sig = JSON.stringify(r);
+    const changed = sig !== old?.sig;
+    FEED.views.set(key, { ...r, sig, error: null });
+    // Die Zeitleiste ist angesehen, sobald sie hier steht (wie in der App): Der Punkt geht aus, auch am Handy.
+    if (page.kind === 'timeline' && S.sideMode === 'feed' && !pageHidden()) markFeedSeen(r.new);
+    if (changed && S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
+  } catch (e) {
+    if (!old) {
+      FEED.views.set(key, { error: errorText(e) });
+      if (S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
+    } else if (!quiet) {
+      toast(errorText(e));
+    }
+  }
+}
+
+function markFeedSeen(count) {
+  if (!(count > 0) && !(FEED.fresh > 0)) return;
+  FEED.fresh = 0;
+  refreshRail();
+  feedRpc('seen').catch(() => {});
+}
+
+/** Weitere Beiträge hinter den geladenen (Zeitleiste, Hashtag, Feed eines Kontos). */
+async function loadMoreFeed() {
+  const page = feedPage();
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  if (!view?.more || !view.posts?.length || FEED.more === key) return;
+  FEED.more = key;
+  try {
+    const [action, params] = feedRequest(page);
+    const r = await feedRpc(action, { ...params, limit: MeshFeed.PAGE, ...MeshFeed.cursorOf(view.posts) });
+    const now = FEED.views.get(key);
+    if (now) FEED.views.set(key, { ...now, posts: MeshFeed.mergePage(now.posts, r.posts), more: !!r.more, sig: '' });
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    FEED.more = null;
+    if (S.sideMode === 'feed' && feedPageKey(feedPage()) === key) renderSidebar();
+  }
+}
+
+/** Einen Beitrag in allen geladenen Seiten ersetzen (sofort sichtbar, bis das Handy den Stand schickt). */
+function patchFeedPost(next) {
+  const key = MeshFeed.keyOf(next);
+  const swap = (p) => (p && MeshFeed.keyOf(p) === key ? next : p);
+  for (const [k, v] of FEED.views) {
+    if (v.posts) FEED.views.set(k, { ...v, posts: v.posts.map(swap), sig: '' });
+    else if (v.post) FEED.views.set(k, { ...v, post: swap(v.post), replies: (v.replies || []).map(swap), sig: '' });
+  }
+  if (S.sideMode === 'feed') renderSidebar();
+}
+
+// ------------------------------------------------------------------ Bilder und Videos
+
+function loadFeedImage(id, opts = {}) {
+  return cachedMedia(`feed:${id}`, () => fetchMedia('feedMedia', { image: id }), opts);
+}
+
+/** Bild eines Beitrags in box, sobald es (gleich) zu sehen ist. */
+function feedImageInto(box, id) {
+  if (!id) return;
+  lazyImage(box, `feed:${id}`, () => loadFeedImage(id, { urgent: false }), (url) => {
+    const img = h('img', { alt: '' });
+    setImageSource(img, url);
+    box.prepend(img);
+  });
+}
+
+async function feedImageBytes(id) {
+  await loadFeedImage(id);
+  const blob = MEDIA.cache.peek(`feed:${id}`)?.blob;
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  if (api.mediaCachedBytes) return api.mediaCachedBytes('feedMedia', { image: id });
+  throw new Error(t('photo_unavailable'));
+}
+
+/** Einträge für die Vollbildansicht (media.js openViewer mit custom): die Fotos eines Beitrags zum Durchblättern. */
+function feedViewerItems(p) {
+  const who = MeshFeed.head(p);
+  return (p.images || []).map((img, i) => ({
+    id: `feed:${img.id}`,
+    custom: {
+      title: who.name,
+      time: who.at,
+      load: () => loadFeedImage(img.id),
+      save: async () => api.saveBytes(await feedImageBytes(img.id), `MeshUp-Feed-${p.id.slice(0, 8)}-${i + 1}.jpg`),
+      copy: async () => api.copyImage(await pngBytes(await feedImageBytes(img.id))),
+    },
+  }));
+}
+
+/** Video eines Beitrags für die Vollbildansicht: lädt vom Handy; liegt es dort noch nicht ganz, wird es angestoßen und nachgefragt. */
+function feedVideoView(p) {
+  const wrap = h('div', { class: 'feed-video-view' }, h('div', { class: 'v-msg' }, h('div', { class: 'spinner' })));
+  let tries = 0;
+  const load = () => {
+    api.mediaFile(MeshFeed.fileRef(p), `MeshUp-Feed-${p.id.slice(0, 8)}.mp4`)
+      .then(({ url }) => {
+        if (!wrap.isConnected) return;
+        wrap.replaceChildren(h('video', { class: 'v-custom', src: url, controls: true, autoplay: true, playsinline: true }));
+      })
+      .catch((e) => {
+        if (!wrap.isConnected) return;
+        // Das Handy hat das Video selbst noch nicht ganz (große kommen erst beim Abspielen): Es lädt jetzt – gleich noch einmal.
+        if (tries++ < 40) {
+          setChildren(wrap, h('div', { class: 'v-msg' }, h('div', { class: 'spinner' }), h('div', {}, tries > 1 ? t('feed_video_loading') : '')));
+          setTimeout(() => wrap.isConnected && load(), 3000);
+          return;
+        }
+        setChildren(wrap, h('div', { class: 'v-msg' }, errorText(e)));
+      });
+  };
+  // Erst laden, wenn die Ansicht steht (isConnected).
+  queueMicrotask(load);
+  return wrap;
+}
+
+function openFeedVideo(p) {
+  const who = MeshFeed.head(p);
+  const item = { id: `feedvideo:${MeshFeed.keyOf(p)}`, custom: { title: who.name, time: who.at, video: () => feedVideoView(p) } };
+  openViewer(item.id, { items: () => [item] });
+}
+
+/** Fotos eines Beitrags: eins groß, zwei nebeneinander, drei bzw. vier im Raster – ein Klick öffnet die Vollbildansicht. */
+function feedImagesEl(p) {
+  const images = (p.images || []).slice(0, MeshFeed.MAX_IMAGES);
+  if (!images.length) return null;
+  const items = feedViewerItems(p);
+  return h(
+    'div',
+    { class: `feed-media grid-${MeshFeed.gridKind(images.length)}` },
+    images.map((img, i) => {
+      const tile = h('button', {
+        class: 'feed-tile',
+        type: 'button',
+        title: t('feed_open_photo'),
+        'aria-label': t('feed_open_photo'),
+        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h)) } : null,
+        onclick: (e) => {
+          e.stopPropagation();
+          openViewer(items[i].id, { items: () => items });
+        },
+      });
+      feedImageInto(tile, img.id);
+      return tile;
+    }),
+  );
+}
+
+/** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge. */
+function feedVideoEl(p) {
+  const v = p.video;
+  const box = h(
+    'button',
+    {
+      class: 'feed-media feed-video',
+      type: 'button',
+      title: t('feed_play_video'),
+      'aria-label': t('feed_play_video'),
+      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9)) },
+      onclick: (e) => {
+        e.stopPropagation();
+        openFeedVideo(p);
+      },
+    },
+    h('span', { class: 'feed-play' }, icon('play')),
+    v.ms > 0 ? h('span', { class: 'feed-duration' }, MeshFeed.videoTime(v.ms)) : null,
+  );
+  feedImageInto(box, v.thumbId);
+  return box;
+}
+
+/** Linkvorschau an einem Beitrag: eingelassene Karte wie im Chat. */
+function feedLinkEl(link) {
+  let host = link.url;
+  try {
+    host = new URL(link.url).hostname.replace(/^www\./, '');
+  } catch {
+    // dann die Adresse selbst
+  }
+  const slot = link.imageId ? h('div', { class: 'lc-img' }) : null;
+  if (slot) feedImageInto(slot, link.imageId);
+  return h(
+    'a',
+    {
+      class: 'link-card feed-link',
+      href: '#',
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        api.openExternal(link.url);
+      },
+    },
+    slot,
+    h('div', { class: 'lc-body' }, link.title ? h('div', { class: 'lc-title' }, link.title) : null, link.description ? h('div', { class: 'lc-desc' }, link.description) : null, h('div', { class: 'lc-host' }, host)),
+  );
+}
+
+/** Text eines Beitrags mit anklickbaren Links und Hashtags. */
+function feedTextEl(text) {
+  return h(
+    'div',
+    { class: 'feed-text' },
+    MeshFeed.textParts(text).map((part) => {
+      if (part.url) {
+        return h('a', { href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); api.openExternal(part.url); } }, part.text);
+      }
+      if (part.tag) {
+        return h('a', { href: '#', class: 'feed-tag', 'data-tag': part.tag, onclick: (e) => { e.preventDefault(); e.stopPropagation(); openFeedTag(part.tag); } }, part.text);
+      }
+      return part.text;
+    }),
+  );
+}
+
+// ------------------------------------------------------------------ Beitragskarte
+
+/** Reaktion setzen bzw. zurücknehmen (emoji null): sofort sichtbar, das Handy schickt danach den Stand. */
+function feedReact(p, emoji) {
+  if (emoji) emojiUsed(emoji);
+  if ((p.myReaction || null) === (emoji || null)) return;
+  patchFeedPost(MeshFeed.withReaction(p, emoji));
+  feedRpc('react', { author: p.author, post: p.id, emoji: emoji || null }).catch((e) => {
+    toast(errorText(e));
+    loadFeedPage({ quiet: true });
+  });
+}
+
+/** Schnellauswahl wie im Chat: sechs Emoji, „+“ öffnet die ganze Auswahl. */
+function openFeedReactions(p, anchor) {
+  closeFloating();
+  const mine = p.myReaction || null;
+  const pop = h(
+    'div',
+    { class: 'popover feed-reactions-pop' },
+    QUICK.map((emoji) =>
+      h(
+        'button',
+        {
+          class: emoji === mine ? 'mine' : '',
+          title: emoji === mine ? t('remove_reaction') : t('react'),
+          onclick: () => {
+            closeFloating();
+            feedReact(p, MeshFeed.toggleReaction(p, emoji));
+          },
+        },
+        emoji,
+      ),
+    ),
+    h(
+      'button',
+      {
+        class: 'more',
+        title: t('emoji_more'),
+        'aria-label': t('emoji_more'),
+        onclick: (e) => {
+          e.stopPropagation();
+          openEmojiPanel({ anchor, current: mine, onPick: (emoji) => feedReact(p, MeshFeed.toggleReaction(p, emoji)) });
+        },
+      },
+      icon('add'),
+    ),
+  );
+  placeNear(pop, anchor, true);
+}
+
+function feedReactionChips(p) {
+  const chips = MeshFeed.reactionChips(p);
+  if (!chips.length) return null;
+  return h(
+    'div',
+    { class: 'reactions feed-chips', role: 'group', 'aria-label': t('reactions') },
+    chips.map((r) =>
+      h(
+        'button',
+        {
+          class: `reaction${r.mine ? ' mine' : ''}`,
+          type: 'button',
+          title: r.mine ? t('remove_reaction') : t('react_with', { emoji: r.emoji }),
+          'aria-pressed': String(r.mine),
+          onclick: (e) => {
+            e.stopPropagation();
+            feedReact(p, MeshFeed.toggleReaction(p, r.emoji));
+          },
+        },
+        h('span', { class: 'r-emoji' }, r.emoji),
+        h('span', { class: 'r-count' }, String(r.count)),
+      ),
+    ),
+  );
+}
+
+/** „In Chat teilen“: Auswahl wie beim Weiterleiten – der Beitrag geht als Nachricht mit Karte in die Chats. */
+function feedShareDialog(p) {
+  forwardDialog(null, {
+    title: t('feed_share_title'),
+    send: (targets) => feedRpc('share', { author: p.author, post: p.id, targets }),
+    done: (r) => (r.sent > 0 ? (r.skipped || r.failed?.length ? t('feed_share_partial', { sent: r.sent }) : t('feed_share_done')) : t('feed_share_failed')),
+  });
+}
+
+function feedBoostDialog(p) {
+  dialog({
+    title: t('feed_boost_confirm'),
+    confirm: t('feed_boost'),
+    onConfirm: () =>
+      feedRpc('boost', { author: p.author, post: p.id })
+        .then(() => toast(t('feed_boosted')))
+        .catch((e) => toast(errorText(e))),
+  });
+}
+
+function feedDeleteDialog(p) {
+  dialog({
+    title: t('feed_delete_confirm'),
+    confirm: t('feed_delete'),
+    danger: true,
+    onConfirm: () =>
+      feedRpc('delete', { post: p.id })
+        .then(() => {
+          // Der offene Beitrag ist weg: zurück, statt „liegt hier nicht vor“.
+          const top = feedPage();
+          if (top.kind === 'thread' && top.author === p.author && top.id === p.id) closeFeedPage();
+        })
+        .catch((e) => toast(errorText(e))),
+  });
+}
+
+function feedMute(key, muted) {
+  feedRpc('mute', { key, muted })
+    .then(() => {
+      if (muted) toast(t('feed_muted_done'));
+      loadFeedPage({ quiet: true });
+    })
+    .catch((e) => toast(errorText(e)));
+}
+
+/** Wer auf meinen Beitrag reagiert hat. */
+async function feedLikersDialog(p) {
+  try {
+    const r = await feedRpc('likers', { post: p.id });
+    const rows = (r.likers || []).map((l) =>
+      h(
+        'button',
+        { class: 'feed-person-row', type: 'button', onclick: () => { overlay.remove(); openFeedProfile(l.key); } },
+        avatar(l.avatarId, 40, l.name, l.key),
+        h('span', { class: 'feed-row-name' }, l.name),
+        h('span', { class: 'feed-liker-emoji' }, l.emoji),
+      ),
+    );
+    const overlay = simpleDialog(t('feed_liked_by'), rows.length ? rows : [h('div', { class: 'empty-list' }, t('feed_no_reactions'))]);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+function openFeedPostMenu(p, anchor, comment) {
+  closeFloating();
+  const item = (label, onClick, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); onClick(); } }, label);
+  const menu = h(
+    'div',
+    { class: 'menu feed-menu' },
+    item(t('feed_share_chat'), () => feedShareDialog(p)),
+    p.mine && !p.boost && p.likes > 0 ? item(t('feed_liked_by'), () => feedLikersDialog(p)) : null,
+    p.mine ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
+    // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
+    !comment && !p.mine ? item(t('feed_mute', { name: p.name }), () => feedMute(p.author, true)) : null,
+  );
+  placeNear(menu, anchor, false);
+}
+
+/**
+ * Ein Beitrag als Karte: Kopf (wer, wann, bei einem geteilten „… hat geteilt“), Text, Fotos bzw. Video, Linkkarte, Reaktionen
+ * und die Leiste mit Kommentieren, Im Feed teilen, Gefällt mir und In Chat teilen. open: Klick auf die Karte öffnet die
+ * Unterhaltung (null = schon dort). comment: schlichter, als Kommentar unter einem Beitrag (onReply = „Antworten“, quote =
+ * Bezug auf einen anderen Kommentar). inProfile: im Feed des Verfassers – Bild und Name führen dann nirgendwohin.
+ */
+function feedCard(p, { open = null, comment = false, inProfile = false, quote = null, onReply = null } = {}) {
+  const who = MeshFeed.head(p);
+  const action = (iconName, label, count, onClick, cls = '') => {
+    const b = h('button', { class: `feed-action${cls ? ` ${cls}` : ''}`, type: 'button', title: label, 'aria-label': label }, icon(iconName), count > 0 ? h('span', {}, String(count)) : null);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      onClick(b);
+    };
+    return b;
+  };
+  const heart = action(p.myReaction ? 'heart' : 'heartOutline', t(p.myReaction ? 'feed_unlike' : 'feed_like'), p.likes, () => feedReact(p, MeshFeed.heartReaction(p)), p.myReaction ? 'feed-heart on' : 'feed-heart');
+  // Wie „lange drücken“ in der App: Rechtsklick aufs Herz öffnet die Schnellauswahl.
+  heart.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openFeedReactions(p, heart);
+  };
+  const card = h(
+    'article',
+    { class: `feed-card${comment ? ' comment' : ''}${open ? ' clickable' : ''}`, 'data-post': MeshFeed.keyOf(p) },
+    p.boost ? h('div', { class: 'feed-boosted' }, icon('repeat'), h('span', {}, p.mine ? t('feed_boosted_by_me') : t('feed_boosted_by', { name: p.name }))) : null,
+    h(
+      'div',
+      { class: 'feed-head' },
+      h(
+        'button',
+        {
+          class: 'feed-person',
+          type: 'button',
+          disabled: inProfile,
+          onclick: (e) => {
+            e.stopPropagation();
+            openFeedProfile(who.key);
+          },
+        },
+        avatar(who.avatarId, comment ? 32 : 40, who.name, who.key),
+        h('span', { class: 'feed-who' }, h('span', { class: 'feed-name' }, who.name), h('span', { class: 'feed-time' }, chatTime(who.at))),
+      ),
+      h('button', { class: 'icon-btn feed-more', type: 'button', title: t('feed_more'), 'aria-label': t('feed_more'), onclick: (e) => { e.stopPropagation(); openFeedPostMenu(p, e.currentTarget, comment); } }, icon('more')),
+    ),
+    h(
+      'div',
+      { class: 'feed-body' },
+      quote ? h('div', { class: 'feed-quote' }, h('div', { class: 'feed-quote-name' }, quote.name), quote.text ? h('div', { class: 'feed-quote-text' }, quote.text) : null) : null,
+      p.text ? feedTextEl(p.text) : null,
+      p.video ? feedVideoEl(p) : feedImagesEl(p),
+      p.link ? feedLinkEl(p.link) : null,
+    ),
+    feedReactionChips(p),
+    h(
+      'div',
+      { class: 'feed-actions' },
+      comment ? null : action('chat', t('feed_comment'), p.replies, () => (open ? open() : document.getElementById('feed-comment')?.focus())),
+      !comment && p.canBoost ? action('repeat', t('feed_boost'), 0, () => feedBoostDialog(p)) : null,
+      heart,
+      action('addReaction', t('feed_react'), 0, (b) => openFeedReactions(p, b), 'feed-react'),
+      h('span', { class: 'feed-space' }),
+      onReply ? h('button', { class: 'feed-reply', type: 'button', onclick: (e) => { e.stopPropagation(); onReply(); } }, t('feed_reply')) : null,
+      comment ? null : action('send', t('feed_share_chat'), 0, () => feedShareDialog(p), 'feed-share'),
+    ),
+  );
+  if (open) {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('a, button, .feed-media') || String(window.getSelection() || '').trim()) return;
+      open();
+    });
+  }
+  return card;
+}
+
+// ------------------------------------------------------------------ Seiten
+
+/** Liste der offenen Seite; die Stelle bleibt beim Neuzeichnen stehen (gleiche Seite), neue Seiten beginnen oben. */
+function feedListEl(key, cls, ...children) {
+  const old = document.getElementById('feed-list');
+  const top = old && old.dataset.page === key ? old.scrollTop : 0;
+  const list = h('div', { class: `chat-list feed-list ${cls}`, id: 'feed-list', 'data-page': key, onscroll: () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 600) loadMoreFeed(); } }, ...children);
+  const end = FEED.scrollEnd === key;
+  if (end) FEED.scrollEnd = null;
+  queueMicrotask(() => {
+    list.scrollTop = end ? list.scrollHeight : top;
+  });
+  return list;
+}
+
+function feedLoadingEl(view) {
+  if (view?.error) return h('div', { class: 'empty-list feed-error' }, view.error);
+  return h('div', { class: 'empty-list' }, h('div', { class: 'spinner center' }));
+}
+
+function feedMoreEl(view, key) {
+  if (!view?.more) return null;
+  return h('button', { class: 'pill feed-more-btn', type: 'button', disabled: FEED.more === key, onclick: () => loadMoreFeed() }, FEED.more === key ? t('feed_loading') : t('feed_load_more'));
+}
+
+function feedPostCards(posts, opts = {}) {
+  return posts.map((p) => feedCard(p, { open: () => openFeedPost(p.author, p.id), ...opts }));
+}
+
+/** Seitenleiste des Bereichs (app.js renderSidebar). */
+function feedSidebar() {
+  // Wer gerade einen Kommentar tippt, tippt nach dem Neuzeichnen (neuer Stand vom Handy) dort weiter.
+  const typing = document.activeElement?.id === 'feed-comment' ? document.activeElement : null;
+  if (typing) {
+    const caret = [typing.selectionStart, typing.selectionEnd];
+    queueMicrotask(() => {
+      const input = document.getElementById('feed-comment');
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(...caret);
+    });
+  }
+  const page = feedPage();
+  if (page.kind === 'thread') return feedThreadEls(page);
+  if (page.kind === 'profile') return feedProfileEls(page);
+  if (page.kind === 'people') return feedPeopleEls();
+  if (page.kind === 'tag') return feedTagEls(page);
+  return feedTimelineEls();
+}
+
+/** Die Zeitleiste: oben „Was gibt's Neues?“ und der Weg zu den Personen, darunter die Hashtag-Chips und die Beiträge. */
+function feedTimelineEls() {
+  const key = feedPageKey(FEED_TIMELINE);
+  const view = FEED.views.get(key);
+  const me = S.profile;
+  const composeRow = h(
+    'div',
+    { class: 'feed-compose-row' },
+    h('button', { class: 'feed-me', type: 'button', title: t('feed_my_posts'), 'aria-label': t('feed_my_posts'), disabled: !me?.key, onclick: () => openFeedProfile(me.key) }, avatar(me?.avatarId, 44, me?.name, me?.key)),
+    h('button', { class: 'feed-prompt', type: 'button', onclick: () => openFeedCompose() }, t('feed_compose_prompt')),
+  );
+  const chips = MeshFeed.tagChips(view?.tags, FEED.tag);
+  const setTag = (tag) => {
+    FEED.tag = FEED.tag === tag ? null : tag;
+    renderSidebar();
+    loadFeedPage();
+  };
+  const filters = chips.length
+    ? h(
+        'div',
+        { class: 'filters feed-tags', role: 'toolbar', 'aria-label': t('feed_tags') },
+        chips.map((tag) => h('button', { class: `chip${tag === FEED.tag ? ' on' : ''}`, type: 'button', 'aria-pressed': String(tag === FEED.tag), 'data-tag': tag, onclick: () => setTag(tag) }, tag === FEED.tag ? icon('check', 'chip-icon') : null, h('span', {}, `#${tag}`))),
+      )
+    : null;
+  let body;
+  if (!view?.posts) {
+    body = [feedLoadingEl(view)];
+  } else if (!view.posts.length) {
+    body = [
+      FEED.tag
+        ? h('div', { class: 'empty-list' }, t('feed_tag_empty'))
+        : h('div', { class: 'feed-empty' }, h('b', {}, t('feed_empty_title')), h('span', {}, t('feed_empty_text')), h('button', { class: 'pill', type: 'button', onclick: () => openFeedPage({ kind: 'people' }) }, t('feed_find_people'))),
+    ];
+  } else {
+    body = [...feedPostCards(view.posts), feedMoreEl(view, key)];
+  }
+  return [
+    sectionHead(
+      t('feed_title'),
+      h('button', { class: 'icon-btn feed-people-btn', title: t('feed_people'), 'aria-label': t('feed_people'), onclick: () => openFeedPage({ kind: 'people' }) }, icon('group')),
+      h('button', { class: 'icon-btn feed-new', title: t('feed_new_post'), 'aria-label': t('feed_new_post'), onclick: () => openFeedCompose() }, icon('addCircle')),
+    ),
+    feedListEl(key, 'feed-timeline', composeRow, filters, ...body),
+  ];
+}
+
+/** Beiträge der eigenen Zeitleiste mit einem Hashtag. */
+function feedTagEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  const body = !view?.posts ? [feedLoadingEl(view)] : view.posts.length ? [...feedPostCards(view.posts), feedMoreEl(view, key)] : [h('div', { class: 'empty-list' }, t('feed_tag_empty'))];
+  return [subHead(`#${page.tag}`, () => closeFeedPage()), feedListEl(key, 'feed-tag-page', ...body)];
+}
+
+function feedFollowButton(person, onDone = null) {
+  const state = MeshFeed.followState(person);
+  const follow = state === 'none';
+  return h(
+    'button',
+    {
+      class: `pill feed-follow ${state}`,
+      type: 'button',
+      'data-follow': state,
+      title: follow ? t('feed_follow') : t('feed_unfollow'),
+      onclick: (e) => {
+        e.stopPropagation();
+        feedRpc('follow', { key: person.key, follow })
+          .then(() => (onDone ? onDone() : loadFeedPage({ quiet: true })))
+          .catch((err) => toast(errorText(err)));
+      },
+    },
+    t(state === 'none' ? 'feed_follow' : state === 'requested' ? 'feed_requested' : 'feed_following'),
+  );
+}
+
+/** Feed eines Kontos: Kopf mit Bild, Name und „Folgen“ (beim eigenen: Follower und der Weg zu den Personen), darunter seine Beiträge. */
+function feedProfileEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  if (!view?.person) return [subHead(t('feed_title'), () => closeFeedPage()), feedListEl(key, 'feed-profile', feedLoadingEl(view))];
+  const person = view.person;
+  const me = person.mine;
+  const sub = me ? t('feed_profile_counts', { followers: view.followers || 0, following: view.following || 0 }) : person.follower ? t('feed_follows_you') : null;
+  const hero = h(
+    'div',
+    { class: 'feed-hero' },
+    h('div', { class: 'feed-hero-top' }, avatar(person.avatarId, 72, person.name, person.key), h('div', { class: 'feed-hero-text' }, h('h2', {}, person.name), sub ? h('span', {}, sub) : null)),
+    me
+      ? h(
+          'div',
+          { class: 'feed-hero-actions' },
+          h('button', { class: 'pill wide', type: 'button', onclick: () => openFeedPage({ kind: 'people' }) }, t('feed_people')),
+          h('button', { class: 'pill wide primary', type: 'button', onclick: () => openFeedCompose() }, t('feed_new_post')),
+        )
+      : h(
+          'div',
+          { class: 'feed-hero-actions column' },
+          feedFollowButton(person),
+          // Seine Beiträge aus der eigenen Zeitleiste nehmen bzw. wieder zeigen – hier im Profil bleiben sie sichtbar.
+          h('button', { class: 'feed-text-btn', type: 'button', onclick: () => feedMute(person.key, !person.muted) }, t(person.muted ? 'feed_unmute_long' : 'feed_mute_long')),
+          person.contact ? h('button', { class: 'feed-text-btn', type: 'button', onclick: () => feedOpenChat(person.key) }, t('feed_open_chat')) : null,
+        ),
+  );
+  const posts = view.posts || [];
+  return [
+    subHead(t('feed_title'), () => closeFeedPage()),
+    feedListEl(
+      key,
+      'feed-profile',
+      hero,
+      h('div', { class: 'list-label' }, t('feed_profile_posts')),
+      posts.length ? null : h('div', { class: 'feed-none' }, t(me || person.following ? 'feed_profile_empty' : 'feed_profile_empty_follow')),
+      ...feedPostCards(posts, { inProfile: true }),
+      feedMoreEl(view, key),
+    ),
+  ];
+}
+
+/** Aus dem Feed in den Chat mit einem Kontakt (wie „Profil öffnen“ der App – hier der Chat, dessen Kopf zur Info führt). */
+async function feedOpenChat(key) {
+  try {
+    const r = await api.rpc('startChat', { key });
+    if (r?.chat) openChat(r.chat);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Personen: wem ich folge, wer mir folgt, Kontakte als Vorschläge; „Ausgeblendete“ aus dem Menü ⋮. */
+function feedPeopleEls() {
+  const view = FEED.views.get('people');
+  if (!view?.following) return [subHead(t('feed_people'), () => closeFeedPage()), feedListEl('people', 'feed-people', feedLoadingEl(view))];
+  // Wer noch niemandem folgt, landet gleich bei den Kontakten; danach bleibt der Reiter stehen.
+  if (FEED.peopleTab == null) FEED.peopleTab = view.following.length ? 0 : 2;
+  const tab = FEED.peopleTab;
+  const list = [view.following, view.followers, view.suggestions, view.muted][tab] || [];
+  const setTab = (i) => {
+    FEED.peopleTab = i;
+    renderSidebar();
+  };
+  const more = h('button', {
+    class: 'icon-btn',
+    title: t('feed_more'),
+    'aria-label': t('feed_more'),
+    onclick: (e) => {
+      e.stopPropagation();
+      closeFloating();
+      placeNear(h('div', { class: 'menu feed-menu' }, h('button', { onclick: () => { closeFloating(); setTab(3); } }, t('feed_muted_title'))), e.currentTarget, false);
+    },
+  }, icon('more'));
+  const head = subHead(t(tab === 3 ? 'feed_muted_title' : 'feed_people'), () => closeFeedPage());
+  if (tab !== 3) head.append(h('span', { class: 'feed-space' }), more);
+  const tabs = tab === 3
+    ? null
+    : h(
+        'div',
+        { class: 'seg-buttons feed-tabs', role: 'radiogroup', 'aria-label': t('feed_people') },
+        ['feed_tab_following', 'feed_tab_followers', 'feed_tab_contacts'].map((label, i) =>
+          h('button', { type: 'button', role: 'radio', 'aria-checked': String(tab === i), class: tab === i ? 'on' : '', onclick: () => setTab(i) }, h('span', {}, t(label))),
+        ),
+      );
+  const row = (p) =>
+    h(
+      'div',
+      { class: 'feed-person-row', 'data-key': p.key, role: 'button', tabindex: '0', onclick: () => openFeedProfile(p.key) },
+      avatar(p.avatarId, 44, p.name, p.key),
+      h('span', { class: 'feed-row-name' }, h('span', {}, p.name), p.follower && tab !== 1 ? h('small', {}, t('feed_follows_you')) : null),
+      tab === 3
+        ? h('button', { class: 'pill outline', type: 'button', onclick: (e) => { e.stopPropagation(); feedMute(p.key, false); } }, t('feed_unmute'))
+        : feedFollowButton(p),
+      tab === 1
+        ? h('button', {
+            class: 'icon-btn small',
+            title: t('feed_more'),
+            'aria-label': t('feed_more'),
+            onclick: (e) => {
+              e.stopPropagation();
+              closeFloating();
+              const remove = () => {
+                closeFloating();
+                feedRpc('removeFollower', { key: p.key })
+                  .then(() => loadFeedPage({ quiet: true }))
+                  .catch((err) => toast(errorText(err)));
+              };
+              placeNear(h('div', { class: 'menu feed-menu' }, h('button', { class: 'danger', onclick: remove }, t('feed_remove_follower'))), e.currentTarget, false);
+            },
+          }, icon('more'))
+        : null,
+    );
+  const empty = ['feed_people_empty_following', 'feed_people_empty_followers', 'feed_people_empty_contacts', 'feed_muted_empty'][tab];
+  return [head, tabs, feedListEl('people', `feed-people tab-${tab}`, list.length ? h('div', { class: 'feed-person-list' }, list.map(row)) : h('div', { class: 'feed-none' }, t(empty)))];
+}
+
+/** Ein Beitrag mit seinen Kommentaren; unten das Feld für einen eigenen. */
+function feedThreadEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  const head = subHead(t('feed_thread_title'), () => closeFeedPage());
+  if (!view || (!view.post && view.found !== false)) return [head, feedListEl(key, 'feed-thread', feedLoadingEl(view))];
+  if (!view.post) {
+    // Gelöscht, oder ich folge dem Verfasser nicht: Dann liegt der Beitrag hier nicht.
+    return [
+      head,
+      feedListEl(
+        key,
+        'feed-thread',
+        h(
+          'div',
+          { class: 'feed-empty feed-unavailable' },
+          h('b', {}, t('feed_unavailable')),
+          h('span', {}, t('feed_unavailable_hint')),
+          h('button', { class: 'pill', type: 'button', onclick: () => { FEED.stack.pop(); openFeedProfile(page.author); } }, t('feed_open_profile', { name: view.person?.name || '' })),
+        ),
+      ),
+    ];
+  }
+  const post = view.post;
+  const replies = view.replies || [];
+  const draft = FEED.drafts.get(key) || { text: '', answering: null };
+  const setDraft = (next) => FEED.drafts.set(key, { ...draft, ...next });
+  const target = MeshFeed.target(post);
+  const input = h('textarea', {
+    id: 'feed-comment',
+    rows: '1',
+    maxlength: String(MeshFeed.MAX_TEXT),
+    placeholder: t('feed_comment_hint'),
+    'aria-label': t('feed_comment_hint'),
+  });
+  input.value = draft.text;
+  const sendBtn = h('button', { class: 'send feed-send', type: 'button', title: t('feed_post'), 'aria-label': t('feed_post'), disabled: !draft.text.trim() }, icon('send'));
+  const grow = () => {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  };
+  input.oninput = () => {
+    draft.text = input.value;
+    FEED.drafts.set(key, draft);
+    sendBtn.disabled = !input.value.trim();
+    grow();
+  };
+  const send = async () => {
+    const text = input.value.trim();
+    if (!text || sendBtn.dataset.busy) return;
+    sendBtn.dataset.busy = '1';
+    sendBtn.disabled = true;
+    const quote = draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null;
+    try {
+      await feedRpc('send', { text, reply: target, ...(quote ? { quote } : {}) });
+      FEED.drafts.delete(key);
+      FEED.scrollEnd = key;
+      await loadFeedPage({ quiet: true });
+      if (feedPageKey(feedPage()) === key) renderSidebar();
+    } catch (e) {
+      toast(t('feed_post_failed_reason', { error: errorText(e) }));
+      delete sendBtn.dataset.busy;
+      sendBtn.disabled = false;
+    }
+  };
+  sendBtn.onclick = send;
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    } else if (e.key === 'Escape' && draft.answering) {
+      e.stopPropagation();
+      setDraft({ answering: null });
+      renderSidebar();
+    }
+  };
+  queueMicrotask(grow);
+  const answering = draft.answering
+    ? h(
+        'div',
+        { class: 'feed-answering' },
+        h('div', {}, h('b', {}, t('feed_replying_to', { name: draft.answering.name })), draft.answering.text ? h('span', {}, draft.answering.text) : null),
+        h('button', { class: 'icon-btn small', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => { setDraft({ answering: null }); renderSidebar(); } }, icon('close')),
+      )
+    : null;
+  const reply = (r) => () => {
+    FEED.drafts.set(key, { text: document.getElementById('feed-comment')?.value ?? draft.text, answering: { author: r.author, id: r.id, name: r.name, text: r.text || '' } });
+    renderSidebar();
+    queueMicrotask(() => document.getElementById('feed-comment')?.focus());
+  };
+  return [
+    head,
+    feedListEl(
+      key,
+      'feed-thread',
+      feedCard(post),
+      h('div', { class: 'list-label' }, t('feed_comments')),
+      replies.length ? null : h('div', { class: 'feed-none' }, t('feed_no_comments')),
+      ...replies.map((r) => feedCard(r, { comment: true, quote: MeshFeed.quoteOf(r, replies), onReply: reply(r) })),
+    ),
+    answering,
+    h('div', { class: 'feed-composer' }, input, sendBtn),
+  ];
+}
+
+// ------------------------------------------------------------------ Neuer Beitrag
+
+/** Vorschau einer gewählten Datei (Foto bzw. Video) mit „Entfernen“. */
+function feedDraftTile(f, onRemove) {
+  const video = /^video\//.test(f.mime || '');
+  const media = video ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' });
+  return h(
+    'div',
+    { class: `feed-draft${video ? ' video' : ''}` },
+    media,
+    video ? h('span', { class: 'feed-play small' }, icon('play')) : null,
+    h('button', { class: 'feed-draft-remove', type: 'button', title: t('feed_remove_photo'), 'aria-label': t('feed_remove_photo'), onclick: onRemove }, icon('close')),
+  );
+}
+
+/**
+ * „Neuer Beitrag“: Text, dazu bis zu vier Fotos oder ein Video – per Auswahl, Ablegen oder Einfügen (Strg+V). Fotos gehen
+ * hoch und das Handy verkleinert sie, bis alle in einen Umschlag passen; ein Video wandelt das Handy um (das dauert – der
+ * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist).
+ */
+function openFeedCompose({ files = [], text = '' } = {}) {
+  closeFloating();
+  if (!S.app?.connected) return null;
+  document.querySelector('.overlay.feed-compose-overlay')?.remove();
+  let media = { images: [], video: null };
+  let sending = false;
+  const me = S.profile;
+  const input = h('textarea', { class: 'feed-compose-text', maxlength: String(MeshFeed.MAX_TEXT), placeholder: t('feed_compose_hint'), 'aria-label': t('feed_compose_hint'), rows: '4' });
+  input.value = text.slice(0, MeshFeed.MAX_TEXT);
+  const tiles = h('div', { class: 'feed-drafts' });
+  const counter = h('span', { class: 'feed-counter' });
+  const add = h('button', { class: 'icon-btn feed-add-photo', type: 'button', title: t('feed_add_photo'), 'aria-label': t('feed_add_photo') }, icon('image'));
+  const post = h('button', { class: 'primary feed-post', type: 'button' }, t('feed_post'));
+  const cancel = h('button', { type: 'button' }, t('cancel'));
+  const dirty = () => !!input.value.trim() || media.images.length > 0 || !!media.video;
+  const close = () => overlay.remove();
+  const paint = () => {
+    const list = media.video ? [media.video] : media.images;
+    setChildren(tiles, list.map((f) => feedDraftTile(f, () => {
+      media = media.video ? { images: [], video: null } : { images: media.images.filter((x) => x !== f), video: null };
+      paint();
+    })));
+    tiles.className = `feed-drafts count-${list.length}`;
+    counter.textContent = `${input.value.length} / ${MeshFeed.MAX_TEXT}`;
+    add.disabled = sending || !!media.video || media.images.length >= MeshFeed.MAX_IMAGES;
+    post.disabled = sending || !MeshFeed.canPost(input.value, media.images.length, !!media.video);
+    post.textContent = sending ? t('feed_posting') : t('feed_post');
+  };
+  const take = (list) => {
+    const next = MeshFeed.pickMedia(media, list);
+    if (next.dropped > 0) toast(t('feed_media_limit'));
+    media = { images: next.images, video: next.video };
+    paint();
+  };
+  add.onclick = async () => {
+    try {
+      take(await api.pickFiles({ media: true }));
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  input.oninput = paint;
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !post.disabled) submit();
+  };
+  const submit = async () => {
+    if (post.disabled) return;
+    sending = true;
+    paint();
+    const body = input.value.trim();
+    const list = (media.video ? [media.video] : media.images).map((f) => ({ token: f.token, bytes: f.bytes, name: f.name, mime: f.mime, size: f.size }));
+    const video = !!media.video;
+    // Ein Video wandelt das Handy erst um – das dauert; der Dialog wartet nicht darauf.
+    if (video) {
+      close();
+      toast(t('feed_video_posting'));
+    }
+    try {
+      if (list.length) await api.feedPost({ text: body, files: list });
+      else await feedRpc('send', { text: body });
+      if (!video) close();
+      else toast(t('feed_video_posted'));
+      if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
+    } catch (e) {
+      toast(t('feed_post_failed_reason', { error: errorText(e) }));
+      sending = false;
+      if (overlay.isConnected) paint();
+    }
+  };
+  post.onclick = submit;
+  const requestClose = () => {
+    if (sending) return;
+    if (!dirty()) return close();
+    dialog({ title: t('feed_discard'), confirm: t('feed_discard_confirm'), danger: true, onConfirm: close });
+  };
+  cancel.onclick = requestClose;
+  const box = h(
+    'div',
+    { class: 'dialog feed-compose', role: 'dialog', 'aria-label': t('feed_new_post') },
+    h('div', { class: 'pick-head' }, h('h3', {}, t('feed_new_post')), h('button', { class: 'icon-btn', title: t('close'), 'aria-label': t('close'), onclick: requestClose }, icon('close'))),
+    h('div', { class: 'feed-compose-body' }, avatar(me?.avatarId, 40, me?.name, me?.key), h('div', { class: 'feed-compose-main' }, input, tiles, h('p', { class: 'feed-compose-note' }, t('feed_compose_note')))),
+    h('div', { class: 'feed-compose-foot' }, add, counter, h('span', { class: 'feed-space' }), h('div', { class: 'buttons' }, cancel, post)),
+  );
+  const overlay = h('div', { class: 'overlay feed-compose-overlay', onclick: (e) => e.target === overlay && requestClose() }, box);
+  // Escape fragt erst nach, wenn schon etwas eingegeben ist (app.js).
+  overlay.requestClose = requestClose;
+  // Einfügen (Strg+V): Bilder werden Anhänge, Text landet wie gewohnt im Feld.
+  overlay.addEventListener('paste', (e) => {
+    const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));
+    if (!images.length) return;
+    e.preventDefault();
+    fromFileList(images).then(take).catch((err) => toast(errorText(err)));
+  });
+  overlay.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    box.classList.add('dropping');
+  });
+  overlay.addEventListener('dragleave', () => box.classList.remove('dropping'));
+  overlay.addEventListener('drop', (e) => {
+    box.classList.remove('dropping');
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fromFileList(e.dataTransfer.files).then(take).catch((err) => toast(errorText(err)));
+  });
+  overlayRoot().append(overlay);
+  paint();
+  if (files.length) take(files);
+  input.focus();
+  return overlay;
+}
+
+/** Ablegen in der Zeitleiste (nicht in einem Dialog): Fotos bzw. ein Video öffnen „Neuer Beitrag“ damit. */
+function feedDropZone(target) {
+  if (S.sideMode !== 'feed' || !S.app?.connected || !canUse('feed') || !(target instanceof Element)) return null;
+  if (document.querySelector('.overlay:not(.leaving), .viewer')) return null;
+  return target.closest('#sidebar') || (!S.open && target.closest('#conversation')) || null;
+}
+
+function feedDropHint(zone) {
+  for (const el of document.querySelectorAll('.feed-drop-hint')) if (el.parentElement !== zone) el.remove();
+  if (zone && !zone.querySelector(':scope > .feed-drop-hint')) zone.append(h('div', { class: 'drop-hint status-drop-hint feed-drop-hint' }, h('div', {}, icon('gallery'), t('feed_drop'))));
+}
+
+document.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  const zone = feedDropZone(e.target);
+  feedDropHint(zone);
+  if (!zone) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) feedDropHint(null);
+});
+document.addEventListener('drop', (e) => {
+  feedDropHint(null);
+  const zone = feedDropZone(e.target);
+  if (!zone || !e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  const media = Array.from(e.dataTransfer.files).filter((f) => /^(image|video)\//.test(f.type));
+  if (!media.length) {
+    toast(t('feed_drop_none'));
+    return;
+  }
+  fromFileList(media)
+    .then((files) => files.length && openFeedCompose({ files }))
+    .catch((err) => toast(errorText(err)));
+});
+// Strg+V in der Zeitleiste (nicht in einem Eingabefeld, kein Dialog offen): eingefügtes Bild als neuer Beitrag.
+document.addEventListener('paste', (e) => {
+  if (S.sideMode !== 'feed' || !S.app?.connected || !canUse('feed')) return;
+  if (document.querySelector('.overlay:not(.leaving), .viewer')) return;
+  const el = e.target;
+  if (el instanceof Element && el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+  const images = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type));
+  if (!images.length) return;
+  e.preventDefault();
+  fromFileList(images)
+    .then((files) => files.length && openFeedCompose({ files }))
+    .catch((err) => toast(errorText(err)));
+});
+
+// ------------------------------------------------------------------ Im Chat: „Beitrag im Feed“
+
+/**
+ * Karte „Beitrag im Feed“ statt Link und Linkvorschau (app.js bubbleEl) für eine Nachricht, deren Link ein geteilter Beitrag
+ * ist (MeshFeed.shareOf): Verfasser, Text und Bild aus der Linkvorschau; ein Klick öffnet den Beitrag im Bereich „Feed“.
+ * Nur ab Stufe 62 des Handys – sonst bleibt es bei Link und Linkvorschau.
+ */
+function feedShareEl(m, ref) {
+  const link = m.link;
+  const slot = link?.hasImage ? h('div', { class: 'lc-img' }) : null;
+  const card = h(
+    'button',
+    { class: 'link-card feed-share-card', type: 'button', 'data-feed-post': `${ref.author}/${ref.id}`, title: t('feed_shared_open'), onclick: (e) => { e.stopPropagation(); openFeedPost(ref.author, ref.id); } },
+    slot,
+    h(
+      'div',
+      { class: 'lc-body' },
+      h('div', { class: 'lc-host feed-share-label' }, icon('feed'), t('feed_shared_label')),
+      link?.title ? h('div', { class: 'lc-title' }, link.title) : null,
+      link?.description ? h('div', { class: 'lc-desc' }, link.description) : null,
+      h('div', { class: 'feed-share-open' }, t('feed_shared_open')),
+    ),
+  );
+  if (slot) {
+    const key = `${m.id}#link`;
+    const show = (url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      slot.replaceChildren(img);
+    };
+    lazyImage(slot, key, () => cachedMedia(key, () => fetchMedia('media', { message: m.id, link: true }), { urgent: false }), show, { onError: () => slot.remove() });
+  }
+  return card;
+}
+
+/** Geteilter Beitrag in der Nachricht m, wenn das Handy den Feed kann – sonst null (Link und Linkvorschau wie bisher). */
+function feedShareOf(m) {
+  return canUse('feed') ? MeshFeed.shareOf(m) : null;
+}
