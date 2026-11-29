@@ -82,6 +82,7 @@ fun FeedTab(vm: FeedViewModel) {
     val topTags = remember(all) { Feeds.topTags(all.map { it.text }, 12) }
     val chips = remember(topTags, tag) { (listOfNotNull(tag) + topTags).distinct() }
     val posts = remember(all, tag) { FeedLists.withTag(all, tag) }
+    LaunchedEffect(tag) { if (tag != null) vm.loadAll() }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
@@ -135,5 +136,7 @@ fun FeedTab(vm: FeedViewModel) {
         items(posts, key = { it.authorKey + "/" + it.id }) { post ->
             FeedPostCard(post, vm, profile, contacts, onOpen = { nav.open(threadOf(post)) })
         }
+        // Am Ende angekommen: die nächste Seite nachladen.
+        item(key = "more") { LaunchedEffect(all.size) { vm.loadMore() } }
     }
 }

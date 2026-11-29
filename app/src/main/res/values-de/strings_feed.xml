@@ -83,4 +83,17 @@
     <string name="feed_unmute_long">Beiträge wieder in meinem Feed zeigen</string>
     <string name="feed_tag_empty">Keine Beiträge mit diesem Hashtag.</string>
     <string name="feed_remove_comment_confirm">Diesen Kommentar unter deinem Beitrag für dich und deine Follower entfernen?</string>
+    <string name="feed_shared_gone">Dieser Beitrag ist nicht mehr verfügbar</string>
+    <string name="feed_notif_channel">Feed</string>
+    <string name="feed_notif_channel_desc">Neue Follower, Kommentare und Reaktionen</string>
+    <string name="feed_notif_hidden">Neues in deinem Feed</string>
+    <string name="feed_notif_follow">%1$s folgt dir jetzt</string>
+    <string name="feed_notif_comment">%1$s hat deinen Beitrag kommentiert</string>
+    <string name="feed_notif_answer">%1$s hat auf deinen Kommentar geantwortet</string>
+    <string name="feed_notif_mention">%1$s hat dich in einem Beitrag erwähnt</string>
+    <string name="feed_notif_reaction">%1$s reagiert mit %2$s</string>
+    <string name="feed_policy_title">Wer darf mir folgen</string>
+    <string name="feed_policy_everyone">Alle</string>
+    <string name="feed_policy_contacts">Nur meine Kontakte</string>
+    <string name="feed_policy_note">Gilt für neue Anfragen. Wer schon folgt, bleibt; einzeln entfernen unter „Follower“.</string>
 </resources>

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -64,7 +65,28 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     private fun <T> stateOf(flow: Flow<T>, initial: T): StateFlow<T> = flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
     /** Die Zeitleiste; null = die Datenbank hat noch nicht geantwortet. */
-    val timeline: StateFlow<List<FeedPostEntity>?> = stateOf(repo.observeTimeline(), null)
+    private val limit = kotlinx.coroutines.flow.MutableStateFlow(eu.threedns.meshup.data.FeedRepository.TIMELINE_PAGE)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val timeline: StateFlow<List<FeedPostEntity>?> = stateOf(limit.flatMapLatest { repo.observeTimeline(it) }, null)
+
+    /** Ende der Liste erreicht: die nächste Seite dazu (bis zur Obergrenze). */
+    fun loadMore() {
+        val shown = timeline.value?.size ?: return
+        if (shown >= limit.value && limit.value < eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT) {
+            limit.value = (limit.value + eu.threedns.meshup.data.FeedRepository.TIMELINE_PAGE).coerceAtMost(eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT)
+        }
+    }
+
+    /** Filter nach Hashtag: Er soll die ganze Zeitleiste durchsuchen, nicht nur die geladenen Seiten. */
+    fun loadAll() {
+        limit.value = eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT
+    }
+
+    /** Wer mir folgen darf (FeedRepository.FOLLOW_EVERYONE bzw. FOLLOW_CONTACTS). */
+    val followPolicy: StateFlow<Int> = repo.followPolicy
+
+    fun setFollowPolicy(policy: Int) = repo.setFollowPolicy(policy)
     val contacts: StateFlow<Map<String, ContactEntity>> = stateOf(c.repository.allContacts().map { list -> list.associateBy { it.key } }, emptyMap())
     val people: StateFlow<Map<String, FeedPersonEntity>> = stateOf(repo.observePeople().map { list -> list.associateBy { it.key } }, emptyMap())
     val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.sharedChatList, emptyList())

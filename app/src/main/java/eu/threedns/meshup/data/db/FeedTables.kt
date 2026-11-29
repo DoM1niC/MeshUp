@@ -68,6 +68,12 @@ data class FeedPostEntity(
     /** Antwort auf diesen Kommentar unter demselben Beitrag (seit DB 59, Payload.FeedPost.quote). */
     val quoteAuthor: String? = null,
     val quoteId: String? = null,
+    /**
+     * Seit DB 61: Signatur des Verfassers (data.FeedAuth.encode) und seine Uhr beim Posten, unverändert – beides braucht, wer
+     * den Beitrag teilt. Bei einem geteilten Abbild gehören [sentAt] und [auth] zum Original.
+     */
+    @ColumnInfo(defaultValue = "0") val sentAt: Long = 0,
+    val auth: ByteArray? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -166,6 +172,14 @@ interface FeedDao {
     @Query("SELECT * FROM feed_posts WHERE replyAuthor = :author AND id IN (:ids)")
     suspend fun commentsUnder(author: String, ids: List<String>): List<FeedPostEntity>
 
+    /** Vorschaubilder der Chat-Nachrichten, mit denen der Beitrag hinter [url] geteilt wurde (data.Feeds.shareUrl). */
+    @Query("SELECT linkImagePath FROM messages WHERE linkUrl = :url AND linkImagePath IS NOT NULL")
+    suspend fun sharedImages(url: String): List<String>
+
+    /** Der geteilte Beitrag ist gelöscht: Die Karten im Chat verlieren ihren Inhalt (leerer Titel = „nicht mehr verfügbar“). */
+    @Query("UPDATE messages SET linkTitle = '', linkDescription = NULL, linkImagePath = NULL WHERE linkUrl = :url")
+    suspend fun clearShared(url: String)
+
     @Query("DELETE FROM feed_posts WHERE authorKey = :author AND id = :id")
     suspend fun delete(author: String, id: String)
 
@@ -202,6 +216,10 @@ interface FeedDao {
     /** Wie viele Beiträge (auch geteilte Abbilder) das Video [fileId] zeigen – erst mit dem letzten geht die Datei. */
     @Query("SELECT COUNT(*) FROM feed_posts WHERE fileId = :fileId")
     suspend fun countByFile(fileId: String): Int
+
+    /** Fremde Beiträge (keine Kommentare unter eigenen), die vor [before] ankamen – zum Aufräumen. */
+    @Query("SELECT * FROM feed_posts WHERE authorKey != :me AND (replyAuthor IS NULL OR replyAuthor != :me) AND receivedAt < :before LIMIT 500")
+    suspend fun oldForeign(me: String, before: Long): List<FeedPostEntity>
 
     /** Alles, was [via] weitergereicht hat. */
     @Query("SELECT * FROM feed_posts WHERE via = :via")

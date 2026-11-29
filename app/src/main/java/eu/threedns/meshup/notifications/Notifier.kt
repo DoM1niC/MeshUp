@@ -1249,6 +1249,60 @@ class Notifier(
         post(id, builder.build())
     }
 
+    // ---------------------------------------------------------------- Feed
+
+    /**
+     * Feed (docs/feeds.md): neuer Follower, Kommentar bzw. Antwort oder Reaktion – „Anna folgt dir jetzt“, „Anna hat kommentiert“
+     * mit dem Text, „Anna reagiert mit 👍“. Antippen öffnet den Beitrag ([postId] von [postAuthor]) bzw. ohne Beitrag den Feed von
+     * [actor]. Eigener Kanal „Feed“ (mittlere Wichtigkeit). Je Beitrag und Art eine Benachrichtigung; mit verborgenen Inhalten
+     * ohne Namen und Text.
+     */
+    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost()) return
+        if (manager.getNotificationChannel(CHANNEL_FEED) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_FEED, Strings.get(R.string.feed_notif_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = Strings.get(R.string.feed_notif_channel_desc)
+                },
+            )
+        }
+        val contact = db.contacts().get(actor)
+        val who = contact?.displayName()?.ifBlank { null } ?: actorName?.ifBlank { null } ?: ChatRepository.fallbackName(actor)
+        val id = ("feed:$kind:" + (postId ?: actor)).hashCode()
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_FEED)
+                .putExtra(EXTRA_FEED_AUTHOR, postAuthor ?: actor)
+                .putExtra(EXTRA_FEED_POST, postId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hidden = s.hideNotificationContent
+        val title = when {
+            hidden -> Strings.get(R.string.feed_notif_hidden)
+            kind == FEED_FOLLOW -> Strings.get(R.string.feed_notif_follow, who)
+            kind == FEED_COMMENT -> Strings.get(R.string.feed_notif_comment, who)
+            kind == FEED_ANSWER -> Strings.get(R.string.feed_notif_answer, who)
+            kind == FEED_MENTION -> Strings.get(R.string.feed_notif_mention, who)
+            else -> Strings.get(R.string.feed_notif_reaction, who, text.orEmpty())
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+        if (!hidden) {
+            if (kind != FEED_FOLLOW && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
+            builder.setLargeIcon(AvatarBitmaps.person(who, actor, contact?.avatarPath))
+        }
+        post(id, builder.build())
+    }
+
     // ---------------------------------------------------------------- Einladungen zu Communitys
 
     /**
@@ -1808,6 +1862,17 @@ class Notifier(
 
         /** ID der Einladung an „Annehmen“/„Ablehnen“ ([notifyCommunityInvite]). */
         const val EXTRA_INVITE = "invite"
+
+        /** Feed ([notifyFeed]): Beitrag [EXTRA_FEED_POST] von [EXTRA_FEED_AUTHOR] öffnen – ohne Beitrag den Feed des Kontos. */
+        const val ACTION_OPEN_FEED = "eu.threedns.meshup.OPEN_FEED"
+        const val EXTRA_FEED_AUTHOR = "feed_author"
+        const val EXTRA_FEED_POST = "feed_post"
+        const val CHANNEL_FEED = "feed"
+        const val FEED_FOLLOW = 0
+        const val FEED_COMMENT = 1
+        const val FEED_ANSWER = 2
+        const val FEED_REACTION = 3
+        const val FEED_MENTION = 4
 
         /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
         const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"

@@ -203,7 +203,12 @@ class AppContainer(val app: Application) {
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
 
     /** Feed (docs/feeds.md): eigene Beiträge und die derer, denen ich folge. */
-    val feeds = eu.threedns.meshup.data.FeedRepository(db, settings, identities, outbox, media, appScope, compressor, mediaPrep) { transfersRef }
+    val feeds = eu.threedns.meshup.data.FeedRepository(
+        db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
+        ownList = { deviceLists.own?.signed },
+        isRevokedDevice = { deviceLists.isRevokedDevice(it) },
+        notify = { kind, actor, name, postAuthor, postId, text -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text) },
+    )
 
     /**
      * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen – Lesestand und Benachrichtigungen, Kontakte, Chats,
@@ -741,6 +746,8 @@ class AppContainer(val app: Application) {
             delay(MAINTENANCE_DELAY_MS)
             // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), löschen.
             runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }
+            // Feed: fremde Beiträge, die länger als 90 Tage hier liegen.
+            runCatching { feeds.cleanup() }.onFailure { Log.w("MeshUp", "Aufräumen Feed", it) }
             // Lange Sprachnachrichten, deren Blöcke fertig wurden, während die App nicht lief.
             runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) }
             // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
