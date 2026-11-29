@@ -76,9 +76,9 @@ fun FeedComposeScreen(route: FeedCompose) {
     FeedMessages(vm)
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
     var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
-    var images by rememberSaveable { mutableStateOf(listOfNotNull(route.image)) }
+    var images by rememberSaveable { mutableStateOf(if (route.video == null) route.images.take(Feeds.MAX_IMAGES) else emptyList()) }
     // Ein Video statt Fotos: wird beim Posten wie ein Videostatus umgewandelt.
-    var video by rememberSaveable { mutableStateOf<String?>(null) }
+    var video by rememberSaveable { mutableStateOf(route.video) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var sending by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Feeds.MAX_IMAGES)) { uris: List<Uri> ->

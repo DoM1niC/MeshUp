@@ -256,11 +256,17 @@ data class StoryShare(val storyId: String) : NavKey
 data class StoryForward(val storyId: String) : NavKey
 
 /**
- * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar. [text] und [image] (Datei-URI) sind
- * vorbelegt, etwa aus einer Chat-Nachricht („Im Feed posten“).
+ * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar. [text], [images] (Fotos) bzw. [video]
+ * (je Datei-URIs) sind vorbelegt, etwa aus Chat-Nachrichten („Im Feed posten“).
  */
 @Serializable
-data class FeedCompose(val replyAuthor: String? = null, val replyId: String? = null, val text: String = "", val image: String? = null) : NavKey
+data class FeedCompose(
+    val replyAuthor: String? = null,
+    val replyId: String? = null,
+    val text: String = "",
+    val images: List<String> = emptyList(),
+    val video: String? = null,
+) : NavKey
 
 /** Beitrag [id] von [author] mit seinen Kommentaren (ui.feed.FeedThreadScreen). */
 @Serializable

@@ -82,8 +82,10 @@ Kommentare an einem geteilten Beitrag gelten dem Original und gehen an dessen Ve
   eigene Karte „Beitrag im Feed“ (ui.chat.MessageBubble, FeedShareCard) ohne den Link und öffnet beim Antippen den Beitrag in
   der App. Ältere Versionen und der Computer zeigen Link und Linkvorschau. Liegt der Beitrag beim Empfänger nicht (er folgt dem
   Verfasser nicht), steht dort ein Hinweis mit dem Weg zum Feed des Verfassers.
-- **Aus dem Chat in den Feed:** Eine ausgewählte Text- oder Foto-Nachricht → ⋮ → „Im Feed posten“ öffnet „Neuer Beitrag“ mit
-  Text und Foto vorbelegt.
+- **Aus dem Chat in den Feed:** Nachrichten auswählen → ⋮ → „Im Feed posten“ öffnet „Neuer Beitrag“ vorbelegt: mit einer
+  Textnachricht, mit bis zu vier Fotos (samt Bildunterschrift des ersten) oder mit einem Video. Fotos und Videos kommen wie bei
+  „Als Status posten“ aus der Nachricht bzw. ihrer fertig geladenen Datei (ui.stories.StoryFromChat); „Einmal ansehen“, Sticker
+  und noch nicht geladene Dateien gehen nicht.
 
 ## Mehrere Geräte
 

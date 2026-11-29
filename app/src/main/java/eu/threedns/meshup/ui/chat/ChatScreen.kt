@@ -1183,19 +1183,45 @@ fun ChatScreen(
                             },
                         )
                     }
-                    // Eine Text- oder Foto-Nachricht als eigener Beitrag in den Feed (ui.feed.FeedComposeScreen, dort noch änderbar).
-                    val feedMessage = selected.singleOrNull()?.message?.takeIf {
-                        !it.deleted && it.sticker == null && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) &&
-                            (it.kind == MessageKind.TEXT && !it.text.isNullOrBlank() || it.kind == MessageKind.IMAGE && it.mediaPath != null)
+                    // Als eigener Beitrag in den Feed (ui.feed.FeedComposeScreen, dort noch änderbar): eine Textnachricht, bis zu vier
+                    // Fotos oder ein Video – Fotos und Videos wie beim Status aus der Nachricht bzw. ihrer fertig geladenen Datei.
+                    val feedMedia = selected.sortedBy { it.message.timestamp }
+                        .mapNotNull { r -> r.takeIf { it.message.sticker == null }?.let { StoryFromChat.mediaOf(r.message, r.message.fileId?.let { fileStates[it] }) }?.let { r.message to it } }
+                        .takeIf { list ->
+                            list.isNotEmpty() && list.size == selected.size &&
+                                (list.all { it.second == StoryFromChat.Media.IMAGE } && list.size <= eu.threedns.meshup.data.Feeds.MAX_IMAGES || list.size == 1)
+                        }
+                    val feedText = selected.singleOrNull()?.message?.takeIf {
+                        feedMedia == null && !it.deleted && it.sticker == null && !eu.threedns.meshup.data.ChatRepository.isViewOnce(it) &&
+                            it.kind == MessageKind.TEXT && !it.text.isNullOrBlank()
                     }
-                    if (feedMessage != null) {
+                    if (feedMedia != null || feedText != null) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.feed_from_chat)) },
                             onClick = {
                                 selectionMenu = false
                                 selection = emptySet()
-                                val image = feedMessage.mediaPath?.takeIf { feedMessage.kind == MessageKind.IMAGE }?.let { Uri.fromFile(java.io.File(it)).toString() }
-                                nav.open(eu.threedns.meshup.ui.nav.FeedCompose(text = feedMessage.text.orEmpty(), image = image))
+                                if (feedMedia == null) {
+                                    nav.open(eu.threedns.meshup.ui.nav.FeedCompose(text = feedText?.text.orEmpty()))
+                                } else {
+                                    scope.launch {
+                                        val items = runCatching { feedMedia.map { (m, media) -> StoryFromChat.item(m, media, container.transfers) } }.getOrNull()
+                                        if (items == null) {
+                                            snackbar.showSnackbar(Strings.get(R.string.chat_post_status_failed))
+                                        } else {
+                                            // Bildunterschrift der (ersten) Nachricht als Text des Beitrags.
+                                            val caption = feedMedia.firstNotNullOfOrNull { (m, _) -> m.text?.takeIf { it.isNotBlank() && m.kind == MessageKind.IMAGE } }.orEmpty()
+                                            val video = items.firstOrNull { it.video }
+                                            nav.open(
+                                                eu.threedns.meshup.ui.nav.FeedCompose(
+                                                    text = caption,
+                                                    images = if (video == null) items.map { it.uri } else emptyList(),
+                                                    video = video?.uri,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
                             },
                         )
                     }
