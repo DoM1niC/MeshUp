@@ -268,6 +268,10 @@ data class FeedCompose(
     val video: String? = null,
 ) : NavKey
 
+/** Fotos eines Feed-Beitrags groß und zum Durchwischen (ui.feed.FeedImageViewerScreen); [start] = das angetippte. */
+@Serializable
+data class FeedImageViewer(val paths: List<String>, val start: Int = 0, val title: String = "") : NavKey
+
 /** Beitrag [id] von [author] mit seinen Kommentaren (ui.feed.FeedThreadScreen). */
 @Serializable
 data class FeedThread(val author: String, val id: String) : NavKey

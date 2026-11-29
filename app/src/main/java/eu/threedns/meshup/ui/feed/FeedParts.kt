@@ -90,7 +90,7 @@ import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.FeedCompose
 import eu.threedns.meshup.ui.nav.FeedProfile
 import eu.threedns.meshup.ui.nav.FeedThread
-import eu.threedns.meshup.ui.nav.ImageViewer
+import eu.threedns.meshup.ui.nav.FeedImageViewer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.ui.nav.VideoPlayer
 
@@ -323,7 +323,7 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
     @Composable
     fun Tile(m: Feeds.Media, modifier: Modifier) {
         val image = rememberLocalImage(m.path, if (all.size == 1) 1280 else 720)
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable { nav.open(ImageViewer(m.path, title)) }) {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable { nav.open(FeedImageViewer(all.map { it.path }, all.indexOf(m), title)) }) {
             if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         }
     }
