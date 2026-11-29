@@ -208,7 +208,7 @@ fun FeedPostCard(
                 Column(Modifier.weight(1f)) {
                     Text(author.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        Format.listTime(if (post.isBoost) post.boostAt else post.at),
+                        Format.listTime(if (post.isBoost) post.boostAt else post.at) + if (post.editedAt > 0) " · " + stringResource(R.string.feed_edited) else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -220,6 +220,9 @@ fun FeedPostCard(
                     DropdownMenuItem(text = { Text(stringResource(R.string.feed_share_chat)) }, onClick = { menu = false; share = true })
                     if (mine && !post.isBoost && post.likes > 0) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
+                    }
+                    if (mine && !post.isBoost) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.feed_edit)) }, onClick = { menu = false; nav.open(FeedCompose(text = post.text.orEmpty(), editId = post.id)) })
                     }
                     // Eigenes löschen – und als Verfasser des Beitrags auch fremde Kommentare darunter.
                     if (mine || post.replyAuthor == vm.myKey) DropdownMenuItem(text = { Text(stringResource(R.string.feed_delete)) }, onClick = { menu = false; confirmDelete = true })

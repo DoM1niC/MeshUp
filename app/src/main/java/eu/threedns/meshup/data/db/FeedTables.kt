@@ -74,6 +74,8 @@ data class FeedPostEntity(
      */
     @ColumnInfo(defaultValue = "0") val sentAt: Long = 0,
     val auth: ByteArray? = null,
+    /** Zuletzt bearbeitet (seit DB 62, Uhr des Verfassers; 0 = nie) – die spätere Änderung gewinnt. */
+    @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -167,6 +169,10 @@ interface FeedDao {
     /** Was [via] weitergereicht hat (Kommentare unter seinen Beiträgen) mit diesen IDs. */
     @Query("SELECT * FROM feed_posts WHERE via = :via AND id IN (:ids)")
     suspend fun relayedBy(via: String, ids: List<String>): List<FeedPostEntity>
+
+    /** Text nach dem Bearbeiten samt neuer Signatur; nur, wenn die Änderung neuer ist als die bisherige. */
+    @Query("UPDATE feed_posts SET text = :text, auth = :auth, editedAt = :at WHERE authorKey = :author AND id = :id AND editedAt < :at")
+    suspend fun setText(author: String, id: String, text: String?, auth: ByteArray?, at: Long): Int
 
     /** Kommentare mit diesen IDs unter Beiträgen von [author] – von wem auch immer (der Verfasser des Beitrags darf sie entfernen). */
     @Query("SELECT * FROM feed_posts WHERE replyAuthor = :author AND id IN (:ids)")

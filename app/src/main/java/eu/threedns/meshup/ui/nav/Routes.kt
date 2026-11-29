@@ -269,6 +269,8 @@ data class FeedCompose(
     /** Kommentar als Antwort auf diesen Kommentar (Payload.FeedPost.quote). */
     val quoteAuthor: String? = null,
     val quoteId: String? = null,
+    /** Eigenen Beitrag mit dieser ID bearbeiten: nur der Text ([text] = der bisherige), Fotos und Video bleiben. */
+    val editId: String? = null,
 ) : NavKey
 
 /** Beiträge der Zeitleiste mit dem Hashtag [tag] (klein geschrieben, ohne „#“; ui.feed.FeedTagScreen). */

@@ -640,6 +640,16 @@ sealed class Payload {
     data class FeedDelete(val ids: List<String>) : Payload()
 
     /**
+     * Text eines eigenen Beitrags bzw. Kommentars [id] geändert – an alle, die ihn bekommen haben. Fotos, Video und Bezug
+     * bleiben; [auth] ist die neue Signatur des Verfassers über den Beitrag mit dem neuen [text] (data.FeedAuth). Die spätere
+     * Änderung nach [at] gewinnt. [author]: nur beim Weiterreichen einer Kommentar-Änderung durch den Verfasser des
+     * kommentierten Beitrags – wer den Kommentar schrieb; dann gilt die Änderung nur mit gültiger Signatur.
+     */
+    @Serializable
+    @SerialName("feed-edit")
+    data class FeedEdit(val id: String, val text: String? = null, val at: Long, val auth: FeedSignature? = null, val author: String? = null) : Payload()
+
+    /**
      * Nur im Abgleich zwischen den eigenen Geräten ([Own]): Beiträge des Kontos (Chat im Abgleich) im eigenen Feed ausgeblendet
      * bzw. wieder gezeigt ([muted] gesetzt) – oder der Feed bis [seenAt] angesehen (Punkt am Reiter). Kontakte schicken das nie.
      */

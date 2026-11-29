@@ -400,6 +400,56 @@ class FeedRepository(
     }
 
     /**
+     * Text eines eigenen Beitrags bzw. Kommentars ändern (Fotos, Video und Bezug bleiben) – bei allen, die ihn bekommen haben.
+     * Ein geteiltes Abbild lässt sich nicht bearbeiten; ohne Text muss etwas anderes zu zeigen bleiben. Liefert, ob geändert.
+     */
+    suspend fun edit(id: String, text: String?): Boolean {
+        val post = feed.get(myKey, id)?.takeIf { !it.isBoost } ?: return false
+        val body = Feeds.cleanText(text)
+        if (body == post.text || body == null && post.mediaPath == null && post.fileId == null) return false
+        val at = Feeds.nextAt(post.editedAt, System.currentTimeMillis())
+        val auth = signOwn(messageOf(post, body))
+        if (feed.setText(myKey, id, body, FeedAuth.encode(auth), at) == 0) return false
+        val targets = (followers() + listOfNotNull(post.replyAuthor)).distinct().filterNot { identities.isMine(it) }
+        outbox.announce(outbox.sealToChat(null, targets, Payload.FeedEdit(id, body, at, auth), messageId = Feeds.envelopeTag(id), mirror = true).all)
+        return true
+    }
+
+    /** Was der Verfasser von [post] signiert, wenn sein Text [text] lautet – aus dem, was hier gespeichert ist. */
+    private suspend fun messageOf(post: FeedPostEntity, text: String?): ByteArray {
+        val images = if (post.fileId != null) emptyList() else listOfNotNull(media.read(post.mediaPath)) + readMore(post).map { it.bytes }
+        val reply = post.replyId?.let { FeedRef(post.replyAuthor ?: return@let null, it) }
+        val quote = post.quoteId?.let { FeedRef(post.quoteAuthor ?: return@let null, it) }
+        val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at
+        return FeedAuth.message(post.authorKey, post.id, sentAt, text, images, videoOffer(post), reply, quote)
+    }
+
+    /** [sender] hat einen eigenen Beitrag bearbeitet – oder reicht die Änderung eines Kommentars unter seinem Beitrag weiter. */
+    suspend fun receiveEdit(sender: String, p: Payload.FeedEdit) {
+        if (!Feeds.validId(p.id) || p.at <= 0 || identities.isMine(sender)) return
+        val author = p.author?.takeIf { it != sender } ?: sender
+        if (!Feeds.validKey(author) || author == myKey) return
+        val post = feed.get(author, p.id)?.takeIf { !it.isBoost && p.at > it.editedAt } ?: return
+        val text = Feeds.cleanText(p.text)
+        if (text == null && post.mediaPath == null && post.fileId == null) return
+        val valid = withContext(Dispatchers.Default) { FeedAuth.verify(author, p.auth, messageOf(post, p.text), isRevokedDevice) }
+        // Weitergereicht (nicht vom Verfasser selbst): nur unter einem Beitrag des Weiterreichenden und nur mit gültiger Signatur.
+        if (author != sender && (!valid || post.replyAuthor != sender)) return
+        if (feed.setText(author, p.id, text, FeedAuth.encode(p.auth.takeIf { valid }), p.at) == 0) return
+        // Kommentar unter einem meiner Beiträge: an meine Follower weiterreichen – signiert können sie es prüfen.
+        if (post.replyAuthor == myKey && valid && identities.local.isPrimary) {
+            val targets = followers().filter { it != sender && !identities.isMine(it) }
+            outbox.announce(outbox.sealToChat(null, targets, p.copy(author = sender), messageId = Feeds.envelopeTag(p.id)).all)
+        }
+    }
+
+    /** Eigenen Beitrag auf einem anderen eigenen Gerät bearbeitet. */
+    suspend fun receiveOwnEdit(p: Payload.FeedEdit) {
+        if (!Feeds.validId(p.id) || p.at <= 0) return
+        feed.setText(myKey, p.id, Feeds.cleanText(p.text), FeedAuth.encode(p.auth), p.at)
+    }
+
+    /**
      * Fremden Kommentar unter einem eigenen Beitrag entfernen: hier, bei den eigenen Followern und – zur Kenntnis – beim
      * Verfasser des Kommentars (bei ihm und seinen Followern bleibt sein eigener Beitrag bestehen; das entscheidet er).
      */

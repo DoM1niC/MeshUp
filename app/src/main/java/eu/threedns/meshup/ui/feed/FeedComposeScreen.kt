@@ -104,7 +104,8 @@ fun FeedComposeScreen(route: FeedCompose) {
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty() || video != null)
+    val editing = route.editId
+    val canPost = !sending && (text.isNotBlank() || images.isNotEmpty() || video != null || editing != null)
 
     video?.takeIf { trimming && !gif }?.let { source ->
         eu.threedns.meshup.ui.chat.VideoTrimDialog(
@@ -124,13 +125,15 @@ fun FeedComposeScreen(route: FeedCompose) {
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.Filled.Close, stringResource(R.string.feed_cancel)) } },
-                title = { Text(stringResource(if (reply != null) R.string.feed_new_comment else R.string.feed_new_post)) },
+                title = { Text(stringResource(if (editing != null) R.string.feed_edit else if (reply != null) R.string.feed_new_comment else R.string.feed_new_post)) },
                 actions = {
                     Button(
                         onClick = {
                             sending = true
                             val file = video
-                            if (file != null) {
+                            if (editing != null) {
+                                vm.edit(editing, text) { ok -> if (ok) nav.back() else sending = false }
+                            } else if (file != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
                                 vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip) { }
                                 nav.back()
@@ -140,7 +143,7 @@ fun FeedComposeScreen(route: FeedCompose) {
                         },
                         enabled = canPost,
                         modifier = Modifier.padding(end = 12.dp),
-                    ) { Text(stringResource(R.string.feed_post)) }
+                    ) { Text(stringResource(if (editing != null) R.string.feed_save else R.string.feed_post)) }
                 },
             )
         },
@@ -197,7 +200,7 @@ fun FeedComposeScreen(route: FeedCompose) {
                         ) { Icon(Icons.Filled.Close, stringResource(R.string.feed_remove_photo), tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                 }
-                if (reply == null) {
+                if (reply == null && editing == null) {
                     Text(
                         stringResource(R.string.feed_compose_note),
                         style = MaterialTheme.typography.bodySmall,
@@ -209,7 +212,7 @@ fun FeedComposeScreen(route: FeedCompose) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    enabled = !sending && images.size < Feeds.MAX_IMAGES && video == null,
+                    enabled = !sending && images.size < Feeds.MAX_IMAGES && video == null && editing == null,
                 ) {
                     Icon(Icons.Outlined.Image, stringResource(R.string.feed_add_photo))
                 }

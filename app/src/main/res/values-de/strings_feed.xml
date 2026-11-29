@@ -98,4 +98,7 @@
     <string name="feed_policy_note">Gilt für neue Anfragen. Wer schon folgt, bleibt; einzeln entfernen unter „Follower“.</string>
     <string name="feed_trim">Zuschneiden</string>
     <string name="feed_trimmed">Zugeschnitten</string>
+    <string name="feed_edit">Bearbeiten</string>
+    <string name="feed_save">Speichern</string>
+    <string name="feed_edited">bearbeitet</string>
 </resources>

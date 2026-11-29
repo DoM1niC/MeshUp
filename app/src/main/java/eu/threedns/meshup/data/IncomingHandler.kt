@@ -608,6 +608,7 @@ class IncomingHandler(
             is Payload.FeedLike -> if (!pseudonym) feeds?.receiveLike(senderKey, content)
             is Payload.FeedDelete -> if (!pseudonym) feeds?.receiveDelete(senderKey, content)
             is Payload.FeedStats -> if (!pseudonym) feeds?.receiveStats(senderKey, content)
+            is Payload.FeedEdit -> if (!pseudonym) feeds?.receiveEdit(senderKey, content)
             // Nur im Abgleich zwischen eigenen Geräten.
             is Payload.FeedOwn -> Unit
             is Payload.Pin -> onPin(senderKey, content, recipientKey)
@@ -655,6 +656,7 @@ class IncomingHandler(
             is Payload.FeedFollow -> OwnSync.normalizeKey(chat)?.let { f.receiveOwnFollow(it, p) }
             is Payload.FeedLike -> f.receiveOwnLike(p)
             is Payload.FeedOwn -> f.receiveOwnState(OwnSync.normalizeKey(chat), p)
+            is Payload.FeedEdit -> f.receiveOwnEdit(p)
             else -> Unit
         }
     }

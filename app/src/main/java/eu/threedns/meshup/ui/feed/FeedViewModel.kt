@@ -122,6 +122,15 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     /** Eigenen Beitrag bzw. Kommentar löschen – oder einen fremden Kommentar unter einem eigenen Beitrag entfernen. */
     fun delete(post: FeedPostEntity) = c.appScope.launch { if (post.authorKey == myKey) repo.delete(post.id) else repo.removeComment(post) }
 
+    /** Text eines eigenen Beitrags ändern; [onDone] mit true, wenn es geklappt hat (oder nichts zu ändern war). */
+    fun edit(id: String, text: String, onDone: (Boolean) -> Unit) {
+        c.appScope.launch {
+            val ok = runCatching { repo.edit(id, text); true }.onFailure { Log.w("Feed", "Beitrag nicht geändert", it) }.getOrDefault(false)
+            if (!ok) _messages.tryEmit(eu.threedns.meshup.R.string.feed_post_failed)
+            viewModelScope.launch { onDone(ok) }
+        }
+    }
+
     fun follow(key: String) = c.appScope.launch { repo.follow(key) }
 
     fun unfollow(key: String) = c.appScope.launch { repo.unfollow(key) }

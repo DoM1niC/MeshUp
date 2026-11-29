@@ -99,4 +99,7 @@
     <string name="feed_policy_note">Applies to new requests. Existing followers stay; remove them one by one under Followers.</string>
     <string name="feed_trim">Trim</string>
     <string name="feed_trimmed">Trimmed</string>
+    <string name="feed_edit">Edit</string>
+    <string name="feed_save">Save</string>
+    <string name="feed_edited">edited</string>
 </resources>
