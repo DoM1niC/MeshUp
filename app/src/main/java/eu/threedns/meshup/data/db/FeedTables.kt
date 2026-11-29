@@ -68,6 +68,12 @@ data class FeedPostEntity(
     /** Antwort auf diesen Kommentar unter demselben Beitrag (seit DB 59, Payload.FeedPost.quote). */
     val quoteAuthor: String? = null,
     val quoteId: String? = null,
+    /**
+     * Seit DB 61: Signatur des Verfassers (data.FeedAuth.encode) und seine Uhr beim Posten, unverändert – beides braucht, wer
+     * den Beitrag teilt. Bei einem geteilten Abbild gehören [sentAt] und [auth] zum Original.
+     */
+    @ColumnInfo(defaultValue = "0") val sentAt: Long = 0,
+    val auth: ByteArray? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey

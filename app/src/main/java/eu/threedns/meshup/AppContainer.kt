@@ -205,6 +205,8 @@ class AppContainer(val app: Application) {
     /** Feed (docs/feeds.md): eigene Beiträge und die derer, denen ich folge. */
     val feeds = eu.threedns.meshup.data.FeedRepository(
         db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
+        ownList = { deviceLists.own?.signed },
+        isRevokedDevice = { deviceLists.isRevokedDevice(it) },
         notify = { kind, actor, name, postAuthor, postId, text -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text) },
     )
 

@@ -22,6 +22,8 @@ import eu.threedns.meshup.mesh.protocol.FeedBoost
 import eu.threedns.meshup.mesh.protocol.FeedImage
 import eu.threedns.meshup.mesh.protocol.FileOffer
 import eu.threedns.meshup.mesh.protocol.FeedReactionCount
+import eu.threedns.meshup.mesh.protocol.FeedSignature
+import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.Payload
@@ -69,6 +71,9 @@ class FeedRepository(
     private val prep: MediaPreparation,
     private val transfers: () -> FileTransfers,
     /** Hinweis an den Nutzer (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag (Konto, ID) und Text bzw. Emoji. */
+    /** Die eigene signierte Geräteliste (Zweitgerät) und widerrufene Geräte – für die Signaturen (data.FeedAuth). */
+    private val ownList: () -> SignedDeviceList? = { null },
+    private val isRevokedDevice: (String) -> Boolean = { false },
     private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     private val feed = db.feed()
@@ -162,11 +167,14 @@ class FeedRepository(
         val now = System.currentTimeMillis()
         val first = encoded.firstOrNull()
         val more = encoded.drop(1)
+        val auth = signOwn(FeedAuth.message(myKey, id, now, body, encoded.map { it.bytes }, null, reply, answered))
         val entity = FeedPostEntity(
             authorKey = myKey,
             id = id,
             at = now,
             receivedAt = now,
+            sentAt = now,
+            auth = FeedAuth.encode(auth),
             text = body,
             mediaPath = first?.let { media.saveMessageImage(fileName(myKey, id), it.bytes) },
             width = first?.width ?: 0,
@@ -184,7 +192,7 @@ class FeedRepository(
         feed.insert(entity)
         val payload = Payload.FeedPost(
             id, now, body, image = first?.bytes, width = entity.width, height = entity.height, link = preview, reply = reply,
-            images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered,
+            images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered, auth = auth,
         )
         distribute(id, payload, extra = listOfNotNull(reply?.author))
         if (reply != null) commented(reply)
@@ -230,11 +238,14 @@ class FeedRepository(
             val body = Feeds.cleanText(text)
             val preview = linkFor(body, null)
             val now = System.currentTimeMillis()
+            val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, quote))
             val entity = FeedPostEntity(
                 authorKey = myKey,
                 id = id,
                 at = now,
                 receivedAt = now,
+                sentAt = now,
+                auth = FeedAuth.encode(auth),
                 text = body,
                 mediaPath = thumb?.first?.let { media.saveThumbnail(fileName(myKey, id), it) },
                 width = offer.width,
@@ -251,13 +262,16 @@ class FeedRepository(
                 quoteId = quote?.id,
             )
             feed.insert(entity)
-            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote), extra = listOfNotNull(reply?.author))
+            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth), extra = listOfNotNull(reply?.author))
             if (reply != null) commented(reply)
             return id
         } finally {
             video.delete()
         }
     }
+
+    /** Signatur dieses Geräts für das eigene Konto (null: Zweitgerät ohne Geräteliste – der Beitrag geht dann unsigniert). */
+    private fun signOwn(message: ByteArray): FeedSignature? = runCatching { FeedAuth.sign(myKey, message, identities.main, ownList()) }.getOrNull()
 
     /** Manifest des Videos von [post] – solange die Datei hier ganz liegt (eigenes bzw. schon geladenes). */
     private suspend fun videoOffer(post: FeedPostEntity): FileOffer? {
@@ -293,6 +307,9 @@ class FeedRepository(
         if (post.targetAuthor == myKey || post.isReply) return null
         // Ein Video lässt sich nur teilen, wenn es hier ganz liegt – wer teilt, hält die Blöcke für seine Follower bereit.
         val file = if (post.fileId != null) videoOffer(post) ?: return null else null
+        // Ohne die Signatur des Verfassers nähme niemand das Abbild an (Beiträge aus der Zeit vor den Signaturen).
+        val origAuth = FeedAuth.decode(post.auth) ?: return null
+        val origSentAt = post.sentAt
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val image = media.read(post.mediaPath)
@@ -320,7 +337,7 @@ class FeedRepository(
         val link = entity.linkUrl?.let { LinkPreviewInfo(it, entity.linkTitle, entity.linkDescription, linkImage) }
         val payload = Payload.FeedPost(
             id, now,
-            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, entity.boostAt, entity.text, photo, entity.width, entity.height, link, more, file),
+            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth),
         )
         distribute(id, payload)
         return id
@@ -527,7 +544,8 @@ class FeedRepository(
                 val stored = store(sender, null, p, via = null, now = now) ?: return null
                 recount(reply.id)
                 if (stored.quoteAuthor == myKey) answered(stored) else notice(Notifier.FEED_COMMENT, sender, null, myKey, reply.id, stored.text)
-                if (identities.local.isPrimary) relay(sender, p)
+                // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen.
+                if (identities.local.isPrimary && stored.auth != null) relay(sender, p)
                 stored
             }
         }
@@ -556,6 +574,21 @@ class FeedRepository(
     private suspend fun store(author: String, authorName: String?, p: Payload.FeedPost, via: String?, now: Long): FeedPostEntity? {
         if (feed.get(author, p.id) != null) return null
         val boost = p.boost
+        // Signatur des Verfassers: beim Abbild über die Felder des Originals. Was nicht direkt vom Verfasser kommt (Abbild,
+        // weitergereichter Kommentar), gilt nur mit gültiger Signatur; direkt Empfangenes behält sie fürs spätere Teilen.
+        val signedBy = boost?.author ?: author
+        val signature = if (boost != null) boost.auth else p.auth
+        val message = if (boost != null) {
+            FeedAuth.message(boost.author, boost.id, boost.sentAt, boost.text, listOfNotNull(boost.image) + boost.images.map { it.bytes }, boost.file, null, null)
+        } else {
+            FeedAuth.message(author, p.id, p.sentAt, p.text, listOfNotNull(p.image) + p.images.map { it.bytes }, p.file, p.reply, p.quote)
+        }
+        val valid = signedBy == myKey && boost == null && via == null && author == myKey ||
+            withContext(Dispatchers.Default) { FeedAuth.verify(signedBy, signature, message, isRevokedDevice) }
+        if (!valid && (boost != null || via != null)) {
+            Log.w(TAG, "Beitrag ${p.id.take(8)} ohne gültige Signatur von ${signedBy.take(8)} verworfen")
+            return null
+        }
         val text = Feeds.cleanText(boost?.text ?: p.text)
         // Video: das Manifest merken (die Blöcke kommen P2P, kleine von selbst) – dann gibt es keine Fotos.
         val offer = (if (boost != null) boost.file else p.file)?.takeIf { it.mime.startsWith("video/") }
@@ -594,6 +627,8 @@ class FeedRepository(
             via = via,
             quoteAuthor = p.quote?.author,
             quoteId = p.quote?.id,
+            sentAt = boost?.sentAt ?: p.sentAt,
+            auth = FeedAuth.encode(signature.takeIf { valid }),
         )
         if (feed.insert(entity) == -1L) {
             media.delete(mediaPath)
@@ -740,11 +775,21 @@ class FeedRepository(
         val file = videoOffer(post)
         val image = media.read(post.mediaPath).takeIf { post.fileId == null }
         val link = post.linkUrl?.let { LinkPreviewInfo(it, post.linkTitle, post.linkDescription, media.read(post.linkImagePath)) }
+        val more = readMore(post)
         if (post.isBoost) {
-            val boost = FeedBoost(post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.boostAt, post.text, image, post.width, post.height, link, readMore(post), file)
+            val boost = FeedBoost(
+                post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.sentAt.takeIf { it > 0 } ?: post.boostAt, post.text, image, post.width,
+                post.height, link, more, file, FeedAuth.decode(post.auth),
+            )
             return Payload.FeedPost(post.id, post.at, boost = boost)
         }
-        return Payload.FeedPost(post.id, post.at, post.text, image = image, width = post.width, height = post.height, link = link, images = readMore(post), file = file)
+        // Eigene Beiträge aus der Zeit vor den Signaturen bekommen ihre jetzt (die Zeit von damals bleibt).
+        val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at
+        val auth = FeedAuth.decode(post.auth)
+            ?: signOwn(FeedAuth.message(myKey, post.id, sentAt, post.text, listOfNotNull(image) + more.map { it.bytes }, file, null, null))
+        return Payload.FeedPost(
+            post.id, sentAt, post.text, image = image, width = post.width, height = post.height, link = link, images = more, file = file, auth = auth,
+        )
     }
 
     private suspend fun remove(list: List<FeedPostEntity>, clearShared: Boolean = true) {

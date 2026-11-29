@@ -603,6 +603,8 @@ sealed class Payload {
         val file: FileOffer? = null,
         /** Nur beim Weiterreichen eines Kommentars durch den Verfasser des kommentierten Beitrags: wer ihn schrieb. */
         val author: FeedAuthor? = null,
+        /** Signatur des Verfassers (data.FeedAuth) – Pflicht, sobald jemand anderes den Beitrag weiterreicht oder teilt. */
+        val auth: FeedSignature? = null,
         /**
          * Antwort auf einen Kommentar: der Kommentar, auf den dieser antwortet. Nur zusammen mit [reply] – der Kommentar hängt
          * weiter am Beitrag (so bleibt die Zustellung dieselbe), gezeigt wird er mit dem Bezug darüber.
@@ -1829,6 +1831,17 @@ data class GroupInviteInfo(
 @Serializable
 data class FeedRef(val author: String, val id: String)
 
+/**
+ * Signatur an einem Feed-Beitrag (data.FeedAuth): [sig] vom Konto des Verfassers – oder von einem seiner Geräte ([signer]),
+ * dann mit dessen vom Konto signierter Geräteliste ([list]).
+ */
+@Serializable
+data class FeedSignature(
+    @ByteString val sig: ByteArray,
+    @ByteString val signer: ByteArray? = null,
+    val list: SignedDeviceList? = null,
+)
+
 /** Ein weiteres Foto (JPEG) eines Beitrags ([Payload.FeedPost.images]). */
 @Serializable
 data class FeedImage(
@@ -1860,6 +1873,8 @@ data class FeedBoost(
     val images: List<FeedImage> = emptyList(),
     /** Video des Originals als Manifest – die Blöcke hält, wer teilt (und der Verfasser). */
     val file: FileOffer? = null,
+    /** Signatur des Verfassers des Originals über dessen Felder (data.FeedAuth) – ohne gültige nimmt niemand das Abbild an. */
+    val auth: FeedSignature? = null,
 )
 
 @Serializable
