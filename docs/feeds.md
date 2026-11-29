@@ -4,7 +4,8 @@ Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem fo
 Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 57 (eine Migration 56 → 57), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
-Benachrichtigungen); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
+Benachrichtigungen, seit Stufe 64 mit Folge-Anfragen, „Folge mir“-Link, Suche, Einstellungen, Teilen mit Kommentar, Entwurf,
+Blockieren und Videos in der Karte); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
 Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedDelete, FeedStats, FeedEdit, FeedOwn),
@@ -140,24 +141,31 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 
 | Anfrage `{t: "feed", action, …}` | Was sie tut |
 |---|---|
-| `timeline` `{limit?, beforeAt?, beforeId?, tag?}` | Zeitleiste seitenweise (30, höchstens 100), `tag` filtert; dazu `tags` (die 12 häufigsten) und `new` |
+| `timeline` `{limit?, beforeAt?, beforeId?, tag?, query?}` | Zeitleiste seitenweise (30, höchstens 100), `tag` filtert, `query` (Stufe 64) sucht im Text – beides fragt die Datenbank (`FeedRepository.observeFiltered`); dazu `tags` (die 12 häufigsten), `new` und ab Stufe 64 `requests` (Zahl offener Folge-Anfragen) |
 | `author` `{key, limit?, beforeAt?, beforeId?}` | Beiträge eines Kontos, `person`, beim eigenen `followers`/`following` |
 | `post` `{author, post}` | ein Beitrag (oder ein Abbild davon) samt Kommentaren – oder `found: false` mit `person` |
-| `people` | `following`, `followers`, `suggestions` (Kontakte), `muted` |
+| `people` | `following`, `followers`, `suggestions` (Kontakte), `muted` – ab Stufe 64 `requests` (offene Folge-Anfragen, neueste zuerst) |
 | `send` `{text?, uploads?, reply?, quote?}` | Beitrag bzw. Kommentar/Antwort; bis zu vier Fotos oder ein Video (vorher „upload“) |
 | `react` `{author, post, emoji}` | Reaktion setzen, `emoji: null` nimmt sie zurück |
-| `boost` `{author, post}` · `delete` `{post, author?}` | Im Feed teilen · löschen (mit `author` ein fremder Kommentar unter einem eigenen Beitrag) |
+| `boost` `{author, post, comment?}` · `delete` `{post, author?}` | Im Feed teilen (ab Stufe 64 mit eigenem Text `comment`) · löschen (mit `author` ein fremder Kommentar unter einem eigenen Beitrag) |
 | `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
 | `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
 | `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
 | `policy` `{policy}` | „Wer darf mir folgen“: `everyone`, `contacts` oder (ab Stufe 63 angeboten) `approve` (der Stand steht in `people` als `policy`) |
 | `edit` `{post, text, mentions?}` (Stufe 63) | Text eines eigenen Beitrags bzw. Kommentars ändern (kein geteiltes Abbild; ohne Text muss ein Foto, Video oder GIF bleiben) |
 | `mentionable` (Stufe 63) | `people`: wen ich erwähnen kann – meine Follower, ohne Blockierte |
+| `answerRequest` `{key, accept}` (Stufe 64) | offene Folge-Anfrage annehmen bzw. ablehnen (`FeedRepository.answerRequest`) |
+| `followLink` (Stufe 64) | `link`: mein „Folge mir“-Link (Kontaktkarte `meshup://add?…&f=1`) |
+| `prefs` · `setPrefs` `{keepDays?, autoplayVideos?, notifyFollowers?, notifyComments?, notifyReactions?, notifyMentions?}` (Stufe 64) | Einstellungen des Feeds am Handy (`FeedPrefs`): `prefs`, `keepChoices`, `policy`; `setPrefs` ändert nur die genannten Felder (`keepDays` nur aus `keepChoices`, sonst BAD_REQUEST) |
+| `draft` · `saveDraft` `{text}` (Stufe 64) | der angefangene neue Beitrag des Handys (`text`; leer = keiner) |
+| `block` `{key}` (Stufe 64) | Konto blockieren (`ChatRepository.setBlocked`; das eigene: NOT_ALLOWED) |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
 `avatarId`, `mine`, `contact`, `at`, `text`, `images`, `video`, `link`, `reply`, `quote`, `boost`, `likes`, `replies`,
 `reactions`, `myReaction`, `canBoost`, `canDelete` – ab Stufe 63 dazu `canEdit`, `editedAt`, `mentions` (`[{id, start, length}]`,
-Bereiche im `text`) und `gif` (`{w, h, thumbId, size}` statt `video`, wenn die Datei des Beitrags ein GIF ist). Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
+Bereiche im `text`) und `gif` (`{w, h, thumbId, size}` statt `video`, wenn die Datei des Beitrags ein GIF ist), ab Stufe 64
+`comment` (eigener Text des Teilenden an einem geteilten Beitrag) und am `video` `ready` (liegt am Handy ganz vor) und
+`size`; `timeline`, `author` und `post` nennen dazu `autoplay` („Videos automatisch abspielen“), Personen `requestAt`. Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
 `{t: "feedMedia", image}`, das Video eines Beitrags über die vorhandenen Datei-Anfragen („fileInfo“, „fileChunk“, „download“)
 mit `feed: "<Konto>/<ID>"`.
 
@@ -196,16 +204,45 @@ keine neue Anfrage, nur Aktionen und Felder von „feed“ und ein Ereignis):
 Handys mit Stufe 62 bieten nichts davon an (ein GIF geht dort als Foto); Computer mit Stufe 62 überlesen die neuen Felder und
 zeigen ein GIF als Standbild.
 
+**Seit Stufe 64** (`DesktopFeeds.MORE_API`; phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`,
+`feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo` – wieder keine neue Anfrage, nur Aktionen und Felder von
+„feed“), was die App schon konnte:
+
+- **Folge-Anfragen:** Unter Personen → Follower stehen offene Anfragen obenan („Möchte dir folgen“, „Ablehnen“/„Annehmen“ →
+  `answerRequest`), ihre Zahl am Reiter und am Knopf „Personen“ der Zeitleiste. Die Benachrichtigung „… möchte dir folgen“
+  führt dorthin (solange der Computer läuft; nach einem Neustart öffnet sie wie bisher den Feed des Kontos).
+- **„Folge mir“-Link:** im eigenen Feed – Dialog mit QR-Code (am Computer im Hauptprozess erzeugt, im Browser mit der
+  nachgeladenen Bibliothek wie beim Koppeln), dem Link und „Link kopieren“ bzw. „Mit Text kopieren“.
+- **Suche:** Feld über der Zeitleiste; gesucht wird am Handy (`query`), zusammen mit dem gewählten Hashtag-Chip. Escape leert
+  sie. Auch der Hashtag-Filter fragt jetzt die Datenbank statt die geladene Zeitleiste zu durchsuchen.
+- **Feed-Einstellungen:** Zahnrad über der Zeitleiste (und Personen → ⋮) – eine Seite im Stil der übrigen Einstellungen: „Wer
+  darf mir folgen“, Aufbewahrung fremder Beiträge, „Videos automatisch abspielen“, Benachrichtigungen je Art. Es sind die
+  Einstellungen des Handys; Änderungen dort erscheinen von selbst (das Ereignis „feed“ kommt auch dafür).
+- **Teilen mit Kommentar:** „Im Feed teilen“ fragt mit einem Feld „Kommentar dazu (optional)“; an der Karte steht der Text
+  des Teilenden über dem Original (`comment`).
+- **Entwurf:** „Neuer Beitrag“ lädt den Entwurf des Handys (`draft`) und speichert beim Tippen (nach 1,5 s) und beim
+  Schließen (`saveDraft`); Schließen fragt nur noch nach, wenn Fotos bzw. ein Video verloren gingen. Posten leert ihn. Nur
+  für den schlichten neuen Beitrag – nicht für Kommentare, das Bearbeiten und vorbelegte Dialoge („Im Feed posten“).
+- **Blockieren am Beitrag:** ⋮ → „… blockieren“ mit Rückfrage (`block`), direkt unter „Beiträge von … ausblenden“.
+- **Videos in der Karte:** Ein Video, das am Handy ganz vorliegt (`ready`), läuft bei eingeschaltetem „Videos automatisch
+  abspielen“ stumm in Schleife in der Karte, solange sie zu sehen ist; ein Klick öffnet den Player mit Ton. Der Computer
+  holt es dafür ganz vom Handy – von selbst nur bis 20 MB (`MeshFeed.VIDEO_INLINE_MAX`), größere bleiben beim Vorschaubild.
+- **Profilbilder fremder Verfasser** (geteilte Beiträge, weitergereichte Kommentare) brauchten nichts Neues: Namen und Bilder
+  nimmt der Feed am Computer aus allen Kontakten des Handys, auch den ungespeicherten, die `FeedRepository.learn` anlegt.
+
+Handys mit Stufe 63 bieten nichts davon an (Anfragen meldet der Computer dann nur, geteilt wird ohne Kommentar, Videos laufen
+im Vollbild); Computer mit Stufe 63 überlesen die neuen Felder.
+
 Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); beim Posten
 eines Videos zeigt der Computer nur das Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der
 Benachrichtigung); Hinweise des Feeds, die eintreffen, während kein Computer verbunden ist, meldet nur das Handy; die
 Einstellung „Inhalte verbergen“ des Handys gilt nicht für den Computer (dort entscheidet „Vorschau“ unter Einstellungen →
-Benachrichtigungen). Noch nur am Handy: Folgeanfragen annehmen bzw. ablehnen (der Computer meldet sie – „… möchte dir folgen“ –
-und öffnet den Feed des Kontos; „Jede Anfrage bestätigen“ lässt sich dort ab Stufe 63 einstellen), der „Folge mir“-Link, die
-Suche, die Feed-Einstellungen, Teilen mit Kommentar (ein solcher Kommentar steht am Computer auch nicht an der Karte),
-Entwurf und geplante Beiträge, Blockieren am Beitrag; Videos laufen am Computer nicht in der Karte, sondern im Vollbild.
+Benachrichtigungen); der „Folge mir“-Link lässt sich am Computer kopieren, nicht über das Teilen-Menü des Systems
+weitergeben; der Entwurf wird beim Tippen mit kurzer Verzögerung gespeichert – wer gleichzeitig am Handy und am Computer
+schreibt, behält den zuletzt gespeicherten Text; Videos über 20 MB laufen nicht von selbst in der Karte. Noch nur am Handy:
+geplante Beiträge, Umfragen und Fotos in hoher Qualität (in der App gerade in Arbeit – der Computer folgt).
 Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
-`DesktopLevel62Test` und `DesktopLevel63Test`.
+`DesktopLevel62Test`, `DesktopLevel63Test` und `DesktopLevel64Test` – nicht mit einem echten Handy.
 
 ## Fremde Verfasser und Videos in der Karte
 
@@ -310,8 +347,7 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
   als eigene Dateien würden die Qualität heben, kämen dann aber nicht mehr über das Postfach eines Mesh-Nodes, sondern nur
   direkt vom Verfasser – das ist eine Abwägung, noch nicht entschieden. Ebenso „erst Text, Medien auf Abruf“ beim Nachliefern.
 - Geplante Beiträge mit Fotos bzw. zu einer frei gewählten Zeit; Posten auch, wenn die App nicht läuft.
-- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Folgeanfragen annehmen bzw. ablehnen, der „Folge mir“-Link, die Suche, die Feed-Einstellungen, Teilen mit Kommentar (auch dessen Anzeige), Entwurf
-  und geplante Beiträge, Blockieren am Beitrag, Videos direkt in der Karte; Hinweise nachreichen, die ohne verbundenen
-  Computer eintrafen.
+- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): geplante Beiträge, Umfragen und Fotos in hoher Qualität,
+  sobald die App sie hat; Hinweise nachreichen, die ohne verbundenen Computer eintrafen.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.

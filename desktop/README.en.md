@@ -222,7 +222,19 @@ What works:
   the feed is open in front; only what happens while connected). Phones at level 62: none of this, a GIF goes as a photo
   (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`). Protocol: “feed” actions `edit`
   `{post, text, mentions}` and `mentionable`; `send` takes `mentions`, `trimStartMs`/`trimEndMs` and a single GIF file; posts carry
-  `canEdit`, `editedAt`, `mentions`, `gif`. E2E: `tools/feed-e2e.js`, in the browser `tools/feed-web-e2e.js`
+  `canEdit`, `editedAt`, `mentions`, `gif`. **From level 64**, what the app could already do: accept or decline **follow
+  requests** (People → Followers, on top; count on the tab and on “People”; the notification “… wants to follow you” leads
+  there), the **“Follow me” link** in your own feed (QR code, copy link), **search** above the timeline (searched on the
+  phone, Esc clears), the phone’s **feed settings** (gear: who can follow me, keeping posts from others, autoplay videos,
+  notifications per kind), **share with a comment** (field in the dialog, shown above the original on the card), the phone’s
+  **draft** in “New post” (loads, saves while typing and on close, posting clears it), **“Block …”** on a post (with
+  confirmation) and **videos in the card** (fully downloaded on the phone and autoplay on: muted loop, up to 20 MB; click →
+  player with sound). Phones at level 63: none of this (phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`,
+  `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Protocol: “feed” actions
+  `answerRequest` `{key, accept}`, `followLink`, `prefs`/`setPrefs`, `draft`/`saveDraft`, `block` `{key}`; `timeline` takes
+  `query`, `boost` takes `comment`; `people` lists `requests`, posts carry `comment` and `video.ready`/`size`, replies carry
+  `autoplay`. Not yet on the computer: scheduled posts, polls. E2E: `tools/feed-e2e.js`, in the browser
+  `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per
   network (with the number of communities with unread items; the chip stays remembered in localStorage), searched with folding
@@ -886,7 +898,7 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # request live location: share, confirm on the phone, decline, expiry, older app (ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # notifications with a round profile picture, no backlog, one per message, read on the phone → closed and counter 0, blue check marks of own messages (ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # status quote opens the status (ports 47565, 9423)
-node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (levels 62 and 63): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, editing, mentions, GIF, trimming a video (needs ffmpeg), notifications, older app (ports 47562, 9562)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # feed (levels 62 to 64): timeline, cards, reactions, comments, hashtags, people, posting, sharing, card in chat, editing, mentions, GIF, trimming a video (needs ffmpeg), notifications, search, follow requests, “Follow me” link, settings, share with comment, draft, blocking, video in the card, older app (ports 47562, 9562)
 node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # feed in the browser: web build under the CSP via a local mesh node (ports 47492, 9392)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # status: sound and saving; readable on light content – white photo and video with gradient and shadow, light text statuses with dark font and dark icons (ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # status editor (level 40): text with highlight, emoji, sticker, drawing, dragging/mouse wheel/handles, keyboard, video, overlays/strokes on storyPost, level 39 locked; overview with rings and chips, viewer – images light/dark (ports 47647, 9647)

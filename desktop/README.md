@@ -234,7 +234,16 @@ Was geht:
   die Einstellungen → Benachrichtigungen dieses Computers; je Beitrag und Art eine, ein
   Klick öffnet den Beitrag bzw. den Feed des Kontos; nicht, während der Feed offen und vorn ist; nur was während der
   Verbindung geschieht). Handys mit Stufe 62: nichts davon, ein GIF geht als Foto (phonecompat.js `feedEdit`, `feedMentions`,
-  `feedGif`, `feedTrim`, `feedNotices`). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
+  `feedGif`, `feedTrim`, `feedNotices`). **Ab Stufe 64**, was die App schon konnte: **Folge-Anfragen** annehmen bzw.
+  ablehnen (Personen → Follower, obenan; Zahl am Reiter und an „Personen“; die Benachrichtigung „… möchte dir folgen“ führt
+  dorthin), der **„Folge mir“-Link** im eigenen Feed (QR-Code, Link kopieren), **Suche** über der Zeitleiste (am Handy
+  gesucht, Escape leert), **Feed-Einstellungen** des Handys (Zahnrad: wer mir folgen darf, Aufbewahrung, Videos automatisch,
+  Benachrichtigungen je Art), **Teilen mit Kommentar** (Feld im Dialog, an der Karte über dem Original), der **Entwurf** des
+  Handys in „Neuer Beitrag“ (lädt, speichert beim Tippen und Schließen, Posten leert), **„… blockieren“** am Beitrag (mit
+  Rückfrage) und **Videos in der Karte** (am Handy fertig geladen und „automatisch abspielen“ an: stumm in Schleife, bis
+  20 MB; Klick → Player mit Ton). Handys mit Stufe 63: nichts davon (phonecompat.js `feedRequests`, `feedFollowLink`,
+  `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). Noch nicht am Computer:
+  geplante Beiträge, Umfragen. E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -892,8 +901,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
-node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 und 63): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, ältere App (Ports 47562, 9562)
-node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung (Ports 47492, 9392)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 bis 64): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Entwurf, Blockieren, Video in der Karte, ältere App (Ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung, Video in der Karte, Suche, QR-Code zum „Folge mir“-Link, Einstellungen, Entwurf, Blockieren, Folge-Anfrage (Ports 47492, 9392; frischer --dir, sonst ist der Browser schon gekoppelt)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
@@ -1192,7 +1201,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `likers`, `seen`, `policy` (wer darf mir folgen: `everyone`/`contacts`); Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
     eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
     und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
-  - Stufe 63 (aktuell): Feed wie in der App seit Stufe 62 – keine neue Anfrage, nur Aktionen und Felder von „feed“: `edit`
+  - Stufe 63: Feed wie in der App seit Stufe 62 – keine neue Anfrage, nur Aktionen und Felder von „feed“: `edit`
     (`post`, `text`, `mentions` → `{}`; eigener Beitrag bzw. Kommentar, kein geteiltes Abbild – sonst NOT_ALLOWED, ohne Text und ohne
     Medien NO_TEXT) und `mentionable` (→ `{people}`: meine Follower); `send` nimmt `mentions: [{id, start, length}]`
     (erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` (höchstens 3 Minuten, sonst
@@ -1202,6 +1211,17 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `feed`). Ereignis „feedNotice“ `{kind: follow|request|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
     nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
     (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
+  - Stufe 64 (aktuell): Feed – was die App schon konnte, wieder nur Aktionen und Felder von „feed“: `answerRequest`
+    (`key`, `accept` → `{}`; `people` nennt dazu `requests`, Personen `requestAt`, `timeline` und der eigene `author` die Zahl
+    `requests`), `followLink` (→ `{link}`: Kontaktkarte mit `f=1`), `prefs` und `setPrefs` (`keepDays`, `autoplayVideos`,
+    `notifyFollowers`, `notifyComments`, `notifyReactions`, `notifyMentions` → `{prefs, keepChoices, policy}`; `keepDays` nur
+    aus `keepChoices`, sonst BAD_REQUEST), `draft` (→ `{text}`) und `saveDraft` (`text`), `block` (`key`; das eigene Konto
+    NOT_ALLOWED). `timeline` nimmt `query` (Suche im Text; `tag` und `query` fragt das Handy in der Datenbank ab), `boost`
+    nimmt `comment` (am Beitrag `comment`). Am `video` eines Beitrags `ready` und `size`, an `timeline`/`author`/`post`
+    `autoplay`; das Ereignis „feed“ kommt auch bei geänderten Einstellungen. Der QR-Code zum Link entsteht am Computer
+    (`text-qr` im Hauptprozess, im Browser `textQr` mit der nachgeladenen Bibliothek). Ältere Handys: der Computer bietet
+    nichts davon an (phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`, `feedBoostComment`,
+    `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)
