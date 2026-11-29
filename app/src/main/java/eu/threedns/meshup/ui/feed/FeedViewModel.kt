@@ -97,7 +97,8 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         if (repo.boost(post) != null) _messages.tryEmit(eu.threedns.meshup.R.string.feed_boosted)
     }
 
-    fun delete(id: String) = c.appScope.launch { repo.delete(id) }
+    /** Eigenen Beitrag bzw. Kommentar löschen – oder einen fremden Kommentar unter einem eigenen Beitrag entfernen. */
+    fun delete(post: FeedPostEntity) = c.appScope.launch { if (post.authorKey == myKey) repo.delete(post.id) else repo.removeComment(post) }
 
     fun follow(key: String) = c.appScope.launch { repo.follow(key) }
 

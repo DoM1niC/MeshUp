@@ -82,4 +82,5 @@
     <string name="feed_mute_long">Beiträge in meinem Feed ausblenden</string>
     <string name="feed_unmute_long">Beiträge wieder in meinem Feed zeigen</string>
     <string name="feed_tag_empty">Keine Beiträge mit diesem Hashtag.</string>
+    <string name="feed_remove_comment_confirm">Diesen Kommentar unter deinem Beitrag für dich und deine Follower entfernen?</string>
 </resources>

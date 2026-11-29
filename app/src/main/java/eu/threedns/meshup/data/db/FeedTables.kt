@@ -162,6 +162,10 @@ interface FeedDao {
     @Query("SELECT * FROM feed_posts WHERE via = :via AND id IN (:ids)")
     suspend fun relayedBy(via: String, ids: List<String>): List<FeedPostEntity>
 
+    /** Kommentare mit diesen IDs unter Beiträgen von [author] – von wem auch immer (der Verfasser des Beitrags darf sie entfernen). */
+    @Query("SELECT * FROM feed_posts WHERE replyAuthor = :author AND id IN (:ids)")
+    suspend fun commentsUnder(author: String, ids: List<String>): List<FeedPostEntity>
+
     @Query("DELETE FROM feed_posts WHERE authorKey = :author AND id = :id")
     suspend fun delete(author: String, id: String)
 

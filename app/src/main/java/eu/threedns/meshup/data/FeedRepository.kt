@@ -304,6 +304,20 @@ class FeedRepository(
         if (post.replyAuthor == myKey) post.replyId?.let { recount(it) }
     }
 
+    /**
+     * Fremden Kommentar unter einem eigenen Beitrag entfernen: hier, bei den eigenen Followern und – zur Kenntnis – beim
+     * Verfasser des Kommentars (bei ihm und seinen Followern bleibt sein eigener Beitrag bestehen; das entscheidet er).
+     */
+    suspend fun removeComment(comment: FeedPostEntity) {
+        if (comment.replyAuthor != myKey || comment.authorKey == myKey) return
+        remove(listOf(comment))
+        comment.replyId?.let { recount(it) }
+        val targets = followers().filterNot { identities.isMine(it) }
+        outbox.announce(
+            outbox.sealToChat(null, targets, Payload.FeedDelete(listOf(comment.id)), messageId = Feeds.envelopeTag(comment.id), mirror = true).all,
+        )
+    }
+
     private suspend fun distribute(id: String, payload: Payload.FeedPost, extra: List<String> = emptyList()) {
         val targets = (followers() + extra).distinct().filterNot { identities.isMine(it) }
         outbox.announce(outbox.sealToChat(null, targets, payload, messageId = Feeds.envelopeTag(id), mirror = true).all)
@@ -556,7 +570,8 @@ class FeedRepository(
         val ids = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }
         if (ids.isEmpty() || identities.isMine(sender)) return
         val own = ids.mapNotNull { feed.get(sender, it) }
-        remove(own + feed.relayedBy(sender, ids))
+        // Auch Kommentare anderer unter seinen Beiträgen: Die darf er entfernen – egal, auf welchem Weg sie hierher kamen.
+        remove((own + feed.relayedBy(sender, ids) + feed.commentsUnder(sender, ids)).distinctBy { it.authorKey + "/" + it.id })
         // Kommentare unter meinen Beiträgen: neu zählen und das Löschen an meine Follower weiterreichen.
         val mine = own.filter { it.replyAuthor == myKey }
         if (mine.isEmpty()) return
@@ -576,7 +591,9 @@ class FeedRepository(
     }
 
     suspend fun receiveOwnDelete(d: Payload.FeedDelete) {
-        val own = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }.mapNotNull { feed.get(myKey, it) }
+        val ids = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }
+        // Eigene Beiträge – und fremde Kommentare, die ein anderes eigenes Gerät unter eigenen Beiträgen entfernt hat.
+        val own = (ids.mapNotNull { feed.get(myKey, it) } + feed.commentsUnder(myKey, ids)).distinctBy { it.authorKey + "/" + it.id }
         remove(own)
         own.filter { it.replyAuthor == myKey }.mapNotNull { it.replyId }.distinct().forEach { recount(it) }
     }

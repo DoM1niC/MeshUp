@@ -220,7 +220,8 @@ fun FeedPostCard(
                     if (mine && !post.isBoost && post.likes > 0) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
                     }
-                    if (mine) DropdownMenuItem(text = { Text(stringResource(R.string.feed_delete)) }, onClick = { menu = false; confirmDelete = true })
+                    // Eigenes löschen – und als Verfasser des Beitrags auch fremde Kommentare darunter.
+                    if (mine || post.replyAuthor == vm.myKey) DropdownMenuItem(text = { Text(stringResource(R.string.feed_delete)) }, onClick = { menu = false; confirmDelete = true })
                     // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
                     if (!comment && post.authorKey != vm.myKey) {
                         val who = FeedLists.person(post.authorKey, vm.myKey, profile, contacts, post.authorName)
@@ -300,8 +301,8 @@ fun FeedPostCard(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            text = { Text(stringResource(R.string.feed_delete_confirm)) },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(post.id) }) { Text(stringResource(R.string.feed_delete)) } },
+            text = { Text(stringResource(if (mine) R.string.feed_delete_confirm else R.string.feed_remove_comment_confirm)) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(post) }) { Text(stringResource(R.string.feed_delete)) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.feed_cancel)) } },
         )
     }

@@ -83,4 +83,5 @@
     <string name="feed_mute_long">Hide posts in my feed</string>
     <string name="feed_unmute_long">Show posts in my feed again</string>
     <string name="feed_tag_empty">No posts with this hashtag.</string>
+    <string name="feed_remove_comment_confirm">Remove this comment from your post for you and your followers?</string>
 </resources>
