@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.feed
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,7 +92,13 @@ fun FeedProfileScreen(key: String) {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(20.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Bild und Name führen wie im Chat zum Profil des Kontakts (beim eigenen zum eigenen Profil).
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(enabled = me || contacts.containsKey(key)) {
+                            nav.open(if (me) eu.threedns.meshup.ui.nav.EditProfile else eu.threedns.meshup.ui.nav.ContactInfo(key))
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Avatar(person.avatarPath, 72.dp, name = person.name, colorKey = key)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
