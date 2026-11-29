@@ -783,6 +783,37 @@ async function feedOpenChat(key, info = false) {
   }
 }
 
+/** „Wer darf mir folgen“: alle oder nur meine Kontakte – gilt für neue Anfragen (wie in der App unter Personen → ⋮). */
+function feedPolicyDialog(current) {
+  const pick = (policy) => {
+    overlay.remove();
+    if (policy === current) return;
+    feedRpc('policy', { policy })
+      .then(() => loadFeedPage({ quiet: true }))
+      .catch((e) => toast(errorText(e)));
+  };
+  const row = (policy, label) =>
+    h(
+      'button',
+      { class: `feed-choice${policy === current ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(policy === current), 'data-policy': policy, onclick: () => pick(policy) },
+      h('span', { class: 'feed-radio' }),
+      h('span', {}, label),
+    );
+  const overlay = h(
+    'div',
+    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      'div',
+      { class: 'dialog feed-policy', role: 'dialog' },
+      h('h3', {}, t('feed_policy_title')),
+      h('div', { role: 'radiogroup', 'aria-label': t('feed_policy_title') }, row('everyone', t('feed_policy_everyone')), row('contacts', t('feed_policy_contacts'))),
+      h('p', {}, t('feed_policy_note')),
+      h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel'))),
+    ),
+  );
+  overlayRoot().append(overlay);
+}
+
 /** Personen: wem ich folge, wer mir folgt, Kontakte als Vorschläge; „Ausgeblendete“ aus dem Menü ⋮. */
 function feedPeopleEls() {
   const view = FEED.views.get('people');
@@ -802,7 +833,16 @@ function feedPeopleEls() {
     onclick: (e) => {
       e.stopPropagation();
       closeFloating();
-      placeNear(h('div', { class: 'menu feed-menu' }, h('button', { onclick: () => { closeFloating(); setTab(3); } }, t('feed_muted_title'))), e.currentTarget, false);
+      placeNear(
+        h(
+          'div',
+          { class: 'menu feed-menu' },
+          h('button', { onclick: () => { closeFloating(); setTab(3); } }, t('feed_muted_title')),
+          h('button', { onclick: () => { closeFloating(); feedPolicyDialog(view.policy); } }, t('feed_policy_title')),
+        ),
+        e.currentTarget,
+        false,
+      );
     },
   }, icon('more'));
   const head = subHead(t(tab === 3 ? 'feed_muted_title' : 'feed_people'), () => closeFeedPage());
@@ -1184,10 +1224,12 @@ document.addEventListener('paste', (e) => {
  */
 function feedShareEl(m, ref) {
   const link = m.link;
-  const slot = link?.hasImage ? h('div', { class: 'lc-img' }) : null;
+  // Leerer Titel: Der Beitrag wurde gelöscht (das Handy leert dann die Karte, FeedDao.clearShared).
+  const gone = link?.title === '';
+  const slot = link?.hasImage && !gone ? h('div', { class: 'lc-img' }) : null;
   const card = h(
     'button',
-    { class: 'link-card feed-share-card', type: 'button', 'data-feed-post': `${ref.author}/${ref.id}`, title: t('feed_shared_open'), onclick: (e) => { e.stopPropagation(); openFeedPost(ref.author, ref.id); } },
+    { class: `link-card feed-share-card${gone ? ' gone' : ''}`, type: 'button', 'data-feed-post': `${ref.author}/${ref.id}`, title: t(gone ? 'feed_shared_gone' : 'feed_shared_open'), onclick: (e) => { e.stopPropagation(); openFeedPost(ref.author, ref.id); } },
     slot,
     h(
       'div',
@@ -1195,7 +1237,7 @@ function feedShareEl(m, ref) {
       h('div', { class: 'lc-host feed-share-label' }, icon('feed'), t('feed_shared_label')),
       link?.title ? h('div', { class: 'lc-title' }, link.title) : null,
       link?.description ? h('div', { class: 'lc-desc' }, link.description) : null,
-      h('div', { class: 'feed-share-open' }, t('feed_shared_open')),
+      h('div', { class: 'feed-share-open' }, t(gone ? 'feed_shared_gone' : 'feed_shared_open')),
     ),
   );
   if (slot) {
@@ -1287,8 +1329,15 @@ async function fillFeedInfo(box) {
   const line = person.follower ? t('feed_follows_you') : posts.length ? t('feed_profile_posts') : t(person.following ? 'feed_profile_empty' : 'feed_profile_empty_follow');
   setChildren(
     box,
-    h('div', { class: 'list-label' }, t('feed_title')),
-    h('div', { class: 'feed-info-head' }, h('span', {}, line), feedFollowButton(person, () => fillFeedInfo(box))),
+    // Eine Zeile auf eigener Fläche wie die übrigen Optionen der Info: Symbol, „Feed“, Stand – rechts „Folgen“; ein Klick
+    // öffnet seinen Feed.
+    h(
+      'div',
+      { class: 'feed-info-head', role: 'button', tabindex: '0', onclick: () => openFeedProfile(key) },
+      icon('feed'),
+      h('span', { class: 'feed-info-text' }, h('b', {}, t('feed_title')), h('small', {}, line)),
+      feedFollowButton(person, () => fillFeedInfo(box)),
+    ),
     posts.slice(0, FEED_INFO_POSTS).map((p) => feedCard(p, { open: () => openFeedPost(p.author, p.id), inProfile: true })),
     posts.length > FEED_INFO_POSTS || r.more ? h('button', { class: 'feed-text-btn feed-info-all', type: 'button', onclick: () => openFeedProfile(key) }, t('feed_profile_all')) : null,
   );

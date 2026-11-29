@@ -247,6 +247,19 @@ class DesktopLevel62Test {
     }
 
     @Test
+    fun followPolicy() {
+        // Dieselben Werte wie FeedRepository.FOLLOW_EVERYONE und FOLLOW_CONTACTS.
+        assertEquals(eu.threedns.meshup.data.FeedRepository.FOLLOW_EVERYONE, DesktopFeeds.POLICIES["everyone"])
+        assertEquals(eu.threedns.meshup.data.FeedRepository.FOLLOW_CONTACTS, DesktopFeeds.POLICIES["contacts"])
+        assertEquals("contacts", DesktopFeeds.policyName(1))
+        assertEquals("everyone", DesktopFeeds.policyName(7))
+        assertEquals(1, DesktopFeeds.policy(request("""{"policy":"contacts"}""")))
+        assertNull(DesktopFeeds.policy(request("""{"policy":"niemand"}""")))
+        assertNull(DesktopFeeds.policy(request("""{}""")))
+        assertTrue(api.contains("\"policy\" to DesktopFeeds.policyName(f.followPolicy.value)"))
+    }
+
+    @Test
     fun fileRefAndEvent() {
         assertEquals(FeedRef(anna, "v1"), DesktopFeeds.fileRef("$anna/v1"))
         assertNull(DesktopFeeds.fileRef("$anna/v1/x"))

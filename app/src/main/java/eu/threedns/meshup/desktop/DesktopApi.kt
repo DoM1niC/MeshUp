@@ -4572,6 +4572,7 @@ internal class DesktopApi(
                     "followers" to list(lists.followers(people.values)),
                     "suggestions" to list(lists.suggestions(faces.contacts.values, people, f.myKey), byName = false),
                     "muted" to list(lists.muted(people.values)),
+                    "policy" to DesktopFeeds.policyName(f.followPolicy.value),
                 )
             }
             DesktopFeeds.SEND -> feedSend(request)
@@ -4620,6 +4621,10 @@ internal class DesktopApi(
             }
             DesktopFeeds.SEEN -> {
                 f.markSeen()
+                obj()
+            }
+            DesktopFeeds.POLICY -> {
+                f.setFollowPolicy(DesktopFeeds.policy(request) ?: fail(R.string.desktop_error_bad_request))
                 obj()
             }
             else -> fail(R.string.desktop_error_bad_request)

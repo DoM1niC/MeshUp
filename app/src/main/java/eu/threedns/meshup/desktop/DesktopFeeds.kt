@@ -25,8 +25,9 @@ import kotlinx.serialization.json.contentOrNull
  *    (ohne Kommentare); die beiden Zahlen nur beim eigenen Konto.
  *  - [POST] `{author, post}` → `{found: true, post, replies}` bzw. `{found: false, person}`: ein Beitrag (oder ein Abbild, mit
  *    dem ihn jemand geteilt hat) samt Kommentaren, älteste zuerst – sie gelten dem Original.
- *  - [PEOPLE] `{}` → `{following, followers, suggestions, muted}`: je eine Liste von Personen (Vorschläge = gespeicherte, nicht
- *    blockierte MeshUp-Kontakte, wem ich noch nicht folge zuerst).
+ *  - [PEOPLE] `{}` → `{following, followers, suggestions, muted, policy}`: je eine Liste von Personen (Vorschläge = gespeicherte,
+ *    nicht blockierte MeshUp-Kontakte, wem ich noch nicht folge zuerst); `policy` = wer mir folgen darf ([POLICIES]).
+ *  - [POLICY] `{policy}` → `{}`: „Wer darf mir folgen“ setzen – `everyone` oder `contacts` (gilt für neue Anfragen).
  *  - [SEND] `{text?, uploads?: [{upload, size, mime?}], reply?: {author, id}, quote?: {author, id}}` → `{post}`: neuer Beitrag
  *    bzw. Kommentar (auch Kommentare und Antworten mit Fotos oder Video). Bis zu vier Fotos (vorher per „upload“) oder ein Video (`mime` video/… bzw. am Kopf der Datei erkannt –
  *    umgewandelt wie in der App, das dauert; der Computer wartet lange genug, geht die Verbindung vorher verloren, wird er
@@ -82,8 +83,18 @@ internal object DesktopFeeds {
     const val SHARE = "share"
     const val LIKERS = "likers"
     const val SEEN = "seen"
+    const val POLICY = "policy"
 
-    val ACTIONS = setOf(TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN)
+    val ACTIONS = setOf(TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY)
+
+    /** „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE bzw. FOLLOW_CONTACTS. */
+    val POLICIES = mapOf("everyone" to 0, "contacts" to 1)
+
+    /** Name der gespeicherten Einstellung; Unbekanntes gilt als „alle“. */
+    fun policyName(policy: Int): String = POLICIES.entries.firstOrNull { it.value == policy }?.key ?: "everyone"
+
+    /** Einstellung aus [POLICY]; null = fehlt bzw. unbekannt (BAD_REQUEST). */
+    fun policy(request: JsonObject): Int? = request.str("policy")?.let { POLICIES[it] }
 
     const val PAGE = 30
     const val MAX_PAGE = 100

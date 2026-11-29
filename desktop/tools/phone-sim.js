@@ -2566,6 +2566,8 @@ class DemoFeed {
     this.chats = chats;
     this.share = share;
     this.requests = [];
+    /** „Wer darf mir folgen“: everyone | contacts. */
+    this.policy = 'everyone';
     this.fresh = 2;
     this.seq = 0;
     this.images = new Map();
@@ -2731,7 +2733,7 @@ class DemoFeed {
       case 'people': {
         const by = (f) => [...this.people].filter(([, s]) => f(s)).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name));
         const suggestions = [...this.contacts].map((k) => this.person(k)).sort((a, b) => (a.following ? 1 : 0) - (b.following ? 1 : 0) || a.name.localeCompare(b.name));
-        return { following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted) };
+        return { following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted), policy: this.policy };
       }
       case 'send': {
         const text = String(req.text ?? '').trim().slice(0, 2000) || null;
@@ -2836,6 +2838,10 @@ class DemoFeed {
       }
       case 'likers':
         return { likers: (this.likers.get(req.post) || []).map((l) => ({ key: l.key, name: this.nameOf(l.key), avatarId: null, emoji: l.emoji, at: l.at })) };
+      case 'policy':
+        if (!['everyone', 'contacts'].includes(req.policy)) throw bad();
+        this.policy = req.policy;
+        return {};
       case 'seen':
         this.fresh = 0;
         this.changed();

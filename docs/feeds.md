@@ -131,6 +131,7 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
 | `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
 | `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
+| `policy` `{policy}` | „Wer darf mir folgen“: `everyone` oder `contacts` (der Stand steht in `people` als `policy`) |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
 `avatarId`, `mine`, `contact`, `at`, `text`, `images`, `video`, `link`, `reply`, `quote`, `boost`, `likes`, `replies`,
@@ -143,10 +144,12 @@ zum Durchblättern, Video, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl �
 Kommentaren und Antworten samt Bezug (auch mit Fotos oder Video), Hashtag-Seite, Feed eines Kontos, Personen mit
 „Ausgeblendete“, „Neuer Beitrag“ (Text, bis zu vier Fotos oder ein Video per Auswahl, Ablegen oder Einfügen), Im Feed teilen,
 In Chat teilen, Löschen (auch fremde Kommentare unter eigenen Beiträgen), im Chat die Karte „Beitrag im Feed“ und „Im Feed
-posten“ im Menü einer Nachricht, in der Info eines Kontakts „Feed“ mit „Folgen“ und den neuesten Beiträgen; am Bild eines
-Kontakts die Auswahl „Profil öffnen“ (sein Chat mit der Info) oder „Beiträge ansehen“.
+posten“ im Menü einer Nachricht, in der Info eines Kontakts die Zeile „Feed“ mit „Folgen“ und den neuesten Beiträgen; am Bild
+eines Kontakts die Auswahl „Profil öffnen“ (sein Chat mit der Info) oder „Beiträge ansehen“; „Wer darf mir folgen“ unter
+Personen → ⋮; in der Chatliste „Beitrag im Feed“ statt des Links, an der Karte eines gelöschten Beitrags „nicht mehr verfügbar“.
 
-Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); ein Video
+Unterschiede zur App: Benachrichtigungen des Feeds (neuer Follower, Kommentar, Reaktion) zeigt nur das Handy, der Computer
+hat dafür den Punkt an der Leiste; „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); ein Video
 lässt sich vor dem Posten nicht zuschneiden (auch in der App nicht); beim Posten eines Videos zeigt der Computer nur das
 Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benachrichtigung). Geprüft mit
 `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed) und `DesktopLevel62Test`.
@@ -171,7 +174,7 @@ Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benac
 
 ## Was noch fehlt
 
-- Benachrichtigungen (neuer Follower, Kommentar, Reaktion) – auch am Computer –, Erwähnungen.
+- Benachrichtigungen des Feeds auch am Computer bzw. im Browser (bisher nur am Handy), Erwähnungen.
 - Video zuschneiden vor dem Posten, Umfragen, Bearbeiten; Aufräumen alter Beiträge; Feed im Backup und in der Kopplungsdatei eines neuen Geräts.
 - Signaturen des Verfassers; Einstellung „Wer darf mir folgen“.
 - Seite hinter `https://meshup.3xd.eu/p/…` für Empfänger ohne MeshUp.

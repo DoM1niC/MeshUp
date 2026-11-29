@@ -13,7 +13,7 @@
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
    chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
    onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost, resumeFailedEdit, COMM,
-   feedSidebar, onFeedEvent, feedPageOpen, closeFeedPage, feedShareOf, feedShareEl, loadFeedFresh, FEED */
+   MeshFeed, feedSidebar, onFeedEvent, feedPageOpen, closeFeedPage, feedShareOf, feedShareEl, loadFeedFresh, FEED */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -1542,7 +1542,11 @@ function chatRowEl(c) {
         h('span', { class: 'typing-dots small', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
         c.recording ? t('list_recording') : t('list_typing'),
       )
-    : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h('span', {}, previewNodes(c.lastText, c.lastKind))];
+    : [
+        c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null,
+        // Geteilter Feed-Beitrag: nicht der lange Link, sondern was es ist (wie in der App).
+        h('span', {}, MeshFeed.isShareText(c.lastText) ? t('feed_shared_label') : previewNodes(c.lastText, c.lastKind)),
+      ];
   // Laufende Status: Ring um das Bild wie in der App – ein Klick darauf öffnet sie (panels.js storyAvatar).
   const ring = storyRingOf(storyKeyOf(c));
   // Netz-Chat: kleines Netz-Symbol unten links am Bild statt der Plakette „über …“ neben dem Namen (Name nur für Tooltip und

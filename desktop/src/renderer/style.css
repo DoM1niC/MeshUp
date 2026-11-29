@@ -15614,15 +15614,70 @@ span.feed-row-name {
 .feed-info-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 4px 0 12px;
-  color: var(--text-2);
-  font-size: 14px;
+  gap: 16px;
+  min-height: 64px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 20px;
+  background: var(--group-bg, var(--field));
+  cursor: pointer;
 }
 
-.feed-info-head span {
+.feed-info-head > .icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-2);
+}
+
+.feed-info-text {
+  display: grid;
   flex: 1;
   min-width: 0;
+}
+
+.feed-info-text b {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.feed-info-text small {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+/* „Wer darf mir folgen“ */
+.feed-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 4px;
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+}
+
+.feed-choice:hover {
+  background: var(--hover);
+}
+
+.feed-radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--text-2);
+  border-radius: 50%;
+}
+
+.feed-choice.on .feed-radio {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 5px, transparent 6px);
+}
+
+.feed-share-card.gone .feed-share-open {
+  color: var(--text-2);
+  font-weight: 400;
 }
 
 .feed-info-all {

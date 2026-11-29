@@ -217,7 +217,7 @@ Was geht:
   Kommentieren, „Im Feed teilen“, „In Chat teilen“ (Auswahl wie beim Weiterleiten), ⋮ mit „Reaktionen“, „Löschen“ (auch fremde
   Kommentare unter eigenen Beiträgen) und „Beiträge von … ausblenden“. Seiten: Beitrag mit Kommentaren (Antworten mit Bezug,
   Enter sendet, Fotos bzw. Video über das Bild-Symbol oder Einfügen), Feed eines Kontos (Folgen/Angefragt/Folge ich, ausblenden,
-  Chat öffnen), Personen (Folge ich · Follower · Kontakte, ⋮ → Ausgeblendete, Follower entfernen), Hashtag; Esc führt eine Seite
+  Chat öffnen), Personen (Folge ich · Follower · Kontakte, ⋮ → Ausgeblendete und „Wer darf mir folgen“, Follower entfernen), Hashtag; Esc führt eine Seite
   zurück. „Neuer Beitrag“ als Dialog: Text (2000 Zeichen), bis zu vier Fotos oder ein Video per Auswahl, Ablegen (auch auf die
   Zeitleiste) oder Einfügen – Fotos verkleinert das Handy, ein Video wandelt es um (der Dialog wartet nicht darauf). Im Chat
   wird eine Nachricht, deren Link ein geteilter Beitrag ist, zur Karte „Beitrag im Feed“ (Klick öffnet ihn im Feed), das Menü
@@ -1179,7 +1179,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     (`text`, `uploads: [{upload, size, mime}]`, `reply`, `quote` → `{post}`; bis zu vier Fotos oder ein Video, vorher per
     „upload“), `react` (`emoji` bzw. null), `boost`, `delete` (`post`, mit `author` ein fremder Kommentar unter einem eigenen
     Beitrag), `follow` (`key`, `follow`), `removeFollower`, `mute` (`key`, `muted`), `share` (`targets` wie „forward“),
-    `likers`, `seen`; Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
+    `likers`, `seen`, `policy` (wer darf mir folgen: `everyone`/`contacts`); Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
     eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
     und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer

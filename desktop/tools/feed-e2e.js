@@ -305,6 +305,18 @@ async function main() {
     await menuItem('Follower entfernen');
     await waitFor('Follower weg', async () => last('removeFollower')?.key === STEVEN && !(await has(`.feed-person-row[data-key="${STEVEN}"]`)), 5000);
     check('Follower entfernen: Menü ⋮, „removeFollower“ ans Handy', true);
+    // Wer darf mir folgen.
+    await click('.side-head.sub .icon-btn:last-child');
+    await menuItem('Wer darf mir folgen');
+    await waitFor('Dialog', () => has('.overlay:not(.leaving) .dialog.feed-policy .feed-choice.on[data-policy=everyone]'), 3000);
+    await click('.overlay:not(.leaving) .dialog.feed-policy .feed-choice[data-policy=contacts]');
+    await waitFor('gesetzt', () => last('policy')?.policy === 'contacts', 4000);
+    check('„Wer darf mir folgen“: Auswahl im Menü ⋮, „policy“ ans Handy', !(await has('.overlay:not(.leaving) .dialog.feed-policy')));
+    await click('.side-head.sub .icon-btn:last-child');
+    await menuItem('Wer darf mir folgen');
+    await waitFor('gemerkt', () => has('.overlay:not(.leaving) .dialog.feed-policy .feed-choice.on[data-policy=contacts]'), 4000);
+    check('… die Wahl steht beim nächsten Öffnen', true);
+    await click('.overlay:not(.leaving) .dialog.feed-policy .buttons button');
     await click('.side-head.sub .icon-btn:last-child');
     await menuItem('Ausgeblendete');
     await waitFor('Ausgeblendete', async () => (await text('.side-head.sub h2')) === 'Ausgeblendete', 3000);
@@ -406,6 +418,8 @@ async function main() {
     await waitFor('Karte im Chat', () => has('#messages .feed-share-card'), 6000);
     const shareCard = await text('#messages .feed-share-card');
     check('Im Chat: Karte „Beitrag im Feed“ mit Verfasser und Text statt Link', /Beitrag im Feed/.test(shareCard) && /Lucas Brandt/.test(shareCard) && /Drei Tage am See/.test(shareCard) && !(await page.eval("[...document.querySelectorAll('#messages .msg')].at(-1).textContent.includes('meshup.3xd.eu')")), shareCard?.slice(0, 80));
+    const rowText = await page.eval(`chatRowEl({ ...S.chats.find((c) => c.id === 'aa11'), lastText: '${DemoFeed.SHARE_PREFIX}${LUCAS}/p1', lastKind: 0 }).textContent`);
+    check('Chatliste: „Beitrag im Feed“ statt des Links', /Beitrag im Feed/.test(rowText) && !/meshup\.3xd\.eu/.test(rowText), rowText);
     await page.shot(shots, '07-karte-im-chat');
     await click('#messages .feed-share-card');
     await waitFor('Beitrag im Feed', () => has(`#feed-list.feed-thread ${`[data-post="${LUCAS}/p1"]`}`), 5000);
@@ -453,14 +467,14 @@ async function main() {
     if (infoWorks) {
       await page.eval("openPanel('info')");
       await waitFor('Feed in der Info', () => has('.panel .feed-info .feed-card'), 6000);
-      check('Kontaktinfo: „Feed“ mit „Folge ich“, drei Beiträgen und „Alle Beiträge“', (await text('.panel .feed-info .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('.panel .feed-info .feed-card').length")) === 3 && (await text('.panel .feed-info-all')) === 'Alle Beiträge');
+      check('Kontaktinfo: Zeile „Feed“ mit „Folge ich“, drei Beiträge und „Alle Beiträge“', /^Feed/.test((await text('.panel .feed-info-head .feed-info-text')) || '') && (await text('.panel .feed-info .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('.panel .feed-info .feed-card').length")) === 3 && (await text('.panel .feed-info-all')) === 'Alle Beiträge');
       await page.shot(shots, '08-kontaktinfo');
       await page.eval('closePanel()');
     } else {
       // Das simulierte Handy kennt die Info eines Einzelchats nicht: die Karte für sich prüfen.
       await page.eval(`(() => { const box = feedInfoGroup('${LUCAS}'); box.id = 'feed-info-test'; document.body.append(box); return true; })()`);
       await waitFor('Feed-Karte', () => has('#feed-info-test .feed-card'), 6000);
-      check('Kontaktinfo: „Feed“ mit „Folge ich“, drei Beiträgen und „Alle Beiträge“', (await text('#feed-info-test .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('#feed-info-test .feed-card').length")) === 3 && (await text('#feed-info-test .feed-info-all')) === 'Alle Beiträge');
+      check('Kontaktinfo: Zeile „Feed“ mit „Folge ich“, drei Beiträge und „Alle Beiträge“', /^Feed/.test((await text('#feed-info-test .feed-info-head .feed-info-text')) || '') && (await text('#feed-info-test .feed-follow')) === 'Folge ich' && (await page.eval("document.querySelectorAll('#feed-info-test .feed-card').length")) === 3 && (await text('#feed-info-test .feed-info-all')) === 'Alle Beiträge');
       await page.eval("document.getElementById('feed-info-test').remove()");
     }
 
@@ -472,6 +486,10 @@ async function main() {
     check('Schmal (400 px): Karten füllen die Breite, nichts ragt hinaus', narrow[0] > 330 && narrow[1] === true, narrow.join(' '));
     await page.shot(shots, '09-schmal');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+
+    // Gelöschter Beitrag: Das Handy leert die Karte (leerer Titel) – „nicht mehr verfügbar“.
+    const goneCard = await page.eval(`(() => { const el = feedShareEl({ id: 'x1', text: '${DemoFeed.SHARE_PREFIX}${LUCAS}/weg', link: { url: '${DemoFeed.SHARE_PREFIX}${LUCAS}/weg', title: '', description: null, hasImage: false } }, { author: '${LUCAS}', id: 'weg' }); return el.textContent; })()`);
+    check('Gelöschter Beitrag im Chat: „Dieser Beitrag ist nicht mehr verfügbar“', /nicht mehr verfügbar/.test(goneCard) && !/Beitrag ansehen/.test(goneCard), goneCard);
 
     // Ältere Handy-App (Stufe 61): Leiste gesperrt, im Chat Link und Linkvorschau wie bisher.
     await page.eval("S.app.phoneApi = 61; showSection('chats'); refreshRail(); true");

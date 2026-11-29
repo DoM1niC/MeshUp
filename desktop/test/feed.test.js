@@ -41,6 +41,10 @@ test('Geteilter Beitrag im Chat: nur der Link von meshup.3xd.eu/p/<Konto>/<ID>',
   assert.equal(F.shareOf({ text: `Schau mal ${url}` }), null, 'ohne Linkvorschau und mit weiterem Text bleibt es ein Link');
   assert.equal(F.shareOf({ text: 'https://3dns.eu', link: { url: 'https://3dns.eu' } }), null);
   assert.equal(F.shareOf({ text: url, deleted: true }), null);
+  // Chatliste: statt des langen Links „Beitrag im Feed“.
+  assert.equal(F.isShareText(` ${url} `), true);
+  assert.equal(F.isShareText(`Schau mal ${url}`), false);
+  assert.equal(F.isShareText(null), false);
 });
 
 test('Hashtags wie Feeds.tags: ab zwei Zeichen, klein, je einmal, nicht mitten im Wort', () => {
@@ -248,6 +252,11 @@ test('Simuliertes Handy (DemoFeed): Personen, Folgen, Posten mit Fotos, Teilen i
   assert.equal(people.suggestions[0].following, 0, 'wem ich noch nicht folge zuerst');
   feed.handle({ action: 'follow', key: DemoFeed.MAMA, follow: true });
   assert.equal(F.followState(feed.handle({ action: 'author', key: DemoFeed.MAMA }).person), 'requested');
+  // Wer darf mir folgen.
+  assert.equal(people.policy, 'everyone');
+  feed.handle({ action: 'policy', policy: 'contacts' });
+  assert.equal(feed.handle({ action: 'people' }).policy, 'contacts');
+  assert.throws(() => feed.handle({ action: 'policy', policy: 'niemand' }), /Ungültige Anfrage/);
   feed.handle({ action: 'removeFollower', key: DemoFeed.STEVEN });
   const me = feed.handle({ action: 'author', key: DemoFeed.ME });
   assert.deepEqual([me.followers, me.following, me.person.mine], [1, 3, true]);

@@ -57,6 +57,11 @@
     return { ...ref, onlyLink: !!fromText || text === '' };
   }
 
+  /** Zeile der Chatliste: Ist die letzte Nachricht nur der Link eines geteilten Beitrags? Dann steht dort „Beitrag im Feed“. */
+  function isShareText(text) {
+    return !!parseShareUrl(String(text || '').trim());
+  }
+
   /** Stellen der Hashtags in text: [{start, end, tag}] – tag klein, ohne „#“ (Feeds.tagRanges). */
   function tagRanges(text) {
     return [...String(text || '').matchAll(TAG)].map((m) => ({ start: m.index, end: m.index + m[0].length, tag: m[1].toLowerCase() }));
@@ -250,6 +255,7 @@
     shareUrl,
     parseShareUrl,
     shareOf,
+    isShareText,
     tagRanges,
     tags,
     textParts,
