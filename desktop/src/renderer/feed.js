@@ -2,7 +2,8 @@
 /* global S, h, icon, t, api, avatar, toast, errorText, canUse, closeFloating, renderSidebar, refreshRail, chatTime, placeNear, dialog, simpleDialog,
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
    overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
-   MeshStoryMedia, isSticker, KIND, showSection */
+   MeshStoryMedia, isSticker, KIND, showSection, MeshMentions, attachMentionSuggest, fieldMentions, setFieldMentions, mentionSources,
+   trimEditor, MeshImageFile, notifyPrefs, cachedUrl */
 
 /*
  * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
@@ -11,6 +12,10 @@
  * oder ein Video – per Auswahl, Ablegen oder Einfügen). Der Computer hält nichts selbst: Jede Seite fragt das Handy
  * (Anfrage „feed“, DesktopFeeds.kt), das Ereignis „feed“ sagt, wann sie neu zu holen ist. Regeln ohne Oberfläche in
  * feedlogic.js (MeshFeed).
+ *
+ * Ab Stufe 63 des Handys wie in der App seither: eigene Beiträge und Kommentare bearbeiten („bearbeitet“ an der Karte), GIFs
+ * posten und abspielen, ein Video vor dem Posten zuschneiden (videotrim.js), Follower erwähnen (mentionsuggest.js) und
+ * Benachrichtigungen zu neuen Followern, Kommentaren, Antworten, Reaktionen und Erwähnungen (Ereignis „feedNotice“).
  *
  * Im Chat wird aus einer Nachricht, deren Link ein geteilter Beitrag ist, die Karte „Beitrag im Feed“ (feedShareEl, app.js
  * bubbleEl) – ein Klick öffnet den Beitrag hier.
@@ -109,6 +114,29 @@ function onFeedEvent(m) {
   else refreshRail();
   // „Feed“ in der Info eines Kontakts (Leiste rechts) zieht nach.
   whenShown('feedInfo', refreshFeedInfo);
+}
+
+/**
+ * Ereignis „feedNotice“ (Stufe 63): neuer Follower, Kommentar, Antwort, Reaktion oder Erwähnung – als Benachrichtigung wie in
+ * der App, nach den Einstellungen dieses Computers (aus bzw. ohne Text). Je Beitrag und Art eine; ein Klick öffnet den
+ * Beitrag bzw. den Feed des Kontos (openFeedTarget). Was das Fenster gerade zeigt (Feed offen und vorn), meldet sich nicht.
+ */
+function onFeedNotice(m) {
+  if (!canUse('feedNotices')) return;
+  const prefs = notifyPrefs();
+  if (!prefs.messages) return;
+  const n = MeshFeed.notice(m, prefs.preview);
+  if (!n) return;
+  if (S.focused && S.sideMode === 'feed' && !pageHidden()) return;
+  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null });
+}
+
+/** Aus einer Benachrichtigung des Feeds (app.js onOpenFeed): den Beitrag bzw. den Feed des Kontos öffnen. */
+function openFeedTarget(v) {
+  const target = MeshFeed.noticeTarget(v);
+  if (!target || !S.app?.connected || !canUse('feed')) return;
+  if (target.id) openFeedPost(target.author, target.id);
+  else openFeedProfile(target.key);
 }
 
 /** Zahl neuer Beiträge nachfragen, wenn das Ereignis „feed“ dieser Verbindung verpasst wurde (Seite neu geladen; app.js loadAll). */
@@ -317,6 +345,97 @@ function feedVideoEl(p) {
   return box;
 }
 
+/**
+ * GIF eines Beitrags (Stufe 63) als Datei, ganz – das Bild-Element spielt es ab (stumm in Schleife, wie im Chat app.js
+ * gifFile). Was scheitert (das Handy hat die Datei selbst noch nicht), wird erst nach FEED_GIF_RETRY_MS bzw. auf Klick
+ * neu angefragt.
+ */
+const FEED_GIF_RETRY_MS = 60000;
+const feedGifFailed = new Map();
+
+function feedGifKey(p) {
+  return `feedgif:${MeshFeed.keyOf(p)}`;
+}
+
+function loadFeedGif(p, urgent = true) {
+  const key = feedGifKey(p);
+  const failed = feedGifFailed.get(key);
+  if (failed && Date.now() - failed < FEED_GIF_RETRY_MS) return Promise.reject(new Error('gif'));
+  const ref = MeshFeed.fileRef(p);
+  const name = `MeshUp-Feed-${p.id.slice(0, 8)}.gif`;
+  const load = async () => {
+    // Im Browser gehört die blob:-Adresse von mediaFile dem Datei-Speicher (src/web/files.js) – dann eine eigene.
+    if (S.app?.web) {
+      const blob = new Blob([await api.mediaBytes(ref, name)], { type: 'image/gif' });
+      return { url: URL.createObjectURL(blob), size: blob.size, blob };
+    }
+    return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+  };
+  const promise = cachedMedia(key, load, { urgent });
+  promise.then(() => feedGifFailed.delete(key), () => feedGifFailed.set(key, Date.now()));
+  return promise;
+}
+
+/**
+ * GIF in der Karte: läuft in Schleife, sobald die Datei da ist (bis MeshImageFile.GIF_INLINE_MAX von selbst, sonst auf
+ * Klick); bis dahin das erste Bild mit „GIF“. Ein Klick auf das laufende GIF öffnet die Vollbildansicht.
+ */
+function feedGifEl(p) {
+  const g = p.gif;
+  const key = feedGifKey(p);
+  const box = h(
+    'button',
+    { class: 'feed-media feed-video feed-gif', type: 'button', title: t('feed_gif_play'), 'aria-label': t('feed_gif_play'), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3)) } },
+    h('span', { class: 'feed-duration feed-gif-badge' }, 'GIF'),
+  );
+  let img = null;
+  const show = (url, animated) => {
+    if (!img) {
+      img = h('img', { alt: '' });
+      box.prepend(img);
+    }
+    setImageSource(img, url);
+    if (animated) box.dataset.gif = '1';
+  };
+  const play = (urgent) => {
+    box.classList.add('loading');
+    return loadFeedGif(p, urgent)
+      .then((url) => show(url, true))
+      .catch(() => {})
+      .finally(() => box.classList.remove('loading'));
+  };
+  const ready = cachedUrl(key);
+  if (ready) {
+    show(ready, true);
+  } else {
+    if (g.thumbId) {
+      // Kam das GIF schon, bleibt es.
+      lazyImage(box, `feed:${g.thumbId}`, () => loadFeedImage(g.thumbId, { urgent: false }), (url) => !box.dataset.gif && show(url, false));
+    }
+    if ((Number(g.size) || 0) <= MeshImageFile.GIF_INLINE_MAX) MeshMediaLoad.whenVisible(box, () => play(false));
+  }
+  box.onclick = (e) => {
+    e.stopPropagation();
+    if (!box.dataset.gif) {
+      feedGifFailed.delete(key);
+      play(true);
+      return;
+    }
+    const who = MeshFeed.head(p);
+    const item = {
+      id: key,
+      custom: {
+        title: who.name,
+        time: who.at,
+        load: () => loadFeedGif(p),
+        save: async () => api.saveBytes(await api.mediaBytes(MeshFeed.fileRef(p), `MeshUp-Feed-${p.id.slice(0, 8)}.gif`), `MeshUp-Feed-${p.id.slice(0, 8)}.gif`),
+      },
+    };
+    openViewer(item.id, { items: () => [item] });
+  };
+  return box;
+}
+
 /** Linkvorschau an einem Beitrag: eingelassene Karte wie im Chat. */
 function feedLinkEl(link) {
   let host = link.url;
@@ -343,12 +462,15 @@ function feedLinkEl(link) {
   );
 }
 
-/** Text eines Beitrags mit anklickbaren Links und Hashtags. */
-function feedTextEl(text) {
+/** Text eines Beitrags mit anklickbaren Links, Hashtags und (Stufe 63) Erwähnungen – ein Klick darauf öffnet den Feed des Kontos. */
+function feedTextEl(text, mentions = null) {
   return h(
     'div',
     { class: 'feed-text' },
-    MeshFeed.textParts(text).map((part) => {
+    MeshFeed.textParts(text, mentions).map((part) => {
+      if (part.mention) {
+        return h('a', { href: '#', class: 'mention feed-mention', 'data-mention': part.mention, onclick: (e) => { e.preventDefault(); e.stopPropagation(); openFeedProfile(part.mention); } }, part.text);
+      }
       if (part.url) {
         return h('a', { href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); api.openExternal(part.url); } }, part.text);
       }
@@ -512,6 +634,8 @@ function openFeedPostMenu(p, anchor, comment) {
     { class: 'menu feed-menu' },
     item(t('feed_share_chat'), () => feedShareDialog(p)),
     p.mine && !p.boost && p.likes > 0 ? item(t('feed_liked_by'), () => feedLikersDialog(p)) : null,
+    // Stufe 63: Text eines eigenen Beitrags bzw. Kommentars ändern (wie „Bearbeiten“ in der App).
+    MeshFeed.canEdit(p) && canUse('feedEdit') ? item(t('edit'), () => openFeedCompose({ edit: p })) : null,
     MeshFeed.deleteKind(p) ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
     // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
     !comment && !p.mine ? item(t('feed_mute', { name: p.name }), () => feedMute(p.author, true)) : null,
@@ -570,7 +694,7 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
           },
         },
         avatar(who.avatarId, comment ? 32 : 40, who.name, who.key),
-        h('span', { class: 'feed-who' }, h('span', { class: 'feed-name' }, who.name), h('span', { class: 'feed-time' }, chatTime(who.at))),
+        h('span', { class: 'feed-who' }, h('span', { class: 'feed-name' }, who.name), h('span', { class: 'feed-time' }, chatTime(who.at), !p.boost && p.editedAt > 0 ? h('span', { class: 'feed-edited' }, ` · ${t('feed_edited')}`) : null)),
       ),
       h('button', { class: 'icon-btn feed-more', type: 'button', title: t('feed_more'), 'aria-label': t('feed_more'), onclick: (e) => { e.stopPropagation(); openFeedPostMenu(p, e.currentTarget, comment); } }, icon('more')),
     ),
@@ -578,8 +702,8 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
       'div',
       { class: 'feed-body' },
       quote ? h('div', { class: 'feed-quote' }, h('div', { class: 'feed-quote-name' }, quote.name), quote.text ? h('div', { class: 'feed-quote-text' }, quote.text) : null) : null,
-      p.text ? feedTextEl(p.text) : null,
-      p.video ? feedVideoEl(p) : feedImagesEl(p),
+      p.text ? feedTextEl(p.text, p.mentions) : null,
+      p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p),
       p.link ? feedLinkEl(p.link) : null,
     ),
     feedReactionChips(p),
@@ -930,6 +1054,12 @@ function feedThreadEls(page) {
     'aria-label': t('feed_comment_hint'),
   });
   input.value = draft.text;
+  // Stufe 63: Follower erwähnen (Vorschläge über dem Feld) – die Bereiche bleiben im Entwurf.
+  const mentionsOn = canUse('feedMentions');
+  if (mentionsOn) {
+    attachMentionSuggest(input, { box: () => input.parentElement, chat: () => FEED_MENTIONS });
+    setFieldMentions(input, draft.mentions || []);
+  }
   const sendBtn = h('button', { class: 'send feed-send', type: 'button', title: t('feed_post'), 'aria-label': t('feed_post'), disabled: !draft.text.trim() }, icon('send'));
   const grow = () => {
     input.style.height = 'auto';
@@ -937,18 +1067,19 @@ function feedThreadEls(page) {
   };
   input.oninput = () => {
     draft.text = input.value;
+    if (mentionsOn) draft.mentions = fieldMentions(input);
     FEED.drafts.set(key, draft);
     sendBtn.disabled = !input.value.trim();
     grow();
   };
   const send = async () => {
-    const text = input.value.trim();
+    const { text, mentions } = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
     if (!text || sendBtn.dataset.busy) return;
     sendBtn.dataset.busy = '1';
     sendBtn.disabled = true;
     const quote = draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null;
     try {
-      await feedRpc('send', { text, reply: target, ...(quote ? { quote } : {}) });
+      await feedRpc('send', { text, reply: target, ...(quote ? { quote } : {}), ...(mentions.length ? { mentions } : {}) });
       FEED.drafts.delete(key);
       FEED.scrollEnd = key;
       await loadFeedPage({ quiet: true });
@@ -965,6 +1096,7 @@ function feedThreadEls(page) {
     openFeedCompose({
       files,
       text: input.value,
+      mentions: mentionsOn ? fieldMentions(input) : [],
       reply: target,
       replyName: MeshFeed.head(post).name,
       quote: draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null,
@@ -1001,7 +1133,7 @@ function feedThreadEls(page) {
       )
     : null;
   const reply = (r) => () => {
-    FEED.drafts.set(key, { text: document.getElementById('feed-comment')?.value ?? draft.text, answering: { author: r.author, id: r.id, name: r.name, text: r.text || '' } });
+    FEED.drafts.set(key, { text: document.getElementById('feed-comment')?.value ?? draft.text, mentions: draft.mentions, answering: { author: r.author, id: r.id, name: r.name, text: r.text || '' } });
     renderSidebar();
     queueMicrotask(() => {
       document.getElementById('feed-comment')?.focus();
@@ -1027,57 +1159,115 @@ function feedThreadEls(page) {
 // ------------------------------------------------------------------ Neuer Beitrag
 
 /** Vorschau einer gewählten Datei (Foto bzw. Video) mit „Entfernen“. */
-function feedDraftTile(f, onRemove) {
+function feedDraftTile(f, onRemove, { onTrim = null, trim = null } = {}) {
   const video = /^video\//.test(f.mime || '');
+  const gif = MeshFeed.isGif(f.mime);
   const media = video ? h('video', { src: f.url, muted: true, preload: 'metadata' }) : h('img', { src: f.url, alt: '' });
   return h(
     'div',
-    { class: `feed-draft${video ? ' video' : ''}` },
+    { class: `feed-draft${video ? ' video' : ''}${gif ? ' gif' : ''}` },
     media,
     video ? h('span', { class: 'feed-play small' }, icon('play')) : null,
+    gif ? h('span', { class: 'feed-duration feed-gif-badge' }, 'GIF') : null,
+    // Stufe 63: nur ein Abschnitt des Videos (videotrim.js) – gewählt steht er an der Kachel.
+    video && trim ? h('span', { class: 'feed-duration feed-trim-range' }, `${MeshFeed.videoTime(trim.startMs)} – ${MeshFeed.videoTime(trim.endMs)}`) : null,
+    video && onTrim ? h('button', { class: 'feed-draft-trim', type: 'button', title: t('video_trim'), 'aria-label': t('video_trim'), onclick: onTrim }, icon('trim')) : null,
     h('button', { class: 'feed-draft-remove', type: 'button', title: t('feed_remove_photo'), 'aria-label': t('feed_remove_photo'), onclick: onRemove }, icon('close')),
   );
+}
+
+/** Kennung der Vorschläge „Follower erwähnen“ (mentionsuggest.js mentionSources) – statt der ID eines Chats. */
+const FEED_MENTIONS = '@feed';
+mentionSources.set(FEED_MENTIONS, () => feedRpc('mentionable').then((r) => MeshFeed.mentionPeople(r.people)));
+
+/**
+ * Video eines neuen Beitrags zuschneiden (Stufe 63) – derselbe Editor wie beim Status (videotrim.js): Filmstreifen mit zwei
+ * Griffen, höchstens MeshFeed.MAX_VIDEO_MS. onDone(range | null): null = das ganze Video. Geschnitten wird am Handy.
+ */
+function feedTrimDialog(file, range, onDone) {
+  const stage = h('div', { class: 'feed-trim-stage' });
+  let editor = null;
+  const close = () => {
+    editor?.destroy();
+    overlay.remove();
+  };
+  const done = h('button', { class: 'primary feed-trim-done', type: 'button', onclick: () => { const r = editor?.range || null; close(); onDone(r); } }, t('done'));
+  const overlay = h(
+    'div',
+    { class: 'overlay feed-trim-overlay' },
+    h('div', { class: 'dialog feed-trim', role: 'dialog', 'aria-label': t('video_trim') }, h('h3', {}, t('video_trim')), stage, h('div', { class: 'buttons' }, h('button', { type: 'button', onclick: close }, t('cancel')), done)),
+  );
+  overlay.requestClose = close;
+  overlayRoot().append(overlay);
+  editor = trimEditor(stage, file.url, { start: range, maxMs: MeshFeed.MAX_VIDEO_MS });
+  return overlay;
 }
 
 /**
  * „Neuer Beitrag“: Text, dazu bis zu vier Fotos oder ein Video – per Auswahl, Ablegen oder Einfügen (Strg+V). Fotos gehen
  * hoch und das Handy verkleinert sie, bis alle in einen Umschlag passen; ein Video wandelt das Handy um (das dauert – der
- * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist).
+ * Dialog schließt gleich, der Beitrag erscheint, sobald er fertig ist). Ab Stufe 63: eine GIF-Datei geht unverändert mit
+ * (allein, wie ein Video), ein Video lässt sich vorher zuschneiden, „@“ schlägt Follower zum Erwähnen vor (mentions = schon
+ * gesetzte Bereiche im text) – und edit = ein eigener Beitrag: Dann ändert der Dialog nur dessen Text („Bearbeiten“; Fotos,
+ * Video und Bezug bleiben, Erwähnungen fallen weg wie in der App).
  */
-function openFeedCompose({ files = [], text = '', reply = null, replyName = '', quote = null, onPosted = null } = {}) {
+function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null } = {}) {
   closeFloating();
   if (!S.app?.connected) return null;
   document.querySelector('.overlay.feed-compose-overlay')?.remove();
   let media = { images: [], video: null };
+  /** Gewählter Abschnitt des Videos ({startMs, endMs}) oder null = ganz. */
+  let trim = null;
   let sending = false;
   const me = S.profile;
-  const title = t(reply ? 'feed_new_comment' : 'feed_new_post');
-  const hint = t(reply ? 'feed_comment_hint' : 'feed_compose_hint');
+  if (edit) text = edit.text || '';
+  const comment = edit ? !!edit.reply : !!reply;
+  const title = t(edit ? (comment ? 'feed_edit_comment' : 'feed_edit_post') : reply ? 'feed_new_comment' : 'feed_new_post');
+  const hint = t(comment ? 'feed_comment_hint' : 'feed_compose_hint');
+  const mentionsOn = !edit && canUse('feedMentions');
   const refs = reply ? { reply, ...(quote ? { quote } : {}) } : {};
   const input = h('textarea', { class: 'feed-compose-text', maxlength: String(MeshFeed.MAX_TEXT), placeholder: hint, 'aria-label': hint, rows: '4' });
   input.value = text.slice(0, MeshFeed.MAX_TEXT);
+  if (mentionsOn) {
+    attachMentionSuggest(input, { box: () => input, chat: () => FEED_MENTIONS });
+    setFieldMentions(input, mentions);
+  }
   const tiles = h('div', { class: 'feed-drafts' });
   const counter = h('span', { class: 'feed-counter' });
   const add = h('button', { class: 'icon-btn feed-add-photo', type: 'button', title: t('feed_add_photo'), 'aria-label': t('feed_add_photo') }, icon('image'));
   const post = h('button', { class: 'primary feed-post', type: 'button' }, t('feed_post'));
   const cancel = h('button', { type: 'button' }, t('cancel'));
-  const dirty = () => !!input.value.trim() || media.images.length > 0 || !!media.video;
+  const dirty = () => (edit ? input.value.trim() !== String(edit.text || '').trim() : !!input.value.trim() || media.images.length > 0 || !!media.video);
   const close = () => overlay.remove();
   const paint = () => {
     const list = media.video ? [media.video] : media.images;
-    setChildren(tiles, list.map((f) => feedDraftTile(f, () => {
-      media = media.video ? { images: [], video: null } : { images: media.images.filter((x) => x !== f), video: null };
-      paint();
-    })));
+    const trimmable = !!media.video && !MeshFeed.isGif(media.video.mime) && canUse('feedTrim');
+    setChildren(tiles, list.map((f) => feedDraftTile(
+      f,
+      () => {
+        media = media.video ? { images: [], video: null } : { images: media.images.filter((x) => x !== f), video: null };
+        trim = null;
+        paint();
+      },
+      trimmable && !sending ? { trim, onTrim: () => feedTrimDialog(f, trim, (range) => { trim = range; paint(); }) } : { trim: trimmable ? trim : null },
+    )));
     tiles.className = `feed-drafts count-${list.length}`;
     counter.textContent = `${input.value.length} / ${MeshFeed.MAX_TEXT}`;
     add.disabled = sending || !!media.video || media.images.length >= MeshFeed.MAX_IMAGES;
+    if (edit) {
+      post.disabled = sending || !MeshFeed.canSaveEdit(edit, input.value);
+      post.textContent = t('save');
+      return;
+    }
     post.disabled = sending || !MeshFeed.canPost(input.value, media.images.length, !!media.video);
     post.textContent = sending ? t('feed_posting') : t('feed_post');
   };
   const take = (list) => {
-    const next = MeshFeed.pickMedia(media, list);
+    if (edit) return;
+    // Stufe 63: eine GIF-Datei allein und unverändert (wie ein Video); ältere Handys bekommen sie als Foto.
+    const next = MeshFeed.pickMedia(media, list, true, canUse('feedGif'));
     if (next.dropped > 0) toast(t('feed_media_limit'));
+    if (next.video !== media.video) trim = null;
     media = { images: next.images, video: next.video };
     paint();
   };
@@ -1096,17 +1286,33 @@ function openFeedCompose({ files = [], text = '', reply = null, replyName = '', 
     if (post.disabled) return;
     sending = true;
     paint();
-    const body = input.value.trim();
+    if (edit) {
+      try {
+        await feedRpc('edit', { post: edit.id, text: input.value.trim() });
+        close();
+        if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
+      } catch (e) {
+        toast(t('feed_edit_failed', { error: errorText(e) }));
+        sending = false;
+        if (overlay.isConnected) paint();
+      }
+      return;
+    }
+    const trimmed = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
+    const body = trimmed.text;
     const list = (media.video ? [media.video] : media.images).map((f) => ({ token: f.token, bytes: f.bytes, name: f.name, mime: f.mime, size: f.size }));
-    const video = !!media.video;
+    // Ein GIF wandelt das Handy nicht um – der Dialog wartet wie bei Fotos.
+    const video = !!media.video && !MeshFeed.isGif(media.video.mime);
+    // Erwähnungen gehen wie in der App nur mit Text bzw. Fotos mit, der Zuschnitt nur mit einem Video.
+    const extra = { ...(trimmed.mentions.length && !media.video ? { mentions: trimmed.mentions } : {}), ...(video && canUse('feedTrim') ? MeshFeed.trimFields(trim) : {}) };
     // Ein Video wandelt das Handy erst um – das dauert; der Dialog wartet nicht darauf.
     if (video) {
       close();
       toast(t('feed_video_posting'));
     }
     try {
-      if (list.length) await api.feedPost({ text: body, files: list, ...refs });
-      else await feedRpc('send', { text: body, ...refs });
+      if (list.length) await api.feedPost({ text: body, files: list, ...refs, ...extra });
+      else await feedRpc('send', { text: body, ...refs, ...extra });
       onPosted?.();
       if (!video) close();
       else toast(t('feed_video_posted'));
@@ -1126,7 +1332,7 @@ function openFeedCompose({ files = [], text = '', reply = null, replyName = '', 
   cancel.onclick = requestClose;
   const box = h(
     'div',
-    { class: `dialog feed-compose${reply ? ' comment' : ''}`, role: 'dialog', 'aria-label': title },
+    { class: `dialog feed-compose${comment ? ' comment' : ''}${edit ? ' edit' : ''}`, role: 'dialog', 'aria-label': title },
     h('div', { class: 'pick-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', title: t('close'), 'aria-label': t('close'), onclick: requestClose }, icon('close'))),
     reply ? h('div', { class: 'feed-reply-to' }, t('feed_reply_to', { name: replyName })) : null,
     h(
@@ -1134,9 +1340,9 @@ function openFeedCompose({ files = [], text = '', reply = null, replyName = '', 
       { class: 'feed-compose-body' },
       avatar(me?.avatarId, 40, me?.name, me?.key),
       // Der Hinweis „nicht vertraulich“ steht nur am eigenen Beitrag (wie in der App).
-      h('div', { class: 'feed-compose-main' }, input, tiles, reply ? null : h('p', { class: 'feed-compose-note' }, t('feed_compose_note'))),
+      h('div', { class: 'feed-compose-main' }, input, tiles, edit ? (MeshFeed.mentionRanges(edit.text, edit.mentions).length ? h('p', { class: 'feed-compose-note' }, t('feed_edit_mentions_note')) : null) : reply ? null : h('p', { class: 'feed-compose-note' }, t('feed_compose_note'))),
     ),
-    h('div', { class: 'feed-compose-foot' }, add, counter, h('span', { class: 'feed-space' }), h('div', { class: 'buttons' }, cancel, post)),
+    h('div', { class: 'feed-compose-foot' }, edit ? null : add, counter, h('span', { class: 'feed-space' }), h('div', { class: 'buttons' }, cancel, post)),
   );
   const overlay = h('div', { class: 'overlay feed-compose-overlay', onclick: (e) => e.target === overlay && requestClose() }, box);
   // Escape fragt erst nach, wenn schon etwas eingegeben ist (app.js).

@@ -4495,6 +4495,26 @@ internal class DesktopApi(
             .collect { session.send(DesktopFeeds.event(it)) }
     }
 
+    /** Hinweise des Feeds (Stufe 63, [DesktopFeeds.NOTICE]) für die verbundenen Computer; ohne Computer verfallen sie. */
+    private val feedNotices = kotlinx.coroutines.flow.MutableSharedFlow<DesktopFeeds.Notice>(extraBufferCapacity = 32, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    /** Hinweis aus FeedRepository (wie Notifier.notifyFeed, AppContainer) an die Computer weitergeben. */
+    fun feedNotice(notice: DesktopFeeds.Notice) {
+        feedNotices.tryEmit(notice)
+    }
+
+    /**
+     * Ereignis „feedNotice“ (Stufe 63): neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung – der Computer zeigt dazu eine
+     * Benachrichtigung nach seinen eigenen Einstellungen. Nur was während der Verbindung geschieht.
+     */
+    suspend fun pushFeedNotices(session: Session) {
+        if (feeds == null) return
+        feedNotices.collect { n ->
+            runCatching { DesktopFeeds.noticeJson(n, feedFaces().face(n.actor, n.name), session::register)?.let { session.send(it) } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w(TAG, "Feed-Hinweis an den Computer", it) }
+        }
+    }
+
     /** Läuft im Bereich der Verknüpfung zu Ende, auch wenn der Computer die Verbindung verliert (wie in der App im App-Bereich). */
     private suspend fun <T> feedJob(block: suspend () -> T): T = scope.async { block() }.await()
 
@@ -4508,9 +4528,13 @@ internal class DesktopApi(
         /** Gespeicherter, nicht blockierter Kontakt – für ihn gibt es „Profil öffnen“ und den Chat. */
         fun isContact(key: String): Boolean = contacts[key]?.let { it.saved && !it.blocked } == true
 
-        fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject = DesktopFeeds.postJson(p, myKey, ::face, session::register)
+        /** Stufe 63: Ist die Datei des Beitrags ein GIF, steht er als `gif` statt als `video` da (wie FeedParts.FeedVideo). */
+        suspend fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject {
+            val gif = p.fileId?.let { db.files().get(it) }?.takeIf { eu.threedns.meshup.files.GifMedia.isGifFile(it.mime) }
+            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size)
+        }
 
-        fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
+        suspend fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
 
         fun person(session: Session, key: String, state: eu.threedns.meshup.data.db.FeedPersonEntity?): JsonObject =
             DesktopFeeds.personJson(key, myKey, face(key, null), state, isContact(key), session::register)
@@ -4627,6 +4651,25 @@ internal class DesktopApi(
                 f.setFollowPolicy(DesktopFeeds.policy(request) ?: fail(R.string.desktop_error_bad_request))
                 obj()
             }
+            // Stufe 63: Text eines eigenen Beitrags bzw. Kommentars ändern (wie „Bearbeiten“ in der App).
+            DesktopFeeds.EDIT -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                val row = f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
+                if (!DesktopFeeds.canEdit(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+                val text = request.str("text")
+                // Ohne Text muss etwas anderes zu zeigen bleiben.
+                if (eu.threedns.meshup.data.Feeds.cleanText(text) == null && row.mediaPath == null && row.fileId == null) fail(R.string.desktop_error_no_text)
+                // false = nichts geändert (derselbe Text) – für den Computer kein Fehler.
+                feedJob { f.edit(id, text) }
+                obj()
+            }
+            // Stufe 63: wen ich erwähnen kann – meine Follower (wie die Vorschläge in FeedComposeScreen).
+            DesktopFeeds.MENTIONABLE -> {
+                val faces = feedFaces()
+                val people = f.observePeople().first().associateBy { it.key }
+                val keys = eu.threedns.meshup.ui.feed.FeedLists.followers(people.values).filter { faces.contacts[it]?.blocked != true }
+                obj("people" to JsonArray(keys.sortedBy { faces.face(it, null).name.lowercase() }.map { faces.person(session, it, people[it]) }))
+            }
             else -> fail(R.string.desktop_error_bad_request)
         }
     }
@@ -4643,9 +4686,11 @@ internal class DesktopApi(
         if (reply == DesktopFeeds.INVALID || quote == DesktopFeeds.INVALID) fail(R.string.desktop_error_bad_request)
         val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
         val text = request.str("text")
+        // Stufe 63: Erwähnungen im Text (nur bei Text bzw. Fotos, wie in der App) – wer mir nicht folgt, bleibt Text.
+        val mentions = DesktopMentions.parse(request)
         if (uploads.isEmpty()) {
             if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
-            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote) } ?: fail(R.string.desktop_error_send_failed)))
+            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote, mentions = mentions) } ?: fail(R.string.desktop_error_send_failed)))
         }
         val files = ArrayList<File>()
         var kept = false
@@ -4656,11 +4701,19 @@ internal class DesktopApi(
             if (DesktopStories.isVideo(uploads.first().mime, head)) {
                 // Ein Beitrag hat Fotos oder ein Video, nicht beides.
                 if (files.size > 1) fail(R.string.desktop_error_bad_request)
+                // Stufe 63: nur ein Ausschnitt (trimStartMs/trimEndMs) – geprüft, bevor umgewandelt wird.
+                val clip = trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)
                 kept = true
-                return obj("post" to feedVideo(f, first, text, reply, quote))
+                return obj("post" to feedVideo(f, first, text, reply, quote, clip))
             }
+            // Stufe 63: eine einzelne GIF-Datei geht unverändert mit und läuft in Schleife (ist sie gar keine Animation oder zu
+            // groß, macht FeedRepository.postGif ein gewöhnliches Foto daraus).
+            val gif = files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
             val id = try {
-                feedJob { f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote) }
+                feedJob {
+                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote)
+                    else f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote, mentions = mentions)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4680,10 +4733,11 @@ internal class DesktopApi(
         text: String?,
         reply: eu.threedns.meshup.mesh.protocol.FeedRef?,
         quote: eu.threedns.meshup.mesh.protocol.FeedRef?,
+        clip: ClipRange? = null,
     ): String {
         val posting = scope.async {
             try {
-                f.postVideo(text, Uri.fromFile(file), reply, quote)
+                f.postVideo(text, Uri.fromFile(file), reply, quote, clip)
             } finally {
                 file.parentFile?.deleteRecursively()
             }

@@ -690,7 +690,9 @@ function wireFiles() {
   });
   // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar. Ein Video
   // wandelt das Handy erst um (bis zu 5 Minuten warten; bricht die Verbindung vorher ab, wird der Beitrag trotzdem fertig).
-  handle('feed-post', async (_e, { text, files: list, reply, quote }) => {
+  // Stufe 63: mentions (Erwähnungen im Text) und trimStartMs/trimEndMs (Abschnitt eines Videos) gehen mit – ältere Handys
+  // überlesen sie, die Oberfläche schickt sie dann gar nicht erst.
+  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs }) => {
     const session = phone();
     const items = (Array.isArray(list) ? list : []).slice(0, 4);
     const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
@@ -704,7 +706,7 @@ function wireFiles() {
       uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
     }
     transferEvent({ feed: true, kind: 'upload', done: true });
-    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}) }, 300000);
+    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);
   });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.
@@ -989,6 +991,19 @@ async function start() {
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));
   ipcMain.on('notify', async (_e, n) => {
+    // Feed (Stufe 63, renderer/feed.js onFeedNotice): je Beitrag und Art eine Benachrichtigung (tag), die nächste ersetzt sie;
+    // der Klick öffnet den Beitrag bzw. den Feed des Kontos (feed: {author, id} | {key} – die Oberfläche prüft es).
+    if (n && n.feed && typeof n.feed === 'object' && n.tag) {
+      const tag = String(n.tag).slice(0, 200);
+      const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+      const ticket = chatNotes.begin(tag, null);
+      const icon = await icons.get(n.avatarId);
+      chatNotes.show(tag, ticket, { title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent }, () => {
+        showWindow();
+        win.webContents.send('open-feed', target);
+      });
+      return;
+    }
     if (!n || !n.chat) return;
     const chat = String(n.chat);
     // Nachricht in einem Thread (Stufe 36): Der Klick öffnet ihn ({chat, thread} statt der Chat-ID).

@@ -284,6 +284,11 @@ class DesktopBridge(
         wakeups.update { it + 1 }
     }
 
+    /** Hinweis des Feeds (FeedRepository, wie Notifier.notifyFeed) an die verbundenen Computer – Stufe 63, [DesktopFeeds.NOTICE]. */
+    fun feedNotice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) {
+        api.feedNotice(DesktopFeeds.Notice(kind, actor, name, postAuthor, postId, text))
+    }
+
     /**
      * Soll das Handy wegen eines Computers im Hintergrund wach bleiben, mit Vordergrunddienst (MeshController)?
      * Verbunden immer; ist er weg, nur noch eine begrenzte Zeit – mit Push kurz, sonst länger (siehe [LinkKeepAwake]).
@@ -921,6 +926,8 @@ class DesktopBridge(
                 if (DesktopCommunityInvites.eventWanted(remoteApi)) launch { api.pushCommunityInvites(this@DesktopSession) }
                 // Feed (Stufe 62) ebenso.
                 if (DesktopFeeds.eventWanted(remoteApi)) launch { api.pushFeed(this@DesktopSession) }
+                // Hinweise des Feeds (Stufe 63) ebenso.
+                if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).

@@ -1,5 +1,5 @@
 'use strict';
-/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
+/* global MeshFeed, S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
    startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
    COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi, FEED, showFeed */
@@ -43,7 +43,7 @@ function refreshRail() {
     lockTitle('communities', t('communities')),
     lockTitle('feed', t('feed_title')),
     canUse('feed'),
-    FEED.fresh > 0,
+    MeshFeed.freshCount(FEED.fresh),
     canUse('status'),
     canUse('callLog'),
     canUse('communities'),
@@ -86,8 +86,8 @@ function railItems() {
   return [
     btn('chats', 'chat', t('chats'), { badge: unread }),
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
-    // Stufe 62: Feed (feed.js) – wie in der App neben dem Status; Punkt bei neuen Beiträgen seit dem letzten Blick.
-    btn('feed', 'feed', t('feed_title'), { dot: FEED.fresh > 0 && section !== 'feed', disabled: !st.connected || !canUse('feed'), title: lockTitle('feed', t('feed_title')) }),
+    // Stufe 62: Feed (feed.js) – wie in der App neben dem Status; Zahl neuer Beiträge seit dem letzten Blick („Feed (3)“).
+    btn('feed', 'feed', t('feed_title'), { badge: section !== 'feed' ? MeshFeed.freshCount(FEED.fresh) : 0, disabled: !st.connected || !canUse('feed'), title: lockTitle('feed', t('feed_title')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
     // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
     // Stufe 51: Zahl offener Einladungen zu Communitys (wie am Reiter der App).

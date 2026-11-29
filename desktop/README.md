@@ -211,7 +211,7 @@ Was geht:
   leert die Suche, Strg+F springt hinein; aufgelöste MeshUp-Communitys am Ende. Ab acht Gruppen hat die Seite einer Community
   ein Suchfeld. MeshUp-Communitys tragen ab Stufe 57 `groupNames` (`[{id, name}]`). E2E: `tools/mesh-community-e2e.js`
 - **Feed** (ab Funktionsstufe 62 des Handys, `src/renderer/feed.js`, Regeln in `feedlogic.js`; [Feed](../docs/feeds.md#computer-und-web-stufe-62)):
-  Leiste „Feed“ nach „Status“ (Punkt bei neuen Beiträgen) mit der Zeitleiste wie in der App – oben „Was gibt’s Neues?“ und die
+  Leiste „Feed“ nach „Status“ (Zahl neuer Beiträge) mit der Zeitleiste wie in der App – oben „Was gibt’s Neues?“ und die
   Hashtag-Chips als Filter, Beiträge als Karten: Fotos im Raster (1–4, Klick → Vollbild zum Durchblättern), Video mit Abspielknopf
   und Länge, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl (Rechtsklick aufs Herz bzw. Smiley, „+“ = alle Emoji),
   Kommentieren, „Im Feed teilen“, „In Chat teilen“ (Auswahl wie beim Weiterleiten), ⋮ mit „Reaktionen“, „Löschen“ (auch fremde
@@ -224,7 +224,16 @@ Was geht:
   einer Nachricht bietet „Im Feed posten“ (Text, bis zu vier Fotos eines Albums, ein Video), die Info eines Kontakts zeigt
   „Feed“ mit „Folgen“ und seinen drei neuesten Beiträgen. Der Computer hält nichts selbst: Jede Seite fragt das Handy („feed“
   mit `action`), das Ereignis „feed“ sagt, wann neu zu holen ist. Ältere Handys: Leiste gesperrt, geteilte Beiträge bleiben
-  Link und Linkvorschau (phonecompat.js, `feed`). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
+  Link und Linkvorschau (phonecompat.js, `feed`). **Ab Stufe 63** wie in der App seither: eigene Beiträge und Kommentare
+  **bearbeiten** (⋮ → „Bearbeiten“, an der Karte „· bearbeitet“; Fotos, Video und Bezug bleiben, Erwähnungen fallen weg),
+  **GIFs** posten (eine Datei allein, unverändert) und in der Karte in Schleife abspielen (Klick → Vollbild), ein **Video vor
+  dem Posten zuschneiden** (Schere an der Vorschau, derselbe Editor wie beim Status, höchstens 3 Minuten), **Follower
+  erwähnen** („@“ schlägt sie vor – im Dialog und im Kommentarfeld; im Text hervorgehoben, ein Klick öffnet den Feed des
+  Kontos; nur bei Text bzw. Fotos) und **Benachrichtigungen** zu neuen Followern, Kommentaren, Antworten, Reaktionen und
+  Erwähnungen (Ereignis „feedNotice“; nach Einstellungen → Benachrichtigungen dieses Computers, je Beitrag und Art eine, ein
+  Klick öffnet den Beitrag bzw. den Feed des Kontos; nicht, während der Feed offen und vorn ist; nur was während der
+  Verbindung geschieht). Handys mit Stufe 62: nichts davon, ein GIF geht als Foto (phonecompat.js `feedEdit`, `feedMentions`,
+  `feedGif`, `feedTrim`, `feedNotices`). E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -882,8 +891,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
-node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufe 62): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, ältere App (Ports 47562, 9562)
-node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat (Ports 47492, 9392)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 und 63): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, ältere App (Ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung (Ports 47492, 9392)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
@@ -1173,7 +1182,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     ([MeshUp-Communitys](../docs/communities-meshup.md#computer-stufe-47)), 53 außerdem Community löschen, aus der Community
     entfernen und Bilder nicht beigetretener Gruppen ([Löschen](../docs/communities-meshup.md#löschen),
     [Mitglieder entfernen](../docs/communities-meshup.md#mitglieder-entfernen)); zusammengefasst auch oben unter „Was geht“
-  - Stufe 62 (aktuell): Feed – `{t: "feed", action, …}` mit `timeline` (`limit`, `beforeAt`, `beforeId`, `tag` →
+  - Stufe 62: Feed – `{t: "feed", action, …}` mit `timeline` (`limit`, `beforeAt`, `beforeId`, `tag` →
     `{posts, more, tags, new}`), `author` (`key` → `{person, posts, more, followers, following}`), `post` (`author`, `post` →
     `{found, post, replies}` bzw. `{found: false, person}`), `people` (→ `{following, followers, suggestions, muted}`), `send`
     (`text`, `uploads: [{upload, size, mime}]`, `reply`, `quote` → `{post}`; bis zu vier Fotos oder ein Video, vorher per
@@ -1182,6 +1191,16 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     `likers`, `seen`, `policy` (wer darf mir folgen: `everyone`/`contacts`); Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
     eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
     und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
+  - Stufe 63 (aktuell): Feed wie in der App seit Stufe 62 – keine neue Anfrage, nur Aktionen und Felder von „feed“: `edit`
+    (`post`, `text` → `{}`; eigener Beitrag bzw. Kommentar, kein geteiltes Abbild – sonst NOT_ALLOWED, ohne Text und ohne
+    Medien NO_TEXT) und `mentionable` (→ `{people}`: meine Follower); `send` nimmt `mentions: [{id, start, length}]` (nur bei
+    Text bzw. Fotos; erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` (höchstens 3 Minuten, sonst
+    BAD_REQUEST) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt – unverändert als Datei). Am Beitrag
+    dazu `canEdit`, `editedAt` (0 = nie), `mentions` und `gif: {w, h, thumbId, size} | null` (statt `video`; das erste Bild
+    steht zusätzlich in `images`, damit Computer mit Stufe 62 ein Standbild zeigen; die Datei per „fileInfo“/„fileChunk“ mit
+    `feed`). Ereignis „feedNotice“ `{kind: follow|comment|answer|reaction|mention, key, name, avatarId, author, post, text}`
+    nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
+    (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)
