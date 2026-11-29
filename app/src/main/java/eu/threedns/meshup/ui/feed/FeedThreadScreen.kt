@@ -1,6 +1,6 @@
 package eu.threedns.meshup.ui.feed
 
-import androidx.compose.foundation.gestures.animateScrollBy
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,20 +100,28 @@ fun FeedThreadScreen(author: String, id: String) {
     val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     LaunchedEffect(imeVisible, answering) {
         if (!imeVisible || replies.isEmpty()) return@LaunchedEffect
-        kotlinx.coroutines.delay(250)
         val to = answering
         if (to == null) {
+            kotlinx.coroutines.delay(250)
             listState.animateScrollToItem(replies.lastIndex + 2)
             return@LaunchedEffect
         }
-        // Antwort auf einen Kommentar: Er rückt direkt über das Eingabefeld, damit man sieht, worauf man antwortet.
+        // Antwort auf einen Kommentar: Er steht ganz über dem Eingabefeld, damit man sieht, worauf man antwortet. Die Liste
+        // schrumpft, während die Tastatur aufgeht und die Zeile „Antwort an …“ dazukommt – deshalb nach jeder Änderung ihrer
+        // Höhe neu ausrichten, sobald sie kurz stillsteht.
         val index = replies.indexOfFirst { it.id == to.id && it.authorKey == to.authorKey }.takeIf { it >= 0 }?.plus(2) ?: return@LaunchedEffect
-        listState.animateScrollToItem(index)
-        val info = listState.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@LaunchedEffect
-        val free = info.viewportEndOffset - info.viewportStartOffset - item.size - info.afterContentPadding
-        if (free > 0) listState.animateScrollBy(-free.toFloat())
+        androidx.compose.runtime.snapshotFlow { listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset }
+            .collectLatest {
+                kotlinx.coroutines.delay(60)
+                listState.scrollToItem(index)
+                val info = listState.layoutInfo
+                val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return@collectLatest
+                val free = info.viewportEndOffset - info.viewportStartOffset - item.size - info.afterContentPadding
+                // Passt er ganz hinein: unten bündig über dem Eingabefeld; ist er höher als der Platz, bleibt sein Anfang oben.
+                if (free > 0) listState.scrollToItem(index, -free)
+            }
     }
+
     LaunchedEffect(replies.size) {
         val grew = known in 0 until replies.size
         known = replies.size
@@ -210,6 +219,20 @@ fun FeedThreadScreen(author: String, id: String) {
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
+            // Kommentar mit Fotos oder Video: im großen Editor weiter – Text und Bezug gehen mit.
+            IconButton(
+                onClick = {
+                    nav.open(
+                        eu.threedns.meshup.ui.nav.FeedCompose(
+                            target.author, target.id, text = comment, quoteAuthor = answering?.authorKey, quoteId = answering?.id,
+                        ),
+                    )
+                    comment = ""
+                    answering = null
+                    scrollToOwn = true
+                },
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) { Icon(Icons.Filled.AttachFile, stringResource(R.string.feed_add_photo)) }
             TextField(
                 value = comment,
                 onValueChange = { comment = it.take(Feeds.MAX_TEXT) },

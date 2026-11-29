@@ -165,10 +165,10 @@ class FeedRepository(
      * seine kbit/s, höchstens [Feeds.MAX_VIDEO_MS] – ein längeres wird auf den Anfang gekürzt) und als P2P-Datei angeboten.
      * Liefert die ID oder null (Video nicht lesbar).
      */
-    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null): String? =
-        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, report) }
+    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null): String? =
+        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, quote.takeIf { reply != null }, report) }
 
-    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, report: (Float) -> Unit): String? {
+    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, quote: FeedRef?, report: (Float) -> Unit): String? {
         val onProgress = { p: Float -> report(p * 0.95f) }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
@@ -216,9 +216,11 @@ class FeedRepository(
                 linkImagePath = preview?.image?.let { media.saveLinkImage(fileName(myKey, id), it) },
                 replyAuthor = reply?.author,
                 replyId = reply?.id,
+                quoteAuthor = quote?.author,
+                quoteId = quote?.id,
             )
             feed.insert(entity)
-            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer), extra = listOfNotNull(reply?.author))
+            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote), extra = listOfNotNull(reply?.author))
             if (reply != null) commented(reply)
             return id
         } finally {
@@ -300,6 +302,20 @@ class FeedRepository(
         val targets = (followers() + listOfNotNull(post.replyAuthor)).distinct().filterNot { identities.isMine(it) }
         outbox.announce(outbox.sealToChat(null, targets, Payload.FeedDelete(listOf(id)), messageId = Feeds.envelopeTag(id), mirror = true).all)
         if (post.replyAuthor == myKey) post.replyId?.let { recount(it) }
+    }
+
+    /**
+     * Fremden Kommentar unter einem eigenen Beitrag entfernen: hier, bei den eigenen Followern und – zur Kenntnis – beim
+     * Verfasser des Kommentars (bei ihm und seinen Followern bleibt sein eigener Beitrag bestehen; das entscheidet er).
+     */
+    suspend fun removeComment(comment: FeedPostEntity) {
+        if (comment.replyAuthor != myKey || comment.authorKey == myKey) return
+        remove(listOf(comment))
+        comment.replyId?.let { recount(it) }
+        val targets = followers().filterNot { identities.isMine(it) }
+        outbox.announce(
+            outbox.sealToChat(null, targets, Payload.FeedDelete(listOf(comment.id)), messageId = Feeds.envelopeTag(comment.id), mirror = true).all,
+        )
     }
 
     private suspend fun distribute(id: String, payload: Payload.FeedPost, extra: List<String> = emptyList()) {
@@ -554,7 +570,8 @@ class FeedRepository(
         val ids = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }
         if (ids.isEmpty() || identities.isMine(sender)) return
         val own = ids.mapNotNull { feed.get(sender, it) }
-        remove(own + feed.relayedBy(sender, ids))
+        // Auch Kommentare anderer unter seinen Beiträgen: Die darf er entfernen – egal, auf welchem Weg sie hierher kamen.
+        remove((own + feed.relayedBy(sender, ids) + feed.commentsUnder(sender, ids)).distinctBy { it.authorKey + "/" + it.id })
         // Kommentare unter meinen Beiträgen: neu zählen und das Löschen an meine Follower weiterreichen.
         val mine = own.filter { it.replyAuthor == myKey }
         if (mine.isEmpty()) return
@@ -574,7 +591,9 @@ class FeedRepository(
     }
 
     suspend fun receiveOwnDelete(d: Payload.FeedDelete) {
-        val own = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }.mapNotNull { feed.get(myKey, it) }
+        val ids = d.ids.take(Feeds.MAX_DELETE).filter { Feeds.validId(it) }
+        // Eigene Beiträge – und fremde Kommentare, die ein anderes eigenes Gerät unter eigenen Beiträgen entfernt hat.
+        val own = (ids.mapNotNull { feed.get(myKey, it) } + feed.commentsUnder(myKey, ids)).distinctBy { it.authorKey + "/" + it.id }
         remove(own)
         own.filter { it.replyAuthor == myKey }.mapNotNull { it.replyId }.distinct().forEach { recount(it) }
     }

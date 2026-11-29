@@ -63,6 +63,11 @@ damit alle dieselbe Unterhaltung sehen. Weiterreichen darf nur der Verfasser des
 anderer. Kommentare sind einstufig: Auch eine **Antwort auf einen Kommentar** hängt am Beitrag (so bleibt die Zustellung
 dieselbe) und nennt in `quote` den Kommentar, auf den sie antwortet – gezeigt als eingelassene Zeile über der Antwort.
 
+Löschen: Eigene Kommentare löscht ihr Verfasser (`FeedDelete` an seine Follower und den Verfasser des Beitrags, der es
+weiterreicht). Der Verfasser eines Beitrags kann auch **fremde Kommentare darunter entfernen**: bei sich und seinen Followern
+(sie löschen jeden Kommentar mit dieser ID unter seinen Beiträgen). Beim Kommentierenden und dessen Followern bleibt der
+Kommentar als dessen eigener Beitrag bestehen.
+
 ## Hashtags und Ausblenden
 
 „#Wort“ (ab zwei Zeichen) in einem Beitrag ist ein Hashtag (`Feeds.tags`): antippen zeigt die Beiträge der eigenen Zeitleiste mit
