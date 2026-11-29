@@ -84,4 +84,13 @@
     <string name="feed_unmute_long">Show posts in my feed again</string>
     <string name="feed_tag_empty">No posts with this hashtag.</string>
     <string name="feed_remove_comment_confirm">Remove this comment from your post for you and your followers?</string>
+    <string name="feed_shared_gone">This post is no longer available</string>
+    <string name="feed_notif_channel">Feed</string>
+    <string name="feed_notif_channel_desc">New followers, comments and reactions</string>
+    <string name="feed_notif_hidden">News in your feed</string>
+    <string name="feed_notif_follow">%1$s now follows you</string>
+    <string name="feed_notif_comment">%1$s commented on your post</string>
+    <string name="feed_notif_answer">%1$s replied to your comment</string>
+    <string name="feed_notif_mention">%1$s mentioned you in a post</string>
+    <string name="feed_notif_reaction">%1$s reacted with %2$s</string>
 </resources>

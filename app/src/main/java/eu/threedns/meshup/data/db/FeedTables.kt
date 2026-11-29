@@ -166,6 +166,14 @@ interface FeedDao {
     @Query("SELECT * FROM feed_posts WHERE replyAuthor = :author AND id IN (:ids)")
     suspend fun commentsUnder(author: String, ids: List<String>): List<FeedPostEntity>
 
+    /** Vorschaubilder der Chat-Nachrichten, mit denen der Beitrag hinter [url] geteilt wurde (data.Feeds.shareUrl). */
+    @Query("SELECT linkImagePath FROM messages WHERE linkUrl = :url AND linkImagePath IS NOT NULL")
+    suspend fun sharedImages(url: String): List<String>
+
+    /** Der geteilte Beitrag ist gelöscht: Die Karten im Chat verlieren ihren Inhalt (leerer Titel = „nicht mehr verfügbar“). */
+    @Query("UPDATE messages SET linkTitle = '', linkDescription = NULL, linkImagePath = NULL WHERE linkUrl = :url")
+    suspend fun clearShared(url: String)
+
     @Query("DELETE FROM feed_posts WHERE authorKey = :author AND id = :id")
     suspend fun delete(author: String, id: String)
 

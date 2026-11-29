@@ -791,6 +791,8 @@ private fun Preview(row: ChatListRow, voiceHeard: Boolean) {
         // Kontakte und Termine: Name bzw. „Max und 2 weitere“, Titel.
         row.lastKind == MessageKind.CONTACT || row.lastKind == MessageKind.EVENT ->
             eu.threedns.meshup.cards.Cards.label(row.lastKind, row.lastText, eu.threedns.meshup.ui.chat.rememberTexts()).orEmpty()
+        // Geteilter Feed-Beitrag: nicht der lange Link, sondern was es ist.
+        row.lastText?.trim()?.let { eu.threedns.meshup.data.Feeds.parseShareUrl(it) } != null -> stringResource(R.string.feed_shared_label)
         else -> row.lastText ?: ""
     }
     // Text und Bildunterschriften wie bei WhatsApp formatiert (ohne Markierungen).

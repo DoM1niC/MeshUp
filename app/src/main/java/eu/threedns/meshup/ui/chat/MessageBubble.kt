@@ -1362,14 +1362,15 @@ private fun FeedShareCard(row: MessageRow, url: String, onOpen: (String) -> Unit
             )
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            m.linkTitle?.let {
+            m.linkTitle?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, color = colors.onBubble, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             m.linkDescription?.let {
                 Text(it, color = colors.onBubble, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                stringResource(R.string.feed_shared_open),
+                // Leerer Titel: Der Beitrag wurde gelöscht (FeedDao.clearShared).
+                stringResource(if (m.linkTitle == "") R.string.feed_shared_gone else R.string.feed_shared_open),
                 color = colors.tickRead,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,

@@ -203,7 +203,10 @@ class AppContainer(val app: Application) {
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
 
     /** Feed (docs/feeds.md): eigene Beiträge und die derer, denen ich folge. */
-    val feeds = eu.threedns.meshup.data.FeedRepository(db, settings, identities, outbox, media, appScope, compressor, mediaPrep) { transfersRef }
+    val feeds = eu.threedns.meshup.data.FeedRepository(
+        db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
+        notify = { kind, actor, name, postAuthor, postId, text -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text) },
+    )
 
     /**
      * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen – Lesestand und Benachrichtigungen, Kontakte, Chats,

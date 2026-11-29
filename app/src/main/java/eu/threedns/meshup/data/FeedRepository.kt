@@ -26,6 +26,7 @@ import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.Payload
 import eu.threedns.meshup.net.LinkPreviewFetcher
+import eu.threedns.meshup.notifications.Notifier
 import eu.threedns.meshup.net.LinkPreviewImages
 import eu.threedns.meshup.net.firstUrl
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,8 @@ class FeedRepository(
     /** Videos umwandeln unter dem Vordergrunddienst, mit Fortschritt und „Abbrechen“ – wie beim Status. */
     private val prep: MediaPreparation,
     private val transfers: () -> FileTransfers,
+    /** Hinweis an den Nutzer (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag (Konto, ID) und Text bzw. Emoji. */
+    private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     private val feed = db.feed()
     private val contacts = db.contacts()
@@ -438,7 +441,9 @@ class FeedRepository(
             feed.upsertPerson(old.copy(follower = p.follow, followerAt = p.at))
             true
         }
-        if (!changed || !p.follow || !identities.local.isPrimary) return
+        if (!changed || !p.follow) return
+        notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
+        if (!identities.local.isPrimary) return
         val ids = ArrayList(outbox.seal(sender, Payload.FeedFollowed(p.at), messageId = FOLLOW_TAG))
         feed.latestByAuthor(myKey, Feeds.CATCH_UP).sortedBy { it.at }.forEach { post ->
             ids += outbox.seal(sender, payloadOf(post), messageId = Feeds.envelopeTag(post.id))
@@ -462,11 +467,11 @@ class FeedRepository(
         val now = System.currentTimeMillis()
         return when (Feeds.classify(p, sender, myKey, following)) {
             Feeds.Incoming.DROP -> null
-            Feeds.Incoming.FOLLOWED -> store(sender, null, p, via = null, now = now)
+            Feeds.Incoming.FOLLOWED -> store(sender, null, p, via = null, now = now)?.also { answered(it) }
             Feeds.Incoming.RELAYED -> {
                 val author = p.author ?: return null
                 if (contacts.get(author.key)?.blocked == true) return null
-                store(author.key, author.name.take(MAX_NAME).ifBlank { null }, p, via = sender, now = now)
+                store(author.key, author.name.take(MAX_NAME).ifBlank { null }, p, via = sender, now = now)?.also { answered(it) }
             }
             Feeds.Incoming.COMMENT_ON_MINE -> {
                 val reply = p.reply ?: return null
@@ -474,10 +479,23 @@ class FeedRepository(
                 feed.get(myKey, reply.id) ?: return null
                 val stored = store(sender, null, p, via = null, now = now) ?: return null
                 recount(reply.id)
+                if (stored.quoteAuthor == myKey) answered(stored) else notice(Notifier.FEED_COMMENT, sender, null, myKey, reply.id, stored.text)
                 if (identities.local.isPrimary) relay(sender, p)
                 stored
             }
         }
+    }
+
+    /** [comment] antwortet auf einen meiner Kommentare: Bescheid sagen (er hängt am Beitrag, dorthin führt der Hinweis). */
+    private suspend fun answered(comment: FeedPostEntity) {
+        if (comment.quoteAuthor != myKey || comment.authorKey == myKey) return
+        notice(Notifier.FEED_ANSWER, comment.authorKey, comment.authorName, comment.replyAuthor, comment.replyId, comment.text)
+    }
+
+    /** Hinweis an den Nutzer – nie für Ausgeblendete, und ein Fehler dabei stört den Empfang nicht. */
+    private suspend fun notice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) {
+        if (feed.person(actor)?.muted == true) return
+        runCatching { notify(kind, actor, name, postAuthor, postId, text) }.onFailure { Log.w(TAG, "Feed-Hinweis", it) }
     }
 
     /** Kommentar von [sender] unter einem meiner Beiträge an meine Follower weiterreichen. */
@@ -549,6 +567,7 @@ class FeedRepository(
             feed.upsertLike(FeedLikeEntity(p.id, sender, p.liked, p.at, Feeds.reaction(p.emoji)))
         }
         recount(p.id)
+        if (p.liked) notice(Notifier.FEED_REACTION, sender, null, myKey, p.id, Feeds.reaction(p.emoji))
     }
 
     /** Stand eines Beitrags von [sender] (Herzen, Kommentare). */
@@ -687,6 +706,14 @@ class FeedRepository(
             media.delete(p.linkImagePath)
             Feeds.decodeMedia(p.moreMedia).forEach { media.delete(it.path) }
             feed.delete(p.authorKey, p.id)
+            // In Chats geteilt: Die Karte dort zeigt den Inhalt nicht weiter (ein Abbild lässt das Original unberührt).
+            if (!p.isBoost) {
+                val url = Feeds.shareUrl(p.authorKey, p.id)
+                runCatching {
+                    feed.sharedImages(url).forEach { media.delete(it) }
+                    feed.clearShared(url)
+                }.onFailure { Log.w(TAG, "Karten im Chat nicht geleert", it) }
+            }
             // Das Video geht erst mit dem letzten Beitrag, der es zeigt (geteilte Abbilder nutzen dieselbe Datei).
             p.fileId?.let { if (feed.countByFile(it) == 0) transfers().delete(it) }
             if (p.authorKey == myKey) {
