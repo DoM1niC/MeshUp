@@ -252,7 +252,7 @@ Video und Bezug bleiben; die neue Signatur gilt für den neuen Text; die später
 der Verfasser des Beitrags weiter – dort gelten sie nur mit gültiger Signatur. Geteilte Abbilder ändern sich nicht mit.
 
 `FeedPost.mentions` nennt erwähnte Follower („@Name“, Vorschläge beim Schreiben). Erwähnen lässt sich nur, wer den Beitrag
-ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
+ohnehin bekommt – auch bei Video und GIF; beim Bearbeiten wandern die Erwähnungen mit dem Text mit (`FeedEdit.mentions`).
 
 ## Benachrichtigungen
 
