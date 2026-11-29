@@ -229,6 +229,16 @@ interface FeedDao {
     @Query("SELECT * FROM feed_posts WHERE authorKey != :me AND (replyAuthor IS NULL OR replyAuthor != :me) AND receivedAt < :before LIMIT 500")
     suspend fun oldForeign(me: String, before: Long): List<FeedPostEntity>
 
+    /**
+     * Name und Profilbild eines Verfassers, der hier kein Kontakt ist (aus einem geteilten Beitrag bzw. weitergereichten
+     * Kommentar) – nur, solange sein eigenes Profil nie ankam (profileVersion 0) und nichts eingetragen ist.
+     */
+    @Query("UPDATE contacts SET avatarPath = :path, avatarHash = :hash WHERE `key` = :key AND avatarPath IS NULL AND profileVersion = 0 AND saved = 0")
+    suspend fun setStrangerAvatar(key: String, path: String, hash: String): Int
+
+    @Query("UPDATE contacts SET name = :name WHERE `key` = :key AND name = '' AND profileVersion = 0 AND saved = 0")
+    suspend fun setStrangerName(key: String, name: String)
+
     /** Alles, was [via] weitergereicht hat. */
     @Query("SELECT * FROM feed_posts WHERE via = :via")
     suspend fun allVia(via: String): List<FeedPostEntity>

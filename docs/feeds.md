@@ -154,6 +154,16 @@ lässt sich vor dem Posten nicht zuschneiden (auch in der App nicht); beim Poste
 Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benachrichtigung). Geprüft mit
 `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed) und `DesktopLevel62Test`.
 
+## Fremde Verfasser und Videos in der Karte
+
+Wer einen Beitrag teilt oder einen Kommentar weiterreicht, gibt ein kleines Profilbild des Verfassers mit (`FeedBoost.avatar`,
+`FeedAuthor.avatar`, höchstens 8 KB). Ist der Verfasser beim Empfänger kein Kontakt, legt die App ihn als ungespeicherten Kontakt
+an (wie Gruppenmitglieder) und trägt Name und Bild ein – nur, solange sein eigenes Profil nie ankam; das ersetzt beides später.
+Bild und Name sind nicht signiert, sie stammen vom Teilenden.
+
+Ein Video, das schon ganz auf dem Gerät liegt, läuft in der Karte stumm in Schleife (Einstellung „GIFs automatisch abspielen“);
+antippen öffnet den Player mit Ton. Sonst steht das Vorschaubild mit Abspielknopf dort.
+
 ## Signaturen
 
 Jeder Beitrag trägt die Signatur seines Verfassers (`FeedPost.auth`, `data/FeedAuth.kt`): XEdDSA mit dem Geräteschlüssel wie bei
@@ -202,7 +212,7 @@ Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie
 - Am Computer/Web: Bearbeiten, GIFs, Zuschneiden, Erwähnungen und Benachrichtigungen des Feeds (dort bisher nur der Punkt an der
   Leiste).
 - Feed im Backup und in der Kopplungsdatei eines neuen Geräts; Eintrag unter „Speicher verwalten“.
-- Profilbilder von Verfassern, die kein Kontakt sind; Video direkt in der Karte abspielen; Umfragen.
+- Umfragen.
 - Vor dem Zusammenführen mit main: die Migrationen 57 bis 63 zu einer zusammenfassen.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.

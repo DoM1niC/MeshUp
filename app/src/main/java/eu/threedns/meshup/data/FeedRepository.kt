@@ -398,7 +398,7 @@ class FeedRepository(
         val link = entity.linkUrl?.let { LinkPreviewInfo(it, entity.linkTitle, entity.linkDescription, linkImage) }
         val payload = Payload.FeedPost(
             id, now,
-            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth),
+            boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth, thumbOf(post.targetAuthor)),
         )
         distribute(id, payload)
         return id
@@ -684,7 +684,7 @@ class FeedRepository(
     private suspend fun relay(sender: String, p: Payload.FeedPost) {
         val targets = followers().filter { it != sender && !identities.isMine(it) }
         if (targets.isEmpty()) return
-        val relayed = p.copy(author = FeedAuthor(sender, nameOf(sender, null)))
+        val relayed = p.copy(author = FeedAuthor(sender, nameOf(sender, null), thumbOf(sender)))
         outbox.announce(outbox.sealToChat(null, targets, relayed, messageId = Feeds.envelopeTag(p.id)).all)
     }
 
@@ -755,6 +755,8 @@ class FeedRepository(
             Feeds.decodeMedia(moreMedia).forEach { media.delete(it.path) }
             return null
         }
+        // Verfasser, der hier kein Kontakt ist: Name und kleines Profilbild vom Teilenden bzw. Weiterreichenden merken.
+        if (boost != null) learn(boost.author, boost.name, boost.avatar) else if (via != null) learn(author, authorName, p.author?.avatar)
         return entity
     }
 
@@ -887,6 +889,28 @@ class FeedRepository(
 
     // ---------------------------------------------------------------- Hilfen
 
+    /** Kleines Profilbild von [key], wie es hier vorliegt – zum Mitgeben beim Teilen und Weiterreichen. */
+    private suspend fun thumbOf(key: String): ByteArray? = runCatching {
+        withContext(Dispatchers.IO) { media.groupThumb(contacts.get(key)?.avatarPath, MAX_AVATAR_BYTES) }
+    }.getOrNull()
+
+    /**
+     * [key] ist hier vielleicht kein Kontakt: als ungespeicherten Kontakt anlegen (wie Gruppenmitglieder) und – solange sein
+     * eigenes Profil nie ankam – [name] und das mitgeschickte [avatar] eintragen. Sein echtes Profil ersetzt beides später.
+     */
+    private suspend fun learn(key: String, name: String?, avatar: ByteArray?) {
+        if (!Feeds.validKey(key) || identities.isMine(key)) return
+        runCatching {
+            val known = contacts.get(key)
+            val shown = name?.trim()?.take(MAX_NAME).orEmpty()
+            if (known == null) contacts.insertIgnore(eu.threedns.meshup.data.db.ContactEntity(key = key, name = shown, createdAt = System.currentTimeMillis()))
+            else if (shown.isNotEmpty()) feed.setStrangerName(key, shown)
+            val bytes = avatar?.takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES * 2 && contacts.get(key)?.avatarPath == null } ?: return
+            val (path, hash) = withContext(Dispatchers.IO) { media.saveAvatar("feed_" + key.take(16), bytes) }
+            if (feed.setStrangerAvatar(key, path, hash) == 0) media.delete(path)
+        }.onFailure { Log.w(TAG, "Profilbild von ${key.take(8)} nicht übernommen", it) }
+    }
+
     /** Anzeigename von [key]: ich selbst, der Kontakt, sonst [hint] bzw. die Kurz-ID. */
     suspend fun nameOf(key: String, hint: String?): String {
         if (key == myKey) return settings.profile.value.name.ifBlank { "~" + key.take(8) }
@@ -901,7 +925,7 @@ class FeedRepository(
         if (post.isBoost) {
             val boost = FeedBoost(
                 post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.sentAt.takeIf { it > 0 } ?: post.boostAt, post.text, image, post.width,
-                post.height, link, more, file, FeedAuth.decode(post.auth),
+                post.height, link, more, file, FeedAuth.decode(post.auth), thumbOf(post.boostAuthor!!),
             )
             return Payload.FeedPost(post.id, post.at, boost = boost)
         }
@@ -955,6 +979,7 @@ class FeedRepository(
         private const val FOLLOW_TAG = "feed:follow"
         private const val MAX_NAME = 80
         private const val MAX_COUNT = 1_000_000
+        private const val MAX_AVATAR_BYTES = 8 * 1024
         private const val MAX_REACTION_KINDS = 24
         private const val LINK_WAIT_MS = 8_000L
         private const val STATS_DELAY_MS = 3_000L
