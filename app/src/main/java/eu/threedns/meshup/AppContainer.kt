@@ -207,7 +207,11 @@ class AppContainer(val app: Application) {
         db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
         ownList = { deviceLists.own?.signed },
         isRevokedDevice = { deviceLists.isRevokedDevice(it) },
-        notify = { kind, actor, name, postAuthor, postId, text, others -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text, others) },
+        notify = { kind, actor, name, postAuthor, postId, text, others ->
+            // Auch an verbundene Computer (Stufe 63, DesktopFeeds.NOTICE) – unabhängig davon, ob das Handy selbst benachrichtigt.
+            desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others)
+            notifier.notifyFeed(kind, actor, name, postAuthor, postId, text, others)
+        },
     )
 
     /**
@@ -561,7 +565,7 @@ class AppContainer(val app: Application) {
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
-    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers, chatLists, feeds)
+    val desktop: DesktopBridge = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers, chatLists, feeds)
     val controller = MeshController(this)
 
     init {

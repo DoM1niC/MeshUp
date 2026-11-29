@@ -266,6 +266,11 @@
  *      Reagieren, Im Feed teilen, Löschen, Folgen, Ausblenden, In Chat teilen (targets wie „forward“); Bilder per „feedMedia“
  *      {image}, das Video per „fileInfo“/„fileChunk“ mit feed: "<Konto>/<ID>"; Ereignis „feed“ {new} beim Verbinden und bei
  *      jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau
+ *  63  Feed wie in der App seit Stufe 62: „feed“ {action: edit, post, text} (eigenen Beitrag bzw. Kommentar bearbeiten; am
+ *      Beitrag canEdit, editedAt) und {action: mentionable} (meine Follower); send nimmt mentions, für ein Video
+ *      trimStartMs/trimEndMs und eine einzelne GIF-Datei (am Beitrag gif statt video, die Datei per „fileInfo“/„fileChunk“
+ *      mit feed); am Beitrag mentions; Ereignis „feedNotice“ {kind, key, name, avatarId, author, post, text} für
+ *      Benachrichtigungen. Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -275,7 +280,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 62;
+  const API_LEVEL = 63;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -487,6 +492,16 @@
     storyTextScale: 61,
     // Feed: Leiste „Feed“ (Zeitleiste, Beiträge, Kommentare, Personen), Karte „Beitrag im Feed“ im Chat („feed“, „feedMedia“).
     feed: 62,
+    // Feed, Stufe 63 – keine neue Anfrage, nur Aktionen und Felder von „feed“: eigenen Beitrag bzw. Kommentar bearbeiten (edit),
+    feedEdit: 63,
+    // Follower erwähnen (mentionable, mentions an send),
+    feedMentions: 63,
+    // GIF-Dateien unverändert posten (sonst macht das Handy ein Foto daraus),
+    feedGif: 63,
+    // Video vor dem Posten zuschneiden (trimStartMs/trimEndMs an send),
+    feedTrim: 63,
+    // Benachrichtigungen des Feeds (Ereignis „feedNotice“).
+    feedNotices: 63,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

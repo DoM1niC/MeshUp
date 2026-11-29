@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * Regeln des Feeds am Computer (feed.js, Funktionsstufe 62) ohne Oberfläche – dieselben wie in der App (data.Feeds,
+ * Regeln des Feeds am Computer (feed.js, Funktionsstufe 62; ab 63 Bearbeiten, GIFs, Zuschneiden,
+ * Erwähnungen und Hinweise) ohne Oberfläche – dieselben wie in der App (data.Feeds,
  * ui.feed.FeedParts, docs/feeds.md): geteilte Beiträge im Chat erkennen, Hashtags und Links im Text, Bildraster, Reaktionen,
  * Seiten der Zeitleiste. Die Daten selbst kommen vom Handy (Anfrage „feed“, DesktopFeeds.kt).
  *
@@ -16,6 +17,10 @@
   const SHARE_PREFIX = 'https://meshup.3xd.eu/p/';
   const MAX_TEXT = 2000;
   const MAX_IMAGES = 4;
+  /** Höchstens so viele Erwähnungen je Beitrag (Feeds.MAX_MENTIONS). */
+  const MAX_MENTIONS = 20;
+  /** Längstes Video eines Beitrags (Feeds.MAX_VIDEO_MS) – so viel lässt sich beim Zuschneiden höchstens wählen. */
+  const MAX_VIDEO_MS = 3 * 60000;
   /** Reaktion ohne Angabe: das Herz. */
   const DEFAULT_REACTION = '❤️';
   /** So viele Beiträge je Seite (das Handy gibt höchstens MAX_PAGE auf einmal). */
@@ -72,24 +77,43 @@
     return [...new Set(tagRanges(text).map((r) => r.tag))];
   }
 
-  /**
-   * Text eines Beitrags in Stücken: {text} | {text, url} | {text, tag} – Links und Hashtags der Reihe nach; ein „#“ in einem
-   * Link (Anker) bleibt Teil des Links (wie FeedParts.feedText).
-   */
-  function textParts(text) {
+  /** Brauchbare Erwähnungen in text (Stufe 63): mit „@“ am Anfang, ganz im Text, ohne Überlappung, nach Lage (Mentions.clean). */
+  function mentionRanges(text, mentions) {
     const s = String(text || '');
-    const links = [...s.matchAll(LINK)].map((m) => {
-      const url = m[0].replace(/[.,;:!?)]+$/, '');
-      return { start: m.index, end: m.index + url.length, url };
-    });
-    const hash = tagRanges(s).filter((r) => !links.some((l) => r.start >= l.start && r.start < l.end));
+    const out = [];
+    for (const m of [...(Array.isArray(mentions) ? mentions : [])].filter(Boolean).sort((a, b) => a.start - b.start)) {
+      if (typeof m.id !== 'string' || !m.id || !Number.isInteger(m.start) || !Number.isInteger(m.length)) continue;
+      if (m.start < 0 || m.length < 2 || m.start + m.length > s.length || s[m.start] !== '@') continue;
+      if (out.length && m.start < out[out.length - 1].end) continue;
+      out.push({ start: m.start, end: m.start + m.length, mention: m.id });
+      if (out.length >= MAX_MENTIONS) break;
+    }
+    return out;
+  }
+
+  /**
+   * Text eines Beitrags in Stücken: {text} | {text, url} | {text, tag} | {text, mention} – Links, Hashtags und (Stufe 63)
+   * Erwähnungen der Reihe nach; ein „#“ in einem Link (Anker) bleibt Teil des Links, eine Erwähnung geht vor (wie
+   * FeedParts.feedText).
+   */
+  function textParts(text, mentions = null) {
+    const s = String(text || '');
+    const people = mentionRanges(s, mentions);
+    const covered = (r, list) => list.some((l) => r.start < l.end && r.end > l.start);
+    const links = [...s.matchAll(LINK)]
+      .map((m) => {
+        const url = m[0].replace(/[.,;:!?)]+$/, '');
+        return { start: m.index, end: m.index + url.length, url };
+      })
+      .filter((r) => !covered(r, people));
+    const hash = tagRanges(s).filter((r) => !links.some((l) => r.start >= l.start && r.start < l.end) && !covered(r, people));
     const out = [];
     let last = 0;
-    for (const r of [...links, ...hash].sort((a, b) => a.start - b.start)) {
+    for (const r of [...links, ...hash, ...people].sort((a, b) => a.start - b.start)) {
       if (r.start < last) continue;
       if (r.start > last) out.push({ text: s.slice(last, r.start) });
       const part = s.slice(r.start, r.end);
-      out.push(r.url ? { text: part, url: r.url } : { text: part, tag: r.tag });
+      out.push(r.url ? { text: part, url: r.url } : r.mention ? { text: part, mention: r.mention } : { text: part, tag: r.tag });
       last = r.end;
     }
     if (last < s.length) out.push({ text: s.slice(last) });
@@ -203,10 +227,12 @@
   /**
    * Gewählte Dateien für einen neuen Beitrag: ein Video ersetzt alles (ein Beitrag hat Fotos oder ein Video), sonst kommen
    * die Fotos dazu, höchstens MAX_IMAGES (wie FeedComposeScreen). files/have: [{mime, …}]; liefert {images, video, dropped}.
+   * allowGif (Stufe 63): Eine GIF-Datei zählt wie ein Video (steht dann in video).
    */
-  function pickMedia(have, files, allowVideo = true) {
+  function pickMedia(have, files, allowVideo = true, allowGif = false) {
     const list = files || [];
-    const video = allowVideo ? list.find((f) => /^video\//.test(f.mime || '')) : null;
+    // Stufe 63: Eine GIF-Datei geht unverändert und allein mit, wie ein Video (FeedComposeScreen) – ältere Handys machen ein Foto daraus.
+    const video = allowVideo ? list.find((f) => /^video\//.test(f.mime || '') || (allowGif && isGif(f.mime))) : null;
     if (video) return { images: [], video, dropped: list.length - 1 };
     const photos = list.filter((f) => /^image\//.test(f.mime || ''));
     // Nichts Brauchbares dabei: Was schon gewählt ist, bleibt.
@@ -233,6 +259,83 @@
     const m = list.length === 1 ? list[0] : null;
     if (!m || m.deleted || m.viewOnce || m.kind !== textKind || !String(m.text || '').trim()) return null;
     return { text: String(m.text).slice(0, MAX_TEXT) };
+  }
+
+  /** GIF-Datei? */
+  function isGif(mime) {
+    return String(mime || '').split(';')[0].trim().toLowerCase() === 'image/gif';
+  }
+
+  /** Was ein Beitrag an Medien zeigt: 'gif' (Stufe 63, läuft in Schleife) | 'video' | 'images' | null. */
+  function mediaKind(p) {
+    if (p?.gif) return 'gif';
+    if (p?.video) return 'video';
+    return p?.images?.length ? 'images' : null;
+  }
+
+  /** Lässt sich der Text von p ändern? Eigene Beiträge und Kommentare, kein geteiltes Abbild – das Handy sagt es (canEdit, Stufe 63). */
+  function canEdit(p) {
+    return !!p?.canEdit && !!p.mine && !p.boost;
+  }
+
+  /**
+   * Lässt sich die Änderung speichern? Text oder Erwähnungen (mentions = die im neuen Text, null = unverändert) müssen sich
+   * geändert haben, und – ohne Fotos, Video oder GIF – muss Text übrig bleiben (FeedRepository.edit).
+   */
+  function canSaveEdit(p, text, mentions = null) {
+    const body = String(text || '').trim();
+    if (body.length > MAX_TEXT) return false;
+    const ids = (list, s) => JSON.stringify(mentionRanges(s, list).map((m) => [m.mention, m.start, m.end]));
+    const same = body === String(p?.text || '').trim() && (mentions == null || ids(mentions, body) === ids(p?.mentions, body));
+    if (same) return false;
+    return body.length > 0 || !!mediaKind(p);
+  }
+
+  /** Zuschnitt eines Videos für „send“ (Stufe 63): {trimStartMs, trimEndMs} oder {} – nur ein gültiger Abschnitt, höchstens MAX_VIDEO_MS. */
+  function trimFields(range) {
+    const s = Number(range?.startMs);
+    const e = Number(range?.endMs);
+    if (!range || !Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s || e - s > MAX_VIDEO_MS) return {};
+    return { trimStartMs: Math.round(s), trimEndMs: Math.round(e) };
+  }
+
+  /** Follower aus „mentionable“ als Einträge für die Vorschläge (mentionsuggest.js): {id, mentionName, name, avatarId}. */
+  function mentionPeople(people) {
+    return (people || []).filter((p) => p && validKey(p.key) && !p.mine).map((p) => ({ id: p.key, mentionName: p.name, name: p.name, detail: null, avatarId: p.avatarId ?? null, me: false }));
+  }
+
+  /** Zahl an der Leiste „Feed“ wie am Reiter der App („Feed (3)“): 0 = keine. */
+  function freshCount(n) {
+    return Math.max(0, Math.floor(Number(n) || 0));
+  }
+
+  const NOTICE_KINDS = Object.freeze(['follow', 'request', 'comment', 'answer', 'reaction', 'mention']);
+
+  /**
+   * Hinweis des Feeds (Ereignis „feedNotice“, Stufe 63) als Benachrichtigung – wie Notifier.notifyFeed der App: {title: Schlüssel
+   * des Texts, params, body, target, tag}. target = {author, id} (Beitrag öffnen) bzw. {key} (Feed des Kontos); tag = eine
+   * Benachrichtigung je Beitrag und Art. preview false: ohne den Text des Kommentars. null = unbrauchbar.
+   */
+  function notice(m, preview = true) {
+    if (!m || !NOTICE_KINDS.includes(m.kind) || !validKey(m.key)) return null;
+    const post = validKey(m.author) && validId(m.post) ? { author: m.author, id: m.post } : null;
+    const text = typeof m.text === 'string' ? m.text.trim() : '';
+    const reaction = m.kind === 'reaction';
+    // Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen: „Anna und 2 weitere haben reagiert“.
+    const others = reaction ? freshCount(m.others) : 0;
+    return {
+      title: others > 0 ? 'feed_notice_reaction_more' : `feed_notice_${m.kind}`,
+      params: { name: String(m.name || '').trim() || '?', emoji: reaction ? text || DEFAULT_REACTION : '', count: others },
+      body: preview && !reaction && m.kind !== 'follow' && m.kind !== 'request' ? text.slice(0, 200) : '',
+      target: post || { key: m.key },
+      tag: `feed:${m.kind}:${post ? post.id : m.key}`,
+    };
+  }
+
+  /** Ziel einer Feed-Benachrichtigung prüfen (kommt über den Hauptprozess zurück): {author, id} | {key} | null. */
+  function noticeTarget(v) {
+    if (validKey(v?.author) && validId(v?.id)) return { author: v.author, id: v.id };
+    return validKey(v?.key) ? { key: v.key } : null;
   }
 
   /** Rückfrage vor dem Löschen: eigener Beitrag bzw. Kommentar – oder ein fremder Kommentar unter einem eigenen Beitrag. */
@@ -278,5 +381,17 @@
     refreshLimit,
     canPost,
     pickMedia,
+    MAX_MENTIONS,
+    MAX_VIDEO_MS,
+    mentionRanges,
+    isGif,
+    mediaKind,
+    canEdit,
+    canSaveEdit,
+    trimFields,
+    mentionPeople,
+    freshCount,
+    notice,
+    noticeTarget,
   });
 });

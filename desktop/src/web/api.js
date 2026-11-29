@@ -667,7 +667,7 @@ class WebClient {
    * eine Nachricht in einem Thread, Stufe 36 – dann ihn). wanted: nach dem Laden des Profilbilds noch einmal gefragt – false,
    * und sie erscheint nicht (inzwischen gelesen).
    */
-  async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
+  async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null, onClick = null }) {
     if (typeof Notification !== 'function' || Notification.permission !== 'granted') return null;
     const icon = await this.iconFor(avatarId);
     if (wanted && !wanted()) return null;
@@ -678,7 +678,8 @@ class WebClient {
       note.onclick = () => {
         window.focus();
         note.close();
-        if (chat) this.emit('openChat', thread ? { chat, thread } : chat);
+        if (onClick) onClick();
+        else if (chat) this.emit('openChat', thread ? { chat, thread } : chat);
       };
       return note;
     } catch {
@@ -815,6 +816,13 @@ class WebClient {
         return c.state();
       }),
       notify: (n) => {
+        // Feed (Stufe 63, renderer/feed.js onFeedNotice): je Beitrag und Art eine (tag); der Klick öffnet den Beitrag bzw. den
+        // Feed des Kontos.
+        if (n && n.feed && typeof n.feed === 'object' && n.tag) {
+          const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+          c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit('openFeed', target) });
+          return;
+        }
         if (!n || !n.chat) return;
         c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), thread: n.thread ? String(n.thread) : null, key: n.key ? String(n.key) : null, silent: !!n.silent });
       },
@@ -836,6 +844,7 @@ class WebClient {
       onState: on('state'),
       onEvent: on('event'),
       onOpenChat: on('openChat'),
+      onOpenFeed: on('openFeed'),
       onFocus: on('focus'),
 
       // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so
@@ -908,7 +917,8 @@ class WebClient {
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
       }),
       // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar.
-      feedPost: call(async ({ text, files: list, reply, quote }) => {
+      // Stufe 63: mentions und trimStartMs/trimEndMs gehen mit.
+      feedPost: call(async ({ text, files: list, reply, quote, mentions, trimStartMs, trimEndMs }) => {
         const session = c.phone();
         const items = (Array.isArray(list) ? list : []).slice(0, 4);
         const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
@@ -921,7 +931,7 @@ class WebClient {
           uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
         }
         c.emit('transfer', { feed: true, kind: 'upload', done: true });
-        return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}) }, 300000);
+        return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);
       }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {

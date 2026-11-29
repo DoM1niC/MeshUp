@@ -4,7 +4,8 @@ Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem fo
 Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (Migrationen 56 → 57 `MIGRATION_FEEDS` und
 57 → 58 `MIGRATION_FEED_EXTRAS`), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
-([Computer und Web](#computer-und-web-stufe-62)); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
+([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
+Benachrichtigungen); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
 Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedVote, FeedDelete, FeedStats, FeedEdit, FeedOwn),
@@ -232,11 +233,14 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
 | `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
 | `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
-| `policy` `{policy}` | „Wer darf mir folgen“: `everyone` oder `contacts` (der Stand steht in `people` als `policy`) |
+| `policy` `{policy}` | „Wer darf mir folgen“: `everyone`, `contacts` oder (ab Stufe 63 angeboten) `approve` (der Stand steht in `people` als `policy`) |
+| `edit` `{post, text, mentions?}` (Stufe 63) | Text eines eigenen Beitrags bzw. Kommentars ändern (kein geteiltes Abbild; ohne Text muss ein Foto, Video oder GIF bleiben) |
+| `mentionable` (Stufe 63) | `people`: wen ich erwähnen kann – meine Follower, ohne Blockierte |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
 `avatarId`, `mine`, `contact`, `at`, `text`, `images`, `video`, `link`, `reply`, `quote`, `boost`, `likes`, `replies`,
-`reactions`, `myReaction`, `canBoost`, `canDelete`. Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
+`reactions`, `myReaction`, `canBoost`, `canDelete` – ab Stufe 63 dazu `canEdit`, `editedAt`, `mentions` (`[{id, start, length}]`,
+Bereiche im `text`) und `gif` (`{w, h, thumbId, size}` statt `video`, wenn die Datei des Beitrags ein GIF ist). Bilder (Fotos, Vorschaubild eines Videos, Bild der Linkvorschau) kommen per
 `{t: "feedMedia", image}`, das Video eines Beitrags über die vorhandenen Datei-Anfragen („fileInfo“, „fileChunk“, „download“)
 mit `feed: "<Konto>/<ID>"`.
 
@@ -249,11 +253,42 @@ posten“ im Menü einer Nachricht, in der Info eines Kontakts die Zeile „Feed
 eines Kontakts die Auswahl „Profil öffnen“ (sein Chat mit der Info) oder „Beiträge ansehen“; „Wer darf mir folgen“ unter
 Personen → ⋮; in der Chatliste „Beitrag im Feed“ statt des Links, an der Karte eines gelöschten Beitrags „nicht mehr verfügbar“.
 
-Unterschiede zur App: Benachrichtigungen des Feeds (neuer Follower, Kommentar, Reaktion) zeigt nur das Handy, der Computer
-hat dafür den Punkt an der Leiste; „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); ein Video
-lässt sich vor dem Posten nicht zuschneiden (auch in der App nicht); beim Posten eines Videos zeigt der Computer nur das
-Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der Benachrichtigung). Geprüft mit
-`desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed) und `DesktopLevel62Test`.
+**Seit Stufe 63** (`DesktopFeeds.EXTRAS_API`; phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices` –
+keine neue Anfrage, nur Aktionen und Felder von „feed“ und ein Ereignis):
+
+- **Bearbeiten:** ⋮ → „Bearbeiten“ an eigenen Beiträgen und Kommentaren öffnet den Dialog mit dem bisherigen Text
+  (`edit`); an der Karte steht danach „· bearbeitet“ (`editedAt`). Fotos, Video und Bezug bleiben; die Erwähnungen wandern
+  mit dem Text mit und gehen als `mentions` mit.
+- **GIFs:** Eine GIF-Datei geht allein und unverändert mit (`send` erkennt sie am MIME-Typ bzw. am Kopf → `postGif`); die Karte
+  lädt sie über die Datei-Anfragen und spielt sie in Schleife (bis 8 MB von selbst, sonst auf Klick; Klick → Vollbild).
+- **Zuschneiden:** Schere an der Vorschau eines Videos – derselbe Editor wie beim Status (`videotrim.js`), höchstens 3 Minuten;
+  `send` nimmt `trimStartMs`/`trimEndMs`, geschnitten wird am Handy beim Umwandeln.
+- **Erwähnungen:** „@“ im Dialog und im Kommentarfeld schlägt die eigenen Follower vor (`mentionable`, `mentionsuggest.js`);
+  `send` und `edit` nehmen `mentions` – wie in der App auch an Beiträgen mit Video oder GIF. Im Text hervorgehoben, ein
+  Klick öffnet den Feed des Kontos.
+- **Benachrichtigungen:** Das Handy reicht jeden Hinweis (dieselbe Stelle wie `Notifier.notifyFeed`, also nie für
+  Ausgeblendete und nur für die Arten, die unter Feed → Einstellungen am Handy eingeschaltet sind) als Ereignis „feedNotice“
+  `{kind, key, name, avatarId, author, post, text, others}` (`kind`: follow, request, comment, answer, reaction, mention) an
+  verbundene Computer weiter – unabhängig davon, ob das Handy
+  selbst Benachrichtigungen zeigen darf. Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen (`others`: „Anna und 2
+  weitere haben reagiert“). Der Computer bzw. Browser zeigt dazu eine Benachrichtigung nach seinen
+  eigenen Einstellungen (aus bzw. ohne Text), je Beitrag und Art eine; ein Klick öffnet den Beitrag bzw. den Feed des Kontos.
+  Keine, während der Feed offen und das Fenster vorn ist. Nur was während der Verbindung geschieht – nachgereicht wird nichts.
+- An der Leiste steht die Zahl neuer Beiträge statt eines Punkts.
+
+Handys mit Stufe 62 bieten nichts davon an (ein GIF geht dort als Foto); Computer mit Stufe 62 überlesen die neuen Felder und
+zeigen ein GIF als Standbild.
+
+Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); beim Posten
+eines Videos zeigt der Computer nur das Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der
+Benachrichtigung); Hinweise des Feeds, die eintreffen, während kein Computer verbunden ist, meldet nur das Handy; die
+Einstellung „Inhalte verbergen“ des Handys gilt nicht für den Computer (dort entscheidet „Vorschau“ unter Einstellungen →
+Benachrichtigungen). Noch nur am Handy: Folgeanfragen annehmen bzw. ablehnen (der Computer meldet sie – „… möchte dir folgen“ –
+und öffnet den Feed des Kontos; „Jede Anfrage bestätigen“ lässt sich dort ab Stufe 63 einstellen), der „Folge mir“-Link, die
+Suche, die Feed-Einstellungen, Teilen mit Kommentar (ein solcher Kommentar steht am Computer auch nicht an der Karte),
+Entwurf und geplante Beiträge, Blockieren am Beitrag; Videos laufen am Computer nicht in der Karte, sondern im Vollbild.
+Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
+`DesktopLevel62Test` und `DesktopLevel63Test`.
 
 ## Fremde Verfasser und Videos in der Karte
 
@@ -306,7 +341,7 @@ Video und Bezug bleiben; die neue Signatur gilt für den neuen Text; die später
 der Verfasser des Beitrags weiter – dort gelten sie nur mit gültiger Signatur. Geteilte Abbilder ändern sich nicht mit.
 
 `FeedPost.mentions` nennt erwähnte Follower („@Name“, Vorschläge beim Schreiben). Erwähnen lässt sich nur, wer den Beitrag
-ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
+ohnehin bekommt – auch bei Video und GIF; beim Bearbeiten wandern die Erwähnungen mit dem Text mit (`FeedEdit.mentions`).
 
 ## Benachrichtigungen
 
@@ -378,9 +413,11 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
   für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
 - Geplante Beiträge: Text und Zeitpunkt lassen sich nach dem Planen nicht bearbeiten (löschen und neu planen); der Entwurf
   merkt sich weiter nur den Text.
-- Am Computer/Web: Umfragen (anzeigen, abstimmen, anlegen), geplante Beiträge und die Einstellung „Fotos in hoher Qualität“
-  fehlen dort noch – Beiträge mit Umfrage erscheinen als Text, Fotos in hoher Qualität als Vorschau. Sonst: was der zweite
-  Durchgang dort noch nicht abdeckt (siehe „Computer und Web“).
+- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Umfragen (anzeigen, abstimmen, anlegen – Beiträge mit
+  Umfrage erscheinen dort als Text), Fotos in hoher Qualität (dort die Vorschau) samt der Einstellung dazu, Folgeanfragen
+  annehmen bzw. ablehnen, der „Folge mir“-Link, die Suche, die Feed-Einstellungen, Teilen mit Kommentar (auch dessen Anzeige),
+  Entwurf und geplante Beiträge, Blockieren am Beitrag, Videos direkt in der Karte; Hinweise nachreichen, die ohne verbundenen
+  Computer eintrafen.
 - Umfragen, Fotos in hoher Qualität und der Wecker für geplante Beiträge sind bisher nur gebaut und mit Unit-Tests geprüft,
   noch nicht auf Geräten erprobt.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren

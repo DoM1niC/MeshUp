@@ -15526,6 +15526,69 @@ span.feed-row-name {
   height: 18px;
 }
 
+/* Stufe 63 (feed.js): „bearbeitet“ an der Karte, Erwähnungen, GIFs, Zuschneiden. */
+.feed-edited {
+  white-space: nowrap;
+}
+
+.feed-text .feed-mention {
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.feed-text .feed-mention:hover {
+  text-decoration: underline;
+}
+
+.feed-gif-badge {
+  right: auto;
+  left: 8px;
+  letter-spacing: 0.04em;
+}
+
+.feed-gif[data-gif] .feed-gif-badge {
+  display: none;
+}
+
+.feed-gif.loading .feed-gif-badge {
+  opacity: 0.6;
+}
+
+.feed-draft-trim {
+  position: absolute;
+  top: 6px;
+  right: 44px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--on-media);
+  color: #fff;
+}
+
+.feed-draft-trim .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.feed-trim-range {
+  right: auto;
+  left: 8px;
+}
+
+.dialog.feed-trim {
+  width: min(760px, calc(100% - 48px));
+}
+
+.feed-trim-stage {
+  height: min(60vh, 520px);
+  padding: 12px;
+  border-radius: 16px;
+  background: #101418;
+  color: #fff;
+}
+
 .feed-compose-note {
   margin: 14px 0 6px;
   color: var(--text-2);

@@ -13,7 +13,7 @@
    MeshReadMarks, infoTime, MeshChatList, openChatListMenu, newGroup, newBroadcast,
    chatListChip, chatFilterEntries, chatFiltersNow, canOrderNetChips, openFilterChipMenu, openAllChipMenu, newChatListChip, chatListEditSidebar, loadChatLists,
    onChatListsEvent, closeChatListEditor, openChatListEditor, clearSending, storyProgressLost, resumeFailedEdit, COMM,
-   MeshFeed, feedSidebar, onFeedEvent, feedPageOpen, closeFeedPage, feedShareOf, feedShareEl, loadFeedFresh, FEED */
+   MeshFeed, feedSidebar, onFeedEvent, onFeedNotice, openFeedTarget, feedPageOpen, closeFeedPage, feedShareOf, feedShareEl, loadFeedFresh, FEED */
 
 /*
  * Oberfläche von MeshUp am Computer. Alle Daten kommen per RPC vom Handy (window.meshup.rpc);
@@ -5007,6 +5007,9 @@ function onEvent(m) {
   } else if (m.e === 'feed') {
     // Stufe 62: Feed (feed.js) – neue Beiträge an der Leiste, die offene Seite neu holen.
     onFeedEvent(m);
+  } else if (m.e === 'feedNotice') {
+    // Stufe 63: Hinweis des Feeds (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) als Benachrichtigung (feed.js).
+    onFeedNotice(m);
   } else if (m.e === 'communityInvites') {
     // Stufe 51: Einladungen zu Communitys (communities.js) – oben in der Leiste, Zähler am Symbol.
     onCommunityInvitesEvent(m.invites);
@@ -5256,6 +5259,8 @@ setInterval(() => {
     else if (S.thread && S.open === target.chat) closeThread();
     else openChat(target.chat);
   });
+  // Aus einer Benachrichtigung des Feeds (Stufe 63): der Beitrag bzw. der Feed des Kontos (feed.js).
+  api.onOpenFeed?.((v) => openFeedTarget(v));
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) onPageShown();

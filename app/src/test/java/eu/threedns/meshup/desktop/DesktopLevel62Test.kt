@@ -224,7 +224,7 @@ class DesktopLevel62Test {
         assertFalse(DesktopFeeds.canDelete(post("c", 2, author = ben).copy(replyAuthor = anna, replyId = "p"), me))
         assertTrue(api.contains("if (author == f.myKey) f.delete(id) else f.removeComment(row)"))
         // Kommentare und Antworten auch mit Video: der Bezug geht mit.
-        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote)"))
+        assertTrue(api.contains("f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions)"))
     }
 
     @Test

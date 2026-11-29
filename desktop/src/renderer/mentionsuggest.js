@@ -33,13 +33,19 @@ function mentionPeopleNow(chat) {
   return e?.people && Date.now() - e.at < MENTION_PEOPLE_MS ? e.people : null;
 }
 
+/**
+ * Andere Quellen für die Vorschläge als die Mitglieder eines Chats: Kennung (statt der Chat-ID) → () => Promise<people>.
+ * So erwähnt der Feed Follower (feed.js, Stufe 63); „@alle“ gibt es dort nicht.
+ */
+const mentionSources = new Map();
+
 function loadMentionPeople(chat) {
   const e = mentionPeopleCache.get(chat);
   if (e?.promise) return e.promise;
-  const promise = api
-    .rpc('chatInfo', { chat })
+  const source = mentionSources.get(chat);
+  const promise = (source ? source().then((people) => ({ people })) : api.rpc('chatInfo', { chat }))
     .then((info) => {
-      const people = (info.members || [])
+      const people = info.people || (info.members || [])
         .filter((m) => m.key)
         .map((m) => ({
           id: m.key,
@@ -176,7 +182,7 @@ function updateMentionSuggest(field) {
     return undefined;
   }
   if (s.el && s.field === field && s.query === q.text && s.start === q.start) return undefined;
-  const items = MeshMentions.suggestions(people, q.text, t('mention_all'));
+  const items = MeshMentions.suggestions(people, q.text, t('mention_all')).filter((item) => item.person || !mentionSources.has(chat));
   hideMentionSuggest();
   if (!items.length) return undefined;
   Object.assign(s, { field, items, sel: 0, query: q.text, start: q.start });

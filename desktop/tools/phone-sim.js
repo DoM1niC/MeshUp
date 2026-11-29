@@ -27,7 +27,7 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
- * Mit --api 62 --feed der Feed (DemoFeed): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Mit --api 63 --feed der Feed (DemoFeed; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
  *
@@ -2547,6 +2547,10 @@ function demoFiles(dir, onChange) {
  * Kontakt (ihr Beitrag kommt als von Lucas geteilt). Beiträge wie DesktopFeeds.postJson: Fotos (1–3), ein Video, Linkkarte,
  * Hashtags, Reaktionen, Kommentare mit Bezug, dazu ältere Beiträge zum Blättern. Anfragen ändern den Stand wie das Handy und
  * melden es mit dem Ereignis „feed“; was ankam, steht in requests.
+ *
+ * Stufe 63 (api, vorbelegt; mit 62 verhält sich das Handy wie zuvor): „edit“ (mit mentions) und „mentionable“, „send“ mit mentions, mit
+ * trimStartMs/trimEndMs (steht am Beitrag als trim) und einer GIF-Datei (am Beitrag gif statt video); notice(…) schickt das
+ * Ereignis „feedNotice“.
  */
 class DemoFeed {
   static ME = 'ab'.repeat(32);
@@ -2566,8 +2570,10 @@ class DemoFeed {
     this.chats = chats;
     this.share = share;
     this.requests = [];
-    /** „Wer darf mir folgen“: everyone | contacts. */
+    /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
     this.policy = 'everyone';
+    /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden). */
+    this.api = 63;
     this.fresh = 2;
     this.seq = 0;
     this.images = new Map();
@@ -2645,7 +2651,31 @@ class DemoFeed {
       canBoost: target !== F.ME && !p.reply,
       canDelete: p.author === F.ME || (!!p.reply && p.reply.author === F.ME),
       contact: this.contacts.has(p.author),
+      ...(this.api >= 63
+        ? {
+            // Ein GIF steht nicht in video; sein erstes Bild zusätzlich als Foto (für ältere Computer).
+            video: p.video && !p.gif ? { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null } : null,
+            gif: p.gif ? { w: p.gif.w, h: p.gif.h, thumbId: p.gif.thumb?.id ?? null, size: p.gif.size } : null,
+            mentions: p.mentions || [],
+            editedAt: p.editedAt || 0,
+            canEdit: p.author === F.ME && !p.boost,
+          }
+        : {}),
     };
+  }
+
+  /** Erwähnungen einer Anfrage wie FeedRepository: brauchbare Bereiche im Text, nur wer mir folgt. */
+  mentionsOf(text, mentions) {
+    if (!text || !Array.isArray(mentions)) return [];
+    return mentions
+      .filter((m) => m && this.people.get(m.id)?.follower && Number.isInteger(m.start) && Number.isInteger(m.length) && text[m.start] === '@' && m.start + m.length <= text.length)
+      .map((m) => ({ id: m.id, start: m.start, length: m.length }));
+  }
+
+  /** Stufe 63: Hinweis wie Notifier.notifyFeed – Ereignis „feedNotice“ (kind follow | comment | answer | reaction | mention). */
+  notice({ kind, key, author = null, post = null, text = null, others = 0 }) {
+    if (this.api < 63) return;
+    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text, others });
   }
 
   find(author, id) {
@@ -2749,8 +2779,19 @@ class DemoFeed {
         });
         const video = files.length === 1 && /^video\//.test(files[0].mime || '');
         const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply: req.reply || null, quote: req.reply ? req.quote || null : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
-        if (video) {
-          post.video = { ms: 5000, w: 640, h: 360, thumb: null };
+        // Stufe 63: eine einzelne GIF-Datei unverändert (FeedRepository.postGif); Erwähnungen nur von Followern; Zuschnitt nur
+        // an einem Video.
+        const gif = this.api >= 63 && files.length === 1 && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        if (this.api >= 63 && (req.trimStartMs != null || req.trimEndMs != null)) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          post.trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        if (this.api >= 63) post.mentions = this.mentionsOf(text, req.mentions);
+        if (gif) {
+          post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
+          this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
+        } else if (video) {
+          post.video = { ms: post.trim ? post.trim.endMs - post.trim.startMs : 5000, w: 640, h: 360, thumb: null };
           this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'video/mp4', name: `Feed_${id}.mp4` });
         } else {
           post.images = files.map((f, i) => {
@@ -2839,13 +2880,33 @@ class DemoFeed {
       case 'likers':
         return { likers: (this.likers.get(req.post) || []).map((l) => ({ key: l.key, name: this.nameOf(l.key), avatarId: null, emoji: l.emoji, at: l.at })) };
       case 'policy':
-        if (!['everyone', 'contacts'].includes(req.policy)) throw bad();
+        // „approve“ (jede Anfrage bestätigen) kennt das Handy ab Stufe 63.
+        if (!['everyone', 'contacts', ...(this.api >= 63 ? ['approve'] : [])].includes(req.policy)) throw bad();
         this.policy = req.policy;
         return {};
       case 'seen':
         this.fresh = 0;
         this.changed();
         return {};
+      case 'edit': {
+        if (this.api < 63) throw bad();
+        const p = this.posts.find((x) => x.author === F.ME && x.id === req.post);
+        if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        if (p.boost) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        if (!text && !p.images.length && !p.video && !p.gif) throw coded('Kein Text', 'NO_TEXT');
+        const mentions = this.mentionsOf(text, req.mentions);
+        if (text !== p.text || JSON.stringify(mentions) !== JSON.stringify(p.mentions || [])) {
+          // Wie FeedDao.setText: neuer Text mit seinen Erwähnungen, „bearbeitet“.
+          Object.assign(p, { text, editedAt: Date.now(), mentions });
+          this.changed();
+        }
+        return {};
+      }
+      case 'mentionable': {
+        if (this.api < 63) throw bad();
+        return { people: [...this.people].filter(([, st]) => st.follower).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name)) };
+      }
       default:
         throw bad();
     }

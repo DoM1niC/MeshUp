@@ -414,13 +414,20 @@ import kotlinx.serialization.json.JsonPrimitive
  *     per `{t: "feedMedia", image}`, das Video eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`;
  *     Ereignis „feed“ {new} beim Verbinden und bei jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge
  *     im Chat bleiben Link und Linkvorschau (phonecompat.js, `feed`).
+ * 63. Feed wie in der App seit Stufe 62 ([DesktopFeeds.EXTRAS_API]): „feed“ mit `edit` `{post, text, mentions}` (eigenen Beitrag bzw.
+ *     Kommentar bearbeiten; am Beitrag `canEdit`, `editedAt`) und `mentionable` (wen ich erwähnen kann); `send` nimmt
+ *     `mentions`, für ein Video `trimStartMs`/`trimEndMs` und eine einzelne GIF-Datei (am Beitrag `gif` statt `video`, die
+ *     Datei per „fileInfo“/„fileChunk“ mit `feed`); am Beitrag `mentions`; Ereignis „feedNotice“ `{kind, key, name, avatarId,
+ *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) für Benachrichtigungen am Computer.
+ *     Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto (phonecompat.js,
+ *     `feedEdit`, `feedMentions`, `feedTrim`, `feedGif`, `feedNotices`); ältere Computer überlesen die Felder.
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 62
+    const val API_LEVEL = 63
     const val VERSION = 1
     const val CALLS = 1
 

@@ -6,6 +6,7 @@ import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
 import eu.threedns.meshup.mesh.protocol.FeedRef
+import eu.threedns.meshup.util.Mentions
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -27,7 +28,7 @@ import kotlinx.serialization.json.contentOrNull
  *    dem ihn jemand geteilt hat) samt Kommentaren, älteste zuerst – sie gelten dem Original.
  *  - [PEOPLE] `{}` → `{following, followers, suggestions, muted, policy}`: je eine Liste von Personen (Vorschläge = gespeicherte,
  *    nicht blockierte MeshUp-Kontakte, wem ich noch nicht folge zuerst); `policy` = wer mir folgen darf ([POLICIES]).
- *  - [POLICY] `{policy}` → `{}`: „Wer darf mir folgen“ setzen – `everyone` oder `contacts` (gilt für neue Anfragen).
+ *  - [POLICY] `{policy}` → `{}`: „Wer darf mir folgen“ setzen – `everyone`, `contacts` oder `approve` (gilt für neue Anfragen).
  *  - [SEND] `{text?, uploads?: [{upload, size, mime?}], reply?: {author, id}, quote?: {author, id}}` → `{post}`: neuer Beitrag
  *    bzw. Kommentar (auch Kommentare und Antworten mit Fotos oder Video). Bis zu vier Fotos (vorher per „upload“) oder ein Video (`mime` video/… bzw. am Kopf der Datei erkannt –
  *    umgewandelt wie in der App, das dauert; der Computer wartet lange genug, geht die Verbindung vorher verloren, wird er
@@ -43,6 +44,25 @@ import kotlinx.serialization.json.contentOrNull
  *  - [LIKERS] `{post}` → `{likers: [{key, name, avatarId, emoji, at}]}`: wer auf meinen Beitrag reagiert hat.
  *  - [SEEN] `{}` → `{}`: Feed angesehen – der Punkt am Reiter der App und an der Leiste des Computers geht aus.
  *
+ * Stufe 63 ([EXTRAS_API]) – was in der App seit Stufe 62 dazukam:
+ *  - [EDIT] `{post, text, mentions?}` → `{}`: Text eines eigenen Beitrags bzw. Kommentars ändern (FeedRepository.edit; Fotos,
+ *    Video und Bezug bleiben; `mentions` = die Erwähnungen im neuen Text, wie bei [SEND]). NOT_ALLOWED: nicht meiner bzw. ein geteiltes Abbild; NO_TEXT: ohne Text bliebe
+ *    nichts zu zeigen. Am Beitrag stehen dazu `canEdit` und `editedAt` (0 = nie bearbeitet).
+ *  - [MENTIONABLE] `{}` → `{people}`: wen ich in einem Beitrag erwähnen kann – meine Follower (nicht blockiert), nach Name.
+ *  - [SEND] nimmt `mentions: [{id, start, length}]` (wie „send“ im Chat, [DesktopMentions.parse]; erwähnt bleibt, wer mir
+ *    folgt), für ein Video `trimStartMs`/`trimEndMs` ([DesktopVideoTrim], höchstens
+ *    [Feeds.MAX_VIDEO_MS]) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt): Sie geht unverändert als
+ *    Datei (FeedRepository.postGif) und läuft bei den Empfängern in Schleife.
+ *  - Am Beitrag `mentions: [{id, start, length}]` (Bereiche im `text`, ein Klick öffnet den Feed des Kontos) und
+ *    `gif: {w, h, thumbId, size} | null` – die Datei per „fileInfo“/„fileChunk“ mit `feed` wie ein Video. Ein GIF steht
+ *    nicht in `video`; sein erstes Bild steht zusätzlich in `images`, damit ältere Computer ein Standbild zeigen.
+ *  - Ereignis [NOTICE] `{kind, key, name, avatarId, author, post, text, others}` ([noticeJson]): Hinweis wie die
+ *    Benachrichtigung der App (Notifier.notifyFeed) – `kind` follow | request | comment | answer | reaction | mention, `key`/`name` = wer,
+ *    `author` + `post` = der Beitrag, den ein Klick öffnet (null: der Feed von `key`), `text` = Text des Kommentars bzw. das
+ *    Emoji, `others` = so viele weitere haben auf denselben Beitrag reagiert. Es gelten die Schalter des Handys unter Feed →
+ *    Einstellungen (FeedPrefs: Follower, Kommentare, Reaktionen, Erwähnungen). Nur während der Verbindung, nichts wird
+ *    nachgereicht.
+ *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
  * name, avatarId, contact, at} | null, likes, replies, reactions: [{emoji, count}], myReaction, canBoost, canDelete, contact}`
@@ -56,7 +76,10 @@ import kotlinx.serialization.json.contentOrNull
  *
  * Ereignis [EVENT] `{new}` beim Verbinden und bei jeder Änderung am Feed (Beiträge, Kommentare, Reaktionen, Folgen).
  *
- * Ältere Handys kennen nichts davon – der Computer zeigt die Leiste „Feed“ dann gesperrt (phonecompat.js, `feed`), geteilte
+ * Ältere Computer (Stufe 62) bekommen [NOTICE] nicht und überlesen die neuen Felder; ältere Handys kennen die neuen Aktionen
+ * nicht (BAD_REQUEST) – der Computer bietet sie erst ab [EXTRAS_API] an.
+ *
+ * Handys vor Stufe 62 kennen nichts davon – der Computer zeigt die Leiste „Feed“ dann gesperrt (phonecompat.js, `feed`), geteilte
  * Beiträge im Chat bleiben dort Link und Linkvorschau.
  */
 internal object DesktopFeeds {
@@ -85,10 +108,73 @@ internal object DesktopFeeds {
     const val SEEN = "seen"
     const val POLICY = "policy"
 
-    val ACTIONS = setOf(TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY)
+    /**
+     * Ab dieser Stufe: Bearbeiten ([EDIT]), Erwähnungen ([MENTIONABLE], `mentions`), GIFs, Videos zuschneiden und das Ereignis
+     * [NOTICE] (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`).
+     */
+    const val EXTRAS_API = 63
+    const val EDIT = "edit"
+    const val MENTIONABLE = "mentionable"
 
-    /** „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE bzw. FOLLOW_CONTACTS. */
-    val POLICIES = mapOf("everyone" to 0, "contacts" to 1)
+    /** Hinweis des Feeds (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) – [noticeJson]. */
+    const val NOTICE = "feedNotice"
+
+    val ACTIONS = setOf(TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY, EDIT, MENTIONABLE)
+
+    /** Bekommt der Computer das Ereignis [NOTICE]? Ältere kennen es nicht. */
+    fun noticeWanted(remoteApi: Int?): Boolean = (remoteApi ?: 0) >= EXTRAS_API
+
+    /**
+     * Hinweis, wie ihn FeedRepository meldet (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag und Text bzw. Emoji;
+     * [others] = so viele weitere haben auf denselben Beitrag reagiert („Anna und 2 weitere haben reagiert“).
+     */
+    data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0)
+
+    /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_REQUEST; „request“ = möchte mir folgen, wartet auf Bestätigung). */
+    val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention", 5 to "request")
+
+    /** So viel Text eines Kommentars geht im Hinweis mit (wie die Benachrichtigung der App). */
+    const val NOTICE_TEXT = 200
+
+    /** Ereignis [NOTICE]; null = unbekannte Art bzw. ungültiges Konto. [face] = Name und Bild von [Notice.actor]. */
+    fun noticeJson(n: Notice, face: Face, register: (String) -> String): JsonObject? {
+        val kind = NOTICE_KINDS[n.kind] ?: return null
+        if (!Feeds.validKey(n.actor)) return null
+        val post = n.postId?.takeIf(Feeds::validId)
+        val author = n.postAuthor?.takeIf(Feeds::validKey)
+        return obj(
+            "t" to "event",
+            "e" to NOTICE,
+            "kind" to kind,
+            "key" to n.actor,
+            "name" to face.name,
+            "avatarId" to face.avatarPath?.let(register),
+            "author" to author.takeIf { post != null },
+            "post" to post.takeIf { author != null },
+            "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && kind != "request" && it.isNotBlank() },
+            "others" to n.others.coerceAtLeast(0),
+        )
+    }
+
+    /** Ist die hochgeladene Datei ein GIF? Nach `mime` bzw. am Kopf der Datei („GIF8“). */
+    fun isGif(mime: String?, head: ByteArray): Boolean =
+        mime?.substringBefore(';')?.trim()?.equals("image/gif", ignoreCase = true) == true ||
+            (head.size >= 4 && head[0] == 'G'.code.toByte() && head[1] == 'I'.code.toByte() && head[2] == 'F'.code.toByte() && head[3] == '8'.code.toByte())
+
+    /** Darf ich [p] bearbeiten? Eigene Beiträge und Kommentare, kein geteiltes Abbild (FeedRepository.edit). */
+    fun canEdit(p: FeedPostEntity, myKey: String): Boolean = p.authorKey == myKey && !p.isBoost
+
+    /** Erwähnungen eines Beitrags für den Computer: nur brauchbare Bereiche im Text (wie FeedParts.feedText). */
+    fun mentionsJson(p: FeedPostEntity): JsonArray = JsonArray(
+        Mentions.clean(Mentions.decode(p.mentions), p.text, Feeds.MAX_MENTIONS).map { obj("id" to it.id, "start" to it.start, "length" to it.length) },
+    )
+
+    /**
+     * „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE, FOLLOW_CONTACTS bzw.
+     * FOLLOW_APPROVE („approve“ = jede Anfrage bestätigen; Computer bieten es ab Stufe 63 an, annehmen und ablehnen lässt sich
+     * eine Anfrage bisher nur am Handy).
+     */
+    val POLICIES = mapOf("everyone" to 0, "contacts" to 1, "approve" to 2)
 
     /** Name der gespeicherten Einstellung; Unbekanntes gilt als „alle“. */
     fun policyName(policy: Int): String = POLICIES.entries.firstOrNull { it.value == policy }?.key ?: "everyone"
@@ -186,10 +272,19 @@ internal object DesktopFeeds {
      * Ein Beitrag für den Computer. [face] liefert Name und Bild zu einem Konto (mit dem Namen laut Beitrag als Ausweg),
      * [register] meldet ein Bild für [MEDIA] an und liefert seine Kennung.
      */
-    fun postJson(p: FeedPostEntity, myKey: String, face: (key: String, hint: String?) -> Face, register: (String) -> String): JsonObject {
+    fun postJson(
+        p: FeedPostEntity,
+        myKey: String,
+        face: (key: String, hint: String?) -> Face,
+        register: (String) -> String,
+        /** Größe der Datei, wenn [FeedPostEntity.fileId] ein GIF ist (MIME image/gif) – sonst null: ein Video. */
+        gifSize: Long? = null,
+    ): JsonObject {
         val who = face(p.authorKey, p.authorName)
-        val video = p.fileId != null
-        val images = if (video || p.mediaPath == null) emptyList() else listOf(Feeds.Media(p.mediaPath, p.width, p.height)) + Feeds.decodeMedia(p.moreMedia)
+        val gif = p.fileId != null && gifSize != null
+        val video = p.fileId != null && !gif
+        // Ein GIF zeigt älteren Computern sein erstes Bild als Foto.
+        val images = if (video || p.mediaPath == null) emptyList() else listOf(Feeds.Media(p.mediaPath, p.width, p.height)) + if (gif) emptyList() else Feeds.decodeMedia(p.moreMedia)
         return obj(
             "author" to p.authorKey,
             "id" to p.id,
@@ -217,6 +312,11 @@ internal object DesktopFeeds {
             "canBoost" to (p.targetAuthor != myKey && !p.isReply),
             "canDelete" to canDelete(p, myKey),
             "contact" to who.contact,
+            // Stufe 63.
+            "gif" to if (gif) obj("w" to p.width, "h" to p.height, "thumbId" to p.mediaPath?.let(register), "size" to gifSize) else null,
+            "mentions" to mentionsJson(p),
+            "editedAt" to p.editedAt,
+            "canEdit" to canEdit(p, myKey),
         )
     }
 

@@ -257,6 +257,13 @@ test('Simuliertes Handy (DemoFeed): Personen, Folgen, Posten mit Fotos, Teilen i
   feed.handle({ action: 'policy', policy: 'contacts' });
   assert.equal(feed.handle({ action: 'people' }).policy, 'contacts');
   assert.throws(() => feed.handle({ action: 'policy', policy: 'niemand' }), /Ungültige Anfrage/);
+  // „Jede Anfrage bestätigen“ ab Stufe 63.
+  feed.handle({ action: 'policy', policy: 'approve' });
+  assert.equal(feed.handle({ action: 'people' }).policy, 'approve');
+  feed.api = 62;
+  assert.throws(() => feed.handle({ action: 'policy', policy: 'approve' }), /Ungültige Anfrage/);
+  feed.api = 63;
+  feed.handle({ action: 'policy', policy: 'contacts' });
   feed.handle({ action: 'removeFollower', key: DemoFeed.STEVEN });
   const me = feed.handle({ action: 'author', key: DemoFeed.ME });
   assert.deepEqual([me.followers, me.following, me.person.mine], [1, 3, true]);
@@ -315,4 +322,189 @@ test('Bilder des Feeds am Computer auf der Platte: nur mit einmaliger Kennung', 
   assert.equal(images.ref('feedMedia', { image: 'irgendwas.jpg' }), null);
   assert.equal(images.ref('media', { message: 'm1', image: 'feed_x-0123456789ab.jpg' }), null);
   assert.ok(images.ref('media', { message: 'm1' }), 'andere Anfragen wie bisher');
+});
+
+// ------------------------------------------------------------------ Stufe 63: Bearbeiten, GIFs, Zuschneiden, Erwähnungen, Hinweise
+
+test('Stufe 63: Funktionen des Feeds, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 63);
+  for (const f of ['feedEdit', 'feedMentions', 'feedGif', 'feedTrim', 'feedNotices']) {
+    assert.equal(C.FEATURE_LEVEL[f], 63, f);
+    assert.ok(!C.supports(62, f) && C.supports(63, f), f);
+  }
+  assert.equal(C.REQUEST_LEVEL.feed, 62, '„feed“ bleibt Stufe 62 – edit und mentionable sind Aktionen');
+});
+
+test('Stufe 63: Erwähnungen im Text – hervorgehoben, vor Hashtags und Links', () => {
+  const text = 'Hallo @Anna B, schau #urlaub https://3dns.eu';
+  const parts = F.textParts(text, [{ id: ANNA, start: 6, length: 7 }]);
+  assert.deepEqual(parts.map((p) => p.text), ['Hallo ', '@Anna B', ', schau ', '#urlaub', ' ', 'https://3dns.eu']);
+  assert.equal(parts[1].mention, ANNA);
+  assert.equal(parts[3].tag, 'urlaub');
+  assert.equal(parts[5].url, 'https://3dns.eu');
+  // Ohne Erwähnungen wie bisher.
+  assert.deepEqual(F.textParts(text), F.textParts(text, []));
+  // Unbrauchbare Bereiche fallen weg: ohne „@“, hinter dem Text, überlappend, keine Zahl.
+  assert.deepEqual(F.mentionRanges('Hi @Anna', [{ id: ANNA, start: 0, length: 2 }, { id: ANNA, start: 3, length: 50 }, { id: ANNA, start: 3, length: 5 }, { id: BEN, start: 4, length: 3 }, { id: BEN, start: '3', length: 5 }]), [{ start: 3, end: 8, mention: ANNA }]);
+  // Eine Erwähnung, deren Name ein „#“ enthält, bleibt ganz Erwähnung.
+  assert.deepEqual(F.textParts('@Team #eins hier', [{ id: BEN, start: 0, length: 11 }]).map((p) => [p.text, !!p.mention, !!p.tag]), [['@Team #eins', true, false], [' hier', false, false]]);
+  assert.equal(F.mentionRanges('@a '.repeat(30), Array.from({ length: 30 }, (_, i) => ({ id: ANNA, start: i * 3, length: 2 }))).length, F.MAX_MENTIONS);
+  // Follower aus „mentionable“ als Vorschläge (ich selbst nicht).
+  assert.deepEqual(F.mentionPeople([{ key: ANNA, name: 'Anna', avatarId: 'a.jpg' }, { key: BEN, name: 'Ich', mine: true }, { key: 'kurz', name: 'X' }]), [{ id: ANNA, mentionName: 'Anna', name: 'Anna', detail: null, avatarId: 'a.jpg', me: false }]);
+});
+
+test('Stufe 63: Bearbeiten – nur eigene, kein Abbild; speichern nur mit Änderung', () => {
+  const own = { mine: true, canEdit: true, text: 'Hallo', images: [], video: null, gif: null, boost: null };
+  assert.ok(F.canEdit(own));
+  assert.ok(!F.canEdit({ ...own, canEdit: false }), 'älteres Handy sagt es nicht');
+  assert.ok(!F.canEdit({ ...own, mine: false }));
+  assert.ok(!F.canEdit({ ...own, boost: { author: ANNA, id: 'o1' } }));
+  assert.ok(!F.canSaveEdit(own, ' Hallo '), 'derselbe Text');
+  assert.ok(F.canSaveEdit(own, 'Hallo Welt'));
+  assert.ok(!F.canSaveEdit(own, '  '), 'ohne Text bliebe nichts');
+  assert.ok(F.canSaveEdit({ ...own, images: [{ id: 'x' }] }, ''), 'mit Foto darf der Text weg');
+  assert.ok(F.canSaveEdit({ ...own, gif: { w: 1, h: 1 } }, ''));
+  assert.ok(!F.canSaveEdit(own, 'x'.repeat(F.MAX_TEXT + 1)));
+  // Derselbe Text, aber eine Erwähnung kam dazu bzw. fiel weg: speicherbar; dieselben Erwähnungen: nicht.
+  const withAt = { ...own, text: 'Hi @Anna', mentions: [{ id: ANNA, start: 3, length: 5 }] };
+  assert.ok(!F.canSaveEdit(withAt, 'Hi @Anna', [{ id: ANNA, start: 3, length: 5 }]));
+  assert.ok(F.canSaveEdit(withAt, 'Hi @Anna', []));
+  assert.ok(F.canSaveEdit({ ...withAt, mentions: [] }, 'Hi @Anna', [{ id: ANNA, start: 3, length: 5 }]));
+  assert.ok(!F.canSaveEdit(withAt, 'Hi @Anna', null), 'ohne Angabe zählt nur der Text');
+});
+
+test('Stufe 63: GIF allein wie ein Video, Zuschnitt nur gültig', () => {
+  const gif = { mime: 'image/gif', name: 'a.gif' };
+  const png = { mime: 'image/png', name: 'a.png' };
+  assert.ok(F.isGif('image/gif') && F.isGif('IMAGE/GIF; x=1') && !F.isGif('image/png') && !F.isGif(null));
+  // Mit Stufe 63: das GIF ersetzt alles; ohne: ein Foto wie bisher.
+  assert.deepEqual(F.pickMedia({ images: [png], video: null }, [gif, png], true, true), { images: [], video: gif, dropped: 1 });
+  assert.deepEqual(F.pickMedia({ images: [], video: null }, [gif], true, false), { images: [gif], video: null, dropped: 0 });
+  assert.equal(F.mediaKind({ gif: { w: 1 }, images: [{ id: 't' }], video: null }), 'gif');
+  assert.equal(F.mediaKind({ video: { ms: 1 }, images: [] }), 'video');
+  assert.equal(F.mediaKind({ images: [{ id: 'a' }] }), 'images');
+  assert.equal(F.mediaKind({ images: [] }), null);
+  assert.deepEqual(F.trimFields({ startMs: 5000.4, endMs: 11500 }), { trimStartMs: 5000, trimEndMs: 11500 });
+  assert.deepEqual(F.trimFields(null), {});
+  assert.deepEqual(F.trimFields({ startMs: 5, endMs: 5 }), {});
+  assert.deepEqual(F.trimFields({ startMs: 0, endMs: F.MAX_VIDEO_MS + 1 }), {}, 'länger als ein Beitrag sein darf');
+});
+
+test('Stufe 63: Hinweise des Feeds als Benachrichtigung', () => {
+  const base = { key: ANNA, name: 'Anna', avatarId: null };
+  const comment = F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: ' Schön! ' });
+  assert.deepEqual(comment, { title: 'feed_notice_comment', params: { name: 'Anna', emoji: '', count: 0 }, body: 'Schön!', target: { author: BEN, id: 'p1' }, tag: 'feed:comment:p1' });
+  // Ohne Vorschau kein Text des Kommentars.
+  assert.equal(F.notice({ ...base, kind: 'answer', author: BEN, post: 'p1', text: 'Geheim' }, false).body, '');
+  // Reaktion: das Emoji steht im Titel, nicht im Text.
+  const reaction = F.notice({ ...base, kind: 'reaction', author: BEN, post: 'p1', text: '👍' });
+  assert.deepEqual([reaction.params.emoji, reaction.body], ['👍', '']);
+  assert.equal(F.notice({ ...base, kind: 'reaction', author: BEN, post: 'p1', text: null }).params.emoji, F.DEFAULT_REACTION);
+  // Mehrere Reaktionen auf denselben Beitrag: „… und 2 weitere haben reagiert“ – nur bei Reaktionen.
+  const more = F.notice({ ...base, kind: 'reaction', author: BEN, post: 'p1', text: '👍', others: 2 });
+  assert.deepEqual([more.title, more.params.count, more.tag], ['feed_notice_reaction_more', 2, 'feed:reaction:p1']);
+  assert.equal(F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: 'a', others: 5 }).title, 'feed_notice_comment');
+  // Neuer Follower: kein Beitrag – der Klick öffnet den Feed des Kontos.
+  const follow = F.notice({ ...base, kind: 'follow', author: null, post: null, text: null });
+  assert.deepEqual([follow.target, follow.tag, follow.body], [{ key: ANNA }, `feed:follow:${ANNA}`, '']);
+  assert.equal(F.notice({ ...base, kind: 'mention', author: ANNA, post: 'p2', text: 'Hi @Ich' }).title, 'feed_notice_mention');
+  // Folgeanfrage („möchte dir folgen“): wie ein neuer Follower – der Klick öffnet den Feed des Kontos.
+  const request = F.notice({ ...base, kind: 'request', author: null, post: null, text: 'x' });
+  assert.deepEqual([request.title, request.target, request.body, request.tag], ['feed_notice_request', { key: ANNA }, '', `feed:request:${ANNA}`]);
+  // Unbrauchbares: unbekannte Art, kein Konto; ein ungültiger Beitrag führt zum Feed des Kontos.
+  assert.equal(F.notice({ ...base, kind: 'poke' }), null);
+  assert.equal(F.notice({ kind: 'follow', key: 'kurz' }), null);
+  assert.deepEqual(F.notice({ ...base, kind: 'comment', author: BEN, post: '../x', text: 'a' }).target, { key: ANNA });
+  assert.deepEqual(F.noticeTarget({ author: BEN, id: 'p1', key: undefined }), { author: BEN, id: 'p1' });
+  assert.deepEqual(F.noticeTarget({ key: ANNA }), { key: ANNA });
+  assert.equal(F.noticeTarget({ author: 'x', id: 'p1' }), null);
+  assert.equal(F.noticeTarget(null), null);
+  // Zahl an der Leiste.
+  assert.deepEqual([F.freshCount(3), F.freshCount(0), F.freshCount(-2), F.freshCount('x'), F.freshCount(2.7)], [3, 0, 0, 0, 2]);
+});
+
+test('Simuliertes Handy (DemoFeed), Stufe 63: Bearbeiten, Erwähnungen, GIF, Zuschnitt, Hinweise', async () => {
+  const events = [];
+  const handler = demoHandler(null, null, null, (m) => events.push(m));
+  const feed = handler.addFeedDemo();
+  const own = () => feed.handle({ action: 'post', author: DemoFeed.ME, post: 'p3' }).post;
+  assert.deepEqual([own().canEdit, own().editedAt, own().mentions, own().gif], [true, 0, [], null]);
+  assert.equal(feed.handle({ action: 'post', author: DemoFeed.LUCAS, post: 'p1' }).post.canEdit, false);
+  // Bearbeiten.
+  feed.handle({ action: 'edit', post: 'p3', text: ' Neu gefasst ' });
+  assert.equal(own().text, 'Neu gefasst');
+  assert.ok(own().editedAt > 0);
+  assert.equal(events.at(-1).e, 'feed');
+  assert.throws(() => feed.handle({ action: 'edit', post: 'p1', text: 'x' }), /nicht gefunden/, 'fremder Beitrag');
+  // Die Erwähnungen des neuen Texts gehen mit (nur Follower), ohne Angabe fallen sie weg.
+  feed.handle({ action: 'edit', post: 'p3', text: 'Mit @Lucas Brandt', mentions: [{ id: DemoFeed.LUCAS, start: 4, length: 13 }, { id: DemoFeed.MAMA, start: 0, length: 3 }] });
+  assert.deepEqual(own().mentions, [{ id: DemoFeed.LUCAS, start: 4, length: 13 }]);
+  feed.handle({ action: 'edit', post: 'p3', text: '' });
+  assert.equal(own().text, null, 'mit Foto darf der Text weg');
+  assert.deepEqual(own().mentions, []);
+  assert.throws(() => feed.handle({ action: 'edit', post: 'c1', text: ' ' }), /Kein Text/);
+  // Erwähnen lässt sich, wer mir folgt.
+  assert.deepEqual(feed.handle({ action: 'mentionable' }).people.map((p) => p.name), ['Lucas Brandt', 'Steven Burghardt']);
+  const sent = feed.handle({ action: 'send', text: 'Hi @Lucas Brandt und @Mama', mentions: [{ id: DemoFeed.LUCAS, start: 3, length: 13 }, { id: DemoFeed.MAMA, start: 21, length: 5 }] });
+  const withMention = feed.handle({ action: 'post', author: DemoFeed.ME, post: sent.post }).post;
+  assert.deepEqual(withMention.mentions, [{ id: DemoFeed.LUCAS, start: 3, length: 13 }], 'Mama folgt mir nicht – bleibt Text');
+  assert.equal(F.textParts(withMention.text, withMention.mentions)[1].mention, DemoFeed.LUCAS);
+  // GIF: unverändert als Datei, am Beitrag gif statt video – Erwähnungen gehen auch dort mit.
+  const bytes = Buffer.from('GIF89a-demo');
+  await handler({ t: 'upload', upload: 'upload-gif1', offset: 0, name: 'a.gif', data: bytes.toString('base64') });
+  const g = await handler({ t: 'feed', action: 'send', text: '@Lucas Brandt', mentions: [{ id: DemoFeed.LUCAS, start: 0, length: 13 }], uploads: [{ upload: 'upload-gif1', size: bytes.length, mime: 'image/gif' }] });
+  const gifPost = feed.handle({ action: 'post', author: DemoFeed.ME, post: g.post }).post;
+  assert.deepEqual([gifPost.video, gifPost.gif.size, F.mediaKind(gifPost)], [null, bytes.length, 'gif']);
+  assert.deepEqual(gifPost.mentions, [{ id: DemoFeed.LUCAS, start: 0, length: 13 }]);
+  assert.equal((await handler({ t: 'fileInfo', feed: `${DemoFeed.ME}/${g.post}` })).mime, 'image/gif');
+  // Zuschnitt an einem Video; ohne Video bzw. zu lang: BAD_REQUEST.
+  await handler({ t: 'upload', upload: 'upload-vid1', offset: 0, name: 'a.mp4', data: Buffer.from('video').toString('base64') });
+  const v = await handler({ t: 'feed', action: 'send', text: 'Clip', uploads: [{ upload: 'upload-vid1', size: 5, mime: 'video/mp4' }], trimStartMs: 1000, trimEndMs: 4000 });
+  assert.deepEqual(feed.posts.find((p) => p.id === v.post).trim, { startMs: 1000, endMs: 4000 });
+  assert.equal(feed.handle({ action: 'post', author: DemoFeed.ME, post: v.post }).post.video.ms, 3000);
+  assert.throws(() => feed.handle({ action: 'send', text: 'x', trimStartMs: 0, trimEndMs: 100 }), /Ungültige Anfrage/);
+  // Hinweis.
+  feed.notice({ kind: 'comment', key: DemoFeed.LUCAS, author: DemoFeed.ME, post: 'p3', text: 'Stark' });
+  assert.deepEqual(events.at(-1), { t: 'event', e: 'feedNotice', kind: 'comment', key: DemoFeed.LUCAS, name: 'Lucas Brandt', avatarId: null, author: DemoFeed.ME, post: 'p3', text: 'Stark', others: 0 });
+  assert.equal(F.notice(events.at(-1)).tag, 'feed:comment:p3');
+  // Als Stufe 62: nichts davon.
+  feed.api = 62;
+  assert.equal(own().canEdit, undefined);
+  assert.throws(() => feed.handle({ action: 'edit', post: 'p3', text: 'x' }), /Ungültige Anfrage/);
+  assert.throws(() => feed.handle({ action: 'mentionable' }), /Ungültige Anfrage/);
+  const count = events.length;
+  feed.notice({ kind: 'follow', key: DemoFeed.STEVEN });
+  assert.equal(events.length, count);
+});
+
+test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinweise eingebunden', () => {
+  const feed = read('renderer/feed.js');
+  const html = read('renderer/index.html');
+  assert.ok(html.indexOf('mentionsuggest.js') < html.indexOf('"feed.js"'), 'mentionSources vor feed.js');
+  assert.ok(html.indexOf('videotrim.js') < html.indexOf('"feed.js"'));
+  assert.ok(feed.includes("MeshFeed.canEdit(p) && canUse('feedEdit')"));
+  assert.ok(feed.includes("feedRpc('edit', { post: edit.id, text: next.text, ...(mentionsOn ? { mentions: next.mentions } : {}) })"));
+  assert.ok(feed.includes("mentionSources.set(FEED_MENTIONS, () => feedRpc('mentionable')"));
+  assert.ok(feed.includes('trimEditor(stage, file.url, { start: range, maxMs: MeshFeed.MAX_VIDEO_MS })'));
+  assert.ok(feed.includes("MeshFeed.pickMedia(media, list, true, canUse('feedGif'))"));
+  assert.ok(feed.includes('p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p)'));
+  const app = read('renderer/app.js');
+  assert.ok(app.includes("} else if (m.e === 'feedNotice') {"));
+  assert.ok(app.includes('api.onOpenFeed?.((v) => openFeedTarget(v));'));
+  // Zahl statt Punkt an der Leiste.
+  assert.ok(read('renderer/nav.js').includes("badge: section !== 'feed' ? MeshFeed.freshCount(FEED.fresh) : 0"));
+  // Benachrichtigung und ihr Klick am Computer und im Browser; mentions und Zuschnitt gehen beim Posten mit.
+  assert.ok(read('preload.js').includes("onOpenFeed: on('open-feed')"));
+  const main = read('main/main.js');
+  assert.ok(main.includes("win.webContents.send('open-feed', target)"));
+  assert.ok(main.includes('...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);'));
+  const web = read('web/api.js');
+  assert.ok(web.includes("onOpenFeed: on('openFeed')") && web.includes("c.emit('openFeed', target)"));
+  assert.ok(web.includes('...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);'));
+  // Texte der Hinweise auf Englisch und Deutsch.
+  const i18n = read('renderer/i18n.js');
+  for (const kind of ['follow', 'request', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
+  // Vorschläge aus einer anderen Quelle als den Mitgliedern eines Chats – dort ohne „@alle“.
+  const suggest = read('renderer/mentionsuggest.js');
+  assert.ok(suggest.includes('const mentionSources = new Map();') && suggest.includes('!mentionSources.has(chat)'));
 });

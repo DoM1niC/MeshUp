@@ -1,12 +1,14 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufe 62), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
+ * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufen 62 und 63), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
  * lokaler Mesh-Node mit WebSocket, der Web-Build hinter einem HTTP-Server mit der strengen CSP von meshup.3xd.eu, ein
  * unsichtbares Electron-Fenster, das ihn als gewöhnliche Webseite lädt, und das simulierte Handy mit dem Beispiel-Feed
  * (phone-sim.js DemoFeed), das sich über den Node verbindet. Die Oberfläche selbst prüft feed-e2e.js; hier, was im Browser
  * anders läuft (src/web/api.js): Bilder per „feedMedia“ als Blob, Posten mit Fotos (hochladen, dann „feed“ send), das Video
- * eines Beitrags über „fileInfo“/„fileChunk“, die Karte im Chat – alles unter der CSP.
+ * eines Beitrags über „fileInfo“/„fileChunk“, die Karte im Chat – und ab Stufe 63 Bearbeiten, Erwähnen (mentions über
+ * feedPost), ein GIF (als Blob geladen und abgespielt), ein Video zuschneiden und das Ziel einer Benachrichtigung – alles
+ * unter der CSP.
  *
  *   node tools/feed-web-e2e.js [--dir <Datenordner>] [--http-port 47492] [--debug-port 9392] [--keep] [--shots <Ordner>]
  */
@@ -69,17 +71,17 @@ async function main() {
     const pairing = parsePairing(st.pairing.uri);
     phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [pairing.key.toString('hex')] });
     const socket = await phone.tunnel(pairing.key.toString('hex'));
-    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 62, calls: 1, appVersion: '0.1.feed-web-e2e' } });
+    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 63, calls: 1, appVersion: '0.1.feed-web-e2e' } });
     conn.send({ t: 'event', e: 'chats', chats: (await demo({ t: 'chats' })).chats });
-    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 62 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
-    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 62', true);
+    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 63 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
+    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 63', true);
     const has = (sel) => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`);
     const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
 
     feed.changed();
-    await waitFor('Punkt am Feed', () => has('.rail-btn[data-section=feed] .rail-badge.dot'));
-    check('Leiste: „Feed“ mit Punkt bei neuen Beiträgen', !(await page.eval("document.querySelector('.rail-btn[data-section=feed]').disabled")));
+    await waitFor('Zahl am Feed', async () => (await text('.rail-btn[data-section=feed] .rail-badge')) === '2');
+    check('Leiste: „Feed“ mit der Zahl neuer Beiträge', !(await page.eval("document.querySelector('.rail-btn[data-section=feed]').disabled")));
     await click('.rail-btn[data-section=feed]');
     await waitFor('Zeitleiste', () => has(card(LUCAS, 'p1')));
     check('Zeitleiste im Browser', (await page.eval("document.querySelectorAll('#feed-list .feed-card').length")) === 30);
@@ -138,6 +140,82 @@ async function main() {
     await click('#messages .feed-share-card');
     await waitFor('Beitrag im Feed', () => has(`#feed-list.feed-thread [data-post="${LUCAS}/p1"]`));
     check('Klick auf die Karte öffnet den Beitrag', true);
+
+    // ------------------------------------------------------------ Stufe 63
+    const D = '.overlay:not(.leaving)';
+    await page.eval("closeChat(); showSection('feed'); true");
+    await waitFor('Zeitleiste', () => has(card(ME, 'p3')));
+    // Bearbeiten.
+    await click(`${card(ME, 'p3')} .feed-more`);
+    await page.eval("[...document.querySelectorAll('.menu:not(.leaving) button')].find((b) => b.textContent.trim() === 'Bearbeiten').click()");
+    await waitFor('Bearbeiten-Dialog', () => has(`${D} .dialog.feed-compose.edit`));
+    await page.eval(`(() => { const i = document.querySelector('${D} .feed-compose-text'); i.value = 'Im Browser bearbeitet'; i.dispatchEvent(new Event('input')); return true; })()`);
+    await click(`${D} .feed-compose .feed-post`);
+    await waitFor('edit', () => last('edit')?.text === 'Im Browser bearbeitet');
+    await waitFor('bearbeitet', () => has(`${card(ME, 'p3')} .feed-edited`));
+    check('Bearbeiten: „edit“ ans Handy, Karte „bearbeitet“', last('edit').post === 'p3');
+    await waitFor('Dialog zu', async () => !(await has(`${D} .dialog.feed-compose`)));
+
+    // Erwähnen und Foto zusammen: mentions gehen über feedPost (src/web/api.js) mit.
+    await click('.feed-prompt');
+    await waitFor('Dialog', () => has(`${D} .dialog.feed-compose`));
+    await page.eval(`(() => { const i = document.querySelector('${D} .feed-compose-text'); i.focus(); i.value = '@Luc'; i.setSelectionRange(4, 4); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await waitFor('Vorschläge', () => has('#mention-suggest .ms-item'));
+    await click('#mention-suggest .ms-item');
+    await waitFor('eingesetzt', () => page.eval(`document.querySelector('${D} .feed-compose-text').value === '@Lucas Brandt '`));
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(png)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'web2.png', { type: 'image/png' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('Vorschau', () => has(`${D} .feed-drafts .feed-draft img`));
+    await click(`${D} .feed-compose .feed-post`);
+    await waitFor('gepostet', () => last('send')?.text === '@Lucas Brandt', 10000);
+    check('Erwähnen mit Foto: „send“ mit upload und mentions', last('send').uploads?.length === 1 && JSON.stringify(last('send').mentions) === JSON.stringify([{ id: LUCAS, start: 0, length: 13 }]), JSON.stringify(last('send').mentions));
+    await waitFor('Erwähnung in der Karte', () => has(`#feed-list .feed-text a.feed-mention[data-mention="${LUCAS}"]`));
+    check('Karte: Erwähnung hervorgehoben', true);
+    await waitFor('Dialog zu', async () => !(await has(`${D} .dialog.feed-compose`)));
+
+    // GIF: unverändert hochgeladen, im Browser als Blob geladen und im Bild-Element abgespielt.
+    const gifBytes = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    await click('.side-head .feed-new');
+    await waitFor('Dialog', () => has(`${D} .dialog.feed-compose`));
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(gifBytes)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'tanz.gif', { type: 'image/gif' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('GIF-Vorschau', () => has(`${D} .feed-drafts .feed-draft.gif img`));
+    await click(`${D} .feed-compose .feed-post`);
+    await waitFor('GIF gepostet', () => last('send')?.uploads?.[0]?.mime === 'image/gif', 10000);
+    const gifPost = await waitFor('GIF-Beitrag', () => feed.posts.find((p) => p.gif));
+    const gifSrc = await waitFor('GIF läuft', () => page.eval(`(() => { const b = document.querySelector('${card(ME, gifPost.id)} .feed-gif'); const i = b?.querySelector('img'); return !!b && b.dataset.gif === '1' && !!i && i.complete && i.naturalWidth > 0 && i.src; })()`), 10000);
+    check('GIF: als Datei gepostet, per „fileInfo“/„fileChunk“ geladen (blob:) und abgespielt', /^blob:/.test(gifSrc) && feed.file(`${ME}/${gifPost.id}`)?.mime === 'image/gif', String(gifSrc).slice(0, 30));
+    await waitFor('Dialog zu', async () => !(await has(`${D} .dialog.feed-compose`)));
+
+    // Video zuschneiden: der Editor läuft im Browser mit der blob:-Adresse der gewählten Datei.
+    const clip = path.join(dir, 'feed-6s.mp4');
+    require('node:child_process').execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=10:duration=6', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', clip]);
+    const mp4 = fs.readFileSync(clip).toString('base64');
+    await click('.side-head .feed-new');
+    await waitFor('Dialog', () => has(`${D} .dialog.feed-compose`));
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(mp4)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'clip.mp4', { type: 'video/mp4' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('Video-Vorschau', () => has(`${D} .feed-draft.video .feed-draft-trim`));
+    await click(`${D} .feed-draft-trim`);
+    await waitFor('Editor', () => page.eval(`/^0:00 – 0:06/.test(document.querySelector('${D} .feed-trim .trim-info')?.textContent || '')`), 10000);
+    await page.eval(`(() => { const e = document.querySelector('${D} .feed-trim .trim-handle.end'); for (let i = 0; i < 4; i++) e.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); return true; })()`);
+    await click(`${D} .feed-trim .feed-trim-done`);
+    await waitFor('Abschnitt an der Kachel', async () => (await text(`${D} .feed-draft .feed-trim-range`)) === '0:00 – 0:04');
+    await click(`${D} .feed-compose .feed-post`);
+    await waitFor('Video gepostet', () => last('send')?.uploads?.[0]?.mime === 'video/mp4', 15000);
+    check('Video zuschneiden: „send“ mit trimStartMs 0 und trimEndMs 4000', last('send').trimStartMs === 0 && last('send').trimEndMs === 4000, JSON.stringify({ s: last('send').trimStartMs, e: last('send').trimEndMs }));
+
+    // Hinweise: Ereignis „feedNotice“ → Benachrichtigung des Browsers (hier eine Attrappe mit Erlaubnis) → Klick öffnet den Beitrag.
+    await page.eval("(() => { window.__notes = []; window.Notification = class { constructor(title, o) { this.title = title; this.o = o; window.__notes.push(this); } close() {} static get permission() { return 'granted'; } }; showSection('chats'); return true; })()");
+    feed.notice({ kind: 'comment', key: LUCAS, author: ME, post: 'p3', text: 'Aus dem Netz' });
+    await waitFor('Benachrichtigung', () => page.eval('window.__notes.length === 1'));
+    const noted = await page.eval('(() => { const n = window.__notes[0]; return { title: n.title, body: n.o.body, tag: n.o.tag }; })()');
+    check('Hinweis: Benachrichtigung des Browsers mit Titel, Text und Kennung', noted.title === 'Lucas Brandt hat deinen Beitrag kommentiert' && noted.body === 'Aus dem Netz' && noted.tag === 'feed:comment:p3', JSON.stringify(noted));
+    await page.eval('window.__notes[0].onclick(); true');
+    await waitFor('Beitrag aus der Benachrichtigung', () => has(`#feed-list.feed-thread [data-post="${ME}/p3"]`));
+    check('Klick auf die Benachrichtigung öffnet den Beitrag im Bereich „Feed“', (await page.eval('S.sideMode')) === 'feed');
+    feed.notice({ kind: 'follow', key: LUCAS });
+    await waitFor('zweite Benachrichtigung', () => page.eval('window.__notes.length === 2'));
+    await page.eval('window.__notes[1].onclick(); true');
+    await waitFor('Feed des Kontos', async () => (await has('#feed-list.feed-profile .feed-hero')) && /Lucas Brandt/.test((await text('.feed-hero h2')) || ''));
+    check('Neuer Follower: Klick öffnet den Feed des Kontos', (await page.eval('window.__notes[1].title')) === 'Lucas Brandt folgt dir jetzt');
 
     // Schmal wie auf einem Handy im Browser.
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
