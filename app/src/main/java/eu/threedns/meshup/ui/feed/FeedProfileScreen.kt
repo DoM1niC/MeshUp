@@ -30,6 +30,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,37 @@ fun FeedProfileScreen(key: String) {
     val person = FeedLists.person(key, vm.myKey, profile, contacts)
     val state = people[key]
     val colors = MeshTheme.chat
+    val scheduled by vm.scheduled.collectAsStateWithLifecycle()
+    var linkDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (linkDialog) {
+        // „Folge mir“: QR-Code und Link – wer ihn öffnet, fügt mich hinzu und folgt gleich.
+        val link = remember { vm.followLink() }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { linkDialog = false },
+            title = { Text(stringResource(R.string.feed_follow_link)) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color.White).padding(12.dp)) {
+                        eu.threedns.meshup.ui.components.QrCodeWithAvatar(link, profile.avatarPath, 220.dp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.feed_follow_link_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    linkDialog = false
+                    runCatching {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.feed_follow_link_text, link))
+                        context.startActivity(android.content.Intent.createChooser(send, null))
+                    }
+                }) { Text(stringResource(R.string.feed_follow_link_share)) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { linkDialog = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -117,11 +149,28 @@ fun FeedProfileScreen(key: String) {
                     Spacer(Modifier.height(16.dp))
                     if (me) {
                         FilledTonalButton(onClick = { nav.open(FeedPeople) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.feed_people)) }
+                        androidx.compose.material3.TextButton(onClick = { linkDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.feed_follow_link)) }
                     } else {
                         FollowButton(key, state, vm, Modifier.fillMaxWidth())
                         // Seine Beiträge aus der eigenen Zeitleiste nehmen bzw. wieder zeigen – hier im Profil bleiben sie sichtbar.
                         androidx.compose.material3.TextButton(onClick = { vm.setMuted(key, state?.muted != true) }, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(if (state?.muted == true) R.string.feed_unmute_long else R.string.feed_mute_long))
+                        }
+                    }
+                }
+            }
+            if (me && scheduled.isNotEmpty()) {
+                item(key = "scheduled") {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, top = 12.dp, bottom = 8.dp, end = 8.dp)) {
+                        Text(stringResource(R.string.feed_scheduled), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        scheduled.forEach { item ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                    Text(eu.threedns.meshup.ui.components.Format.listTime(item.at) + " · " + eu.threedns.meshup.ui.components.Format.time(item.at), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                androidx.compose.material3.TextButton(onClick = { vm.cancelScheduled(item.id) }) { Text(stringResource(R.string.feed_delete)) }
+                            }
                         }
                     }
                 }

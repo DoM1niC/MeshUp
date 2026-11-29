@@ -120,4 +120,23 @@
     <string name="feed_notify_reactions">Reactions</string>
     <string name="feed_notify_mentions">Mentions</string>
     <string name="feed_notif_reaction_more">%1$s and %2$d others reacted</string>
+    <string name="feed_boost_failed">This post can\'t be shared</string>
+    <string name="feed_boost_comment">Add a comment (optional)</string>
+    <string name="feed_block">Block %1$s</string>
+    <string name="feed_block_confirm">Block %1$s? They can no longer follow you or message you, and their posts and comments disappear here.</string>
+    <string name="feed_block_action">Block</string>
+    <string name="feed_request_accept">Accept</string>
+    <string name="feed_request_decline">Decline</string>
+    <string name="feed_request_wants">Wants to follow you</string>
+    <string name="feed_notif_request">%1$s wants to follow you</string>
+    <string name="feed_follow_link">“Follow me” link</string>
+    <string name="feed_follow_link_hint">Whoever scans this code or opens the link adds you in MeshUp and follows your feed.</string>
+    <string name="feed_follow_link_share">Share link</string>
+    <string name="feed_follow_link_text">Follow me on MeshUp: %1$s</string>
+    <string name="feed_scheduled">Scheduled</string>
+    <string name="feed_schedule">Post later</string>
+    <string name="feed_schedule_hour">In 1 hour</string>
+    <string name="feed_schedule_tonight">Tonight at 8 pm</string>
+    <string name="feed_schedule_tomorrow">Tomorrow at 8 am</string>
+    <string name="feed_schedule_day">In 24 hours</string>
 </resources>

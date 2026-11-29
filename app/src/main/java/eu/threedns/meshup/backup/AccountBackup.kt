@@ -92,7 +92,7 @@ object AccountBackup {
      * wann der Feed angesehen ist und wer mir folgen darf (data.FeedRepository). Im Archiv als `files/<Name>`; auch in der
      * Kopplungsdatei (devices.PairingArchive).
      */
-    internal val STATE_FILES = listOf("feed-seen", "feed-follow-policy")
+    internal val STATE_FILES = listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft", "feed-scheduled")
 
     internal val json = Json { ignoreUnknownKeys = true }
 

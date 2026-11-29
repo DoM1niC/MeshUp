@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 64
+const val DB_VERSION = 57
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -631,93 +631,44 @@ val MIGRATION_GROUP_CALLS_OFF = Migration(55, 56) { connection ->
 }
 
 /**
- * 56 → 57: Feed (docs/feeds.md, data.FeedRepository) – die Tabellen feed_posts (Beiträge, Kommentare, geteilte Beiträge),
- * feed_likes (wem eigene Beiträge gefallen) und feed_people (wem ich folge, wer mir folgt) samt Indizes. In sich geschlossen,
- * damit sie sich beim Zusammenführen umnummerieren lässt (FeedMigrationTest vergleicht mit den Schema-Dateien).
+ * 56 → 57: Feed (docs/feeds.md, data.FeedRepository) – die Tabellen feed_posts (Beiträge, Kommentare, geteilte Beiträge samt
+ * Fotos, Video, Signatur, Erwähnungen, Hashtags), feed_likes (Reaktionen auf eigene Beiträge) und feed_people (wem ich folge, wer
+ * mir folgt, Ausgeblendete, offene Anfragen) samt Indizes. Die Zwischenschritte aus der Entwicklung im Branch sind hier
+ * zusammengefasst. In sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedMigrationTest vergleicht mit
+ * den Schema-Dateien).
  */
 val MIGRATION_FEEDS = Migration(56, 57) { connection ->
     connection.execSQL(
-        "CREATE TABLE IF NOT EXISTS `feed_posts` (`authorKey` TEXT NOT NULL, `id` TEXT NOT NULL, `authorName` TEXT, `at` INTEGER NOT NULL, " +
-            "`receivedAt` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, `width` INTEGER NOT NULL DEFAULT 0, `height` INTEGER NOT NULL DEFAULT 0, " +
-            "`linkUrl` TEXT, `linkTitle` TEXT, `linkDescription` TEXT, `linkImagePath` TEXT, `replyAuthor` TEXT, `replyId` TEXT, " +
-            "`boostAuthor` TEXT, `boostId` TEXT, `boostName` TEXT, `boostAt` INTEGER NOT NULL DEFAULT 0, `via` TEXT, " +
-            "`likes` INTEGER NOT NULL DEFAULT 0, `replies` INTEGER NOT NULL DEFAULT 0, `statsAt` INTEGER NOT NULL DEFAULT 0, " +
-            "`liked` INTEGER NOT NULL DEFAULT 0, `likedAt` INTEGER NOT NULL DEFAULT 0, `moreMedia` TEXT, `reactions` TEXT, `myReaction` TEXT, " +
+        "CREATE TABLE IF NOT EXISTS `feed_posts` (`authorKey` TEXT NOT NULL, `id` TEXT NOT NULL, `authorName` TEXT, " +
+            "`at` INTEGER NOT NULL, `receivedAt` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, " +
+            "`width` INTEGER NOT NULL DEFAULT 0, `height` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, " +
+            "`linkDescription` TEXT, `linkImagePath` TEXT, `replyAuthor` TEXT, `replyId` TEXT, `boostAuthor` TEXT, `boostId` TEXT, " +
+            "`boostName` TEXT, `boostAt` INTEGER NOT NULL DEFAULT 0, `via` TEXT, `likes` INTEGER NOT NULL DEFAULT 0, " +
+            "`replies` INTEGER NOT NULL DEFAULT 0, `statsAt` INTEGER NOT NULL DEFAULT 0, `liked` INTEGER NOT NULL DEFAULT 0, " +
+            "`likedAt` INTEGER NOT NULL DEFAULT 0, `moreMedia` TEXT, `reactions` TEXT, `myReaction` TEXT, `fileId` TEXT, " +
+            "`durationMs` INTEGER NOT NULL DEFAULT 0, `quoteAuthor` TEXT, `quoteId` TEXT, `sentAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`auth` BLOB, `editedAt` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `tags` TEXT, `comment` TEXT, " +
             "PRIMARY KEY(`authorKey`, `id`))",
     )
-    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_at` ON `feed_posts` (`at`)")
-    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_replyAuthor_replyId` ON `feed_posts` (`replyAuthor`, `replyId`)")
-    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_feed_posts_boostAuthor_boostId` ON `feed_posts` (`boostAuthor`, `boostId`)")
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_at` ON `feed_posts` (`at`)",
+    )
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_replyAuthor_replyId` ON `feed_posts` (`replyAuthor`, `replyId`)",
+    )
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_boostAuthor_boostId` ON `feed_posts` (`boostAuthor`, `boostId`)",
+    )
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `feed_likes` (`postId` TEXT NOT NULL, `likerKey` TEXT NOT NULL, `liked` INTEGER NOT NULL, " +
             "`at` INTEGER NOT NULL, `emoji` TEXT NOT NULL, PRIMARY KEY(`postId`, `likerKey`))",
     )
     connection.execSQL(
         "CREATE TABLE IF NOT EXISTS `feed_people` (`key` TEXT NOT NULL, `following` INTEGER NOT NULL DEFAULT 0, " +
-            "`followingAt` INTEGER NOT NULL DEFAULT 0, `follower` INTEGER NOT NULL DEFAULT 0, `followerAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`followingAt` INTEGER NOT NULL DEFAULT 0, `follower` INTEGER NOT NULL DEFAULT 0, " +
+            "`followerAt` INTEGER NOT NULL DEFAULT 0, `muted` INTEGER NOT NULL DEFAULT 0, `requestAt` INTEGER NOT NULL DEFAULT 0, " +
             "PRIMARY KEY(`key`))",
     )
-}
-
-/**
- * 57 → 58: Videos im Feed (docs/feeds.md) – feed_posts.fileId (P2P-Datei wie beim Status) und durationMs. Nur neue Spalten; in
- * sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedVideoMigrationTest vergleicht mit den
- * Schema-Dateien).
- */
-val MIGRATION_FEED_VIDEO = Migration(57, 58) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `fileId` TEXT")
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `durationMs` INTEGER NOT NULL DEFAULT 0")
-}
-
-/**
- * 58 → 59: Antworten auf Kommentare im Feed (docs/feeds.md) – feed_posts.quoteAuthor und quoteId. Nur neue Spalten ohne Vorgabe;
- * in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedQuoteMigrationTest).
- */
-val MIGRATION_FEED_QUOTES = Migration(58, 59) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `quoteAuthor` TEXT")
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `quoteId` TEXT")
-}
-
-/**
- * 59 → 60: Feeds einzelner Konten ausblenden (docs/feeds.md) – feed_people.muted. In sich geschlossen, damit sie sich beim
- * Zusammenführen umnummerieren lässt (FeedMutedMigrationTest).
- */
-val MIGRATION_FEED_MUTED = Migration(59, 60) { connection ->
-    connection.execSQL("ALTER TABLE `feed_people` ADD COLUMN `muted` INTEGER NOT NULL DEFAULT 0")
-}
-
-/**
- * 60 → 61: Signaturen an Feed-Beiträgen (data.FeedAuth) – feed_posts.sentAt (Uhr des Verfassers, unverändert) und auth. In sich
- * geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedAuthMigrationTest).
- */
-val MIGRATION_FEED_AUTH = Migration(60, 61) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `sentAt` INTEGER NOT NULL DEFAULT 0")
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `auth` BLOB")
-}
-
-/**
- * 61 → 62: Beiträge im Feed bearbeiten (Payload.FeedEdit) – feed_posts.editedAt. In sich geschlossen, damit sie sich beim
- * Zusammenführen umnummerieren lässt (FeedEditMigrationTest).
- */
-val MIGRATION_FEED_EDIT = Migration(61, 62) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `editedAt` INTEGER NOT NULL DEFAULT 0")
-}
-
-/**
- * 62 → 63: Erwähnungen in Feed-Beiträgen (Payload.FeedPost.mentions) – feed_posts.mentions. In sich geschlossen, damit sie sich
- * beim Zusammenführen umnummerieren lässt (FeedMentionsMigrationTest).
- */
-val MIGRATION_FEED_MENTIONS = Migration(62, 63) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `mentions` TEXT")
-}
-
-/**
- * 63 → 64: Hashtags der Feed-Beiträge als Spalte (feed_posts.tags) – der Filter der Zeitleiste fragt die Datenbank statt alle
- * Beiträge zu laden. Bestehende trägt die App beim Start nach (FeedRepository.backfillTags). In sich geschlossen
- * (FeedTagsMigrationTest).
- */
-val MIGRATION_FEED_TAGS = Migration(63, 64) { connection ->
-    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `tags` TEXT")
 }
 
 @Database(
@@ -845,13 +796,6 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_COMMUNITY_GAPS,
                     MIGRATION_GROUP_CALLS_OFF,
                     MIGRATION_FEEDS,
-                    MIGRATION_FEED_VIDEO,
-                    MIGRATION_FEED_QUOTES,
-                    MIGRATION_FEED_MUTED,
-                    MIGRATION_FEED_AUTH,
-                    MIGRATION_FEED_EDIT,
-                    MIGRATION_FEED_MENTIONS,
-                    MIGRATION_FEED_TAGS,
                 )
                 .build()
     }

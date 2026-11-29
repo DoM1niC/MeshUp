@@ -62,24 +62,26 @@ data class FeedPostEntity(
     val moreMedia: String? = null,
     val reactions: String? = null,
     val myReaction: String? = null,
-    /** Video (seit DB 58): P2P-Datei (FileEntity), [mediaPath] ist dann ihr Vorschaubild, [durationMs] die Länge. */
+    /** Video (seit DB 57): P2P-Datei (FileEntity), [mediaPath] ist dann ihr Vorschaubild, [durationMs] die Länge. */
     val fileId: String? = null,
     @ColumnInfo(defaultValue = "0") val durationMs: Int = 0,
-    /** Antwort auf diesen Kommentar unter demselben Beitrag (seit DB 59, Payload.FeedPost.quote). */
+    /** Antwort auf diesen Kommentar unter demselben Beitrag (seit DB 57, Payload.FeedPost.quote). */
     val quoteAuthor: String? = null,
     val quoteId: String? = null,
     /**
-     * Seit DB 61: Signatur des Verfassers (data.FeedAuth.encode) und seine Uhr beim Posten, unverändert – beides braucht, wer
+     * Signatur des Verfassers (data.FeedAuth.encode) und seine Uhr beim Posten, unverändert – beides braucht, wer
      * den Beitrag teilt. Bei einem geteilten Abbild gehören [sentAt] und [auth] zum Original.
      */
     @ColumnInfo(defaultValue = "0") val sentAt: Long = 0,
     val auth: ByteArray? = null,
-    /** Zuletzt bearbeitet (seit DB 62, Uhr des Verfassers; 0 = nie) – die spätere Änderung gewinnt. */
+    /** Zuletzt bearbeitet (seit DB 57, Uhr des Verfassers; 0 = nie) – die spätere Änderung gewinnt. */
     @ColumnInfo(defaultValue = "0") val editedAt: Long = 0,
-    /** Erwähnte Konten in [text] (seit DB 63, Payload.FeedPost.mentions, util.Mentions.encode als JSON); null = keine. */
+    /** Erwähnte Konten in [text] (seit DB 57, Payload.FeedPost.mentions, util.Mentions.encode als JSON); null = keine. */
     val mentions: String? = null,
-    /** Hashtags im [text] (seit DB 64, data.Feeds.encodeTags: „ a b “) – für den Filter der Zeitleiste; null = keine. */
+    /** Hashtags im [text] (seit DB 57, data.Feeds.encodeTags: „ a b “) – für den Filter der Zeitleiste; null = keine. */
     val tags: String? = null,
+    /** Geteilter Beitrag mit eigenem Kommentar des Teilenden („Zitat“): sein Text; [text] bleibt der des Originals. */
+    val comment: String? = null,
 ) {
     /** Der Beitrag, dem Herzen und Kommentare gelten: bei einem geteilten das Original. */
     val targetAuthor: String get() = boostAuthor ?: authorKey
@@ -119,8 +121,10 @@ data class FeedPersonEntity(
     @ColumnInfo(defaultValue = "0") val followingAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val follower: Boolean = false,
     @ColumnInfo(defaultValue = "0") val followerAt: Long = 0,
-    /** Seine Beiträge sind in meiner Zeitleiste ausgeblendet (seit DB 60) – nur hier, er erfährt es nicht; ich folge ihm weiter. */
+    /** Seine Beiträge sind in meiner Zeitleiste ausgeblendet (seit DB 57) – nur hier, er erfährt es nicht; ich folge ihm weiter. */
     @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
+    /** Offene Folge-Anfrage von ihm (Uhr der Anfrage; 0 = keine) – bei „Jede Anfrage bestätigen“, bis ich annehme oder ablehne. */
+    @ColumnInfo(defaultValue = "0") val requestAt: Long = 0,
 )
 
 @Dao
@@ -191,7 +195,7 @@ interface FeedDao {
     )
     fun observeFiltered(tag: String?, text: String?, limit: Int): Flow<List<FeedPostEntity>>
 
-    /** Beiträge mit „#“ im Text, deren Hashtags noch nicht eingetragen sind (aus der Zeit vor DB 64). */
+    /** Beiträge mit „#“ im Text, deren Hashtags noch nicht eingetragen sind (aus einem älteren Stand). */
     @Query("SELECT * FROM feed_posts WHERE tags IS NULL AND text LIKE '%#%' LIMIT 500")
     suspend fun untagged(): List<FeedPostEntity>
 

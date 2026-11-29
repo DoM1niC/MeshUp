@@ -71,6 +71,9 @@ fun FeedPeopleScreen() {
         3 -> FeedLists.muted(people.values)
         else -> FeedLists.suggestions(contacts.values, people, vm.myKey)
     }.let { list -> if (shown == 2) list else list.sortedBy { FeedLists.person(it, vm.myKey, profile, contacts).name.lowercase() } }
+        // Offene Folge-Anfragen stehen über den Followern.
+        .let { list -> if (shown == 1) FeedLists.requests(people.values) + list else list }
+    val requests = remember(people) { FeedLists.requests(people.values).toSet() }
 
     var policyDialog by remember { mutableStateOf(false) }
     val policy by vm.followPolicy.collectAsStateWithLifecycle()
@@ -157,16 +160,21 @@ fun FeedPeopleScreen() {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(person.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (state?.follower == true && shown != 1) {
+                                if (shown == 1 && key in requests) {
+                                    Text(stringResource(R.string.feed_request_wants), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                } else if (state?.follower == true && shown != 1) {
                                     Text(stringResource(R.string.feed_follows_you), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            if (shown == 3) {
+                            if (shown == 1 && key in requests) {
+                                androidx.compose.material3.TextButton(onClick = { vm.answerRequest(key, false) }) { Text(stringResource(R.string.feed_request_decline)) }
+                                androidx.compose.material3.Button(onClick = { vm.answerRequest(key, true) }) { Text(stringResource(R.string.feed_request_accept)) }
+                            } else if (shown == 3) {
                                 androidx.compose.material3.OutlinedButton(onClick = { vm.setMuted(key, false) }) { Text(stringResource(R.string.feed_unmute)) }
                             } else {
                                 FollowButton(key, state, vm)
                             }
-                            if (shown == 1) {
+                            if (shown == 1 && key !in requests) {
                                 Box {
                                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }
                                     MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
