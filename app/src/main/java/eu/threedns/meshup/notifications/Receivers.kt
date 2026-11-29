@@ -89,8 +89,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val sent = if (!text.isNullOrBlank()) container.repository.sendText(conversationId, text, thread = thread) else null
                         // Stehen lassen und die eigene Antwort zeigen – so kann man direkt weiterschreiben.
                         // Die App ist zu: kurz verbinden wie bei einer geplanten Nachricht – im Push-Modus schläft die Engine sonst,
-                        // und die Antwort bliebe mit der Uhr liegen, bis jemand MeshUp öffnet.
-                        if (sent != null) container.controller.onScheduledSend()
+                        // und die Antwort (samt „gelesen“) bliebe mit der Uhr liegen, bis jemand MeshUp öffnet.
+                        container.controller.onScheduledSend()
                         container.notifier.notifyReplied(conversationId, sent)
                         // Verweigert Android den Dienst, hält nur dieser Empfänger die App wach: kurz warten, bis sie raus ist.
                         if (sent != null) {
@@ -102,6 +102,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     ACTION_MARK_READ -> {
                         container.repository.markRead(conversationId)
                         container.notifier.cancelConversation(conversationId)
+                        // Ebenso kurz verbinden: Lesebestätigung und „gelesen“ für die eigenen anderen Geräte gehen gleich raus.
+                        container.controller.onScheduledSend()
                     }
                     // „Gelesen“ an einer Reaktion: nur die Reaktion weg.
                     ACTION_REACTION_SEEN -> container.notifier.cancelReaction(conversationId)
