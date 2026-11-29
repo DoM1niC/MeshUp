@@ -28,7 +28,7 @@ import kotlinx.serialization.json.contentOrNull
  *    dem ihn jemand geteilt hat) samt Kommentaren, älteste zuerst – sie gelten dem Original.
  *  - [PEOPLE] `{}` → `{following, followers, suggestions, muted, policy}`: je eine Liste von Personen (Vorschläge = gespeicherte,
  *    nicht blockierte MeshUp-Kontakte, wem ich noch nicht folge zuerst); `policy` = wer mir folgen darf ([POLICIES]).
- *  - [POLICY] `{policy}` → `{}`: „Wer darf mir folgen“ setzen – `everyone` oder `contacts` (gilt für neue Anfragen).
+ *  - [POLICY] `{policy}` → `{}`: „Wer darf mir folgen“ setzen – `everyone`, `contacts` oder `approve` (gilt für neue Anfragen).
  *  - [SEND] `{text?, uploads?: [{upload, size, mime?}], reply?: {author, id}, quote?: {author, id}}` → `{post}`: neuer Beitrag
  *    bzw. Kommentar (auch Kommentare und Antworten mit Fotos oder Video). Bis zu vier Fotos (vorher per „upload“) oder ein Video (`mime` video/… bzw. am Kopf der Datei erkannt –
  *    umgewandelt wie in der App, das dauert; der Computer wartet lange genug, geht die Verbindung vorher verloren, wird er
@@ -57,7 +57,7 @@ import kotlinx.serialization.json.contentOrNull
  *    `gif: {w, h, thumbId, size} | null` – die Datei per „fileInfo“/„fileChunk“ mit `feed` wie ein Video. Ein GIF steht
  *    nicht in `video`; sein erstes Bild steht zusätzlich in `images`, damit ältere Computer ein Standbild zeigen.
  *  - Ereignis [NOTICE] `{kind, key, name, avatarId, author, post, text, others}` ([noticeJson]): Hinweis wie die
- *    Benachrichtigung der App (Notifier.notifyFeed) – `kind` follow | comment | answer | reaction | mention, `key`/`name` = wer,
+ *    Benachrichtigung der App (Notifier.notifyFeed) – `kind` follow | request | comment | answer | reaction | mention, `key`/`name` = wer,
  *    `author` + `post` = der Beitrag, den ein Klick öffnet (null: der Feed von `key`), `text` = Text des Kommentars bzw. das
  *    Emoji, `others` = so viele weitere haben auf denselben Beitrag reagiert. Es gelten die Schalter des Handys unter Feed →
  *    Einstellungen (FeedPrefs: Follower, Kommentare, Reaktionen, Erwähnungen). Nur während der Verbindung, nichts wird
@@ -130,8 +130,8 @@ internal object DesktopFeeds {
      */
     data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0)
 
-    /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_MENTION). */
-    val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention")
+    /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_REQUEST; „request“ = möchte mir folgen, wartet auf Bestätigung). */
+    val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention", 5 to "request")
 
     /** So viel Text eines Kommentars geht im Hinweis mit (wie die Benachrichtigung der App). */
     const val NOTICE_TEXT = 200
@@ -151,7 +151,7 @@ internal object DesktopFeeds {
             "avatarId" to face.avatarPath?.let(register),
             "author" to author.takeIf { post != null },
             "post" to post.takeIf { author != null },
-            "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && it.isNotBlank() },
+            "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && kind != "request" && it.isNotBlank() },
             "others" to n.others.coerceAtLeast(0),
         )
     }
@@ -169,8 +169,12 @@ internal object DesktopFeeds {
         Mentions.clean(Mentions.decode(p.mentions), p.text, Feeds.MAX_MENTIONS).map { obj("id" to it.id, "start" to it.start, "length" to it.length) },
     )
 
-    /** „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE bzw. FOLLOW_CONTACTS. */
-    val POLICIES = mapOf("everyone" to 0, "contacts" to 1)
+    /**
+     * „Wer darf mir folgen“ beim Namen, wie der Computer es nennt → FeedRepository.FOLLOW_EVERYONE, FOLLOW_CONTACTS bzw.
+     * FOLLOW_APPROVE („approve“ = jede Anfrage bestätigen; Computer bieten es ab Stufe 63 an, annehmen und ablehnen lässt sich
+     * eine Anfrage bisher nur am Handy).
+     */
+    val POLICIES = mapOf("everyone" to 0, "contacts" to 1, "approve" to 2)
 
     /** Name der gespeicherten Einstellung; Unbekanntes gilt als „alle“. */
     fun policyName(policy: Int): String = POLICIES.entries.firstOrNull { it.value == policy }?.key ?: "everyone"

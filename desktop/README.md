@@ -229,7 +229,7 @@ Was geht:
   **GIFs** posten (eine Datei allein, unverändert) und in der Karte in Schleife abspielen (Klick → Vollbild), ein **Video vor
   dem Posten zuschneiden** (Schere an der Vorschau, derselbe Editor wie beim Status, höchstens 3 Minuten), **Follower
   erwähnen** („@“ schlägt sie vor – im Dialog und im Kommentarfeld; im Text hervorgehoben, ein Klick öffnet den Feed des
-  Kontos) und **Benachrichtigungen** zu neuen Followern, Kommentaren, Antworten, Reaktionen und
+  Kontos) und **Benachrichtigungen** zu neuen Followern, Folgeanfragen, Kommentaren, Antworten, Reaktionen und
   Erwähnungen (Ereignis „feedNotice“; wofür, bestimmen die Schalter des Handys unter Feed → Einstellungen, ob und mit Text
   die Einstellungen → Benachrichtigungen dieses Computers; je Beitrag und Art eine, ein
   Klick öffnet den Beitrag bzw. den Feed des Kontos; nicht, während der Feed offen und vorn ist; nur was während der
@@ -1199,7 +1199,7 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     BAD_REQUEST) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt – unverändert als Datei). Am Beitrag
     dazu `canEdit`, `editedAt` (0 = nie), `mentions` und `gif: {w, h, thumbId, size} | null` (statt `video`; das erste Bild
     steht zusätzlich in `images`, damit Computer mit Stufe 62 ein Standbild zeigen; die Datei per „fileInfo“/„fileChunk“ mit
-    `feed`). Ereignis „feedNotice“ `{kind: follow|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
+    `feed`). Ereignis „feedNotice“ `{kind: follow|request|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
     nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
     (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer

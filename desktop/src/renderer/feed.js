@@ -936,8 +936,10 @@ function feedPolicyDialog(current) {
       'div',
       { class: 'dialog feed-policy', role: 'dialog' },
       h('h3', {}, t('feed_policy_title')),
-      h('div', { role: 'radiogroup', 'aria-label': t('feed_policy_title') }, row('everyone', t('feed_policy_everyone')), row('contacts', t('feed_policy_contacts'))),
+      // Stufe 63: „Jede Anfrage bestätigen“ – annehmen bzw. ablehnen lässt sich eine Anfrage bisher nur am Handy.
+      h('div', { role: 'radiogroup', 'aria-label': t('feed_policy_title') }, row('everyone', t('feed_policy_everyone')), row('contacts', t('feed_policy_contacts')), canUse('feedNotices') ? row('approve', t('feed_policy_approve')) : null),
       h('p', {}, t('feed_policy_note')),
+      canUse('feedNotices') ? h('p', { class: 'feed-policy-approve-note' }, t('feed_policy_approve_note')) : null,
       h('div', { class: 'buttons' }, h('button', { onclick: () => overlay.remove() }, t('cancel'))),
     ),
   );

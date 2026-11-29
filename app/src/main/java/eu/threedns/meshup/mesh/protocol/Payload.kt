@@ -668,7 +668,12 @@ sealed class Payload {
      */
     @Serializable
     @SerialName("feed-own")
-    data class FeedOwn(val muted: Boolean? = null, val seenAt: Long = 0) : Payload()
+    data class FeedOwn(
+        val muted: Boolean? = null,
+        val seenAt: Long = 0,
+        /** Folge-Anfrage des Kontos anderswo angenommen (true) bzw. abgelehnt oder der Follower entfernt (false). */
+        val follower: Boolean? = null,
+    ) : Payload()
 
     /**
      * Stand eines eigenen Beitrags an die Follower: wie vielen er gefällt und wie viele Kommentare er hat – damit alle

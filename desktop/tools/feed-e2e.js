@@ -599,12 +599,14 @@ async function main() {
     feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'p3', text: '🎉' });
     feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'c1', text: '👍', others: 2 });
     feed.notice({ kind: 'follow', key: MAMA });
+    feed.notice({ kind: 'request', key: STEVEN });
     feed.notice({ kind: 'answer', key: LUCAS, author: LUCAS, post: 'p1', text: 'Abgemacht' });
     feed.notice({ kind: 'mention', key: LUCAS, author: LUCAS, post: 'p2', text: 'Schau mal @Anna' });
-    await waitFor('alle Arten', () => notes().length >= 6, 5000);
+    await waitFor('alle Arten', () => notes().length >= 7, 5000);
     const titles = notes().map((n) => n.title);
     check('Hinweise: Reaktion, neuer Follower, Antwort, Erwähnung', titles.includes('Lucas Brandt reagiert mit 🎉') && titles.includes('Mama folgt dir jetzt') && titles.includes('Lucas Brandt hat auf deinen Kommentar geantwortet') && titles.includes('Lucas Brandt hat dich in einem Beitrag erwähnt'), titles.join(' | '));
     check('Mehrere Reaktionen auf einen Beitrag: „… und 2 weitere haben reagiert“', titles.includes('Lucas Brandt und 2 weitere haben reagiert'), titles.join(' | '));
+    check('Folgeanfrage: „… möchte dir folgen“', titles.includes('Steven Burghardt möchte dir folgen'), titles.join(' | '));
     check('Neuer Follower: eine Benachrichtigung je Konto, ohne Text', notes().find((n) => n.title === 'Mama folgt dir jetzt').body === '' && notes().find((n) => n.title === 'Mama folgt dir jetzt').chat === `feed:follow:${MAMA}`);
     await page.eval(`openFeedTarget({ author: '${ME}', id: 'p3' }); true`);
     await waitFor('Beitrag aus der Benachrichtigung', () => has(`#feed-list.feed-thread [data-post="${ME}/p3"]`), 5000);
@@ -626,6 +628,23 @@ async function main() {
     await sleep(700);
     check('Benachrichtigungen aus bzw. Feed offen und vorn: keine Benachrichtigung', notes().length === before + 1, notes().slice(before + 1).map((n) => n.body).join(' | '));
     await page.eval('S.focused = document.hasFocus(); true');
+
+    // „Wer darf mir folgen“: ab Stufe 63 auch „Jede Anfrage bestätigen“.
+    await page.eval("showSection('feed'); openFeedPage({ kind: 'people' }); true");
+    await waitFor('Personen', () => has('#feed-list.feed-people'), 5000);
+    await click('.side-head.sub .icon-btn:last-child');
+    await menuItem('Wer darf mir folgen');
+    await waitFor('Dialog', () => has('.overlay:not(.leaving) .dialog.feed-policy .feed-choice[data-policy=approve]'), 3000);
+    await click('.overlay:not(.leaving) .dialog.feed-policy .feed-choice[data-policy=approve]');
+    await waitFor('approve', () => last('policy')?.policy === 'approve', 4000);
+    check('„Wer darf mir folgen“: „Jede Anfrage bestätigen“ ans Handy, mit Hinweis auf das Handy', feed.policy === 'approve');
+    await page.eval("S.app.phoneApi = 62; true");
+    await click('.side-head.sub .icon-btn:last-child');
+    await menuItem('Wer darf mir folgen');
+    await waitFor('Dialog', () => has('.overlay:not(.leaving) .dialog.feed-policy .feed-choice[data-policy=contacts]'), 3000);
+    check('Stufe 62: nur „Alle“ und „Nur meine Kontakte“', (await page.eval("document.querySelectorAll('.overlay:not(.leaving) .dialog.feed-policy .feed-choice').length")) === 2);
+    await click('.overlay:not(.leaving) .dialog.feed-policy .buttons button');
+    await page.eval("S.app.phoneApi = 63; true");
 
     // Ältere Handy-App (Stufe 62): ohne Bearbeiten, Erwähnungen, Zuschneiden, GIF und Hinweise – das Übrige wie bisher.
     await page.eval("S.app.phoneApi = 62; showSection('feed'); true");

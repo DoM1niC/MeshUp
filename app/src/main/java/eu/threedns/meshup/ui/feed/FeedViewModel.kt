@@ -43,6 +43,9 @@ object FeedLists {
 
     fun followers(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.follower }.map { it.key }
 
+    /** Offene Folge-Anfragen, neueste zuerst. */
+    fun requests(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.requestAt > 0 && !it.follower }.sortedByDescending { it.requestAt }.map { it.key }
+
     /** Konten, deren Beiträge ich ausgeblendet habe. */
     fun muted(people: Collection<FeedPersonEntity>): List<String> = people.filter { it.muted }.map { it.key }
 
@@ -126,8 +129,33 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     /** Reaktion [emoji] setzen; dieselbe noch einmal (bzw. null) nimmt sie zurück. */
     fun react(post: FeedPostEntity, emoji: String?) = c.appScope.launch { repo.setReaction(post, emoji?.takeIf { it != post.myReaction }) }
 
-    fun boost(post: FeedPostEntity) = c.appScope.launch {
-        if (repo.boost(post) != null) _messages.tryEmit(eu.threedns.meshup.R.string.feed_boosted)
+    /** Im eigenen Feed teilen, auf Wunsch mit eigenem [comment] darüber. */
+    fun boost(post: FeedPostEntity, comment: String? = null) = c.appScope.launch {
+        _messages.tryEmit(if (repo.boost(post, comment) != null) eu.threedns.meshup.R.string.feed_boosted else eu.threedns.meshup.R.string.feed_boost_failed)
+    }
+
+    /** Offene Folge-Anfrage annehmen bzw. ablehnen. */
+    fun answerRequest(key: String, accept: Boolean) = c.appScope.launch { repo.answerRequest(key, accept) }
+
+    /** Konto blockieren (wie im Chat): Es folgt nicht mehr, seine Beiträge und Kommentare verschwinden. */
+    fun block(key: String) = c.appScope.launch { runCatching { c.repository.setBlocked(key, true) } }
+
+    fun draft(): String = repo.draft()
+
+    fun saveDraft(text: String) = repo.saveDraft(text)
+
+    val scheduled: StateFlow<List<eu.threedns.meshup.data.FeedSchedule.Item>> = repo.scheduled
+
+    fun schedule(text: String, at: Long) = repo.schedule(text, at)
+
+    fun cancelScheduled(id: String) = repo.cancelScheduled(id)
+
+    /** Mein „Folge mir“-Link: die Kontaktkarte mit dem Zusatz, nach dem Hinzufügen gleich zu folgen. */
+    fun followLink(): String {
+        val s = c.settings.settings.value
+        return eu.threedns.meshup.contact.ContactCard(
+            myKey, c.settings.profile.value.name, eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes), follow = true,
+        ).toUri()
     }
 
     /** Eigenen Beitrag bzw. Kommentar löschen – oder einen fremden Kommentar unter einem eigenen Beitrag entfernen. */

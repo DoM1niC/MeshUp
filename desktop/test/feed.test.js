@@ -257,6 +257,13 @@ test('Simuliertes Handy (DemoFeed): Personen, Folgen, Posten mit Fotos, Teilen i
   feed.handle({ action: 'policy', policy: 'contacts' });
   assert.equal(feed.handle({ action: 'people' }).policy, 'contacts');
   assert.throws(() => feed.handle({ action: 'policy', policy: 'niemand' }), /Ungültige Anfrage/);
+  // „Jede Anfrage bestätigen“ ab Stufe 63.
+  feed.handle({ action: 'policy', policy: 'approve' });
+  assert.equal(feed.handle({ action: 'people' }).policy, 'approve');
+  feed.api = 62;
+  assert.throws(() => feed.handle({ action: 'policy', policy: 'approve' }), /Ungültige Anfrage/);
+  feed.api = 63;
+  feed.handle({ action: 'policy', policy: 'contacts' });
   feed.handle({ action: 'removeFollower', key: DemoFeed.STEVEN });
   const me = feed.handle({ action: 'author', key: DemoFeed.ME });
   assert.deepEqual([me.followers, me.following, me.person.mine], [1, 3, true]);
@@ -401,6 +408,9 @@ test('Stufe 63: Hinweise des Feeds als Benachrichtigung', () => {
   const follow = F.notice({ ...base, kind: 'follow', author: null, post: null, text: null });
   assert.deepEqual([follow.target, follow.tag, follow.body], [{ key: ANNA }, `feed:follow:${ANNA}`, '']);
   assert.equal(F.notice({ ...base, kind: 'mention', author: ANNA, post: 'p2', text: 'Hi @Ich' }).title, 'feed_notice_mention');
+  // Folgeanfrage („möchte dir folgen“): wie ein neuer Follower – der Klick öffnet den Feed des Kontos.
+  const request = F.notice({ ...base, kind: 'request', author: null, post: null, text: 'x' });
+  assert.deepEqual([request.title, request.target, request.body, request.tag], ['feed_notice_request', { key: ANNA }, '', `feed:request:${ANNA}`]);
   // Unbrauchbares: unbekannte Art, kein Konto; ein ungültiger Beitrag führt zum Feed des Kontos.
   assert.equal(F.notice({ ...base, kind: 'poke' }), null);
   assert.equal(F.notice({ kind: 'follow', key: 'kurz' }), null);
@@ -493,7 +503,7 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
   assert.ok(web.includes('...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }) }, 300000);'));
   // Texte der Hinweise auf Englisch und Deutsch.
   const i18n = read('renderer/i18n.js');
-  for (const kind of ['follow', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
+  for (const kind of ['follow', 'request', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
   // Vorschläge aus einer anderen Quelle als den Mitgliedern eines Chats – dort ohne „@alle“.
   const suggest = read('renderer/mentionsuggest.js');
   assert.ok(suggest.includes('const mentionSources = new Map();') && suggest.includes('!mentionSources.has(chat)'));

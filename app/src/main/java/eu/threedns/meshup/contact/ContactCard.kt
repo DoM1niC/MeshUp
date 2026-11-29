@@ -18,13 +18,19 @@ import java.util.Base64
  * Der Name ist nur ein Vorschlag; maßgeblich ist der Schlüssel. Mit den Nodes ([eu.threedns.meshup.mesh.NodeHints]) erreicht
  * die Vorstellung den neuen Kontakt auch dann, wenn beide verschiedene Nodes nutzen. Ältere Versionen überlesen `r`.
  */
-data class ContactCard(val key: String, val name: String, val nodes: List<String> = emptyList()) {
+data class ContactCard(
+    val key: String,
+    val name: String,
+    val nodes: List<String> = emptyList(),
+    /** „Folge mir“-Link (f=1): nach dem Hinzufügen gleich dem Feed des Kontos folgen. Ältere Versionen überlesen es. */
+    val follow: Boolean = false,
+) {
 
     fun toUri(): String {
         val k = Base64.getUrlEncoder().withoutPadding().encodeToString(keyBytes())
         val n = URLEncoder.encode(name.take(64), "UTF-8").replace("+", "%20")
         val r = NodeHints.clean(nodes).takeIf { it.isNotEmpty() }?.let { "&r=" + URLEncoder.encode(it.joinToString(","), "UTF-8") }.orEmpty()
-        return "$SCHEME://$HOST?k=$k&n=$n$r"
+        return "$SCHEME://$HOST?k=$k&n=$n$r" + if (follow) "&f=1" else ""
     }
 
     /** Text für die Zwischenablage oder zum Teilen, mit dem Link am Ende. */
@@ -51,7 +57,7 @@ data class ContactCard(val key: String, val name: String, val nodes: List<String
             if (key.size != 32) return null
             val name = runCatching { URLDecoder.decode(params["n"] ?: "", "UTF-8") }.getOrDefault("")
             val nodes = params["r"]?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }?.split(',').orEmpty()
-            return ContactCard(key.toHex(), name.take(64).trim(), NodeHints.clean(nodes))
+            return ContactCard(key.toHex(), name.take(64).trim(), NodeHints.clean(nodes), follow = params["f"] == "1")
         }
     }
 }

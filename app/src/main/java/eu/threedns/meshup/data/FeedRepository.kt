@@ -169,6 +169,46 @@ class FeedRepository(
         under.mapNotNull { it.replyId }.distinct().forEach { recount(it) }
     }
 
+    private val draftFile = media.stateFile("feed-draft")
+
+    /** Angefangener neuer Beitrag (nur Text) – bleibt, bis er gepostet oder geleert wird. */
+    fun draft(): String = runCatching { draftFile.readText() }.getOrDefault("")
+
+    fun saveDraft(text: String) {
+        scope.launch(Dispatchers.IO) { runCatching { if (text.isBlank()) draftFile.delete() else draftFile.writeText(text.take(Feeds.MAX_TEXT)) } }
+    }
+
+    private val scheduledFile = media.stateFile("feed-scheduled")
+    private val _scheduled = MutableStateFlow(FeedSchedule.decode(runCatching { scheduledFile.readText() }.getOrNull()))
+
+    /** Geplante Beiträge (nur Text), frühester zuerst. Gepostet wird, sobald die Zeit da ist und die App läuft. */
+    val scheduled: kotlinx.coroutines.flow.StateFlow<List<FeedSchedule.Item>> = _scheduled
+
+    fun schedule(text: String, at: Long) = setScheduled(_scheduled.value + FeedSchedule.Item(UUID.randomUUID().toString(), at, text.take(Feeds.MAX_TEXT)))
+
+    fun cancelScheduled(id: String) = setScheduled(_scheduled.value.filter { it.id != id })
+
+    private fun setScheduled(list: List<FeedSchedule.Item>) {
+        val sorted = list.sortedBy { it.at }
+        _scheduled.value = sorted
+        scope.launch(Dispatchers.IO) { runCatching { scheduledFile.writeText(FeedSchedule.encode(sorted)) } }
+    }
+
+    init {
+        // Fällige geplante Beiträge posten – beim Start und danach jede Minute, solange die App läuft.
+        scope.launch {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val due = _scheduled.value.filter { it.at <= now }
+                if (due.isNotEmpty()) {
+                    setScheduled(_scheduled.value - due.toSet())
+                    due.forEach { item -> runCatching { post(item.text) }.onFailure { Log.w(TAG, "Geplanter Beitrag nicht gepostet", it) } }
+                }
+                delay(60_000)
+            }
+        }
+    }
+
     private val policyFile = media.stateFile("feed-follow-policy")
     private val _followPolicy = MutableStateFlow(runCatching { policyFile.readText().trim().toInt() }.getOrDefault(FOLLOW_EVERYONE))
 
@@ -462,7 +502,8 @@ class FeedRepository(
         Feeds.decodeMedia(post.moreMedia).mapNotNull { m -> media.read(m.path)?.let { FeedImage(it, m.width, m.height) } }
 
     /** [post] im eigenen Feed teilen (bei einem schon geteilten das Original). Eigene lassen sich nicht teilen. */
-    suspend fun boost(post: FeedPostEntity): String? {
+    suspend fun boost(post: FeedPostEntity, comment: String? = null): String? {
+        val note = Feeds.cleanText(comment)
         if (post.targetAuthor == myKey || post.isReply) return null
         // Ein Video lässt sich nur teilen, wenn es hier ganz liegt – wer teilt, hält die Blöcke für seine Follower bereit.
         val file = if (post.fileId != null) videoOffer(post) ?: return null else null
@@ -491,11 +532,14 @@ class FeedRepository(
             boostName = name,
             boostAt = if (post.isBoost) post.boostAt else post.at,
             via = null,
+            comment = note,
+            mentions = null,
+            editedAt = 0,
         )
         feed.insert(entity)
         val link = entity.linkUrl?.let { LinkPreviewInfo(it, entity.linkTitle, entity.linkDescription, linkImage) }
         val payload = Payload.FeedPost(
-            id, now,
+            id, now, note,
             boost = FeedBoost(entity.boostAuthor!!, name, entity.boostId!!, origSentAt, entity.text, photo, entity.width, entity.height, link, more, file, origAuth, thumbOf(post.targetAuthor)),
         )
         distribute(id, payload)
@@ -677,6 +721,7 @@ class FeedRepository(
             if (!old.follower) return
             feed.upsertPerson(old.copy(follower = false, followerAt = Feeds.nextAt(old.followerAt, System.currentTimeMillis())))
         }
+        syncOwn(key, Payload.FeedOwn(follower = false))
     }
 
     /** Beiträge von [key] in der eigenen Zeitleiste ausblenden bzw. wieder zeigen – nur auf diesem Gerät, er erfährt es nicht. */
@@ -695,6 +740,12 @@ class FeedRepository(
         if (p.seenAt > seenAt.value && p.seenAt <= System.currentTimeMillis() + 60_000) {
             seenAt.value = p.seenAt
             runCatching { seenFile.writeText(p.seenAt.toString()) }
+        }
+        if (key != null && !identities.isMine(key) && p.follower != null) {
+            lock.withLock {
+                val old = feed.person(key) ?: FeedPersonEntity(key)
+                feed.upsertPerson(old.copy(follower = p.follower, requestAt = 0))
+            }
         }
         val muted = p.muted ?: return
         if (key == null || identities.isMine(key)) return
@@ -723,21 +774,47 @@ class FeedRepository(
         if (identities.isMine(sender) || contact?.blocked == true) return
         // Nur Kontakte dürfen folgen (Einstellung): Fremde bleiben ohne Antwort bei „Angefragt“. Entfolgen geht immer.
         if (p.follow && _followPolicy.value == FOLLOW_CONTACTS && contact?.saved != true) return
+        // Jede Anfrage bestätigen: merken und Bescheid sagen – bestätigt und nachgeliefert wird erst beim Annehmen.
+        if (p.follow && _followPolicy.value == FOLLOW_APPROVE) {
+            val asked = lock.withLock {
+                val old = feed.person(sender) ?: FeedPersonEntity(sender)
+                if (old.follower || !Feeds.newer(p.at, maxOf(old.followerAt, old.requestAt))) return@withLock false
+                feed.upsertPerson(old.copy(requestAt = p.at))
+                true
+            }
+            if (asked) notice(Notifier.FEED_REQUEST, sender, null, null, null, null)
+            return
+        }
         val changed = lock.withLock {
             val old = feed.person(sender) ?: FeedPersonEntity(sender)
             if (!Feeds.newer(p.at, old.followerAt)) return@withLock false
-            feed.upsertPerson(old.copy(follower = p.follow, followerAt = p.at))
+            feed.upsertPerson(old.copy(follower = p.follow, followerAt = p.at, requestAt = 0))
             true
         }
         if (!changed || !p.follow) return
         notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
-        if (!identities.local.isPrimary) return
-        val ids = ArrayList(outbox.seal(sender, Payload.FeedFollowed(p.at), messageId = FOLLOW_TAG))
+        if (identities.local.isPrimary) welcome(sender, p.at)
+    }
+
+    /** Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern. */
+    private suspend fun welcome(key: String, at: Long) {
+        val ids = ArrayList(outbox.seal(key, Payload.FeedFollowed(at), messageId = FOLLOW_TAG))
         feed.latestByAuthor(myKey, Feeds.CATCH_UP).sortedBy { it.at }.forEach { post ->
-            ids += outbox.seal(sender, payloadOf(post), messageId = Feeds.envelopeTag(post.id))
+            ids += outbox.seal(key, payloadOf(post), messageId = Feeds.envelopeTag(post.id))
         }
-        Log.i(TAG, "${sender.take(8)} folgt jetzt; ${ids.size - 1} Beiträge nachgeliefert")
+        Log.i(TAG, "${key.take(8)} folgt jetzt; ${ids.size - 1} Beiträge nachgeliefert")
         outbox.announce(ids)
+    }
+
+    /** Offene Folge-Anfrage von [key] annehmen ([accept]) bzw. ablehnen – er erfährt nur das Annehmen. */
+    suspend fun answerRequest(key: String, accept: Boolean) {
+        val at = lock.withLock {
+            val old = feed.person(key)?.takeIf { it.requestAt > 0 } ?: return
+            feed.upsertPerson(old.copy(follower = accept, followerAt = if (accept) old.requestAt else old.followerAt, requestAt = 0))
+            old.requestAt
+        }
+        if (accept) welcome(key, at)
+        syncOwn(key, Payload.FeedOwn(follower = accept))
     }
 
     /** Bestätigung von [sender]: aus „angefragt“ wird „folge ich“. */
@@ -792,7 +869,7 @@ class FeedRepository(
         if (feed.person(actor)?.muted == true) return
         val p = _prefs.value
         val wanted = when (kind) {
-            Notifier.FEED_FOLLOW -> p.notifyFollowers
+            Notifier.FEED_FOLLOW, Notifier.FEED_REQUEST -> p.notifyFollowers
             Notifier.FEED_COMMENT, Notifier.FEED_ANSWER -> p.notifyComments
             Notifier.FEED_REACTION -> p.notifyReactions
             else -> p.notifyMentions
@@ -867,6 +944,7 @@ class FeedRepository(
             via = via,
             quoteAuthor = p.quote?.author,
             quoteId = p.quote?.id,
+            comment = if (boost != null) Feeds.cleanText(p.text) else null,
             sentAt = boost?.sentAt ?: p.sentAt,
             auth = FeedAuth.encode(signature.takeIf { valid }),
             // Nur am Beitrag selbst – ein Abbild trägt keine (sie wären dort nicht geprüft).
@@ -1052,7 +1130,7 @@ class FeedRepository(
                 post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.sentAt.takeIf { it > 0 } ?: post.boostAt, post.text, image, post.width,
                 post.height, link, more, file, FeedAuth.decode(post.auth), thumbOf(post.boostAuthor!!),
             )
-            return Payload.FeedPost(post.id, post.at, boost = boost)
+            return Payload.FeedPost(post.id, post.at, post.comment, boost = boost)
         }
         // Eigene Beiträge aus der Zeit vor den Signaturen bekommen ihre jetzt (die Zeit von damals bleibt).
         val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at

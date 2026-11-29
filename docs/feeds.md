@@ -1,7 +1,7 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 63 (Migrationen 56 → 57 → … → 63), Fähigkeit
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 57 (eine Migration 56 → 57), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
 Benachrichtigungen); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
@@ -13,7 +13,7 @@ Oberfläche `ui/feed/`.
 
 **Inhalt:** [Überblick](#überblick) · [Folgen](#folgen) · [Beiträge](#beiträge) · [Kommentare](#kommentare) ·
 [Reaktionen](#reaktionen) · [Im Feed teilen](#im-feed-teilen) · [Feed und Chat](#feed-und-chat) · [Mehrere Geräte](#mehrere-geräte) ·
-[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-63) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
+[Computer und Web](#computer-und-web-stufe-62) · [Signaturen](#signaturen) · [Benachrichtigungen](#benachrichtigungen) · [Daten](#daten-db-57) · [Backup](#backup) · [Speicher verwalten](#speicher-verwalten) · [Vertraulichkeit und Grenzen](#vertraulichkeit-und-grenzen) · [Was noch fehlt](#was-noch-fehlt)
 
 ## Überblick
 
@@ -150,7 +150,7 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `follow` `{key, follow}` · `removeFollower` `{key}` · `mute` `{key, muted}` | Folgen, Follower entfernen, ausblenden |
 | `share` `{author, post, targets}` | In Chats teilen (Ziele aus „forwardTargets“; keine Broadcast-Listen, keine Pseudonym-Chats) |
 | `likers` `{post}` · `seen` | Reaktionen an einem eigenen Beitrag · Feed angesehen (Punkt aus) |
-| `policy` `{policy}` | „Wer darf mir folgen“: `everyone` oder `contacts` (der Stand steht in `people` als `policy`) |
+| `policy` `{policy}` | „Wer darf mir folgen“: `everyone`, `contacts` oder (ab Stufe 63 angeboten) `approve` (der Stand steht in `people` als `policy`) |
 | `edit` `{post, text, mentions?}` (Stufe 63) | Text eines eigenen Beitrags bzw. Kommentars ändern (kein geteiltes Abbild; ohne Text muss ein Foto, Video oder GIF bleiben) |
 | `mentionable` (Stufe 63) | `people`: wen ich erwähnen kann – meine Follower, ohne Blockierte |
 
@@ -185,7 +185,8 @@ keine neue Anfrage, nur Aktionen und Felder von „feed“ und ein Ereignis):
   Klick öffnet den Feed des Kontos.
 - **Benachrichtigungen:** Das Handy reicht jeden Hinweis (dieselbe Stelle wie `Notifier.notifyFeed`, also nie für
   Ausgeblendete und nur für die Arten, die unter Feed → Einstellungen am Handy eingeschaltet sind) als Ereignis „feedNotice“
-  `{kind, key, name, avatarId, author, post, text, others}` an verbundene Computer weiter – unabhängig davon, ob das Handy
+  `{kind, key, name, avatarId, author, post, text, others}` (`kind`: follow, request, comment, answer, reaction, mention) an
+  verbundene Computer weiter – unabhängig davon, ob das Handy
   selbst Benachrichtigungen zeigen darf. Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen (`others`: „Anna und 2
   weitere haben reagiert“). Der Computer bzw. Browser zeigt dazu eine Benachrichtigung nach seinen
   eigenen Einstellungen (aus bzw. ohne Text), je Beitrag und Art eine; ein Klick öffnet den Beitrag bzw. den Feed des Kontos.
@@ -199,7 +200,11 @@ Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album
 eines Videos zeigt der Computer nur das Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der
 Benachrichtigung); Hinweise des Feeds, die eintreffen, während kein Computer verbunden ist, meldet nur das Handy; die
 Einstellung „Inhalte verbergen“ des Handys gilt nicht für den Computer (dort entscheidet „Vorschau“ unter Einstellungen →
-Benachrichtigungen). Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
+Benachrichtigungen). Noch nur am Handy: Folgeanfragen annehmen bzw. ablehnen (der Computer meldet sie – „… möchte dir folgen“ –
+und öffnet den Feed des Kontos; „Jede Anfrage bestätigen“ lässt sich dort ab Stufe 63 einstellen), der „Folge mir“-Link, die
+Suche, die Feed-Einstellungen, Teilen mit Kommentar (ein solcher Kommentar steht am Computer auch nicht an der Karte),
+Entwurf und geplante Beiträge, Blockieren am Beitrag; Videos laufen am Computer nicht in der Karte, sondern im Vollbild.
+Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
 `DesktopLevel62Test` und `DesktopLevel63Test`.
 
 ## Fremde Verfasser und Videos in der Karte
@@ -211,6 +216,22 @@ Bild und Name sind nicht signiert, sie stammen vom Teilenden.
 
 Ein Video, das schon ganz auf dem Gerät liegt, läuft in der Karte stumm in Schleife (Einstellung „GIFs automatisch abspielen“);
 antippen öffnet den Player mit Ton. Sonst steht das Vorschaubild mit Abspielknopf dort.
+
+## Folgen steuern, Entdecken, Einstellungen
+
+- **Wer darf mir folgen** (Feed-Einstellungen): alle, nur gespeicherte Kontakte, oder „Jede Anfrage bestätigen“ – dann steht die
+  Anfrage unter Personen → Follower mit „Annehmen“/„Ablehnen“ (`feed_people.requestAt`); bestätigt und nachgeliefert wird erst
+  beim Annehmen. Zwischen den eigenen Geräten gleicht sich das über `FeedOwn.follower` ab.
+- **„Folge mir“-Link** (eigener Feed): die Kontaktkarte `meshup://add?…&f=1` als Link und QR-Code – wer ihn öffnet, fügt das
+  Konto hinzu und folgt gleich. Ältere Versionen überlesen `f` und fügen nur hinzu.
+- **Blockieren** (auch am Beitrag): Das Konto folgt nicht mehr, ich ihm nicht mehr, seine Beiträge und Kommentare verschwinden.
+- **Suche** im Text der Zeitleiste und Hashtag-Filter fragen die Datenbank (`feed_posts.tags`).
+- **Feed-Einstellungen:** Aufbewahrung fremder Beiträge (30/90/365 Tage, für immer), Videos automatisch abspielen,
+  Benachrichtigungen je Art. Mehrere Reaktionen auf denselben Beitrag fassen sich zu einer Benachrichtigung zusammen.
+- **Teilen mit Kommentar:** Beim Teilen im Feed lässt sich ein eigener Text dazuschreiben (`FeedPost.text` neben `boost`,
+  gespeichert als `comment`).
+- **Entwurf und geplante Beiträge:** Ein angefangener neuer Beitrag bleibt als Entwurf. Text-Beiträge lassen sich für später
+  planen; gepostet wird, sobald die Zeit da ist **und die App läuft** (kein eigener Wecker).
 
 ## Signaturen
 
@@ -238,13 +259,13 @@ ohnehin bekommt; beim Bearbeiten fallen Erwähnungen weg.
 Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
 
-## Daten (DB 63)
+## Daten (DB 57)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video (seit DB 58), `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar (seit DB 59), `sentAt`/`auth` = Uhr und Signatur des Verfassers (seit DB 61), `editedAt` (seit DB 62), `mentions` (seit DB 63), `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
-| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet (seit DB 60) |
+| `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet |
 
 Dateien: Fotos (`feed_…jpg`), Vorschaubilder der Videos (`…_thumb.jpg`) und Linkbilder (`…_link.jpg`) liegen unter
 `files/media`, Videos und GIFs als P2P-Datei unter `files/files` (Tabelle `files`, `messageId` = `feed:<ID>`). Zwei kleine
@@ -283,12 +304,14 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
 
 ## Was noch fehlt
 
-- Am Computer/Web: Hinweise des Feeds nachreichen, die ohne verbundenen Computer eintrafen; die Suche und die Einstellungen
-  des Feeds (Feed → ⋮ in der App) gibt es dort noch nicht, Videos laufen nicht in der Karte.
-- Koppeln: Beiträge anderer jenseits der neuesten 100 und Videos kommen nicht mit; „Wer darf mir folgen“ gleicht sich nach
-  dem Koppeln nicht zwischen den eigenen Geräten ab (nur der Stand beim Koppeln).
-- Backup ohne Medien: Beiträge, die nur aus einem Foto bestanden, stehen nach dem Wiederherstellen leer da.
-- Umfragen.
-- Vor dem Zusammenführen mit main: die Migrationen 57 bis 63 zu einer zusammenfassen.
+- Umfragen. Melden gibt es bewusst nicht: Ohne Server gibt es keine Stelle, die eine Meldung prüfen könnte – dafür Ausblenden,
+  Blockieren und das Entfernen von Kommentaren unter eigenen Beiträgen.
+- Fotos in voller Qualität: Alle Fotos eines Beitrags müssen in einen Umschlag passen (bei vier Fotos 160 KB je Foto). Fotos
+  als eigene Dateien würden die Qualität heben, kämen dann aber nicht mehr über das Postfach eines Mesh-Nodes, sondern nur
+  direkt vom Verfasser – das ist eine Abwägung, noch nicht entschieden. Ebenso „erst Text, Medien auf Abruf“ beim Nachliefern.
+- Geplante Beiträge mit Fotos bzw. zu einer frei gewählten Zeit; Posten auch, wenn die App nicht läuft.
+- Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Folgeanfragen annehmen bzw. ablehnen, der „Folge mir“-Link, die Suche, die Feed-Einstellungen, Teilen mit Kommentar (auch dessen Anzeige), Entwurf
+  und geplante Beiträge, Blockieren am Beitrag, Videos direkt in der Karte; Hinweise nachreichen, die ohne verbundenen
+  Computer eintrafen.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.

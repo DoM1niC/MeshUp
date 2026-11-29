@@ -126,6 +126,15 @@ class DesktopLevel63Test {
         assertEquals("answer", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_ANSWER])
         assertEquals("reaction", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_REACTION])
         assertEquals("mention", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_MENTION])
+        assertEquals("request", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_REQUEST])
+    }
+
+    @Test
+    fun followPolicyKnowsApprove() {
+        assertEquals("approve", DesktopFeeds.policyName(eu.threedns.meshup.data.FeedRepository.FOLLOW_APPROVE))
+        assertEquals(eu.threedns.meshup.data.FeedRepository.FOLLOW_APPROVE, DesktopFeeds.policy(request("""{"policy":"approve"}""")))
+        assertEquals("everyone", DesktopFeeds.policyName(eu.threedns.meshup.data.FeedRepository.FOLLOW_EVERYONE))
+        assertEquals("contacts", DesktopFeeds.policyName(eu.threedns.meshup.data.FeedRepository.FOLLOW_CONTACTS))
     }
 
     @Test
@@ -147,6 +156,10 @@ class DesktopLevel63Test {
         assertNull(follow.str("post"))
         assertNull(follow.str("text"))
         assertEquals(0, comment.int("others"))
+        // Folgeanfrage: wie ein neuer Follower ohne Beitrag und Text.
+        val request = DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_REQUEST, anna, null, null, null, "egal"), face(anna, null), register)!!
+        assertEquals("request", request.str("kind"))
+        assertNull(request.str("text"))
         // Reaktion: das Emoji als Text, dazu wie viele weitere reagiert haben.
         val reaction = DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_REACTION, anna, null, me, "p1", "👍", others = 2), face(anna, null), register)!!
         assertEquals("👍", reaction.str("text"))

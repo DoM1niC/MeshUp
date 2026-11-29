@@ -567,6 +567,7 @@ private fun AppRoot(
                 },
             )
         }
+        val appContainer = eu.threedns.meshup.ui.nav.LocalContainer.current
         pendingCard?.let { event ->
             ConfirmContactDialog(
                 card = event.card,
@@ -574,7 +575,13 @@ private fun AppRoot(
                 onDismiss = { pendingCard = null },
                 onOpened = { id ->
                     pendingCard = null
-                    navigator.openChat(id)
+                    if (event.card.follow) {
+                        // „Folge mir“-Link: gleich folgen und seinen Feed zeigen statt den Chat.
+                        appContainer.appScope.launch { runCatching { appContainer.feeds.follow(event.card.key) } }
+                        navigator.open(eu.threedns.meshup.ui.nav.FeedProfile(event.card.key))
+                    } else {
+                        navigator.openChat(id)
+                    }
                 },
             )
         }

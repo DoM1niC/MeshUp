@@ -136,7 +136,7 @@ class FeedBackupTest {
 
     @Test
     fun `die Zustandsdateien des Feeds gehören zum Archiv`() {
-        assertEquals(listOf("feed-seen", "feed-follow-policy"), AccountBackup.STATE_FILES)
+        assertEquals(listOf("feed-seen", "feed-follow-policy", "feed-settings", "feed-draft", "feed-scheduled"), AccountBackup.STATE_FILES)
         val staged = File(dir, "staged").apply { mkdirs() }
         for (name in AccountBackup.STATE_FILES) {
             // Als files/<Name> direkt im App-Ordner – in keinem der Medienordner, die ältere Versionen auspacken.

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -77,7 +78,13 @@ fun FeedComposeScreen(route: FeedCompose) {
     FeedMessages(vm)
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
     val quote = remember(route) { if (reply != null && route.quoteAuthor != null && route.quoteId != null) FeedRef(route.quoteAuthor, route.quoteId) else null }
-    var text by rememberSaveable { mutableStateOf(route.text.take(Feeds.MAX_TEXT)) }
+    // Neuer Beitrag ohne Vorgabe: der zuletzt angefangene Entwurf; er wird beim Verlassen gemerkt und beim Posten geleert.
+    val plain = route.editId == null && route.replyId == null && route.text.isEmpty() && route.images.isEmpty() && route.video == null
+    var text by rememberSaveable { mutableStateOf(if (plain) vm.draft() else route.text.take(Feeds.MAX_TEXT)) }
+    var posted by remember { mutableStateOf(false) }
+    var scheduleMenu by remember { mutableStateOf(false) }
+    val latestText = androidx.compose.runtime.rememberUpdatedState(text)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (plain) vm.saveDraft(if (posted) "" else latestText.value) } }
     // Eingabe mit Schreibmarke (für „@Name“-Vorschläge) und die Erwähnungen darin; erwähnen lässt sich, wer mir folgt.
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     var mentionsJson by rememberSaveable { mutableStateOf<String?>(null) }
@@ -148,6 +155,7 @@ fun FeedComposeScreen(route: FeedCompose) {
                     Button(
                         onClick = {
                             sending = true
+                            posted = true
                             val file = video
                             if (editing != null) {
                                 vm.edit(editing, text, mentions) { ok -> if (ok) nav.back() else sending = false }
@@ -259,6 +267,39 @@ fun FeedComposeScreen(route: FeedCompose) {
                     enabled = !sending && images.size < Feeds.MAX_IMAGES && video == null && editing == null,
                 ) {
                     Icon(Icons.Outlined.Image, stringResource(R.string.feed_add_photo))
+                }
+                // Später posten: nur Text (Fotos und Videos aus der Galerie wären bis dahin vielleicht nicht mehr lesbar).
+                if (plain && images.isEmpty() && video == null) {
+                    Box {
+                        IconButton(onClick = { scheduleMenu = true }, enabled = text.isNotBlank() && !sending) {
+                            Icon(Icons.Outlined.Schedule, stringResource(R.string.feed_schedule))
+                        }
+                        eu.threedns.meshup.ui.components.MeshDropdownMenu(expanded = scheduleMenu, onDismissRequest = { scheduleMenu = false }) {
+                            val now = System.currentTimeMillis()
+                            val tomorrow8 = java.util.Calendar.getInstance().apply {
+                                add(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 8); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+                            }.timeInMillis
+                            val tonight = java.util.Calendar.getInstance().apply {
+                                set(java.util.Calendar.HOUR_OF_DAY, 20); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0)
+                            }.timeInMillis
+                            listOfNotNull(
+                                R.string.feed_schedule_hour to now + 3600_000L,
+                                (R.string.feed_schedule_tonight to tonight).takeIf { tonight > now + 600_000 },
+                                R.string.feed_schedule_tomorrow to tomorrow8,
+                                R.string.feed_schedule_day to now + 24 * 3600_000L,
+                            ).forEach { (label, at) ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(stringResource(label)) },
+                                    onClick = {
+                                        scheduleMenu = false
+                                        vm.schedule(text, at)
+                                        posted = true
+                                        nav.back()
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 Text(

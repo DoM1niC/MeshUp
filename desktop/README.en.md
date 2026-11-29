@@ -217,7 +217,7 @@ What works:
   your own posts and comments (⋮ → “Edit”, the card shows “· edited”; photos, video and reference stay, mentions move
   with the text), post **GIFs** (one file on its own, unchanged) and play them looping in the card, **trim a video before posting**
   (scissors on the preview, the same editor as for a status, at most 3 minutes), **mention followers** (“@” suggests them –
-  in the dialog and in the comment field; highlighted in the text, a click opens the account’s feed) and **notifications** for new followers, comments, replies, reactions and mentions (event “feedNotice”; which kinds is set on
+  in the dialog and in the comment field; highlighted in the text, a click opens the account’s feed) and **notifications** for new followers, follow requests, comments, replies, reactions and mentions (event “feedNotice”; which kinds is set on
   the phone under Feed → Settings, whether and with text under Settings → Notifications of this computer; one per post and kind, a click opens the post or the account’s feed; none while
   the feed is open in front; only what happens while connected). Phones at level 62: none of this, a GIF goes as a photo
   (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`). Protocol: “feed” actions `edit`

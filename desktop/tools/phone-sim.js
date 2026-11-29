@@ -2570,7 +2570,7 @@ class DemoFeed {
     this.chats = chats;
     this.share = share;
     this.requests = [];
-    /** „Wer darf mir folgen“: everyone | contacts. */
+    /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
     this.policy = 'everyone';
     /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden). */
     this.api = 63;
@@ -2880,7 +2880,8 @@ class DemoFeed {
       case 'likers':
         return { likers: (this.likers.get(req.post) || []).map((l) => ({ key: l.key, name: this.nameOf(l.key), avatarId: null, emoji: l.emoji, at: l.at })) };
       case 'policy':
-        if (!['everyone', 'contacts'].includes(req.policy)) throw bad();
+        // „approve“ (jede Anfrage bestätigen) kennt das Handy ab Stufe 63.
+        if (!['everyone', 'contacts', ...(this.api >= 63 ? ['approve'] : [])].includes(req.policy)) throw bad();
         this.policy = req.policy;
         return {};
       case 'seen':

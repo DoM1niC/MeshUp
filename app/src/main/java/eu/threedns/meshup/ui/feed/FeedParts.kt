@@ -182,6 +182,8 @@ fun FeedPostCard(
     var reactionBar by remember { mutableStateOf(false) }
     var emojiDialog by remember { mutableStateOf(false) }
     var personMenu by remember { mutableStateOf(false) }
+    var confirmBlock by remember { mutableStateOf(false) }
+    var boostComment by remember { mutableStateOf("") }
 
     Column(
         modifier
@@ -204,6 +206,10 @@ fun FeedPostCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        // Geteilt mit eigenem Kommentar: der Text des Teilenden über dem Original.
+        post.comment?.let {
+            Text(feedText(it) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 8.dp, bottom = 10.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -250,6 +256,7 @@ fun FeedPostCard(
                     if (!comment && post.authorKey != vm.myKey) {
                         val who = FeedLists.person(post.authorKey, vm.myKey, profile, contacts, post.authorName)
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_mute, who.name)) }, onClick = { menu = false; vm.setMuted(post.authorKey, true) })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.feed_block, who.name)) }, onClick = { menu = false; confirmBlock = true })
                     }
                 }
             }
@@ -333,9 +340,32 @@ fun FeedPostCard(
     if (confirmBoost) {
         AlertDialog(
             onDismissRequest = { confirmBoost = false },
-            text = { Text(stringResource(R.string.feed_boost_confirm)) },
-            confirmButton = { TextButton(onClick = { confirmBoost = false; vm.boost(post) }) { Text(stringResource(R.string.feed_boost)) } },
+            title = { Text(stringResource(R.string.feed_boost)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.feed_boost_confirm))
+                    OutlinedTextField(
+                        value = boostComment,
+                        onValueChange = { boostComment = it.take(Feeds.MAX_TEXT) },
+                        placeholder = { Text(stringResource(R.string.feed_boost_comment)) },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmBoost = false; vm.boost(post, boostComment.ifBlank { null }); boostComment = "" }) { Text(stringResource(R.string.feed_boost)) }
+            },
             dismissButton = { TextButton(onClick = { confirmBoost = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
+    if (confirmBlock) {
+        val who = FeedLists.person(post.authorKey, vm.myKey, profile, contacts, post.authorName)
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            text = { Text(stringResource(R.string.feed_block_confirm, who.name)) },
+            confirmButton = { TextButton(onClick = { confirmBlock = false; vm.block(post.authorKey) }) { Text(stringResource(R.string.feed_block_action)) } },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text(stringResource(R.string.feed_cancel)) } },
         )
     }
     if (share) FeedShareSheet(vm, onDismiss = { share = false }) { ids -> share = false; vm.share(post, ids) }

@@ -1284,6 +1284,7 @@ class Notifier(
         val title = when {
             hidden -> Strings.get(R.string.feed_notif_hidden)
             kind == FEED_FOLLOW -> Strings.get(R.string.feed_notif_follow, who)
+            kind == FEED_REQUEST -> Strings.get(R.string.feed_notif_request, who)
             kind == FEED_COMMENT -> Strings.get(R.string.feed_notif_comment, who)
             kind == FEED_ANSWER -> Strings.get(R.string.feed_notif_answer, who)
             kind == FEED_MENTION -> Strings.get(R.string.feed_notif_mention, who)
@@ -1298,7 +1299,7 @@ class Notifier(
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
         if (!hidden) {
-            if (kind != FEED_FOLLOW && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
+            if (kind != FEED_FOLLOW && kind != FEED_REQUEST && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
             builder.setLargeIcon(AvatarBitmaps.person(who, actor, contact?.avatarPath))
         }
         post(id, builder.build())
@@ -1874,6 +1875,7 @@ class Notifier(
         const val FEED_ANSWER = 2
         const val FEED_REACTION = 3
         const val FEED_MENTION = 4
+        const val FEED_REQUEST = 5
 
         /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
         const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"
