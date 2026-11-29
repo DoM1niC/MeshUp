@@ -111,7 +111,7 @@ fun FeedPeopleScreen() {
                         IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.feed_more)) }
                         MeshDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.feed_muted_title)) }, onClick = { more = false; tab = 3 })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.feed_policy_title)) }, onClick = { more = false; policyDialog = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.feed_settings)) }, onClick = { more = false; nav.open(eu.threedns.meshup.ui.nav.FeedSettings) })
                         }
                     }
                 },

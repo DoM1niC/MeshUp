@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -78,7 +79,7 @@ class FeedRepository(
     /** Die eigene signierte Geräteliste (Zweitgerät) und widerrufene Geräte – für die Signaturen (data.FeedAuth). */
     private val ownList: () -> SignedDeviceList? = { null },
     private val isRevokedDevice: (String) -> Boolean = { false },
-    private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) -> Unit = { _, _, _, _, _, _ -> },
+    private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
     private val feed = db.feed()
     private val contacts = db.contacts()
@@ -123,6 +124,51 @@ class FeedRepository(
         }
     }
 
+    private val prefsFile = media.stateFile("feed-settings")
+    private val _prefs = MutableStateFlow(FeedPrefs.decode(runCatching { prefsFile.readText() }.getOrNull()))
+
+    /** Einstellungen des Feeds auf diesem Gerät (Aufbewahrung, Videos, Benachrichtigungen). */
+    val prefs: kotlinx.coroutines.flow.StateFlow<FeedPrefs> = _prefs
+
+    fun setPrefs(change: (FeedPrefs) -> FeedPrefs) {
+        val next = change(_prefs.value)
+        _prefs.value = next
+        scope.launch(Dispatchers.IO) { runCatching { prefsFile.writeText(next.encode()) } }
+    }
+
+    /** Zeitleiste mit Filter: [tag] = Hashtag (klein, ohne „#“), [query] = Suchtext; beides null = alles. */
+    fun observeFiltered(tag: String?, query: String?, limit: Int): Flow<List<FeedPostEntity>> =
+        feed.observeFiltered(tag?.let { "% $it %" }, query?.takeIf { it.isNotBlank() }?.let { Feeds.likePattern(it) }, limit)
+
+    /** Die häufigsten Hashtags der neuesten Beiträge (Chips über der Zeitleiste). */
+    fun observeTopTags(limit: Int = 12): Flow<List<String>> = feed.observeTaggedTexts().map { Feeds.topTags(it, limit) }
+
+    /** Einmal nach dem Update: Hashtags der schon vorhandenen Beiträge eintragen. */
+    suspend fun backfillTags() {
+        feed.untagged().forEach { feed.setTags(it.authorKey, it.id, Feeds.encodeTags(Feeds.tags(it.text)) ?: "") }
+    }
+
+    /**
+     * [key] wurde blockiert: Er folgt mir nicht mehr, ich ihm nicht mehr, und seine Beiträge und Kommentare verschwinden hier
+     * (er erfährt es nicht; neue Anfragen und Kommentare von ihm werden ohnehin verworfen).
+     */
+    suspend fun onBlocked(key: String) {
+        if (!Feeds.validKey(key)) return
+        val under = feed.commentsBy(key, myKey)
+        lock.withLock {
+            val old = feed.person(key) ?: return@withLock
+            val now = System.currentTimeMillis()
+            feed.upsertPerson(
+                old.copy(
+                    follower = false, followerAt = Feeds.nextAt(old.followerAt, now), following = FeedFollowState.NONE,
+                    followingAt = Feeds.nextAt(old.followingAt, now),
+                ),
+            )
+        }
+        remove(feed.allByAuthor(key) + feed.allVia(key))
+        under.mapNotNull { it.replyId }.distinct().forEach { recount(it) }
+    }
+
     private val policyFile = media.stateFile("feed-follow-policy")
     private val _followPolicy = MutableStateFlow(runCatching { policyFile.readText().trim().toInt() }.getOrDefault(FOLLOW_EVERYONE))
 
@@ -140,7 +186,10 @@ class FeedRepository(
      * Kommentare darunter bleiben, bis man sie löscht.
      */
     suspend fun cleanup(now: Long = System.currentTimeMillis()) {
-        val old = feed.oldForeign(myKey, now - KEEP_MS)
+        runCatching { backfillTags() }
+        val days = _prefs.value.keepDays
+        if (days <= 0) return
+        val old = feed.oldForeign(myKey, now - days * 24L * 3600_000)
         if (old.isEmpty()) return
         remove(old, clearShared = false)
         Log.i(TAG, "${old.size} alte Beiträge aufgeräumt")
@@ -204,6 +253,7 @@ class FeedRepository(
             quoteAuthor = answered?.author,
             quoteId = answered?.id,
             mentions = Mentions.encode(mentioned),
+            tags = Feeds.encodeTags(Feeds.tags(body)),
         )
         feed.insert(entity)
         val payload = Payload.FeedPost(
@@ -220,23 +270,39 @@ class FeedRepository(
      * seine kbit/s, höchstens [Feeds.MAX_VIDEO_MS] – ein längeres wird auf den Anfang gekürzt) und als P2P-Datei angeboten.
      * Liefert die ID oder null (Video nicht lesbar).
      */
-    suspend fun postVideo(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null, clip: ClipRange? = null): String? =
-        prep.item(PreparationProgress.Kind.VIDEO, null) { report -> prepareVideo(text, uri, reply, quote.takeIf { reply != null }, clip, report) }
+    suspend fun postVideo(
+        text: String?,
+        uri: Uri,
+        reply: FeedRef? = null,
+        quote: FeedRef? = null,
+        clip: ClipRange? = null,
+        mentions: List<Mention> = emptyList(),
+    ): String? = prep.item(PreparationProgress.Kind.VIDEO, null) { report ->
+        prepareVideo(text, uri, reply, quote.takeIf { reply != null }, clip, mentions, report)
+    }
+
+    /** Text und Erwähnungen eines neuen eigenen Beitrags: gekürzt, erwähnt bleibt nur, wer mir folgt. */
+    private suspend fun textAndMentions(text: String?, mentions: List<Mention>): Pair<String?, List<Mention>> {
+        val (trimmed, spans) = Mentions.trimmed(text.orEmpty(), mentions, Feeds.MAX_TEXT)
+        val body = trimmed.ifBlank { null } ?: return null to emptyList()
+        val audience = followers().toSet()
+        return body to Mentions.clean(spans.filter { it.id != Mention.ALL && it.id in audience }, body, Feeds.MAX_MENTIONS)
+    }
 
     /**
      * Neuer eigener Beitrag bzw. Kommentar mit einem GIF: die Datei unverändert als P2P-Datei (bis [GifMedia.MAX_ANIMATED_BYTES]),
      * mit dem ersten Bild als Vorschau – sie läuft bei den Empfängern in Schleife wie im Chat. Ist [uri] gar keine Animation
      * (oder zu groß), geht sie als gewöhnliches Foto.
      */
-    suspend fun postGif(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null): String? {
+    suspend fun postGif(text: String?, uri: Uri, reply: FeedRef? = null, quote: FeedRef? = null, mentions: List<Mention> = emptyList()): String? {
         val bytes = withContext(Dispatchers.IO) { media.readBytes(uri, GifMedia.MAX_ANIMATED_BYTES) }
-        if (bytes == null || !GifMedia.looksAnimated(bytes.copyOf(minOf(bytes.size, 64)))) return post(text, listOf(uri), reply = reply, quote = quote)
+        if (bytes == null || !GifMedia.looksAnimated(bytes.copyOf(minOf(bytes.size, 64)))) return post(text, listOf(uri), reply = reply, quote = quote, mentions = mentions)
         val answered = quote.takeIf { reply != null }
         val id = UUID.randomUUID().toString()
         val thumb = withContext(Dispatchers.IO) { compressor.thumbnail(uri, GifMedia.MIME) }
         val offer = transfers().prepareOutgoing(bytes.inputStream(), "Feed_$id.gif", GifMedia.MIME, bytes.size.toLong(), Feeds.envelopeTag(id)) { }
             .copy(thumbnail = thumb?.first, width = thumb?.second?.first ?: 0, height = thumb?.second?.second ?: 0)
-        val body = Feeds.cleanText(text)
+        val (body, mentioned) = textAndMentions(text, mentions)
         val preview = linkFor(body, null)
         val now = System.currentTimeMillis()
         val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, answered))
@@ -261,14 +327,27 @@ class FeedRepository(
                 replyId = reply?.id,
                 quoteAuthor = answered?.author,
                 quoteId = answered?.id,
+                mentions = Mentions.encode(mentioned),
+                tags = Feeds.encodeTags(Feeds.tags(body)),
             ),
         )
-        distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth), extra = listOfNotNull(reply?.author))
+        distribute(
+            id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth, mentions = mentioned),
+            extra = listOfNotNull(reply?.author),
+        )
         if (reply != null) commented(reply)
         return id
     }
 
-    private suspend fun prepareVideo(text: String?, uri: Uri, reply: FeedRef?, quote: FeedRef?, requested: ClipRange?, report: (Float) -> Unit): String? {
+    private suspend fun prepareVideo(
+        text: String?,
+        uri: Uri,
+        reply: FeedRef?,
+        quote: FeedRef?,
+        requested: ClipRange?,
+        mentions: List<Mention>,
+        report: (Float) -> Unit,
+    ): String? {
         val onProgress = { p: Float -> report(p * 0.95f) }
         val info = withContext(Dispatchers.IO) { compressor.probe(uri) } ?: return null
         val plan = VideoPresets.plan(info, MediaQuality.MEDIUM)
@@ -296,7 +375,7 @@ class FeedRepository(
                 height = probed?.height ?: plan.height,
                 durationMs = (probed?.durationMs ?: clip?.lengthMs ?: info.durationMs).toInt(),
             )
-            val body = Feeds.cleanText(text)
+            val (body, mentioned) = textAndMentions(text, mentions)
             val preview = linkFor(body, null)
             val now = System.currentTimeMillis()
             val auth = signOwn(FeedAuth.message(myKey, id, now, body, emptyList(), offer, reply, quote))
@@ -321,9 +400,14 @@ class FeedRepository(
                 replyId = reply?.id,
                 quoteAuthor = quote?.author,
                 quoteId = quote?.id,
+                mentions = Mentions.encode(mentioned),
+                tags = Feeds.encodeTags(Feeds.tags(body)),
             )
             feed.insert(entity)
-            distribute(id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth), extra = listOfNotNull(reply?.author))
+            distribute(
+                id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth, mentions = mentioned),
+                extra = listOfNotNull(reply?.author),
+            )
             if (reply != null) commented(reply)
             return id
         } finally {
@@ -417,16 +501,26 @@ class FeedRepository(
      * Text eines eigenen Beitrags bzw. Kommentars ändern (Fotos, Video und Bezug bleiben) – bei allen, die ihn bekommen haben.
      * Ein geteiltes Abbild lässt sich nicht bearbeiten; ohne Text muss etwas anderes zu zeigen bleiben. Liefert, ob geändert.
      */
-    suspend fun edit(id: String, text: String?): Boolean {
+    suspend fun edit(id: String, text: String?, mentions: List<Mention> = emptyList()): Boolean {
         val post = feed.get(myKey, id)?.takeIf { !it.isBoost } ?: return false
-        val body = Feeds.cleanText(text)
-        if (body == post.text || body == null && post.mediaPath == null && post.fileId == null) return false
+        val (body, mentioned) = textAndMentions(text, mentions)
+        val encoded = Mentions.encode(mentioned)
+        if (body == post.text && encoded == post.mentions || body == null && post.mediaPath == null && post.fileId == null) return false
         val at = Feeds.nextAt(post.editedAt, System.currentTimeMillis())
         val auth = signOwn(messageOf(post, body))
-        if (feed.setText(myKey, id, body, FeedAuth.encode(auth), at) == 0) return false
+        if (feed.setText(myKey, id, body, FeedAuth.encode(auth), at, encoded, Feeds.encodeTags(Feeds.tags(body))) == 0) return false
+        edited(post, body)
         val targets = (followers() + listOfNotNull(post.replyAuthor)).distinct().filterNot { identities.isMine(it) }
-        outbox.announce(outbox.sealToChat(null, targets, Payload.FeedEdit(id, body, at, auth), messageId = Feeds.envelopeTag(id), mirror = true).all)
+        outbox.announce(
+            outbox.sealToChat(null, targets, Payload.FeedEdit(id, body, at, auth, mentions = mentioned), messageId = Feeds.envelopeTag(id), mirror = true).all,
+        )
         return true
+    }
+
+    /** Nach dem Bearbeiten: Karten, mit denen der Beitrag in Chats geteilt wurde, zeigen den neuen Text. */
+    private suspend fun edited(post: FeedPostEntity, text: String?) {
+        if (post.isReply) return
+        runCatching { feed.updateShared(Feeds.shareUrl(post.authorKey, post.id), text?.take(eu.threedns.meshup.net.LinkPreview.MAX_DESCRIPTION_LENGTH)) }
     }
 
     /** Was der Verfasser von [post] signiert, wenn sein Text [text] lautet – aus dem, was hier gespeichert ist. */
@@ -449,7 +543,9 @@ class FeedRepository(
         val valid = withContext(Dispatchers.Default) { FeedAuth.verify(author, p.auth, messageOf(post, p.text), isRevokedDevice) }
         // Weitergereicht (nicht vom Verfasser selbst): nur unter einem Beitrag des Weiterreichenden und nur mit gültiger Signatur.
         if (author != sender && (!valid || post.replyAuthor != sender)) return
-        if (feed.setText(author, p.id, text, FeedAuth.encode(p.auth.takeIf { valid }), p.at) == 0) return
+        val mentions = Mentions.encode(Mentions.clean(p.mentions.filter { it.id != Mention.ALL }, text, Feeds.MAX_MENTIONS))
+        if (feed.setText(author, p.id, text, FeedAuth.encode(p.auth.takeIf { valid }), p.at, mentions, Feeds.encodeTags(Feeds.tags(text))) == 0) return
+        edited(post, text)
         // Kommentar unter einem meiner Beiträge: an meine Follower weiterreichen – signiert können sie es prüfen.
         if (post.replyAuthor == myKey && valid && identities.local.isPrimary) {
             val targets = followers().filter { it != sender && !identities.isMine(it) }
@@ -460,7 +556,10 @@ class FeedRepository(
     /** Eigenen Beitrag auf einem anderen eigenen Gerät bearbeitet. */
     suspend fun receiveOwnEdit(p: Payload.FeedEdit) {
         if (!Feeds.validId(p.id) || p.at <= 0) return
-        feed.setText(myKey, p.id, Feeds.cleanText(p.text), FeedAuth.encode(p.auth), p.at)
+        val post = feed.get(myKey, p.id) ?: return
+        val text = Feeds.cleanText(p.text)
+        val mentions = Mentions.encode(Mentions.clean(p.mentions, text, Feeds.MAX_MENTIONS))
+        if (feed.setText(myKey, p.id, text, FeedAuth.encode(p.auth), p.at, mentions, Feeds.encodeTags(Feeds.tags(text))) > 0) edited(post, text)
     }
 
     /**
@@ -677,7 +776,17 @@ class FeedRepository(
     /** Hinweis an den Nutzer – nie für Ausgeblendete, und ein Fehler dabei stört den Empfang nicht. */
     private suspend fun notice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) {
         if (feed.person(actor)?.muted == true) return
-        runCatching { notify(kind, actor, name, postAuthor, postId, text) }.onFailure { Log.w(TAG, "Feed-Hinweis", it) }
+        val p = _prefs.value
+        val wanted = when (kind) {
+            Notifier.FEED_FOLLOW -> p.notifyFollowers
+            Notifier.FEED_COMMENT, Notifier.FEED_ANSWER -> p.notifyComments
+            Notifier.FEED_REACTION -> p.notifyReactions
+            else -> p.notifyMentions
+        }
+        if (!wanted) return
+        // Reaktionen auf denselben Beitrag fassen sich zusammen: „Anna und 2 weitere …“ (eine Benachrichtigung je Beitrag).
+        val others = if (kind == Notifier.FEED_REACTION && postId != null) (feed.countLikes(postId) - 1).coerceAtLeast(0) else 0
+        runCatching { notify(kind, actor, name, postAuthor, postId, text, others) }.onFailure { Log.w(TAG, "Feed-Hinweis", it) }
     }
 
     /** Kommentar von [sender] unter einem meiner Beiträge an meine Follower weiterreichen. */
@@ -748,6 +857,7 @@ class FeedRepository(
             auth = FeedAuth.encode(signature.takeIf { valid }),
             // Nur am Beitrag selbst – ein Abbild trägt keine (sie wären dort nicht geprüft).
             mentions = if (boost == null) Mentions.encode(Mentions.clean(p.mentions.filter { it.id != Mention.ALL }, text, Feeds.MAX_MENTIONS)) else null,
+            tags = Feeds.encodeTags(Feeds.tags(text)),
         )
         if (feed.insert(entity) == -1L) {
             media.delete(mediaPath)
@@ -860,7 +970,8 @@ class FeedRepository(
         if (!identities.local.isPrimary) return
         pendingStats[id]?.cancel()
         pendingStats[id] = scope.launch {
-            delay(STATS_DELAY_MS)
+            // Je mehr Follower, desto länger gesammelt: Ein Stand kostet einen Umschlag je Follower.
+            delay(STATS_DELAY_MS + (feed.followers().size * STATS_DELAY_PER_FOLLOWER_MS).coerceAtMost(STATS_DELAY_MAX_MS))
             pendingStats.remove(id)
             val now = feed.get(myKey, id) ?: return@launch
             val targets = followers().filterNot { identities.isMine(it) }
@@ -973,6 +1084,9 @@ class FeedRepository(
         const val FOLLOW_EVERYONE = 0
         const val FOLLOW_CONTACTS = 1
 
+        /** Jede Anfrage einzeln bestätigen (Personen → Anfragen). */
+        const val FOLLOW_APPROVE = 2
+
         /** So lange bleiben fremde Beiträge auf dem Gerät. */
         const val KEEP_MS = 90L * 24 * 3600_000
         private const val SEEN_SYNC_MS = 60_000L
@@ -983,6 +1097,8 @@ class FeedRepository(
         private const val MAX_REACTION_KINDS = 24
         private const val LINK_WAIT_MS = 8_000L
         private const val STATS_DELAY_MS = 3_000L
+        private const val STATS_DELAY_PER_FOLLOWER_MS = 200L
+        private const val STATS_DELAY_MAX_MS = 57_000L
         private const val AUTO_DOWNLOAD_BYTES = 30L * 1024 * 1024
     }
 }

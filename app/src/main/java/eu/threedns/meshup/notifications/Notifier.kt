@@ -1262,7 +1262,7 @@ class Notifier(
      * [actor]. Eigener Kanal „Feed“ (mittlere Wichtigkeit). Je Beitrag und Art eine Benachrichtigung; mit verborgenen Inhalten
      * ohne Namen und Text.
      */
-    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?) {
+    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0) {
         val s = settings.settings.value
         if (!s.notifications || !canPost()) return
         // Für den Fall, dass die Kanäle vor diesem Stand angelegt wurden: nachholen (in der Gruppe „Nachrichten“).
@@ -1287,6 +1287,7 @@ class Notifier(
             kind == FEED_COMMENT -> Strings.get(R.string.feed_notif_comment, who)
             kind == FEED_ANSWER -> Strings.get(R.string.feed_notif_answer, who)
             kind == FEED_MENTION -> Strings.get(R.string.feed_notif_mention, who)
+            others > 0 -> Strings.get(R.string.feed_notif_reaction_more, who, others)
             else -> Strings.get(R.string.feed_notif_reaction, who, text.orEmpty())
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_FEED)

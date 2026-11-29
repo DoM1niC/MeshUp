@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,8 +37,9 @@ fun FeedTagScreen(tag: String) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val contacts by vm.contacts.collectAsStateWithLifecycle()
     FeedMessages(vm)
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.loadAll() }
-    val posts = remember(timeline, tag) { FeedLists.withTag(timeline.orEmpty(), tag) }
+    // Eigener Zustand dieser Seite: die Zeitleiste, in der Datenbank nach dem Hashtag gefiltert.
+    androidx.compose.runtime.LaunchedEffect(tag) { vm.tag.value = tag }
+    val posts = timeline.orEmpty()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -49,7 +49,7 @@ fun FeedTagScreen(tag: String) {
         },
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize().padding(padding).feedColumn(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

@@ -164,7 +164,7 @@ fun FeedThreadScreen(author: String, id: String) {
         // Wie im Chat: Liste und Eingabefeld teilen sich den Platz über der Tastatur – das Feld sitzt direkt auf ihr.
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).feedColumn(),
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -90,6 +90,12 @@ object Feeds {
     fun topTags(texts: List<String?>, limit: Int): List<String> =
         texts.flatMap { tags(it) }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(limit).map { it.key }
 
+    /** Hashtags eines Beitrags für die Datenbank (FeedPostEntity.tags): „ a b “ mit Leerzeichen außen, damit sich mit LIKE ‘% a %’ genau filtern lässt; null = keine. */
+    fun encodeTags(tags: List<String>): String? = tags.takeIf { it.isNotEmpty() }?.joinToString(" ", prefix = " ", postfix = " ")
+
+    /** Suchmuster für LIKE: Sonderzeichen entschärft (ESCAPE '\\'), irgendwo im Text. */
+    fun likePattern(query: String): String = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
     /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices). */
     fun envelopeTag(postId: String) = "feed:$postId"
 

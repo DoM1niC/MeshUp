@@ -101,4 +101,22 @@
     <string name="feed_edit">Bearbeiten</string>
     <string name="feed_save">Speichern</string>
     <string name="feed_edited">bearbeitet</string>
+    <string name="feed_search">Suchen</string>
+    <string name="feed_search_hint">Beiträge durchsuchen</string>
+    <string name="feed_search_empty">Keine Beiträge gefunden.</string>
+    <string name="feed_photo_n">Foto %1$d von %2$d</string>
+    <string name="feed_settings">Feed-Einstellungen</string>
+    <string name="feed_policy_approve">Jede Anfrage bestätigen</string>
+    <string name="feed_keep_title">Beiträge anderer behalten</string>
+    <string name="feed_keep_note">Ältere Beiträge anderer entfernt die App einmal am Tag von diesem Gerät. Deine eigenen bleiben.</string>
+    <string name="feed_keep_days">%1$d Tage</string>
+    <string name="feed_keep_forever">Für immer</string>
+    <string name="feed_media_title">Medien</string>
+    <string name="feed_autoplay">Videos automatisch abspielen</string>
+    <string name="feed_autoplay_sub">Stumm im Beitrag – sobald sie ganz geladen sind</string>
+    <string name="feed_notify_followers">Neue Follower</string>
+    <string name="feed_notify_comments">Kommentare und Antworten</string>
+    <string name="feed_notify_reactions">Reaktionen</string>
+    <string name="feed_notify_mentions">Erwähnungen</string>
+    <string name="feed_notif_reaction_more">%1$s und %2$d weitere haben reagiert</string>
 </resources>

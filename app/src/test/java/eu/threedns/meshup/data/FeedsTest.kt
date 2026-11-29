@@ -86,6 +86,16 @@ class FeedsTest {
     }
 
     @Test
+    fun tagsAndSearchPatternsForTheDatabase() {
+        assertEquals(" mesh test ", Feeds.encodeTags(listOf("mesh", "test")))
+        assertNull(Feeds.encodeTags(emptyList()))
+        assertEquals("%50\\% \\_x%", Feeds.likePattern(" 50% _x "))
+        val prefs = FeedPrefs(keepDays = 0, autoplayVideos = false, notifyReactions = false)
+        assertEquals(prefs, FeedPrefs.decode(prefs.encode()))
+        assertEquals(FeedPrefs(), FeedPrefs.decode("keepDays=7\nUnsinn\nautoplayVideos=vielleicht"))
+    }
+
+    @Test
     fun timesNeverLieInTheFuture() {
         val now = 1_800_000_000_000
         assertEquals(now - 5, Feeds.clampTime(now - 5, now))

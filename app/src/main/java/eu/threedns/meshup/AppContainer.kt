@@ -207,7 +207,7 @@ class AppContainer(val app: Application) {
         db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
         ownList = { deviceLists.own?.signed },
         isRevokedDevice = { deviceLists.isRevokedDevice(it) },
-        notify = { kind, actor, name, postAuthor, postId, text -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text) },
+        notify = { kind, actor, name, postAuthor, postId, text, others -> notifier.notifyFeed(kind, actor, name, postAuthor, postId, text, others) },
     )
 
     /**
@@ -713,6 +713,7 @@ class AppContainer(val app: Application) {
                 for (key in now - before) {
                     runCatching { repository.onBlockChanged(key, blocked = true) }.onFailure { Log.w("MeshUp", "Blockieren", it) }
                     if (local.isPrimary) runCatching { stories.withdrawFrom(key) }.onFailure { Log.w("MeshUp", "Status zurückziehen", it) }
+                    runCatching { feeds.onBlocked(key) }.onFailure { Log.w("MeshUp", "Feed nach dem Blockieren", it) }
                 }
                 for (key in before - now) runCatching { repository.onBlockChanged(key, blocked = false) }.onFailure { Log.w("MeshUp", "Freigeben", it) }
             }

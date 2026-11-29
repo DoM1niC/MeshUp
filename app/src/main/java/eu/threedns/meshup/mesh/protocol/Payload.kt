@@ -652,7 +652,15 @@ sealed class Payload {
      */
     @Serializable
     @SerialName("feed-edit")
-    data class FeedEdit(val id: String, val text: String? = null, val at: Long, val auth: FeedSignature? = null, val author: String? = null) : Payload()
+    data class FeedEdit(
+        val id: String,
+        val text: String? = null,
+        val at: Long,
+        val auth: FeedSignature? = null,
+        val author: String? = null,
+        /** Erwähnungen im neuen [text] (wie [FeedPost.mentions]). */
+        val mentions: List<Mention> = emptyList(),
+    ) : Payload()
 
     /**
      * Nur im Abgleich zwischen den eigenen Geräten ([Own]): Beiträge des Kontos (Chat im Abgleich) im eigenen Feed ausgeblendet
