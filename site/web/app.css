@@ -15056,6 +15056,11 @@ mark.fold-hit {
   aspect-ratio: 0.9;
 }
 
+/* In Profilen flacher (wie FeedParts: compactMedia). */
+.feed-card.compact-media .feed-media.grid-two .feed-tile {
+  aspect-ratio: 1.3;
+}
+
 /* Jede Kachel sitzt in einer Zelle: Neben ihr hat der Knopf „laden“ Platz (ein Knopf im Knopf geht nicht). */
 .feed-cell {
   position: relative;

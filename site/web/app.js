@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+48d684d1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+5c21efc1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6175,7 +6175,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+48d684d1" : "dev";
+  var VERSION = true ? "0.1.0+5c21efc1" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7829,6 +7829,8 @@
     feed_keep_forever: "Forever",
     feed_settings_videos: "Videos",
     feed_autoplay: "Play videos automatically",
+    feed_auto_follow: "Follow contacts automatically",
+    feed_auto_follow_sub: "You follow the feed of everyone you save as a contact – unless you unfollowed them",
     feed_autoplay_sub: "Muted, in the post – once fully downloaded on the phone",
     feed_notify_followers: "New followers",
     feed_notify_comments: "Comments and replies",
@@ -9439,6 +9441,8 @@
     feed_keep_forever: "Für immer",
     feed_settings_videos: "Videos",
     feed_autoplay: "Videos automatisch abspielen",
+    feed_auto_follow: "Kontakten automatisch folgen",
+    feed_auto_follow_sub: "Du folgst dem Feed aller, die du als Kontakt speicherst – außer du hast ihnen entfolgt",
     feed_autoplay_sub: "Stumm im Beitrag – sobald sie am Handy ganz geladen sind",
     feed_notify_followers: "Neue Follower",
     feed_notify_comments: "Kommentare und Antworten",
@@ -12495,11 +12499,13 @@ function communityInfoParts(c, info) {
     const reactions = [...counts].filter(([, n]) => n > 0).map(([e, count]) => ({ emoji: e, count }));
     return { ...p, reactions, likes: reactions.reduce((n, r) => n + r.count, 0), myReaction: emoji || null };
   }
+  const COMPACT_RATIO = 1.6;
   function gridKind(count) {
     return ["none", "one", "two", "three", "four"][Math.max(0, Math.min(4, count | 0))];
   }
-  function ratio(w, h, fallback = 1.5) {
-    return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.7, w / h)) : fallback;
+  function ratio(w, h, fallback = 1.5, compact = false) {
+    const min = compact ? COMPACT_RATIO : 0.7;
+    return Math.max(min, w > 0 && h > 0 ? Math.min(2.4, w / h) : fallback);
   }
   function videoTime(ms) {
     const sec = Math.floor((Number(ms) || 0) / 1e3);
@@ -12642,11 +12648,12 @@ function communityInfoParts(c, info) {
     const out = { keepDays: keepChoices.includes(p.keepDays) ? p.keepDays : 90, keepChoices, policy: POLICIES.includes(r?.policy) ? r.policy : "everyone" };
     for (const f of PREF_FLAGS) out[f] = p[f] !== false;
     out.hqPhotos = p.hqPhotos === true;
+    out.autoFollowContacts = typeof p.autoFollowContacts === "boolean" ? p.autoFollowContacts : null;
     return out;
   }
   function prefsPatch(field, value, choices = KEEP_CHOICES) {
     if (field === "keepDays") return choices.includes(value) ? { keepDays: value } : null;
-    return (PREF_FLAGS.includes(field) || field === "hqPhotos") && typeof value === "boolean" ? { [field]: value } : null;
+    return (PREF_FLAGS.includes(field) || field === "hqPhotos" || field === "autoFollowContacts") && typeof value === "boolean" ? { [field]: value } : null;
   }
   function followLink(link) {
     const s = String(link ?? "").trim();
@@ -12865,6 +12872,7 @@ function communityInfoParts(c, info) {
     withReaction,
     gridKind,
     ratio,
+    COMPACT_RATIO,
     videoTime,
     fileRef,
     followState,
@@ -27710,7 +27718,7 @@ function openFeedVideo(p) {
   const item = { id: `feedvideo:${MeshFeed.keyOf(p)}`, custom: { title: who.name, time: who.at, video: () => feedVideoView(p) } };
   openViewer(item.id, { items: () => [item] });
 }
-function feedImagesEl(p) {
+function feedImagesEl(p, compact = false) {
   const images = (p.images || []).slice(0, MeshFeed.MAX_IMAGES);
   if (!images.length) return null;
   const items = feedViewerItems(p);
@@ -27723,7 +27731,7 @@ function feedImagesEl(p) {
         type: "button",
         title: t("feed_open_photo"),
         "aria-label": t("feed_open_photo"),
-        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h)) } : null,
+        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h, 1.5, compact)) } : null,
         onclick: (e) => {
           e.stopPropagation();
           openViewer(items[i].id, { items: () => items });
@@ -27819,7 +27827,7 @@ function feedInlineVideo(box, p, cell = null) {
   cell.append(button);
   if (wanted) start();
 }
-function feedVideoEl(p) {
+function feedVideoEl(p, compact = false) {
   const v = p.video;
   const box = h(
     "button",
@@ -27828,7 +27836,7 @@ function feedVideoEl(p) {
       type: "button",
       title: t("feed_play_video"),
       "aria-label": t("feed_play_video"),
-      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9)) },
+      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9, compact)) },
       onclick: (e) => {
         e.stopPropagation();
         openFeedVideo(p);
@@ -27864,12 +27872,12 @@ function loadFeedGif(p, urgent = true) {
   promise.then(() => feedGifFailed.delete(key), () => feedGifFailed.set(key, Date.now()));
   return promise;
 }
-function feedGifEl(p) {
+function feedGifEl(p, compact = false) {
   const g = p.gif;
   const key = feedGifKey(p);
   const box = h(
     "button",
-    { class: "feed-media feed-video feed-gif", type: "button", title: t("feed_gif_play"), "aria-label": t("feed_gif_play"), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3)) } },
+    { class: "feed-media feed-video feed-gif", type: "button", title: t("feed_gif_play"), "aria-label": t("feed_gif_play"), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3, compact)) } },
     h("span", { class: "feed-duration feed-gif-badge" }, "GIF")
   );
   let img = null;
@@ -28239,7 +28247,7 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
   };
   const card = h(
     "article",
-    { class: `feed-card${comment ? " comment" : ""}${open ? " clickable" : ""}`, "data-post": MeshFeed.keyOf(p) },
+    { class: `feed-card${comment ? " comment" : ""}${open ? " clickable" : ""}${inProfile ? " compact-media" : ""}`, "data-post": MeshFeed.keyOf(p) },
     p.boost ? h("div", { class: "feed-boosted" }, icon("repeat"), h("span", {}, p.mine ? t("feed_boosted_by_me") : t("feed_boosted_by", { name: p.name }))) : null,
     // Stufe 64: geteilt mit eigenem Kommentar – der Text des Teilenden über dem Original (wie FeedParts).
     p.boost && p.comment ? h("div", { class: "feed-boost-comment" }, feedTextEl(p.comment)) : null,
@@ -28273,7 +28281,8 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
       p.text ? feedTextEl(p.text, p.mentions) : null,
       // Stufe 65: die Umfrage – ihre Frage ist der Text darüber.
       comment ? null : feedPollEl(p),
-      p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p),
+      // In Profilen flacher: Hochformat wird beschnitten, ein Klick zeigt es ganz.
+      p.gif ? feedGifEl(p, inProfile) : p.video ? feedVideoEl(p, inProfile) : feedImagesEl(p, inProfile),
       p.link ? feedLinkEl(p.link) : null
     ),
     feedReactionChips(p),
@@ -28761,6 +28770,8 @@ function feedSettingsEls() {
       h("div", { class: "list-label" }, t("feed_policy_title")),
       setChoice("feed-policy", prefs.policy, [["everyone", t("feed_policy_everyone")], ["contacts", t("feed_policy_contacts")], ["approve", t("feed_policy_approve")]], setPolicy),
       h("p", { class: "set-note" }, t("feed_policy_note")),
+      // „Kontakten automatisch folgen“ – nur, wenn das Handy den Schalter kennt (er steht dann in „prefs“).
+      prefs.autoFollowContacts === null ? null : toggle("autoFollowContacts", t("feed_auto_follow"), t("feed_auto_follow_sub")),
       h("div", { class: "list-label" }, t("feed_keep_title")),
       setChoice("feed-keep", String(prefs.keepDays), prefs.keepChoices.map((d) => [String(d), keepLabel(d)]), (d) => set("keepDays", Number(d))),
       h("p", { class: "set-note" }, t("feed_keep_note")),
