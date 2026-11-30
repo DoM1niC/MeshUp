@@ -91,7 +91,8 @@ class FeedRepository(
     /** Die eigene signierte Geräteliste (Zweitgerät) und widerrufene Geräte – für die Signaturen (data.FeedAuth). */
     private val ownList: () -> SignedDeviceList? = { null },
     private val isRevokedDevice: (String) -> Boolean = { false },
-    private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int) -> Unit = { _, _, _, _, _, _, _ -> },
+    /** [itemId]: der Kommentar bzw. Beitrag von [actor], um den es geht – darauf antworten und reagieren die Knöpfe der Benachrichtigung. */
+    private val notify: suspend (kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int, itemId: String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
 ) {
     private val feed = db.feed()
     private val contacts = db.contacts()
@@ -1211,6 +1212,24 @@ class FeedRepository(
         outbox.announce(ids)
     }
 
+    /**
+     * Aus der Benachrichtigung (Notifier.notifyFeed) auf den Kommentar bzw. Beitrag [id] von [author] antworten: unter einem
+     * Kommentar als Antwort an ihn, unter einem Beitrag als Kommentar. false = es gibt ihn nicht mehr oder nichts zu senden.
+     */
+    suspend fun answerFromNotice(author: String, id: String, text: String): Boolean {
+        val item = feed.get(author, id) ?: return false
+        val root = item.replyId?.let { FeedRef(item.replyAuthor ?: return false, it) }
+        val sent = if (root != null) post(text, reply = root, quote = FeedRef(author, id)) else post(text, reply = FeedRef(author, id))
+        return sent != null
+    }
+
+    /** Aus der Benachrichtigung „Gefällt mir“ ([Feeds.DEFAULT_REACTION]) – eine eigene Reaktion, die es schon gibt, bleibt. */
+    suspend fun likeFromNotice(author: String, id: String): Boolean {
+        val item = feed.get(author, id) ?: return false
+        if (item.myReaction == null) setReaction(item, Feeds.DEFAULT_REACTION)
+        return true
+    }
+
     // ---------------------------------------------------------------- Empfangen
 
     /** [Payload.FeedFollow] von [sender]: Er folgt mir (nicht mehr). Bestätigt und nachgeliefert wird vom Hauptgerät. */
@@ -1282,7 +1301,7 @@ class FeedRepository(
                 answered(it)
                 // In einem Beitrag erwähnt: Bescheid sagen (nicht doppelt, wenn es schon die Antwort auf meinen Kommentar ist).
                 if (it.quoteAuthor != myKey && Mentions.decode(it.mentions).any { m -> m.id == myKey }) {
-                    notice(Notifier.FEED_MENTION, sender, null, it.replyAuthor ?: sender, it.replyId ?: it.id, it.text)
+                    notice(Notifier.FEED_MENTION, sender, null, it.replyAuthor ?: sender, it.replyId ?: it.id, it.text, it.id)
                 }
             }
             Feeds.Incoming.RELAYED -> {
@@ -1296,7 +1315,7 @@ class FeedRepository(
                 feed.get(myKey, reply.id) ?: return null
                 val stored = store(sender, null, p, via = null, now = now) ?: return null
                 recount(reply.id)
-                if (stored.quoteAuthor == myKey) answered(stored) else notice(Notifier.FEED_COMMENT, sender, null, myKey, reply.id, stored.text)
+                if (stored.quoteAuthor == myKey) answered(stored) else notice(Notifier.FEED_COMMENT, sender, null, myKey, reply.id, stored.text, stored.id)
                 // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen.
                 if (identities.local.isPrimary && stored.auth != null) relay(sender, p)
                 stored
@@ -1307,11 +1326,11 @@ class FeedRepository(
     /** [comment] antwortet auf einen meiner Kommentare: Bescheid sagen (er hängt am Beitrag, dorthin führt der Hinweis). */
     private suspend fun answered(comment: FeedPostEntity) {
         if (comment.quoteAuthor != myKey || comment.authorKey == myKey) return
-        notice(Notifier.FEED_ANSWER, comment.authorKey, comment.authorName, comment.replyAuthor, comment.replyId, comment.text)
+        notice(Notifier.FEED_ANSWER, comment.authorKey, comment.authorName, comment.replyAuthor, comment.replyId, comment.text, comment.id)
     }
 
     /** Hinweis an den Nutzer – nie für Ausgeblendete, und ein Fehler dabei stört den Empfang nicht. */
-    private suspend fun notice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?) {
+    private suspend fun notice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, itemId: String? = null) {
         if (feed.person(actor)?.muted == true) return
         val p = _prefs.value
         val wanted = when (kind) {
@@ -1323,7 +1342,7 @@ class FeedRepository(
         if (!wanted) return
         // Reaktionen auf denselben Beitrag fassen sich zusammen: „Anna und 2 weitere …“ (eine Benachrichtigung je Beitrag).
         val others = if (kind == Notifier.FEED_REACTION && postId != null) (feed.countLikes(postId) - 1).coerceAtLeast(0) else 0
-        runCatching { notify(kind, actor, name, postAuthor, postId, text, others) }.onFailure { Log.w(TAG, "Feed-Hinweis", it) }
+        runCatching { notify(kind, actor, name, postAuthor, postId, text, others, itemId) }.onFailure { Log.w(TAG, "Feed-Hinweis", it) }
     }
 
     /** Kommentar von [sender] unter einem meiner Beiträge an meine Follower weiterreichen. */

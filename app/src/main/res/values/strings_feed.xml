@@ -183,4 +183,6 @@
     <string name="feed_photo_full_loading">Loading full quality</string>
     <string name="feed_photo_full_pending">Full quality not loaded yet – open the photo to load it</string>
     <string name="feed_photo_hd">HD</string>
+    <string name="feed_notif_gone">This post no longer exists</string>
+    <string name="feed_notif_replied">Reply sent</string>
 </resources>

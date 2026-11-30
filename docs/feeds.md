@@ -505,6 +505,14 @@ Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie
 „… folgt dir jetzt“ kommt nur, wenn ein Fremder folgt: Gespeicherte Kontakte folgen einander von selbst, dafür gibt es
 keinen Hinweis (auch nicht am Computer und im Web). Eine Folge-Anfrage („… möchte dir folgen“) meldet sich immer.
 
+Kommentar, Antwort und Erwähnung tragen am Handy zwei Knöpfe: **Gefällt mir** setzt ❤️ auf den Kommentar bzw. Beitrag (eine
+eigene Reaktion, die es schon gibt, bleibt) und nimmt die Benachrichtigung weg; **Antworten** schreibt direkt aus der
+Benachrichtigung – unter einem Kommentar als Antwort an ihn, unter einem Beitrag als Kommentar. Danach steht kurz „Antwort
+gesendet“ da (Android hält eine Benachrichtigung nach einer Direktantwort fest, bis die App sie ersetzt). Die App verbindet sich
+dafür kurz, auch wenn sie zu ist (`NotificationActionReceiver`, `FeedRepository.likeFromNotice`/`answerFromNotice`). Fassen
+sich mehrere Kommentare unter demselben Beitrag zu einer Benachrichtigung zusammen, gelten die Knöpfe dem neuesten. Mit
+verborgenen Inhalten (App-Sperre) gibt es keine Knöpfe.
+
 ## Daten (DB 59)
 
 | Tabelle | Inhalt |

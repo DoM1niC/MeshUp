@@ -49,6 +49,35 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 }
                 return
             }
+            // Feed (Notifier.notifyFeed): auf einen Kommentar bzw. eine Erwähnung reagieren oder antworten – danach ist sie weg.
+            ACTION_FEED_LIKE, ACTION_FEED_REPLY -> {
+                val author = intent.getStringExtra(Notifier.EXTRA_FEED_AUTHOR) ?: return
+                val item = intent.getStringExtra(Notifier.EXTRA_FEED_POST) ?: return
+                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
+                val pending = goAsync()
+                container.appScope.launch {
+                    try {
+                        val done = runCatching {
+                            if (intent.action == ACTION_FEED_LIKE) container.feeds.likeFromNotice(author, item)
+                            else !text.isNullOrBlank() && container.feeds.answerFromNotice(author, item, text)
+                        }.getOrDefault(false)
+                        val id = intent.getIntExtra(Notifier.EXTRA_NOTIFICATION_ID, 0)
+                        if (intent.action == ACTION_FEED_REPLY) container.notifier.feedReplied(id, text, done) else container.notifier.cancel(id)
+                        if (done) {
+                            // Die App ist zu: kurz verbinden wie bei einer Antwort im Chat, sonst bliebe es bis zum nächsten Öffnen liegen.
+                            container.controller.onScheduledSend()
+                            delay(FEED_WAIT_MS)
+                        } else if (intent.action == ACTION_FEED_LIKE) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                android.widget.Toast.makeText(context, eu.threedns.meshup.util.Strings.get(eu.threedns.meshup.R.string.feed_notif_gone), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
+                return
+            }
             ACTION_DISMISSED -> {
                 // Weggewischt: Zusammenfassung anpassen (die letzte offene steht dann wieder allein). Wird
                 // die ganze Gruppe weggewischt, entfernt die Systemoberfläche die Benachrichtigungen einzeln
@@ -124,6 +153,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_HANG_UP = "eu.threedns.meshup.HANG_UP"
         const val ACTION_DISMISSED = "eu.threedns.meshup.NOTIFICATION_DISMISSED"
         const val ACTION_CANCEL_PREPARATION = "eu.threedns.meshup.CANCEL_PREPARATION"
+        const val ACTION_FEED_LIKE = "eu.threedns.meshup.FEED_LIKE"
+        const val ACTION_FEED_REPLY = "eu.threedns.meshup.FEED_REPLY"
+        /** So lange hält der Empfänger die App nach „Gefällt mir“/„Antworten“ am Feed wach, damit es rausgeht. */
+        const val FEED_WAIT_MS = 4_000L
         const val ACTION_ACCEPT_INVITE = "eu.threedns.meshup.ACCEPT_INVITE"
         const val ACTION_DECLINE_INVITE = "eu.threedns.meshup.DECLINE_INVITE"
     }

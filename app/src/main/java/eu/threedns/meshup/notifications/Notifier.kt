@@ -1260,9 +1260,10 @@ class Notifier(
      * Feed (docs/feeds.md): neuer Follower, Kommentar bzw. Antwort oder Reaktion – „Anna folgt dir jetzt“, „Anna hat kommentiert“
      * mit dem Text, „Anna reagiert mit 👍“. Antippen öffnet den Beitrag ([postId] von [postAuthor]) bzw. ohne Beitrag den Feed von
      * [actor]. Eigener Kanal „Feed“ (mittlere Wichtigkeit). Je Beitrag und Art eine Benachrichtigung; mit verborgenen Inhalten
-     * ohne Namen und Text.
+     * ohne Namen und Text. Kommentar, Antwort und Erwähnung ([itemId] von [actor]) tragen „Gefällt mir“ und „Antworten“ –
+     * nicht mit verborgenen Inhalten (App-Sperre).
      */
-    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0) {
+    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0, itemId: String? = null) {
         val s = settings.settings.value
         if (!s.notifications || !canPost()) return
         // Für den Fall, dass die Kanäle vor diesem Stand angelegt wurden: nachholen (in der Gruppe „Nachrichten“).
@@ -1301,7 +1302,51 @@ class Notifier(
         if (!hidden) {
             if (kind != FEED_FOLLOW && kind != FEED_REQUEST && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
             builder.setLargeIcon(AvatarBitmaps.person(who, actor, contact?.avatarPath))
+            if (itemId != null && (kind == FEED_COMMENT || kind == FEED_ANSWER || kind == FEED_MENTION)) {
+                fun action(name: String, request: Int, flags: Int) = PendingIntent.getBroadcast(
+                    context,
+                    request,
+                    Intent(context, NotificationActionReceiver::class.java)
+                        .setAction(name)
+                        .putExtra(EXTRA_FEED_AUTHOR, actor)
+                        .putExtra(EXTRA_FEED_POST, itemId)
+                        .putExtra(EXTRA_NOTIFICATION_ID, id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or flags,
+                )
+                builder.addAction(
+                    NotificationCompat.Action.Builder(0, Strings.get(R.string.feed_like), action(NotificationActionReceiver.ACTION_FEED_LIKE, id + 1, PendingIntent.FLAG_IMMUTABLE))
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP)
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+                builder.addAction(
+                    NotificationCompat.Action.Builder(R.drawable.ic_reply, Strings.get(R.string.notif_action_reply), action(NotificationActionReceiver.ACTION_FEED_REPLY, id, PendingIntent.FLAG_MUTABLE))
+                        .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Strings.get(R.string.feed_comment_hint)).build())
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+            }
         }
+        post(id, builder.build())
+    }
+
+    /**
+     * Nach „Antworten“ an einer Feed-Benachrichtigung: Android hält sie nach einer Direktantwort fest (ein bloßes Entfernen
+     * bliebe ohne Wirkung, sie stünde mit drehendem Kreis da) – also still durch „Antwort gesendet“ mit dem eigenen Text
+     * ersetzen, ohne Knöpfe; nach kurzer Zeit verschwindet sie von selbst. [sent] = false: Den Beitrag gibt es nicht mehr.
+     */
+    fun feedReplied(id: Int, text: String?, sent: Boolean) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(Strings.get(if (sent) R.string.feed_notif_replied else R.string.feed_notif_gone))
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(FEED_REPLIED_MS)
+        if (sent && !text.isNullOrBlank() && !settings.settings.value.hideNotificationContent) builder.setContentText(text.take(200))
         post(id, builder.build())
     }
 
@@ -1876,6 +1921,8 @@ class Notifier(
         const val FEED_REACTION = 3
         const val FEED_MENTION = 4
         const val FEED_REQUEST = 5
+        /** So lange steht „Antwort gesendet“ ([feedReplied]) noch da. */
+        const val FEED_REPLIED_MS = 4_000L
 
         /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
         const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"
