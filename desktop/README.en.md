@@ -248,7 +248,18 @@ What works:
   trimStartMs, trimEndMs}`, `scheduled` (also listed by `author` for your own account, with `exactAlarms`),
   `cancelScheduled`/`postScheduled` `{scheduled}`; `send` takes `poll` `{options, days}`; `prefs`/`setPrefs` know
   `hqPhotos`; photos carry `full` `{ready, size}`, fetched via “fileInfo”/“fileChunk”/“download” with `feed` and `photo`
-  (index). Not on the computer: editing a scheduled post afterwards (not in the app either), who voted for what. E2E:
+  (index). **From level 66**, what the app gained since: **multiple-choice polls** (square boxes, every option toggles
+  on its own, shares relative to everyone who voted, “N people voted”; a “Multiple choice” switch when composing or
+  scheduling), **ending your own poll early** (⋮ → “End poll”, with confirmation), **“View votes”** (⋮ or a click on
+  the vote count: the names per option – author only) and **editing scheduled posts** (“Edit” in the “Scheduled” list:
+  text, mentions, poll, time; the copies of the photos or video on the phone stay, are removed or are replaced by new
+  files – removing single photos is app-only). Phones at level 65: none of this (phonecompat.js `feedPollMulti`,
+  `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`). Protocol: `poll` adds `multi`, `myVotes`, `voters`, `closedAt`,
+  `own`; `vote` takes `options` (the whole vote; `option` still works); `endPoll` `{post}`, `voters` `{post}`,
+  `editScheduled` `{scheduled, text, at, mentions, poll, media: "keep" | "none", uploads}`; the “feed” event also fires
+  when a feed file finished loading on the phone (`feedFileReady`). **Large files:** whatever the card doesn't load by
+  itself (a high-quality photo over 8 MB, a video over 20 MB, a photo whose full file the phone doesn't have yet)
+  carries a button with the size or the “HD” mark – a click loads it into the card with progress. E2E:
   `tools/feed-e2e.js`, in the browser `tools/feed-web-e2e.js`
 - **Search in the communities** (overview without a new level; from feature level 57 of the phone, feature `communitySearch`, also
   groups not joined and messages only from community chats): search field and chips “All”, “Unread”, “MeshUp” and one per

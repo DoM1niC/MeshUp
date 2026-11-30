@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test: Feed am Computer (Funktionsstufen 62 bis 65, feed.js), ohne echtes Handy. Startet MeshUp unsichtbar und koppelt
+ * Ende-zu-Ende-Test: Feed am Computer (Funktionsstufen 62 bis 66, feed.js), ohne echtes Handy. Startet MeshUp unsichtbar und koppelt
  * ein simuliertes Handy (phone-sim.js) mit dem Beispiel-Feed (DemoFeed). Geprüft wird über das DevTools-Protokoll:
  *
  *  - Leiste links: „Feed“ nach „Status“, Punkt bei neuen Beiträgen; die Zeitleiste meldet „angesehen“,
@@ -24,6 +24,11 @@
  *    und beim Verfassen, „Später posten“ (Schnellwahl, Datum und Uhrzeit) mit der Liste „Geplant“ im eigenen Feed („Jetzt
  *    posten“, „Löschen“), Fotos in hoher Qualität (Schalter, volle Datei in Karte und Vollbild, „Vorschau“ solange sie am
  *    Handy lädt); mit Stufe 64 nichts davon,
+ *  - Stufe 66: Mehrfachauswahl (eckige Kästchen, „N Personen haben abgestimmt“, Anteile an den Abstimmenden, Schalter beim
+ *    Verfassen), „Stimmen ansehen“ und „Umfrage beenden“ an der eigenen Umfrage, geplanten Beitrag bearbeiten (Text,
+ *    Umfrage, Zeitpunkt; Kopien am Handy behalten, entfernen, durch eine neue Datei ersetzen), große Dateien auf Klick mit
+ *    Fortschritt (Foto über 8 MB, Video über 20 MB, Foto, das das Handy noch nicht hat); mit Stufe 65 nichts von den
+ *    ersten dreien,
  *  - mit älterer Handy-App (Stufe 62) nichts davon; mit Stufe 61 die Leiste gesperrt und im Chat Link und Linkvorschau wie bisher.
  *
  *   node tools/feed-e2e.js [--dir <absoluter Datenordner>] [--port 47562] [--debug-port 9562] [--shots <Ordner>]
@@ -169,13 +174,13 @@ async function main() {
       secret: link.secret,
       name: 'Simuliertes Handy',
       handler: demo,
-      features: { calls: 1, api: 65, appVersion: '0.1.sim' },
+      features: { calls: 1, api: 66, appVersion: '0.1.sim' },
     });
     page = await Page.open(debugPort);
     await page.send('Runtime.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await waitFor('verbunden', () => page.eval('S.app?.connected === true'), 15000);
-    check('Handy meldet Stufe 65', (await page.eval('S.app?.phoneApi')) === 65, String(await page.eval('S.app?.phoneApi')));
+    check('Handy meldet Stufe 66', (await page.eval('S.app?.phoneApi')) === 66, String(await page.eval('S.app?.phoneApi')));
     await waitFor('Chatliste', () => page.eval(`!!document.querySelector('#chat-list [data-chat="aa11"]')`), 8000);
     const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
     const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
@@ -643,7 +648,7 @@ async function main() {
     await waitFor('Dialog', () => has('.overlay:not(.leaving) .dialog.feed-policy .feed-choice[data-policy=contacts]'), 3000);
     check('Stufe 62: nur „Alle“ und „Nur meine Kontakte“', (await page.eval("document.querySelectorAll('.overlay:not(.leaving) .dialog.feed-policy .feed-choice').length")) === 2);
     await click('.overlay:not(.leaving) .dialog.feed-policy .buttons button');
-    await page.eval("S.app.phoneApi = 65; true");
+    await page.eval("S.app.phoneApi = 66; true");
 
     // ------------------------------------------------------------ Stufe 64
     const toastText = () => page.eval("document.getElementById('toast')?.textContent || ''");
@@ -836,16 +841,16 @@ async function main() {
     check('Umfrage: „Umfrage“, Zahl der Stimmen und „Endet: …“', (await text(`${poll1} .feed-poll-label`)) === 'Umfrage' && /^4 Stimmen · Endet: \S/.test(await text(`${poll1} .feed-poll-foot`)), await text(`${poll1} .feed-poll-foot`));
     check('Umfrage: die Frage ist der Text des Beitrags darüber', (await text(`${poll1} .feed-text`)) === 'Grillen am Samstag?');
     await click(`${poll1} .poll-opt[data-option="1"]`);
-    await waitFor('Stimme', async () => last('vote')?.option === 1 && (await pollRows(poll1)) === 'Ja/40 %/2/0/0/40%|Nein/40 %/2/1/0/40%|Vielleicht/20 %/1/0/0/20%', 5000);
+    await waitFor('Stimme', async () => JSON.stringify(last('vote')?.options) === '[1]' && (await pollRows(poll1)) === 'Ja/40 %/2/0/0/40%|Nein/40 %/2/1/0/40%|Vielleicht/20 %/1/0/0/20%', 5000);
     check('Abstimmen: „vote“ ans Handy, die eigene Wahl ist hervorgehoben und mitgezählt', last('vote').author === LUCAS && last('vote').post === 'poll1' && /^5 Stimmen/.test(await text(`${poll1} .feed-poll-foot`)) && (await has(`${poll1} .poll-opt.mine .poll-mark svg`)));
     check('Ein Klick in die Umfrage öffnet nicht den Beitrag', (await page.eval('FEED.stack.length')) === 0);
     await click(`${poll1} .poll-opt[data-option="0"]`);
-    await waitFor('andere Antwort', async () => last('vote')?.option === 0 && (await pollRows(poll1)) === 'Ja/60 %/3/1/0/60%|Nein/20 %/1/0/0/20%|Vielleicht/20 %/1/0/0/20%', 5000);
+    await waitFor('andere Antwort', async () => JSON.stringify(last('vote')?.options) === '[0]' && (await pollRows(poll1)) === 'Ja/60 %/3/1/0/60%|Nein/20 %/1/0/0/20%|Vielleicht/20 %/1/0/0/20%', 5000);
     check('Ändern: eine andere Antwort ersetzt die bisherige', /^5 Stimmen/.test(await text(`${poll1} .feed-poll-foot`)));
     await page.shot(shots, '21-umfrage');
     await click(`${poll1} .poll-opt[data-option="0"]`);
-    await waitFor('zurückgenommen', async () => last('vote')?.option === null && (await pollRows(poll1)) === 'Ja/50 %/2/0/0/50%|Nein/25 %/1/0/0/25%|Vielleicht/25 %/1/0/0/25%', 5000);
-    check('Zurücknehmen: dieselbe Antwort noch einmal – „vote“ mit option null', /^4 Stimmen/.test(await text(`${poll1} .feed-poll-foot`)) && !(await has(`${poll1} .poll-opt.mine`)));
+    await waitFor('zurückgenommen', async () => JSON.stringify(last('vote')?.options) === '[]' && (await pollRows(poll1)) === 'Ja/50 %/2/0/0/50%|Nein/25 %/1/0/0/25%|Vielleicht/25 %/1/0/0/25%', 5000);
+    check('Zurücknehmen: dieselbe Antwort noch einmal – „vote“ mit leerer Stimme', /^4 Stimmen/.test(await text(`${poll1} .feed-poll-foot`)) && !(await has(`${poll1} .poll-opt.mine`)));
     // Geteiltes Abbild: trägt die Umfrage, die Stimme daran gilt dem Original.
     const pollBoost = await page.eval(`feedRpc('boost', { author: '${LUCAS}', post: 'poll1' }).then((r) => r.post)`);
     await waitFor('Abbild mit Umfrage', () => has(`${card(ME, pollBoost)} .feed-poll`), 6000);
@@ -939,7 +944,7 @@ async function main() {
     await waitFor('Liste „Geplant“', () => page.eval("document.querySelectorAll('#feed-list .feed-scheduled .feed-scheduled-row').length === 2"), 6000);
     const plannedRows = () => page.eval("[...document.querySelectorAll('#feed-list .feed-scheduled-row')].map((r) => [r.querySelector('.feed-scheduled-when').textContent, r.querySelector('.feed-scheduled-text')?.textContent || '', r.querySelector('.feed-scheduled-parts')?.textContent || '', r.querySelector('.feed-scheduled-thumb') ? 1 : 0, [...r.querySelectorAll('.feed-scheduled-actions button')].map((b) => b.textContent).join('+')].join('/'))");
     const rows = await plannedRows();
-    check('Geplant: der nächste zuerst, mit Zeit, Text, Anhang, „Löschen“ und „Jetzt posten“', rows.length === 2 && /^Wird gepostet: (heute|morgen), \d/.test(rows[0]) && /\/In einer Stunde\?\/Umfrage\/0\/Löschen\+Jetzt posten$/.test(rows[0]) && /^Wird gepostet: \d/.test(rows[1]) && /\/Geplant vom Computer\/Foto\/1\/Löschen\+Jetzt posten$/.test(rows[1]) && (await text('#feed-list .feed-scheduled .list-label')) === 'Geplant', rows.join(' || '));
+    check('Geplant: der nächste zuerst, mit Zeit, Text, Anhang, „Löschen“, „Bearbeiten“ und „Jetzt posten“', rows.length === 2 && /^Wird gepostet: (heute|morgen), \d/.test(rows[0]) && /\/In einer Stunde\?\/Umfrage\/0\/Löschen\+Bearbeiten\+Jetzt posten$/.test(rows[0]) && /^Wird gepostet: \d/.test(rows[1]) && /\/Geplant vom Computer\/Foto\/1\/Löschen\+Bearbeiten\+Jetzt posten$/.test(rows[1]) && (await text('#feed-list .feed-scheduled .list-label')) === 'Geplant', rows.join(' || '));
     await waitFor('Vorschaubild', () => has('#feed-list .feed-scheduled-thumb img'), 6000);
     check('Geplant: Vorschaubild des Fotos kommt per „feedMedia“', true);
     await page.shot(shots, '24-geplant');
@@ -992,15 +997,15 @@ async function main() {
     const hqPost = await waitFor('Beitrag am Handy', () => feed.posts.find((x) => x.text === 'In hoher Qualität vom Computer'), 4000);
     check('Posten mit Schalter an: dieselbe Anfrage „send“ – das Handy legt die volle Datei an', Object.keys(last('send')).filter((k) => !['t', 'id', 'action'].includes(k)).sort().join() === 'text,uploads' && feed.photos.has(`${ME}/${hqPost.id}#0`));
     await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${card(ME, hqPost.id)} .feed-tile'); const i = t?.querySelector('img'); return !!i && t.dataset.full === '1' && i.naturalWidth === 200; })()`), 10000);
-    check('Karte: zeigt die volle Datei (über „fileInfo“/„fileChunk“ mit feed + photo), kein „Vorschau“', !(await has(`${card(ME, hqPost.id)} .feed-hq-pending`)));
+    check('Karte: zeigt die volle Datei (über „fileInfo“/„fileChunk“ mit feed + photo), keine Marke „HD“', !(await has(`${card(ME, hqPost.id)} .feed-load`)));
     // Fremdes Foto, dessen Datei am Handy noch lädt: Vorschau mit dezentem Hinweis; das Vollbild stößt das Laden an.
     feed.images.set('feed_hq1-0123456789ab.jpg', demoPng(80, 60, [10, 120, 200]));
     feed.addHqPhoto(LUCAS, 'hq1', 0, demoPng(400, 300, [10, 120, 200]), false);
     feed.arrive({ author: LUCAS, id: 'hq1', text: 'Panorama in hoher Qualität', images: [{ id: 'feed_hq1-0123456789ab.jpg', w: 800, h: 600 }] });
     const hqTile = `${card(LUCAS, 'hq1')} .feed-tile`;
     await waitFor('Vorschau in der Karte', () => page.eval(`document.querySelector('${hqTile} img')?.naturalWidth === 80`), 8000);
-    const pending = await page.eval(`(() => { const t = document.querySelector('${hqTile}'); const b = t.querySelector('.feed-hq-pending'); return [b?.textContent, b?.title, t.dataset.full || '', t.dataset.pending || '']; })()`);
-    check('Datei lädt am Handy noch: Vorschau mit „Vorschau“ an der Kachel', pending[0] === 'Vorschau' && /volle[rn]? Qualität lädt am Handy noch/.test(pending[1]) && pending[2] === '' && pending[3] === '1', JSON.stringify(pending));
+    const pending = await page.eval(`(() => { const t = document.querySelector('${hqTile}'); const b = t.parentElement.querySelector(':scope > .feed-load'); return [b?.querySelector('.feed-load-label').textContent, b?.title, t.dataset.full || '', t.dataset.pending || '']; })()`);
+    check('Datei am Handy noch nicht da: Vorschau mit der Marke „HD“ (wie in der App) an der Kachel', pending[0] === 'HD' && /Volle Qualität noch nicht geladen/.test(pending[1]) && pending[2] === '' && pending[3] === '1', JSON.stringify(pending));
     await page.shot(shots, '26-foto-vorschau');
     await click(hqTile);
     await waitFor('Vollbild mit Vorschau', () => page.eval("document.querySelector('.viewer .feed-photo-view img')?.naturalWidth === 80"), 8000);
@@ -1012,9 +1017,256 @@ async function main() {
     check('Vollbild: sobald das Handy die Datei hat, die volle Datei – der Hinweis ist weg', true);
     await escape();
     await waitFor('Vollbild zu', async () => !(await has('.viewer')), 3000);
-    await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${hqTile}'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 400 && !t.querySelector('.feed-hq-pending'); })()`), 10000);
-    check('Karte: nach dem Ereignis „feed“ die volle Datei, „Vorschau“ ist weg', true);
+    await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${hqTile}'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 400 && !t.parentElement.querySelector('.feed-load'); })()`), 10000);
+    check('Karte: nach dem Ereignis „feed“ die volle Datei, die Marke „HD“ ist weg', true);
     await page.eval("feedRpc('setPrefs', { hqPhotos: false }).then(() => true)");
+
+    // ---------------------------------------------------------------- Stufe 66: Mehrfachauswahl
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline'), 5000);
+    feed.arrive({ author: LUCAS, id: 'poll3', text: 'Was bringt ihr mit?', poll: { options: ['Salat', 'Brot', 'Getränke'], counts: [2, 1, 0], endsAt: 0, myVote: -1, multi: true, voters: 2 } });
+    const poll3 = card(LUCAS, 'poll3');
+    await waitFor('Mehrfachauswahl', () => has(`${poll3} .feed-poll.multi`), 6000);
+    const multiLook = await page.eval(`(() => { const c = document.querySelector('${poll3}'); const o = c.querySelector('.poll-opt'); const single = document.querySelector('#feed-list .feed-poll:not(.multi) .poll-opt'); return [c.querySelector('.feed-poll-label').textContent, c.querySelector('.feed-poll-foot').textContent, o.getAttribute('role'), o.getAttribute('aria-checked'), getComputedStyle(o.querySelector('.poll-mark')).borderTopLeftRadius, getComputedStyle(single.querySelector('.poll-mark')).borderTopLeftRadius, single.getAttribute('role')]; })()`);
+    check('Mehrfachauswahl: „Umfrage · Mehrfachauswahl“, eckige Kästchen statt runder Knöpfe, „2 Personen haben abgestimmt“', multiLook[0] === 'Umfrage · Mehrfachauswahl' && multiLook[1] === '2 Personen haben abgestimmt' && multiLook[2] === 'checkbox' && multiLook[3] === 'false' && multiLook[4] === '6px' && multiLook[5] === '50%' && multiLook[6] === null, JSON.stringify(multiLook));
+    check('Mehrfachauswahl: Anteile bezogen auf die Abstimmenden, nicht auf die Summe der Kreuze', (await pollRows(poll3)) === 'Salat/100 %/2/0/0/100%|Brot/50 %/1/0/0/50%|Getränke/0 %/0/0/0/0%', await pollRows(poll3));
+    await click(`${poll3} .poll-opt[data-option="1"]`);
+    await waitFor('erste Antwort', async () => JSON.stringify(last('vote')?.options) === '[1]' && (await pollRows(poll3)) === 'Salat/67 %/2/0/0/67%|Brot/67 %/2/1/0/67%|Getränke/0 %/0/0/0/0%', 5000);
+    await click(`${poll3} .poll-opt[data-option="2"]`);
+    await waitFor('zweite Antwort', async () => JSON.stringify(last('vote')?.options) === '[1,2]' && (await pollRows(poll3)) === 'Salat/67 %/2/0/0/67%|Brot/67 %/2/1/0/67%|Getränke/33 %/1/1/0/33%', 5000);
+    check('Mehrere Antworten: jede schaltet für sich um – „vote“ mit options (die ganze Stimme), wer abstimmt, zählt einmal', (await text(`${poll3} .feed-poll-foot`)) === '3 Personen haben abgestimmt' && last('vote').option === undefined && (await page.eval(`document.querySelectorAll('${poll3} .poll-opt[aria-checked="true"]').length`)) === 2);
+    await page.shot(shots, '27-mehrfachauswahl');
+    await click(`${poll3} .poll-opt[data-option="1"]`);
+    await waitFor('eine wieder weg', async () => JSON.stringify(last('vote')?.options) === '[2]' && (await pollRows(poll3)) === 'Salat/67 %/2/0/0/67%|Brot/33 %/1/0/0/33%|Getränke/33 %/1/1/0/33%', 5000);
+    await click(`${poll3} .poll-opt[data-option="2"]`);
+    await waitFor('zurückgenommen', async () => JSON.stringify(last('vote')?.options) === '[]' && (await text(`${poll3} .feed-poll-foot`)) === '2 Personen haben abgestimmt', 5000);
+    check('Die letzte Antwort abwählen nimmt die Stimme zurück („vote“ mit leerer Liste)', (await pollRows(poll3)) === 'Salat/100 %/2/0/0/100%|Brot/50 %/1/0/0/50%|Getränke/0 %/0/0/0/0%', await pollRows(poll3));
+
+    // Beim Verfassen: Schalter „Mehrfachauswahl“.
+    await click('.side-head .feed-new');
+    await waitFor('Dialog', () => has(composeBox), 3000);
+    await typeInto(`${composeBox} .feed-compose-text`, 'Wann passt es euch?');
+    await click(`${composeBox} .feed-add-poll`);
+    await waitFor('Schalter', () => has(`${composeBox} .feed-poll-multi input`), 3000);
+    const multiRow = await page.eval(`(() => { const r = document.querySelector('${composeBox} .feed-poll-multi'); return [r.querySelector('.set-title').textContent, r.querySelector('.set-sub').textContent, r.querySelector('input').checked]; })()`);
+    check('Umfrage im Dialog: Schalter „Mehrfachauswahl“ (aus)', multiRow[0] === 'Mehrfachauswahl' && multiRow[1] === 'Es dürfen mehrere Antworten gewählt werden.' && multiRow[2] === false, JSON.stringify(multiRow));
+    await pollField(0, 'Freitag');
+    await pollField(1, 'Samstag');
+    await click(`${composeBox} .feed-poll-multi input`);
+    await click(`${composeBox} .feed-poll-duration button[data-days="3"]`);
+    check('Der Schalter bleibt an, wenn die Laufzeit wechselt', (await page.eval(`document.querySelector('${composeBox} .feed-poll-multi input').checked`)) === true);
+    await page.shot(shots, '28-mehrfachauswahl-verfassen');
+    await click(`${composeBox} .feed-post`);
+    await waitFor('gepostet', () => last('send')?.text === 'Wann passt es euch?', 5000);
+    check('Posten: „send“ mit poll {options, days, multi: true}', JSON.stringify(last('send').poll) === JSON.stringify({ options: ['Freitag', 'Samstag'], days: 3, multi: true }), JSON.stringify(last('send').poll));
+    await waitFor('Dialog zu', async () => !(await has(composeBox)), 4000);
+    const multiOwn = feed.posts.find((x) => x.text === 'Wann passt es euch?');
+    const own66 = card(ME, multiOwn.id);
+    await waitFor('eigene Umfrage', () => has(`${own66} .feed-poll.multi`), 6000);
+
+    // ---------------------------------------------------------------- Stufe 66: Stimmen ansehen und Umfrage beenden (nur der Verfasser)
+    const ownMenu66 = await menuOf(own66);
+    check('Eigene Umfrage: „Stimmen ansehen“ und „Umfrage beenden“ im Menü – an einer fremden nicht', /\|Stimmen ansehen\|Umfrage beenden\|/.test(ownMenu66) && !/Stimmen ansehen|Umfrage beenden/.test(await menuOf(poll3)), ownMenu66);
+    check('Ohne Stimmen ist die Zeile mit der Zahl kein Knopf', !(await has(`${own66} .feed-poll-votes`)) && /^0 Personen haben abgestimmt · Endet: /.test(await text(`${own66} .feed-poll-foot`)));
+    feed.voteArrived(multiOwn.id, LUCAS, [0, 1]);
+    feed.voteArrived(multiOwn.id, STEVEN, [1]);
+    await waitFor('Stimmen', async () => /^2 Personen haben abgestimmt/.test((await text(`${own66} .feed-poll-votes`)) || ''), 6000);
+    check('Stimmen treffen ein: Stand in der Karte, die Zahl der Stimmen wird zum Knopf', (await pollRows(own66)) === 'Freitag/50 %/1/0/0/50%|Samstag/100 %/2/0/0/100%', await pollRows(own66));
+    await click(`${own66} .feed-poll-votes`);
+    await waitFor('Dialog „Stimmen ansehen“', () => has('.overlay.feed-voters-overlay .feed-voter-row'), 5000);
+    const votersShown = await page.eval("(() => { const d = document.querySelector('.overlay.feed-voters-overlay .dialog'); return [d.querySelector('h3').textContent, [...d.querySelectorAll('.feed-voters-option, .feed-voter-row')].map((e) => (e.classList.contains('feed-voters-option') ? '#' + e.textContent : e.querySelector('.feed-row-name').textContent)).join('|')]; })()");
+    check('Stimmen ansehen: je Antwort die Namen („voters“ ans Handy), neueste Stimme zuerst', votersShown[0] === 'Stimmen ansehen' && votersShown[1] === '#Freitag · 1|Lucas Brandt|#Samstag · 2|Steven Burghardt|Lucas Brandt' && last('voters').post === multiOwn.id, JSON.stringify(votersShown));
+    check('Ein Klick auf die Zahl öffnet nicht den Beitrag', (await page.eval('FEED.stack.length')) === 0);
+    await page.shot(shots, '29-stimmen-ansehen');
+    await click('.overlay.feed-voters-overlay .feed-voter-row');
+    await waitFor('Feed des Abstimmenden', async () => (await has('#feed-list.feed-profile .feed-hero')) && /Lucas Brandt/.test((await text('.feed-hero h2')) || ''), 5000);
+    check('Stimmen ansehen: ein Klick auf den Namen öffnet dessen Feed, der Dialog ist zu', !(await has('.overlay.feed-voters-overlay:not(.leaving)')));
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has(own66), 5000);
+    await click(`${own66} .feed-more`);
+    await menuItem('Stimmen ansehen');
+    await waitFor('Dialog aus dem Menü', () => has('.overlay.feed-voters-overlay .feed-voter-row'), 5000);
+    await escape();
+    await waitFor('Dialog zu', async () => !(await has('.overlay:not(.leaving)')), 3000);
+    await click(`${own66} .feed-more`);
+    await menuItem('Umfrage beenden');
+    await waitFor('Rückfrage', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog h3')?.textContent === 'Umfrage beenden?'"), 3000);
+    check('Umfrage beenden: Rückfrage mit den Folgen – noch nichts ans Handy', /wird zum Endstand/.test(await text('.overlay:not(.leaving) .dialog p')) && (await page.eval("document.querySelector('.overlay:not(.leaving) .dialog .buttons button:last-child').textContent")) === 'Umfrage beenden' && count('endPoll') === 0);
+    await page.shot(shots, '30-umfrage-beenden');
+    await confirm();
+    await waitFor('beendet', async () => last('endPoll')?.post === multiOwn.id && (await has(`${own66} .feed-poll.ended`)), 5000);
+    const endedMenu = await menuOf(own66);
+    check('Vorzeitig beendet: „Umfrage beendet“, Zeilen gesperrt, kein „Endet“, der Stand bleibt; „Stimmen ansehen“ bleibt, „Umfrage beenden“ ist weg', (await text(`${own66} .feed-poll-label`)) === 'Umfrage beendet' && (await pollRows(own66)) === 'Freitag/50 %/1/0/1/50%|Samstag/100 %/2/0/1/100%' && (await text(`${own66} .feed-poll-votes`)) === '2 Personen haben abgestimmt' && /Stimmen ansehen/.test(endedMenu) && !/Umfrage beenden/.test(endedMenu) && feed.posts.find((x) => x.id === multiOwn.id).poll.closedAt > 0, endedMenu);
+
+    // ---------------------------------------------------------------- Stufe 66: geplanten Beitrag bearbeiten
+    feed.uploads.set('upload-e2e-plan', { name: 'plan.png', bytes: Buffer.from(png, 'base64') });
+    const editAt = Date.now() + 3 * 3600000;
+    const planId = feed.handle({ action: 'schedule', text: 'Geplant, wird bearbeitet', at: editAt, uploads: [{ upload: 'upload-e2e-plan' }] }).scheduled;
+    await page.eval(`openFeedProfile('${ME}'); true`);
+    const planRow = (id) => `#feed-list .feed-scheduled-row[data-scheduled="${id}"]`;
+    await waitFor('Zeile', () => has(`${planRow(planId)} .feed-scheduled-edit`), 6000);
+    check('Geplant: „Bearbeiten“ zwischen „Löschen“ und „Jetzt posten“', (await page.eval(`[...document.querySelectorAll('${planRow(planId)} .feed-scheduled-actions button')].map((b) => b.textContent).join('+')`)) === 'Löschen+Bearbeiten+Jetzt posten');
+    const planBox = `${composeBox}.planned`;
+    const openPlan = async (id) => {
+      await click(`${planRow(id)} .feed-scheduled-edit`);
+      await waitFor('Dialog „Geplanten Beitrag bearbeiten“', () => has(planBox), 3000);
+    };
+    const drafts66 = count('draft');
+    await openPlan(planId);
+    const planDialog = await page.eval(`(() => { const d = document.querySelector('${planBox}'); return [d.querySelector('h3').textContent, d.querySelector('.feed-compose-text').value, d.querySelector('.feed-compose-when').textContent, d.querySelector('.feed-post').textContent, d.querySelector('.feed-post').disabled, d.querySelector('.feed-later').title, d.querySelector('.feed-draft.kept .feed-kept-label')?.textContent, d.dataset.scheduled, d.querySelector('.feed-draft.kept .feed-draft-remove')?.title]; })()`);
+    check('Bearbeiten: Dialog mit Text, Zeitpunkt und der Kachel für die Kopie am Handy („Foto“); „Speichern“ und „Zeitpunkt ändern“', planDialog[0] === 'Geplanten Beitrag bearbeiten' && planDialog[1] === 'Geplant, wird bearbeitet' && /^Wird gepostet: (heute|morgen), \d/.test(planDialog[2]) && planDialog[3] === 'Speichern' && planDialog[4] === false && planDialog[5] === 'Zeitpunkt ändern' && planDialog[6] === 'Foto' && planDialog[7] === planId && planDialog[8] === 'Fotos bzw. Video entfernen', JSON.stringify(planDialog));
+    await waitFor('Vorschaubild der Kopie', () => page.eval(`(() => { const i = document.querySelector('${planBox} .feed-draft.kept img'); return !!i && i.complete && i.naturalWidth > 0; })()`), 6000);
+    await sleep(300);
+    check('Bearbeiten fasst den Entwurf des Handys nicht an', count('draft') === drafts66 && count('saveDraft') === count('saveDraft'));
+    await page.shot(shots, '31-geplant-bearbeiten');
+    await typeInto(`${planBox} .feed-compose-text`, 'Geplant und bearbeitet');
+    await click(`${planBox} .feed-add-poll`);
+    await waitFor('Felder', () => has(`${planBox} .feed-poll-input`), 3000);
+    await pollField(0, 'Ja');
+    await pollField(1, 'Nein');
+    await click(`${planBox} .feed-poll-multi input`);
+    await click(`${planBox} .feed-post`);
+    await waitFor('gespeichert', () => last('editScheduled')?.text === 'Geplant und bearbeitet', 5000);
+    const e1 = last('editScheduled');
+    check('Speichern: „editScheduled“ an Ort und Stelle – der Zeitpunkt bleibt, die Kopien bleiben (media keep, kein Upload), Umfrage mit Mehrfachauswahl', e1.scheduled === planId && e1.at === editAt && e1.media === 'keep' && e1.uploads === undefined && JSON.stringify(e1.poll) === JSON.stringify({ options: ['Ja', 'Nein'], days: 1, multi: true }) && feed.scheduled.find((x) => x.id === planId).files.length === 1 && feed.scheduled.length === 1, JSON.stringify(e1));
+    await waitFor('Dialog zu', async () => !(await has('.overlay:not(.leaving)')), 4000);
+    check('Gespeichert: Meldung „Geplanter Beitrag gespeichert.“', (await toastText()) === 'Geplanter Beitrag gespeichert.');
+    await waitFor('Zeile zieht nach', async () => (await text(`${planRow(planId)} .feed-scheduled-text`)) === 'Geplant und bearbeitet' && (await text(`${planRow(planId)} .feed-scheduled-parts`)) === 'Foto · Umfrage', 6000);
+    // Wieder öffnen: Umfrage samt Mehrfachauswahl ist vorbelegt; unverändert schließt Escape ohne Rückfrage.
+    await openPlan(planId);
+    await waitFor('Umfrage vorbelegt', () => has(`${planBox} .feed-poll-input`), 3000);
+    const again = await page.eval(`(() => { const d = document.querySelector('${planBox}'); return [[...d.querySelectorAll('.feed-poll-input')].map((i) => i.value).join('|'), d.querySelector('.feed-poll-multi input').checked, d.querySelector('.feed-poll-duration button.on').dataset.days, d.querySelector('.feed-add-poll').getAttribute('aria-pressed')].join('/'); })()`);
+    check('Bearbeiten: Antworten, Laufzeit und „Mehrfachauswahl“ der Umfrage sind vorbelegt', again === 'Ja|Nein/true/1/true', again);
+    await escape();
+    await waitFor('zu ohne Rückfrage', async () => !(await has('.overlay:not(.leaving)')), 3000);
+    check('Unverändert: Escape schließt ohne Rückfrage, nichts geht ans Handy', count('editScheduled') === 1);
+    // Neue Datei ersetzt die Kopie am Handy: hochladen, dann ersetzt ein neuer Plan den alten.
+    await openPlan(planId);
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(bigPng)}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'neu.png', { type: 'image/png' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('neue Vorschau', () => has(`${planBox} .feed-drafts .feed-draft:not(.kept)`), 5000);
+    check('Neue Datei: ersetzt die Kopie – Kachel der Kopie weg, Hinweis', !(await has(`${planBox} .feed-draft.kept`)) && (await toastText()) === 'Die neuen Dateien ersetzen die geplanten Fotos bzw. das Video.' && (await page.eval(`document.querySelectorAll('${planBox} .feed-draft').length`)) === 1);
+    await click(`${planBox} .feed-post`);
+    await waitFor('ersetzt', () => last('editScheduled')?.uploads?.length === 1, 8000);
+    const e2 = last('editScheduled');
+    const plan2 = await waitFor('neuer Plan', () => feed.scheduled.find((x) => x.id !== planId && x.text === 'Geplant und bearbeitet'), 4000);
+    check('Speichern mit neuer Datei: hochgeladen, „editScheduled“ mit uploads – der neue Plan ersetzt den alten samt Kopien', e2.scheduled === planId && e2.at === editAt && e2.media === undefined && feed.scheduled.length === 1 && plan2.files.length === 1 && plan2.files[0].bytes.length === Buffer.from(bigPng, 'base64').length && plan2.poll?.multi === true, JSON.stringify({ ...e2, uploads: e2.uploads.length }));
+    await waitFor('Dialog zu', async () => !(await has('.overlay:not(.leaving)')), 4000);
+    await waitFor('neue Zeile', () => has(`${planRow(plan2.id)} .feed-scheduled-edit`), 6000);
+    // Medien entfernen und über die Uhr einen neuen Zeitpunkt wählen.
+    await openPlan(plan2.id);
+    await click(`${planBox} .feed-draft.kept .feed-draft-remove`);
+    check('„Entfernen“ an der Kachel: keine Medien mehr im Dialog', !(await has(`${planBox} .feed-draft`)));
+    await escape();
+    await waitFor('Rückfrage', () => page.eval("[...document.querySelectorAll('.overlay:not(.leaving) .dialog h3')].some((x) => x.textContent === 'Änderungen verwerfen?')"), 3000);
+    check('Geändert: Escape fragt „Änderungen verwerfen?“', true);
+    await page.eval("[...document.querySelectorAll('.overlay:not(.leaving)')].at(-1).querySelector('.buttons button:first-child').click()");
+    const retimeFrom = Date.now();
+    await click(`${planBox} .feed-later`);
+    await waitFor('Zeitwahl', () => page.eval("document.querySelector('.overlay:not(.leaving) .dialog.feed-schedule h3')?.textContent === 'Zeitpunkt ändern'"), 3000);
+    await click('.overlay:not(.leaving) .dialog.feed-schedule [data-choice="hour"]');
+    await waitFor('gespeichert', () => last('editScheduled')?.media === 'none', 5000);
+    const e3 = last('editScheduled');
+    check('Medien entfernt, neuer Zeitpunkt über die Uhr: „editScheduled“ mit media none und at – die Kopien am Handy sind weg', e3.scheduled === plan2.id && e3.at >= retimeFrom + 3600000 && e3.at <= Date.now() + 3600000 && e3.uploads === undefined && feed.scheduled.find((x) => x.id === plan2.id).files.length === 0, JSON.stringify(e3));
+    await waitFor('Zeile ohne Vorschaubild', async () => !(await has(`${planRow(plan2.id)} .feed-scheduled-thumb`)) && (await text(`${planRow(plan2.id)} .feed-scheduled-parts`)) === 'Umfrage', 6000);
+    // „Nicht gepostet“ (der Zeitpunkt ist vorbei): „Speichern“ fragt nach einem neuen.
+    Object.assign(feed.scheduled.find((x) => x.id === plan2.id), { at: Date.now() - 60000, failed: true });
+    feed.changed();
+    await waitFor('Nicht gepostet', () => has(`${planRow(plan2.id)}.failed`), 6000);
+    await openPlan(plan2.id);
+    check('Zeitpunkt vorbei: Hinweis im Dialog', /Der Zeitpunkt ist vorbei/.test(await text(`${planBox} .feed-compose-when.failed`)));
+    await click(`${planBox} .feed-post`);
+    await waitFor('Zeitwahl statt Speichern', () => has('.overlay:not(.leaving) .dialog.feed-schedule [data-choice="day"]'), 3000);
+    const edits = count('editScheduled');
+    await click('.overlay:not(.leaving) .dialog.feed-schedule [data-choice="day"]');
+    await waitFor('neu geplant', () => count('editScheduled') === edits + 1 && feed.scheduled.find((x) => x.id === plan2.id)?.failed === false, 5000);
+    check('„Speichern“ nach vorbei: erst die Zeitwahl, dann „editScheduled“ – der Beitrag ist wieder geplant', last('editScheduled').at > Date.now() + 23 * 3600000);
+    await waitFor('wieder geplant', async () => /^Wird gepostet: /.test((await text(`${planRow(plan2.id)} .feed-scheduled-when`)) || ''), 6000);
+    feed.handle({ action: 'cancelScheduled', scheduled: plan2.id });
+    await waitFor('Liste leer', async () => !(await has('#feed-list .feed-scheduled')), 6000);
+
+    // ---------------------------------------------------------------- Stufe 66: große Dateien auf Klick, Fortschritt
+    await click('.rail-btn[data-section=feed]');
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline'), 5000);
+    const MB = 1024 * 1024;
+    // Ein gültiges PNG, mit Nullen auf über 8 MB gebracht (hinter dem Ende des Bildes – der Decoder überliest sie).
+    feed.images.set('feed_big1-0123456789ab.jpg', demoPng(60, 40, [200, 90, 30]));
+    feed.addHqPhoto(LUCAS, 'big1', 0, Buffer.concat([demoPng(300, 200, [200, 90, 30]), Buffer.alloc(9 * MB)]), true);
+    feed.arrive({ author: LUCAS, id: 'big1', text: 'Sehr großes Foto', images: [{ id: 'feed_big1-0123456789ab.jpg', w: 900, h: 600 }] });
+    const bigCell = `${card(LUCAS, 'big1')} .feed-cell`;
+    await waitFor('Vorschau', () => page.eval(`document.querySelector('${bigCell} .feed-tile img')?.naturalWidth === 60`), 8000);
+    await sleep(600);
+    const bigBtn = await page.eval(`(() => { const b = document.querySelector('${bigCell} > .feed-load'); return [b?.querySelector('.feed-load-label').textContent, b?.title, document.querySelector('${bigCell} .feed-tile').dataset.full || '', b?.classList.contains('loading')]; })()`);
+    check('Foto in hoher Qualität über 8 MB: bleibt nicht stumm bei der Vorschau – Knopf „HD · 9 MB“ an der Kachel', /^HD · 9(,\d)? MB$/.test(bigBtn[0] || '') && bigBtn[1] === 'Volle Qualität laden' && bigBtn[2] === '' && bigBtn[3] === false, JSON.stringify(bigBtn));
+    await page.shot(shots, '32-grosses-foto');
+    const watchLoad = (sel) => page.eval(`window.__feedPct = []; window.__feedOrig = window.__feedOrig || onFeedTransfer; onFeedTransfer = (ev) => { window.__feedOrig(ev); const b = document.querySelector(${JSON.stringify(sel)}); if (b) window.__feedPct.push([b.classList.contains('loading'), b.querySelector('.feed-load-pct').textContent]); }; true`);
+    await watchLoad(`${bigCell} > .feed-load`);
+    await click(`${bigCell} > .feed-load`);
+    check('Klick auf den Knopf: lädt (Kreis), öffnet weder das Vollbild noch den Beitrag', (await page.eval(`document.querySelector('${bigCell} > .feed-load')?.classList.contains('loading') ?? 'weg'`)) !== false && !(await has('.viewer')) && (await page.eval('FEED.stack.length')) === 0);
+    await waitFor('volles Foto in der Karte', () => page.eval(`(() => { const t = document.querySelector('${bigCell} .feed-tile'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 300 && !document.querySelector('${bigCell} > .feed-load'); })()`), 40000);
+    const photoPct = await page.eval('window.__feedPct');
+    check('Während des Ladens steht der Fortschritt am Knopf; danach zeigt die Karte das volle Foto, der Knopf ist weg', photoPct.length > 0 && photoPct.every((x) => x[0] === true) && photoPct.some((x) => /^\d+ %$/.test(x[1])), JSON.stringify(photoPct.slice(0, 4)));
+    await page.eval('renderSidebar(); true');
+    await sleep(300);
+    check('Nach einem Neuzeichnen steht das volle Foto gleich wieder da (kein Knopf)', await page.eval(`(() => { const t = document.querySelector('${bigCell} .feed-tile'); return t?.dataset.full === '1' && !document.querySelector('${bigCell} > .feed-load'); })()`));
+    // Die volle Datei liegt am Handy noch nicht: Marke „HD“ als Knopf – ein Klick lässt das Handy sie laden (ohne Vollbild).
+    feed.images.set('feed_hq2-0123456789ab.jpg', demoPng(80, 60, [120, 10, 200]));
+    feed.addHqPhoto(LUCAS, 'hq2', 0, demoPng(400, 300, [120, 10, 200]), false);
+    feed.arrive({ author: LUCAS, id: 'hq2', text: 'Noch nicht am Handy', images: [{ id: 'feed_hq2-0123456789ab.jpg', w: 800, h: 600 }] });
+    const hq2 = `${card(LUCAS, 'hq2')} .feed-cell`;
+    await waitFor('Marke „HD“', () => has(`${hq2} > .feed-load`), 8000);
+    await click(`${hq2} > .feed-load`);
+    await waitFor('Laden am Handy angestoßen', () => feed.photos.get(`${LUCAS}/hq2#0`).wanted === true, 5000);
+    check('„HD“ anklicken: „download“ ans Handy, der Knopf zeigt das Laden, kein Vollbild', (await page.eval(`document.querySelector('${hq2} > .feed-load').classList.contains('loading')`)) === true && !(await has('.viewer')));
+    feed.arrive({ author: LUCAS, id: 'between', text: 'Zwischendurch' });
+    await waitFor('neu gezeichnet', () => has(card(LUCAS, 'between')), 6000);
+    check('Die Anforderung übersteht das Neuzeichnen der Zeitleiste (der Knopf lädt weiter)', (await page.eval(`document.querySelector('${hq2} > .feed-load')?.classList.contains('loading')`)) === true);
+    feed.photoArrived(LUCAS, 'hq2', 0);
+    await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${hq2} .feed-tile'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 400 && !document.querySelector('${hq2} > .feed-load'); })()`), 12000);
+    check('Sobald das Handy die Datei hat (Ereignis „feed“), steht sie in der Karte', true);
+    // Video über 20 MB: nicht von selbst – Knopf mit der Größe; ein Klick lädt es, danach läuft es in der Karte.
+    const pad = Buffer.alloc(21 * MB);
+    pad.writeUInt32BE(pad.length, 0);
+    pad.write('free', 4, 'latin1');
+    feed.videos.set(`${LUCAS}/bigv`, { bytes: Buffer.concat([fs.readFileSync(clip), pad]), mime: 'video/mp4', name: 'Feed_bigv.mp4' });
+    feed.arrive({ author: LUCAS, id: 'bigv', text: 'Langes Video', video: { ms: 12000, w: 320, h: 240, thumb: null, ready: true } });
+    const bigV = card(LUCAS, 'bigv');
+    await waitFor('Knopf am Video', () => has(`${bigV} .feed-cell > .feed-load`), 8000);
+    await sleep(800);
+    const vBtn = await page.eval(`(() => { const c = document.querySelector('${bigV}'); const b = c.querySelector('.feed-cell > .feed-load'); return [b.querySelector('.feed-load-label').textContent, b.title, !!c.querySelector('video.feed-inline-video'), !!c.querySelector('.feed-video .feed-play')]; })()`);
+    check('Video über 20 MB: läuft nicht von selbst – Vorschaubild mit Abspielknopf und ein Knopf mit der Größe', /^2\d(,\d)? MB$/.test(vBtn[0]) && vBtn[1] === 'Video laden und in der Karte abspielen' && vBtn[2] === false && vBtn[3] === true, JSON.stringify(vBtn));
+    await page.shot(shots, '33-grosses-video');
+    await watchLoad(`${bigV} .feed-cell > .feed-load`);
+    await click(`${bigV} .feed-cell > .feed-load`);
+    await waitFor('Video läuft in der Karte', () => page.eval(`(() => { const b = document.querySelector('${bigV} .feed-video'); const v = b?.querySelector('video.feed-inline-video'); return !!v && b.dataset.playing === '1' && !document.querySelector('${bigV} .feed-cell > .feed-load'); })()`), 90000);
+    const videoPct = await page.eval('window.__feedPct');
+    check('Auf Klick: lädt mit Fortschritt, danach läuft das Video stumm in der Karte, der Knopf ist weg', videoPct.length > 0 && videoPct.some((x) => /^\d+ %$/.test(x[1])) && !(await has('.viewer')), JSON.stringify(videoPct.slice(0, 4)));
+    await page.eval('onFeedTransfer = window.__feedOrig; true');
+
+    // Ältere Handy-App (Stufe 65): nichts davon – jede Umfrage eine Einfachauswahl, „vote“ mit option, kein Beenden, keine
+    // Stimmen, kein Bearbeiten geplanter Beiträge.
+    feed.handle({ action: 'schedule', text: 'Ohne Bearbeiten', at: Date.now() + 3600000 });
+    feed.api = 65;
+    await page.eval("S.app.phoneApi = 65; showSection('feed'); true");
+    await waitFor('Zeitleiste', () => has(`${poll3} .feed-poll:not(.multi)`), 5000);
+    check('Stufe 65: die Umfrage sieht wie eine Einfachauswahl aus („Umfrage“, Zahl der Stimmen)', (await text(`${poll3} .feed-poll-label`)) === 'Umfrage' && /^3 Stimmen/.test(await text(`${poll3} .feed-poll-foot`)), await text(`${poll3} .feed-poll-foot`));
+    await click(`${poll3} .poll-opt[data-option="0"]`);
+    await waitFor('Stimme wie bisher', () => last('vote')?.option === 0 && last('vote').options === undefined, 5000);
+    check('Stufe 65: „vote“ mit option wie bisher', true);
+    check('Stufe 65: an der eigenen Umfrage kein „Stimmen ansehen“ und kein „Umfrage beenden“, die Zahl ist kein Knopf', !/Stimmen ansehen|Umfrage beenden/.test(await menuOf(own66)) && !(await has(`${own66} .feed-poll-votes`)));
+    await click('.side-head .feed-new');
+    await waitFor('Dialog', () => has(composeBox), 3000);
+    await click(`${composeBox} .feed-add-poll`);
+    await waitFor('Felder', () => has(`${composeBox} .feed-poll-input`), 3000);
+    check('Stufe 65: Umfrage im Dialog ohne „Mehrfachauswahl“', !(await has(`${composeBox} .feed-poll-multi`)));
+    await escape();
+    await waitFor('Dialog zu', async () => !(await has('.overlay:not(.leaving)')), 3000);
+    await page.eval(`openFeedProfile('${ME}'); true`);
+    await waitFor('Liste „Geplant“', () => has('#feed-list .feed-scheduled-row'), 6000);
+    check('Stufe 65: Liste „Geplant“ ohne „Bearbeiten“', (await page.eval("[...document.querySelectorAll('#feed-list .feed-scheduled-row .feed-scheduled-actions button')].map((b) => b.textContent).join('+')")) === 'Löschen+Jetzt posten');
+    feed.handle({ action: 'cancelScheduled', scheduled: feed.scheduled[0].id });
+    feed.api = 66;
+    await page.eval("S.app.phoneApi = 66; showSection('feed'); true");
+    await waitFor('Zeitleiste', () => has(`${poll3} .feed-poll.multi`), 5000);
 
     // Ältere Handy-App (Stufe 64): nichts davon – die Umfrage steht als Text da, das Foto als Vorschau, kein Planen.
     feed.handle({ action: 'schedule', text: 'Nur am Handy zu sehen', at: Date.now() + 3600000 });
@@ -1022,7 +1274,7 @@ async function main() {
     await waitFor('Zeitleiste', () => has(card(LUCAS, 'poll1')), 5000);
     check('Stufe 64: Beitrag mit Umfrage erscheint als Text, ohne Zeilen', !(await has('#feed-list .feed-poll')) && (await text(`${card(LUCAS, 'poll1')} .feed-text`)) === 'Grillen am Samstag?');
     await waitFor('Foto', () => has(`${card(LUCAS, 'hq1')} .feed-tile img`), 6000);
-    check('Stufe 64: Foto bleibt die Vorschau aus „feedMedia“, kein Hinweis', (await page.eval(`(() => { const t = document.querySelector('${card(LUCAS, 'hq1')} .feed-tile'); return !t.dataset.full && !t.querySelector('.feed-hq-pending') && t.querySelector('img').naturalWidth === 80; })()`)));
+    check('Stufe 64: Foto bleibt die Vorschau aus „feedMedia“, kein Hinweis', (await page.eval(`(() => { const t = document.querySelector('${card(LUCAS, 'hq1')} .feed-tile'); return !t.dataset.full && !t.parentElement.querySelector('.feed-load') && t.querySelector('img').naturalWidth === 80; })()`)));
     await click('.side-head .feed-new');
     await waitFor('Dialog', () => has(composeBox), 3000);
     check('Stufe 64: „Neuer Beitrag“ ohne Umfrage und ohne „Später posten“', !(await has(`${composeBox} .feed-add-poll`)) && !(await has(`${composeBox} .feed-later`)));
@@ -1037,7 +1289,7 @@ async function main() {
     await sleep(400);
     check('Stufe 64: keine Liste „Geplant“', !(await has('#feed-list .feed-scheduled')));
     feed.handle({ action: 'cancelScheduled', scheduled: feed.scheduled[0].id });
-    await page.eval("S.app.phoneApi = 65; showSection('feed'); true");
+    await page.eval("S.app.phoneApi = 66; showSection('feed'); true");
     await waitFor('Zeitleiste', () => has(`${card(LUCAS, 'poll1')} .feed-poll`), 5000);
 
     // Ältere Handy-App (Stufe 63): nichts davon – Anfragen meldet der Computer nur, Teilen ohne Kommentar, Verwerfen fragt nach.
@@ -1071,7 +1323,7 @@ async function main() {
     check('Stufe 63: Escape mit Text fragt „Diesen Beitrag verwerfen?“ – kein Entwurf', count('draft') === drafts && feed.draft === '');
     await page.eval("[...document.querySelectorAll('.overlay:not(.leaving)')].at(-1).querySelector('.buttons button:last-child').click()");
     await waitFor('verworfen', async () => !(await has('.overlay:not(.leaving)')), 3000);
-    await page.eval("S.app.phoneApi = 65; showSection('feed'); true");
+    await page.eval("S.app.phoneApi = 66; showSection('feed'); true");
     await waitFor('Zeitleiste', () => has('#feed-list .feed-card'), 5000);
 
     // Ältere Handy-App (Stufe 62): ohne Bearbeiten, Erwähnungen, Zuschneiden, GIF und Hinweise – das Übrige wie bisher.
@@ -1093,7 +1345,7 @@ async function main() {
     feed.notice({ kind: 'follow', key: LUCAS });
     await sleep(700);
     check('Stufe 62: ein Ereignis „feedNotice“ bleibt ohne Benachrichtigung', notes().length === quiet);
-    await page.eval("S.app.phoneApi = 65; showSection('feed'); true");
+    await page.eval("S.app.phoneApi = 66; showSection('feed'); true");
     await waitFor('Zeitleiste', () => has('#feed-list .feed-card'), 5000);
 
     // Schmales Fenster (Handy im Browser): Der Feed füllt die Breite.
@@ -1118,7 +1370,7 @@ async function main() {
     await page.eval('renderMessages(false); true');
     await waitFor('Linkkarte', () => has('#messages a.link-card'), 5000);
     check('Ältere Handy-App: geteilter Beitrag bleibt Link und Linkvorschau', !(await has('#messages .feed-share-card')) && (await page.eval("!feedFromChat(msgById('a1'))")));
-    await page.eval('S.app.phoneApi = 65; refreshRail(); true');
+    await page.eval('S.app.phoneApi = 66; refreshRail(); true');
 
     const problems = page.problems.filter((p) => !/Electron Security Warning/.test(p));
     check('Keine Fehler oder Warnungen in der Oberfläche', problems.length === 0, problems.slice(0, 5).join(' | '));

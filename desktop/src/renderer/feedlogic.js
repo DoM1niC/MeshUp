@@ -3,7 +3,8 @@
 /*
  * Regeln des Feeds am Computer (feed.js, Funktionsstufe 62; ab 63 Bearbeiten, GIFs, Zuschneiden,
  * Erwähnungen und Hinweise; ab 64 Folge-Anfragen, Suche, Einstellungen, Teilen mit Kommentar, Entwurf und Videos in der
- * Karte; ab 65 Umfragen, geplante Beiträge und Fotos in hoher Qualität) ohne Oberfläche – dieselben wie in der App (data.Feeds,
+ * Karte; ab 65 Umfragen, geplante Beiträge und Fotos in hoher Qualität; ab 66 Mehrfachauswahl, Umfrage beenden, Stimmen
+ * ansehen, geplante Beiträge bearbeiten und große Dateien auf Klick) ohne Oberfläche – dieselben wie in der App (data.Feeds,
  * ui.feed.FeedParts, docs/feeds.md): geteilte Beiträge im Chat erkennen, Hashtags und Links im Text, Bildraster, Reaktionen,
  * Seiten der Zeitleiste. Die Daten selbst kommen vom Handy (Anfrage „feed“, DesktopFeeds.kt).
  *
@@ -432,7 +433,10 @@
 
   /**
    * Die Umfrage von p, wie die Karte sie zeigt: {options, counts, total, myVote (−1 = keine), endsAt, ended} – oder null.
-   * ended: laut Handy oder nach dessen Ende (endsAt, 0 = ohne Ende) – wie Feeds.pollEnded.
+   * ended: laut Handy, nach dessen Ende (endsAt, 0 = ohne Ende) oder vom Verfasser vorzeitig beendet (closedAt) – wie
+   * Feeds.pollEnded. Ab Stufe 66 dazu multi (Mehrfachauswahl), myVotes (alle gewählten Antworten, aufsteigend – myVote ist
+   * die erste davon), voters (wie viele abgestimmt haben: die Basis der Anteile, Feeds.voters), closedAt und own (meine
+   * eigene Umfrage: beenden, Stimmen ansehen). Ein Handy vor Stufe 66 nennt nichts davon – dann eine Einfachauswahl.
    */
   function pollOf(p, now = Date.now()) {
     const raw = p?.poll;
@@ -440,14 +444,38 @@
     if (options.length < POLL_MIN || options.length > POLL_MAX) return null;
     const counts = options.map((_, i) => Math.max(0, Math.floor(Number(raw.counts?.[i]) || 0)));
     const endsAt = Math.max(0, Number(raw.endsAt) || 0);
-    const myVote = Number.isInteger(raw.myVote) && raw.myVote >= 0 && raw.myVote < options.length ? raw.myVote : -1;
-    return { options, counts, total: counts.reduce((a, b) => a + b, 0), myVote, endsAt, ended: raw.ended === true || (endsAt > 0 && endsAt <= now) };
+    const closedAt = Math.max(0, Number(raw.closedAt) || 0);
+    const multi = raw.multi === true;
+    const valid = (i) => Number.isInteger(i) && i >= 0 && i < options.length;
+    const listed = Array.isArray(raw.myVotes) ? raw.myVotes.filter(valid) : valid(raw.myVote) ? [raw.myVote] : [];
+    const chosen = [...new Set(listed)].sort((a, b) => a - b);
+    const myVotes = multi ? chosen : chosen.slice(0, 1);
+    const total = counts.reduce((a, b) => a + b, 0);
+    const voters = multi ? Math.max(Math.floor(Number(raw.voters) || 0), ...counts) : total;
+    return {
+      options,
+      counts,
+      total,
+      myVote: myVotes.length ? myVotes[0] : -1,
+      endsAt,
+      ended: raw.ended === true || closedAt > 0 || (endsAt > 0 && endsAt <= now),
+      multi,
+      myVotes,
+      voters,
+      closedAt,
+      own: raw.own === true,
+    };
   }
 
-  /** Zeilen der Umfrage: [{text, count, percent (0…100, gerundet), mine}] – der Anteil füllt die Zeile (Feeds.share). */
+  /**
+   * Zeilen der Umfrage: [{text, count, percent (0…100, gerundet), mine}] – der Anteil füllt die Zeile (Feeds.share): an allen
+   * Stimmen, bei Mehrfachauswahl an allen, die abgestimmt haben.
+   */
   function pollRows(poll) {
     if (!poll) return [];
-    return poll.options.map((text, i) => ({ text, count: poll.counts[i], percent: poll.total > 0 ? Math.round((poll.counts[i] / poll.total) * 100) : 0, mine: i === poll.myVote }));
+    const base = poll.multi ? poll.voters : poll.total;
+    const mine = poll.myVotes || (poll.myVote >= 0 ? [poll.myVote] : []);
+    return poll.options.map((text, i) => ({ text, count: poll.counts[i], percent: base > 0 ? Math.min(100, Math.round((poll.counts[i] / base) * 100)) : 0, mine: mine.includes(i) }));
   }
 
   /** Was ein Klick auf die Antwort index schickt: die eigene Wahl noch einmal nimmt sie zurück (null); nach dem Ende nichts (undefined). */
@@ -456,13 +484,59 @@
     return index === poll.myVote ? null : index;
   }
 
-  /** Beitrag, nachdem ich auf option (null = keine) gewechselt habe – sofort mitgezählt, bis der Stand des Verfassers kommt (Feeds.switchVote). */
-  function withVote(p, option, now = Date.now()) {
+  /**
+   * Stufe 66 – die ganze Stimme nach einem Klick auf die Antwort index (Feeds.toggle): bei Einfachauswahl diese Antwort bzw. –
+   * war sie schon gewählt – keine; bei Mehrfachauswahl kommt sie dazu bzw. fällt weg. Liste der gewählten Nummern,
+   * aufsteigend; nach dem Ende bzw. bei Unsinn undefined.
+   */
+  function voteNext(poll, index) {
+    if (!poll || poll.ended || !Number.isInteger(index) || index < 0 || index >= poll.options.length) return undefined;
+    const mine = poll.myVotes || (poll.myVote >= 0 ? [poll.myVote] : []);
+    if (!poll.multi) return mine.length === 1 && mine[0] === index ? [] : [index];
+    return (mine.includes(index) ? mine.filter((i) => i !== index) : [...mine, index]).sort((a, b) => a - b);
+  }
+
+  /**
+   * Felder für „vote“: ab Stufe 66 (multi true) die ganze Stimme als options – sonst wie bisher option (eine Antwort, null
+   * nimmt sie zurück).
+   */
+  function voteFields(list, multi) {
+    const chosen = (Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i) && i >= 0 && i < POLL_MAX);
+    return multi ? { options: chosen } : { option: chosen.length ? chosen[0] : null };
+  }
+
+  /**
+   * Beitrag, nachdem meine Stimme auf list (die gewählten Antworten, leer = keine) gewechselt hat – sofort mitgezählt, bis
+   * der Stand des Verfassers kommt (Feeds.switchVote, Feeds.switchVoters).
+   */
+  function withVotes(p, list, now = Date.now()) {
     const poll = pollOf(p, now);
     if (!poll) return p;
-    const next = option == null ? -1 : option;
-    const counts = poll.counts.map((c, i) => Math.max(0, c - (i === poll.myVote ? 1 : 0) + (i === next ? 1 : 0)));
-    return { ...p, poll: { ...p.poll, options: poll.options, counts, total: counts.reduce((a, b) => a + b, 0), myVote: next } };
+    const chosen = [...new Set((Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i) && i >= 0 && i < poll.options.length))].sort((a, b) => a - b);
+    const next = poll.multi ? chosen : chosen.slice(0, 1);
+    const counts = poll.counts.map((c, i) => Math.max(0, c - (poll.myVotes.includes(i) ? 1 : 0) + (next.includes(i) ? 1 : 0)));
+    const voters = Math.max(0, poll.voters - (poll.myVotes.length ? 1 : 0) + (next.length ? 1 : 0));
+    return { ...p, poll: { ...p.poll, options: poll.options, counts, total: counts.reduce((a, b) => a + b, 0), myVote: next.length ? next[0] : -1, myVotes: next, voters } };
+  }
+
+  /** Beitrag, nachdem ich auf option (null = keine) gewechselt habe – eine Antwort wie vor Stufe 66 (withVotes). */
+  function withVote(p, option, now = Date.now()) {
+    return withVotes(p, option == null ? [] : [option], now);
+  }
+
+  /**
+   * Antwort von „voters“ (Stufe 66, nur der Verfasser) für den Dialog „Stimmen ansehen“: {groups: [{text, people: [{key,
+   * name, avatarId}]}], voters} – nur Antworten, die jemand gewählt hat, in der Reihenfolge der Umfrage (FeedVotersSheet).
+   */
+  function votersOf(r) {
+    const groups = (Array.isArray(r?.options) ? r.options : [])
+      .map((o) => ({
+        text: typeof o?.text === 'string' ? o.text : '',
+        people: (Array.isArray(o?.voters) ? o.voters : []).filter((v) => v && validKey(v.key)).map((v) => ({ key: v.key, name: String(v.name || '').trim() || '?', avatarId: v.avatarId ?? null })),
+      }))
+      .filter((g) => g.text && g.people.length);
+    const seen = new Set(groups.flatMap((g) => g.people.map((v) => v.key)));
+    return { groups, voters: Math.max(seen.size, Math.floor(Number(r?.voters) || 0)) };
   }
 
   /**
@@ -474,10 +548,13 @@
     return clean.length >= POLL_MIN && clean.length <= POLL_MAX ? clean : null;
   }
 
-  /** Felder für „send“ bzw. „schedule“: {poll: {options, days}} – oder {} ohne brauchbare Umfrage. */
-  function pollFields(list, days) {
+  /**
+   * Felder für „send“ bzw. „schedule“: {poll: {options, days}} – oder {} ohne brauchbare Umfrage. multi (Stufe 66):
+   * Mehrfachauswahl – nur genannt, wenn sie an ist (ältere Handys kennen das Feld nicht).
+   */
+  function pollFields(list, days, multi = false) {
     const options = pollOptions(list);
-    return options ? { poll: { options, days: POLL_DAYS.includes(days) ? days : 0 } } : {};
+    return options ? { poll: { options, days: POLL_DAYS.includes(days) ? days : 0, ...(multi === true ? { multi: true } : {}) } } : {};
   }
 
   /** Lässt sich der Beitrag mit dieser Umfrage posten? Die Frage ist der Text – ohne ihn nicht (und nicht ohne 2 bis 6 Antworten). */
@@ -529,6 +606,11 @@
         poll: (Array.isArray(s.poll) ? s.poll : []).filter((o) => typeof o === 'string' && o),
         thumbId: typeof s.thumbId === 'string' && s.thumbId ? s.thumbId : null,
         failed: s.failed === true,
+        // Stufe 66 – zum Bearbeiten: Laufzeit und Mehrfachauswahl der Umfrage, Erwähnungen im Text, Ausschnitt des Videos.
+        pollDays: POLL_DAYS.includes(s.pollDays) ? s.pollDays : 0,
+        pollMulti: s.pollMulti === true,
+        mentions: (Array.isArray(s.mentions) ? s.mentions : []).filter((m) => m && validKey(m.id) && Number.isInteger(m.start) && Number.isInteger(m.length)).map((m) => ({ id: m.id, start: m.start, length: m.length })),
+        trim: Number.isFinite(s.trimStartMs) && Number.isFinite(s.trimEndMs) && s.trimEndMs > s.trimStartMs ? { startMs: s.trimStartMs, endMs: s.trimEndMs } : null,
       }))
       .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   }
@@ -541,6 +623,73 @@
     else if (s?.images > 0) out.push({ kind: s.images === 1 ? 'photo' : 'photos', count: s.images });
     if (s?.poll?.length) out.push({ kind: 'poll', count: s.poll.length });
     return out;
+  }
+
+  /** Hängen an dem geplanten Beitrag Fotos, ein Video oder ein GIF (Kopien am Handy)? */
+  function scheduledHasMedia(s) {
+    return !!s && (s.images > 0 || s.video === true || s.gif === true);
+  }
+
+  /**
+   * Stufe 66 – womit „Neuer Beitrag“ beim Bearbeiten eines geplanten Beitrags beginnt: {text, mentions, poll: {options, days,
+   * multi} | null, at, kept} – kept: Die Kopien der Fotos bzw. des Videos am Handy bleiben, solange sie niemand entfernt
+   * oder ersetzt.
+   */
+  function scheduledDraft(s) {
+    return {
+      text: String(s?.text || '').slice(0, MAX_TEXT),
+      mentions: Array.isArray(s?.mentions) ? s.mentions.map((m) => ({ id: m.id, start: m.start, length: m.length })) : [],
+      poll: s?.poll?.length ? { options: [...s.poll], days: POLL_DAYS.includes(s.pollDays) ? s.pollDays : 0, multi: s.pollMulti === true } : null,
+      at: Number(s?.at) || 0,
+      kept: scheduledHasMedia(s),
+    };
+  }
+
+  /**
+   * Felder für „editScheduled“ (Stufe 66): der geplante Beitrag und was mit seinen Medien geschieht – 'keep' (die Kopien am
+   * Handy bleiben), 'none' (entfernen); mit neuen Dateien (uploads) ersetzt das Handy sie, dann zählt media nicht.
+   */
+  function editScheduledFields(id, kept) {
+    return { scheduled: id, media: kept ? 'keep' : 'none' };
+  }
+
+  // ---------------------------------------------------------------- Stufe 66: große Dateien auf Klick
+
+  /**
+   * Wie die Karte mit der vollen Datei eines Fotos umgeht: 'none' (es gibt nur die Vorschau), 'pending' (das Handy hat die
+   * Datei selbst noch nicht ganz – ein Klick stößt das Laden dort an), 'auto' (von selbst, bis max) oder 'click' (größer:
+   * erst auf Klick, mit Größe am Knopf). wanted: Der Nutzer hat sie schon angefordert – dann gilt die Grenze nicht mehr.
+   */
+  function photoMode(img, wanted = false, max = PHOTO_INLINE_MAX) {
+    const f = fullPhoto(img);
+    if (!f) return 'none';
+    if (!f.ready) return 'pending';
+    return wanted || f.size <= max ? 'auto' : 'click';
+  }
+
+  /**
+   * Wie die Karte mit dem Video von p umgeht: 'none' (Vorschaubild mit Abspielknopf – kein Abspielen in der Karte: aus,
+   * oder das Handy hat es selbst noch nicht), 'auto' (läuft von selbst, bis max) oder 'click' (größer bzw. Größe
+   * unbekannt: erst auf Klick laden, danach läuft es in der Karte). wanted wie bei photoMode.
+   */
+  function videoMode(p, autoplay, wanted = false, max = VIDEO_INLINE_MAX) {
+    const v = p?.video;
+    if (!v || p.gif || autoplay !== true || v.ready !== true) return 'none';
+    if (wanted || inlineVideo(p, autoplay, max)) return 'auto';
+    return 'click';
+  }
+
+  /** Kennung einer Übertragung vom Handy für die Datei eines Beitrags (Ereignis „transfer“ mit ref {feed, photo?}) – oder null. */
+  function transferKey(ref) {
+    if (typeof ref?.feed !== 'string' || !ref.feed) return null;
+    return Number.isInteger(ref.photo) ? `${ref.feed}#${ref.photo}` : ref.feed;
+  }
+
+  /** Fortschritt einer Übertragung in Prozent (0…100) – oder null, solange die Größe nicht feststeht. */
+  function transferPercent(ev) {
+    const total = Number(ev?.total) || 0;
+    if (!(total > 0)) return null;
+    return Math.max(0, Math.min(100, Math.round(((Number(ev.received) || 0) / total) * 100)));
   }
 
   // ---------------------------------------------------------------- Stufe 65: Fotos in hoher Qualität
@@ -647,6 +796,17 @@
     pollRows,
     voteChoice,
     withVote,
+    voteNext,
+    voteFields,
+    withVotes,
+    votersOf,
+    scheduledHasMedia,
+    scheduledDraft,
+    editScheduledFields,
+    photoMode,
+    videoMode,
+    transferKey,
+    transferPercent,
     pollOptions,
     pollFields,
     canPostPoll,

@@ -439,6 +439,13 @@ interface FeedDao {
     suspend fun nextScheduled(busy: List<String>, maxAttempts: Int): Long?
 
     /** Versuch merken, bevor gepostet wird; 0 = die Zeile gibt es nicht mehr. */
+    /**
+     * Geplanten Beitrag an Ort und Stelle ändern (data.FeedRepository.updateScheduled): Zeitpunkt, Text und Inhalt; die
+     * Versuche zählen neu. Liefert 0, wenn es ihn nicht mehr gibt (inzwischen gepostet bzw. gelöscht).
+     */
+    @Query("UPDATE feed_scheduled SET sendAt = :sendAt, text = :text, content = :content, attempts = 0 WHERE id = :id")
+    suspend fun updateScheduled(id: String, sendAt: Long, text: String, content: String?): Int
+
     @Query("UPDATE feed_scheduled SET attempts = :attempts WHERE id = :id")
     suspend fun setScheduledAttempts(id: String, attempts: Int): Int
 

@@ -4498,7 +4498,10 @@ internal class DesktopApi(
         // Die Zeitleiste (ein Eintrag genügt) und die Personen melden jede Änderung an den Tabellen des Feeds.
         // Stufe 64: auch die Einstellungen (Videos in der Karte von selbst abspielen).
         // Stufe 65: auch die geplanten Beiträge (Liste „Geplant“ im eigenen Feed).
-        combine(combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }, f.scheduled) { new, _ -> new }
+        // Stufe 66: auch, wenn eine Datei des Feeds (Video, GIF, Foto in hoher Qualität) hier fertig geladen ist – erst dann
+        // stimmt `ready` am Video bzw. `full.ready` am Foto, und die Karte am Computer zieht nach.
+        val planned = combine(combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }, f.scheduled) { new, _ -> new }
+        combine(planned, db.files().observeFeedComplete().distinctUntilChanged()) { new, _ -> new }
             .paced()
             .collect { session.send(DesktopFeeds.event(it)) }
     }
@@ -4749,12 +4752,25 @@ internal class DesktopApi(
             // Stufe 65: in einer Umfrage abstimmen (wie die Zeilen in FeedParts.FeedPoll) – an einem Abbild gilt es dem Original.
             DesktopFeeds.VOTE -> {
                 val row = feedPostOf(request)
-                val option = DesktopFeeds.voteOption(request) ?: fail(R.string.desktop_error_bad_request)
                 val options = eu.threedns.meshup.data.Feeds.decodeOptions(row.pollOptions).size
                 if (options == 0) fail(R.string.desktop_error_not_allowed)
-                if (option >= options) fail(R.string.desktop_error_bad_request)
-                obj("changed" to feedJob { f.vote(row, eu.threedns.meshup.data.Feeds.maskOf(listOfNotNull(option.takeIf { it != eu.threedns.meshup.data.Feeds.NO_VOTE }))) })
+                // Stufe 66: `options` = die ganze Stimme (Mehrfachauswahl); `option` wie bisher eine Antwort bzw. keine.
+                val mask = DesktopFeeds.voteMask(request, options, row.pollMulti) ?: fail(R.string.desktop_error_bad_request)
+                obj("changed" to feedJob { f.vote(row, mask) })
             }
+            // Stufe 66: die Umfrage an meinem Beitrag vorzeitig beenden (wie ⋮ → „Umfrage beenden“ in der App).
+            DesktopFeeds.END_POLL -> {
+                val row = feedOwnPoll(request)
+                obj("ended" to feedJob { f.endPoll(row.id) })
+            }
+            // Stufe 66: wer an meinem Beitrag wie abgestimmt hat (wie FeedParts.FeedVotersSheet) – das hat nur der Verfasser.
+            DesktopFeeds.VOTERS -> {
+                val row = feedOwnPoll(request)
+                val faces = feedFaces()
+                DesktopFeeds.votersJson(row, f.observeVotes(row.id).first(), { faces.face(it, null) }, session::register)
+            }
+            // Stufe 66: geplanten Beitrag ändern (wie „Bearbeiten“ in der Liste „Geplant“ der App).
+            DesktopFeeds.EDIT_SCHEDULED -> feedSchedule(request, edit = true)
             // Stufe 65: geplante Beiträge (FeedRepository.schedule, wie „Später posten“ und die Liste „Geplant“ der App).
             DesktopFeeds.SCHEDULE -> feedSchedule(request)
             DesktopFeeds.SCHEDULED -> obj("scheduled" to feedFaces().scheduled(session), "exactAlarms" to scheduler.canScheduleExact())
@@ -4781,13 +4797,28 @@ internal class DesktopApi(
         return draft
     }
 
+    /** Mein Beitrag aus `post`, an dem eine Umfrage hängt ([DesktopFeeds.END_POLL], [DesktopFeeds.VOTERS]) – sonst NOT_ALLOWED. */
+    private suspend fun feedOwnPoll(request: JsonObject): eu.threedns.meshup.data.db.FeedPostEntity {
+        val f = feedRepo()
+        val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+        val row = f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
+        if (!DesktopFeeds.ownPoll(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+        return row
+    }
+
     /**
      * Beitrag vom Computer planen ([DesktopFeeds.SCHEDULE]) wie „Später posten“ der App (FeedRepository.schedule): Text, bis zu
      * vier Fotos oder ein Video bzw. GIF (mit Ausschnitt), eine Umfrage. Die Uploads werden in den App-Speicher kopiert
      * (ScheduledFiles) und sind danach weg; verkleinert, umgewandelt und gepostet wird zum Zeitpunkt.
+     *
+     * [edit] (Stufe 66, [DesktopFeeds.EDIT_SCHEDULED]): den geplanten Beitrag `scheduled` ändern. Ohne Uploads an Ort und
+     * Stelle – seine Kopien bleiben (`media: "keep"`) oder fallen weg (`"none"`), FeedRepository.updateScheduled; mit
+     * Uploads ersetzt der neue Plan den alten (FeedRepository.schedule mit `replaces`, wie der Editor der App).
      */
-    private suspend fun feedSchedule(request: JsonObject): JsonObject {
+    private suspend fun feedSchedule(request: JsonObject, edit: Boolean = false): JsonObject {
         val f = feedRepo()
+        val replaces = if (edit) DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request) else null
+        val keep = if (edit) DesktopFeeds.scheduledMedia(request) ?: fail(R.string.desktop_error_bad_request) else null
         val at = DesktopFeeds.scheduleAt(request) ?: fail(R.string.sched_error_time)
         if (!Scheduling.isValid(at, System.currentTimeMillis())) fail(R.string.sched_error_time)
         // Geplant wird nur ein Beitrag, kein Kommentar.
@@ -4796,6 +4827,15 @@ internal class DesktopApi(
         val text = request.str("text").orEmpty()
         val mentions = DesktopMentions.parse(request)
         val poll = feedPollOf(request, text, comment = false)
+        if (replaces != null && uploads.isEmpty()) {
+            // Gibt es ihn nicht mehr bzw. geht er gerade raus, bleibt alles, wie es ist.
+            val old = f.scheduledDraft(replaces) ?: fail(R.string.desktop_error_send_failed)
+            val keepMedia = keep == DesktopFeeds.MEDIA_KEEP
+            if (!(keepMedia && old.content.hasMedia) && eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+            val done = feedJob { f.updateScheduled(replaces, text, at, mentions, poll?.options.orEmpty(), poll?.days ?: 0, poll?.multi == true, keepMedia) }
+            if (!done) fail(R.string.desktop_error_send_failed)
+            return obj("scheduled" to replaces)
+        }
         if (uploads.isEmpty() && eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
         val files = ArrayList<File>()
         try {
@@ -4818,6 +4858,8 @@ internal class DesktopApi(
                         mentions = mentions,
                         pollOptions = poll?.options.orEmpty(),
                         pollDays = poll?.days ?: 0,
+                        pollMulti = poll?.multi == true,
+                        replaces = replaces,
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -4847,7 +4889,7 @@ internal class DesktopApi(
         // Stufe 63: Erwähnungen im Text (auch mit Video oder GIF, wie in der App) – wer mir nicht folgt, bleibt Text.
         val mentions = DesktopMentions.parse(request)
         // Stufe 65: Umfrage am Beitrag (`poll`) – ihr Ende zählt ab jetzt.
-        val poll = feedPollOf(request, text, comment = reply != null)?.let { eu.threedns.meshup.data.Feeds.newPoll(it.options, it.days, System.currentTimeMillis()) }
+        val poll = feedPollOf(request, text, comment = reply != null)?.let { eu.threedns.meshup.data.Feeds.newPoll(it.options, it.days, System.currentTimeMillis(), it.multi) }
         if (uploads.isEmpty()) {
             if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
             return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote, mentions = mentions, poll = poll) } ?: fail(R.string.desktop_error_send_failed)))

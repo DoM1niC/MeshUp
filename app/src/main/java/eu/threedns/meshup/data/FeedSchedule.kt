@@ -64,6 +64,25 @@ object FeedSchedule {
         return text.isNotBlank() || images > 0 || video
     }
 
+    /**
+     * Inhalt eines geplanten Beitrags nach dem Bearbeiten an Ort und Stelle (FeedRepository.updateScheduled): Umfrage und
+     * Erwähnungen neu; die Kopien der Fotos bzw. des Videos samt Ausschnitt bleiben ([keepMedia]) oder fallen weg.
+     */
+    fun edited(old: Content, keepMedia: Boolean, pollOptions: List<String>, pollDays: Int, pollMulti: Boolean, mentions: String?): Content {
+        val video = old.video.takeIf { keepMedia }
+        return Content(
+            images = if (keepMedia && video == null) old.images else emptyList(),
+            video = video,
+            gif = old.gif && video != null,
+            clipStartMs = old.clipStartMs.takeIf { video != null && !old.gif },
+            clipEndMs = old.clipEndMs.takeIf { video != null && !old.gif },
+            pollOptions = pollOptions,
+            pollDays = pollDays.coerceIn(0, 30),
+            pollMulti = pollMulti && pollOptions.isNotEmpty(),
+            mentions = mentions,
+        )
+    }
+
     /** Ist [post] zum Zeitpunkt [now] von selbst zu posten? Fällig und noch nicht aufgegeben ([MAX_ATTEMPTS]). */
     fun due(post: FeedScheduledEntity, now: Long): Boolean = post.sendAt <= now && post.attempts < MAX_ATTEMPTS
 

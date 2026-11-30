@@ -282,6 +282,11 @@ function onTransfer(ev) {
     else if (ev.total > 0) setSending(ev.chat, { label: t('uploading'), progress: ev.sent / ev.total });
     return;
   }
+  // Datei eines Beitrags im Feed (feed.js): Fortschritt am Knopf „laden“ in der Karte.
+  if (ev.kind === 'download' && ev.ref?.feed) {
+    onFeedTransfer(ev);
+    return;
+  }
   if (ev.kind === 'download' && ev.ref) {
     const key = refKey(ev.ref);
     if (ev.done) S.downloads.delete(key);

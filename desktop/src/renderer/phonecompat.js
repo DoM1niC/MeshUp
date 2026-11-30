@@ -282,6 +282,12 @@
  *      (Liste, auch an author beim eigenen Konto, mit exactAlarms), {action: cancelScheduled | postScheduled, scheduled};
  *      prefs/setPrefs kennen hqPhotos, an Fotos full {ready, size} – die Datei per „fileInfo“/„fileChunk“/„download“ mit
  *      feed und photo. Ältere Handys: nichts davon – eine Umfrage steht als Text da, ein Foto als Vorschau
+ *  66  Feed – was die App seit Stufe 65 dazubekam: Mehrfachauswahl (poll nennt multi, myVotes, voters, closedAt, own; vote
+ *      nimmt options: [Nummern] als ganze Stimme, poll an send/schedule nimmt multi), „feed“ {action: endPoll, post} (Umfrage
+ *      vorzeitig beenden) und {action: voters, post} (wer wie abgestimmt hat) – beides nur der Verfasser; {action:
+ *      editScheduled, scheduled, text, at, mentions, poll, media: keep|none, uploads} (geplanten Beitrag ändern; ein
+ *      geplanter Beitrag nennt pollMulti, mentions, trimStartMs/trimEndMs); das Ereignis „feed“ kommt auch, wenn eine Datei
+ *      des Feeds am Handy fertig geladen ist. Ältere Handys: nichts davon – jede Umfrage ist dort eine Einfachauswahl
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -291,7 +297,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 65;
+  const API_LEVEL = 66;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -535,6 +541,17 @@
     feedSchedule: 65,
     // Fotos in hoher Qualität: der Schalter (hqPhotos an prefs/setPrefs) und die volle Datei je Foto (full, photo an den Datei-Anfragen).
     feedHqPhotos: 65,
+    // Feed, Stufe 66 – Umfragen mit Mehrfachauswahl: mehrere Antworten wählen (options an vote; multi, myVotes, voters am
+    // Beitrag) und beim Verfassen bzw. Planen der Schalter „Mehrfachauswahl“ (multi an poll),
+    feedPollMulti: 66,
+    // die eigene Umfrage vorzeitig beenden (endPoll; closedAt und own am Beitrag),
+    feedPollEnd: 66,
+    // „Stimmen ansehen“ an der eigenen Umfrage (voters),
+    feedPollVoters: 66,
+    // geplante Beiträge bearbeiten (editScheduled; pollMulti, mentions, trimStartMs/trimEndMs am geplanten Beitrag),
+    feedScheduleEdit: 66,
+    // das Ereignis „feed“ meldet auch fertig geladene Dateien – die Karte muss nicht mehr selbst nachfragen.
+    feedFileReady: 66,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

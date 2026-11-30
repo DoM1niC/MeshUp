@@ -435,13 +435,21 @@ import kotlinx.serialization.json.JsonPrimitive
  *     `{scheduled}`; `prefs`/`setPrefs` kennen `hqPhotos`, an Fotos `full` `{ready, size}` – die Datei per
  *     „fileInfo“/„fileChunk“/„download“ mit `feed` und `photo` (Nummer des Fotos). Ältere Handys: nichts davon (phonecompat.js,
  *     `feedPolls`, `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder (Umfrage als Text, Foto als Vorschau).
+ * 66. Feed – was die App seit Stufe 65 dazubekam ([DesktopFeeds.POLLS_API]): Mehrfachauswahl (`poll` nennt `multi`, `myVotes`,
+ *     `voters`, `closedAt`, `own`; `vote` nimmt `options: [Nummern]` als ganze Stimme, `poll` an `send`/`schedule` nimmt
+ *     `multi`), `endPoll` `{post}` (→ `ended`; nur der Verfasser), `voters` `{post}` (→ `options: [{text, voters: [{key, name,
+ *     avatarId, at}]}]`, `voters`, `multi`; nur der Verfasser), `editScheduled` `{scheduled, text, at, mentions, poll, media:
+ *     "keep" | "none", uploads, trimStartMs, trimEndMs}` (→ `scheduled`; ein geplanter Beitrag nennt dazu `pollMulti`,
+ *     `mentions`, `trimStartMs`/`trimEndMs`). Das Ereignis „feed“ kommt auch, wenn eine Datei des Feeds am Handy fertig geladen
+ *     ist. Ältere Handys: nichts davon (phonecompat.js, `feedPollMulti`, `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`,
+ *     `feedFileReady`); ältere Computer überlesen die Felder (Mehrfachauswahl sieht dort wie eine Einfachauswahl aus).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 65
+    const val API_LEVEL = 66
     const val VERSION = 1
     const val CALLS = 1
 

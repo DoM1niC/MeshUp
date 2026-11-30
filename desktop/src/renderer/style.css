@@ -15056,9 +15056,75 @@ mark.fold-hit {
   aspect-ratio: 0.9;
 }
 
-.feed-media.grid-three .feed-tile:first-child {
+/* Jede Kachel sitzt in einer Zelle: Neben ihr hat der Knopf „laden“ Platz (ein Knopf im Knopf geht nicht). */
+.feed-cell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.feed-media.grid-three .feed-cell:first-child {
   grid-column: 1 / -1;
+}
+
+.feed-media.grid-three .feed-cell:first-child .feed-tile {
   aspect-ratio: 1.9;
+}
+
+/* Große Datei auf Klick laden: Marke mit Größe an der Kachel, beim Laden Kreis und Anteil. */
+.feed-load {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 10px 3px 6px;
+  border-radius: 14px;
+  background: var(--on-media);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.feed-load:hover:not(.loading) {
+  background: color-mix(in srgb, #000 78%, transparent);
+}
+
+.feed-load.loading {
+  cursor: progress;
+}
+
+.feed-load-icon {
+  display: grid;
+  place-items: center;
+}
+
+.feed-load-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.feed-load .spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px;
+  border-color: #fff;
+  border-right-color: transparent;
+}
+
+.feed-load.loading .spinner {
+  display: block;
+}
+
+.feed-load.loading .feed-load-icon,
+.feed-load-pct:empty {
+  display: none;
 }
 
 .feed-tile img,
@@ -15975,6 +16041,55 @@ span.feed-row-name {
   font-size: 12.5px;
 }
 
+/* Mehrfachauswahl: eckige Kästchen statt runder Knöpfe (wie FeedParts.FeedPoll). */
+.feed-poll.multi .poll-mark {
+  border-radius: 6px;
+}
+
+/* Eigene Umfrage: Die Zahl der Stimmen öffnet „Stimmen ansehen“. */
+.feed-poll-votes {
+  justify-self: start;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.feed-poll-votes:hover {
+  background: var(--accent-soft);
+}
+
+.dialog .feed-voters-option {
+  padding: 12px 8px 4px;
+  color: var(--accent);
+}
+
+/* Schalter „Mehrfachauswahl“ im Dialog „Neuer Beitrag“ */
+.feed-poll-edit .set-row.feed-poll-multi {
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0 0;
+  padding: 6px 0;
+  gap: 12px;
+}
+
+/* Geplanten Beitrag bearbeiten: Zeitpunkt unter dem Titel, Kachel für die Kopien am Handy. */
+.feed-compose-when.failed {
+  color: var(--danger, #d93025);
+}
+
+.feed-draft.kept {
+  min-height: 120px;
+}
+
+.feed-draft.kept .feed-kept-label {
+  left: 8px;
+  right: auto;
+}
+
 /* Umfrage im Dialog „Neuer Beitrag“ */
 .feed-poll-edit {
   display: grid;
@@ -16171,22 +16286,6 @@ span.feed-row-name {
 
 .feed-scheduled-actions .pill {
   min-height: 34px;
-}
-
-/* Fotos in hoher Qualität: „Vorschau“, solange die volle Datei am Handy noch lädt */
-.feed-hq-pending {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  z-index: 1;
-  padding: 2px 7px;
-  border-radius: 8px;
-  background: var(--on-media);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 500;
-  opacity: 0.85;
-  pointer-events: none;
 }
 
 .feed-photo-view {

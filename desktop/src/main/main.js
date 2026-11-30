@@ -568,7 +568,8 @@ function trimOf(it) {
 /** Umfrage an einem Feed-Beitrag (Stufe 65: poll {options, days}) – nur eine Liste von Texten; die Regeln prüft das Handy. */
 function feedPollOf(poll) {
   const options = Array.isArray(poll?.options) ? poll.options.filter((o) => typeof o === 'string').slice(0, 6) : [];
-  return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0 } } : {};
+  // Stufe 66: multi = Mehrfachauswahl – nur genannt, wenn sie an ist.
+  return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0, ...(poll.multi === true ? { multi: true } : {}) } } : {};
 }
 
 /** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
@@ -707,7 +708,7 @@ function wireFiles() {
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   });
   // Stufe 65: poll = Umfrage am Beitrag; mit at wird der Beitrag für diesen Zeitpunkt geplant („schedule“) statt gepostet.
-  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at }) => {
+  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at, scheduled }) => {
     const session = phone();
     const items = (Array.isArray(list) ? list : []).slice(0, 4);
     const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
@@ -722,6 +723,8 @@ function wireFiles() {
     }
     transferEvent({ feed: true, kind: 'upload', done: true });
     const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };
+    // Stufe 66: mit scheduled ersetzen die Uploads die Medien dieses geplanten Beitrags („editScheduled“).
+    if (at != null && scheduled) return session.request('feed', { action: 'editScheduled', scheduled: String(scheduled), text: text || null, at: Number(at), uploads, ...more }, 300000);
     if (at != null) return session.request('feed', { action: 'schedule', text: text || null, at: Number(at), uploads, ...more }, 300000);
     return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...more }, 300000);
   });

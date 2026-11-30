@@ -2263,6 +2263,13 @@ interface FileDao {
     @Query("SELECT COALESCE(SUM(size * haveCount / chunkCount), 0) FROM files")
     fun observeStoredBytes(): Flow<Long>
 
+    /**
+     * Wie viele Dateien des Feeds (Videos, GIFs, Fotos in hoher Qualität; messageId „feed:…“) ganz vorliegen. Ändert sich die
+     * Zahl, ist eine fertig geworden (oder weg) – dann sagt das Handy es dem Computer (desktop.DesktopApi.pushFeed).
+     */
+    @Query("SELECT COUNT(*) FROM files WHERE messageId LIKE 'feed:%' AND complete = 1")
+    fun observeFeedComplete(): Flow<Int>
+
     /** Ablageorte aller Videos – für Backups ohne Videos. */
     @Query("SELECT path FROM files WHERE mime LIKE 'video/%'")
     suspend fun videoPaths(): List<String>

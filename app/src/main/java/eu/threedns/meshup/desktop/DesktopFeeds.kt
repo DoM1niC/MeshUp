@@ -9,6 +9,7 @@ import eu.threedns.meshup.data.db.FeedLikeEntity
 import eu.threedns.meshup.data.db.FeedPersonEntity
 import eu.threedns.meshup.data.db.FeedPostEntity
 import eu.threedns.meshup.data.db.FeedScheduledEntity
+import eu.threedns.meshup.data.db.FeedVoteEntity
 import eu.threedns.meshup.mesh.protocol.FeedRef
 import eu.threedns.meshup.util.Mentions
 import kotlinx.serialization.json.JsonArray
@@ -111,6 +112,30 @@ import kotlinx.serialization.json.contentOrNull
  * als Vorschau); Handys vor Stufe 65 kennen die neuen Aktionen nicht und überlesen `poll` an [SEND] – der Computer bietet
  * das alles erst ab [PLAN_API] an.
  *
+ * Stufe 66 ([POLLS_API]) – was die App seit Stufe 65 dazubekam (docs/feeds.md „Umfragen“, „Geplante Beiträge“):
+ *  - Mehrfachauswahl: `poll` nennt dazu `multi`, `myVotes` (alle gewählten Antworten; `myVote` bleibt die erste davon),
+ *    `voters` (wie viele Konten abgestimmt haben – bei Mehrfachauswahl die Basis der Anteile, [Feeds.voters]), `closedAt`
+ *    (vom Verfasser vorzeitig beendet, 0 = nicht; dann ist auch `ended` wahr) und `own` (meine eigene Umfrage: beenden und
+ *    Stimmen ansehen). [VOTE] nimmt `options: [Nummern]` – die ganze Stimme, leer nimmt sie zurück ([voteMask]); `option`
+ *    gilt weiter (ältere Computer; an einer Mehrfachauswahl ersetzt sie die Stimme durch diese eine Antwort). `poll` an
+ *    [SEND] und [SCHEDULE] nimmt `multi`.
+ *  - [END_POLL] `{post}` → `{ended}`: die Umfrage an meinem Beitrag vorzeitig beenden (FeedRepository.endPoll; `ended:
+ *    false` = war schon zu Ende). NOT_ALLOWED: nicht meiner, ein Abbild bzw. ohne Umfrage.
+ *  - [VOTERS] `{post}` → `{options: [{text, voters: [{key, name, avatarId, at}]}], voters, multi}` ([votersJson]): wer an
+ *    meinem Beitrag wie abgestimmt hat, je Antwort, neueste Stimme zuerst – das hat nur der Verfasser (sonst NOT_ALLOWED).
+ *  - [EDIT_SCHEDULED] `{scheduled, text?, at, mentions?, poll?, media?, uploads?, trimStartMs?, trimEndMs?}` → `{scheduled}`:
+ *    geplanten Beitrag ändern. Ohne `uploads` an Ort und Stelle (FeedRepository.updateScheduled): `media: "keep"` (Vorgabe)
+ *    behält die Kopien der Fotos bzw. des Videos samt Ausschnitt, `"none"` entfernt sie. Mit `uploads` ersetzt ein neuer
+ *    Plan den alten (FeedRepository.schedule mit `replaces`, wie der Editor der App) – `scheduled` ist dann die neue
+ *    Kennung. SEND_FAILED: gibt es nicht mehr bzw. geht gerade raus; sonst die Fehler von [SCHEDULE].
+ *  - Ein geplanter Beitrag ([scheduledJson]) nennt dazu `pollMulti`, `mentions` und `trimStartMs`/`trimEndMs`.
+ *  - Das Ereignis [EVENT] kommt auch, wenn eine Datei des Feeds (Video, GIF, Foto in hoher Qualität) am Handy fertig
+ *    geladen ist – `ready` am Video bzw. `full.ready` am Foto stimmt danach.
+ *
+ * Computer vor Stufe 66 überlesen die neuen Felder (eine Mehrfachauswahl sieht dort wie eine Einfachauswahl aus, die Anteile
+ * beziehen sich auf die Summe der Kreuze); Handys vor Stufe 66 kennen die neuen Aktionen nicht und überlesen `options` und
+ * `multi` – der Computer bietet das alles erst ab [POLLS_API] an.
+ *
  * Beitrag ([postJson]): `{author, id, name, avatarId, mine, at, text, images: [{id, w, h}], video: {ms, w, h, thumbId} | null,
  * link: {url, title, description, imageId} | null, reply: {author, id} | null, quote: {author, id, name} | null, boost: {author, id,
  * name, avatarId, contact, at} | null, likes, replies, reactions: [{emoji, count}], myReaction, canBoost, canDelete, contact}`
@@ -200,37 +225,116 @@ internal object DesktopFeeds {
     const val CANCEL_SCHEDULED = "cancelScheduled"
     const val POST_SCHEDULED = "postScheduled"
 
+    /**
+     * Ab dieser Stufe: Mehrfachauswahl (`multi`, `myVotes`, `voters`, `options` an [VOTE]), Umfrage vorzeitig beenden
+     * ([END_POLL]), Stimmen ansehen ([VOTERS]) und geplante Beiträge bearbeiten ([EDIT_SCHEDULED]) – phonecompat.js
+     * `feedPollMulti`, `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`; dazu meldet [EVENT] fertig geladene Dateien
+     * (`feedFileReady`).
+     */
+    const val POLLS_API = 66
+    const val END_POLL = "endPoll"
+    const val VOTERS = "voters"
+    const val EDIT_SCHEDULED = "editScheduled"
+
     val ACTIONS = setOf(
         TIMELINE, AUTHOR, POST, PEOPLE, SEND, REACT, BOOST, DELETE, FOLLOW, REMOVE_FOLLOWER, MUTE, SHARE, LIKERS, SEEN, POLICY, EDIT, MENTIONABLE,
         ANSWER_REQUEST, FOLLOW_LINK, PREFS, SET_PREFS, DRAFT, SAVE_DRAFT, BLOCK,
         VOTE, SCHEDULE, SCHEDULED, CANCEL_SCHEDULED, POST_SCHEDULED,
+        END_POLL, VOTERS, EDIT_SCHEDULED,
     )
 
     // ---------------------------------------------------------------- Stufe 65: Umfragen, geplante Beiträge, Fotos in hoher Qualität
 
-    /** Umfrage eines Beitrags für den Computer; null = keine. [now] entscheidet über „beendet“ (Uhr des Handys). */
-    fun pollJson(p: FeedPostEntity, now: Long): JsonObject? {
+    /**
+     * Umfrage eines Beitrags für den Computer; null = keine. [now] entscheidet über „beendet“ (Uhr des Handys), [myKey] über
+     * `own` (meine eigene Umfrage, kein Abbild – nur dort gibt es „Umfrage beenden“ und „Stimmen ansehen“).
+     */
+    fun pollJson(p: FeedPostEntity, now: Long, myKey: String? = null): JsonObject? {
         val options = Feeds.decodeOptions(p.pollOptions)
         if (options.isEmpty()) return null
         val counts = Feeds.decodeCounts(p.pollCounts, options.size)
+        val mine = Feeds.chosen(p.myVote).filter { it in options.indices }
         return obj(
             "options" to JsonArray(options.map(::JsonPrimitive)),
             "endsAt" to p.pollEndsAt,
             "counts" to JsonArray(counts.map(::JsonPrimitive)),
             "total" to counts.sum(),
-            "myVote" to (Feeds.chosen(p.myVote).firstOrNull { it in options.indices } ?: Feeds.NO_VOTE),
+            "myVote" to (mine.firstOrNull() ?: Feeds.NO_VOTE),
             "ended" to Feeds.pollEnded(p, now),
+            // Stufe 66: Mehrfachauswahl, vorzeitiges Ende, eigene Umfrage.
+            "multi" to p.pollMulti,
+            "myVotes" to JsonArray(mine.map(::JsonPrimitive)),
+            "voters" to Feeds.voters(counts, p.pollVoters, p.pollMulti),
+            "closedAt" to p.pollClosedAt.coerceAtLeast(0),
+            "own" to (myKey != null && ownPoll(p, myKey)),
         )
     }
 
-    /** Umfrage eines neuen Beitrags aus [SEND] bzw. [SCHEDULE]: Antworten und Laufzeit in Tagen (0 = ohne Ende). */
-    data class PollDraft(val options: List<String>, val days: Int)
+    /**
+     * Stimme aus [VOTE] als Maske ([Feeds.maskOf]) für eine Umfrage mit [count] Antworten; null = Unsinn (BAD_REQUEST).
+     * Stufe 66: `options: [Nummern]` ist die ganze Stimme (leer = zurücknehmen; mehrere nur bei Mehrfachauswahl, [multi]).
+     * Ohne `options` gilt wie bisher `option` ([voteOption]) – eine Antwort bzw. keine.
+     */
+    fun voteMask(request: JsonObject, count: Int, multi: Boolean): Int? {
+        val raw = request["options"]
+        if (raw == null || raw is JsonNull) {
+            val option = voteOption(request) ?: return null
+            if (option == Feeds.NO_VOTE) return Feeds.NO_VOTES
+            return if (option < count) Feeds.maskOf(listOf(option)) else null
+        }
+        val list = (raw as? JsonArray ?: return null).map { e -> (e as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull() ?: return null }
+        if (list.any { it !in 0 until count } || list.distinct().size != list.size) return null
+        if (!multi && list.size > 1) return null
+        return Feeds.maskOf(list)
+    }
+
+    /** Kann ich die Umfrage an [p] beenden und ihre Stimmen ansehen? Nur am eigenen Beitrag mit Umfrage, nicht an einem Abbild. */
+    fun ownPoll(p: FeedPostEntity, myKey: String): Boolean = p.authorKey == myKey && !p.isBoost && Feeds.decodeOptions(p.pollOptions).isNotEmpty()
+
+    /**
+     * Antwort auf [VOTERS]: je Antwort der Umfrage an [p], wer sie gewählt hat ([votes] wie FeedRepository.observeVotes –
+     * neueste zuerst, ohne zurückgenommene), dazu wie viele Konten abgestimmt haben. Wie FeedParts.FeedVotersSheet.
+     */
+    fun votersJson(p: FeedPostEntity, votes: List<FeedVoteEntity>, face: (String) -> Face, register: (String) -> String): JsonObject {
+        val options = Feeds.decodeOptions(p.pollOptions)
+        val valid = votes.filter { v -> Feeds.validKey(v.voterKey) && Feeds.chosen(v.choice).any { it in options.indices } }
+        return obj(
+            "options" to JsonArray(
+                options.mapIndexed { i, text ->
+                    obj(
+                        "text" to text,
+                        "voters" to JsonArray(
+                            valid.filter { i in Feeds.chosen(it.choice) }.map { v ->
+                                val who = face(v.voterKey)
+                                obj("key" to v.voterKey, "name" to who.name, "avatarId" to who.avatarPath?.let(register), "at" to v.at)
+                            },
+                        ),
+                    )
+                },
+            ),
+            "voters" to valid.size,
+            "multi" to p.pollMulti,
+        )
+    }
+
+    /** Was beim Ändern eines geplanten Beitrags ohne neue Uploads mit seinen Medien geschieht ([EDIT_SCHEDULED] `media`). */
+    const val MEDIA_KEEP = "keep"
+    const val MEDIA_NONE = "none"
+
+    /** `media` aus [EDIT_SCHEDULED]: [MEDIA_KEEP] (auch ohne Angabe) oder [MEDIA_NONE]; null = Unsinn (BAD_REQUEST). */
+    fun scheduledMedia(request: JsonObject): String? = when (val raw = request["media"]) {
+        null, JsonNull -> MEDIA_KEEP
+        else -> (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it == MEDIA_KEEP || it == MEDIA_NONE }
+    }
+
+    /** Umfrage eines neuen Beitrags aus [SEND] bzw. [SCHEDULE]: Antworten, Laufzeit in Tagen (0 = ohne Ende) und (Stufe 66) Mehrfachauswahl. */
+    data class PollDraft(val options: List<String>, val days: Int, val multi: Boolean = false)
 
     /** Platzhalter für eine Umfrage, die angegeben, aber unbrauchbar ist (BAD_REQUEST). */
     val INVALID_POLL = PollDraft(emptyList(), -1)
 
     /**
-     * `poll: {options, days}`; null = keine, [INVALID_POLL] = da, aber unbrauchbar (keine 2 bis 6 Antworten laut
+     * `poll: {options, days, multi?}`; null = keine, [INVALID_POLL] = da, aber unbrauchbar (keine 2 bis 6 Antworten laut
      * [Feeds.newPoll], `days` nicht aus [Feeds.POLL_DAYS]). Die Antworten bleiben, wie sie kamen – gesäubert wird beim Posten.
      */
     fun pollOf(request: JsonObject): PollDraft? {
@@ -243,7 +347,12 @@ internal object DesktopFeeds {
         val options = list.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return INVALID_POLL }
         val days = if (o["days"].let { it == null || it is JsonNull }) 0 else o.int("days") ?: return INVALID_POLL
         if (days !in Feeds.POLL_DAYS || Feeds.newPoll(options, days, 0) == null) return INVALID_POLL
-        return PollDraft(options, days)
+        // Stufe 66: Mehrfachauswahl – ohne Angabe (ältere Computer) eine Antwort je Konto.
+        val multi = when (val raw = o["multi"]) {
+            null, JsonNull -> false
+            else -> (raw as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull() ?: return INVALID_POLL
+        }
+        return PollDraft(options, days, multi)
     }
 
     /**
@@ -281,6 +390,13 @@ internal object DesktopFeeds {
             "pollDays" to content.pollDays,
             "thumbId" to thumbId,
             "failed" to FeedSchedule.failed(item),
+            // Stufe 66 – zum Bearbeiten: Mehrfachauswahl, Erwähnungen im Text und der Ausschnitt des Videos.
+            "pollMulti" to (content.pollMulti && content.hasPoll),
+            "mentions" to JsonArray(
+                Mentions.clean(Mentions.decode(content.mentions), item.text, Feeds.MAX_MENTIONS).map { obj("id" to it.id, "start" to it.start, "length" to it.length) },
+            ),
+            "trimStartMs" to content.clip?.startMs,
+            "trimEndMs" to content.clip?.endMs,
         )
     }
 
@@ -553,7 +669,7 @@ internal object DesktopFeeds {
             // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag – steht über dem Original.
             "comment" to p.comment?.takeIf { p.isBoost && it.isNotBlank() },
             // Stufe 65: Umfrage (an Kommentaren gibt es keine).
-            "poll" to if (p.isReply) null else pollJson(p, now),
+            "poll" to if (p.isReply) null else pollJson(p, now, myKey),
         )
     }
 

@@ -288,6 +288,38 @@ class FeedRepository(
         return id
     }
 
+    /**
+     * Geplanten Beitrag [id] an Ort und Stelle ändern (Bearbeiten am Computer, desktop.DesktopFeeds.EDIT_SCHEDULED): Text,
+     * Erwähnungen, Umfrage und Zeitpunkt. Die Kopien der Fotos bzw. des Videos bleiben samt Ausschnitt, wo sie sind
+     * ([keepMedia]) – oder fallen weg; neue Medien gehen über [schedule] mit `replaces`. Die Versuche zählen danach neu (ein
+     * „Nicht gepostet“ ist wieder geplant). false: Es gibt ihn nicht (mehr), er wird gerade gepostet – dann bleibt alles,
+     * wie es ist – oder so lässt er sich nicht planen (nichts zu posten, Zeitpunkt ungültig).
+     */
+    suspend fun updateScheduled(
+        id: String,
+        text: String,
+        at: Long,
+        mentions: List<Mention> = emptyList(),
+        pollOptions: List<String> = emptyList(),
+        pollDays: Int = 0,
+        pollMulti: Boolean = false,
+        keepMedia: Boolean = true,
+    ): Boolean {
+        if (id in postingScheduled) return false
+        val item = feed.scheduled(id) ?: return false
+        val old = FeedSchedule.decode(item.content)
+        val (body, spans) = Mentions.trimmed(text, mentions, Feeds.MAX_TEXT)
+        val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }
+        val content = FeedSchedule.edited(old, keepMedia, options, pollDays, pollMulti, Mentions.encode(spans))
+        if (!FeedSchedule.valid(body, content.images.size, content.video != null, options, at, System.currentTimeMillis())) return false
+        // Was gerade rausgeht, wird nicht geändert (und seine Kopien bleiben, bis es gepostet ist).
+        if (id in postingScheduled || feed.updateScheduled(id, at, body, FeedSchedule.encode(content)) == 0) return false
+        if (id in postingScheduled) return false
+        if (old.hasMedia && !content.hasMedia) planner?.files?.delete(id)
+        planner?.arm()
+        return true
+    }
+
     /** Ein geplanter Beitrag zum Bearbeiten: was geplant ist, die Kopien der Fotos bzw. des Videos als Datei-URIs. */
     data class ScheduledDraft(
         val text: String,

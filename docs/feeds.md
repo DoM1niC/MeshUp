@@ -6,7 +6,8 @@ Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 59 (
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
 Benachrichtigungen, seit Stufe 64 mit Folge-Anfragen, „Folge mir“-Link, Suche, Einstellungen, Teilen mit Kommentar, Entwurf,
-Blockieren und Videos in der Karte, seit Stufe 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
+Blockieren und Videos in der Karte, seit Stufe 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität, seit Stufe 66
+mit Mehrfachauswahl, „Umfrage beenden“, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge); die Anbindung an ActivityPub (Mastodon & Co.) folgt, siehe
 [Was noch fehlt](#was-noch-fehlt).
 
 Code: `mesh/protocol/Payload.kt` (FeedPost, FeedFollow, FeedFollowed, FeedLike, FeedVote, FeedDelete, FeedStats, FeedEdit, FeedOwn),
@@ -266,6 +267,10 @@ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau.
 | `block` `{key}` (Stufe 64) | Konto blockieren (`ChatRepository.setBlocked`; das eigene: NOT_ALLOWED) |
 | `vote` `{author, post, option}` (Stufe 65) | in der Umfrage abstimmen (`FeedRepository.vote`): Nummer der Antwort ab 0, `null` nimmt die Stimme zurück → `{changed}`; ohne Umfrage NOT_ALLOWED, nach dem Ende `changed: false` |
 | `schedule` `{text?, at, uploads?, mentions?, poll?, trimStartMs?, trimEndMs?}` (Stufe 65) | Beitrag für `at` planen (`FeedRepository.schedule`) → `{scheduled}`; Text, bis zu vier Fotos, ein Video bzw. GIF, Umfrage – kein Kommentar |
+| `vote` `{author, post, options}` (Stufe 66) | die ganze Stimme als Liste der gewählten Antworten (`DesktopFeeds.voteMask`): mehrere nur bei Mehrfachauswahl, leer nimmt sie zurück; `option` gilt daneben weiter (ältere Computer) |
+| `endPoll` `{post}` (Stufe 66) | die Umfrage an meinem Beitrag vorzeitig beenden (`FeedRepository.endPoll`) → `{ended}` (`false`: war schon zu Ende); nicht meiner, ein Abbild bzw. ohne Umfrage: NOT_ALLOWED |
+| `voters` `{post}` (Stufe 66) | wer an meinem Beitrag wie abgestimmt hat (`FeedRepository.observeVotes`) → `{options: [{text, voters: [{key, name, avatarId, at}]}], voters, multi}` – neueste Stimme zuerst; nur der Verfasser, sonst NOT_ALLOWED |
+| `editScheduled` `{scheduled, text?, at, mentions?, poll?, media?, uploads?, trimStartMs?, trimEndMs?}` (Stufe 66) | geplanten Beitrag ändern → `{scheduled}`. Ohne `uploads` an Ort und Stelle (`FeedRepository.updateScheduled`): `media: "keep"` (Vorgabe) behält die Kopien am Handy samt Ausschnitt, `"none"` entfernt sie. Mit `uploads` ersetzt ein neuer Plan den alten (`schedule(replaces = …)`), `scheduled` ist dann die neue Kennung. SEND_FAILED: gibt es nicht mehr bzw. geht gerade raus |
 | `scheduled` · `cancelScheduled` `{scheduled}` · `postScheduled` `{scheduled}` (Stufe 65) | Liste „Geplant“ (`{scheduled: [{id, at, text, images, video, gif, poll, pollDays, thumbId, failed}], exactAlarms}`) · löschen samt Kopien · „Jetzt posten“ (SEND_FAILED: gibt es nicht bzw. geht schon raus) |
 
 Ein Beitrag heißt in Anfragen `author` + `post` („id“ ist die Nummer der Anfrage); in Antworten trägt er `author`, `id`, `name`,
@@ -278,7 +283,10 @@ Stufe 65 dazu `poll` (`{options, endsAt, counts, total, myVote, ended}` bzw. nul
 Foto in `images` `full` (`{ready, size}` – die Datei in voller Qualität liegt am Handy ganz vor bzw. lädt noch; null: nur die
 Vorschau). Bilder (Fotos bzw. ihre Vorschauen, Vorschaubild eines Videos oder geplanten Beitrags, Bild der Linkvorschau) kommen per
 `{t: "feedMedia", image}`, das Video eines Beitrags über die vorhandenen Datei-Anfragen („fileInfo“, „fileChunk“, „download“)
-mit `feed: "<Konto>/<ID>"` – mit `photo: <Nummer ab 0>` daneben die volle Datei eines Fotos.
+mit `feed: "<Konto>/<ID>"` – mit `photo: <Nummer ab 0>` daneben die volle Datei eines Fotos. Ab Stufe 66 nennt `poll` dazu
+`multi`, `myVotes` (alle gewählten Antworten; `myVote` bleibt die erste), `voters` (wie viele abgestimmt haben – die Basis
+der Anteile bei Mehrfachauswahl), `closedAt` (vorzeitig beendet, 0 = nicht) und `own` (meine eigene Umfrage); `poll` an
+`send`/`schedule` nimmt `multi`; ein geplanter Beitrag nennt `pollMulti`, `mentions` und `trimStartMs`/`trimEndMs`.
 
 Was am Computer und im Browser geht – wie in der App: Zeitleiste mit Hashtag-Chips, Beitragskarte (Fotos im Raster mit Vollbild
 zum Durchblättern, Video, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl – auch am eigenen Beitrag), Beitrag mit
@@ -374,6 +382,40 @@ und Felder von „feed“), die drei Dinge, die bis dahin nur die App konnte:
 Handys mit Stufe 64 bieten nichts davon an (eine Umfrage steht dort als Text, ein Foto als Vorschau, die
 Feed-Einstellungen lassen „Fotos in hoher Qualität“ unberührt); Computer mit Stufe 64 überlesen die neuen Felder.
 
+**Seit Stufe 66** (`DesktopFeeds.POLLS_API`; phonecompat.js `feedPollMulti`, `feedPollEnd`, `feedPollVoters`,
+`feedScheduleEdit`, `feedFileReady` – wieder nur Aktionen und Felder von „feed“), was die App seither dazubekam:
+
+- **Mehrfachauswahl:** Die Karte zeigt sie wie die App – „Umfrage · Mehrfachauswahl“, eckige Kästchen statt runder
+  Knöpfe, jede Antwort schaltet für sich um, die Anteile beziehen sich auf alle, die abgestimmt haben, darunter „N
+  Personen haben abgestimmt“. `vote` schickt die ganze Stimme (`options`); die eigene Wahl zählt sofort mit (Kreuze und
+  Abstimmende). In „Neuer Beitrag“ und beim Planen der Schalter „Mehrfachauswahl“ an der Umfrage (`multi`).
+- **Umfrage vorzeitig beenden:** ⋮ am eigenen Beitrag → „Umfrage beenden“ mit Rückfrage (`endPoll`); danach „Umfrage
+  beendet“, die Zeilen sind gesperrt – auch bei allen, die sie sehen (`closedAt`).
+- **Stimmen ansehen:** ⋮ am eigenen Beitrag bzw. ein Klick auf die Zahl der Stimmen (`voters`) – je Antwort die Namen
+  mit Bild, ein Klick öffnet den Feed des Kontos. Nur der Verfasser hat diese Liste.
+- **Geplante Beiträge bearbeiten:** „Bearbeiten“ in der Liste „Geplant“ öffnet „Neuer Beitrag“ mit Text, Erwähnungen und
+  Umfrage (samt Mehrfachauswahl und Laufzeit). „Speichern“ behält den Zeitpunkt, die Uhr wählt einen neuen; liegt er
+  schon hinter uns („Nicht gepostet“), fragt „Speichern“ nach einem neuen. Die Fotos bzw. das Video liegen als Kopie am
+  Handy und bleiben dort, solange man sie nicht anfasst (eine Kachel mit dem Vorschaubild und „Foto“, „3 Fotos“, „Video“
+  …): `editScheduled` ändert die Zeile dann an Ort und Stelle (`FeedRepository.updateScheduled` – was gerade rausgeht,
+  wird nicht geändert; die Versuche zählen neu). „Entfernen“ an der Kachel nimmt die Medien weg (`media: "none"`), neu
+  gewählte Dateien ersetzen sie (hochladen, dann ersetzt wie im Editor der App ein neuer Plan den alten).
+- **Fertig geladene Dateien:** Das Ereignis „feed“ kommt auch, wenn ein Video, ein GIF oder die volle Datei eines Fotos
+  am Handy fertig geladen ist (`FileDao.observeFeedComplete`) – die Karte zieht von selbst nach.
+
+Handys mit Stufe 65 bieten nichts davon an (jede Umfrage ist dort eine Einfachauswahl, „vote“ geht mit `option`); Computer
+mit Stufe 65 überlesen die neuen Felder – eine Mehrfachauswahl sieht dort wie eine Einfachauswahl aus (Anteile an der
+Summe der Kreuze), und eine Stimme von dort ersetzt die bisherige durch die eine Antwort.
+
+**Große Dateien in der Karte** (unabhängig von der Stufe, `feedlogic.js` `photoMode`/`videoMode`): Von selbst holt die
+Karte die volle Datei eines Fotos bis 8 MB und ein Video bis 20 MB (`PHOTO_INLINE_MAX`, `VIDEO_INLINE_MAX` – Schutz von
+Speicher und Bandbreite). Was darüber liegt, bleibt nicht mehr stumm bei der Vorschau: An der Kachel steht ein Knopf mit
+der Größe („HD · 12 MB“ bzw. „34 MB“ am Video); ein Klick lädt die Datei – Kreis und Anteil in Prozent am Knopf (Ereignis
+„transfer“ des Computers) –, danach steht das volle Foto in der Karte bzw. läuft das Video stumm in ihr. Hat das Handy
+die volle Datei eines Fotos selbst noch nicht, trägt die Kachel wie in der App die Marke „HD“ – am Computer als Knopf:
+Ein Klick lässt das Handy sie laden (wie bisher nur das Vollbild), die Kachel zeigt sie, sobald sie da ist. Die
+Anforderung übersteht das Neuzeichnen der Seite; nach einem Neustart des Computers gilt wieder die Grenze.
+
 Unterschiede zur App: „Im Feed posten“ gilt einer Nachricht bzw. ihrem Album (keine Mehrfachauswahl am Computer); beim Posten
 eines Videos zeigt der Computer nur das Hochladen, nicht das Umwandeln am Handy (dort steht der Fortschritt in der
 Benachrichtigung); Hinweise des Feeds, die eintreffen, während kein Computer verbunden ist, meldet nur das Handy; die
@@ -383,12 +425,19 @@ weitergeben; der Entwurf wird beim Tippen mit kurzer Verzögerung gespeichert �
 schreibt, behält den zuletzt gespeicherten Text; Videos über 20 MB laufen nicht von selbst in der Karte. Bei Umfragen,
 geplanten Beiträgen und Fotos in hoher Qualität: Die Schnellwahl „Später posten“ rechnet mit der Uhr des Computers; „Datum
 und Uhrzeit“ ist das Feld des Computers (kein Material-3-Wähler), höchstens ein Jahr im Voraus prüft das Handy; beim Planen
-eines Videos zeigt der Computer nur das Hochladen. Dass die volle Datei eines Fotos am Handy fertig geladen ist, erfährt die
-Karte erst mit dem nächsten Ereignis „feed“ bzw. beim Öffnen des Vollbilds (das Handy meldet den Abschluss einer Datei
-nicht eigens); von selbst lädt das Handy sie nach seinen Regeln für Fotos (WLAN bzw. Einstellung), der Computer stößt es
-nur im Vollbild an. Fotos in hoher Qualität über 8 MB zeigt die Karte als Vorschau.
+eines Videos zeigt der Computer nur das Hochladen. Von selbst lädt das Handy die volle Datei eines Fotos nach seinen Regeln
+für Fotos (WLAN bzw. Einstellung); der Computer stößt es im Vollbild und mit der Marke „HD“ an der Kachel an. Die Marke
+„HD“ zeigt am Computer keinen Fortschritt des Ladens am Handy (nur „lädt“), erst den des Übertragens zum Computer; ein
+Handy mit Stufe 65 meldet das Ende des Ladens nicht – dann fragt der Computer alle 3 s nach (höchstens 2 Minuten). Bei
+Mehrfachauswahl, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge: „Stimmen ansehen“ ist ein Dialog mit dem Stand
+beim Öffnen (in der App zieht die Liste live nach). Beim Bearbeiten eines geplanten Beitrags zeigt der Computer die Kopien
+am Handy als **eine** Kachel (Vorschaubild des ersten Fotos bzw. des Videos und was dranhängt), nicht jedes Foto einzeln:
+Die Medien bleiben alle, fallen alle weg oder werden durch neu gewählte Dateien ersetzt – einzelne Fotos entfernen oder
+dazunehmen und den Ausschnitt eines schon geplanten Videos ändern geht nur in der App (die Kopien liegen auf dem Handy,
+der Computer hat sie nicht). Bleiben die Medien, behält der Beitrag seine Kennung; mit neuen Dateien bekommt er wie in der
+App eine neue. Ein Computer mit Stufe 65 an einem Handy mit Stufe 66 zeigt eine Mehrfachauswahl wie eine Einfachauswahl.
 Geprüft mit `desktop/tools/feed-e2e.js` und `feed-web-e2e.js` (simuliertes Handy, `phone-sim.js` DemoFeed),
-`DesktopLevel62Test` bis `DesktopLevel65Test` – nicht mit einem echten Handy.
+`DesktopLevel62Test` bis `DesktopLevel66Test` – nicht mit einem echten Handy.
 
 ## Fremde Verfasser und Videos in der Karte
 
@@ -511,9 +560,12 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
   Vorschau, Medien auf Abruf“ gilt nur für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
 - Geplante Beiträge: Der Entwurf merkt sich weiter nur den Text.
 - Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Hinweise nachreichen, die ohne verbundenen Computer
-  eintrafen; die Karte erfährt nicht sofort, dass die volle Datei eines Fotos am Handy fertig geladen ist (erst mit dem
-  nächsten Ereignis „feed“ bzw. im Vollbild).
-- Umfragen, Fotos in hoher Qualität und der Wecker für geplante Beiträge sind bisher nur gebaut und mit Unit-Tests geprüft,
-  noch nicht auf Geräten erprobt – am Computer/Web (Stufe 65) nur gegen das simulierte Handy, nicht gegen ein echtes.
+  eintrafen; beim Bearbeiten eines geplanten Beitrags einzelne Fotos entfernen bzw. dazunehmen und den Ausschnitt eines
+  schon geplanten Videos ändern (dort nur alle Medien behalten, entfernen oder ersetzen); der Fortschritt, mit dem das
+  Handy die volle Datei eines Fotos lädt; „Stimmen ansehen“ zieht nicht live nach.
+- Umfragen (auch Mehrfachauswahl, Beenden, Stimmen), Fotos in hoher Qualität und der Wecker für geplante Beiträge sind bisher
+  nur gebaut und mit Unit-Tests geprüft, noch nicht auf Geräten erprobt – am Computer/Web (Stufen 65 und 66, auch das
+  Bearbeiten geplanter Beiträge an Ort und Stelle und das Ereignis für fertig geladene Dateien) nur gegen das simulierte
+  Handy, nicht gegen ein echtes.
 - **Extern (ActivityPub):** Konten auf Mastodon-kompatiblen Instanzen (etwa shout.3dns.eu) über die Bridge einbinden – deren
   Zeitleiste im selben Feed, Folgen, Reaktionen, Antworten; danach optional MeshUp-Feeds nach außen folgbar machen.
