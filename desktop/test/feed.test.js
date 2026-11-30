@@ -113,6 +113,10 @@ test('Bildraster, Seitenverhältnis und Länge eines Videos', () => {
   assert.equal(F.ratio(1600, 1200), 1600 / 1200);
   assert.equal(F.ratio(100, 1000), 0.7);
   assert.equal(F.ratio(5000, 100), 2.4);
+  // In Profilen flacher: Hochformat wird auf 1,6 beschnitten, Querformat bleibt.
+  assert.equal(F.ratio(100, 1000, 1.5, true), 1.6);
+  assert.equal(F.ratio(0, 0, 1.5, true), 1.6);
+  assert.equal(F.ratio(2000, 1000, 1.5, true), 2);
   assert.equal(F.ratio(0, 0), 1.5);
   assert.equal(F.ratio(0, 0, 16 / 9), 16 / 9);
   assert.equal(F.videoTime(42000), '0:42');
@@ -487,7 +491,7 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
   assert.ok(feed.includes("mentionSources.set(FEED_MENTIONS, () => feedRpc('mentionable')"));
   assert.ok(feed.includes('trimEditor(stage, file.url, { start: range, maxMs: MeshFeed.MAX_VIDEO_MS })'));
   assert.ok(feed.includes("MeshFeed.pickMedia(media, list, true, canUse('feedGif'))"));
-  assert.ok(feed.includes('p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p)'));
+  assert.ok(feed.includes('p.gif ? feedGifEl(p, inProfile) : p.video ? feedVideoEl(p, inProfile) : feedImagesEl(p, inProfile)'));
   const app = read('renderer/app.js');
   assert.ok(app.includes("} else if (m.e === 'feedNotice') {"));
   assert.ok(app.includes('api.onOpenFeed?.((v) => openFeedTarget(v));'));
@@ -562,9 +566,9 @@ test('Stufe 64: Video läuft nur fertig geladen, mit „automatisch abspielen“
 
 test('Stufe 64: Einstellungen des Feeds und „Folge mir“-Link', () => {
   const prefs = F.prefsOf({ prefs: { keepDays: 30, autoplayVideos: false, notifyReactions: false }, keepChoices: [30, 90, 365, 0], policy: 'approve' });
-  assert.deepEqual(prefs, { keepDays: 30, keepChoices: [30, 90, 365, 0], policy: 'approve', autoplayVideos: false, notifyFollowers: true, notifyComments: true, notifyReactions: false, notifyMentions: true, hqPhotos: false });
+  assert.deepEqual(prefs, { keepDays: 30, keepChoices: [30, 90, 365, 0], policy: 'approve', autoplayVideos: false, notifyFollowers: true, notifyComments: true, notifyReactions: false, notifyMentions: true, hqPhotos: false, autoFollowContacts: null });
   // Unbekanntes fällt auf die Vorgaben der App zurück.
-  assert.deepEqual(F.prefsOf({ prefs: { keepDays: 7 }, policy: 'x' }), { keepDays: 90, keepChoices: [30, 90, 365, 0], policy: 'everyone', autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false });
+  assert.deepEqual(F.prefsOf({ prefs: { keepDays: 7 }, policy: 'x' }), { keepDays: 90, keepChoices: [30, 90, 365, 0], policy: 'everyone', autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false, autoFollowContacts: null });
   assert.deepEqual(F.prefsPatch('keepDays', 0), { keepDays: 0 });
   assert.equal(F.prefsPatch('keepDays', 7), null);
   assert.deepEqual(F.prefsPatch('notifyMentions', false), { notifyMentions: false });
@@ -796,6 +800,9 @@ test('Stufe 65: Fotos in hoher Qualität – Schalter, volle Datei, Vorschau', (
   assert.equal(F.prefsOf({ prefs: { hqPhotos: true } }).hqPhotos, true);
   assert.equal(F.prefsOf({ prefs: {} }).hqPhotos, false, 'Vorgabe aus – auch bei einem Handy vor Stufe 65');
   assert.deepEqual(F.prefsPatch('hqPhotos', true), { hqPhotos: true });
+  // „Kontakten automatisch folgen“: null, solange das Handy den Schalter nicht kennt.
+  assert.equal(F.prefsOf({ prefs: { autoFollowContacts: false } }).autoFollowContacts, false);
+  assert.deepEqual(F.prefsPatch('autoFollowContacts', false), { autoFollowContacts: false });
   assert.equal(F.prefsPatch('hqPhotos', 'ja'), null);
   const p = { author: ANNA, id: 'p1', images: [{ id: 'a', full: { ready: true, size: 2_000_000 } }, { id: 'b', full: { ready: false, size: 3_000_000 } }, { id: 'c', full: null }, { id: 'd' }] };
   assert.deepEqual(F.fullPhoto(p.images[0]), { ready: true, size: 2_000_000 });

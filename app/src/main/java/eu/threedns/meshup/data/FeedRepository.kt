@@ -49,6 +49,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -1141,6 +1142,21 @@ class FeedRepository(
         if (!follow) forget(key)
         outbox.announce(outbox.seal(key, payload, messageId = FOLLOW_TAG))
         syncOwn(key, payload)
+    }
+
+    /**
+     * „Kontakten automatisch folgen“ ([FeedPrefs.autoFollowContacts]): läuft, solange die App läuft, und folgt jedem
+     * gespeicherten Kontakt, über dessen Feed noch nie entschieden wurde – beim Hinzufügen ebenso wie den schon vorhandenen.
+     * Wem ich entfolgt habe, dem folgt es nicht wieder ([FeedPersonEntity.followingAt] ist dann gesetzt).
+     */
+    suspend fun autoFollow() {
+        prefs.map { it.autoFollowContacts }.distinctUntilChanged()
+            .flatMapLatest { on -> if (on) feed.observeUnfollowedContacts(eu.threedns.meshup.mesh.protocol.Hello.FEATURE_FEEDS) else kotlinx.coroutines.flow.emptyFlow() }
+            .distinctUntilChanged()
+            .collect { keys ->
+                // Nicht mehr folgen, wenn die Einstellung inzwischen aus ist (die Liste kann von vorher sein).
+                for (key in keys) if (prefs.value.autoFollowContacts) runCatching { follow(key) }.onFailure { Log.w(TAG, "Automatisch folgen", it) }
+            }
     }
 
     /** Follower [key] entfernen: Er bekommt keine neuen Beiträge mehr (erfährt es nicht; er kann erneut folgen). */

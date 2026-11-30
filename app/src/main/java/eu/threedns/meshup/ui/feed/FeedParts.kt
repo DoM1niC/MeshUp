@@ -174,6 +174,8 @@ fun FeedPostCard(
     comment: Boolean = false,
     /** Im Profil des Verfassers gezeigt: Bild und Name führen dann nirgendwohin. */
     inProfile: Boolean = false,
+    /** Fotos und Videos flacher zeigen (Hochformat wird beschnitten) – in Profilen, wo sonst ein Bild den Schirm füllt. */
+    compactMedia: Boolean = inProfile,
     /** Kommentar: „Antworten“ (null = nicht angeboten). */
     onReply: (() -> Unit)? = null,
     /** Kommentar, der auf einen anderen antwortet: wem, und der Anfang von dessen Text (null = liegt hier nicht mehr). */
@@ -294,7 +296,7 @@ fun FeedPostCard(
                 Text(feedText(it, post.mentions, onMention = { key -> nav.open(FeedProfile(key)) }) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
             if (post.pollOptions != null) FeedPoll(post, onVoters = if (ownPoll) ({ voters = true }) else null) { vm.vote(post, it) }
-            if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
+            if (post.fileId != null) FeedVideo(post, author.name, compactMedia) else FeedImages(post, author.name, compactMedia)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }
         }
         FeedReactionChips(post) { vm.react(post, it) }
@@ -402,11 +404,17 @@ fun FeedPostCard(
 }
 
 /**
+ * Schmalstes Seitenverhältnis (Breite : Höhe) eines einzelnen Fotos bzw. Videos in der Karte: in der Zeitleiste darf
+ * Hochformat fast ganz stehen, in Profilen ([compact]) wird es auf Querformat beschnitten – antippen zeigt es ganz.
+ */
+private fun minMediaRatio(compact: Boolean) = if (compact) 1.6f else 0.7f
+
+/**
  * Video bzw. GIF eines Beitrags. Video: Vorschaubild mit Abspielknopf und Länge – antippen öffnet den Player (er lädt, was noch
  * fehlt). GIF: läuft in Schleife, sobald die Datei da ist; vorher das erste Bild mit „GIF“, antippen lädt sie.
  */
 @Composable
-private fun FeedVideo(post: FeedPostEntity, title: String) {
+private fun FeedVideo(post: FeedPostEntity, title: String, compact: Boolean = false) {
     val nav = LocalNavigator.current
     val container = eu.threedns.meshup.ui.nav.LocalContainer.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -416,7 +424,7 @@ private fun FeedVideo(post: FeedPostEntity, title: String) {
     val ready = status?.let { it.complete || it.own } == true
     val animation = eu.threedns.meshup.ui.chat.rememberGifDrawable(fileId.takeIf { isGif }, ready, status?.size ?: 0)
     val image = rememberLocalImage(post.mediaPath, 1280)
-    val ratio = if (post.width > 0 && post.height > 0) (post.width.toFloat() / post.height).coerceIn(0.7f, 2.4f) else 16f / 9f
+    val ratio = if (post.width > 0 && post.height > 0) (post.width.toFloat() / post.height).coerceIn(minMediaRatio(compact), 2.4f) else 16f / 9f
     Box(
         Modifier
             .padding(top = 10.dp)
@@ -469,7 +477,7 @@ private fun FeedVideo(post: FeedPostEntity, title: String) {
 
 /** Fotos eines Beitrags: eins groß, zwei nebeneinander, drei bzw. vier im Raster – antippen öffnet das Bild. */
 @Composable
-private fun FeedImages(post: FeedPostEntity, title: String) {
+private fun FeedImages(post: FeedPostEntity, title: String, compact: Boolean = false) {
     val nav = LocalNavigator.current
     val first = post.mediaPath ?: return
     val all = remember(post.mediaPath, post.moreMedia) { listOf(Feeds.Media(first, post.width, post.height)) + Feeds.decodeMedia(post.moreMedia) }
@@ -505,10 +513,10 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
         when (all.size) {
             1 -> {
                 val m = all[0]
-                val ratio = if (m.width > 0 && m.height > 0) (m.width.toFloat() / m.height).coerceIn(0.7f, 2.4f) else 1.5f
+                val ratio = if (m.width > 0 && m.height > 0) (m.width.toFloat() / m.height).coerceIn(minMediaRatio(compact), 2.4f) else 1.5f
                 Tile(m, Modifier.fillMaxWidth().aspectRatio(ratio))
             }
-            2 -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { all.forEach { Tile(it, Modifier.weight(1f).aspectRatio(0.9f)) } }
+            2 -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { all.forEach { Tile(it, Modifier.weight(1f).aspectRatio(if (compact) 1.3f else 0.9f)) } }
             3 -> {
                 Tile(all[0], Modifier.fillMaxWidth().aspectRatio(1.9f))
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) { all.drop(1).forEach { Tile(it, Modifier.weight(1f).aspectRatio(1.3f)) } }

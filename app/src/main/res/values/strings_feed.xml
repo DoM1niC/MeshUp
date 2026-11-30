@@ -113,6 +113,8 @@
     <string name="feed_keep_days">%1$d days</string>
     <string name="feed_keep_forever">Forever</string>
     <string name="feed_media_title">Media</string>
+    <string name="feed_auto_follow">Follow contacts automatically</string>
+    <string name="feed_auto_follow_sub">You follow the feed of everyone you save as a contact – unless you unfollowed them</string>
     <string name="feed_autoplay">Play videos automatically</string>
     <string name="feed_autoplay_sub">Muted, in the post – once fully downloaded</string>
     <string name="feed_notify_followers">New followers</string>

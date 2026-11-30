@@ -432,6 +432,8 @@ internal object DesktopFeeds {
             "notifyMentions" to p.notifyMentions,
             // Stufe 65: „Fotos in hoher Qualität“.
             "hqPhotos" to p.hqPhotos,
+            // „Kontakten automatisch folgen“ – ohne eigene Stufe: Der Computer zeigt den Schalter, wenn das Feld da ist.
+            "autoFollowContacts" to p.autoFollowContacts,
         ),
         "keepChoices" to JsonArray(FeedPrefs.KEEP_CHOICES.map(::JsonPrimitive)),
         "policy" to policyName(policy),
@@ -454,6 +456,7 @@ internal object DesktopFeeds {
             notifyMentions = flag("notifyMentions", old.notifyMentions) ?: return null,
             // Stufe 65; Computer davor nennen das Feld nicht – dann bleibt es.
             hqPhotos = flag("hqPhotos", old.hqPhotos) ?: return null,
+            autoFollowContacts = flag("autoFollowContacts", old.autoFollowContacts) ?: return null,
         )
     }
 

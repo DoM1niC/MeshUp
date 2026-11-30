@@ -169,14 +169,21 @@
     return { ...p, reactions, likes: reactions.reduce((n, r) => n + r.count, 0), myReaction: emoji || null };
   }
 
+  /** Schmalstes Seitenverhältnis einzelner Medien in Profilen (FeedParts.minMediaRatio). */
+  const COMPACT_RATIO = 1.6;
+
   /** Raster der Fotos: 1 groß, 2 nebeneinander, 3 = eins breit über zweien, 4 im Quadrat (FeedParts.FeedImages). */
   function gridKind(count) {
     return ['none', 'one', 'two', 'three', 'four'][Math.max(0, Math.min(4, count | 0))];
   }
 
-  /** Seitenverhältnis eines einzelnen Fotos bzw. Videos: wie es ist, aber nicht extremer als 0,7 … 2,4. */
-  function ratio(w, h, fallback = 1.5) {
-    return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.7, w / h)) : fallback;
+  /**
+   * Seitenverhältnis eines einzelnen Fotos bzw. Videos: wie es ist, aber nicht extremer als 0,7 … 2,4. In Profilen
+   * (compact) nicht schmaler als 1,6 – Hochformat wird dort beschnitten, sonst füllt ein Bild die Seite (FeedParts.minMediaRatio).
+   */
+  function ratio(w, h, fallback = 1.5, compact = false) {
+    const min = compact ? COMPACT_RATIO : 0.7;
+    return Math.max(min, w > 0 && h > 0 ? Math.min(2.4, w / h) : fallback);
   }
 
   /** Länge eines Videos als „m:ss“. */
@@ -405,13 +412,15 @@
     for (const f of PREF_FLAGS) out[f] = p[f] !== false;
     // Stufe 65: „Fotos in hoher Qualität“ – Vorgabe aus (FeedPrefs.hqPhotos).
     out.hqPhotos = p.hqPhotos === true;
+    // „Kontakten automatisch folgen“ (FeedPrefs.autoFollowContacts): null = das Handy kennt den Schalter noch nicht.
+    out.autoFollowContacts = typeof p.autoFollowContacts === 'boolean' ? p.autoFollowContacts : null;
     return out;
   }
 
   /** Eine Änderung für „setPrefs“: {keepDays} (nur eine der Wahlmöglichkeiten) bzw. {<Schalter>: bool}; null = unbrauchbar. */
   function prefsPatch(field, value, choices = KEEP_CHOICES) {
     if (field === 'keepDays') return choices.includes(value) ? { keepDays: value } : null;
-    return (PREF_FLAGS.includes(field) || field === 'hqPhotos') && typeof value === 'boolean' ? { [field]: value } : null;
+    return (PREF_FLAGS.includes(field) || field === 'hqPhotos' || field === 'autoFollowContacts') && typeof value === 'boolean' ? { [field]: value } : null;
   }
 
   /** Text der Mitteilung zum „Folge mir“-Link (zum Kopieren): nur ein meshup://add-Link mit f=1 – sonst null. */
@@ -754,6 +763,7 @@
     withReaction,
     gridKind,
     ratio,
+    COMPACT_RATIO,
     videoTime,
     fileRef,
     followState,

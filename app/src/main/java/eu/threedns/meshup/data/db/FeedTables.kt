@@ -473,4 +473,16 @@ interface FeedDao {
 
     @Query("SELECT `key` FROM feed_people WHERE follower = 1")
     suspend fun followers(): List<String>
+
+    /**
+     * Gespeicherte, nicht blockierte Kontakte, über deren Feed noch nie entschieden wurde (weder gefolgt noch entfolgt) –
+     * für „Kontakten automatisch folgen“. Ohne Bridges (Kontakte nur der Kopplung wegen) und ohne Konten, deren Version
+     * bekanntermaßen noch keinen Feed kennt ([feeds] = Hello.FEATURE_FEEDS; 0 = noch nichts von ihm gehört).
+     */
+    @Query(
+        "SELECT c.`key` FROM contacts c LEFT JOIN feed_people p ON p.`key` = c.`key` " +
+            "WHERE c.saved = 1 AND c.blocked = 0 AND (c.features = 0 OR (c.features & :feeds) != 0) " +
+            "AND c.`key` NOT IN (SELECT `key` FROM bridges) AND (p.`key` IS NULL OR (p.following = 0 AND p.followingAt = 0))",
+    )
+    fun observeUnfollowedContacts(feeds: Int): Flow<List<String>>
 }

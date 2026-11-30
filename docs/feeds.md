@@ -43,6 +43,12 @@ Beitrag bietet bei Kontakten „Profil öffnen“ und „Beiträge ansehen“ an
 nachgelieferten Beiträge nimmt er auch dann schon an. Hat das Gegenüber eine ältere Version, bleibt es bei „Angefragt“ (sie
 verwirft den unbekannten Typ still).
 
+**Kontakten automatisch folgen** (Feed-Einstellungen, Standard an; `FeedPrefs.autoFollowContacts`, `FeedRepository.autoFollow`):
+Wer als Kontakt gespeichert ist oder wird, dem folgt die App von selbst – auch den schon vorhandenen Kontakten. Ausgenommen sind
+Blockierte, Bridges, Konten, deren Version noch keinen Feed kennt, und alle, über deren Feed schon einmal entschieden wurde
+(`followingAt` gesetzt): Wem man entfolgt hat, dem wird nicht wieder gefolgt. Am Computer und im Web steht der Schalter
+ebenfalls in den Feed-Einstellungen, sobald das Handy ihn in `prefs` nennt (`autoFollowContacts`, ohne eigene Stufe).
+
 „Nicht mehr folgen“ schickt `FeedFollow(false)` und entfernt die Beiträge des Kontos hier (seine Kommentare unter eigenen
 Beiträgen bleiben). „Follower entfernen“ wirkt nur lokal: Er bekommt nichts Neues mehr und erfährt es nicht.
 

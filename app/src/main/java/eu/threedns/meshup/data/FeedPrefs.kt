@@ -18,10 +18,15 @@ data class FeedPrefs(
      * Umschlag bleibt nur eine Vorschau (docs/feeds.md). Standard aus – dann passen alle Fotos in den Umschlag.
      */
     val hqPhotos: Boolean = false,
+    /**
+     * „Kontakten automatisch folgen“: Wer als Kontakt gespeichert ist (oder wird), dessen Feed folge ich von selbst – außer
+     * ich habe ihm schon einmal entfolgt (FeedRepository.autoFollow).
+     */
+    val autoFollowContacts: Boolean = true,
 ) {
     fun encode(): String = listOf(
         "keepDays=$keepDays", "autoplayVideos=$autoplayVideos", "notifyFollowers=$notifyFollowers", "notifyComments=$notifyComments",
-        "notifyReactions=$notifyReactions", "notifyMentions=$notifyMentions", "hqPhotos=$hqPhotos",
+        "notifyReactions=$notifyReactions", "notifyMentions=$notifyMentions", "hqPhotos=$hqPhotos", "autoFollowContacts=$autoFollowContacts",
     ).joinToString("\n")
 
     companion object {
@@ -40,6 +45,7 @@ data class FeedPrefs(
                 notifyReactions = bool("notifyReactions", d.notifyReactions),
                 notifyMentions = bool("notifyMentions", d.notifyMentions),
                 hqPhotos = bool("hqPhotos", d.hqPhotos),
+                autoFollowContacts = bool("autoFollowContacts", d.autoFollowContacts),
             )
         }
     }

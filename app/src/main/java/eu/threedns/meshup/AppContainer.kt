@@ -713,6 +713,8 @@ class AppContainer(val app: Application) {
                     .collect { devices -> devices.forEach { handOverNetStories(it) } }
             }
         }
+        // Feed: gespeicherten Kontakten von selbst folgen (Einstellung „Kontakten automatisch folgen“).
+        appScope.launch { runCatching { feeds.autoFollow() }.onFailure { Log.w("MeshUp", "Automatisch folgen", it) } }
         // Blockieren und Freigeben – hier, am Computer oder auf einem anderen eigenen Gerät: Wer blockiert ist, sieht weder
         // Profilbild noch Info, Online-Status oder laufende Status (ChatRepository.onBlockChanged). Der erste Stand gilt als bekannt.
         appScope.launch {

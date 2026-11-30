@@ -189,7 +189,7 @@ fun FeedProfileScreen(key: String) {
                 }
             }
             items(posts, key = { it.authorKey + "/" + it.id }) { post ->
-                FeedPostCard(post, vm, profile, contacts, onOpen = { nav.open(threadOf(post)) })
+                FeedPostCard(post, vm, profile, contacts, onOpen = { nav.open(threadOf(post)) }, compactMedia = true)
             }
         }
     }

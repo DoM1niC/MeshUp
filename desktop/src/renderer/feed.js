@@ -582,7 +582,7 @@ function openFeedVideo(p) {
 }
 
 /** Fotos eines Beitrags: eins groß, zwei nebeneinander, drei bzw. vier im Raster – ein Klick öffnet die Vollbildansicht. */
-function feedImagesEl(p) {
+function feedImagesEl(p, compact = false) {
   const images = (p.images || []).slice(0, MeshFeed.MAX_IMAGES);
   if (!images.length) return null;
   const items = feedViewerItems(p);
@@ -595,7 +595,7 @@ function feedImagesEl(p) {
         type: 'button',
         title: t('feed_open_photo'),
         'aria-label': t('feed_open_photo'),
-        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h)) } : null,
+        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h, 1.5, compact)) } : null,
         onclick: (e) => {
           e.stopPropagation();
           openViewer(items[i].id, { items: () => items });
@@ -702,7 +702,7 @@ function feedInlineVideo(box, p, cell = null) {
 }
 
 /** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge – ab Stufe 64 läuft ein fertiges gleich in der Karte (feedInlineVideo). */
-function feedVideoEl(p) {
+function feedVideoEl(p, compact = false) {
   const v = p.video;
   const box = h(
     'button',
@@ -711,7 +711,7 @@ function feedVideoEl(p) {
       type: 'button',
       title: t('feed_play_video'),
       'aria-label': t('feed_play_video'),
-      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9)) },
+      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9, compact)) },
       onclick: (e) => {
         e.stopPropagation();
         openFeedVideo(p);
@@ -762,12 +762,12 @@ function loadFeedGif(p, urgent = true) {
  * GIF in der Karte: läuft in Schleife, sobald die Datei da ist (bis MeshImageFile.GIF_INLINE_MAX von selbst, sonst auf
  * Klick); bis dahin das erste Bild mit „GIF“. Ein Klick auf das laufende GIF öffnet die Vollbildansicht.
  */
-function feedGifEl(p) {
+function feedGifEl(p, compact = false) {
   const g = p.gif;
   const key = feedGifKey(p);
   const box = h(
     'button',
-    { class: 'feed-media feed-video feed-gif', type: 'button', title: t('feed_gif_play'), 'aria-label': t('feed_gif_play'), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3)) } },
+    { class: 'feed-media feed-video feed-gif', type: 'button', title: t('feed_gif_play'), 'aria-label': t('feed_gif_play'), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3, compact)) } },
     h('span', { class: 'feed-duration feed-gif-badge' }, 'GIF'),
   );
   let img = null;
@@ -1194,7 +1194,7 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
   };
   const card = h(
     'article',
-    { class: `feed-card${comment ? ' comment' : ''}${open ? ' clickable' : ''}`, 'data-post': MeshFeed.keyOf(p) },
+    { class: `feed-card${comment ? ' comment' : ''}${open ? ' clickable' : ''}${inProfile ? ' compact-media' : ''}`, 'data-post': MeshFeed.keyOf(p) },
     p.boost ? h('div', { class: 'feed-boosted' }, icon('repeat'), h('span', {}, p.mine ? t('feed_boosted_by_me') : t('feed_boosted_by', { name: p.name }))) : null,
     // Stufe 64: geteilt mit eigenem Kommentar – der Text des Teilenden über dem Original (wie FeedParts).
     p.boost && p.comment ? h('div', { class: 'feed-boost-comment' }, feedTextEl(p.comment)) : null,
@@ -1226,7 +1226,8 @@ function feedCard(p, { open = null, comment = false, inProfile = false, quote = 
       p.text ? feedTextEl(p.text, p.mentions) : null,
       // Stufe 65: die Umfrage – ihre Frage ist der Text darüber.
       comment ? null : feedPollEl(p),
-      p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p),
+      // In Profilen flacher: Hochformat wird beschnitten, ein Klick zeigt es ganz.
+      p.gif ? feedGifEl(p, inProfile) : p.video ? feedVideoEl(p, inProfile) : feedImagesEl(p, inProfile),
       p.link ? feedLinkEl(p.link) : null,
     ),
     feedReactionChips(p),
@@ -1781,6 +1782,8 @@ function feedSettingsEls() {
       h('div', { class: 'list-label' }, t('feed_policy_title')),
       setChoice('feed-policy', prefs.policy, [['everyone', t('feed_policy_everyone')], ['contacts', t('feed_policy_contacts')], ['approve', t('feed_policy_approve')]], setPolicy),
       h('p', { class: 'set-note' }, t('feed_policy_note')),
+      // „Kontakten automatisch folgen“ – nur, wenn das Handy den Schalter kennt (er steht dann in „prefs“).
+      prefs.autoFollowContacts === null ? null : toggle('autoFollowContacts', t('feed_auto_follow'), t('feed_auto_follow_sub')),
       h('div', { class: 'list-label' }, t('feed_keep_title')),
       setChoice('feed-keep', String(prefs.keepDays), prefs.keepChoices.map((d) => [String(d), keepLabel(d)]), (d) => set('keepDays', Number(d))),
       h('p', { class: 'set-note' }, t('feed_keep_note')),

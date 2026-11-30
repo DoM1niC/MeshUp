@@ -112,6 +112,8 @@
     <string name="feed_keep_days">%1$d Tage</string>
     <string name="feed_keep_forever">Für immer</string>
     <string name="feed_media_title">Medien</string>
+    <string name="feed_auto_follow">Kontakten automatisch folgen</string>
+    <string name="feed_auto_follow_sub">Du folgst dem Feed aller, die du als Kontakt speicherst – außer du hast ihnen entfolgt</string>
     <string name="feed_autoplay">Videos automatisch abspielen</string>
     <string name="feed_autoplay_sub">Stumm im Beitrag – sobald sie ganz geladen sind</string>
     <string name="feed_notify_followers">Neue Follower</string>

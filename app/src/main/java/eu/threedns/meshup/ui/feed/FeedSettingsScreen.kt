@@ -62,6 +62,12 @@ fun FeedSettingsScreen() {
                 Choice(stringResource(R.string.feed_policy_contacts), policy == FeedRepository.FOLLOW_CONTACTS) { vm.setFollowPolicy(FeedRepository.FOLLOW_CONTACTS) }
                 Choice(stringResource(R.string.feed_policy_approve), policy == FeedRepository.FOLLOW_APPROVE) { vm.setFollowPolicy(FeedRepository.FOLLOW_APPROVE) }
             }
+            SettingsGroup {
+                // Standard an: Wer als Kontakt gespeichert ist, dessen Beiträge stehen von selbst in der Zeitleiste.
+                SettingsSwitch(stringResource(R.string.feed_auto_follow), stringResource(R.string.feed_auto_follow_sub), prefs.autoFollowContacts) { on ->
+                    vm.setPrefs { it.copy(autoFollowContacts = on) }
+                }
+            }
             SettingsGroup(stringResource(R.string.feed_keep_title), footer = stringResource(R.string.feed_keep_note)) {
                 FeedPrefs.KEEP_CHOICES.forEach { days ->
                     val label = if (days == 0) stringResource(R.string.feed_keep_forever) else stringResource(R.string.feed_keep_days, days)
