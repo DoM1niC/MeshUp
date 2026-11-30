@@ -1237,7 +1237,8 @@ class FeedRepository(
             true
         }
         if (!changed || !p.follow) return
-        notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
+        // Kontakte folgen einander von selbst – das ist keine Neuigkeit. Bescheid gibt es nur, wenn ein Fremder folgt.
+        if (contact?.saved != true) notice(Notifier.FEED_FOLLOW, sender, null, null, null, null)
         if (identities.local.isPrimary) welcome(sender, p.at)
     }
 

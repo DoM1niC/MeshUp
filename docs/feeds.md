@@ -502,6 +502,8 @@ ohnehin bekommt – auch bei Video und GIF; beim Bearbeiten wandern die Erwähnu
 
 Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
+„… folgt dir jetzt“ kommt nur, wenn ein Fremder folgt: Gespeicherte Kontakte folgen einander von selbst, dafür gibt es
+keinen Hinweis (auch nicht am Computer und im Web). Eine Folge-Anfrage („… möchte dir folgen“) meldet sich immer.
 
 ## Daten (DB 59)
 
