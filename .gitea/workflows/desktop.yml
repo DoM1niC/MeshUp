@@ -3,13 +3,20 @@ name: Desktop Nightly
 # MeshUp am Computer (desktop/, Electron): AppImage für Linux (x86_64 und arm64) und NSIS-Installer für Windows, dazu
 # die Update-Metadaten für electron-updater (latest-linux.yml, latest-linux-arm64.yml, latest.yml, *.blockmap) am
 # Release „nightly“. Die arm64-AppImage entsteht auf demselben x64-Runner (keine nativen Module, nur Electron und
-# AppImage-Laufzeit für arm64); electron-updater liest auf arm64 von selbst latest-linux-arm64.yml. Läuft nur von Hand
-# (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
+# AppImage-Laufzeit für arm64); electron-updater liest auf arm64 von selbst latest-linux-arm64.yml. Läuft nach jedem Push auf main,
+# der desktop/ betrifft (siehe paths), und von Hand (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
 # Workflow (android.yml, läuft auch nach einem Push auf main), der Mac auch (desktop-mac.yml, auf dem eigenen Mac-Runner); alle teilen sich das Release über
 # .gitea/scripts/nightly-release.sh. Keine weiteren Secrets nötig. Die Dateinamen tragen keine Version, damit
 # Download-Links stabil bleiben.
-# Nur von Hand (Wunsch: kein automatischer Lauf bei jedem Push).
+# Nach einem Push auf main – aber nur, wenn sich etwas am Computer geändert hat (nicht bei reinen Änderungen an App, Node,
+# Doku oder dem Web-Build in site/) –, und weiterhin von Hand.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.gitea/workflows/desktop.yml'
+      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
 
 # Optional (sonst wird github.token genutzt):
