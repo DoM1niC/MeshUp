@@ -32,7 +32,7 @@ Oberfläche `ui/feed/`.
 | Geteilter Beitrag | Abbild eines fremden Beitrags im eigenen Feed („… hat geteilt“) |
 
 In der App steht der Feed im Reiter „Aktuelles“ neben dem Status (Schalter „Status · Feed“). Das Profil eines Kontakts zeigt
-unter „Feed“ den Knopf „Folgen“ und seine drei neuesten Beiträge, dahinter „Alle Beiträge“. Ein Tipp auf Bild oder Name an einem
+unter „Feed“ nur eine Zeile mit dem Knopf „Folgen“; Antippen öffnet seinen Feed mit allen Beiträgen. Ein Tipp auf Bild oder Name an einem
 Beitrag bietet bei Kontakten „Profil öffnen“ und „Beiträge ansehen“ an.
 
 ## Folgen
