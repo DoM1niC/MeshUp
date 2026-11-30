@@ -1,35 +1,33 @@
-# Stand 2026-10-31: jeweils die neueste STABILE Version (keine alpha/beta/rc).
+# Stand 2026-11-30: jeweils die neueste STABILE Version (keine alpha/beta/rc).
 [versions]
-agp                  = "9.5.0"
+agp                  = "9.5.3"
 kotlin               = "2.4.21"
-ksp                  = "2.3.13"
+ksp                  = "2.3.14"
 coreKtx              = "1.19.1"
-# Anrufe bei Android anmelden (Telecom: anklopfen, halten, Headset-Tasten) – Stand 2026-10-31 neueste stabile (1.1.0 nur rc).
-coreTelecom          = "1.0.1"
-lifecycle            = "2.11.0"
+# Anrufe bei Android anmelden (Telecom: anklopfen, halten, Headset-Tasten) – Stand 2026-11-30 neueste stabile.
+coreTelecom          = "1.1.0"
+lifecycle            = "2.11.1"
 activityCompose      = "1.13.0"
-composeBom           = "2026.09.00"
-# Ausnahme: Material 3 als Beta über der BOM (dort 1.4.0) – für die
-# M3-Expressive-Komponenten (wellige Fortschrittsanzeigen, LoadingIndicator,
-# verbundene Schaltflächen). Seit der Beta auf dem stabilen Compose 1.12 (die Alphas zogen 1.13.0-alpha mit).
-material3            = "1.5.0-beta02"
-navigation3          = "1.2.0"
+# BOM 2026.11.01 = Compose 1.13.0 und Material 3 1.5.0 (stabil, mit den M3-Expressive-Komponenten: wellige
+# Fortschrittsanzeigen, LoadingIndicator, verbundene Schaltflächen) – Material 3 kommt seither ohne eigene Version aus der BOM.
+composeBom           = "2026.11.01"
+navigation3          = "1.2.2"
 room3                = "3.0.3"
 sqlite               = "2.7.1"
 datastore            = "1.3.0"
-# CameraX (camera2, lifecycle, view, video) – Stand 2026-10-31 neueste stabile (1.7.0 nur rc).
-camerax              = "1.6.2"
+# CameraX (camera2, lifecycle, view, video) – Stand 2026-11-30 neueste stabile.
+camerax              = "1.7.0"
 exifinterface        = "1.4.2"
 media3               = "1.11.1"
-serialization        = "1.12.0"
+serialization        = "1.13.0"
 coroutines           = "1.11.0"
-bouncycastle         = "1.86"
+bouncycastle         = "1.87"
 zxing                = "3.5.4"
 osmdroid             = "6.1.20"
-unifiedpush          = "3.3.5"
-# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-10-31; BoM 35.1 = Messaging 26.0.1, minSdk 24): nur firebase-messaging aus der BoM,
+unifiedpush          = "3.3.6"
+# FCM als Ausweg zum Wecken ohne ntfy (Stand 2026-11-30; BoM 35.2 = Messaging 26.0.2): nur firebase-messaging aus der BoM,
 # keine Analytics, kein Google-Services-Plugin (siehe app/build.gradle.kts).
-firebaseBom          = "35.1.0"
+firebaseBom          = "35.2.0"
 # play-services-base (über firebase-messaging) zieht Fragment 1.1.0 – per Constraint auf den aktuellen Stand.
 fragment             = "1.9.1"
 # Startbildschirm-Widgets (Stand 2026-10-31). Glance bringt WorkManager 2.7 mit – per
@@ -65,7 +63,7 @@ androidx-compose-ui-graphics         = { group = "androidx.compose.ui", name = "
 androidx-compose-ui-tooling          = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-ui-tooling-preview  = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-foundation          = { group = "androidx.compose.foundation", name = "foundation" }
-androidx-compose-material3           = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+androidx-compose-material3           = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 androidx-navigation3-runtime         = { group = "androidx.navigation3", name = "navigation3-runtime", version.ref = "navigation3" }
