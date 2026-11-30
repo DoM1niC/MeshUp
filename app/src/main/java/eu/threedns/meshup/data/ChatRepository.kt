@@ -128,6 +128,12 @@ class ChatRepository(
     var ownState: OwnState? = null
 
     /**
+     * Ein verpasster Anruf wurde eben ungelesen in Chat (ID) eingetragen ([logCall]). Der AppContainer liest ihn darüber gleich
+     * mit, wenn man den Chat gerade unten vor sich hat (LiveRead) – sonst bliebe er ungelesen, bis man den Chat neu öffnet.
+     */
+    var onUnreadCall: ((String) -> Unit)? = null
+
+    /**
      * Mehrgeräte Phase 7: Was dieses Gerät als Pseudonym in einer anonymen Gruppe schickt, an die anderen eigenen Geräte mit
      * demselben Pseudonym (nie im Abgleich des Kontos). Kommt nach dem Aufbau dazu; ohne solche Geräte schickt es nichts.
      */
@@ -4475,13 +4481,25 @@ class ChatRepository(
             timestamp = call.startedAt,
             sentAt = call.startedAt,
             status = MessageStatus.READ,
-            read = true,
+            // Ein verpasster Anruf steht ungelesen am Chat, bis ihn jemand öffnet (OwnCalls.unread).
+            read = !eu.threedns.meshup.call.OwnCalls.unread(call),
         )
+        var fresh = false
         db.withWriteTransaction {
             // Denselben Anruf gibt es zweimal, wenn man einem Gruppenanruf nach dem Klingeln noch beitritt.
-            if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, call.durationSec)
+            if (messages.insertIgnore(m) != -1L) {
+                if (!m.read) {
+                    conversations.incrementUnread(conv.id)
+                    fresh = true
+                }
+            } else {
+                messages.updateCall(m.id, text, call.durationSec)
+                // Doch noch geführt (später beigetreten, auf einem anderen eigenen Gerät angenommen): nicht mehr ungelesen.
+                if (m.read && messages.setCallRead(m.id) > 0) conversations.recountUnread(conv.id)
+            }
             conversations.setLast(conv.id, messages.latestId(conv.id), call.startedAt)
         }
+        if (fresh) onUnreadCall?.invoke(conv.id)
         return call
     }
 

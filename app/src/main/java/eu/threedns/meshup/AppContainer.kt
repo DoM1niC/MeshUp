@@ -192,7 +192,10 @@ class AppContainer(val app: Application) {
         activeConversation,
         interactive = { app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false },
         scope = appScope,
-    ) { chat, timeline -> repository.markRead(chat, timeline = timeline) }
+    ) { chat, timeline -> repository.markRead(chat, timeline = timeline) }.also { live ->
+        // Verpasster Anruf, während man den Chat unten vor sich hat: gleich gelesen wie eine Nachricht, die man mitliest.
+        repository.onUnreadCall = { chat -> if (live.arrival(chat) == eu.threedns.meshup.data.LiveRead.Arrival.READ) live.readSoon(chat) }
+    }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
     private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)

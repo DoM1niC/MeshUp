@@ -199,4 +199,20 @@ class GroupCallJoinLaterTest {
         assertFalse(OwnCalls.noLongerMissed(missed.copy(outgoing = true), logged))
         assertFalse(OwnCalls.noLongerMissed(null, logged))
     }
+
+    /** Nur ein verpasster eingehender Anruf steht ungelesen am Chat – nicht mehr, sobald er doch geführt wurde. */
+    @Test
+    fun onlyAMissedIncomingCallIsUnread() {
+        val missed = CallEntity("3f1c2a9e-1111-4000-8000-000000000009", BEN, outgoing = false, startedAt = 1_000, durationSec = 0, status = CallStatus.MISSED)
+        assertTrue(OwnCalls.unread(missed))
+        assertTrue(OwnCalls.unread(missed.copy(video = true)))
+        assertTrue(OwnCalls.unread(missed.copy(groupId = "g1")))
+        // „Keine Antwort“ beim eigenen Anruf, abgelehnt, geführt, fehlgeschlagen: gelesen.
+        assertFalse(OwnCalls.unread(missed.copy(outgoing = true)))
+        assertFalse(OwnCalls.unread(missed.copy(status = CallStatus.DECLINED)))
+        assertFalse(OwnCalls.unread(missed.copy(status = CallStatus.COMPLETED, durationSec = 40)))
+        assertFalse(OwnCalls.unread(missed.copy(status = CallStatus.FAILED)))
+        // Später beigetreten bzw. auf einem anderen eigenen Gerät angenommen: der Eintrag gilt danach als gelesen.
+        assertFalse(OwnCalls.unread(OwnCalls.logged(missed, missed.copy(status = CallStatus.COMPLETED, durationSec = 70))))
+    }
 }

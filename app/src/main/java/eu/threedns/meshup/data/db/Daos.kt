@@ -786,6 +786,10 @@ interface MessageDao {
     @Query("UPDATE messages SET text = :text, mediaDuration = :duration WHERE id = :id")
     suspend fun updateCall(id: String, text: String, duration: Int)
 
+    /** Anrufeintrag gilt als gelesen (der Anruf ist nicht mehr verpasst); liefert, ob er vorher ungelesen war. */
+    @Query("UPDATE messages SET read = 1 WHERE id = :id AND read = 0")
+    suspend fun setCallRead(id: String): Int
+
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun unread(conversationId: String): List<MessageEntity>
 

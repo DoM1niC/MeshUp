@@ -1378,14 +1378,26 @@ class Networks(
             timestamp = entity.startedAt,
             sentAt = entity.startedAt,
             status = MessageStatus.READ,
-            read = true,
+            // Ein verpasster Anruf steht ungelesen am Chat wie bei MeshUp-Anrufen – nicht, was still nachkommt (Verlauf).
+            read = quiet || !eu.threedns.meshup.call.OwnCalls.unread(entity),
         )
+        var fresh = false
         db.withWriteTransaction {
             // Aus der Anrufliste gelöscht (etwa erneut im Verlauf der Bridge): dort nicht wieder, der Hinweis im Chat wie sonst.
             if (!repo.isCallDeleted(entity.id, entity.startedAt)) db.calls().insert(entity)
-            if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, entity.durationSec)
+            if (messages.insertIgnore(m) != -1L) {
+                if (!m.read) {
+                    conversations.incrementUnread(conv.id)
+                    fresh = true
+                }
+            } else {
+                messages.updateCall(m.id, text, entity.durationSec)
+                // Das Netz sagt später, der Anruf sei doch angenommen worden: nicht mehr ungelesen.
+                if (!eu.threedns.meshup.call.OwnCalls.unread(entity) && messages.setCallRead(m.id) > 0) conversations.recountUnread(conv.id)
+            }
             conversations.setLast(conv.id, messages.latestId(conv.id), entity.startedAt)
         }
+        if (fresh && liveRead.arrival(conv.id) == LiveRead.Arrival.READ) liveRead.readSoon(conv.id)
         when {
             NetCalls.notifies(local, call, outgoing, quiet || conv.muted) -> {
                 val contact = if (group) null else net.extContact(peer)
