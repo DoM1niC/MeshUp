@@ -45,7 +45,7 @@ jobs:
         with:
           # Plattform passend zu compileSdk in app/build.gradle.kts (ab API 37
           # heißen die Pakete "android-37.0", "android-37.2" usw., ein "android-37"
-          # existiert nicht), Build-Tools = Default von AGP 9.5.0 (kein
+          # existiert nicht), Build-Tools = Default von AGP 9.5.3 (kein
           # buildToolsVersion gesetzt, im AGP-Builder nachgesehen). Beim Anheben
           # mitziehen. Ohne explizite Liste scheitert die Action am nicht mehr
           # existierenden Paket "tools".
