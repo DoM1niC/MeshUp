@@ -3,7 +3,7 @@
    forwardDialog, sectionHead, subHead, whenShown, lazyImage, cachedMedia, fetchMedia, setImageSource, openViewer, openEmojiPanel, emojiUsed, QUICK,
    overlayRoot, fromFileList, pngBytes, MEDIA, MeshFeed, MeshMediaLoad, openChat, pageHidden, setChildren, openPanel, albumOf, mediaBytes, stamp,
    MeshStoryMedia, isSticker, KIND, showSection, MeshMentions, attachMentionSuggest, fieldMentions, setFieldMentions, mentionSources,
-   trimEditor, MeshImageFile, notifyPrefs, cachedUrl, setToggle, setChoice, scheduleDialog, scheduledLabel */
+   trimEditor, MeshImageFile, notifyPrefs, cachedUrl, setToggle, setChoice, scheduleDialog, scheduledLabel, bytes */
 
 /*
  * Feed am Computer (Funktionsstufe 62 des Handys, docs/feeds.md) – wie der Feed der App (ui.feed): Bereich „Feed“ in der
@@ -26,6 +26,14 @@
  * Abbildern; beim Verfassen 2 bis 6 Antworten und die Laufzeit), geplante Beiträge („Später posten“ im Dialog, Liste
  * „Geplant“ im eigenen Feed mit „Jetzt posten“ und „Löschen“) und Fotos in hoher Qualität (Schalter in den
  * Feed-Einstellungen; Karte und Vollbild zeigen die volle Datei, sobald das Handy sie hat, sonst die Vorschau mit Hinweis).
+ *
+ * Ab Stufe 66, was die App seither dazubekam: Umfragen mit Mehrfachauswahl (eckige Kästchen, „N Personen haben
+ * abgestimmt“, Anteile bezogen auf die Abstimmenden; Schalter beim Verfassen und Planen), die eigene Umfrage vorzeitig
+ * beenden und „Stimmen ansehen“ (⋮ am Beitrag bzw. ein Klick auf die Zahl der Stimmen), geplante Beiträge bearbeiten
+ * („Bearbeiten“ in der Liste „Geplant“ – Text, Erwähnungen, Umfrage, Zeitpunkt; die Kopien der Medien am Handy bleiben,
+ * fallen weg oder werden durch neue Dateien ersetzt). Unabhängig von der Stufe: Was die Karte nicht von selbst lädt (Fotos
+ * in hoher Qualität über 8 MB, Videos über 20 MB, Fotos, die das Handy selbst noch nicht hat), trägt einen Knopf mit der
+ * Größe – ein Klick lädt es mit Fortschritt in die Karte (feedLoadButton).
  *
  * Im Chat wird aus einer Nachricht, deren Link ein geteilter Beitrag ist, die Karte „Beitrag im Feed“ (feedShareEl, app.js
  * bubbleEl) – ein Klick öffnet den Beitrag hier.
@@ -328,6 +336,107 @@ async function feedPhotoBytes(p, i) {
 const FEED_FULL_TRIES = 40;
 
 /**
+ * Stufe 66 – Dateien, die der Nutzer in einer Karte angefordert hat (Schlüssel wie cachedMedia: feedfull:…, feedinline:…).
+ * Für sie gilt die Grenze „von selbst laden“ nicht mehr, und die Anforderung übersteht das Neuzeichnen der Seite.
+ */
+const FEED_WANTED = new Set();
+/** Fotos, auf deren volle Datei gerade gewartet wird (Schlüssel → bisherige Versuche) – je Datei nur ein Nachfragen. */
+const FEED_WAITING = new Map();
+
+function feedLoadBusy(button, busy) {
+  button.classList.toggle('loading', busy);
+  button.setAttribute('aria-busy', String(busy));
+  if (!busy) setChildren(button.querySelector('.feed-load-pct'));
+}
+
+/**
+ * Stufe 66 – Knopf „auf Klick laden“ an einer Kachel (liegt neben ihr in der Zelle, nicht in ihr: Die Kachel ist selbst ein
+ * Knopf). label = was es kostet („HD · 12 MB“), dl = Kennung der Übertragung (MeshFeed.transferKey) für den Fortschritt,
+ * busy = lädt schon (nach dem Neuzeichnen). Während des Ladens dreht der Kreis und der Anteil steht dabei (onFeedTransfer).
+ */
+function feedLoadButton({ dl, label, title, busy = false, onClick }) {
+  const button = h(
+    'button',
+    { class: 'feed-load', type: 'button', title, 'aria-label': title, 'data-feed-dl': dl || '' },
+    h('span', { class: 'feed-load-icon' }, icon('download')),
+    h('span', { class: 'spinner small' }),
+    h('span', { class: 'feed-load-label' }, label),
+    h('span', { class: 'feed-load-pct' }),
+  );
+  button.onclick = (e) => {
+    e.stopPropagation();
+    if (button.classList.contains('loading')) return;
+    feedLoadBusy(button, true);
+    onClick(button);
+  };
+  if (busy) feedLoadBusy(button, true);
+  return button;
+}
+
+/** Fortschritt einer Datei eines Beitrags vom Handy (media.js onTransfer, ref {feed, photo?}) an ihrem Knopf in der Karte. */
+function onFeedTransfer(ev) {
+  const key = MeshFeed.transferKey(ev.ref);
+  if (!key) return;
+  const percent = ev.done ? null : MeshFeed.transferPercent(ev);
+  for (const el of document.querySelectorAll(`.feed-load[data-feed-dl="${CSS.escape(key)}"]`)) {
+    const out = el.querySelector('.feed-load-pct');
+    if (out) out.textContent = percent == null ? '' : t('feed_load_percent', { percent });
+  }
+}
+
+/** Die volle Datei eines Fotos steht in seiner Kachel: Vorschau ersetzen, Marke und Knopf weg. */
+function feedTileFull(tile, url) {
+  let img = tile.querySelector(':scope > img');
+  if (!img) {
+    img = h('img', { alt: '' });
+    tile.prepend(img);
+  }
+  setImageSource(img, url);
+  tile.dataset.full = '1';
+  delete tile.dataset.pending;
+  tile.parentElement?.querySelector(':scope > .feed-load')?.remove();
+}
+
+/**
+ * Die angeforderte volle Datei des Fotos i holen und in alle Kacheln setzen, die es gerade zeigen (auch nach einem
+ * Neuzeichnen). retries > 0: Das Handy hat sie selbst noch nicht – die Anfrage stößt das Laden dort an, danach wird alle
+ * 3 s nachgefragt (ab Stufe 66 meldet es das Handy auch selbst, dann zeichnet die Seite neu). Scheitert es endgültig,
+ * steht der Knopf wieder da.
+ */
+function feedAwaitFull(p, i, retries = 0) {
+  const key = feedFullKey(p, i);
+  if (FEED_WAITING.has(key)) return;
+  FEED_WAITING.set(key, 0);
+  const tiles = () => document.querySelectorAll(`.feed-tile[data-full-key="${CSS.escape(key)}"]`);
+  const attempt = () => {
+    loadFeedFull(p, i).then(
+      (url) => {
+        FEED_WAITING.delete(key);
+        for (const tile of tiles()) feedTileFull(tile, url);
+      },
+      (e) => {
+        const tries = (FEED_WAITING.get(key) || 0) + 1;
+        if (tries <= retries && S.app?.connected) {
+          FEED_WAITING.set(key, tries);
+          setTimeout(attempt, 3000);
+          return;
+        }
+        FEED_WAITING.delete(key);
+        FEED_WANTED.delete(key);
+        let shown = false;
+        for (const tile of tiles()) {
+          const button = tile.parentElement?.querySelector(':scope > .feed-load');
+          if (button) feedLoadBusy(button, false);
+          shown = true;
+        }
+        if (shown) toast(retries > 0 ? t('feed_hq_unavailable') : errorText(e));
+      },
+    );
+  };
+  attempt();
+}
+
+/**
  * Foto in hoher Qualität im Vollbild (Stufe 65, media.js custom.view): sofort die Vorschau, dann die volle Datei. Liegt sie
  * am Handy noch nicht ganz vor, lädt das Handy sie jetzt (wie der Bildbetrachter der App) – bis dahin steht „Volle Qualität
  * lädt …“ unter der Vorschau, und es wird alle paar Sekunden nachgefragt. still() sagt, ob dieses Foto noch gezeigt wird.
@@ -386,37 +495,58 @@ function feedViewerItems(p) {
 }
 
 /**
- * Foto i von p in seine Kachel: die Vorschau aus dem Umschlag („feedMedia“) – und ab Stufe 65, wenn das Handy die Datei in
- * voller Qualität schon ganz hat, diese (bis MeshFeed.PHOTO_INLINE_MAX von selbst, größere erst im Vollbild). Lädt sie am
- * Handy noch, steht ein dezentes „Vorschau“ an der Kachel.
+ * Foto i von p in seine Kachel (cell = ihre Zelle im Raster): die Vorschau aus dem Umschlag („feedMedia“) – und ab Stufe 65,
+ * wenn das Handy die Datei in voller Qualität schon ganz hat, diese: bis MeshFeed.PHOTO_INLINE_MAX von selbst, größere auf
+ * Klick (Knopf „HD · Größe“ an der Kachel, mit Fortschritt). Hat das Handy sie selbst noch nicht, steht die Marke „HD“ wie
+ * in der App dort – als Knopf: Ein Klick lässt das Handy sie laden, die Kachel zeigt sie, sobald sie da ist.
  */
-function feedPhotoInto(tile, p, i) {
+function feedPhotoInto(tile, p, i, cell = null) {
   const img = p.images[i];
   const full = feedFullOf(p, i);
-  let el = null;
-  const show = (url, isFull) => {
+  const key = feedFullKey(p, i);
+  const show = (url) => {
     // Kam die volle Datei schon, bleibt sie.
-    if (tile.dataset.full && !isFull) return;
+    if (tile.dataset.full) return;
+    let el = tile.querySelector(':scope > img');
     if (!el) {
       el = h('img', { alt: '' });
       tile.prepend(el);
     }
     setImageSource(el, url);
-    if (isFull) tile.dataset.full = '1';
   };
-  const ready = full?.ready ? cachedUrl(feedFullKey(p, i)) : null;
+  const ready = full ? cachedUrl(key) : null;
   if (ready) {
-    show(ready, true);
+    feedTileFull(tile, ready);
     return;
   }
-  if (img.id) lazyImage(tile, `feed:${img.id}`, () => loadFeedImage(img.id, { urgent: false }), (url) => show(url, false));
+  if (img.id) lazyImage(tile, `feed:${img.id}`, () => loadFeedImage(img.id, { urgent: false }), show);
   if (!full) return;
-  if (MeshFeed.photoPending(img)) {
-    tile.dataset.pending = '1';
-    tile.append(h('span', { class: 'feed-hq-pending', title: t('feed_hq_pending'), 'aria-label': t('feed_hq_pending') }, t('feed_hq_preview')));
-  } else if (MeshFeed.inlinePhoto(img)) {
-    MeshMediaLoad.whenVisible(tile, () => loadFeedFull(p, i, false).then((url) => tile.isConnected && show(url, true), () => {}));
+  tile.dataset.fullKey = key;
+  const wanted = FEED_WANTED.has(key);
+  const mode = MeshFeed.photoMode(img, wanted);
+  if (mode === 'pending') tile.dataset.pending = '1';
+  if (mode === 'auto' && !wanted) {
+    MeshMediaLoad.whenVisible(tile, () => loadFeedFull(p, i, false).then((url) => tile.isConnected && feedTileFull(tile, url), () => {}));
+    return;
   }
+  if (!cell) return;
+  // Angefordert (auch vor einem Neuzeichnen): lädt – am Handy noch nicht da: dort anstoßen und nachfragen.
+  const retries = full.ready ? 0 : FEED_FULL_TRIES;
+  const title = t(mode === 'pending' ? 'feed_hq_pending' : 'feed_hq_load');
+  const label = full.ready && full.size > 0 ? t('feed_hq_size', { size: bytes(full.size) }) : t('feed_hq_mark');
+  cell.append(
+    feedLoadButton({
+      dl: MeshFeed.transferKey(MeshFeed.photoRef(p, i)),
+      label,
+      title,
+      busy: wanted,
+      onClick: () => {
+        FEED_WANTED.add(key);
+        feedAwaitFull(p, i, retries);
+      },
+    }),
+  );
+  if (wanted) feedAwaitFull(p, i, retries);
 }
 
 /** Video eines Beitrags für die Vollbildansicht: lädt vom Handy; liegt es dort noch nicht ganz, wird es angestoßen und nachgefragt. */
@@ -471,14 +601,16 @@ function feedImagesEl(p) {
           openViewer(items[i].id, { items: () => items });
         },
       });
-      feedPhotoInto(tile, p, i);
-      return tile;
+      // Stufe 66: Die Kachel sitzt in einer Zelle – daneben hat der Knopf „laden“ Platz (ein Knopf im Knopf geht nicht).
+      const cell = h('div', { class: 'feed-cell' }, tile);
+      feedPhotoInto(tile, p, i, cell);
+      return cell;
     }),
   );
 }
 
 /** Video eines Beitrags als Datei für die Karte (Stufe 64) – gemerkt wie ein GIF (cachedMedia), im Browser als eigene blob:-Adresse. */
-function loadFeedVideo(p) {
+function loadFeedVideo(p, urgent = false) {
   const ref = MeshFeed.fileRef(p);
   const name = `MeshUp-Feed-${p.id.slice(0, 8)}.mp4`;
   return cachedMedia(
@@ -490,7 +622,7 @@ function loadFeedVideo(p) {
       }
       return { url: (await api.mediaFile(ref, name)).url, size: 0 };
     },
-    { urgent: false },
+    { urgent },
   );
 }
 
@@ -507,12 +639,18 @@ const feedVideoWatch =
 
 /**
  * Stufe 64: Das Video läuft stumm in Schleife direkt in der Karte, wenn es am Handy ganz vorliegt und dort „Videos
- * automatisch abspielen“ an ist (MeshFeed.inlineVideo) – geholt, sobald die Karte zu sehen ist. Der Klick öffnet weiter die
- * Vollbildansicht mit Ton. Scheitert das Laden, bleibt das Vorschaubild mit Abspielknopf.
+ * automatisch abspielen“ an ist (MeshFeed.videoMode) – bis MeshFeed.VIDEO_INLINE_MAX von selbst geholt, sobald die Karte zu
+ * sehen ist; größere auf Klick (Knopf mit der Größe an der Karte, mit Fortschritt – cell = die Zelle um das Video). Der
+ * Klick aufs Video öffnet weiter die Vollbildansicht mit Ton. Scheitert das Laden, bleibt das Vorschaubild mit Abspielknopf.
  */
-function feedInlineVideo(box, p) {
-  if (!canUse('feedInlineVideo') || !MeshFeed.inlineVideo(p, FEED.autoplay)) return;
+function feedInlineVideo(box, p, cell = null) {
+  if (!canUse('feedInlineVideo')) return;
+  const key = `feedinline:${MeshFeed.keyOf(p)}`;
+  const wanted = FEED_WANTED.has(key);
+  const mode = MeshFeed.videoMode(p, FEED.autoplay, wanted);
+  if (mode === 'none') return;
   const show = (url) => {
+    cell?.querySelector(':scope > .feed-load')?.remove();
     if (box.dataset.inline) return;
     const video = h('video', { class: 'feed-inline-video', src: url, loop: true, playsinline: true, preload: 'auto', 'aria-hidden': 'true', tabindex: '-1' });
     // Stumm, sonst dürfte es nicht von selbst anlaufen.
@@ -526,9 +664,41 @@ function feedInlineVideo(box, p) {
     if (feedVideoWatch) feedVideoWatch.observe(video);
     else video.play().catch(() => {});
   };
-  const ready = cachedUrl(`feedinline:${MeshFeed.keyOf(p)}`);
-  if (ready) show(ready);
-  else MeshMediaLoad.whenVisible(box, () => loadFeedVideo(p).then((url) => box.isConnected && show(url), () => {}));
+  const ready = cachedUrl(key);
+  if (ready) {
+    show(ready);
+    return;
+  }
+  if (mode === 'auto' && !wanted) {
+    MeshMediaLoad.whenVisible(box, () => loadFeedVideo(p).then((url) => box.isConnected && show(url), () => {}));
+    return;
+  }
+  if (!cell) return;
+  // Stufe 66: zu groß, um es von selbst zu holen – auf Klick, danach läuft es in der Karte.
+  const size = Number(p.video.size) || 0;
+  let button = null;
+  const start = () =>
+    loadFeedVideo(p, true).then(
+      (url) => box.isConnected && show(url),
+      (e) => {
+        FEED_WANTED.delete(key);
+        if (!button.isConnected) return;
+        feedLoadBusy(button, false);
+        toast(errorText(e));
+      },
+    );
+  button = feedLoadButton({
+    dl: MeshFeed.transferKey(MeshFeed.fileRef(p)),
+    label: size > 0 ? bytes(size) : t('feed_video_load'),
+    title: t('feed_video_load_title'),
+    busy: wanted,
+    onClick: () => {
+      FEED_WANTED.add(key);
+      start();
+    },
+  });
+  cell.append(button);
+  if (wanted) start();
 }
 
 /** Video eines Beitrags: Vorschaubild mit Abspielknopf und Länge – ab Stufe 64 läuft ein fertiges gleich in der Karte (feedInlineVideo). */
@@ -537,7 +707,7 @@ function feedVideoEl(p) {
   const box = h(
     'button',
     {
-      class: 'feed-media feed-video',
+      class: 'feed-video',
       type: 'button',
       title: t('feed_play_video'),
       'aria-label': t('feed_play_video'),
@@ -551,8 +721,10 @@ function feedVideoEl(p) {
     v.ms > 0 ? h('span', { class: 'feed-duration' }, MeshFeed.videoTime(v.ms)) : null,
   );
   feedImageInto(box, v.thumbId);
-  feedInlineVideo(box, p);
-  return box;
+  // Stufe 66: in einer Zelle – daneben hat der Knopf „laden“ eines großen Videos Platz.
+  const cell = h('div', { class: 'feed-media feed-cell' }, box);
+  feedInlineVideo(box, p, cell);
+  return cell;
 }
 
 /**
@@ -705,10 +877,13 @@ function feedReact(p, emoji) {
   });
 }
 
-/** Stufe 65: in der Umfrage von p abstimmen (option null = Stimme zurücknehmen) – sofort mitgezählt, das Handy schickt danach den Stand. */
-function feedVote(p, option) {
-  patchFeedPost(MeshFeed.withVote(p, option));
-  feedRpc('vote', { author: p.author, post: p.id, option })
+/**
+ * Stufe 65: in der Umfrage von p abstimmen – votes = die ganze Stimme (die gewählten Antworten, leer nimmt sie zurück).
+ * Sofort mitgezählt, das Handy schickt danach den Stand. Ab Stufe 66 geht sie als options (Mehrfachauswahl), sonst als option.
+ */
+function feedVote(p, votes) {
+  patchFeedPost(MeshFeed.withVotes(p, votes));
+  feedRpc('vote', { author: p.author, post: p.id, ...MeshFeed.voteFields(votes, canUse('feedPollMulti')) })
     .catch((e) => toast(errorText(e)))
     // Auch ohne Ereignis (nichts geändert, etwa inzwischen beendet) steht danach der Stand des Handys da.
     .finally(() => loadFeedPage({ quiet: true }));
@@ -719,10 +894,48 @@ function feedPollEnds(ms) {
   return scheduledLabel(ms);
 }
 
+/** Stufe 66: die Umfrage an meinem Beitrag vorzeitig beenden – mit Rückfrage wie in der App; der Stand jetzt ist der Endstand. */
+function feedEndPollDialog(p) {
+  dialog({
+    title: t('feed_poll_end_title'),
+    text: t('feed_poll_end_text'),
+    confirm: t('feed_poll_end'),
+    onConfirm: () =>
+      feedRpc('endPoll', { post: p.id })
+        .then(() => {
+          // Sofort gesperrt, bis das Handy den Stand schickt.
+          if (p.poll) patchFeedPost({ ...p, poll: { ...p.poll, ended: true, closedAt: p.poll.closedAt || Date.now() } });
+        })
+        .catch((e) => toast(errorText(e)))
+        .finally(() => loadFeedPage({ quiet: true })),
+  });
+}
+
+/**
+ * Stufe 66: „Stimmen ansehen“ – je Antwort, wer sie gewählt hat (nur der Verfasser hat das; wie FeedVotersSheet der App).
+ * Ein Klick auf einen Namen öffnet dessen Feed.
+ */
+async function feedVotersDialog(p) {
+  try {
+    const view = MeshFeed.votersOf(await feedRpc('voters', { post: p.id }));
+    const rows = view.groups.flatMap((g) => [
+      h('div', { class: 'list-label feed-voters-option' }, t('feed_poll_votes_option', { option: g.text, count: g.people.length })),
+      ...g.people.map((v) => h('button', { class: 'feed-person-row feed-voter-row', type: 'button', onclick: () => { overlay.remove(); openFeedProfile(v.key); } }, avatar(v.avatarId, 40, v.name, v.key), h('span', { class: 'feed-row-name' }, v.name))),
+    ]);
+    const overlay = simpleDialog(t('feed_poll_votes_view'), rows.length ? rows : [h('div', { class: 'empty-list' }, t('feed_poll_no_votes'))]);
+    overlay.classList.add('feed-voters-overlay');
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
 /**
  * Stufe 65: Umfrage eines Beitrags wie in der App (FeedParts.FeedPoll, im Stil der Umfragen im Chat): je Antwort eine Zeile,
  * die der Anteil füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben, noch einmal anklicken nimmt sie zurück.
- * Darunter die Zahl der Stimmen und „Endet: …“, nach Ablauf „Umfrage beendet“ (Zeilen gesperrt).
+ * Darunter die Zahl der Stimmen und „Endet: …“, nach Ablauf „Umfrage beendet“ (Zeilen gesperrt). Ab Stufe 66 wie die App:
+ * Mehrfachauswahl mit eckigen Kästchen (jede Antwort schaltet für sich um, die Anteile beziehen sich auf alle, die
+ * abgestimmt haben – darunter „N Personen haben abgestimmt“), vom Verfasser vorzeitig beendet = beendet, und an der
+ * eigenen Umfrage öffnet die Zeile mit der Zahl der Stimmen „Stimmen ansehen“.
  */
 function feedPollEl(p) {
   if (!canUse('feedPolls')) return null;
@@ -737,12 +950,13 @@ function feedPollEl(p) {
         type: 'button',
         disabled: poll.ended,
         title: label,
-        'aria-pressed': String(r.mine),
+        // Einfachauswahl rund wie ein Auswahlknopf, Mehrfachauswahl eckig wie ein Kästchen.
+        ...(poll.multi ? { role: 'checkbox', 'aria-checked': String(r.mine) } : { 'aria-pressed': String(r.mine) }),
         'data-option': String(i),
         onclick: (e) => {
           e.stopPropagation();
-          const choice = MeshFeed.voteChoice(poll, i);
-          if (choice !== undefined) feedVote(p, choice);
+          const votes = MeshFeed.voteNext(poll, i);
+          if (votes !== undefined) feedVote(p, votes);
         },
       },
       h('span', { class: 'poll-mark' }, r.mine ? icon('check') : null),
@@ -752,12 +966,19 @@ function feedPollEl(p) {
     row.style.setProperty('--share', `${r.percent}%`);
     return row;
   });
+  const votes = poll.multi ? t('feed_poll_voters_n', { count: poll.voters }) : t('votes_n', { count: poll.total });
+  const end = !poll.ended && poll.endsAt > 0 ? ` · ${t('feed_poll_ends', { time: feedPollEnds(poll.endsAt) })}` : '';
+  // Wer wie gestimmt hat, sieht nur der Verfasser – bei ihm öffnet die Zeile die Liste (sobald es Stimmen gibt).
+  const canView = poll.own && canUse('feedPollVoters') && (poll.multi ? poll.voters : poll.total) > 0;
+  const foot = canView
+    ? h('button', { class: 'feed-poll-foot feed-poll-votes', type: 'button', title: t('feed_poll_votes_view'), onclick: (e) => { e.stopPropagation(); feedVotersDialog(p); } }, votes + end)
+    : h('div', { class: 'feed-poll-foot' }, votes + end);
   return h(
     'div',
-    { class: `feed-poll${poll.ended ? ' ended' : ''}`, role: 'group', 'aria-label': t('feed_poll') },
-    h('div', { class: 'feed-poll-label' }, icon('poll'), h('span', {}, t(poll.ended ? 'feed_poll_ended' : 'feed_poll'))),
+    { class: `feed-poll${poll.ended ? ' ended' : ''}${poll.multi ? ' multi' : ''}`, role: 'group', 'aria-label': t('feed_poll') },
+    h('div', { class: 'feed-poll-label' }, icon('poll'), h('span', {}, t(poll.ended ? 'feed_poll_ended' : poll.multi ? 'feed_poll_multi_label' : 'feed_poll'))),
     h('div', { class: 'poll-opts' }, rows),
-    h('div', { class: 'feed-poll-foot' }, t('votes_n', { count: poll.total }), !poll.ended && poll.endsAt > 0 ? ` · ${t('feed_poll_ends', { time: feedPollEnds(poll.endsAt) })}` : null),
+    foot,
   );
 }
 
@@ -920,11 +1141,16 @@ async function feedLikersDialog(p) {
 function openFeedPostMenu(p, anchor, comment) {
   closeFloating();
   const item = (label, onClick, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); onClick(); } }, label);
+  // Stufe 66: an der eigenen Umfrage „Stimmen ansehen“ und – solange sie läuft – „Umfrage beenden“ (wie in der App).
+  const poll = !comment && canUse('feedPolls') ? MeshFeed.pollOf(p) : null;
+  const ownPoll = !!poll?.own && p.mine && !p.boost;
   const menu = h(
     'div',
     { class: 'menu feed-menu' },
     item(t('feed_share_chat'), () => feedShareDialog(p)),
     p.mine && !p.boost && p.likes > 0 ? item(t('feed_liked_by'), () => feedLikersDialog(p)) : null,
+    ownPoll && canUse('feedPollVoters') ? item(t('feed_poll_votes_view'), () => feedVotersDialog(p)) : null,
+    ownPoll && !poll.ended && canUse('feedPollEnd') ? item(t('feed_poll_end'), () => feedEndPollDialog(p)) : null,
     // Stufe 63: Text eines eigenen Beitrags bzw. Kommentars ändern (wie „Bearbeiten“ in der App).
     MeshFeed.canEdit(p) && canUse('feedEdit') ? item(t('edit'), () => openFeedCompose({ edit: p })) : null,
     MeshFeed.deleteKind(p) ? item(t('feed_delete'), () => feedDeleteDialog(p), true) : null,
@@ -1264,7 +1490,7 @@ function feedScheduledPartsText(s) {
 
 /**
  * Stufe 65: Liste „Geplant“ im eigenen Feed – je Beitrag Zeitpunkt, Vorschaubild, Text und was dranhängt, dazu „Jetzt
- * posten“ und „Löschen“. Geplant und gepostet wird am Handy (derselbe Wecker wie für geplante Nachrichten); das Ereignis
+ * posten“, (Stufe 66) „Bearbeiten“ und „Löschen“. Geplant und gepostet wird am Handy (derselbe Wecker wie für geplante Nachrichten); das Ereignis
  * „feed“ hält die Liste aktuell. Leer: nichts.
  */
 function feedScheduledEls(view) {
@@ -1300,6 +1526,8 @@ function feedScheduledEls(view) {
     const thumb = s.thumbId ? h('div', { class: 'feed-scheduled-thumb' }) : null;
     if (thumb) feedImageInto(thumb, s.thumbId);
     const now = h('button', { class: 'pill primary feed-scheduled-now', type: 'button', onclick: () => postNow(s, now) }, t('feed_scheduled_now'));
+    // Stufe 66: „Bearbeiten“ öffnet „Neuer Beitrag“ mit allem, was geplant ist (wie FeedCompose.scheduledId der App).
+    const edit = canUse('feedScheduleEdit') ? h('button', { class: 'pill outline feed-scheduled-edit', type: 'button', onclick: () => openFeedCompose({ scheduled: s }) }, t('edit')) : null;
     return h(
       'div',
       { class: `feed-scheduled-row${s.failed ? ' failed' : ''}`, 'data-scheduled': s.id },
@@ -1315,7 +1543,7 @@ function feedScheduledEls(view) {
           parts ? h('div', { class: 'feed-scheduled-parts' }, parts) : null,
         ),
       ),
-      h('div', { class: 'feed-scheduled-actions' }, h('button', { class: 'pill outline feed-scheduled-delete', type: 'button', onclick: () => remove(s) }, t('feed_delete')), now),
+      h('div', { class: 'feed-scheduled-actions' }, h('button', { class: 'pill outline feed-scheduled-delete', type: 'button', onclick: () => remove(s) }, t('feed_delete')), edit, now),
     );
   };
   return h(
@@ -1729,6 +1957,25 @@ function feedDraftTile(f, onRemove, { onTrim = null, trim = null } = {}) {
   );
 }
 
+/**
+ * Stufe 66 – die Medien eines geplanten Beitrags beim Bearbeiten: eine Kachel mit seinem Vorschaubild und dem, was am Handy
+ * als Kopie liegt („3 Fotos“, „Video“ samt Ausschnitt). Sie bleiben, wie sie sind – „Entfernen“ nimmt sie alle weg, neue
+ * Dateien ersetzen sie.
+ */
+function feedKeptTile(s, onRemove) {
+  const parts = feedScheduledPartsText({ ...s, poll: [] });
+  const range = s.video && s.trim ? ` · ${MeshFeed.videoTime(s.trim.startMs)} – ${MeshFeed.videoTime(s.trim.endMs)}` : '';
+  const box = h(
+    'div',
+    { class: `feed-draft kept${s.video ? ' video' : ''}${s.gif ? ' gif' : ''}`, title: t('feed_scheduled_media_kept') },
+    s.video ? h('span', { class: 'feed-play small' }, icon('play')) : null,
+    h('span', { class: 'feed-duration feed-kept-label' }, parts + range),
+    h('button', { class: 'feed-draft-remove', type: 'button', title: t('feed_scheduled_media_remove'), 'aria-label': t('feed_scheduled_media_remove'), onclick: onRemove }, icon('close')),
+  );
+  feedImageInto(box, s.thumbId);
+  return box;
+}
+
 /** Kennung der Vorschläge „Follower erwähnen“ (mentionsuggest.js mentionSources) – statt der ID eines Chats. */
 const FEED_MENTIONS = '@feed';
 mentionSources.set(FEED_MENTIONS, () => feedRpc('mentionable').then((r) => MeshFeed.mentionPeople(r.people)));
@@ -1767,8 +2014,13 @@ function feedTrimDialog(file, range, onDone) {
  * Schließen bewahrt den Text auf (keine Rückfrage, solange keine Fotos gewählt sind), Posten leert ihn. Ab Stufe 65 – nur am
  * neuen Beitrag, nicht an Kommentaren und beim Bearbeiten: eine Umfrage (2 bis 6 Antworten, Laufzeit; die Frage ist der Text)
  * und „Später posten“ (Schnellwahl bzw. Datum und Uhrzeit wie bei geplanten Nachrichten – das Handy postet zum Zeitpunkt).
+ * Ab Stufe 66: an der Umfrage der Schalter „Mehrfachauswahl“ – und scheduled = ein geplanter Beitrag aus der Liste
+ * „Geplant“ (MeshFeed.scheduledOf): Dann bearbeitet der Dialog ihn wie der Editor der App (Text, Erwähnungen, Umfrage;
+ * „Speichern“ behält den Zeitpunkt bzw. fragt nach einem neuen, wenn er schon hinter uns liegt, die Uhr wählt einen
+ * neuen). Seine Fotos bzw. sein Video liegen als Kopie am Handy und bleiben dort (eine Kachel mit dem Vorschaubild) –
+ * „Entfernen“ nimmt sie weg, neu gewählte Dateien ersetzen sie.
  */
-function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null } = {}) {
+function openFeedCompose({ files = [], text = '', mentions = [], reply = null, replyName = '', quote = null, onPosted = null, edit = null, scheduled = null } = {}) {
   closeFloating();
   if (!S.app?.connected) return null;
   document.querySelector('.overlay.feed-compose-overlay')?.remove();
@@ -1776,22 +2028,33 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   /** Gewählter Abschnitt des Videos ({startMs, endMs}) oder null = ganz. */
   let trim = null;
   let sending = false;
-  /** Stufe 65 – Umfrage am neuen Beitrag: {options: [Text je Feld], days} oder null = keine. */
+  /** Stufe 65 – Umfrage am neuen Beitrag: {options: [Text je Feld], days, multi} oder null = keine. */
   let poll = null;
   const pollsOn = !edit && !reply && canUse('feedPolls');
   const scheduleOn = !edit && !reply && canUse('feedSchedule');
+  const multiOn = canUse('feedPollMulti');
+  /** Stufe 66 – der geplante Beitrag, der bearbeitet wird (null = ein neuer); kept: Seine Kopien am Handy bleiben. */
+  const plan = scheduled && !edit && !reply && scheduleOn && canUse('feedScheduleEdit') ? scheduled : null;
+  let kept = false;
   const me = S.profile;
+  if (plan) {
+    const start = MeshFeed.scheduledDraft(plan);
+    text = start.text;
+    mentions = start.mentions;
+    poll = pollsOn ? start.poll : null;
+    kept = start.kept;
+  }
   if (edit) {
     text = edit.text || '';
     mentions = MeshFeed.mentionRanges(text, edit.mentions).map((m) => ({ id: m.mention, start: m.start, length: m.end - m.start }));
   }
   // Stufe 64: Entwurf nur für den schlichten neuen Beitrag (wie FeedComposeScreen „plain“) – nicht für Kommentare, das
   // Bearbeiten und vorbelegte Dialoge („Im Feed posten“, abgelegte Dateien).
-  const drafting = !edit && !reply && !text && !files.length && canUse('feedDraft');
+  const drafting = !edit && !reply && !plan && !text && !files.length && canUse('feedDraft');
   let draftSaved = null;
   let draftTimer = null;
   const comment = edit ? !!edit.reply : !!reply;
-  const title = t(edit ? (comment ? 'feed_edit_comment' : 'feed_edit_post') : reply ? 'feed_new_comment' : 'feed_new_post');
+  const title = t(plan ? 'feed_scheduled_edit' : edit ? (comment ? 'feed_edit_comment' : 'feed_edit_post') : reply ? 'feed_new_comment' : 'feed_new_post');
   const hint = t(comment ? 'feed_comment_hint' : 'feed_compose_hint');
   const mentionsOn = canUse('feedMentions');
   const refs = reply ? { reply, ...(quote ? { quote } : {}) } : {};
@@ -1807,7 +2070,8 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   const post = h('button', { class: 'primary feed-post', type: 'button' }, t('feed_post'));
   const cancel = h('button', { type: 'button' }, t('cancel'));
   const pollBtn = pollsOn ? h('button', { class: 'icon-btn feed-add-poll', type: 'button', title: t('feed_poll_add'), 'aria-label': t('feed_poll_add'), 'aria-pressed': 'false' }, icon('poll')) : null;
-  const later = scheduleOn ? h('button', { class: 'icon-btn feed-later', type: 'button', title: t('feed_schedule'), 'aria-label': t('feed_schedule') }, icon('schedule')) : null;
+  const laterLabel = t(plan ? 'feed_scheduled_retime' : 'feed_schedule');
+  const later = scheduleOn ? h('button', { class: 'icon-btn feed-later', type: 'button', title: laterLabel, 'aria-label': laterLabel }, icon('schedule')) : null;
   const pollBox = h('div', { class: 'feed-poll-edit', hidden: true });
   /** Felder der Umfrage neu aufbauen (nur beim Hinzufügen bzw. Entfernen – beim Tippen bleiben sie stehen). */
   const paintPoll = (focus = -1) => {
@@ -1860,22 +2124,28 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
         { class: 'seg-buttons feed-poll-duration', role: 'radiogroup', 'aria-label': t('feed_poll_duration') },
         MeshFeed.POLL_DAYS.map((d) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(poll.days === d), class: poll.days === d ? 'on' : '', 'data-days': String(d), onclick: () => { poll.days = d; paintPoll(); } }, days(d))),
       ),
+      // Stufe 66: Mehrfachauswahl – es dürfen mehrere Antworten gewählt werden (wie der Schalter im Editor der App).
+      multiOn ? setToggle({ title: t('feed_poll_multi'), sub: t('feed_poll_multi_sub'), checked: poll.multi === true, cls: 'feed-poll-multi', onChange: (on) => { poll.multi = on; } }) : null,
     );
     if (focus >= 0) pollBox.querySelectorAll('.feed-poll-input')[focus]?.focus();
   };
   if (pollBtn) {
     pollBtn.onclick = () => {
       if (sending) return;
-      poll = poll ? null : { options: ['', ''], days: MeshFeed.POLL_DEFAULT_DAYS };
+      poll = poll ? null : { options: ['', ''], days: MeshFeed.POLL_DEFAULT_DAYS, multi: false };
       paintPoll(poll ? 0 : -1);
       paint();
     };
   }
   /** Lässt sich posten bzw. planen? Mit Umfrage braucht es die Frage (den Text) und 2 bis 6 Antworten. */
-  const postable = () => MeshFeed.canPost(input.value, media.images.length, !!media.video) && (!poll || MeshFeed.canPostPoll(input.value, poll.options));
+  const postable = () => MeshFeed.canPost(input.value, media.images.length, !!media.video || kept) && (!poll || MeshFeed.canPostPoll(input.value, poll.options));
+  /** Stufe 66 – Stand des Dialogs beim Bearbeiten eines geplanten Beitrags, zum Vergleichen (hat sich etwas geändert?). */
+  const planState = () => JSON.stringify([input.value.trim(), kept, media.images.length, !!media.video, poll ? [poll.options.map((o) => o.trim()), poll.days, poll.multi === true] : null]);
+  const planStart = plan ? planState() : null;
   /** Erwähnungen im Feld, bezogen auf den gekürzten Text (wie er gesendet wird). */
   const editMentions = () => MeshMentions.trimmed(input.value, fieldMentions(input), MeshFeed.MAX_TEXT).mentions;
-  const dirty = () => (edit ? input.value.trim() !== String(edit.text || '').trim() : !!input.value.trim() || media.images.length > 0 || !!media.video || !!poll?.options.some((o) => o.trim()));
+  const dirty = () =>
+    plan ? planState() !== planStart : edit ? input.value.trim() !== String(edit.text || '').trim() : !!input.value.trim() || media.images.length > 0 || !!media.video || !!poll?.options.some((o) => o.trim());
   /** Entwurf ans Handy, wenn er sich geändert hat (text '' leert ihn). */
   const saveDraft = (value) => {
     clearTimeout(draftTimer);
@@ -1891,7 +2161,9 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   const paint = () => {
     const list = media.video ? [media.video] : media.images;
     const trimmable = !!media.video && !MeshFeed.isGif(media.video.mime) && canUse('feedTrim');
-    setChildren(tiles, list.map((f) => feedDraftTile(
+    // Stufe 66: die Kopien eines geplanten Beitrags am Handy – eine Kachel, solange sie bleiben.
+    const keptTiles = kept ? [feedKeptTile(plan, () => { if (!sending) { kept = false; paint(); } })] : [];
+    setChildren(tiles, keptTiles, list.map((f) => feedDraftTile(
       f,
       () => {
         media = media.video ? { images: [], video: null } : { images: media.images.filter((x) => x !== f), video: null };
@@ -1900,7 +2172,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       },
       trimmable && !sending ? { trim, onTrim: () => feedTrimDialog(f, trim, (range) => { trim = range; paint(); }) } : { trim: trimmable ? trim : null },
     )));
-    tiles.className = `feed-drafts count-${list.length}`;
+    tiles.className = `feed-drafts count-${list.length + keptTiles.length}`;
     counter.textContent = `${input.value.length} / ${MeshFeed.MAX_TEXT}`;
     add.disabled = sending || !!media.video || media.images.length >= MeshFeed.MAX_IMAGES;
     if (edit) {
@@ -1909,7 +2181,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       return;
     }
     post.disabled = sending || !postable();
-    post.textContent = sending ? t('feed_posting') : t('feed_post');
+    post.textContent = plan ? t('save') : sending ? t('feed_posting') : t('feed_post');
     if (later) later.disabled = post.disabled;
     if (pollBtn) pollBtn.disabled = sending;
   };
@@ -1920,6 +2192,11 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
     if (next.dropped > 0) toast(t('feed_media_limit'));
     if (next.video !== media.video) trim = null;
     media = { images: next.images, video: next.video };
+    // Stufe 66: Neue Dateien ersetzen die Kopien des geplanten Beitrags (mischen lässt sich beides nicht).
+    if (kept && (media.images.length || media.video)) {
+      kept = false;
+      toast(t('feed_scheduled_media_replaced'));
+    }
     paint();
   };
   add.onclick = async () => {
@@ -1971,7 +2248,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       ...(trimmed.mentions.length ? { mentions: trimmed.mentions } : {}),
       ...(isVideo && canUse('feedTrim') ? MeshFeed.trimFields(trim) : {}),
       // Stufe 65: die Umfrage – ihr Ende zählt ab dem Posten.
-      ...(poll && pollsOn ? MeshFeed.pollFields(poll.options, poll.days) : {}),
+      ...(poll && pollsOn ? MeshFeed.pollFields(poll.options, poll.days, multiOn && poll.multi === true) : {}),
     };
     // Ein Video wandelt das Handy erst um – das dauert; der Dialog wartet nicht darauf.
     if (video) {
@@ -1979,7 +2256,13 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       toast(t('feed_video_posting'));
     }
     try {
-      if (planned) {
+      if (plan) {
+        // Stufe 66: geplanten Beitrag ändern – ohne neue Dateien an Ort und Stelle (die Kopien am Handy bleiben bzw. fallen
+        // weg), mit neuen ersetzt das Handy den Plan samt Medien.
+        if (list.length) await api.feedPost({ text: body, files: list, at, scheduled: plan.id, ...extra });
+        else await feedRpc('editScheduled', { ...MeshFeed.editScheduledFields(plan.id, kept), text: body, at, ...extra });
+        toast(t('feed_scheduled_saved'));
+      } else if (planned) {
         if (list.length) await api.feedPost({ text: body, files: list, at, ...extra });
         else await feedRpc('schedule', { text: body, at, ...extra });
         toast(t('feed_schedule_done'));
@@ -1992,13 +2275,15 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       else toast(t('feed_video_posted'));
       if (S.sideMode === 'feed') loadFeedPage({ quiet: true });
     } catch (e) {
-      toast(t(planned ? 'feed_schedule_failed' : 'feed_post_failed_reason', { error: errorText(e) }));
+      toast(t(plan ? 'feed_scheduled_save_failed' : planned ? 'feed_schedule_failed' : 'feed_post_failed_reason', { error: errorText(e) }));
       sending = false;
       if (overlay.isConnected) paint();
     }
   };
-  post.onclick = () => submit();
-  if (later) later.onclick = () => !later.disabled && feedScheduleDialog((at) => overlay.isConnected && submit(at), input.value.trim().slice(0, 200));
+  const pickTime = () => feedScheduleDialog((at) => overlay.isConnected && submit(at), input.value.trim().slice(0, 200), laterLabel);
+  // Stufe 66 – „Speichern“ behält den Zeitpunkt; liegt er schon hinter uns („Nicht gepostet“), braucht es einen neuen.
+  post.onclick = () => (!plan ? submit() : post.disabled ? null : MeshFeed.validScheduleTime(plan.at) ? submit(plan.at) : pickTime());
+  if (later) later.onclick = () => !later.disabled && pickTime();
   const requestClose = () => {
     if (sending) return;
     // Stufe 64: Der Text bleibt als Entwurf (auch geleert) – nachgefragt wird nur noch, wenn Fotos bzw. ein Video verloren gingen.
@@ -2012,14 +2297,17 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
       }
     }
     if (!dirty()) return close();
-    dialog({ title: t('feed_discard'), text: drafting && draftSaved ? t('feed_discard_draft_kept') : null, confirm: t('feed_discard_confirm'), danger: true, onConfirm: close });
+    dialog({ title: t(plan ? 'feed_scheduled_discard' : 'feed_discard'), text: drafting && draftSaved ? t('feed_discard_draft_kept') : null, confirm: t('feed_discard_confirm'), danger: true, onConfirm: close });
   };
   cancel.onclick = requestClose;
   const box = h(
     'div',
-    { class: `dialog feed-compose${comment ? ' comment' : ''}${edit ? ' edit' : ''}`, role: 'dialog', 'aria-label': title },
+    { class: `dialog feed-compose${comment ? ' comment' : ''}${edit ? ' edit' : ''}${plan ? ' planned' : ''}`, role: 'dialog', 'aria-label': title, 'data-scheduled': plan ? plan.id : null },
     h('div', { class: 'pick-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', title: t('close'), 'aria-label': t('close'), onclick: requestClose }, icon('close'))),
     reply ? h('div', { class: 'feed-reply-to' }, t('feed_reply_to', { name: replyName })) : null,
+    plan
+      ? h('div', { class: `feed-reply-to feed-compose-when${MeshFeed.validScheduleTime(plan.at) ? '' : ' failed'}` }, MeshFeed.validScheduleTime(plan.at) ? t('feed_scheduled_at', { time: scheduledLabel(plan.at) }) : t('feed_scheduled_overdue'))
+      : null,
     h(
       'div',
       { class: 'feed-compose-body' },
@@ -2056,6 +2344,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
   });
   overlayRoot().append(overlay);
   paint();
+  if (poll) paintPoll();
   if (files.length) take(files);
   input.focus();
   if (drafting) {
@@ -2086,7 +2375,7 @@ function openFeedCompose({ files = [], text = '', mentions = [], reply = null, r
  * Stufe 65 – „Später posten“: Schnellwahl wie in der App (in 1 Stunde, heute 20 Uhr, morgen 8 Uhr, in 24 Stunden) oder
  * „Datum und Uhrzeit wählen …“ mit dem Dialog der geplanten Nachrichten (extras.js scheduleDialog). onPick(Zeitpunkt in ms).
  */
-function feedScheduleDialog(onPick, preview = '') {
+function feedScheduleDialog(onPick, preview = '', title = t('feed_schedule')) {
   const pick = (at) => {
     overlay.remove();
     if (!MeshFeed.validScheduleTime(at)) {
@@ -2106,7 +2395,7 @@ function feedScheduleDialog(onPick, preview = '') {
       onclick: () => {
         overlay.remove();
         // captions: [] – kein Text nötig (ein Beitrag kann nur aus Fotos bestehen), keine Felder.
-        scheduleDialog({ title: t('feed_schedule'), text: preview, captions: [], confirm: t('feed_schedule_confirm'), onConfirm: (ms) => pick(ms) });
+        scheduleDialog({ title, text: preview, captions: [], confirm: t('feed_schedule_confirm'), onConfirm: (ms) => pick(ms) });
       },
     },
     icon('edit'),
@@ -2115,7 +2404,7 @@ function feedScheduleDialog(onPick, preview = '') {
   const overlay = h(
     'div',
     { class: 'overlay feed-schedule-overlay', onclick: (e) => e.target === overlay && overlay.remove() },
-    h('div', { class: 'dialog feed-schedule', role: 'dialog', 'aria-label': t('feed_schedule') }, h('h3', {}, t('feed_schedule')), h('div', { class: 'feed-schedule-choices' }, MeshFeed.scheduleChoices().map((c) => row(c.key, c.at)), custom), h('div', { class: 'buttons' }, h('button', { type: 'button', onclick: () => overlay.remove() }, t('cancel')))),
+    h('div', { class: 'dialog feed-schedule', role: 'dialog', 'aria-label': title }, h('h3', {}, title), h('div', { class: 'feed-schedule-choices' }, MeshFeed.scheduleChoices().map((c) => row(c.key, c.at)), custom), h('div', { class: 'buttons' }, h('button', { type: 'button', onclick: () => overlay.remove() }, t('cancel')))),
   );
   overlayRoot().append(overlay);
   return overlay;

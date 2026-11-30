@@ -27,7 +27,7 @@
  * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
  * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
  * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
- * Mit --api 65 --feed der Feed (DemoFeed; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Mit --api 66 --feed der Feed (DemoFeed; ab 66 mit Mehrfachauswahl, „Umfrage beenden“, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
  * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
  * Beantwortet werden die Anfragen auf jeder Stufe.
  *
@@ -2567,6 +2567,10 @@ function demoFiles(dir, onChange) {
  * „postScheduled“; runDue() postet Fälliges wie der Wecker des Handys) und Fotos in hoher Qualität (hqPhotos an
  * „prefs“/„setPrefs“; ist es an, tragen selbst gepostete Fotos full und kommen als Datei mit feed + photo; addHqPhoto legt
  * eine fremde Datei an, die am Handy noch lädt – photoArrived lässt sie ankommen).
+ * Stufe 66: Mehrfachauswahl (poll nennt multi, myVotes, voters, closedAt, own; „vote“ nimmt options, poll an „send“ und
+ * „schedule“ nimmt multi), „endPoll“ und „voters“ an der eigenen Umfrage (voteArrived(post, key, options) lässt die Stimme
+ * eines Followers eintreffen), „editScheduled“ (an Ort und Stelle mit media keep | none, mit uploads als neuer Plan) und an
+ * geplanten Beiträgen pollMulti, mentions, trimStartMs/trimEndMs.
  */
 class DemoFeed {
   static ME = 'ab'.repeat(32);
@@ -2590,7 +2594,7 @@ class DemoFeed {
     /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
     this.policy = 'everyone';
     /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden; 64: Anfragen, Suche, Einstellungen …). */
-    this.api = 65;
+    this.api = 66;
     /** Stufe 64: Einstellungen des Feeds (FeedPrefs), Entwurf, Blockierte. Stufe 65: hqPhotos („Fotos in hoher Qualität“). */
     this.prefs = { keepDays: 90, autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false };
     /** Stufe 65: Dateien der Fotos in hoher Qualität ("<Konto>/<ID>#<Nummer>" → {bytes, mime, name, ready, wanted}). */
@@ -2661,15 +2665,34 @@ class DemoFeed {
     return { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null, ...(this.api >= 64 ? { ready: !!file && p.video.ready !== false, size: file ? file.bytes.length : 0 } : {}) };
   }
 
-  /** Stufe 65: Umfrage wie DesktopFeeds.pollJson – oder null. */
+  /** Meine Stimme an der Umfrage q als Liste der gewählten Antworten (Stufe 66: myVotes; davor myVote). */
+  static myVotes(q) {
+    const list = Array.isArray(q.myVotes) ? q.myVotes : Number.isInteger(q.myVote) && q.myVote >= 0 ? [q.myVote] : [];
+    return [...new Set(list.filter((i) => Number.isInteger(i) && i >= 0 && i < q.options.length))].sort((a, b) => a - b);
+  }
+
+  /** Ist die Umfrage q zu Ende? Abgelaufen oder (Stufe 66) vom Verfasser vorzeitig beendet – wie Feeds.pollEnded. */
+  static pollEnded(q, now = Date.now()) {
+    return q.closedAt > 0 || (q.endsAt > 0 && q.endsAt <= now);
+  }
+
+  /** Stufe 65: Umfrage wie DesktopFeeds.pollJson – oder null. Stufe 66: dazu multi, myVotes, voters, closedAt, own. */
   pollJson(p) {
     const q = p.reply ? null : p.poll;
     if (!q) return null;
     const counts = q.options.map((_, i) => Math.max(0, q.counts?.[i] || 0));
-    return { options: [...q.options], endsAt: q.endsAt || 0, counts, total: counts.reduce((a, b) => a + b, 0), myVote: Number.isInteger(q.myVote) ? q.myVote : -1, ended: q.endsAt > 0 && q.endsAt <= Date.now() };
+    const mine = DemoFeed.myVotes(q);
+    const total = counts.reduce((a, b) => a + b, 0);
+    const older = { options: [...q.options], endsAt: q.endsAt || 0, counts, total, myVote: mine.length ? mine[0] : -1, ended: this.api >= 66 ? DemoFeed.pollEnded(q) : q.endsAt > 0 && q.endsAt <= Date.now() };
+    if (this.api < 66) return older;
+    const multi = q.multi === true;
+    return { ...older, multi, myVotes: multi ? mine : mine.slice(0, 1), voters: multi ? Math.max(q.voters || 0, ...counts) : total, closedAt: q.closedAt || 0, own: p.author === DemoFeed.ME && !p.boost };
   }
 
-  /** Stufe 65: Umfrage eines neuen Beitrags wie DesktopFeeds.pollOf + Feeds.newPoll: {options, days} | null (keine) – Unsinn wirft BAD_REQUEST. */
+  /**
+   * Stufe 65: Umfrage eines neuen Beitrags wie DesktopFeeds.pollOf + Feeds.newPoll: {options, days, multi} | null (keine) –
+   * Unsinn wirft BAD_REQUEST. Stufe 66: multi (Mehrfachauswahl); ältere Handys überlesen das Feld.
+   */
   pollDraft(req) {
     if (req.poll == null) return null;
     const bad = coded('Ungültige Anfrage', 'BAD_REQUEST');
@@ -2678,14 +2701,37 @@ class DemoFeed {
     const options = req.poll.options.map((o) => o.replace(/[\r\n]/g, ' ').trim().slice(0, 80).trim()).filter(Boolean);
     const days = req.poll.days ?? 0;
     if (options.length < 2 || options.length > 6 || ![1, 3, 7, 0].includes(days)) throw bad;
-    return { options, days };
+    if (this.api >= 66 && req.poll.multi != null && typeof req.poll.multi !== 'boolean') throw bad;
+    return { options, days, multi: this.api >= 66 && req.poll.multi === true };
   }
 
-  /** Stufe 65: Liste „Geplant“ wie DesktopFeeds.scheduledJson, der nächste zuerst. */
+  /** Stufe 65: Liste „Geplant“ wie DesktopFeeds.scheduledJson, der nächste zuerst. Stufe 66: dazu, was das Bearbeiten braucht. */
   scheduledJson() {
     return [...this.scheduled]
       .sort((a, b) => a.at - b.at)
-      .map((s) => ({ id: s.id, at: s.at, text: s.text, images: s.video || s.gif ? 0 : s.files.length, video: !!s.video, gif: !!s.gif, poll: s.poll ? [...s.poll.options] : [], pollDays: s.poll?.days || 0, thumbId: s.thumb, failed: !!s.failed }));
+      .map((s) => ({
+        id: s.id, at: s.at, text: s.text, images: s.video || s.gif ? 0 : s.files.length, video: !!s.video, gif: !!s.gif, poll: s.poll ? [...s.poll.options] : [], pollDays: s.poll?.days || 0, thumbId: s.thumb, failed: !!s.failed,
+        ...(this.api >= 66 ? { pollMulti: s.poll?.multi === true, mentions: s.mentions || [], trimStartMs: s.trim?.startMs ?? null, trimEndMs: s.trim?.endMs ?? null } : {}),
+      }));
+  }
+
+  /** Stufe 66: Stimme eines Followers an meiner Umfrage trifft ein (FeedRepository.receiveVote) – options leer nimmt sie zurück. */
+  voteArrived(post, key, options, at = Date.now()) {
+    const p = this.posts.find((x) => x.author === DemoFeed.ME && x.id === post && x.poll && !x.boost);
+    if (!p || DemoFeed.pollEnded(p.poll)) return false;
+    const votes = (p.poll.votes || []).filter((v) => v.key !== key);
+    const chosen = [...new Set(options)].filter((i) => Number.isInteger(i) && i >= 0 && i < p.poll.options.length);
+    if (chosen.length) votes.unshift({ key, options: p.poll.multi ? chosen : chosen.slice(0, 1), at });
+    this.recount(p, votes);
+    this.changed();
+    return true;
+  }
+
+  /** Stand der eigenen Umfrage aus den einzelnen Stimmen (FeedRepository.recount) – am Beitrag und an seinen Abbildern. */
+  recount(p, votes) {
+    const counts = p.poll.options.map((_, i) => votes.filter((v) => v.options.includes(i)).length);
+    const poll = { ...p.poll, votes, counts, voters: votes.length };
+    for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id && x.poll)) x.poll = poll;
   }
 
   /** Stufe 65: Fälliges posten wie der Wecker des Handys (ScheduledMessages) – liefert die Zahl. */
@@ -2699,7 +2745,7 @@ class DemoFeed {
   postScheduled(s) {
     this.scheduled = this.scheduled.filter((x) => x !== s);
     if (s.thumb) this.images.delete(s.thumb);
-    return this.publish({ text: s.text || null, files: s.files, video: s.video, gif: s.gif, trim: s.trim, mentions: s.mentions, poll: s.poll });
+    return this.publish({ text: s.text || null, files: s.files, video: !!s.video, gif: !!s.gif, trim: s.trim, mentions: s.mentions, poll: s.poll });
   }
 
   /** Stufe 65: fremdes Foto in hoher Qualität – die Datei zu Foto index des Beitrags; ready false = lädt am Handy noch. */
@@ -2725,7 +2771,7 @@ class DemoFeed {
     if (trim) post.trim = trim;
     if (this.api >= 63) post.mentions = mentions;
     // Stufe 65: Das Ende der Umfrage zählt ab dem Posten.
-    if (poll) post.poll = { options: poll.options, endsAt: poll.days > 0 ? Date.now() + poll.days * 86400000 : 0, counts: poll.options.map(() => 0), myVote: -1 };
+    if (poll) post.poll = { options: poll.options, endsAt: poll.days > 0 ? Date.now() + poll.days * 86400000 : 0, counts: poll.options.map(() => 0), myVote: -1, myVotes: [], multi: poll.multi === true, voters: 0, closedAt: 0, votes: [] };
     if (gif) {
       post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
       this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
@@ -2965,15 +3011,101 @@ class DemoFeed {
         if (option !== null && (!Number.isInteger(option) || option < 0 || option >= 6)) throw bad();
         if (!p.poll || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
         if (option !== null && option >= p.poll.options.length) throw bad();
-        const next = option ?? -1;
+        // Stufe 66: options = die ganze Stimme (DesktopFeeds.voteMask) – mehrere nur bei Mehrfachauswahl; sonst option.
+        let next = option === null ? [] : [option];
+        if (this.api >= 66 && req.options != null) {
+          const list = req.options;
+          if (!Array.isArray(list) || list.some((i) => !Number.isInteger(i) || i < 0 || i >= p.poll.options.length) || new Set(list).size !== list.length || (!p.poll.multi && list.length > 1)) throw bad();
+          next = [...list].sort((a, b) => a - b);
+        }
+        const before = DemoFeed.myVotes(p.poll);
         // Wie FeedRepository.vote: nach dem Ende bzw. ohne Änderung geschieht nichts.
-        if ((p.poll.endsAt > 0 && p.poll.endsAt <= Date.now()) || p.poll.myVote === next) return { changed: false };
-        const counts = p.poll.options.map((_, i) => Math.max(0, (p.poll.counts?.[i] || 0) - (i === p.poll.myVote ? 1 : 0) + (i === next ? 1 : 0)));
-        const poll = { ...p.poll, counts, myVote: next };
-        // Am Beitrag und an seinen geteilten Abbildern (FeedDao.setVote).
-        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) x.poll = poll;
+        if (DemoFeed.pollEnded(p.poll) || before.join() === next.join()) return { changed: false };
+        const mine = { myVote: next.length ? next[0] : -1, myVotes: next };
+        if (p.author === F.ME) {
+          // Am eigenen Beitrag zählt dieses Gerät selbst (feed_votes).
+          const votes = (p.poll.votes || []).filter((v) => v.key !== F.ME);
+          if (next.length) votes.unshift({ key: F.ME, options: next, at: Date.now() });
+          p.poll = { ...p.poll, ...mine };
+          this.recount(p, votes);
+        } else {
+          const counts = p.poll.options.map((_, i) => Math.max(0, (p.poll.counts?.[i] || 0) - (before.includes(i) ? 1 : 0) + (next.includes(i) ? 1 : 0)));
+          const voters = Math.max(0, (p.poll.voters || 0) - (before.length ? 1 : 0) + (next.length ? 1 : 0));
+          const poll = { ...p.poll, counts, voters, ...mine };
+          // Am Beitrag und an seinen geteilten Abbildern (FeedDao.setVote).
+          for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) x.poll = poll;
+        }
         this.changed();
         return { changed: true };
+      }
+      // ---- Stufe 66
+      case 'endPoll':
+      case 'voters': {
+        if (this.api < 66 || typeof req.post !== 'string') throw bad();
+        const p = this.posts.find((x) => x.author === F.ME && x.id === req.post);
+        if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        if (!p.poll || p.boost || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        if (req.action === 'voters') {
+          const votes = p.poll.votes || [];
+          return {
+            options: p.poll.options.map((text, i) => ({ text, voters: votes.filter((v) => v.options.includes(i)).map((v) => ({ key: v.key, name: this.nameOf(v.key), avatarId: null, at: v.at })) })),
+            voters: votes.length,
+            multi: p.poll.multi === true,
+          };
+        }
+        // Wie FeedRepository.endPoll: nur einmal – der Stand jetzt ist der Endstand.
+        if (DemoFeed.pollEnded(p.poll)) return { ended: false };
+        const poll = { ...p.poll, closedAt: Date.now() };
+        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id && x.poll)) x.poll = poll;
+        this.changed();
+        return { ended: true };
+      }
+      case 'editScheduled': {
+        if (this.api < 66 || typeof req.scheduled !== 'string') throw bad();
+        if (req.media != null && req.media !== 'keep' && req.media !== 'none') throw bad();
+        const at = Number(req.at);
+        if (!(at > Date.now()) || at - Date.now() > 366 * 86400000) throw coded('Bitte einen Zeitpunkt in der Zukunft wählen (höchstens ein Jahr im Voraus).', 'FAILED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (req.reply || ups.length > 4) throw bad();
+        const poll = this.pollDraft(req);
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        // Gibt es ihn nicht mehr (inzwischen gepostet bzw. gelöscht), bleibt alles, wie es ist.
+        if (!s) throw coded('Senden fehlgeschlagen', 'SEND_FAILED');
+        const mentions = this.mentionsOf(text, req.mentions);
+        if (!ups.length) {
+          // An Ort und Stelle (FeedRepository.updateScheduled): Die Kopien bleiben – oder fallen weg.
+          const keep = req.media !== 'none' && s.files.length > 0;
+          if (!text && (poll || !keep)) throw coded('Kein Text', 'NO_TEXT');
+          if (!keep) {
+            if (s.thumb) this.images.delete(s.thumb);
+            Object.assign(s, { files: [], video: false, gif: false, trim: null, thumb: null });
+          }
+          Object.assign(s, { at, text: text || '', mentions, poll, failed: false });
+          this.changed();
+          return { scheduled: s.id };
+        }
+        // Neue Dateien: ein neuer Plan ersetzt den alten samt seinen Kopien (FeedRepository.schedule mit replaces).
+        if (!text && poll) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        const gif = files.length === 1 && !video && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
+        if (req.trimStartMs != null || req.trimEndMs != null) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        const id = `s${++this.seq}`;
+        let thumb = null;
+        if (!video && !gif) {
+          thumb = `thumb-${id}.jpg`;
+          this.images.set(thumb, files[0].bytes);
+        }
+        if (s.thumb) this.images.delete(s.thumb);
+        this.scheduled = this.scheduled.filter((x) => x !== s);
+        this.scheduled.push({ id, at, text: text || '', files, video, gif, trim, mentions, poll, thumb, failed: false });
+        this.changed();
+        return { scheduled: id };
       }
       case 'schedule': {
         if (this.api < 65) throw bad();

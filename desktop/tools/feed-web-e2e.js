@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufen 62 bis 65), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
+ * Ende-zu-Ende-Test: Feed in MeshUp im Browser (Funktionsstufen 62 bis 66), ohne Emulator – derselbe Aufbau wie web-e2e.js: ein
  * lokaler Mesh-Node mit WebSocket, der Web-Build hinter einem HTTP-Server mit der strengen CSP von meshup.3xd.eu, ein
  * unsichtbares Electron-Fenster, das ihn als gewöhnliche Webseite lädt, und das simulierte Handy mit dem Beispiel-Feed
  * (phone-sim.js DemoFeed), das sich über den Node verbindet. Die Oberfläche selbst prüft feed-e2e.js; hier, was im Browser
@@ -11,7 +11,9 @@
  * 64 das Video in der Karte (als Blob), der QR-Code zum „Folge mir“-Link (nachgeladene Bibliothek), Suche, Folge-Anfrage
  * aus der Benachrichtigung, Feed-Einstellungen, Teilen mit Kommentar, Entwurf und Blockieren; ab Stufe 65 Umfrage (abstimmen,
  * anlegen), „Später posten“ mit Foto (hochladen, dann „feed“ schedule) samt Liste „Geplant“ und Fotos in hoher Qualität
- * (Schalter, volle Datei als Blob in Karte und Vollbild, „Vorschau“ solange sie am Handy lädt) – alles unter der CSP.
+ * (Schalter, volle Datei als Blob in Karte und Vollbild, Marke „HD“ solange das Handy sie nicht hat); ab Stufe 66
+ * Mehrfachauswahl, „Stimmen ansehen“, „Umfrage beenden“, einen geplanten Beitrag bearbeiten (auch mit neuer Datei, als Bytes
+ * hochgeladen) und ein Foto über 8 MB auf Klick mit Fortschritt – alles unter der CSP.
  *
  *   node tools/feed-web-e2e.js [--dir <Datenordner>] [--http-port 47492] [--debug-port 9392] [--keep] [--shots <Ordner>]
  */
@@ -74,10 +76,10 @@ async function main() {
     const pairing = parsePairing(st.pairing.uri);
     phone = await phoneAtRelay({ host: '127.0.0.1', port: relayPort, identity: phoneKeys, watch: [pairing.key.toString('hex')] });
     const socket = await phone.tunnel(pairing.key.toString('hex'));
-    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 65, calls: 1, appVersion: '0.1.feed-web-e2e' } });
+    conn = await connectPhone({ socket, desktopKey: pairing.key, identity: phoneKeys, secret: pairing.secret, name: 'Annas Handy', handler: demo, features: { api: 66, calls: 1, appVersion: '0.1.feed-web-e2e' } });
     conn.send({ t: 'event', e: 'chats', chats: (await demo({ t: 'chats' })).chats });
-    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 65 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
-    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 65', true);
+    await waitFor('Hauptansicht', () => page.eval(`S.layout === 'main' && S.app.connected && S.app.phoneApi === 66 && !!document.querySelector('#rail .rail-btn[data-section=feed]')`), 15000);
+    check('Im Browser gekoppelt (über den Mesh-Node), Handy meldet Stufe 66', true);
     const has = (sel) => page.eval(`!!document.querySelector(${JSON.stringify(sel)})`);
     const text = (sel) => page.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
     const click = (sel) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) throw new Error('fehlt: ' + ${JSON.stringify(sel)}); el.click(); return true; })()`);
@@ -309,10 +311,10 @@ async function main() {
     feed.arrive({ author: LUCAS, id: 'poll1', text: 'Grillen am Samstag?', poll: { options: ['Ja', 'Nein'], counts: [1, 1], endsAt: 0, myVote: -1 } });
     await waitFor('Umfrage', () => has(`${card(LUCAS, 'poll1')} .feed-poll`));
     await click(`${card(LUCAS, 'poll1')} .poll-opt[data-option="0"]`);
-    await waitFor('Stimme', async () => last('vote')?.option === 0 && (await pollRows(card(LUCAS, 'poll1'))) === 'Ja/67 %/2/1|Nein/33 %/1/0');
+    await waitFor('Stimme', async () => JSON.stringify(last('vote')?.options) === '[0]' && (await pollRows(card(LUCAS, 'poll1'))) === 'Ja/67 %/2/1|Nein/33 %/1/0');
     check('Umfrage im Browser: Zeilen mit Prozent und Zahl, „vote“ ans Handy', (await text(`${card(LUCAS, 'poll1')} .feed-poll-foot`)) === '3 Stimmen');
     await click(`${card(LUCAS, 'poll1')} .poll-opt[data-option="0"]`);
-    await waitFor('zurückgenommen', async () => last('vote')?.option === null && (await pollRows(card(LUCAS, 'poll1'))) === 'Ja/50 %/1/0|Nein/50 %/1/0');
+    await waitFor('zurückgenommen', async () => JSON.stringify(last('vote')?.options) === '[]' && (await pollRows(card(LUCAS, 'poll1'))) === 'Ja/50 %/1/0|Nein/50 %/1/0');
     check('Umfrage: Stimme zurückgenommen', true);
     await page.shot(shots && path.join(shots, 'feed-web-7-umfrage.png'));
     // „Später posten“ mit Foto und Umfrage: hochladen, dann „feed“ schedule – nichts wird gepostet.
@@ -355,7 +357,7 @@ async function main() {
     feed.arrive({ author: LUCAS, id: 'hq1', text: 'Panorama in hoher Qualität', images: [{ id: 'feed_hq1-0123456789ab.jpg', w: 800, h: 600 }] });
     const tile = `${card(LUCAS, 'hq1')} .feed-tile`;
     await waitFor('Vorschau', () => page.eval(`document.querySelector('${tile} img')?.naturalWidth === 80`));
-    check('Datei lädt am Handy noch: Vorschau mit „Vorschau“ an der Kachel', (await text(`${tile} .feed-hq-pending`)) === 'Vorschau');
+    check('Datei am Handy noch nicht da: Vorschau mit der Marke „HD“ an der Kachel', (await text(`${card(LUCAS, 'hq1')} .feed-cell > .feed-load .feed-load-label`)) === 'HD');
     await click(tile);
     await waitFor('Hinweis im Vollbild', () => page.eval("document.querySelector('.viewer .feed-hq-loading')?.hidden === false"));
     await waitFor('Laden am Handy angestoßen', () => feed.photos.get(`${LUCAS}/hq1#0`).wanted === true);
@@ -365,8 +367,82 @@ async function main() {
     await page.shot(shots && path.join(shots, 'feed-web-9-foto-voll.png'));
     await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
     await waitFor('Vollbild zu', async () => !(await has('.viewer')));
-    await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${tile}'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 400 && !t.querySelector('.feed-hq-pending'); })()`));
-    check('Karte: die volle Datei, „Vorschau“ ist weg', true);
+    await waitFor('volle Datei in der Karte', () => page.eval(`(() => { const t = document.querySelector('${tile}'); return t?.dataset.full === '1' && t.querySelector('img').naturalWidth === 400 && !t.parentElement.querySelector('.feed-load'); })()`));
+    check('Karte: die volle Datei, die Marke „HD“ ist weg', true);
+
+    // ---------------------------------------------------------------- Stufe 66
+    // Mehrfachauswahl: mehrere Antworten, „vote“ mit der ganzen Stimme; Anteile an den Abstimmenden.
+    feed.arrive({ author: LUCAS, id: 'poll3', text: 'Was bringt ihr mit?', poll: { options: ['Salat', 'Brot'], counts: [1, 1], endsAt: 0, myVote: -1, multi: true, voters: 1 } });
+    const poll3 = card(LUCAS, 'poll3');
+    await waitFor('Mehrfachauswahl', () => has(`${poll3} .feed-poll.multi`));
+    await click(`${poll3} .poll-opt[data-option="0"]`);
+    await waitFor('erste Antwort', () => JSON.stringify(last('vote')?.options) === '[0]');
+    await click(`${poll3} .poll-opt[data-option="1"]`);
+    await waitFor('zweite Antwort', async () => JSON.stringify(last('vote')?.options) === '[0,1]' && (await pollRows(poll3)) === 'Salat/100 %/2/1|Brot/100 %/2/1');
+    check('Mehrfachauswahl im Browser: eckige Kästchen, mehrere Antworten, „2 Personen haben abgestimmt“', (await text(`${poll3} .feed-poll-foot`)) === '2 Personen haben abgestimmt' && (await text(`${poll3} .feed-poll-label`)) === 'Umfrage · Mehrfachauswahl' && (await page.eval(`getComputedStyle(document.querySelector('${poll3} .poll-mark')).borderTopLeftRadius`)) === '6px');
+    // Eigene Umfrage: Stimmen ansehen, vorzeitig beenden.
+    const ownPoll = feed.handle({ action: 'send', text: 'Wann passt es?', poll: { options: ['Freitag', 'Samstag'], days: 3, multi: true } }).post;
+    feed.changed();
+    feed.voteArrived(ownPoll, LUCAS, [0, 1]);
+    const own = card(ME, ownPoll);
+    await waitFor('eigene Umfrage mit Stimme', () => has(`${own} .feed-poll-votes`));
+    await click(`${own} .feed-poll-votes`);
+    await waitFor('Stimmen ansehen', () => has(`${D}.feed-voters-overlay .feed-voter-row`));
+    const voters = await page.eval(`[...document.querySelectorAll('${D}.feed-voters-overlay .feed-voters-option, ${D}.feed-voters-overlay .feed-row-name')].map((e) => e.textContent).join('|')`);
+    check('Stimmen ansehen im Browser: je Antwort die Namen', voters === 'Freitag · 1|Lucas Brandt|Samstag · 1|Lucas Brandt' && last('voters').post === ownPoll, voters);
+    await page.shot(shots && path.join(shots, 'feed-web-10-stimmen.png'));
+    await page.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+    await waitFor('Dialog zu', async () => !(await has(D)));
+    await click(`${own} .feed-more`);
+    await page.eval("(() => { const b = [...document.querySelectorAll('.menu:not(.leaving) button')].find((x) => x.textContent.trim() === 'Umfrage beenden'); if (!b) throw new Error('Menüeintrag fehlt'); b.click(); return true; })()");
+    await waitFor('Rückfrage', () => page.eval(`document.querySelector('${D} .dialog h3')?.textContent === 'Umfrage beenden?'`));
+    await page.eval(`document.querySelector('${D} .dialog .buttons button:last-child').click(); true`);
+    await waitFor('beendet', async () => last('endPoll')?.post === ownPoll && (await has(`${own} .feed-poll.ended`)));
+    check('Umfrage beenden im Browser: Rückfrage, „endPoll“, die Karte ist gesperrt', (await text(`${own} .feed-poll-label`)) === 'Umfrage beendet' && (await page.eval(`[...document.querySelectorAll('${own} .poll-opt')].every((b) => b.disabled)`)));
+    // Geplanten Beitrag bearbeiten: neuer Text an Ort und Stelle; eine neue Datei geht als Bytes hoch und ersetzt die Kopie.
+    feed.uploads.set('upload-web-plan', { name: 'plan.png', bytes: Buffer.from(png, 'base64') });
+    const planAt = Date.now() + 3 * 3600000;
+    const planId = feed.handle({ action: 'schedule', text: 'Geplant im Browser', at: planAt, uploads: [{ upload: 'upload-web-plan' }] }).scheduled;
+    await page.eval(`openFeedProfile('${ME}'); true`);
+    await waitFor('Bearbeiten', () => has(`#feed-list .feed-scheduled-row[data-scheduled="${planId}"] .feed-scheduled-edit`));
+    await click(`#feed-list .feed-scheduled-row[data-scheduled="${planId}"] .feed-scheduled-edit`);
+    await waitFor('Dialog', () => has(`${C}.planned .feed-draft.kept`));
+    await waitFor('Vorschaubild der Kopie', () => page.eval(`/^blob:/.test(document.querySelector('${C} .feed-draft.kept img')?.src || '')`));
+    await field(`${C} .feed-compose-text`, 'Im Browser bearbeitet');
+    await click(`${C} .feed-post`);
+    await waitFor('gespeichert', () => last('editScheduled')?.text === 'Im Browser bearbeitet');
+    check('Geplanten Beitrag bearbeiten im Browser: „editScheduled“ – Zeitpunkt und Kopie bleiben', last('editScheduled').scheduled === planId && last('editScheduled').at === planAt && last('editScheduled').media === 'keep' && feed.scheduled.find((x) => x.id === planId).files.length === 1);
+    await waitFor('Dialog zu', async () => !(await has(D)));
+    await waitFor('Zeile zieht nach', async () => (await text(`#feed-list .feed-scheduled-row[data-scheduled="${planId}"] .feed-scheduled-text`)) === 'Im Browser bearbeitet');
+    await click(`#feed-list .feed-scheduled-row[data-scheduled="${planId}"] .feed-scheduled-edit`);
+    await waitFor('Dialog', () => has(`${C}.planned .feed-draft.kept`));
+    const newPng = demoPng(64, 48, [20, 200, 120]);
+    await page.eval(`(() => { const bytes = Uint8Array.from(atob(${JSON.stringify(newPng.toString('base64'))}), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], 'neu.png', { type: 'image/png' })); document.querySelector('.feed-compose-overlay:not(.leaving)').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
+    await waitFor('neue Vorschau', async () => (await has(`${C} .feed-draft:not(.kept)`)) && !(await has(`${C} .feed-draft.kept`)));
+    await page.shot(shots && path.join(shots, 'feed-web-11-geplant-bearbeiten.png'));
+    await click(`${C} .feed-post`);
+    await waitFor('ersetzt', () => last('editScheduled')?.uploads?.length === 1, 15000);
+    const replaced = feed.scheduled.find((x) => x.text === 'Im Browser bearbeitet');
+    check('Neue Datei im Browser: als Bytes hochgeladen, „editScheduled“ mit uploads – der neue Plan ersetzt den alten', last('editScheduled').scheduled === planId && feed.scheduled.length === 1 && replaced.id !== planId && replaced.files[0].bytes.length === newPng.length);
+    await waitFor('Dialog zu', async () => !(await has(D)));
+    feed.handle({ action: 'cancelScheduled', scheduled: replaced.id });
+    // Große Datei auf Klick: Foto über 8 MB – Knopf mit Größe, Fortschritt, danach das volle Foto als blob: in der Karte.
+    await page.eval("showSection('feed'); true");
+    await waitFor('Zeitleiste', () => has('#feed-list.feed-timeline .feed-card'));
+    feed.images.set('feed_big1-0123456789ab.jpg', demoPng(60, 40, [200, 90, 30]));
+    feed.addHqPhoto(LUCAS, 'big1', 0, Buffer.concat([demoPng(300, 200, [200, 90, 30]), Buffer.alloc(9 * 1024 * 1024)]), true);
+    feed.arrive({ author: LUCAS, id: 'big1', text: 'Sehr großes Foto', images: [{ id: 'feed_big1-0123456789ab.jpg', w: 900, h: 600 }] });
+    const bigCell = `${card(LUCAS, 'big1')} .feed-cell`;
+    await waitFor('Vorschau', () => page.eval(`document.querySelector('${bigCell} .feed-tile img')?.naturalWidth === 60`));
+    const bigLabel = await waitFor('Knopf', () => text(`${bigCell} > .feed-load .feed-load-label`));
+    check('Foto über 8 MB im Browser: Vorschau mit Knopf „HD · 9 MB“', /^HD · 9(,\d)? MB$/.test(bigLabel), bigLabel);
+    await page.eval(`window.__feedPct = []; window.__feedOrig = onFeedTransfer; onFeedTransfer = (ev) => { window.__feedOrig(ev); const b = document.querySelector('${bigCell} > .feed-load'); if (b) window.__feedPct.push(b.querySelector('.feed-load-pct').textContent); }; true`);
+    await click(`${bigCell} > .feed-load`);
+    const bigSrc = await waitFor('volles Foto', () => page.eval(`(() => { const t = document.querySelector('${bigCell} .feed-tile'); const i = t?.querySelector('img'); return t?.dataset.full === '1' && i.naturalWidth === 300 && !document.querySelector('${bigCell} > .feed-load') && i.src; })()`), 60000);
+    const pct = await page.eval('window.__feedPct');
+    check('Auf Klick im Browser: Fortschritt am Knopf, danach das volle Foto als blob: in der Karte', /^blob:/.test(bigSrc) && pct.some((x) => /^\d+ %$/.test(x)), JSON.stringify(pct.slice(0, 4)));
+    await page.eval('onFeedTransfer = window.__feedOrig; true');
+    await page.shot(shots && path.join(shots, 'feed-web-12-grosses-foto.png'));
 
     // Schmal wie auf einem Handy im Browser.
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
