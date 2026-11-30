@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 58
+const val DB_VERSION = 59
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -694,6 +694,20 @@ val MIGRATION_FEED_EXTRAS = Migration(57, 58) { connection ->
     )
 }
 
+/**
+ * Feed, Umfragen ausgebaut (docs/feeds.md): Mehrfachauswahl (feed_posts.pollMulti), Zahl der Abstimmenden (pollVoters) und
+ * vorzeitiges Ende (pollClosedAt). Eine Stimme steht jetzt als Maske mit einem Bit je Antwort statt als Nummer der Antwort
+ * (feed_posts.myVote, feed_votes.choice; 0 = keine) – vorhandene Stimmen werden umgerechnet. In sich geschlossen
+ * (FeedPollsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_FEED_POLLS = Migration(58, 59) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollMulti` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollVoters` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollClosedAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("UPDATE `feed_posts` SET `myVote` = CASE WHEN `myVote` BETWEEN 0 AND 5 THEN 1 << `myVote` ELSE 0 END")
+    connection.execSQL("UPDATE `feed_votes` SET `choice` = CASE WHEN `choice` BETWEEN 0 AND 5 THEN 1 << `choice` ELSE 0 END")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -821,7 +835,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_COMMUNITY_GAPS,
                     MIGRATION_GROUP_CALLS_OFF,
                     MIGRATION_FEEDS,
-                    MIGRATION_FEED_EXTRAS,
+                    MIGRATION_FEED_EXTRAS, MIGRATION_FEED_POLLS,
                 )
                 .build()
     }

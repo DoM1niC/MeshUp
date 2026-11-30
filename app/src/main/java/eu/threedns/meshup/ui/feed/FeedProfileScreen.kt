@@ -197,10 +197,11 @@ fun FeedProfileScreen(key: String) {
 
 /**
  * Ein geplanter Beitrag in der Liste „Geplant“: Zeitpunkt, Vorschau (Bild des ersten Fotos bzw. Videos, Text, was sonst
- * dranhängt), „Jetzt posten“ und „Löschen“. Kam das Posten zweimal nicht ans Ende, steht statt des Zeitpunkts „Nicht gepostet“.
+ * dranhängt), „Jetzt posten“, „Bearbeiten“ (öffnet den Editor mit allem, was geplant ist) und „Löschen“. Kam das Posten zweimal nicht ans Ende, steht statt des Zeitpunkts „Nicht gepostet“.
  */
 @Composable
 private fun FeedScheduledRow(item: eu.threedns.meshup.data.db.FeedScheduledEntity, vm: FeedViewModel) {
+    val nav = eu.threedns.meshup.ui.nav.LocalNavigator.current
     val content = remember(item.content) { eu.threedns.meshup.data.FeedSchedule.decode(item.content) }
     val failed = eu.threedns.meshup.data.FeedSchedule.failed(item)
     val thumb = eu.threedns.meshup.ui.components.rememberLocalImage(remember(item.id, content.hasMedia) { if (content.hasMedia) vm.scheduledThumb(item.id) else null }, 160)
@@ -233,6 +234,7 @@ private fun FeedScheduledRow(item: eu.threedns.meshup.data.db.FeedScheduledEntit
             if (extras.isNotEmpty()) Text(extras, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row {
                 androidx.compose.material3.TextButton(onClick = { vm.postScheduledNow(item.id) }) { Text(stringResource(R.string.feed_scheduled_now)) }
+                androidx.compose.material3.TextButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.FeedCompose(scheduledId = item.id)) }) { Text(stringResource(R.string.feed_edit)) }
                 androidx.compose.material3.TextButton(onClick = { vm.cancelScheduled(item.id) }) {
                     Text(stringResource(R.string.feed_delete), color = MaterialTheme.colorScheme.error)
                 }

@@ -607,6 +607,7 @@ class IncomingHandler(
             is Payload.FeedFollowed -> if (!pseudonym) feeds?.receiveFollowed(senderKey, content)
             is Payload.FeedLike -> if (!pseudonym) feeds?.receiveLike(senderKey, content)
             is Payload.FeedVote -> if (!pseudonym) feeds?.receiveVote(senderKey, content)
+            is Payload.FeedPollEnd -> if (!pseudonym) feeds?.receivePollEnd(senderKey, content)
             is Payload.FeedDelete -> if (!pseudonym) feeds?.receiveDelete(senderKey, content)
             is Payload.FeedStats -> if (!pseudonym) feeds?.receiveStats(senderKey, content)
             is Payload.FeedEdit -> if (!pseudonym) feeds?.receiveEdit(senderKey, content)
@@ -657,6 +658,7 @@ class IncomingHandler(
             is Payload.FeedFollow -> OwnSync.normalizeKey(chat)?.let { f.receiveOwnFollow(it, p) }
             is Payload.FeedLike -> f.receiveOwnLike(p)
             is Payload.FeedVote -> f.receiveOwnVote(p)
+            is Payload.FeedPollEnd -> f.receiveOwnPollEnd(p)
             is Payload.FeedOwn -> f.receiveOwnState(OwnSync.normalizeKey(chat), p)
             is Payload.FeedEdit -> f.receiveOwnEdit(p)
             else -> Unit

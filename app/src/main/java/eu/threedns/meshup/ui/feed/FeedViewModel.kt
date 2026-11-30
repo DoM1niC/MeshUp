@@ -161,10 +161,13 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
         pollOptions: List<String> = emptyList(),
         pollDays: Int = 0,
+        pollMulti: Boolean = false,
+        /** Bearbeiten: Dieser geplante Beitrag wird ersetzt (FeedRepository.schedule). */
+        replaces: String? = null,
         onDone: (Boolean) -> Unit = {},
     ) {
         c.appScope.launch {
-            val ok = runCatching { repo.schedule(text, at, images, video, gif, clip, mentions, pollOptions, pollDays) != null }
+            val ok = runCatching { repo.schedule(text, at, images, video, gif, clip, mentions, pollOptions, pollDays, pollMulti, replaces) != null }
                 .onFailure { Log.w("Feed", "Beitrag nicht geplant", it) }
                 .getOrDefault(false)
             _messages.tryEmit(if (ok) eu.threedns.meshup.R.string.feed_schedule_done else eu.threedns.meshup.R.string.feed_schedule_failed)
@@ -173,6 +176,15 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun cancelScheduled(id: String) = c.appScope.launch { repo.cancelScheduled(id) }
+
+    /** Geplanten Beitrag zum Bearbeiten laden; null = gibt es nicht mehr bzw. geht gerade raus. */
+    suspend fun scheduledDraft(id: String) = repo.scheduledDraft(id)
+
+    /** Wer an meinem Beitrag wie abgestimmt hat (nur der Verfasser). */
+    fun votes(id: String): Flow<List<eu.threedns.meshup.data.db.FeedVoteEntity>> = repo.observeVotes(id)
+
+    /** Umfrage an meinem Beitrag vorzeitig beenden. */
+    fun endPoll(id: String) = c.appScope.launch { runCatching { repo.endPoll(id) }.onFailure { Log.w("Feed", "Umfrage nicht beendet", it) } }
 
     /** „Jetzt posten“ für einen geplanten Beitrag. */
     fun postScheduledNow(id: String) = c.appScope.launch { repo.postScheduledNow(id) }
@@ -185,7 +197,7 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
 
     /** In der Umfrage an [post] abstimmen; dieselbe Antwort noch einmal nimmt die Stimme zurück. */
     fun vote(post: FeedPostEntity, option: Int) = c.appScope.launch {
-        runCatching { repo.vote(post, option.takeIf { it != post.myVote }) }.onFailure { Log.w("Feed", "Stimme nicht abgegeben", it) }
+        runCatching { repo.vote(post, eu.threedns.meshup.data.Feeds.toggle(post.myVote, option, post.pollMulti)) }.onFailure { Log.w("Feed", "Stimme nicht abgegeben", it) }
     }
 
     /** Mein „Folge mir“-Link: die Kontaktkarte mit dem Zusatz, nach dem Hinzufügen gleich zu folgen. */
@@ -236,11 +248,12 @@ class FeedViewModel(private val c: AppContainer) : ViewModel() {
         /** Umfrage: die Antworten (leer = keine) und die Laufzeit in Tagen (0 = ohne Ende). */
         pollOptions: List<String> = emptyList(),
         pollDays: Int = 0,
+        pollMulti: Boolean = false,
         onDone: (Boolean) -> Unit,
     ) {
         c.appScope.launch {
             val ok = runCatching {
-                val poll = if (pollOptions.isEmpty()) null else requireNotNull(eu.threedns.meshup.data.Feeds.newPoll(pollOptions, pollDays, System.currentTimeMillis()))
+                val poll = if (pollOptions.isEmpty()) null else requireNotNull(eu.threedns.meshup.data.Feeds.newPoll(pollOptions, pollDays, System.currentTimeMillis(), pollMulti))
                 val id = when {
                     video != null && gif -> repo.postGif(text, video, reply, quote, mentions, poll)
                     video != null -> repo.postVideo(text, video, reply, quote, clip, mentions, poll)

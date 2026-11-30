@@ -4753,7 +4753,7 @@ internal class DesktopApi(
                 val options = eu.threedns.meshup.data.Feeds.decodeOptions(row.pollOptions).size
                 if (options == 0) fail(R.string.desktop_error_not_allowed)
                 if (option >= options) fail(R.string.desktop_error_bad_request)
-                obj("changed" to feedJob { f.vote(row, option.takeIf { it != eu.threedns.meshup.data.Feeds.NO_VOTE }) })
+                obj("changed" to feedJob { f.vote(row, eu.threedns.meshup.data.Feeds.maskOf(listOfNotNull(option.takeIf { it != eu.threedns.meshup.data.Feeds.NO_VOTE }))) })
             }
             // Stufe 65: geplante Beiträge (FeedRepository.schedule, wie „Später posten“ und die Liste „Geplant“ der App).
             DesktopFeeds.SCHEDULE -> feedSchedule(request)

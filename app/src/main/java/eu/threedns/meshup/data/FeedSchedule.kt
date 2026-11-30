@@ -33,6 +33,8 @@ object FeedSchedule {
         /** Antworten der Umfrage (leer = keine) und ihre Laufzeit in Tagen ab dem Posten (0 = ohne Ende). */
         val pollOptions: List<String> = emptyList(),
         val pollDays: Int = 0,
+        /** Mehrfachauswahl (FeedPoll.multi). */
+        val pollMulti: Boolean = false,
         /** Erwähnungen im Text (util.Mentions.encode); null = keine. */
         val mentions: String? = null,
     ) {

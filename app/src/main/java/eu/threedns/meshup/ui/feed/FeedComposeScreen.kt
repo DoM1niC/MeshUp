@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -83,7 +84,7 @@ fun FeedComposeScreen(route: FeedCompose) {
     val reply = remember(route) { if (route.replyAuthor != null && route.replyId != null) FeedRef(route.replyAuthor, route.replyId) else null }
     val quote = remember(route) { if (reply != null && route.quoteAuthor != null && route.quoteId != null) FeedRef(route.quoteAuthor, route.quoteId) else null }
     // Neuer Beitrag ohne Vorgabe: der zuletzt angefangene Entwurf; er wird beim Verlassen gemerkt und beim Posten geleert.
-    val plain = route.editId == null && route.replyId == null && route.text.isEmpty() && route.images.isEmpty() && route.video == null
+    val plain = route.editId == null && route.scheduledId == null && route.replyId == null && route.text.isEmpty() && route.images.isEmpty() && route.video == null
     var text by rememberSaveable { mutableStateOf(if (plain) vm.draft() else route.text.take(Feeds.MAX_TEXT)) }
     var posted by remember { mutableStateOf(false) }
     var scheduleMenu by remember { mutableStateOf(false) }
@@ -92,6 +93,11 @@ fun FeedComposeScreen(route: FeedCompose) {
     var pollOn by rememberSaveable { mutableStateOf(false) }
     var pollOptions by rememberSaveable { mutableStateOf(listOf("", "")) }
     var pollDays by rememberSaveable { mutableStateOf(Feeds.POLL_DAYS.first()) }
+    var pollMulti by rememberSaveable { mutableStateOf(false) }
+    // Geplanten Beitrag bearbeiten: sein Zeitpunkt (0 = noch nicht geladen bzw. keiner).
+    val planned = route.scheduledId
+    var plannedAt by rememberSaveable { mutableStateOf(0L) }
+    var plannedLoaded by rememberSaveable { mutableStateOf(planned == null) }
     val latestText = androidx.compose.runtime.rememberUpdatedState(text)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (plain) vm.saveDraft(if (posted) "" else latestText.value) } }
     // Eingabe mit Schreibmarke (für „@Name“-Vorschläge) und die Erwähnungen darin; erwähnen lässt sich, wer mir folgt.
@@ -136,19 +142,42 @@ fun FeedComposeScreen(route: FeedCompose) {
             images = (images + uris.map { it.toString() }).distinct().take(Feeds.MAX_IMAGES)
         }
     }
+    // Geplanten Beitrag laden (einmal): alles, was geplant ist, steht danach im Editor; die Fotos bzw. das Video sind die Kopien.
+    LaunchedEffect(planned) {
+        if (planned == null || plannedLoaded) return@LaunchedEffect
+        val draft = vm.scheduledDraft(planned)
+        if (draft == null) {
+            nav.back()
+            return@LaunchedEffect
+        }
+        text = draft.text
+        field = androidx.compose.ui.text.input.TextFieldValue(draft.text, androidx.compose.ui.text.TextRange(draft.text.length))
+        mentionsJson = draft.content.mentions
+        images = draft.images.map { it.toString() }
+        video = draft.video?.toString()
+        gif = draft.content.gif
+        clipStart = draft.content.clipStartMs ?: -1
+        clipEnd = draft.content.clipEndMs ?: -1
+        pollOn = draft.content.hasPoll
+        if (draft.content.hasPoll) pollOptions = draft.content.pollOptions
+        pollDays = draft.content.pollDays
+        pollMulti = draft.content.pollMulti
+        plannedAt = draft.at
+        plannedLoaded = true
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val editing = route.editId
     val answers = if (pollOn) pollOptions.map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
     // Mit Umfrage: eine Frage und mindestens zwei Antworten.
     val pollReady = !pollOn || text.isNotBlank() && answers.size >= Feeds.MIN_POLL_OPTIONS
-    val canPost = !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null || editing != null)
-    val canSchedule = editing == null && reply == null && !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null)
+    val canPost = plannedLoaded && !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null || editing != null)
+    val canSchedule = plannedLoaded && editing == null && reply == null && !sending && pollReady && (text.isNotBlank() || images.isNotEmpty() || video != null)
     // Planen: Fotos und Video kommen als Kopie in den App-Speicher, gepostet wird zum Zeitpunkt (FeedRepository.schedule).
     val scheduleAt: (Long) -> Unit = { at ->
         sending = true
         vm.schedule(
-            text, at, images.map(Uri::parse), video?.let(Uri::parse), gif, clip, mentions, answers, pollDays,
+            text, at, images.map(Uri::parse), video?.let(Uri::parse), gif, clip, mentions, answers, pollDays, pollMulti && pollOn, replaces = planned,
         ) { ok ->
             if (ok) {
                 posted = true
@@ -160,7 +189,7 @@ fun FeedComposeScreen(route: FeedCompose) {
     }
     if (pickingTime) {
         eu.threedns.meshup.ui.chat.ScheduleTimePicker(
-            initial = null,
+            initial = plannedAt.takeIf { it > System.currentTimeMillis() },
             confirmLabel = stringResource(R.string.sched_confirm),
             onPick = { at ->
                 pickingTime = false
@@ -188,10 +217,26 @@ fun FeedComposeScreen(route: FeedCompose) {
         topBar = {
             TopAppBar(
                 navigationIcon = { IconButton(onClick = { nav.back() }) { Icon(Icons.Filled.Close, stringResource(R.string.feed_cancel)) } },
-                title = { Text(stringResource(if (editing != null) R.string.feed_edit else if (reply != null) R.string.feed_new_comment else R.string.feed_new_post)) },
+                title = {
+                    Column {
+                        Text(stringResource(if (editing != null) R.string.feed_edit else if (planned != null) R.string.feed_scheduled_edit else if (reply != null) R.string.feed_new_comment else R.string.feed_new_post))
+                        if (planned != null && plannedAt > 0) {
+                            Text(
+                                stringResource(R.string.feed_scheduled_at, eu.threedns.meshup.ui.chat.scheduledLabel(plannedAt)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
                 actions = {
                     Button(
                         onClick = {
+                            // Geplanter Beitrag: Speichern behält den Zeitpunkt; liegt er schon hinter uns, wird ein neuer gewählt.
+                            if (planned != null) {
+                                if (plannedAt > System.currentTimeMillis() + 60_000) scheduleAt(plannedAt) else pickingTime = true
+                                return@Button
+                            }
                             sending = true
                             posted = true
                             val file = video
@@ -199,17 +244,17 @@ fun FeedComposeScreen(route: FeedCompose) {
                                 vm.edit(editing, text, mentions) { ok -> if (ok) nav.back() else sending = false }
                             } else if (file != null) {
                                 // Umwandeln dauert: läuft mit Fortschritt in der Benachrichtigung weiter, die Seite schließt gleich.
-                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip, mentions = mentions, pollOptions = answers, pollDays = pollDays) { }
+                                vm.send(text, emptyList(), reply, video = Uri.parse(file), quote = quote, gif = gif, clip = clip, mentions = mentions, pollOptions = answers, pollDays = pollDays, pollMulti = pollMulti) { }
                                 nav.back()
                             } else {
-                                vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions, pollOptions = answers, pollDays = pollDays) { ok ->
+                                vm.send(text, images.map(Uri::parse), reply, quote = quote, mentions = mentions, pollOptions = answers, pollDays = pollDays, pollMulti = pollMulti) { ok ->
                                     if (ok) nav.back() else { sending = false; posted = false }
                                 }
                             }
                         },
                         enabled = canPost,
                         modifier = Modifier.padding(end = 12.dp),
-                    ) { Text(stringResource(if (editing != null) R.string.feed_save else R.string.feed_post)) }
+                    ) { Text(stringResource(if (editing != null || planned != null) R.string.feed_save else R.string.feed_post)) }
                 },
             )
         },
@@ -276,8 +321,10 @@ fun FeedComposeScreen(route: FeedCompose) {
                     FeedPollEditor(
                         options = pollOptions,
                         days = pollDays,
+                        multi = pollMulti,
                         onOptions = { pollOptions = it },
                         onDays = { pollDays = it },
+                        onMulti = { pollMulti = it },
                         onRemove = { pollOn = false },
                         modifier = Modifier.padding(start = 56.dp, top = 12.dp),
                     )
@@ -380,15 +427,17 @@ fun FeedComposeScreen(route: FeedCompose) {
 
 /**
  * Umfrage im Editor: Felder für die Antworten ([Feeds.MIN_POLL_OPTIONS] bis [Feeds.MAX_POLL_OPTIONS], je höchstens
- * [Feeds.MAX_POLL_OPTION] Zeichen) und die Laufzeit zur Auswahl ([Feeds.POLL_DAYS]; 0 = ohne Ende).
+ * [Feeds.MAX_POLL_OPTION] Zeichen), der Schalter „Mehrfachauswahl“ und die Laufzeit zur Auswahl ([Feeds.POLL_DAYS]; 0 = ohne Ende).
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FeedPollEditor(
     options: List<String>,
     days: Int,
+    multi: Boolean,
     onOptions: (List<String>) -> Unit,
     onDays: (Int) -> Unit,
+    onMulti: (Boolean) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -421,6 +470,17 @@ private fun FeedPollEditor(
         }
         if (options.size < Feeds.MAX_POLL_OPTIONS) {
             androidx.compose.material3.TextButton(onClick = { onOptions(options + "") }) { Text(stringResource(R.string.feed_poll_option_add)) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(end = 8.dp).clip(RoundedCornerShape(12.dp))
+                .toggleable(value = multi, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onMulti).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.feed_poll_multi), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.feed_poll_multi_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(checked = multi, onCheckedChange = null)
         }
         Text(stringResource(R.string.feed_poll_duration), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {

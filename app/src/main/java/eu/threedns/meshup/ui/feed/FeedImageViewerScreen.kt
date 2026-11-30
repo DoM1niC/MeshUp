@@ -30,6 +30,21 @@ fun FeedImageViewerScreen(paths: List<String>, start: Int, title: String, files:
 }
 
 /**
+ * Fehlt die volle Datei [fileId] eines Fotos („Fotos in hoher Qualität“) hier noch? null = nichts anzuzeigen (keine Datei, sie
+ * ist unbekannt oder schon ganz da), sonst der geladene Anteil 0..1 und ob sie gerade lädt (sonst wartet sie auf ein Antippen
+ * bzw. die Regeln von files.AutoDownload).
+ */
+@Composable
+fun feedPhotoPending(fileId: String?): Pair<Float, Boolean>? {
+    if (fileId == null) return null
+    val container = LocalContainer.current
+    val status by remember(fileId) { container.db.files().observeStatus(fileId) }.collectAsStateWithLifecycle(null)
+    val s = status ?: return null
+    if (s.complete || s.own) return null
+    return (if (s.chunkCount > 0) (s.haveCount.toFloat() / s.chunkCount).coerceIn(0f, 1f) else 0f) to s.wanted
+}
+
+/**
  * Pfad, unter dem ein Foto eines Beitrags zu zeigen ist: die entschlüsselte Kopie seiner P2P-Datei [fileId] („Fotos in hoher
  * Qualität“), sobald sie ganz hier liegt – sonst die Vorschau [preview] aus dem Umschlag. [load]: fehlt die Datei noch, jetzt
  * laden (Bildbetrachter); in der Karte lädt sie nur nach den Regeln für Fotos (files.AutoDownload).

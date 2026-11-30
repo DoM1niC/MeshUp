@@ -23,7 +23,7 @@ import java.io.DataOutputStream
  *
  *     sig = XEdDSA(Konto bzw. Gerät des Kontos, "MeshUp-feed-post/1" ‖ SHA-256(Felder))
  *     Felder = Konto, ID, Zeit, Text, SHA-256 je Foto, SHA-256(Video: ID ‖ Schlüssel ‖ Block-Prüfsummen), Bezug (Beitrag), Bezug (Kommentar)
- *              [, "poll", Antworten, Ende] [, "photos", SHA-256 je Foto-Datei (ID ‖ Schlüssel ‖ Block-Prüfsummen)]
+ *              [, "poll", Antworten, Ende [, "multi"]] [, "photos", SHA-256 je Foto-Datei (ID ‖ Schlüssel ‖ Block-Prüfsummen)]
  *
  * Jedes Feld mit Länge davor (fehlt es: −1), damit sich Grenzen nicht verschieben lassen. Die Linkvorschau ist nicht signiert –
  * der Link selbst steht im Text.
@@ -31,6 +31,7 @@ import java.io.DataOutputStream
 object FeedAuth {
     private val LABEL = "MeshUp-feed-post/1".toByteArray(Charsets.UTF_8)
     private val POLL = "poll".toByteArray(Charsets.UTF_8)
+    private val MULTI = "multi".toByteArray(Charsets.UTF_8)
     private val PHOTOS = "photos".toByteArray(Charsets.UTF_8)
 
     /** Was signiert wird – aus den Feldern, wie sie im Beitrag stehen. [author] = Konto (Hex). */
@@ -73,6 +74,8 @@ object FeedAuth {
             data.writeInt(poll.options.size)
             poll.options.forEach { field(it.toByteArray(Charsets.UTF_8)) }
             data.writeLong(poll.endsAt)
+            // Mehrfachauswahl nur, wenn gesetzt – so bleiben die Signaturen bisheriger Umfragen gültig.
+            if (poll.multi) field(MULTI)
         }
         if (photos.isNotEmpty()) {
             field(PHOTOS)

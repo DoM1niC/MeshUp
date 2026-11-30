@@ -85,13 +85,19 @@ data class FeedPostEntity(
     /**
      * Umfrage (seit DB 58, Payload.FeedPost.poll): [pollOptions] = die Antworten, je Zeile eine (data.Feeds.encodeOptions; null =
      * keine Umfrage), [pollEndsAt] = Ende nach der Uhr des Verfassers (0 = ohne). [pollCounts] = Stimmen je Antwort – Stand laut
-     * Verfasser bzw. bei eigenen selbst gezählt (data.Feeds.encodeCounts). [myVote]/[votedAt]: meine eigene Stimme (−1 = keine).
+     * Verfasser bzw. bei eigenen selbst gezählt (data.Feeds.encodeCounts). [myVote]/[votedAt]: meine eigene Stimme als Maske,
+     * ein Bit je gewählter Antwort (data.Feeds.maskOf; alles ≤ 0 = keine – seit DB 59, davor die Nummer der Antwort).
+     * Seit DB 59: [pollMulti] = Mehrfachauswahl, [pollVoters] = wie viele Konten abgestimmt haben (Basis der Anteile bei
+     * Mehrfachauswahl), [pollClosedAt] = vom Verfasser vorzeitig beendet (0 = nicht; Payload.FeedPollEnd).
      */
     val pollOptions: String? = null,
     @ColumnInfo(defaultValue = "0") val pollEndsAt: Long = 0,
     val pollCounts: String? = null,
-    @ColumnInfo(defaultValue = "-1") val myVote: Int = -1,
+    @ColumnInfo(defaultValue = "-1") val myVote: Int = 0,
     @ColumnInfo(defaultValue = "0") val votedAt: Long = 0,
+    @ColumnInfo(defaultValue = "0") val pollMulti: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val pollVoters: Int = 0,
+    @ColumnInfo(defaultValue = "0") val pollClosedAt: Long = 0,
     /**
      * „Fotos in hoher Qualität“ (seit DB 58, Payload.FeedPost.photos): je Foto die P2P-Datei (FileEntity, Hex) in der
      * Reihenfolge [mediaPath], [moreMedia] – je Zeile eine (data.Feeds.encodeFiles). Die Fotos unter [mediaPath]/[moreMedia]
@@ -117,8 +123,9 @@ data class FeedLikeEntity(
 )
 
 /**
- * Stimme in der Umfrage an einem eigenen Beitrag (nur beim Verfasser, seit DB 58): [choice] = Nummer der Antwort, −1 =
- * zurückgenommen; die letzte Änderung nach [at] (Uhr von [voterKey]) gewinnt.
+ * Stimme in der Umfrage an einem eigenen Beitrag (nur beim Verfasser, seit DB 58): [choice] = die gewählten Antworten als
+ * Maske (data.Feeds.maskOf; seit DB 59, davor die Nummer der Antwort), 0 = zurückgenommen; die letzte Änderung nach [at]
+ * (Uhr von [voterKey]) gewinnt.
  */
 @Entity(tableName = "feed_votes", primaryKeys = ["postId", "voterKey"])
 data class FeedVoteEntity(
@@ -308,14 +315,14 @@ interface FeedDao {
     suspend fun bumpReplies(author: String, id: String, delta: Int)
 
     /** Stand der Umfrage am Beitrag selbst (laut Verfasser bzw. selbst gezählt). */
-    @Query("UPDATE feed_posts SET pollCounts = :counts WHERE authorKey = :author AND id = :id AND pollOptions IS NOT NULL")
-    suspend fun setPollCounts(author: String, id: String, counts: String?)
+    @Query("UPDATE feed_posts SET pollCounts = :counts, pollVoters = :voters WHERE authorKey = :author AND id = :id AND pollOptions IS NOT NULL")
+    suspend fun setPollCounts(author: String, id: String, counts: String?, voters: Int)
 
     /** Stand der Umfrage des Originals auch an seinen geteilten Abbildern – wie [setBoostStats] nur ein neuerer als [at]. */
-    @Query("UPDATE feed_posts SET pollCounts = :counts WHERE boostAuthor = :author AND boostId = :id AND pollOptions IS NOT NULL AND statsAt < :at")
-    suspend fun setBoostPollCounts(author: String, id: String, counts: String?, at: Long)
+    @Query("UPDATE feed_posts SET pollCounts = :counts, pollVoters = :voters WHERE boostAuthor = :author AND boostId = :id AND pollOptions IS NOT NULL AND statsAt < :at")
+    suspend fun setBoostPollCounts(author: String, id: String, counts: String?, voters: Int, at: Long)
 
-    /** Meine Stimme ([option] −1 = keine) am Beitrag selbst und an allen Abbildern, mit denen er hier geteilt wurde. */
+    /** Meine Stimme ([option] = Maske, 0 = keine) am Beitrag selbst und an allen Abbildern, mit denen er hier geteilt wurde. */
     @Query(
         "UPDATE feed_posts SET myVote = :option, votedAt = :at WHERE votedAt < :at AND pollOptions IS NOT NULL AND " +
             "((authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id))",
@@ -324,10 +331,20 @@ interface FeedDao {
 
     /** Sofort sichtbar, bis der Stand des Verfassers kommt: Stimmen am Beitrag und seinen Abbildern. */
     @Query(
-        "UPDATE feed_posts SET pollCounts = :counts WHERE pollOptions IS NOT NULL AND " +
+        "UPDATE feed_posts SET pollCounts = :counts, pollVoters = :voters WHERE pollOptions IS NOT NULL AND " +
             "((authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id))",
     )
-    suspend fun showPollCounts(author: String, id: String, counts: String?)
+    suspend fun showPollCounts(author: String, id: String, counts: String?, voters: Int)
+
+    /**
+     * Umfrage vorzeitig beendet ([at] > 0): am Beitrag selbst und an allen Abbildern, mit denen er hier geteilt wurde – nur
+     * einmal (das erste Ende bleibt). Liefert, wie viele Zeilen es betraf.
+     */
+    @Query(
+        "UPDATE feed_posts SET pollClosedAt = :at WHERE pollOptions IS NOT NULL AND pollClosedAt = 0 AND " +
+            "((authorKey = :author AND id = :id AND boostId IS NULL) OR (boostAuthor = :author AND boostId = :id))",
+    )
+    suspend fun closePoll(author: String, id: String, at: Long): Int
 
     /** Wie viele Beiträge (auch geteilte Abbilder) die Foto-Datei zeigen; [pattern] = ‘%<fileId>%’ (FeedPostEntity.photoFiles). */
     @Query("SELECT COUNT(*) FROM feed_posts WHERE photoFiles LIKE :pattern")
@@ -390,9 +407,13 @@ interface FeedDao {
     @Upsert
     suspend fun upsertVote(vote: FeedVoteEntity)
 
-    /** Die geltenden Stimmen (Nummer der Antwort) an meinem Beitrag – ohne zurückgenommene. */
-    @Query("SELECT choice FROM feed_votes WHERE postId = :postId AND choice >= 0")
+    /** Die geltenden Stimmen (Masken) an meinem Beitrag – ohne zurückgenommene. */
+    @Query("SELECT choice FROM feed_votes WHERE postId = :postId AND choice > 0")
     suspend fun votes(postId: String): List<Int>
+
+    /** Wer an meinem Beitrag wie abgestimmt hat, die neueste Stimme zuerst – nur der Verfasser hat diese Zeilen. */
+    @Query("SELECT * FROM feed_votes WHERE postId = :postId AND choice > 0 ORDER BY at DESC")
+    fun observeVotes(postId: String): Flow<List<FeedVoteEntity>>
 
     @Query("DELETE FROM feed_votes WHERE postId = :postId")
     suspend fun deleteVotes(postId: String)

@@ -271,6 +271,8 @@ data class FeedCompose(
     val quoteId: String? = null,
     /** Eigenen Beitrag mit dieser ID bearbeiten: nur der Text ([text] = der bisherige), Fotos und Video bleiben. */
     val editId: String? = null,
+    /** Geplanten Beitrag mit dieser ID bearbeiten: Text, Fotos bzw. Video, Umfrage und Zeitpunkt kommen aus dem Plan. */
+    val scheduledId: String? = null,
 ) : NavKey
 
 /** Einstellungen des Feeds (ui.feed.FeedSettingsScreen). */

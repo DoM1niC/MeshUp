@@ -164,4 +164,20 @@
     <string name="feed_poll_share">%1$d %%</string>
     <string name="feed_hq">Fotos in hoher Qualität</string>
     <string name="feed_hq_sub">Fotos reisen dann als eigene Dateien direkt von Gerät zu Gerät – nicht über das Postfach eines Mesh-Nodes. Follower sehen sie erst in voller Qualität, wenn sie dein Gerät (oder jemanden, der sie schon hat) erreichen; bis dahin die Vorschau.</string>
+    <string name="feed_scheduled_edit">Geplanten Beitrag bearbeiten</string>
+    <string name="feed_poll_multi">Mehrfachauswahl</string>
+    <string name="feed_poll_multi_sub">Es dürfen mehrere Antworten gewählt werden.</string>
+    <string name="feed_poll_multi_label">Umfrage · Mehrfachauswahl</string>
+    <plurals name="feed_poll_voters">
+        <item quantity="one">%1$d Person hat abgestimmt</item>
+        <item quantity="other">%1$d Personen haben abgestimmt</item>
+    </plurals>
+    <string name="feed_poll_votes_view">Stimmen ansehen</string>
+    <string name="feed_poll_no_votes">Noch keine Stimmen</string>
+    <string name="feed_poll_end">Umfrage beenden</string>
+    <string name="feed_poll_end_title">Umfrage beenden?</string>
+    <string name="feed_poll_end_text">Der Stand jetzt wird zum Endstand. Danach kann niemand mehr abstimmen oder seine Stimme ändern.</string>
+    <string name="feed_photo_full_loading">Volle Qualität lädt</string>
+    <string name="feed_photo_full_pending">Volle Qualität noch nicht geladen – Foto öffnen, um sie zu laden</string>
+    <string name="feed_photo_hd">HD</string>
 </resources>

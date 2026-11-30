@@ -165,4 +165,20 @@
     <string name="feed_poll_share">%1$d%%</string>
     <string name="feed_hq">High-quality photos</string>
     <string name="feed_hq_sub">Photos then travel as separate files directly from device to device – not through a mesh node\'s mailbox. Followers only see them in full quality once they reach your device (or someone who already has them); until then they see the preview.</string>
+    <string name="feed_scheduled_edit">Edit scheduled post</string>
+    <string name="feed_poll_multi">Multiple choice</string>
+    <string name="feed_poll_multi_sub">Several answers can be chosen.</string>
+    <string name="feed_poll_multi_label">Poll · multiple choice</string>
+    <plurals name="feed_poll_voters">
+        <item quantity="one">%1$d person voted</item>
+        <item quantity="other">%1$d people voted</item>
+    </plurals>
+    <string name="feed_poll_votes_view">View votes</string>
+    <string name="feed_poll_no_votes">No votes yet</string>
+    <string name="feed_poll_end">End poll</string>
+    <string name="feed_poll_end_title">End this poll?</string>
+    <string name="feed_poll_end_text">The current result becomes final. Afterwards no one can vote or change their vote.</string>
+    <string name="feed_photo_full_loading">Loading full quality</string>
+    <string name="feed_photo_full_pending">Full quality not loaded yet – open the photo to load it</string>
+    <string name="feed_photo_hd">HD</string>
 </resources>

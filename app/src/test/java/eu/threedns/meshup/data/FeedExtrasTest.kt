@@ -80,10 +80,13 @@ class FeedExtrasTest {
 
     @Test
     fun countingVotes() {
+        fun one(i: Int) = Feeds.maskOf(listOf(i))
         // Eine Stimme je Konto: gezählt wird die Antwort jedes Kontos; zurückgenommene und Unsinn zählen nicht.
-        assertEquals(listOf(2, 0, 1), Feeds.tally(3, listOf(0, 2, 0, Feeds.NO_VOTE, 7, -3)))
+        assertEquals(listOf(2, 0, 1), Feeds.tally(3, listOf(one(0), one(2), one(0), Feeds.NO_VOTES, one(5), -3)))
         assertEquals(listOf(0, 0), Feeds.tally(2, emptyList()))
-        assertEquals(emptyList<Int>(), Feeds.tally(0, listOf(0, 1)))
+        assertEquals(emptyList<Int>(), Feeds.tally(0, listOf(one(0), one(1))))
+        // Mehrfachauswahl: Eine Stimme zählt bei jeder gewählten Antwort.
+        assertEquals(listOf(2, 1, 1), Feeds.tally(3, listOf(Feeds.maskOf(listOf(0, 1)), Feeds.maskOf(listOf(0, 2)))))
         assertEquals("2,0,1", Feeds.encodeCounts(listOf(2, 0, 1)))
         assertNull(Feeds.encodeCounts(emptyList()))
         assertEquals(listOf(2, 0, 1), Feeds.decodeCounts("2,0,1", 3))
@@ -94,16 +97,62 @@ class FeedExtrasTest {
         assertEquals(0.5f, Feeds.share(listOf(2, 1, 1), 0), 0.0001f)
         assertEquals(0f, Feeds.share(listOf(0, 0), 1), 0f)
         assertEquals(0f, Feeds.share(listOf(1, 1), 5), 0f)
+        // Mehrfachauswahl: Anteil an denen, die abgestimmt haben – nicht an der Summe der Kreuze.
+        assertEquals(2, Feeds.voters(listOf(2, 1, 1), 2, multi = true))
+        assertEquals(1f, Feeds.share(listOf(2, 1, 1), 0, 2), 0f)
+        assertEquals(4, Feeds.voters(listOf(2, 1, 1), 0, multi = false))
+        // Ein Stand ohne Zahl der Abstimmenden: mindestens so viele wie die meistgewählte Antwort.
+        assertEquals(3, Feeds.voters(listOf(3, 1), 0, multi = true))
+    }
+
+    @Test
+    fun votesAsMasks() {
+        assertEquals(listOf(0, 2), Feeds.chosen(Feeds.maskOf(listOf(2, 0, 2))))
+        assertEquals(emptyList<Int>(), Feeds.chosen(Feeds.NO_VOTES))
+        assertEquals(emptyList<Int>(), Feeds.chosen(-1))
+        assertEquals(Feeds.NO_VOTES, Feeds.maskOf(listOf(-1, 6, 99)))
+        // Tippen: Einfachauswahl wechselt bzw. nimmt zurück, Mehrfachauswahl schaltet die Antwort um.
+        assertEquals(Feeds.maskOf(listOf(1)), Feeds.toggle(Feeds.NO_VOTES, 1, multi = false))
+        assertEquals(Feeds.maskOf(listOf(2)), Feeds.toggle(Feeds.maskOf(listOf(1)), 2, multi = false))
+        assertEquals(Feeds.NO_VOTES, Feeds.toggle(Feeds.maskOf(listOf(1)), 1, multi = false))
+        assertEquals(Feeds.maskOf(listOf(1)), Feeds.toggle(-1, 1, multi = false))
+        assertEquals(Feeds.maskOf(listOf(1, 2)), Feeds.toggle(Feeds.maskOf(listOf(1)), 2, multi = true))
+        assertEquals(Feeds.maskOf(listOf(2)), Feeds.toggle(Feeds.maskOf(listOf(1, 2)), 1, multi = true))
+        assertEquals(Feeds.NO_VOTES, Feeds.toggle(Feeds.maskOf(listOf(2)), 2, multi = true))
+    }
+
+    @Test
+    fun votesFromTheNetwork() {
+        // Einfachauswahl: genau eine Antwort oder zurückgenommen.
+        assertEquals(Feeds.maskOf(listOf(2)), Feeds.voteMask(2, emptyList(), multi = false, count = 3))
+        assertEquals(Feeds.NO_VOTES, Feeds.voteMask(Feeds.NO_VOTE, emptyList(), multi = false, count = 3))
+        assertNull(Feeds.voteMask(3, emptyList(), multi = false, count = 3))
+        assertNull(Feeds.voteMask(-2, emptyList(), multi = false, count = 3))
+        assertNull(Feeds.voteMask(0, emptyList(), multi = false, count = 0))
+        // Mehrere Antworten gelten nur bei Mehrfachauswahl.
+        assertNull(Feeds.voteMask(0, listOf(0, 1), multi = false, count = 3))
+        assertEquals(Feeds.maskOf(listOf(0, 1)), Feeds.voteMask(0, listOf(0, 1), multi = true, count = 3))
+        assertEquals(Feeds.maskOf(listOf(1)), Feeds.voteMask(1, emptyList(), multi = true, count = 3))
+        assertEquals(Feeds.NO_VOTES, Feeds.voteMask(Feeds.NO_VOTE, emptyList(), multi = true, count = 3))
+        assertNull(Feeds.voteMask(0, listOf(0, 3), multi = true, count = 3))
+        assertNull(Feeds.voteMask(0, listOf(0, 0), multi = true, count = 3))
     }
 
     @Test
     fun changingAndWithdrawingMyVote() {
+        fun one(i: Int) = Feeds.maskOf(listOf(i))
         // Erste Stimme, wechseln, zurücknehmen – sofort sichtbar, bis der Verfasser neu zählt.
-        assertEquals(listOf(1, 3), Feeds.switchVote(listOf(0, 3), Feeds.NO_VOTE, 0))
-        assertEquals(listOf(0, 4), Feeds.switchVote(listOf(1, 3), 0, 1))
-        assertEquals(listOf(0, 3), Feeds.switchVote(listOf(0, 4), 1, Feeds.NO_VOTE))
+        assertEquals(listOf(1, 3), Feeds.switchVote(listOf(0, 3), Feeds.NO_VOTES, one(0)))
+        assertEquals(listOf(0, 4), Feeds.switchVote(listOf(1, 3), one(0), one(1)))
+        assertEquals(listOf(0, 3), Feeds.switchVote(listOf(0, 4), one(1), Feeds.NO_VOTES))
         // Nie unter null (der Stand des Verfassers kannte meine Stimme noch nicht).
-        assertEquals(listOf(0, 1), Feeds.switchVote(listOf(0, 0), 0, 1))
+        assertEquals(listOf(0, 1), Feeds.switchVote(listOf(0, 0), one(0), one(1)))
+        // Mehrfachauswahl: eine Antwort dazu.
+        assertEquals(listOf(1, 4), Feeds.switchVote(listOf(1, 3), one(0), Feeds.maskOf(listOf(0, 1))))
+        assertEquals(1, Feeds.switchVoters(0, Feeds.NO_VOTES, one(0)))
+        assertEquals(1, Feeds.switchVoters(1, one(0), Feeds.maskOf(listOf(0, 1))))
+        assertEquals(0, Feeds.switchVoters(1, one(0), Feeds.NO_VOTES))
+        assertEquals(0, Feeds.switchVoters(0, one(0), Feeds.NO_VOTES))
     }
 
     @Test
@@ -113,18 +162,34 @@ class FeedExtrasTest {
         assertFalse(Feeds.pollEnded(end, now))
         assertTrue(Feeds.pollEnded(end, end))
         assertTrue(Feeds.pollEnded(end, end + 1))
-        // Läuft: eine der Antworten oder zurücknehmen.
-        assertTrue(Feeds.acceptVote(0, 3, end, now))
-        assertTrue(Feeds.acceptVote(2, 3, end, now))
-        assertTrue(Feeds.acceptVote(Feeds.NO_VOTE, 3, end, now))
-        assertTrue(Feeds.acceptVote(1, 2, 0, now + 1000 * day))
-        // Keine Antwort mit dieser Nummer, keine Umfrage am Beitrag.
-        assertFalse(Feeds.acceptVote(3, 3, end, now))
-        assertFalse(Feeds.acceptVote(-2, 3, end, now))
-        assertFalse(Feeds.acceptVote(0, 0, 0, now))
+        assertTrue(Feeds.acceptVote(3, end, now))
+        assertTrue(Feeds.acceptVote(2, 0, now + 1000 * day))
+        assertFalse(Feeds.acceptVote(0, 0, now))
         // Zu Ende: auch kein Zurücknehmen mehr – der Endstand bleibt.
-        assertFalse(Feeds.acceptVote(0, 3, end, end))
-        assertFalse(Feeds.acceptVote(Feeds.NO_VOTE, 3, end, end + 5))
+        assertFalse(Feeds.acceptVote(3, end, end))
+        assertFalse(Feeds.acceptVote(3, end, end + 5))
+        // Vom Verfasser vorzeitig beendet – auch ohne bzw. vor dem geplanten Ende.
+        assertTrue(Feeds.pollEnded(0, now, closedAt = now - 1))
+        assertTrue(Feeds.pollEnded(end, now, closedAt = 1))
+        assertFalse(Feeds.acceptVote(3, end, now, closedAt = now))
+        assertFalse(Feeds.acceptVote(3, 0, now, closedAt = 5))
+    }
+
+    @Test
+    fun multipleChoiceIsSignedAndEndingEarlyIsNot() {
+        val anna = "a1".repeat(32)
+        fun message(poll: FeedPoll) = FeedAuth.message(anna, "p1", 5, "Wohin?", emptyList(), null, null, null, poll)
+        val single = FeedPoll(listOf("See", "Berge"), 99)
+        // Mehrfachauswahl lässt sich nicht nachträglich umstellen …
+        assertFalse(message(single).contentEquals(message(single.copy(multi = true))))
+        // … das vorzeitige Ende ändert die Signatur nicht (sonst ließe sich der Beitrag danach nicht mehr teilen).
+        assertTrue(message(single).contentEquals(message(single.copy(closedAt = 77))))
+        assertEquals(single.copy(multi = true, closedAt = 7), Feeds.pollOf("See\nBerge", 99, multi = true, closedAt = 7))
+        assertEquals(0, Feeds.validPoll(single.copy(closedAt = -4))!!.closedAt)
+        val end = Payload.FeedPollEnd("p1", 8)
+        assertEquals(end, Codec.decodePayload(Codec.encodePayload(end)))
+        val vote = Payload.FeedVote(anna, "p1", 0, 7, listOf(0, 2))
+        assertEquals(vote, Codec.decodePayload(Codec.encodePayload(vote)))
     }
 
     @Test

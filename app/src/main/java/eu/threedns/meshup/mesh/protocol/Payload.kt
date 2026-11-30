@@ -651,11 +651,21 @@ sealed class Payload {
      * Stimme in der Umfrage am Beitrag [id] von [author] (Konto, Hex) – nur an den Verfasser: [option] = Nummer der Antwort
      * (ab 0), −1 = Stimme zurückgenommen. Je Konto gilt eine Stimme; die letzte Änderung nach [at] (Uhr des Abstimmenden)
      * gewinnt. Der Verfasser zählt und verteilt nur die Zahlen ([FeedStats.votes]). Im Abgleich zwischen den eigenen Geräten:
-     * meine eigene Stimme.
+     * meine eigene Stimme. Bei Mehrfachauswahl ([FeedPoll.multi]) nennt [options] alle gewählten Antworten ([option] ist dann
+     * die erste davon bzw. −1); die Stimme ersetzt die bisherige als Ganzes.
      */
     @Serializable
     @SerialName("feed-vote")
-    data class FeedVote(val author: String, val id: String, val option: Int, val at: Long) : Payload()
+    data class FeedVote(val author: String, val id: String, val option: Int, val at: Long, val options: List<Int> = emptyList()) : Payload()
+
+    /**
+     * Umfrage am eigenen Beitrag [id] vorzeitig beendet – an alle Follower (und die eigenen Geräte): Ab jetzt gilt der Stand als
+     * Endstand, Stimmen nimmt der Verfasser nicht mehr an. [at] = Uhr des Verfassers. Ältere Versionen verwerfen den Typ still;
+     * bei ihnen läuft die Umfrage dem Anschein nach weiter, ihre Stimmen zählen aber nicht mehr.
+     */
+    @Serializable
+    @SerialName("feed-poll-end")
+    data class FeedPollEnd(val id: String, val at: Long) : Payload()
 
     /** Eigene Beiträge gelöscht – an alle Follower. Weitergereichte Kommentare löscht auch, wer sie weitergereicht hat. */
     @Serializable
@@ -709,6 +719,8 @@ sealed class Payload {
         val reactions: List<FeedReactionCount> = emptyList(),
         /** Umfrage: Stimmen je Antwort in der Reihenfolge der Antworten; leer = kein Stand dazu (keine Umfrage bzw. ältere Version). */
         val votes: List<Int> = emptyList(),
+        /** Umfrage: wie viele Konten abgestimmt haben – bei Mehrfachauswahl die Basis der Anteile; 0 = nicht genannt. */
+        val voters: Int = 0,
     ) : Payload()
 
     /**
@@ -1892,10 +1904,12 @@ data class FeedSignature(
 
 /**
  * Umfrage an einem Feed-Beitrag ([Payload.FeedPost.poll]): 2 bis 6 Antworten, eine Stimme je Konto. [endsAt] = Ende nach der
- * Uhr des Verfassers (0 = ohne Ende); danach nimmt er keine Stimmen mehr an.
+ * Uhr des Verfassers (0 = ohne Ende); danach nimmt er keine Stimmen mehr an. [multi] = Mehrfachauswahl: Eine Stimme darf
+ * mehrere Antworten nennen. [closedAt] = vom Verfasser vorzeitig beendet ([Payload.FeedPollEnd]; 0 = nicht) – als einziges
+ * Feld nicht signiert, weil es sich nach dem Posten ändert; wer es fälscht, hält höchstens jemanden vom Abstimmen ab.
  */
 @Serializable
-data class FeedPoll(val options: List<String>, val endsAt: Long = 0)
+data class FeedPoll(val options: List<String>, val endsAt: Long = 0, val multi: Boolean = false, val closedAt: Long = 0)
 
 /** Ein weiteres Foto (JPEG) eines Beitrags ([Payload.FeedPost.images]). */
 @Serializable

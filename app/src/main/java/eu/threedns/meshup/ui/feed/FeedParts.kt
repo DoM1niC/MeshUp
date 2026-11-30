@@ -187,6 +187,9 @@ fun FeedPostCard(
     var confirmBoost by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var likers by remember { mutableStateOf(false) }
+    var voters by remember { mutableStateOf(false) }
+    var confirmEndPoll by remember { mutableStateOf(false) }
+    val ownPoll = mine && !post.isBoost && post.pollOptions != null
     var reactionBar by remember { mutableStateOf(false) }
     var emojiDialog by remember { mutableStateOf(false) }
     var personMenu by remember { mutableStateOf(false) }
@@ -255,6 +258,12 @@ fun FeedPostCard(
                     if (mine && !post.isBoost && post.likes > 0) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_liked_by)) }, onClick = { menu = false; likers = true })
                     }
+                    if (ownPoll) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.feed_poll_votes_view)) }, onClick = { menu = false; voters = true })
+                        if (!Feeds.pollEnded(post, System.currentTimeMillis())) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.feed_poll_end)) }, onClick = { menu = false; confirmEndPoll = true })
+                        }
+                    }
                     if (mine && !post.isBoost) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.feed_edit)) }, onClick = { menu = false; nav.open(FeedCompose(text = post.text.orEmpty(), editId = post.id)) })
                     }
@@ -284,7 +293,7 @@ fun FeedPostCard(
             post.text?.let {
                 Text(feedText(it, post.mentions, onMention = { key -> nav.open(FeedProfile(key)) }) { tag -> nav.open(FeedTag(tag)) }, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp))
             }
-            if (post.pollOptions != null) FeedPoll(post) { vm.vote(post, it) }
+            if (post.pollOptions != null) FeedPoll(post, onVoters = if (ownPoll) ({ voters = true }) else null) { vm.vote(post, it) }
             if (post.fileId != null) FeedVideo(post, author.name) else FeedImages(post, author.name)
             post.linkUrl?.let { url -> FeedLinkCard(url, post.linkTitle, post.linkDescription, post.linkImagePath) }
         }
@@ -379,6 +388,16 @@ fun FeedPostCard(
     }
     if (share) FeedShareSheet(vm, onDismiss = { share = false }) { ids -> share = false; vm.share(post, ids) }
     if (likers) FeedLikersSheet(post.id, vm, profile, contacts) { likers = false }
+    if (voters) FeedVotersSheet(post, vm, profile, contacts) { voters = false }
+    if (confirmEndPoll) {
+        AlertDialog(
+            onDismissRequest = { confirmEndPoll = false },
+            title = { Text(stringResource(R.string.feed_poll_end_title)) },
+            text = { Text(stringResource(R.string.feed_poll_end_text)) },
+            confirmButton = { TextButton(onClick = { confirmEndPoll = false; vm.endPoll(post.id) }) { Text(stringResource(R.string.feed_poll_end)) } },
+            dismissButton = { TextButton(onClick = { confirmEndPoll = false }) { Text(stringResource(R.string.feed_cancel)) } },
+        )
+    }
     if (emojiDialog) FeedEmojiDialog(onDismiss = { emojiDialog = false }) { emojiDialog = false; vm.react(post, it) }
 }
 
@@ -464,6 +483,21 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
         val label = stringResource(R.string.feed_photo_n, index + 1, all.size)
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = label) { nav.open(FeedImageViewer(all.map { it.path }, index, title, files)) }) {
             if (image != null) Image(image, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            // Die volle Datei ist noch nicht da: Marke „HD“ – mit Fortschritt, solange sie lädt.
+            feedPhotoPending(files.getOrNull(index))?.let { (progress, loading) ->
+                val hint = stringResource(if (loading) R.string.feed_photo_full_loading else R.string.feed_photo_full_pending)
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f))
+                        .semantics { contentDescription = hint }.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (loading) {
+                        androidx.compose.material3.CircularProgressIndicator(progress = { progress }, color = Color.White, trackColor = Color.White.copy(alpha = 0.3f), strokeWidth = 2.dp, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(stringResource(R.string.feed_photo_hd), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
     val gap = 3.dp
@@ -489,15 +523,19 @@ private fun FeedImages(post: FeedPostEntity, title: String) {
 /**
  * Umfrage eines Beitrags im Stil der Umfragen im Chat (ui.chat.PollContent): je Antwort eine eingelassene Zeile, die der Anteil
  * der Stimmen füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben (antippen wählt, noch einmal nimmt die Stimme
- * zurück). Darunter die Zahl der Stimmen und das Ende; nach Ablauf „Umfrage beendet“, die Zeilen sind dann gesperrt. Wer wie
- * gestimmt hat, zeigt die Karte nie – das weiß nur der Verfasser.
+ * zurück – bei Mehrfachauswahl schaltet jede Antwort für sich um, die Anteile beziehen sich dann auf alle, die abgestimmt
+ * haben). Darunter die Zahl der Stimmen und das Ende; nach Ablauf oder wenn der Verfasser sie beendet hat „Umfrage beendet“,
+ * die Zeilen sind dann gesperrt. Wer wie gestimmt hat, zeigt die Karte nie – das sieht nur der Verfasser ([onVoters]: die
+ * Zeile mit der Zahl der Stimmen öffnet bei ihm die Liste).
  */
 @Composable
-private fun FeedPoll(post: FeedPostEntity, onVote: (Int) -> Unit) {
+private fun FeedPoll(post: FeedPostEntity, onVoters: (() -> Unit)?, onVote: (Int) -> Unit) {
     val options = remember(post.pollOptions) { Feeds.decodeOptions(post.pollOptions) }
     if (options.isEmpty()) return
     val counts = remember(post.pollCounts, options.size) { Feeds.decodeCounts(post.pollCounts, options.size) }
-    val total = counts.sum()
+    val multi = post.pollMulti
+    val total = Feeds.voters(counts, post.pollVoters, multi)
+    val mine = remember(post.myVote) { Feeds.chosen(post.myVote) }
     // Die Uhr läuft nur, solange die Umfrage noch enden kann.
     val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), post.pollEndsAt) {
         while (post.pollEndsAt > value) {
@@ -505,21 +543,27 @@ private fun FeedPoll(post: FeedPostEntity, onVote: (Int) -> Unit) {
             value = System.currentTimeMillis()
         }
     }
-    val ended = Feeds.pollEnded(post.pollEndsAt, now)
+    val ended = Feeds.pollEnded(post, now)
     val accent = MaterialTheme.colorScheme.primary
     Column(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (ended) Icons.Filled.Lock else Icons.Outlined.Poll, null, tint = accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(if (ended) R.string.feed_poll_ended else R.string.feed_poll), style = MaterialTheme.typography.labelMedium, color = accent)
+            Text(
+                stringResource(if (ended) R.string.feed_poll_ended else if (multi) R.string.feed_poll_multi_label else R.string.feed_poll),
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+            )
         }
         options.forEachIndexed { index, option ->
-            val selected = post.myVote == index
+            val selected = index in mine
             val count = counts.getOrElse(index) { 0 }
-            val share = Feeds.share(counts, index)
+            val share = Feeds.share(counts, index, total)
             val animated by androidx.compose.animation.core.animateFloatAsState(share, label = "feedPoll")
             val fill = accent.copy(alpha = if (selected) 0.34f else 0.16f)
             val percent = stringResource(R.string.feed_poll_share, Math.round(share * 100))
+            // Einfachauswahl rund wie ein Auswahlknopf, Mehrfachauswahl eckig wie ein Kästchen.
+            val mark = if (multi) RoundedCornerShape(6.dp) else CircleShape
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -527,13 +571,13 @@ private fun FeedPoll(post: FeedPostEntity, onVote: (Int) -> Unit) {
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .drawBehind { if (animated > 0f) drawRect(fill, size = size.copy(width = size.width * animated)) }
-                    .toggleable(value = selected, enabled = !ended, role = Role.RadioButton, onValueChange = { onVote(index) })
+                    .toggleable(value = selected, enabled = !ended, role = if (multi) Role.Checkbox else Role.RadioButton, onValueChange = { onVote(index) })
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(22.dp).clip(CircleShape)
-                        .then(if (selected) Modifier.background(accent) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)),
+                    Modifier.size(22.dp).clip(mark)
+                        .then(if (selected) Modifier.background(accent) else Modifier.border(2.dp, MaterialTheme.colorScheme.outline, mark)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
@@ -546,9 +590,59 @@ private fun FeedPoll(post: FeedPostEntity, onVote: (Int) -> Unit) {
                 Text("$count", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
             }
         }
-        val votes = androidx.compose.ui.res.pluralStringResource(R.plurals.poll_votes, total, total)
+        val votes = if (multi) androidx.compose.ui.res.pluralStringResource(R.plurals.feed_poll_voters, total, total)
+        else androidx.compose.ui.res.pluralStringResource(R.plurals.poll_votes, total, total)
         val end = if (!ended && post.pollEndsAt > 0) " · " + stringResource(R.string.feed_poll_ends, Format.listTime(post.pollEndsAt) + ", " + Format.time(post.pollEndsAt)) else ""
-        Text(votes + end, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val open = onVoters?.takeIf { total > 0 }
+        Text(
+            votes + end,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (open != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = if (open != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(R.string.feed_poll_votes_view), onClick = open).padding(vertical = 4.dp) else Modifier,
+        )
+    }
+}
+
+/** Wer in der Umfrage an meinem Beitrag wie abgestimmt hat – je Antwort die Namen. Das sieht nur der Verfasser. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FeedVotersSheet(post: FeedPostEntity, vm: FeedViewModel, profile: MyProfile, contacts: Map<String, ContactEntity>, onDismiss: () -> Unit) {
+    val nav = LocalNavigator.current
+    val votes by remember(post.id) { vm.votes(post.id) }.collectAsStateWithLifecycle(emptyList())
+    val options = remember(post.pollOptions) { Feeds.decodeOptions(post.pollOptions) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(stringResource(R.string.feed_poll_votes_view), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Spacer(Modifier.height(8.dp))
+        if (votes.isEmpty()) {
+            Text(stringResource(R.string.feed_poll_no_votes), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+        }
+        LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            options.forEachIndexed { index, option ->
+                val voters = votes.filter { index in Feeds.chosen(it.choice) }
+                if (voters.isEmpty()) return@forEachIndexed
+                item(key = "option/$index") {
+                    Text(
+                        "$option · ${voters.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
+                    )
+                }
+                items(voters, key = { "$index/${it.voterKey}" }) { vote ->
+                    val key = vote.voterKey
+                    val p = FeedLists.person(key, vm.myKey, profile, contacts)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onDismiss(); nav.open(FeedProfile(key)) }.padding(horizontal = 24.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(p.avatarPath, 36.dp, name = p.name, colorKey = key)
+                        Spacer(Modifier.width(14.dp))
+                        Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 

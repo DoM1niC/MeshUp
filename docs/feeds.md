@@ -1,7 +1,7 @@
 # Feed (Beiträge an Follower)
 
 Der Feed ist eigenständig neben dem Chat: Beiträge gehen an alle, die einem folgen – ohne Server, über dieselben versiegelten
-Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 58 (Migrationen 56 → 57 `MIGRATION_FEEDS` und
+Umschläge wie Nachrichten und Status. Stand 2026-11-29, Branch `feeds`: DB 59 (Migrationen 56 → 57 `MIGRATION_FEEDS`, 58 → 59 `MIGRATION_FEED_POLLS` und
 57 → 58 `MIGRATION_FEED_EXTRAS`), Fähigkeit
 `Hello.FEATURE_FEEDS = 8192`. In der Android-App und – über das Handy – am Computer und im Browser
 ([Computer und Web](#computer-und-web-stufe-62), seit Stufe 63 auch mit Bearbeiten, GIFs, Zuschneiden, Erwähnungen und
@@ -95,17 +95,31 @@ Chat; unter dem Beitrag stehen die Emoji mit Zahl.
 
 ## Umfragen
 
-Ein Beitrag kann eine Umfrage tragen (`FeedPost.poll` = `FeedPoll(options, endsAt)`): 2 bis 6 Antworten, je höchstens 80 Zeichen;
-die Frage ist der Text des Beitrags (ohne Text keine Umfrage, an Kommentaren keine). Im Editor: Symbol „Umfrage“, Felder für die
-Antworten, Laufzeit 1 Tag, 3 Tage, 7 Tage oder ohne Ende (`Feeds.POLL_DAYS`; das Ende zählt ab dem Posten, nach der Uhr des
-Verfassers).
+Ein Beitrag kann eine Umfrage tragen (`FeedPost.poll` = `FeedPoll(options, endsAt, multi, closedAt)`): 2 bis 6 Antworten, je
+höchstens 80 Zeichen; die Frage ist der Text des Beitrags (ohne Text keine Umfrage, an Kommentaren keine). Im Editor: Symbol
+„Umfrage“, Felder für die Antworten, der Schalter „Mehrfachauswahl“ und die Laufzeit 1 Tag, 3 Tage, 7 Tage oder ohne Ende
+(`Feeds.POLL_DAYS`; das Ende zählt ab dem Posten, nach der Uhr des Verfassers).
 
 Abstimmen läuft wie die Reaktionen: `FeedVote(author, id, option, at)` geht **nur an den Verfasser** – eine Stimme je Konto,
 eine andere Antwort ersetzt die bisherige, `option = −1` nimmt sie zurück; die spätere Änderung nach `at` gewinnt. Der Verfasser
 merkt sich die Stimmen (`feed_votes`), zählt je Antwort und verteilt den Stand mit `FeedStats.votes` (Zahlen in der Reihenfolge
-der Antworten, gebündelt wie die Reaktionen). **Wer wie gestimmt hat, erfährt niemand außer dem Verfasser** – und auch der sieht
-es in der App nicht (es steht nur in seiner Datenbank, zum Zählen). Nach dem Ende nimmt der Verfasser keine Stimme mehr an, auch
-kein Zurücknehmen (`Feeds.acceptVote`); der letzte Stand bleibt. Eine Benachrichtigung bei Stimmen gibt es nicht.
+der Antworten, gebündelt wie die Reaktionen). **Wer wie gestimmt hat, erfährt niemand außer dem Verfasser**: Er sieht es an
+seinem Beitrag unter ⋮ → „Stimmen ansehen“ bzw. mit einem Tipp auf die Zahl der Stimmen (je Antwort die Namen,
+`FeedVotersSheet`). Nach dem Ende nimmt der Verfasser keine Stimme mehr an, auch kein Zurücknehmen (`Feeds.acceptVote`); der
+letzte Stand bleibt. Eine Benachrichtigung bei Stimmen gibt es nicht.
+
+**Mehrfachauswahl** (`FeedPoll.multi`, signiert): Eine Stimme darf mehrere Antworten nennen (`FeedVote.options`; `option` ist
+dann die erste davon bzw. −1) und ersetzt die bisherige als Ganzes. Gespeichert wird eine Stimme überall als Maske mit einem
+Bit je Antwort (`Feeds.maskOf`/`chosen`; `feed_posts.myVote`, `feed_votes.choice`, 0 = keine). Die Anteile beziehen sich bei
+Mehrfachauswahl auf alle, die abgestimmt haben (`FeedStats.voters` → `pollVoters`), nicht auf die Summe der Kreuze; darunter
+steht „N Personen haben abgestimmt“.
+
+**Vorzeitig beenden:** Der Verfasser kann seine Umfrage unter ⋮ → „Umfrage beenden“ schließen (`FeedRepository.endPoll`):
+`FeedPollEnd(id, at)` geht an alle Follower und die eigenen Geräte, danach noch einmal der Stand als Endstand. Beim Empfänger
+steht das Ende in `pollClosedAt` (nie später als seine eigene Uhr – beendet ist beendet), auch an Abbildern, mit denen der
+Beitrag bei ihm geteilt wurde. Das Feld reist als `FeedPoll.closedAt` mit (Nachliefern an neue Follower, „Im Feed teilen“) und
+ist als einziges der Umfrage **nicht signiert**, weil es sich nach dem Posten ändert – wer es fälscht, hält höchstens
+jemanden vom Abstimmen ab; ob eine Stimme zählt, entscheidet allein der Verfasser.
 
 Wer abstimmt, sieht seine Wahl sofort mitgezählt (`Feeds.switchVote`), bis der Stand des Verfassers kommt. Antworten und Ende
 sind signiert (siehe [Signaturen](#signaturen)); ein geteiltes Abbild trägt die Umfrage mit (`FeedBoost.poll`), Stimmen daran
@@ -113,10 +127,13 @@ gelten dem Original und gehen an dessen Verfasser. Zwischen den eigenen Geräten
 Abgleich). Beim Bearbeiten bleibt die Umfrage, wie sie ist; der Text (die Frage) lässt sich ändern, aber nicht leeren.
 
 In der Karte (`ui/feed/FeedParts.kt`, FeedPoll – im Stil der Umfragen im Chat): je Antwort eine antippbare Zeile, die der Anteil
-füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben, noch einmal antippen nimmt sie zurück. Darunter die Zahl der
-Stimmen und „Endet: …“, nach Ablauf „Umfrage beendet“ (Zeilen gesperrt).
+füllt, mit Prozent und Zahl; die eigene Wahl ist hervorgehoben, noch einmal antippen nimmt sie zurück (bei Mehrfachauswahl
+eckige Kästchen, jede Antwort schaltet für sich um). Darunter die Zahl der Stimmen und „Endet: …“, nach Ablauf oder vorzeitigem
+Ende „Umfrage beendet“ (Zeilen gesperrt).
 
 Ältere Versionen dieses Zweigs überlesen `poll` und zeigen nur den Text; `feed-vote` kennen sie nicht und verwerfen es still.
+Stände von vor DB 59 kennen weder Mehrfachauswahl noch `feed-poll-end`: Eine Umfrage mit Mehrfachauswahl gilt dort nach dem
+Teilen als nicht signiert, eine beendete läuft dem Anschein nach weiter (Stimmen zählt der Verfasser trotzdem nicht mehr).
 
 ## Fotos in hoher Qualität
 
@@ -131,7 +148,8 @@ der die Datei schon hat) erreichen; bis dahin die Vorschau. So sagt es auch der 
 
 - **Empfänger:** Vorschau sofort. Die Dateien laden nach den Regeln für Fotos (`files/AutoDownload`, wie im Chat: im WLAN
   immer, über Mobilfunk nach der Einstellung), sonst beim Öffnen im Bildbetrachter. Karte und Bildbetrachter zeigen die volle
-  Datei, sobald sie da ist (`feedPhotoPath`, entschlüsselte Kopie wie bei Originalfotos im Chat).
+  Datei, sobald sie da ist (`feedPhotoPath`, entschlüsselte Kopie wie bei Originalfotos im Chat). Solange sie fehlt, trägt
+  die Kachel unten rechts die Marke „HD“ – mit Fortschrittsring, während sie lädt (`feedPhotoPending`).
 - **Angenommen** werden die Angebote nur, wenn es genau eins je Foto ist, jedes ein Bild bis 16 MB (`Feeds.photoOffersFit`) –
   sonst bleiben die Fotos aus dem Umschlag alles.
 - **Teilen im Feed** reicht Vorschauen und Angebote weiter (`FeedBoost.photos`); wer teilt, hält die Dateien bereit – teilen
@@ -165,7 +183,11 @@ Umfrage – nicht Kommentare.
   der Beitrag als „Nicht gepostet“ in der Liste (`FeedSchedule.MAX_ATTEMPTS = 2`) – „Jetzt posten“ versucht es wieder.
   „Abbrechen“ beim Umwandeln eines Videos führt gleich dorthin.
 - **Liste „Geplant“** im eigenen Feed: Zeitpunkt, Vorschaubild, Text, was dranhängt (Fotos, Video, GIF, Umfrage), „Jetzt
-  posten“ und „Löschen“ (löscht auch die Kopien). Kopien ohne Zeile räumt der Start auf (`ScheduledMessages.sweepFiles`).
+  posten“, „Bearbeiten“ und „Löschen“ (löscht auch die Kopien).
+- **Bearbeiten:** öffnet den Editor mit allem, was geplant ist (`FeedCompose.scheduledId`, `FeedRepository.scheduledDraft`):
+  Text, Erwähnungen, Fotos bzw. Video (die Kopien, samt Ausschnitt), Umfrage. „Speichern“ behält den Zeitpunkt, die Uhr
+  wählt einen neuen; liegt er schon hinter uns („Nicht gepostet“), fragt „Speichern“ nach einem neuen. Gespeichert wird als
+  neuer Plan, der den alten ersetzt (`schedule(replaces = …)`) – geht der alte in dem Moment gerade raus, bleibt es bei ihm. Kopien ohne Zeile räumt der Start auf (`ScheduledMessages.sweepFiles`).
 - **Frühere Ablage:** Die Datei `feed-scheduled` (nur Text) übernimmt `FeedRepository` beim ersten Start in die Tabelle.
 - Geplantes bleibt auf dem Gerät, auf dem es geplant wurde (kein Abgleich, nicht in der Kopplungsdatei) – sonst ginge es
   doppelt raus. Im Backup ist es dabei (Datenbank und Ordner `scheduled`).
@@ -426,13 +448,13 @@ ohnehin bekommt – auch bei Video und GIF; beim Bearbeiten wandern die Erwähnu
 Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem eigenen Beitrag, Antwort auf einen eigenen Kommentar,
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
 
-## Daten (DB 58)
+## Daten (DB 59)
 
 | Tabelle | Inhalt |
 |---|---|
-| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion; seit DB 58: `pollOptions` (Antworten, je Zeile eine), `pollEndsAt`, `pollCounts` (Stand „3,0,1“), `myVote`/`votedAt` = meine Stimme (−1 = keine), `photoFiles` = P2P-Dateien der Fotos in hoher Qualität (je Zeile eine Datei-ID, in der Reihenfolge der Fotos) |
+| `feed_posts` | Beiträge, Kommentare (`replyAuthor`/`replyId`, `via` = weitergereicht von) und geteilte Beiträge (`boost…`); Schlüssel Konto + ID; `moreMedia` = weitere Fotos, `fileId`/`durationMs` = Video, `quoteAuthor`/`quoteId` = Antwort auf einen Kommentar, `sentAt`/`auth` = Uhr und Signatur des Verfassers, `editedAt`, `mentions`, `likes`/`replies`/`reactions` = Stand laut Verfasser, `myReaction` = meine Reaktion; seit DB 58: `pollOptions` (Antworten, je Zeile eine), `pollEndsAt`, `pollCounts` (Stand „3,0,1“), `myVote`/`votedAt` = meine Stimme (Maske, ein Bit je Antwort; ≤ 0 = keine), seit DB 59 `pollMulti`, `pollVoters`, `pollClosedAt`; `photoFiles` = P2P-Dateien der Fotos in hoher Qualität (je Zeile eine Datei-ID, in der Reihenfolge der Fotos) |
 | `feed_likes` | Reaktionen anderer auf eigene Beiträge (Konto, Emoji, Uhr) |
-| `feed_votes` | Stimmen an Umfragen eigener Beiträge (Konto, `choice` = Nummer der Antwort bzw. −1, Uhr) – nur beim Verfasser |
+| `feed_votes` | Stimmen an Umfragen eigener Beiträge (Konto, `choice` = Maske der gewählten Antworten, 0 = zurückgenommen, Uhr) – nur beim Verfasser |
 | `feed_scheduled` | geplante eigene Beiträge: `sendAt`, `text`, `content` (JSON, `FeedSchedule.Content`), `attempts` |
 | `feed_people` | je Konto: folge ich ihm (0 nein, 1 angefragt, 2 ja), folgt er mir, jeweils mit Uhr; `muted` = ausgeblendet |
 
@@ -483,15 +505,11 @@ des Feeds zählen im Balken oben zu den MeshUp-Medien.
 
 - Melden gibt es bewusst nicht: Ohne Server gibt es keine Stelle, die eine Meldung prüfen könnte – dafür Ausblenden,
   Blockieren und das Entfernen von Kommentaren unter eigenen Beiträgen.
-- Umfragen: nur eine Stimme je Konto (keine Mehrfachauswahl), kein vorzeitiges Beenden durch den Verfasser, keine Liste „wer
-  hat wie gestimmt“ für den Verfasser (die Daten dafür liegen in `feed_votes`), keine Benachrichtigung bei Stimmen. Das Ende
+- Umfragen: keine Benachrichtigung bei Stimmen; eine beendete Umfrage lässt sich nicht wieder öffnen. Das zeitliche Ende
   richtet sich nach der Uhr des Verfassers; ein Gerät mit falsch gehender Uhr zeigt „beendet“ zu früh oder zu spät an.
-- Fotos in hoher Qualität: „Hoch“ wie im Chat (bis 2560 px), nicht das unveränderte Original. Die Karte der App zeigt nicht
-  an, dass eine volle Datei noch fehlt bzw. lädt (man sieht die Vorschau; am Computer steht dann „Vorschau“ an der Kachel).
-  Das Nachliefern „erst Vorschau, Medien auf Abruf“ gilt nur
-  für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
-- Geplante Beiträge: Text und Zeitpunkt lassen sich nach dem Planen nicht bearbeiten (löschen und neu planen); der Entwurf
-  merkt sich weiter nur den Text.
+- Fotos in hoher Qualität: „Hoch“ wie im Chat (bis 2560 px), nicht das unveränderte Original. Das Nachliefern „erst
+  Vorschau, Medien auf Abruf“ gilt nur für Beiträge, die in diesem Modus gepostet wurden; Videos kamen schon immer auf Abruf.
+- Geplante Beiträge: Der Entwurf merkt sich weiter nur den Text.
 - Am Computer/Web (siehe „Computer und Web“, Unterschiede zur App): Hinweise nachreichen, die ohne verbundenen Computer
   eintrafen; die Karte erfährt nicht sofort, dass die volle Datei eines Fotos am Handy fertig geladen ist (erst mit dem
   nächsten Ereignis „feed“ bzw. im Vollbild).

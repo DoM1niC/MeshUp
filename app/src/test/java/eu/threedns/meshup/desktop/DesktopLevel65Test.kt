@@ -42,7 +42,7 @@ class DesktopLevel65Test {
         listOf("feedPolls", "feedSchedule", "feedHqPhotos").forEach { assertTrue(it, compat.contains("$it: 65")) }
         // Die neuen Aktionen sind bekannt und werden beantwortet – über die Wege der App (FeedRepository).
         listOf("vote", "schedule", "scheduled", "cancelScheduled", "postScheduled").forEach { assertEquals(it, DesktopFeeds.action(request("""{"action":"$it"}"""))) }
-        assertTrue(api.contains("feedJob { f.vote(row, option.takeIf { it != eu.threedns.meshup.data.Feeds.NO_VOTE }) }"))
+        assertTrue(api.contains("feedJob { f.vote(row, "))
         assertTrue(api.contains("f.schedule("))
         assertTrue(api.contains("feedJob { f.cancelScheduled(id) }"))
         assertTrue(api.contains("feedJob { f.postScheduledNow(id) }"))
@@ -59,7 +59,7 @@ class DesktopLevel65Test {
 
     @Test
     fun pollStandsAtThePost() {
-        val p = FeedPostEntity(authorKey = anna, id = "p1", at = 1, receivedAt = 1, text = "Wohin?", pollOptions = "See\nBerge\nStadt", pollEndsAt = now + 1000, pollCounts = "3,0,1", myVote = 2)
+        val p = FeedPostEntity(authorKey = anna, id = "p1", at = 1, receivedAt = 1, text = "Wohin?", pollOptions = "See\nBerge\nStadt", pollEndsAt = now + 1000, pollCounts = "3,0,1", myVote = Feeds.maskOf(listOf(2)))
         val poll = DesktopFeeds.postJson(p, me, face, register, now = now)["poll"] as JsonObject
         assertEquals(listOf("See", "Berge", "Stadt"), (poll["options"] as JsonArray).map { (it as JsonPrimitive).content })
         assertEquals(listOf(3, 0, 1), (poll["counts"] as JsonArray).map { (it as JsonPrimitive).content.toInt() })
@@ -71,7 +71,7 @@ class DesktopLevel65Test {
         assertEquals(true, (DesktopFeeds.postJson(p, me, face, register, now = now + 1000)["poll"] as JsonObject).bool("ended"))
         assertEquals(false, (DesktopFeeds.postJson(p.copy(pollEndsAt = 0), me, face, register, now = Long.MAX_VALUE)["poll"] as JsonObject).bool("ended"))
         // Noch kein Stand: Nullen in der Zahl der Antworten; eine Stimme außerhalb der Antworten gilt als keine.
-        val fresh = DesktopFeeds.pollJson(p.copy(pollCounts = null, myVote = 7), now)!!
+        val fresh = DesktopFeeds.pollJson(p.copy(pollCounts = null, myVote = Feeds.maskOf(listOf(5))), now)!!
         assertEquals(listOf(0, 0, 0), (fresh["counts"] as JsonArray).map { (it as JsonPrimitive).content.toInt() })
         assertEquals(Feeds.NO_VOTE, fresh.int("myVote"))
         // Ein geteiltes Abbild trägt die Umfrage mit; ohne Antworten und an einem Kommentar gibt es keine.

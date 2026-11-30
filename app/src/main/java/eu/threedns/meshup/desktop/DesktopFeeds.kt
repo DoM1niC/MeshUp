@@ -218,8 +218,8 @@ internal object DesktopFeeds {
             "endsAt" to p.pollEndsAt,
             "counts" to JsonArray(counts.map(::JsonPrimitive)),
             "total" to counts.sum(),
-            "myVote" to (p.myVote.takeIf { it in options.indices } ?: Feeds.NO_VOTE),
-            "ended" to Feeds.pollEnded(p.pollEndsAt, now),
+            "myVote" to (Feeds.chosen(p.myVote).firstOrNull { it in options.indices } ?: Feeds.NO_VOTE),
+            "ended" to Feeds.pollEnded(p, now),
         )
     }
 

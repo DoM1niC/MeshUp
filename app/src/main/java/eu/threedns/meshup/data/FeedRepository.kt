@@ -229,7 +229,8 @@ class FeedRepository(
      * Beitrag für [at] planen: Text, dazu bis zu [Feeds.MAX_IMAGES] Fotos oder ein Video bzw. GIF ([video], [gif], [clip]) und
      * auf Wunsch eine Umfrage ([pollOptions], Laufzeit [pollDays] Tage ab dem Posten, 0 = ohne Ende). Fotos und Video kommen
      * als Kopie in den App-Speicher ([ScheduledFiles]) – die Quelle darf bis dahin weg sein. Liefert die ID oder null (nichts
-     * zu posten, Zeitpunkt ungültig); wirft, wenn sich eine Quelle nicht kopieren lässt.
+     * zu posten, Zeitpunkt ungültig); wirft, wenn sich eine Quelle nicht kopieren lässt. [replaces]: Bearbeiten – der geplante
+     * Beitrag mit dieser ID fällt weg, sobald der neue steht (wird er gerade gepostet, bleibt alles, wie es ist: null).
      */
     suspend fun schedule(
         text: String,
@@ -241,7 +242,10 @@ class FeedRepository(
         mentions: List<Mention> = emptyList(),
         pollOptions: List<String> = emptyList(),
         pollDays: Int = 0,
+        pollMulti: Boolean = false,
+        replaces: String? = null,
     ): String? {
+        if (replaces != null && (replaces in postingScheduled || feed.scheduled(replaces) == null)) return null
         val (body, spans) = Mentions.trimmed(text, mentions, Feeds.MAX_TEXT)
         val picked = if (video != null) emptyList() else images.take(Feeds.MAX_IMAGES)
         val options = pollOptions.map { it.trim() }.filter { it.isNotEmpty() }
@@ -260,6 +264,7 @@ class FeedRepository(
             clipEndMs = clip?.endMs.takeIf { video != null && !gif },
             pollOptions = options,
             pollDays = pollDays.coerceIn(0, 30),
+            pollMulti = pollMulti && options.isNotEmpty(),
             mentions = Mentions.encode(spans),
         )
         try {
@@ -268,8 +273,38 @@ class FeedRepository(
             files?.delete(id)
             throw e
         }
+        // Bearbeitet: der alte fällt weg – außer er ging inzwischen raus (dann gilt der, und der neue wird nichts).
+        if (replaces != null) {
+            if (replaces in postingScheduled || feed.scheduled(replaces) == null) {
+                feed.deleteScheduled(id)
+                files?.delete(id)
+                planner?.arm()
+                return null
+            }
+            feed.deleteScheduled(replaces)
+            files?.delete(replaces)
+        }
         planner?.arm()
         return id
+    }
+
+    /** Ein geplanter Beitrag zum Bearbeiten: was geplant ist, die Kopien der Fotos bzw. des Videos als Datei-URIs. */
+    data class ScheduledDraft(
+        val text: String,
+        val at: Long,
+        val images: List<Uri>,
+        val video: Uri?,
+        val content: FeedSchedule.Content,
+    )
+
+    /** Geplanten Beitrag [id] zum Bearbeiten laden; null, wenn es ihn nicht mehr gibt oder er gerade gepostet wird. */
+    suspend fun scheduledDraft(id: String): ScheduledDraft? {
+        if (id in postingScheduled) return null
+        val item = feed.scheduled(id) ?: return null
+        val content = FeedSchedule.decode(item.content)
+        val dir = planner?.files?.dirOf(id)
+        fun uri(name: String): Uri? = dir?.let { File(it, name) }?.takeIf { it.isFile }?.let(Uri::fromFile)
+        return ScheduledDraft(item.text, item.sendAt, content.images.mapNotNull(::uri), content.video?.let(::uri), content)
     }
 
     /** Geplanten Beitrag löschen samt seinen Kopien – nicht mehr, wenn er gerade gepostet wird. */
@@ -336,7 +371,7 @@ class FeedRepository(
         fun copy(name: String): Uri? =
             files?.dirOf(item.id)?.takeIf { '/' !in name && !name.startsWith(".") }?.let { File(it, name) }?.takeIf { it.isFile }?.let { Uri.fromFile(it) }
         try {
-            val poll = if (content.hasPoll) Feeds.newPoll(content.pollOptions, content.pollDays, System.currentTimeMillis()) else null
+            val poll = if (content.hasPoll) Feeds.newPoll(content.pollOptions, content.pollDays, System.currentTimeMillis(), content.pollMulti) else null
             val mentions = Mentions.decode(content.mentions)
             val video = content.video?.let { copy(it) }
             // Fehlt die Kopie (etwa ein Backup ohne Medien wiederhergestellt), geht, was noch da ist.
@@ -490,6 +525,7 @@ class FeedRepository(
             tags = Feeds.encodeTags(Feeds.tags(body)),
             pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
             pollEndsAt = question?.endsAt ?: 0,
+            pollMulti = question?.multi == true,
             photoFiles = Feeds.encodeFiles(offers.map { it.fileId.toHex() }),
         )
         feed.insert(entity)
@@ -605,6 +641,7 @@ class FeedRepository(
                 tags = Feeds.encodeTags(Feeds.tags(body)),
                 pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
                 pollEndsAt = question?.endsAt ?: 0,
+                pollMulti = question?.multi == true,
             ),
         )
         distribute(
@@ -682,6 +719,7 @@ class FeedRepository(
                 tags = Feeds.encodeTags(Feeds.tags(body)),
                 pollOptions = Feeds.encodeOptions(question?.options.orEmpty()),
                 pollEndsAt = question?.endsAt ?: 0,
+                pollMulti = question?.multi == true,
             )
             feed.insert(entity)
             distribute(
@@ -767,7 +805,7 @@ class FeedRepository(
         val file = if (post.fileId != null) videoOffer(post) ?: return null else null
         // Ebenso Fotos in hoher Qualität: Die Dateien müssen hier ganz liegen.
         val photos = photoOffers(post, complete = true) ?: return null
-        val poll = Feeds.pollOf(post.pollOptions, post.pollEndsAt)
+        val poll = Feeds.pollOf(post)
         // Ohne die Signatur des Verfassers nähme niemand das Abbild an (Beiträge aus der Zeit vor den Signaturen).
         val origAuth = FeedAuth.decode(post.auth) ?: return null
         val origSentAt = post.sentAt
@@ -850,7 +888,7 @@ class FeedRepository(
         val sentAt = post.sentAt.takeIf { it > 0 } ?: post.at
         return FeedAuth.message(
             post.authorKey, post.id, sentAt, text, images, videoOffer(post), reply, quote,
-            Feeds.pollOf(post.pollOptions, post.pollEndsAt), photoOffers(post, complete = false).orEmpty(),
+            Feeds.pollOf(post), photoOffers(post, complete = false).orEmpty(),
         )
     }
 
@@ -959,30 +997,33 @@ class FeedRepository(
     // ---------------------------------------------------------------- Umfragen
 
     /**
-     * In der Umfrage an [post] abstimmen (bei einem geteilten am Original): Antwort [option] (ab 0) wählen bzw. – null – die
-     * eigene Stimme zurücknehmen. Je Konto gilt eine Stimme; eine andere Antwort ersetzt die bisherige. Die Stimme geht nur an
-     * den Verfasser, der zählt und die Zahlen verteilt; am eigenen Beitrag zählt dieses Gerät selbst. Nach dem Ende geht nichts
-     * mehr. Liefert, ob sich etwas geändert hat.
+     * In der Umfrage an [post] abstimmen (bei einem geteilten am Original): [mask] = die gewählten Antworten ([Feeds.maskOf];
+     * [Feeds.NO_VOTES] nimmt die Stimme zurück). Je Konto gilt eine Stimme, die neue ersetzt die bisherige; bei Einfachauswahl
+     * genau eine Antwort. Die Stimme geht nur an den Verfasser, der zählt und die Zahlen verteilt; am eigenen Beitrag zählt
+     * dieses Gerät selbst. Nach dem Ende geht nichts mehr. Liefert, ob sich etwas geändert hat.
      */
-    suspend fun vote(post: FeedPostEntity, option: Int?): Boolean {
+    suspend fun vote(post: FeedPostEntity, mask: Int): Boolean {
         val target = Feeds.target(post)
-        val choice = option ?: Feeds.NO_VOTE
         val own = target.author == myKey
         val now = System.currentTimeMillis()
         val payload = lock.withLock {
             val current = (if (own) feed.get(myKey, target.id) else feed.get(post.authorKey, post.id)) ?: return false
             val options = Feeds.decodeOptions(current.pollOptions).size
-            if (current.myVote == choice || !Feeds.acceptVote(choice, options, current.pollEndsAt, now)) return false
+            val picked = Feeds.chosen(mask)
+            val choice = Feeds.maskOf(picked)
+            val before = current.myVote.coerceAtLeast(Feeds.NO_VOTES)
+            if (picked.any { it >= options } || !current.pollMulti && picked.size > 1) return false
+            if (before == choice || !Feeds.acceptVote(options, current.pollEndsAt, now, current.pollClosedAt)) return false
             val at = Feeds.nextAt(current.votedAt, now)
             feed.setVote(target.author, target.id, choice, at)
             if (own) {
                 feed.upsertVote(FeedVoteEntity(target.id, myKey, choice, at))
             } else {
                 // Sofort sichtbar, bis der Stand des Verfassers kommt.
-                val shown = Feeds.switchVote(Feeds.decodeCounts(current.pollCounts, options), current.myVote, choice)
-                feed.showPollCounts(target.author, target.id, Feeds.encodeCounts(shown))
+                val shown = Feeds.switchVote(Feeds.decodeCounts(current.pollCounts, options), before, choice)
+                feed.showPollCounts(target.author, target.id, Feeds.encodeCounts(shown), Feeds.switchVoters(current.pollVoters, before, choice))
             }
-            Payload.FeedVote(target.author, target.id, choice, at)
+            Payload.FeedVote(target.author, target.id, picked.firstOrNull() ?: Feeds.NO_VOTE, at, if (current.pollMulti) picked else emptyList())
         }
         if (own) recount(target.id) else outbox.announce(outbox.seal(target.author, payload, messageId = Feeds.envelopeTag(target.id)))
         syncOwn(target.author, payload)
@@ -994,26 +1035,58 @@ class FeedRepository(
         if (p.author != myKey || !Feeds.validId(p.id) || identities.isMine(sender) || contacts.get(sender)?.blocked == true) return
         lock.withLock {
             val post = feed.get(myKey, p.id) ?: return
-            if (!Feeds.acceptVote(p.option, Feeds.decodeOptions(post.pollOptions).size, post.pollEndsAt, System.currentTimeMillis())) return
+            val options = Feeds.decodeOptions(post.pollOptions).size
+            val mask = Feeds.voteMask(p.option, p.options, post.pollMulti, options) ?: return
+            if (!Feeds.acceptVote(options, post.pollEndsAt, System.currentTimeMillis(), post.pollClosedAt)) return
             if (!Feeds.newer(p.at, feed.vote(p.id, sender)?.at ?: 0)) return
-            feed.upsertVote(FeedVoteEntity(p.id, sender, p.option, p.at))
+            feed.upsertVote(FeedVoteEntity(p.id, sender, mask, p.at))
         }
         recount(p.id)
     }
 
     /** Anderswo abgestimmt bzw. die Stimme zurückgenommen. */
     suspend fun receiveOwnVote(p: Payload.FeedVote) {
-        if (!Feeds.validKey(p.author) || !Feeds.validId(p.id) || p.at <= 0 || p.option < Feeds.NO_VOTE || p.option >= Feeds.MAX_POLL_OPTIONS) return
-        feed.setVote(p.author, p.id, p.option, p.at)
+        if (!Feeds.validKey(p.author) || !Feeds.validId(p.id) || p.at <= 0) return
+        val known = resolve(p.author, p.id) ?: return
+        val mask = Feeds.voteMask(p.option, p.options, known.pollMulti, Feeds.decodeOptions(known.pollOptions).size) ?: return
+        feed.setVote(p.author, p.id, mask, p.at)
         // Am eigenen Beitrag zählt die eigene Stimme wie die der anderen mit.
         if (p.author != myKey) return
         lock.withLock {
-            val post = feed.get(myKey, p.id) ?: return
-            if (p.option >= Feeds.decodeOptions(post.pollOptions).size) return
             if (!Feeds.newer(p.at, feed.vote(p.id, myKey)?.at ?: 0)) return
-            feed.upsertVote(FeedVoteEntity(p.id, myKey, p.option, p.at))
+            feed.upsertVote(FeedVoteEntity(p.id, myKey, mask, p.at))
         }
         recount(p.id)
+    }
+
+    /** Wer an meinem Beitrag [id] wie abgestimmt hat (nur am eigenen Beitrag gibt es dazu Zeilen), neueste Stimme zuerst. */
+    fun observeVotes(id: String): Flow<List<FeedVoteEntity>> = feed.observeVotes(id)
+
+    /**
+     * Umfrage an meinem Beitrag [id] vorzeitig beenden: Der Stand jetzt ist der Endstand. Geht an alle Follower und die eigenen
+     * Geräte, danach noch einmal der Stand. Liefert, ob sie dadurch beendet wurde (false: keine Umfrage oder schon zu Ende).
+     */
+    suspend fun endPoll(id: String): Boolean {
+        val now = System.currentTimeMillis()
+        val post = feed.get(myKey, id)?.takeIf { !it.isBoost && it.pollOptions != null } ?: return false
+        if (Feeds.pollEnded(post, now) || feed.closePoll(myKey, id, now) == 0) return false
+        val targets = followers().filterNot { identities.isMine(it) }
+        outbox.announce(outbox.sealToChat(null, targets, Payload.FeedPollEnd(id, now), messageId = Feeds.envelopeTag(id), mirror = true).all)
+        recount(id, force = true)
+        return true
+    }
+
+    /** [sender] hat die Umfrage an seinem Beitrag vorzeitig beendet – auch an den Abbildern, mit denen er hier geteilt wurde. */
+    suspend fun receivePollEnd(sender: String, p: Payload.FeedPollEnd) {
+        if (!Feeds.validId(p.id) || p.at <= 0 || identities.isMine(sender)) return
+        // Beendet ist beendet – auch wenn die Uhr des Verfassers vorgeht.
+        feed.closePoll(sender, p.id, p.at.coerceAtMost(System.currentTimeMillis()))
+    }
+
+    /** Umfrage an einem eigenen Beitrag auf einem anderen eigenen Gerät beendet. */
+    suspend fun receiveOwnPollEnd(p: Payload.FeedPollEnd) {
+        if (!Feeds.validId(p.id) || p.at <= 0) return
+        feed.closePoll(myKey, p.id, p.at.coerceAtMost(System.currentTimeMillis()))
     }
 
     // ---------------------------------------------------------------- Folgen
@@ -1286,8 +1359,12 @@ class FeedRepository(
             tags = Feeds.encodeTags(Feeds.tags(text)),
             pollOptions = Feeds.encodeOptions(poll?.options.orEmpty()),
             pollEndsAt = poll?.endsAt ?: 0,
+            pollMulti = poll?.multi == true,
+            // Vorzeitig beendet: was der Absender nennt bzw. was hier zum Original schon bekannt ist – nie später als jetzt.
+            pollClosedAt = listOfNotNull(poll?.closedAt, known?.pollClosedAt).filter { it > 0 }.minOrNull()?.coerceAtMost(now) ?: 0,
             pollCounts = known?.pollCounts,
-            myVote = known?.myVote ?: Feeds.NO_VOTE,
+            pollVoters = known?.pollVoters ?: 0,
+            myVote = known?.myVote ?: Feeds.NO_VOTES,
             votedAt = known?.votedAt ?: 0,
             photoFiles = photoFiles,
         )
@@ -1328,11 +1405,12 @@ class FeedRepository(
         val reactions = Feeds.encodeReactions(counts)
         // Umfrage: Stimmen je Antwort; ohne Angabe (keine Umfrage, ältere Version) bleibt der Stand, wie er ist.
         val votes = Feeds.encodeCounts(p.votes.take(Feeds.MAX_POLL_OPTIONS).map { it.coerceIn(0, MAX_COUNT) })
+        val voters = p.voters.coerceIn(0, MAX_COUNT)
         feed.get(sender, p.id)?.takeIf { p.at > it.statsAt }?.let {
             feed.setStats(sender, p.id, likes, replies, reactions, p.at)
-            if (votes != null) feed.setPollCounts(sender, p.id, votes)
+            if (votes != null) feed.setPollCounts(sender, p.id, votes, voters)
         }
-        if (votes != null) feed.setBoostPollCounts(sender, p.id, votes, p.at)
+        if (votes != null) feed.setBoostPollCounts(sender, p.id, votes, voters, p.at)
         feed.setBoostStats(sender, p.id, likes, replies, reactions, p.at)
     }
 
@@ -1397,21 +1475,23 @@ class FeedRepository(
     // ---------------------------------------------------------------- Zählen
 
     /** Eigenen Beitrag [id] neu zählen und den Stand – gebündelt – an die Follower. */
-    private suspend fun recount(id: String) {
+    private suspend fun recount(id: String, force: Boolean = false) {
         val post = feed.get(myKey, id) ?: return
         val counts = feed.reactionCounts(id).map { it.emoji to it.count }
         val likes = counts.sumOf { it.second }
         val reactions = Feeds.encodeReactions(counts)
         val replies = feed.countReplies(myKey, id)
         val options = Feeds.decodeOptions(post.pollOptions).size
-        val votes = if (options > 0) Feeds.encodeCounts(Feeds.tally(options, feed.votes(id))) else null
-        if (likes == post.likes && replies == post.replies && reactions == post.reactions && votes == post.pollCounts) return
+        val cast = if (options > 0) feed.votes(id) else emptyList()
+        val votes = if (options > 0) Feeds.encodeCounts(Feeds.tally(options, cast)) else null
+        // [force]: der Stand geht auch unverändert noch einmal raus (nach dem Beenden der Umfrage – als Endstand).
+        if (!force && likes == post.likes && replies == post.replies && reactions == post.reactions && votes == post.pollCounts && cast.size == post.pollVoters) return
         val at = Feeds.nextAt(post.statsAt, System.currentTimeMillis())
         feed.setStats(myKey, id, likes, replies, reactions, at)
         if (options > 0) {
-            feed.setPollCounts(myKey, id, votes)
+            feed.setPollCounts(myKey, id, votes, cast.size)
             // Auch an Abbildern meines Beitrags, die andere geteilt haben und die hier liegen.
-            feed.setBoostPollCounts(myKey, id, votes, Long.MAX_VALUE)
+            feed.setBoostPollCounts(myKey, id, votes, cast.size, Long.MAX_VALUE)
         }
         if (!identities.local.isPrimary) return
         pendingStats[id]?.cancel()
@@ -1425,6 +1505,7 @@ class FeedRepository(
             val stats = Payload.FeedStats(
                 id, now.likes, now.replies, now.statsAt, Feeds.decodeReactions(now.reactions).map { FeedReactionCount(it.first, it.second) },
                 votes = if (answers > 0) Feeds.decodeCounts(now.pollCounts, answers) else emptyList(),
+                voters = now.pollVoters,
             )
             runCatching { outbox.announce(outbox.sealToChat(null, targets, stats, messageId = Feeds.envelopeTag(id)).all) }
                 .onFailure { Log.w(TAG, "Stand von ${id.take(8)} nicht verteilt", it) }
@@ -1483,7 +1564,7 @@ class FeedRepository(
         val more = readMore(post)
         // In hoher Qualität gehen auch beim Nachliefern nur Vorschau und Angebot mit – die Datei holt sich, wer sie ansieht.
         val photos = photoOffers(post, complete = false).orEmpty()
-        val poll = Feeds.pollOf(post.pollOptions, post.pollEndsAt)
+        val poll = Feeds.pollOf(post)
         if (post.isBoost) {
             val boost = FeedBoost(
                 post.boostAuthor!!, post.boostName.orEmpty(), post.boostId!!, post.sentAt.takeIf { it > 0 } ?: post.boostAt, post.text, image, post.width,

@@ -71,36 +71,74 @@ object Feeds {
     /** Laufzeiten zur Auswahl in Tagen; 0 = ohne Ende. */
     val POLL_DAYS = listOf(1, 3, 7, 0)
 
-    /** Keine Stimme (FeedPostEntity.myVote, Payload.FeedVote.option beim Zurücknehmen). */
+    /** Keine Stimme im Netz ([Payload.FeedVote.option] beim Zurücknehmen). */
     const val NO_VOTE = -1
+
+    /**
+     * Keine Stimme, wie sie gespeichert wird (FeedPostEntity.myVote, FeedVoteEntity.choice): Eine Stimme ist dort eine Maske
+     * mit einem Bit je gewählter Antwort ([maskOf], [chosen]) – so passt die Mehrfachauswahl in dieselbe Spalte. Alles ≤ 0
+     * heißt „keine“.
+     */
+    const val NO_VOTES = 0
+
+    /** Maske aus den gewählten Antworten (Nummern ab 0); was nicht zu [MAX_POLL_OPTIONS] passt, fällt weg. */
+    fun maskOf(options: Collection<Int>): Int = options.filter { it in 0 until MAX_POLL_OPTIONS }.fold(0) { mask, i -> mask or (1 shl i) }
+
+    /** Die gewählten Antworten einer gespeicherten Stimme, aufsteigend; leer = keine. */
+    fun chosen(mask: Int): List<Int> = if (mask <= 0) emptyList() else (0 until MAX_POLL_OPTIONS).filter { mask and (1 shl it) != 0 }
+
+    /**
+     * Die Stimme nach einem Tipp auf Antwort [index]: bei Einfachauswahl diese Antwort bzw. – war sie schon gewählt – keine;
+     * bei Mehrfachauswahl ([multi]) kommt sie dazu bzw. fällt weg.
+     */
+    fun toggle(mask: Int, index: Int, multi: Boolean): Int {
+        val bit = 1 shl index
+        val now = mask.coerceAtLeast(0)
+        return if (multi) now xor bit else if (now == bit) NO_VOTES else bit
+    }
+
+    /**
+     * Stimme aus dem Netz ([Payload.FeedVote]) als Maske – null, wenn sie nicht zur Umfrage mit [count] Antworten passt: bei
+     * Einfachauswahl genau eine Antwort bzw. [NO_VOTE], bei Mehrfachauswahl ([multi]) die Liste [options] (leer: [option] allein).
+     */
+    fun voteMask(option: Int, options: List<Int>, multi: Boolean, count: Int): Int? {
+        if (count <= 0) return null
+        val picked = if (multi && options.isNotEmpty()) options else listOfNotNull(option.takeIf { it != NO_VOTE })
+        if (picked.any { it !in 0 until count } || picked.distinct().size != picked.size) return null
+        if (!multi && (options.size > 1 || options.size == 1 && options[0] != option)) return null
+        return maskOf(picked)
+    }
 
     /**
      * Umfrage aus dem Editor: Antworten getrimmt (Zeilenumbrüche werden Leerzeichen), leere fallen weg, höchstens
      * [MAX_POLL_OPTION] Zeichen. null, wenn danach nicht [MIN_POLL_OPTIONS] bis [MAX_POLL_OPTIONS] bleiben. [days] = Laufzeit
-     * ab [now] (0 = ohne Ende).
+     * ab [now] (0 = ohne Ende), [multi] = Mehrfachauswahl.
      */
-    fun newPoll(options: List<String>, days: Int, now: Long): FeedPoll? {
+    fun newPoll(options: List<String>, days: Int, now: Long, multi: Boolean = false): FeedPoll? {
         val clean = options.map { it.replace('\n', ' ').replace('\r', ' ').trim().take(MAX_POLL_OPTION).trim() }.filter { it.isNotEmpty() }
         if (clean.size !in MIN_POLL_OPTIONS..MAX_POLL_OPTIONS) return null
-        return FeedPoll(clean, if (days > 0) now + days.coerceAtMost(MAX_POLL_DAYS) * DAY_MS else 0)
+        return FeedPoll(clean, if (days > 0) now + days.coerceAtMost(MAX_POLL_DAYS) * DAY_MS else 0, multi)
     }
 
     /**
      * Empfangene Umfrage: nur unverändert brauchbar oder gar nicht (null) – die Signatur gilt für genau diese Antworten, eine
-     * zurechtgestutzte Fassung ließe sich nicht mehr teilen.
+     * zurechtgestutzte Fassung ließe sich nicht mehr teilen. Nur [FeedPoll.closedAt] (nicht signiert) wird zurechtgerückt.
      */
     fun validPoll(raw: FeedPoll?): FeedPoll? = raw?.takeIf { p ->
         p.options.size in MIN_POLL_OPTIONS..MAX_POLL_OPTIONS && p.endsAt >= 0 &&
             p.options.all { it.isNotBlank() && it.length <= MAX_POLL_OPTION && it == it.trim() && '\n' !in it && '\r' !in it }
-    }
+    }?.let { if (it.closedAt < 0) it.copy(closedAt = 0) else it }
 
     /** Antworten für die Datenbank (FeedPostEntity.pollOptions): je Zeile eine. */
     fun encodeOptions(options: List<String>): String? = options.joinToString("\n").ifEmpty { null }
 
     fun decodeOptions(stored: String?): List<String> = stored?.split('\n').orEmpty().filter { it.isNotEmpty() }
 
-    /** Die Umfrage eines gespeicherten Beitrags, wie sie signiert wurde; null = keine. */
-    fun pollOf(options: String?, endsAt: Long): FeedPoll? = decodeOptions(options).takeIf { it.isNotEmpty() }?.let { FeedPoll(it, endsAt) }
+    /** Die Umfrage eines gespeicherten Beitrags, wie sie signiert wurde (dazu das vorzeitige Ende [closedAt]); null = keine. */
+    fun pollOf(options: String?, endsAt: Long, multi: Boolean = false, closedAt: Long = 0): FeedPoll? =
+        decodeOptions(options).takeIf { it.isNotEmpty() }?.let { FeedPoll(it, endsAt, multi, closedAt) }
+
+    fun pollOf(post: FeedPostEntity): FeedPoll? = pollOf(post.pollOptions, post.pollEndsAt, post.pollMulti, post.pollClosedAt)
 
     /**
      * Darf der Beitrag beim Bearbeiten seinen Text verlieren? Nur, wenn danach etwas zu zeigen bleibt (Foto oder Video) – und
@@ -108,18 +146,20 @@ object Feeds {
      */
     fun canLoseText(post: FeedPostEntity): Boolean = (post.mediaPath != null || post.fileId != null) && post.pollOptions == null
 
-    /** Ist die Umfrage zu Ende? ([endsAt] 0 = ohne Ende.) */
-    fun pollEnded(endsAt: Long, now: Long): Boolean = endsAt in 1..now
+    /** Ist die Umfrage zu Ende? Abgelaufen ([endsAt], 0 = ohne Ende) oder vom Verfasser vorzeitig beendet ([closedAt] > 0). */
+    fun pollEnded(endsAt: Long, now: Long, closedAt: Long = 0): Boolean = closedAt > 0 || endsAt in 1..now
+
+    fun pollEnded(post: FeedPostEntity, now: Long): Boolean = pollEnded(post.pollEndsAt, now, post.pollClosedAt)
 
     /**
-     * Nimmt der Verfasser die Stimme [option] an? Nur eine der [options] Antworten bzw. [NO_VOTE] (zurückgenommen), und nur
-     * solange die Umfrage läuft – danach auch kein Zurücknehmen mehr, der Endstand bleibt.
+     * Nimmt der Verfasser eine Stimme an? Nur solange die Umfrage mit [options] Antworten läuft – danach auch kein Zurücknehmen
+     * mehr, der Endstand bleibt. (Ob die Stimme zur Umfrage passt, prüft [voteMask].)
      */
-    fun acceptVote(option: Int, options: Int, endsAt: Long, now: Long): Boolean =
-        options > 0 && (option == NO_VOTE || option in 0 until options) && !pollEnded(endsAt, now)
+    fun acceptVote(options: Int, endsAt: Long, now: Long, closedAt: Long = 0): Boolean = options > 0 && !pollEnded(endsAt, now, closedAt)
 
-    /** Stimmen je Antwort aus den einzelnen Stimmen [votes] (Nummer der Antwort; [NO_VOTE] und Unsinn zählen nicht). */
-    fun tally(options: Int, votes: List<Int>): List<Int> = IntArray(options.coerceAtLeast(0)).also { counts -> votes.forEach { if (it in counts.indices) counts[it]++ } }.toList()
+    /** Stimmen je Antwort aus den einzelnen Stimmen [votes] (Masken, [chosen]); was nicht zu [options] Antworten passt, zählt nicht. */
+    fun tally(options: Int, votes: List<Int>): List<Int> =
+        IntArray(options.coerceAtLeast(0)).also { counts -> votes.forEach { vote -> chosen(vote).forEach { if (it in counts.indices) counts[it]++ } } }.toList()
 
     /** Stand je Antwort für die Datenbank (FeedPostEntity.pollCounts): „3,0,1“; null = noch keiner. */
     fun encodeCounts(counts: List<Int>): String? = counts.takeIf { it.isNotEmpty() }?.joinToString(",") { it.coerceAtLeast(0).toString() }
@@ -130,16 +170,25 @@ object Feeds {
         return List(options.coerceAtLeast(0)) { known.getOrElse(it) { 0 } }
     }
 
-    /** Stand [counts], nachdem ich von [old] auf [new] gewechselt habe ([NO_VOTE] = keine Stimme) – bis der Verfasser neu zählt. */
-    fun switchVote(counts: List<Int>, old: Int, new: Int): List<Int> = counts.mapIndexed { i, c ->
-        (c - (if (i == old) 1 else 0) + (if (i == new) 1 else 0)).coerceAtLeast(0)
+    /** Stand [counts], nachdem meine Stimme von [old] auf [new] gewechselt hat (Masken) – bis der Verfasser neu zählt. */
+    fun switchVote(counts: List<Int>, old: Int, new: Int): List<Int> {
+        val before = chosen(old)
+        val after = chosen(new)
+        return counts.mapIndexed { i, c -> (c - (if (i in before) 1 else 0) + (if (i in after) 1 else 0)).coerceAtLeast(0) }
     }
 
-    /** Anteil der Antwort [index] an allen Stimmen (0..1). */
-    fun share(counts: List<Int>, index: Int): Float {
-        val total = counts.sum()
-        return if (total <= 0) 0f else (counts.getOrElse(index) { 0 }.toFloat() / total).coerceIn(0f, 1f)
-    }
+    /** Wie viele abgestimmt haben, nachdem meine Stimme von [old] auf [new] gewechselt hat. */
+    fun switchVoters(voters: Int, old: Int, new: Int): Int = (voters - (if (old > 0) 1 else 0) + (if (new > 0) 1 else 0)).coerceAtLeast(0)
+
+    /**
+     * Wie viele Konten abgestimmt haben: bei Einfachauswahl die Summe der Stimmen; bei Mehrfachauswahl die genannte Zahl
+     * [voters] – mindestens so viele, wie die meistgewählte Antwort Stimmen hat (ältere Stände nennen keine).
+     */
+    fun voters(counts: List<Int>, voters: Int, multi: Boolean): Int = if (multi) maxOf(voters, counts.maxOrNull() ?: 0) else counts.sum()
+
+    /** Anteil der Antwort [index] (0..1): an allen Stimmen bzw. bei Mehrfachauswahl an allen, die abgestimmt haben ([total]). */
+    fun share(counts: List<Int>, index: Int, total: Int = counts.sum()): Float =
+        if (total <= 0) 0f else (counts.getOrElse(index) { 0 }.toFloat() / total).coerceIn(0f, 1f)
 
     /** Höchstlänge eines Videos im Feed; ein längeres wird wie beim Status auf den Anfang gekürzt. */
     const val MAX_VIDEO_MS = 3 * 60_000L
