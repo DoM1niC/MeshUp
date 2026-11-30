@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+889d479f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+48d684d1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -3218,7 +3218,7 @@
         if (typeof module === "object" && module.exports) module.exports = api;
         else root.MeshPhoneCompat = api;
       })(globalThis, () => {
-        const API_LEVEL = 61;
+        const API_LEVEL = 66;
         const NEEDED = 3;
         const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
         const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -3254,6 +3254,7 @@
         const LEVEL_52 = "joinInvite";
         const LEVEL_53 = "chatListOrder";
         const LEVEL_54 = "chatFilterOrder chatFilterHide";
+        const LEVEL_62 = "feed feedMedia";
         const REQUEST_LEVEL = Object.freeze(
           Object.fromEntries([
             ...LEVEL_2.split(" ").map((t2) => [t2, 2]),
@@ -3288,7 +3289,8 @@
             ...LEVEL_46.split(" ").map((t2) => [t2, 46]),
             ...LEVEL_52.split(" ").map((t2) => [t2, 52]),
             ...LEVEL_53.split(" ").map((t2) => [t2, 53]),
-            ...LEVEL_54.split(" ").map((t2) => [t2, 54])
+            ...LEVEL_54.split(" ").map((t2) => [t2, 54]),
+            ...LEVEL_62.split(" ").map((t2) => [t2, 62])
           ])
         );
         const FEATURE_LEVEL = Object.freeze({
@@ -3415,7 +3417,52 @@
           // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
           netModerators: 60,
           // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
-          storyTextScale: 61
+          storyTextScale: 61,
+          // Feed: Leiste „Feed“ (Zeitleiste, Beiträge, Kommentare, Personen), Karte „Beitrag im Feed“ im Chat („feed“, „feedMedia“).
+          feed: 62,
+          // Feed, Stufe 63 – keine neue Anfrage, nur Aktionen und Felder von „feed“: eigenen Beitrag bzw. Kommentar bearbeiten (edit),
+          feedEdit: 63,
+          // Follower erwähnen (mentionable, mentions an send),
+          feedMentions: 63,
+          // GIF-Dateien unverändert posten (sonst macht das Handy ein Foto daraus),
+          feedGif: 63,
+          // Video vor dem Posten zuschneiden (trimStartMs/trimEndMs an send),
+          feedTrim: 63,
+          // Benachrichtigungen des Feeds (Ereignis „feedNotice“).
+          feedNotices: 63,
+          // Feed, Stufe 64 – wieder nur Aktionen und Felder von „feed“: Folge-Anfragen annehmen bzw. ablehnen (answerRequest, requests),
+          feedRequests: 64,
+          // „Folge mir“-Link mit QR-Code (followLink),
+          feedFollowLink: 64,
+          // Suche im Text der Zeitleiste (query an timeline),
+          feedSearch: 64,
+          // Einstellungen des Feeds am Handy (prefs, setPrefs),
+          feedSettings: 64,
+          // Im Feed teilen mit eigenem Text (comment an boost und am Beitrag),
+          feedBoostComment: 64,
+          // der Entwurf des Handys für einen neuen Beitrag (draft, saveDraft),
+          feedDraft: 64,
+          // Konto am Beitrag blockieren (block),
+          feedBlock: 64,
+          // fertig geladene Videos laufen stumm in der Karte (ready/size am Video, autoplay).
+          feedInlineVideo: 64,
+          // Feed, Stufe 65 – Umfragen: anzeigen, abstimmen (vote) und beim Verfassen anlegen (poll an send),
+          feedPolls: 65,
+          // geplante Beiträge: „Später posten“ (schedule) und die Liste „Geplant“ im eigenen Feed (scheduled, cancelScheduled, postScheduled),
+          feedSchedule: 65,
+          // Fotos in hoher Qualität: der Schalter (hqPhotos an prefs/setPrefs) und die volle Datei je Foto (full, photo an den Datei-Anfragen).
+          feedHqPhotos: 65,
+          // Feed, Stufe 66 – Umfragen mit Mehrfachauswahl: mehrere Antworten wählen (options an vote; multi, myVotes, voters am
+          // Beitrag) und beim Verfassen bzw. Planen der Schalter „Mehrfachauswahl“ (multi an poll),
+          feedPollMulti: 66,
+          // die eigene Umfrage vorzeitig beenden (endPoll; closedAt und own am Beitrag),
+          feedPollEnd: 66,
+          // „Stimmen ansehen“ an der eigenen Umfrage (voters),
+          feedPollVoters: 66,
+          // geplante Beiträge bearbeiten (editScheduled; pollMulti, mentions, trimStartMs/trimEndMs am geplanten Beitrag),
+          feedScheduleEdit: 66,
+          // das Ereignis „feed“ meldet auch fertig geladene Dateien – die Karte muss nicht mehr selbst nachfragen.
+          feedFileReady: 66
         });
         function levelOf(hello) {
           const api = Number(hello?.api);
@@ -5118,6 +5165,10 @@
         const e = Number(it?.trimEndMs);
         return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
       }
+      function feedPollOf(poll) {
+        const options = Array.isArray(poll?.options) ? poll.options.filter((o) => typeof o === "string").slice(0, 6) : [];
+        return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0, ...poll.multi === true ? { multi: true } : {} } } : {};
+      }
       function mentionsOf(it) {
         const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === "string") : [];
         return list.length ? { mentions: list.slice(0, 100).map((m) => ({ id: m.id, start: m.start, length: m.length })) } : {};
@@ -5663,7 +5714,7 @@
          * eine Nachricht in einem Thread, Stufe 36 – dann ihn). wanted: nach dem Laden des Profilbilds noch einmal gefragt – false,
          * und sie erscheint nicht (inzwischen gelesen).
          */
-        async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
+        async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null, onClick = null }) {
           if (typeof Notification !== "function" || Notification.permission !== "granted") return null;
           const icon = await this.iconFor(avatarId);
           if (wanted && !wanted()) return null;
@@ -5673,7 +5724,8 @@
             note.onclick = () => {
               window.focus();
               note.close();
-              if (chat) this.emit("openChat", thread ? { chat, thread } : chat);
+              if (onClick) onClick();
+              else if (chat) this.emit("openChat", thread ? { chat, thread } : chat);
             };
             return note;
           } catch {
@@ -5800,6 +5852,11 @@
               return c.state();
             }),
             notify: (n) => {
+              if (n && n.feed && typeof n.feed === "object" && n.tag) {
+                const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+                c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit("openFeed", target) });
+                return;
+              }
               if (!n || !n.chat) return;
               c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), thread: n.thread ? String(n.thread) : null, key: n.key ? String(n.key) : null, silent: !!n.silent });
             },
@@ -5822,6 +5879,7 @@
             onState: on("state"),
             onEvent: on("event"),
             onOpenChat: on("openChat"),
+            onOpenFeed: on("openFeed"),
             onFocus: on("focus"),
             // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so
             // werden auch große Videos beim Senden stückweise gelesen statt ganz in den Speicher.
@@ -5848,6 +5906,14 @@
               await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
             }),
             copyText: call((text) => navigator.clipboard.writeText(String(text ?? ""))),
+            // QR-Code zu einem Text als SVG-Adresse (Feed, Stufe 64: „Folge mir“-Link) – die Bibliothek kommt wie beim Koppeln nach.
+            textQr: call(async (text) => {
+              const value = String(text ?? "").slice(0, 2e3);
+              if (!value) throw new Error("Kein Text");
+              const QRCode = await qrLibrary();
+              const svg = await QRCode.toString(value, { type: "svg", margin: 1, errorCorrectionLevel: "Q", color: { dark: "#111b21", light: "#ffffff" } });
+              return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+            }),
             // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
             // viewOnce (Stufe 48): „Einmal ansehen“.
             sendMedia: call(async ({ chat, items, quality, replyTo, at, thread, viewOnce }) => {
@@ -5878,6 +5944,27 @@
               const r = await files.upload(session, source({ token, bytes: data, name: name || "status.png" }), (sent) => c.emit("transfer", { story: true, kind: "upload", sent, total: size || data?.length || sent }));
               c.emit("transfer", { story: true, kind: "upload", done: true });
               return session.request("storyPost", { upload: r.upload, size: r.size, caption: caption || null, ...mime ? { mime } : {}, ...trimOf({ trimStartMs, trimEndMs }), ...alsoNet ? { alsoNet: true } : {}, ...storyLayersOf({ overlays, strokes }) }, 3e5);
+            }),
+            // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar.
+            // Stufe 63: mentions und trimStartMs/trimEndMs gehen mit. Stufe 65: poll = Umfrage am Beitrag; mit at wird der Beitrag
+            // für diesen Zeitpunkt geplant („schedule“) statt gepostet.
+            feedPost: call(async ({ text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at, scheduled }) => {
+              const session = c.phone();
+              const items = (Array.isArray(list) ? list : []).slice(0, 4);
+              const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
+              const uploads = [];
+              let done = 0;
+              for (const it of items) {
+                const base = done;
+                const r = await files.upload(session, source({ token: it.token, bytes: it.bytes, name: it.name || "feed.jpg" }), (sent) => c.emit("transfer", { feed: true, kind: "upload", sent: base + sent, total }));
+                done += r.size;
+                uploads.push({ upload: r.upload, size: r.size, ...it.mime ? { mime: String(it.mime) } : {} });
+              }
+              c.emit("transfer", { feed: true, kind: "upload", done: true });
+              const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };
+              if (at != null && scheduled) return session.request("feed", { action: "editScheduled", scheduled: String(scheduled), text: text || null, at: Number(at), uploads, ...more }, 3e5);
+              if (at != null) return session.request("feed", { action: "schedule", text: text || null, at: Number(at), uploads, ...more }, 3e5);
+              return session.request("feed", { action: "send", text: text || null, uploads, ...reply ? { reply } : {}, ...quote ? { quote } : {}, ...more }, 3e5);
             }),
             // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
             setProfilePhoto: call(async ({ token, bytes: data, name }) => {
@@ -6088,7 +6175,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+889d479f" : "dev";
+  var VERSION = true ? "0.1.0+48d684d1" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7621,7 +7708,221 @@
     net_invite_failed: "Couldn’t join: {error}",
     net_vo_elsewhere_title: "View once",
     net_vo_elsewhere_sub: "Can only be opened in {network} on the phone",
-    net_vo_elsewhere_sub_own: "Sent from another device"
+    net_vo_elsewhere_sub_own: "Sent from another device",
+    // Feed (feed.js, Stufe 62) – Texte wie in der App (strings_feed.xml)
+    feed_title: "Feed",
+    feed_welcome_text: "Posts from the people you follow – and yours for everyone who follows you. Posts are not private like a chat: followers can share them.",
+    feed_empty_title: "Nothing here yet",
+    feed_empty_text: "Follow contacts to see their posts here, or write your first post.",
+    feed_find_people: "Find people",
+    feed_people: "People",
+    feed_my_posts: "My posts",
+    feed_compose_prompt: "What’s new?",
+    feed_new_post: "New post",
+    feed_new_comment: "Comment",
+    feed_post: "Post",
+    feed_posting: "Posting …",
+    feed_compose_hint: "Write something …",
+    feed_comment_hint: "Write a comment …",
+    feed_add_photo: "Add photos or a video",
+    feed_remove_photo: "Remove",
+    feed_compose_note: "Everyone who follows you sees your posts. They are not end-to-end private like a chat: followers can share them.",
+    feed_post_failed_reason: "The post could not be sent: {error}",
+    feed_media_limit: "A post takes up to four photos or one video.",
+    feed_video_posting: "Your phone is converting the video – the post appears when it is done.",
+    feed_video_posted: "Video posted",
+    feed_edited: "edited",
+    feed_edit_post: "Edit post",
+    feed_edit_comment: "Edit comment",
+    feed_edit_failed: "The change could not be saved: {error}",
+    feed_gif_play: "Play GIF",
+    feed_notice_follow: "{name} now follows you",
+    feed_notice_request: "{name} wants to follow you",
+    feed_notice_comment: "{name} commented on your post",
+    feed_notice_answer: "{name} replied to your comment",
+    feed_notice_mention: "{name} mentioned you in a post",
+    feed_notice_reaction: "{name} reacted with {emoji}",
+    feed_notice_reaction_more: "{name} and {count} others reacted",
+    feed_video_loading: "Your phone is still loading the video …",
+    feed_discard: "Discard this post?",
+    feed_discard_confirm: "Discard",
+    feed_drop: "Drop photos or a video here for a new post",
+    feed_drop_none: "Only photos and videos can be posted.",
+    feed_thread_title: "Post",
+    feed_comments: "Comments",
+    feed_no_comments: "No comments yet.",
+    feed_unavailable: "This post is not available here.",
+    feed_unavailable_hint: "You only see posts from people you follow.",
+    feed_open_profile: "Open feed of {name}",
+    feed_like: "Like",
+    feed_unlike: "Remove like",
+    feed_comment: "Comment",
+    feed_boost: "Share in feed",
+    feed_boost_confirm: "Share this post with your followers?",
+    feed_boosted: "Shared in your feed",
+    feed_boosted_by: "{name} shared",
+    feed_boosted_by_me: "You shared",
+    feed_share_chat: "Share to chat",
+    feed_share_title: "Share to …",
+    feed_share_done: "Shared",
+    feed_share_partial: "Shared to {sent} – not to all chats",
+    feed_share_failed: "Couldn’t share the post",
+    feed_more: "More",
+    feed_delete: "Delete",
+    feed_delete_confirm: "Delete this post for everyone?",
+    feed_remove_comment_confirm: "Remove this comment under your post for you and your followers?",
+    feed_liked_by: "Reactions",
+    feed_no_reactions: "No reactions yet.",
+    feed_follow: "Follow",
+    feed_following: "Following",
+    feed_requested: "Requested",
+    feed_unfollow: "Unfollow",
+    feed_remove_follower: "Remove follower",
+    feed_follows_you: "Follows you",
+    feed_tab_following: "Following",
+    feed_tab_followers: "Followers",
+    feed_tab_contacts: "Contacts",
+    feed_people_empty_following: "You are not following anyone yet.",
+    feed_people_empty_followers: "Nobody follows you yet.",
+    feed_people_empty_contacts: "No contacts yet.",
+    feed_profile_posts: "Posts",
+    feed_profile_empty: "No posts yet.",
+    feed_profile_empty_follow: "Follow to see new posts.",
+    feed_profile_counts: "{followers} followers · following {following}",
+    feed_profile_all: "All posts",
+    feed_from_chat: "Post in feed",
+    feed_reply_to: "Comment on a post by {name}",
+    feed_react: "React",
+    feed_play_video: "Play video",
+    feed_open_photo: "Open photo",
+    feed_open_contact: "Open profile",
+    feed_open_posts: "View posts",
+    feed_open_chat: "Open chat",
+    feed_shared_label: "Post in feed",
+    feed_shared_open: "View post",
+    feed_shared_gone: "This post is no longer available",
+    feed_policy_title: "Who can follow me",
+    feed_policy_everyone: "Everyone",
+    feed_policy_contacts: "Only my contacts",
+    feed_policy_approve: "Approve each request",
+    feed_policy_approve_note: "You accept or decline requests on your phone (People → Followers).",
+    feed_policy_note: "Applies to new requests. Existing followers stay; remove them one by one under “Followers”.",
+    feed_policy_approve_here: "Requests appear under People → Followers – accept or decline them there.",
+    feed_request_wants: "Wants to follow you",
+    feed_request_accept: "Accept",
+    feed_request_decline: "Decline",
+    feed_request_accepted: "{name} follows you now",
+    feed_requests_open: "People – open follow requests: {count}",
+    feed_follow_link: "“Follow me” link",
+    feed_follow_link_hint: "Whoever scans this code or opens the link adds you in MeshUp and follows your feed.",
+    feed_follow_link_text: "Follow me on MeshUp: {link}",
+    feed_follow_link_copy: "Copy link",
+    feed_follow_link_copy_text: "Copy with text",
+    feed_follow_link_copied: "Link copied",
+    feed_follow_link_failed: "The phone did not provide a link",
+    feed_search_hint: "Search posts",
+    feed_search_empty: "No posts found.",
+    feed_settings: "Feed settings",
+    feed_keep_title: "Keep posts from others",
+    feed_keep_note: "Older posts from others are removed from the phone once a day. Your own posts stay.",
+    feed_keep_days: "{count} days",
+    feed_keep_forever: "Forever",
+    feed_settings_videos: "Videos",
+    feed_autoplay: "Play videos automatically",
+    feed_autoplay_sub: "Muted, in the post – once fully downloaded on the phone",
+    feed_notify_followers: "New followers",
+    feed_notify_comments: "Comments and replies",
+    feed_notify_reactions: "Reactions",
+    feed_notify_mentions: "Mentions",
+    feed_notify_note: "These switches apply to the phone and to this computer. Whether and how this computer shows notifications is set under Settings → Notifications.",
+    feed_boost_comment: "Add a comment (optional)",
+    feed_block: "Block {name}",
+    feed_block_confirm: "They can no longer follow you or message you, and their posts and comments disappear here.",
+    feed_block_action: "Block",
+    feed_blocked_done: "{name} is blocked",
+    feed_video_muted: "Plays muted – click for sound",
+    feed_draft_saved: "Saved as draft",
+    feed_discard_draft_kept: "The text stays as a draft; the selected photos or video are dropped.",
+    feed_poll: "Poll",
+    feed_poll_add: "Add poll",
+    feed_poll_remove: "Remove poll",
+    feed_poll_hint: "The question is the text of the post.",
+    feed_poll_option: "Option {n}",
+    feed_poll_option_remove: "Remove option",
+    feed_poll_option_add: "Add option",
+    feed_poll_duration: "Duration",
+    feed_poll_1day: "1 day",
+    feed_poll_days: "{count} days",
+    feed_poll_no_end: "No end",
+    feed_poll_ended: "Poll ended",
+    feed_poll_ends: "Ends: {time}",
+    feed_poll_share: "{percent}%",
+    feed_poll_vote: "Vote for this option",
+    feed_poll_unvote: "Your vote – click to take it back",
+    feed_schedule: "Post later",
+    feed_schedule_hour: "In 1 hour",
+    feed_schedule_tonight: "Tonight at 8 pm",
+    feed_schedule_tomorrow: "Tomorrow at 8 am",
+    feed_schedule_day: "In 24 hours",
+    feed_schedule_pick: "Pick date and time…",
+    feed_schedule_confirm: "Schedule",
+    feed_schedule_done: "Post scheduled.",
+    feed_schedule_failed: "The post could not be scheduled: {error}",
+    feed_scheduled: "Scheduled",
+    feed_scheduled_at: "Will be posted: {time}",
+    feed_scheduled_failed: "Not posted – “Post now” tries again.",
+    feed_scheduled_now: "Post now",
+    feed_scheduled_posting: "Posting…",
+    feed_scheduled_photo: "Photo",
+    feed_scheduled_photos: "{count} photos",
+    feed_scheduled_video: "Video",
+    feed_scheduled_gif: "GIF",
+    feed_scheduled_delete_confirm: "Delete this scheduled post?",
+    feed_scheduled_exact_hint: "“Alarms & reminders” isn’t allowed on the phone – a scheduled post may go out up to 10 minutes late.",
+    feed_settings_media: "Media",
+    feed_hq: "High-quality photos",
+    feed_hq_sub: "Photos then travel as separate files directly from device to device – not through a mesh node’s mailbox. Followers only see them in full quality once they reach your device (or someone who already has them); until then they see the preview. Also applies to posts from this computer.",
+    feed_hq_pending: "Full quality isn’t on the phone yet – click to load it there",
+    feed_hq_loading: "Loading full quality…",
+    feed_hq_unavailable: "Full quality isn’t available yet – showing the preview",
+    feed_hq_mark: "HD",
+    feed_hq_size: "HD · {size}",
+    feed_hq_load: "Load full quality",
+    feed_video_load: "Load video",
+    feed_video_load_title: "Load the video and play it in the card",
+    feed_load_percent: "{percent}%",
+    feed_poll_multi: "Multiple choice",
+    feed_poll_multi_sub: "Several answers can be chosen.",
+    feed_poll_multi_label: "Poll · multiple choice",
+    feed_poll_voters_n: { one: "{count} person voted", other: "{count} people voted" },
+    feed_poll_votes_view: "View votes",
+    feed_poll_votes_option: "{option} · {count}",
+    feed_poll_no_votes: "No votes yet",
+    feed_poll_end: "End poll",
+    feed_poll_end_title: "End this poll?",
+    feed_poll_end_text: "The current result becomes final. Afterwards no one can vote or change their vote.",
+    feed_scheduled_edit: "Edit scheduled post",
+    feed_scheduled_retime: "Change time",
+    feed_scheduled_saved: "Scheduled post saved.",
+    feed_scheduled_save_failed: "The scheduled post could not be saved: {error}",
+    feed_scheduled_discard: "Discard your changes?",
+    feed_scheduled_overdue: "The time has passed – “Save” asks for a new one.",
+    feed_scheduled_media_kept: "Stays as scheduled – the copy is on the phone.",
+    feed_scheduled_media_remove: "Remove photos or video",
+    feed_scheduled_media_replaced: "The new files replace the scheduled photos or video.",
+    feed_reply: "Reply",
+    feed_replying_to: "Replying to {name}",
+    feed_mute: "Hide posts from {name}",
+    feed_muted_done: "Posts hidden from your feed",
+    feed_muted_title: "Hidden",
+    feed_muted_empty: "You have not hidden anyone.",
+    feed_unmute: "Show",
+    feed_mute_long: "Hide posts in my feed",
+    feed_unmute_long: "Show posts in my feed again",
+    feed_tag_empty: "No posts with this hashtag.",
+    feed_tags: "Hashtags",
+    feed_load_more: "Load more",
+    feed_loading: "Loading …"
   };
   const de = {
     // Kopplung
@@ -9017,7 +9318,221 @@
     net_invite_failed: "Beitreten fehlgeschlagen: {error}",
     net_vo_elsewhere_title: "Einmalansicht",
     net_vo_elsewhere_sub: "Nur am Handy in {network} zu öffnen",
-    net_vo_elsewhere_sub_own: "Von einem anderen Gerät gesendet"
+    net_vo_elsewhere_sub_own: "Von einem anderen Gerät gesendet",
+    // Feed (feed.js, Stufe 62) – Texte wie in der App (strings_feed.xml)
+    feed_title: "Feed",
+    feed_welcome_text: "Beiträge der Personen, denen du folgst – und deine für alle, die dir folgen. Beiträge sind nicht vertraulich wie ein Chat: Follower können sie teilen.",
+    feed_empty_title: "Noch nichts hier",
+    feed_empty_text: "Folge Kontakten, um ihre Beiträge hier zu sehen, oder schreib deinen ersten Beitrag.",
+    feed_find_people: "Personen finden",
+    feed_people: "Personen",
+    feed_my_posts: "Meine Beiträge",
+    feed_compose_prompt: "Was gibt’s Neues?",
+    feed_new_post: "Neuer Beitrag",
+    feed_new_comment: "Kommentar",
+    feed_post: "Posten",
+    feed_posting: "Wird gepostet …",
+    feed_compose_hint: "Schreib etwas …",
+    feed_comment_hint: "Kommentar schreiben …",
+    feed_add_photo: "Fotos oder Video hinzufügen",
+    feed_remove_photo: "Entfernen",
+    feed_compose_note: "Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen.",
+    feed_post_failed_reason: "Der Beitrag konnte nicht gesendet werden: {error}",
+    feed_media_limit: "Ein Beitrag hat bis zu vier Fotos oder ein Video.",
+    feed_video_posting: "Das Handy wandelt das Video um – der Beitrag erscheint, sobald es fertig ist.",
+    feed_video_posted: "Video gepostet",
+    feed_edited: "bearbeitet",
+    feed_edit_post: "Beitrag bearbeiten",
+    feed_edit_comment: "Kommentar bearbeiten",
+    feed_edit_failed: "Die Änderung konnte nicht gespeichert werden: {error}",
+    feed_gif_play: "GIF abspielen",
+    feed_notice_follow: "{name} folgt dir jetzt",
+    feed_notice_request: "{name} möchte dir folgen",
+    feed_notice_comment: "{name} hat deinen Beitrag kommentiert",
+    feed_notice_answer: "{name} hat auf deinen Kommentar geantwortet",
+    feed_notice_mention: "{name} hat dich in einem Beitrag erwähnt",
+    feed_notice_reaction: "{name} reagiert mit {emoji}",
+    feed_notice_reaction_more: "{name} und {count} weitere haben reagiert",
+    feed_video_loading: "Das Handy lädt das Video noch …",
+    feed_discard: "Diesen Beitrag verwerfen?",
+    feed_discard_confirm: "Verwerfen",
+    feed_drop: "Fotos oder ein Video hier ablegen für einen neuen Beitrag",
+    feed_drop_none: "Nur Fotos und Videos lassen sich posten.",
+    feed_thread_title: "Beitrag",
+    feed_comments: "Kommentare",
+    feed_no_comments: "Noch keine Kommentare.",
+    feed_unavailable: "Dieser Beitrag liegt hier nicht vor.",
+    feed_unavailable_hint: "Du siehst nur Beiträge von Personen, denen du folgst.",
+    feed_open_profile: "Feed von {name} öffnen",
+    feed_like: "Gefällt mir",
+    feed_unlike: "Gefällt mir nicht mehr",
+    feed_comment: "Kommentieren",
+    feed_boost: "Im Feed teilen",
+    feed_boost_confirm: "Diesen Beitrag mit deinen Followern teilen?",
+    feed_boosted: "In deinem Feed geteilt",
+    feed_boosted_by: "{name} hat geteilt",
+    feed_boosted_by_me: "Du hast geteilt",
+    feed_share_chat: "In Chat teilen",
+    feed_share_title: "Teilen an …",
+    feed_share_done: "Geteilt",
+    feed_share_partial: "In {sent} geteilt – nicht in alle Chats",
+    feed_share_failed: "Der Beitrag konnte nicht geteilt werden",
+    feed_more: "Mehr",
+    feed_delete: "Löschen",
+    feed_delete_confirm: "Diesen Beitrag für alle löschen?",
+    feed_remove_comment_confirm: "Diesen Kommentar unter deinem Beitrag für dich und deine Follower entfernen?",
+    feed_liked_by: "Reaktionen",
+    feed_no_reactions: "Noch keine Reaktionen.",
+    feed_follow: "Folgen",
+    feed_following: "Folge ich",
+    feed_requested: "Angefragt",
+    feed_unfollow: "Nicht mehr folgen",
+    feed_remove_follower: "Follower entfernen",
+    feed_follows_you: "Folgt dir",
+    feed_tab_following: "Folge ich",
+    feed_tab_followers: "Follower",
+    feed_tab_contacts: "Kontakte",
+    feed_people_empty_following: "Du folgst noch niemandem.",
+    feed_people_empty_followers: "Dir folgt noch niemand.",
+    feed_people_empty_contacts: "Noch keine Kontakte.",
+    feed_profile_posts: "Beiträge",
+    feed_profile_empty: "Noch keine Beiträge.",
+    feed_profile_empty_follow: "Folge, um neue Beiträge zu sehen.",
+    feed_profile_counts: "{followers} Follower · folgt {following}",
+    feed_profile_all: "Alle Beiträge",
+    feed_from_chat: "Im Feed posten",
+    feed_reply_to: "Kommentar zu einem Beitrag von {name}",
+    feed_react: "Reagieren",
+    feed_play_video: "Video abspielen",
+    feed_open_photo: "Foto öffnen",
+    feed_open_contact: "Profil öffnen",
+    feed_open_posts: "Beiträge ansehen",
+    feed_open_chat: "Chat öffnen",
+    feed_shared_label: "Beitrag im Feed",
+    feed_shared_open: "Beitrag ansehen",
+    feed_shared_gone: "Dieser Beitrag ist nicht mehr verfügbar",
+    feed_policy_title: "Wer darf mir folgen",
+    feed_policy_everyone: "Alle",
+    feed_policy_contacts: "Nur meine Kontakte",
+    feed_policy_approve: "Jede Anfrage bestätigen",
+    feed_policy_approve_note: "Anfragen nimmst du am Handy an oder lehnst sie ab (Personen → Follower).",
+    feed_policy_note: "Gilt für neue Anfragen. Wer schon folgt, bleibt; einzeln entfernen unter „Follower“.",
+    feed_policy_approve_here: "Anfragen stehen unter Personen → Follower – dort nimmst du sie an oder lehnst sie ab.",
+    feed_request_wants: "Möchte dir folgen",
+    feed_request_accept: "Annehmen",
+    feed_request_decline: "Ablehnen",
+    feed_request_accepted: "{name} folgt dir jetzt",
+    feed_requests_open: "Personen – offene Folge-Anfragen: {count}",
+    feed_follow_link: "„Folge mir“-Link",
+    feed_follow_link_hint: "Wer diesen Code scannt oder den Link öffnet, fügt dich in MeshUp hinzu und folgt deinem Feed.",
+    feed_follow_link_text: "Folge mir auf MeshUp: {link}",
+    feed_follow_link_copy: "Link kopieren",
+    feed_follow_link_copy_text: "Mit Text kopieren",
+    feed_follow_link_copied: "Link kopiert",
+    feed_follow_link_failed: "Das Handy hat keinen Link geliefert",
+    feed_search_hint: "Beiträge durchsuchen",
+    feed_search_empty: "Keine Beiträge gefunden.",
+    feed_settings: "Feed-Einstellungen",
+    feed_keep_title: "Beiträge anderer behalten",
+    feed_keep_note: "Ältere Beiträge anderer entfernt die App einmal am Tag vom Handy. Deine eigenen bleiben.",
+    feed_keep_days: "{count} Tage",
+    feed_keep_forever: "Für immer",
+    feed_settings_videos: "Videos",
+    feed_autoplay: "Videos automatisch abspielen",
+    feed_autoplay_sub: "Stumm im Beitrag – sobald sie am Handy ganz geladen sind",
+    feed_notify_followers: "Neue Follower",
+    feed_notify_comments: "Kommentare und Antworten",
+    feed_notify_reactions: "Reaktionen",
+    feed_notify_mentions: "Erwähnungen",
+    feed_notify_note: "Diese Schalter gelten für das Handy und für diesen Computer. Ob und wie dieser Computer benachrichtigt, steht unter Einstellungen → Benachrichtigungen.",
+    feed_boost_comment: "Kommentar dazu (optional)",
+    feed_block: "{name} blockieren",
+    feed_block_confirm: "Das Konto kann dir nicht mehr folgen oder schreiben, und seine Beiträge und Kommentare verschwinden hier.",
+    feed_block_action: "Blockieren",
+    feed_blocked_done: "{name} ist blockiert",
+    feed_video_muted: "Läuft stumm – Klick für Ton",
+    feed_draft_saved: "Als Entwurf gespeichert",
+    feed_discard_draft_kept: "Der Text bleibt als Entwurf; die gewählten Fotos bzw. das Video gehen verloren.",
+    feed_poll: "Umfrage",
+    feed_poll_add: "Umfrage hinzufügen",
+    feed_poll_remove: "Umfrage entfernen",
+    feed_poll_hint: "Die Frage ist der Text des Beitrags.",
+    feed_poll_option: "Antwort {n}",
+    feed_poll_option_remove: "Antwort entfernen",
+    feed_poll_option_add: "Antwort hinzufügen",
+    feed_poll_duration: "Laufzeit",
+    feed_poll_1day: "1 Tag",
+    feed_poll_days: "{count} Tage",
+    feed_poll_no_end: "Ohne Ende",
+    feed_poll_ended: "Umfrage beendet",
+    feed_poll_ends: "Endet: {time}",
+    feed_poll_share: "{percent} %",
+    feed_poll_vote: "Für diese Antwort stimmen",
+    feed_poll_unvote: "Deine Stimme – Klick nimmt sie zurück",
+    feed_schedule: "Später posten",
+    feed_schedule_hour: "In 1 Stunde",
+    feed_schedule_tonight: "Heute um 20 Uhr",
+    feed_schedule_tomorrow: "Morgen um 8 Uhr",
+    feed_schedule_day: "In 24 Stunden",
+    feed_schedule_pick: "Datum und Uhrzeit wählen …",
+    feed_schedule_confirm: "Planen",
+    feed_schedule_done: "Beitrag geplant.",
+    feed_schedule_failed: "Der Beitrag konnte nicht geplant werden: {error}",
+    feed_scheduled: "Geplant",
+    feed_scheduled_at: "Wird gepostet: {time}",
+    feed_scheduled_failed: "Nicht gepostet – „Jetzt posten“ versucht es erneut.",
+    feed_scheduled_now: "Jetzt posten",
+    feed_scheduled_posting: "Wird gepostet …",
+    feed_scheduled_photo: "Foto",
+    feed_scheduled_photos: "{count} Fotos",
+    feed_scheduled_video: "Video",
+    feed_scheduled_gif: "GIF",
+    feed_scheduled_delete_confirm: "Diesen geplanten Beitrag löschen?",
+    feed_scheduled_exact_hint: "„Wecker und Erinnerungen“ ist auf dem Handy nicht erlaubt – ein geplanter Beitrag kann bis zu 10 Minuten später rausgehen.",
+    feed_settings_media: "Medien",
+    feed_hq: "Fotos in hoher Qualität",
+    feed_hq_sub: "Fotos reisen dann als eigene Dateien direkt von Gerät zu Gerät – nicht über das Postfach eines Mesh-Nodes. Follower sehen sie erst in voller Qualität, wenn sie dein Gerät (oder jemanden, der sie schon hat) erreichen; bis dahin die Vorschau. Gilt auch für Beiträge von diesem Computer.",
+    feed_hq_pending: "Volle Qualität noch nicht geladen – ein Klick lädt sie am Handy",
+    feed_hq_loading: "Volle Qualität lädt …",
+    feed_hq_unavailable: "Die volle Qualität ist noch nicht verfügbar – es bleibt bei der Vorschau",
+    feed_hq_mark: "HD",
+    feed_hq_size: "HD · {size}",
+    feed_hq_load: "Volle Qualität laden",
+    feed_video_load: "Video laden",
+    feed_video_load_title: "Video laden und in der Karte abspielen",
+    feed_load_percent: "{percent} %",
+    feed_poll_multi: "Mehrfachauswahl",
+    feed_poll_multi_sub: "Es dürfen mehrere Antworten gewählt werden.",
+    feed_poll_multi_label: "Umfrage · Mehrfachauswahl",
+    feed_poll_voters_n: { one: "{count} Person hat abgestimmt", other: "{count} Personen haben abgestimmt" },
+    feed_poll_votes_view: "Stimmen ansehen",
+    feed_poll_votes_option: "{option} · {count}",
+    feed_poll_no_votes: "Noch keine Stimmen",
+    feed_poll_end: "Umfrage beenden",
+    feed_poll_end_title: "Umfrage beenden?",
+    feed_poll_end_text: "Der Stand jetzt wird zum Endstand. Danach kann niemand mehr abstimmen oder seine Stimme ändern.",
+    feed_scheduled_edit: "Geplanten Beitrag bearbeiten",
+    feed_scheduled_retime: "Zeitpunkt ändern",
+    feed_scheduled_saved: "Geplanter Beitrag gespeichert.",
+    feed_scheduled_save_failed: "Der geplante Beitrag konnte nicht gespeichert werden: {error}",
+    feed_scheduled_discard: "Änderungen verwerfen?",
+    feed_scheduled_overdue: "Der Zeitpunkt ist vorbei – „Speichern“ fragt nach einem neuen.",
+    feed_scheduled_media_kept: "Bleibt wie geplant – die Kopie liegt auf dem Handy.",
+    feed_scheduled_media_remove: "Fotos bzw. Video entfernen",
+    feed_scheduled_media_replaced: "Die neuen Dateien ersetzen die geplanten Fotos bzw. das Video.",
+    feed_reply: "Antworten",
+    feed_replying_to: "Antwort an {name}",
+    feed_mute: "Beiträge von {name} ausblenden",
+    feed_muted_done: "Beiträge im Feed ausgeblendet",
+    feed_muted_title: "Ausgeblendete",
+    feed_muted_empty: "Du hast niemanden ausgeblendet.",
+    feed_unmute: "Einblenden",
+    feed_mute_long: "Beiträge in meinem Feed ausblenden",
+    feed_unmute_long: "Beiträge wieder in meinem Feed zeigen",
+    feed_tag_empty: "Keine Beiträge mit diesem Hashtag.",
+    feed_tags: "Hashtags",
+    feed_load_more: "Mehr laden",
+    feed_loading: "Lädt …"
   };
   const system = String(navigator.language || "en");
   const lang = /^de(-|$)/i.test(system) ? "de" : "en";
@@ -9518,7 +10033,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
-  const API_LEVEL = 61;
+  const API_LEVEL = 66;
   const NEEDED = 3;
   const UPDATE_URL = "https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly";
   const LEVEL_2 = "around upload sendMedia sendVoice poll vote edit delete forward retry info votes reactors typing chatSet clearChat deleteChat chatInfo contacts startChat block createGroup group fileInfo fileChunk download search stories storyMedia storySeen storyReply storyPost storyDelete storyViews";
@@ -9554,6 +10069,7 @@
   const LEVEL_52 = "joinInvite";
   const LEVEL_53 = "chatListOrder";
   const LEVEL_54 = "chatFilterOrder chatFilterHide";
+  const LEVEL_62 = "feed feedMedia";
   const REQUEST_LEVEL = Object.freeze(
     Object.fromEntries([
       ...LEVEL_2.split(" ").map((t) => [t, 2]),
@@ -9588,7 +10104,8 @@
       ...LEVEL_46.split(" ").map((t) => [t, 46]),
       ...LEVEL_52.split(" ").map((t) => [t, 52]),
       ...LEVEL_53.split(" ").map((t) => [t, 53]),
-      ...LEVEL_54.split(" ").map((t) => [t, 54])
+      ...LEVEL_54.split(" ").map((t) => [t, 54]),
+      ...LEVEL_62.split(" ").map((t) => [t, 62])
     ])
   );
   const FEATURE_LEVEL = Object.freeze({
@@ -9715,7 +10232,52 @@
     // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
     netModerators: 60,
     // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
-    storyTextScale: 61
+    storyTextScale: 61,
+    // Feed: Leiste „Feed“ (Zeitleiste, Beiträge, Kommentare, Personen), Karte „Beitrag im Feed“ im Chat („feed“, „feedMedia“).
+    feed: 62,
+    // Feed, Stufe 63 – keine neue Anfrage, nur Aktionen und Felder von „feed“: eigenen Beitrag bzw. Kommentar bearbeiten (edit),
+    feedEdit: 63,
+    // Follower erwähnen (mentionable, mentions an send),
+    feedMentions: 63,
+    // GIF-Dateien unverändert posten (sonst macht das Handy ein Foto daraus),
+    feedGif: 63,
+    // Video vor dem Posten zuschneiden (trimStartMs/trimEndMs an send),
+    feedTrim: 63,
+    // Benachrichtigungen des Feeds (Ereignis „feedNotice“).
+    feedNotices: 63,
+    // Feed, Stufe 64 – wieder nur Aktionen und Felder von „feed“: Folge-Anfragen annehmen bzw. ablehnen (answerRequest, requests),
+    feedRequests: 64,
+    // „Folge mir“-Link mit QR-Code (followLink),
+    feedFollowLink: 64,
+    // Suche im Text der Zeitleiste (query an timeline),
+    feedSearch: 64,
+    // Einstellungen des Feeds am Handy (prefs, setPrefs),
+    feedSettings: 64,
+    // Im Feed teilen mit eigenem Text (comment an boost und am Beitrag),
+    feedBoostComment: 64,
+    // der Entwurf des Handys für einen neuen Beitrag (draft, saveDraft),
+    feedDraft: 64,
+    // Konto am Beitrag blockieren (block),
+    feedBlock: 64,
+    // fertig geladene Videos laufen stumm in der Karte (ready/size am Video, autoplay).
+    feedInlineVideo: 64,
+    // Feed, Stufe 65 – Umfragen: anzeigen, abstimmen (vote) und beim Verfassen anlegen (poll an send),
+    feedPolls: 65,
+    // geplante Beiträge: „Später posten“ (schedule) und die Liste „Geplant“ im eigenen Feed (scheduled, cancelScheduled, postScheduled),
+    feedSchedule: 65,
+    // Fotos in hoher Qualität: der Schalter (hqPhotos an prefs/setPrefs) und die volle Datei je Foto (full, photo an den Datei-Anfragen).
+    feedHqPhotos: 65,
+    // Feed, Stufe 66 – Umfragen mit Mehrfachauswahl: mehrere Antworten wählen (options an vote; multi, myVotes, voters am
+    // Beitrag) und beim Verfassen bzw. Planen der Schalter „Mehrfachauswahl“ (multi an poll),
+    feedPollMulti: 66,
+    // die eigene Umfrage vorzeitig beenden (endPoll; closedAt und own am Beitrag),
+    feedPollEnd: 66,
+    // „Stimmen ansehen“ an der eigenen Umfrage (voters),
+    feedPollVoters: 66,
+    // geplante Beiträge bearbeiten (editScheduled; pollMulti, mentions, trimStartMs/trimEndMs am geplanten Beitrag),
+    feedScheduleEdit: 66,
+    // das Ereignis „feed“ meldet auch fertig geladene Dateien – die Karte muss nicht mehr selbst nachfragen.
+    feedFileReady: 66
   });
   function levelOf(hello) {
     const api = Number(hello?.api);
@@ -9814,7 +10376,7 @@ const MeshLazy = (() => {
   else root.MeshSessionPush = api.attach(root.meshup);
 })(globalThis, () => {
   const WAIT_MS = 2500;
-  const PUSHED = /* @__PURE__ */ new Set(["chats", "calls", "liveMap", "sos", "netLogins", "chatLists", "communityInvites"]);
+  const PUSHED = /* @__PURE__ */ new Set(["chats", "calls", "liveMap", "sos", "netLogins", "chatLists", "communityInvites", "feed"]);
   class SessionPush {
     constructor({ waitMs = WAIT_MS, timers = globalThis } = {}) {
       this.waitMs = waitMs;
@@ -11824,6 +12386,555 @@ function communityInfoParts(c, info) {
 }
 
 
+// ---- src/renderer/feedlogic.js ----
+"use strict";
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MeshFeed = api;
+})(globalThis, () => {
+  const SHARE_PREFIX = "https://meshup.3xd.eu/p/";
+  const MAX_TEXT = 2e3;
+  const MAX_IMAGES = 4;
+  const MAX_MENTIONS = 20;
+  const MAX_VIDEO_MS = 3 * 6e4;
+  const DEFAULT_REACTION = "❤️";
+  const PAGE = 30;
+  const MAX_PAGE = 100;
+  const KEY = /^[0-9a-f]{64}$/;
+  const ID = /^[A-Za-z0-9-]{1,64}$/;
+  const TAG = /(?<![\p{L}\p{N}_#])#([\p{L}\p{N}_]{2,50})/gu;
+  const LINK = /https?:\/\/[^\s<>"]+/g;
+  const validKey = (key) => typeof key === "string" && KEY.test(key);
+  const validId = (id) => typeof id === "string" && ID.test(id);
+  function shareUrl(author, id) {
+    return `${SHARE_PREFIX}${author}/${id}`;
+  }
+  function parseShareUrl(url) {
+    if (typeof url !== "string" || !url.startsWith(SHARE_PREFIX)) return null;
+    const parts = url.slice(SHARE_PREFIX.length).split("?")[0].split("#")[0].split("/");
+    if (parts.length !== 2 || !validKey(parts[0]) || !validId(parts[1])) return null;
+    return { author: parts[0], id: parts[1] };
+  }
+  function shareOf(m) {
+    if (!m || m.deleted) return null;
+    const text = String(m.text || "").trim();
+    const fromText = parseShareUrl(text);
+    const ref = parseShareUrl(m.link?.url || "") || fromText;
+    if (!ref) return null;
+    return { ...ref, onlyLink: !!fromText || text === "" };
+  }
+  function isShareText(text) {
+    return !!parseShareUrl(String(text || "").trim());
+  }
+  function tagRanges(text) {
+    return [...String(text || "").matchAll(TAG)].map((m) => ({ start: m.index, end: m.index + m[0].length, tag: m[1].toLowerCase() }));
+  }
+  function tags(text) {
+    return [...new Set(tagRanges(text).map((r) => r.tag))];
+  }
+  function mentionRanges(text, mentions) {
+    const s = String(text || "");
+    const out = [];
+    for (const m of [...Array.isArray(mentions) ? mentions : []].filter(Boolean).sort((a, b) => a.start - b.start)) {
+      if (typeof m.id !== "string" || !m.id || !Number.isInteger(m.start) || !Number.isInteger(m.length)) continue;
+      if (m.start < 0 || m.length < 2 || m.start + m.length > s.length || s[m.start] !== "@") continue;
+      if (out.length && m.start < out[out.length - 1].end) continue;
+      out.push({ start: m.start, end: m.start + m.length, mention: m.id });
+      if (out.length >= MAX_MENTIONS) break;
+    }
+    return out;
+  }
+  function textParts(text, mentions = null) {
+    const s = String(text || "");
+    const people = mentionRanges(s, mentions);
+    const covered = (r, list) => list.some((l) => r.start < l.end && r.end > l.start);
+    const links = [...s.matchAll(LINK)].map((m) => {
+      const url = m[0].replace(/[.,;:!?)]+$/, "");
+      return { start: m.index, end: m.index + url.length, url };
+    }).filter((r) => !covered(r, people));
+    const hash = tagRanges(s).filter((r) => !links.some((l) => r.start >= l.start && r.start < l.end) && !covered(r, people));
+    const out = [];
+    let last = 0;
+    for (const r of [...links, ...hash, ...people].sort((a, b) => a.start - b.start)) {
+      if (r.start < last) continue;
+      if (r.start > last) out.push({ text: s.slice(last, r.start) });
+      const part = s.slice(r.start, r.end);
+      out.push(r.url ? { text: part, url: r.url } : r.mention ? { text: part, mention: r.mention } : { text: part, tag: r.tag });
+      last = r.end;
+    }
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  }
+  function tagChips(top, selected) {
+    return [.../* @__PURE__ */ new Set([...selected ? [selected] : [], ...top || []])];
+  }
+  const keyOf = (p) => `${p.author}/${p.id}`;
+  function target(p) {
+    return p.boost ? { author: p.boost.author, id: p.boost.id } : { author: p.author, id: p.id };
+  }
+  function head(p) {
+    if (p.boost) return { key: p.boost.author, name: p.boost.name, avatarId: p.boost.avatarId ?? null, at: p.boost.at, contact: !!p.boost.contact };
+    return { key: p.author, name: p.name, avatarId: p.avatarId ?? null, at: p.at, contact: !!p.contact };
+  }
+  function reactionChips(p) {
+    const list = (p.reactions || []).filter((r) => r && r.count > 0);
+    if (!list.length || list.length === 1 && list[0].emoji === DEFAULT_REACTION) return [];
+    return list.map((r) => ({ emoji: r.emoji, count: r.count, mine: r.emoji === p.myReaction }));
+  }
+  function toggleReaction(p, emoji) {
+    return emoji === p.myReaction ? null : emoji;
+  }
+  function heartReaction(p) {
+    return p.myReaction ? null : DEFAULT_REACTION;
+  }
+  function withReaction(p, emoji) {
+    const counts = new Map((p.reactions || []).map((r) => [r.emoji, r.count]));
+    if (p.myReaction) counts.set(p.myReaction, (counts.get(p.myReaction) || 0) - 1);
+    if (emoji) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+    const reactions = [...counts].filter(([, n]) => n > 0).map(([e, count]) => ({ emoji: e, count }));
+    return { ...p, reactions, likes: reactions.reduce((n, r) => n + r.count, 0), myReaction: emoji || null };
+  }
+  function gridKind(count) {
+    return ["none", "one", "two", "three", "four"][Math.max(0, Math.min(4, count | 0))];
+  }
+  function ratio(w, h, fallback = 1.5) {
+    return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.7, w / h)) : fallback;
+  }
+  function videoTime(ms) {
+    const sec = Math.floor((Number(ms) || 0) / 1e3);
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  }
+  function fileRef(p) {
+    return { feed: keyOf(p) };
+  }
+  function followState(person) {
+    return person?.following === 2 ? "following" : person?.following === 1 ? "requested" : "none";
+  }
+  function quoteOf(reply, replies) {
+    if (!reply?.quote) return null;
+    const q = (replies || []).find((r) => r.id === reply.quote.id && r.author === reply.quote.author);
+    return { name: q?.name || reply.quote.name || "", text: q ? q.text || "" : null };
+  }
+  function cursorOf(posts) {
+    const last = posts?.[posts.length - 1];
+    return last ? { beforeAt: last.at, beforeId: last.id } : {};
+  }
+  function mergePage(old, page) {
+    const seen = new Set((old || []).map(keyOf));
+    return [...old || [], ...(page || []).filter((p) => !seen.has(keyOf(p)))];
+  }
+  function refreshLimit(loaded) {
+    return Math.min(MAX_PAGE, Math.max(PAGE, loaded | 0));
+  }
+  function canPost(text, images, video) {
+    const body = String(text || "").trim();
+    if (body.length > MAX_TEXT || (images || 0) > MAX_IMAGES) return false;
+    return body.length > 0 || (images || 0) > 0 || !!video;
+  }
+  function pickMedia(have, files, allowVideo = true, allowGif = false) {
+    const list = files || [];
+    const video = allowVideo ? list.find((f) => /^video\//.test(f.mime || "") || allowGif && isGif(f.mime)) : null;
+    if (video) return { images: [], video, dropped: list.length - 1 };
+    const photos = list.filter((f) => /^image\//.test(f.mime || ""));
+    if (!photos.length) return { images: have?.images || [], video: have?.video || null, dropped: list.length };
+    const all = [...have?.images || [], ...photos];
+    return { images: all.slice(0, MAX_IMAGES), video: null, dropped: list.length - photos.length + Math.max(0, all.length - MAX_IMAGES) };
+  }
+  function fromChat(parts, kindOf, textKind = 0) {
+    const list = (parts || []).filter(Boolean);
+    if (!list.length) return null;
+    const kinds = list.map((m2) => kindOf(m2));
+    if (kinds.every(Boolean)) {
+      const photos = kinds.every((k) => k === "image");
+      if (!(photos && list.length <= MAX_IMAGES) && list.length !== 1) return null;
+      const caption = list.find((m2) => String(m2.text || "").trim())?.text || "";
+      return { media: list, video: !photos, text: String(caption).slice(0, MAX_TEXT) };
+    }
+    const m = list.length === 1 ? list[0] : null;
+    if (!m || m.deleted || m.viewOnce || m.kind !== textKind || !String(m.text || "").trim()) return null;
+    return { text: String(m.text).slice(0, MAX_TEXT) };
+  }
+  function isGif(mime) {
+    return String(mime || "").split(";")[0].trim().toLowerCase() === "image/gif";
+  }
+  function mediaKind(p) {
+    if (p?.gif) return "gif";
+    if (p?.video) return "video";
+    return p?.images?.length ? "images" : null;
+  }
+  function canEdit(p) {
+    return !!p?.canEdit && !!p.mine && !p.boost;
+  }
+  function canSaveEdit(p, text, mentions = null) {
+    const body = String(text || "").trim();
+    if (body.length > MAX_TEXT) return false;
+    const ids = (list, s) => JSON.stringify(mentionRanges(s, list).map((m) => [m.mention, m.start, m.end]));
+    const same = body === String(p?.text || "").trim() && (mentions == null || ids(mentions, body) === ids(p?.mentions, body));
+    if (same) return false;
+    return body.length > 0 || !!mediaKind(p);
+  }
+  function trimFields(range) {
+    const s = Number(range?.startMs);
+    const e = Number(range?.endMs);
+    if (!range || !Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s || e - s > MAX_VIDEO_MS) return {};
+    return { trimStartMs: Math.round(s), trimEndMs: Math.round(e) };
+  }
+  function mentionPeople(people) {
+    return (people || []).filter((p) => p && validKey(p.key) && !p.mine).map((p) => ({ id: p.key, mentionName: p.name, name: p.name, detail: null, avatarId: p.avatarId ?? null, me: false }));
+  }
+  function freshCount(n) {
+    return Math.max(0, Math.floor(Number(n) || 0));
+  }
+  const NOTICE_KINDS = Object.freeze(["follow", "request", "comment", "answer", "reaction", "mention"]);
+  function notice(m, preview = true) {
+    if (!m || !NOTICE_KINDS.includes(m.kind) || !validKey(m.key)) return null;
+    const post = validKey(m.author) && validId(m.post) ? { author: m.author, id: m.post } : null;
+    const text = typeof m.text === "string" ? m.text.trim() : "";
+    const reaction = m.kind === "reaction";
+    const others = reaction ? freshCount(m.others) : 0;
+    return {
+      title: others > 0 ? "feed_notice_reaction_more" : `feed_notice_${m.kind}`,
+      params: { name: String(m.name || "").trim() || "?", emoji: reaction ? text || DEFAULT_REACTION : "", count: others },
+      body: preview && !reaction && m.kind !== "follow" && m.kind !== "request" ? text.slice(0, 200) : "",
+      target: post || { key: m.key },
+      tag: `feed:${m.kind}:${post ? post.id : m.key}`
+    };
+  }
+  function noticeTarget(v) {
+    if (validKey(v?.author) && validId(v?.id)) return { author: v.author, id: v.id };
+    return validKey(v?.key) ? { key: v.key } : null;
+  }
+  const MAX_QUERY = 100;
+  const VIDEO_INLINE_MAX = 20 * 1024 * 1024;
+  const KEEP_CHOICES = Object.freeze([30, 90, 365, 0]);
+  const PREF_FLAGS = Object.freeze(["autoplayVideos", "notifyFollowers", "notifyComments", "notifyReactions", "notifyMentions"]);
+  const POLICIES = Object.freeze(["everyone", "contacts", "approve"]);
+  function searchQuery(text) {
+    const q = String(text ?? "").trim().slice(0, MAX_QUERY);
+    return q || null;
+  }
+  function requestsOf(view) {
+    return (Array.isArray(view?.requests) ? view.requests : []).filter((p) => p && validKey(p.key) && !p.follower).sort((a, b) => (Number(b.requestAt) || 0) - (Number(a.requestAt) || 0));
+  }
+  function followersWithoutRequests(view) {
+    const open = new Set(requestsOf(view).map((p) => p.key));
+    return (view?.followers || []).filter((p) => !open.has(p.key));
+  }
+  function inlineVideo(p, autoplay, max = VIDEO_INLINE_MAX) {
+    const v = p?.video;
+    if (!v || p.gif || autoplay !== true || v.ready !== true) return false;
+    const size = Number(v.size) || 0;
+    return size > 0 && size <= max;
+  }
+  function boostFields(comment) {
+    const text = String(comment ?? "").trim().slice(0, MAX_TEXT);
+    return text ? { comment: text } : {};
+  }
+  function draftText(text) {
+    const s = String(text ?? "").slice(0, MAX_TEXT);
+    return s.trim() ? s : "";
+  }
+  function prefsOf(r) {
+    const p = r?.prefs || {};
+    const choices = (Array.isArray(r?.keepChoices) ? r.keepChoices : []).filter((d) => Number.isInteger(d) && d >= 0);
+    const keepChoices = choices.length ? choices : [...KEEP_CHOICES];
+    const out = { keepDays: keepChoices.includes(p.keepDays) ? p.keepDays : 90, keepChoices, policy: POLICIES.includes(r?.policy) ? r.policy : "everyone" };
+    for (const f of PREF_FLAGS) out[f] = p[f] !== false;
+    out.hqPhotos = p.hqPhotos === true;
+    return out;
+  }
+  function prefsPatch(field, value, choices = KEEP_CHOICES) {
+    if (field === "keepDays") return choices.includes(value) ? { keepDays: value } : null;
+    return (PREF_FLAGS.includes(field) || field === "hqPhotos") && typeof value === "boolean" ? { [field]: value } : null;
+  }
+  function followLink(link) {
+    const s = String(link ?? "").trim();
+    return /^meshup:\/\/add\?[A-Za-z0-9_\-%.~=&+]+$/.test(s) && /[?&]f=1(&|$)/.test(s) ? s : null;
+  }
+  const POLL_MIN = 2;
+  const POLL_MAX = 6;
+  const POLL_OPTION_MAX = 80;
+  const POLL_DAYS = Object.freeze([1, 3, 7, 0]);
+  const POLL_DEFAULT_DAYS = 1;
+  function pollOf(p, now = Date.now()) {
+    const raw = p?.poll;
+    const options = (Array.isArray(raw?.options) ? raw.options : []).filter((o) => typeof o === "string" && o);
+    if (options.length < POLL_MIN || options.length > POLL_MAX) return null;
+    const counts = options.map((_, i) => Math.max(0, Math.floor(Number(raw.counts?.[i]) || 0)));
+    const endsAt = Math.max(0, Number(raw.endsAt) || 0);
+    const closedAt = Math.max(0, Number(raw.closedAt) || 0);
+    const multi = raw.multi === true;
+    const valid = (i) => Number.isInteger(i) && i >= 0 && i < options.length;
+    const listed = Array.isArray(raw.myVotes) ? raw.myVotes.filter(valid) : valid(raw.myVote) ? [raw.myVote] : [];
+    const chosen = [...new Set(listed)].sort((a, b) => a - b);
+    const myVotes = multi ? chosen : chosen.slice(0, 1);
+    const total = counts.reduce((a, b) => a + b, 0);
+    const voters = multi ? Math.max(Math.floor(Number(raw.voters) || 0), ...counts) : total;
+    return {
+      options,
+      counts,
+      total,
+      myVote: myVotes.length ? myVotes[0] : -1,
+      endsAt,
+      ended: raw.ended === true || closedAt > 0 || endsAt > 0 && endsAt <= now,
+      multi,
+      myVotes,
+      voters,
+      closedAt,
+      own: raw.own === true
+    };
+  }
+  function pollRows(poll) {
+    if (!poll) return [];
+    const base = poll.multi ? poll.voters : poll.total;
+    const mine = poll.myVotes || (poll.myVote >= 0 ? [poll.myVote] : []);
+    return poll.options.map((text, i) => ({ text, count: poll.counts[i], percent: base > 0 ? Math.min(100, Math.round(poll.counts[i] / base * 100)) : 0, mine: mine.includes(i) }));
+  }
+  function voteChoice(poll, index) {
+    if (!poll || poll.ended || !Number.isInteger(index) || index < 0 || index >= poll.options.length) return void 0;
+    return index === poll.myVote ? null : index;
+  }
+  function voteNext(poll, index) {
+    if (!poll || poll.ended || !Number.isInteger(index) || index < 0 || index >= poll.options.length) return void 0;
+    const mine = poll.myVotes || (poll.myVote >= 0 ? [poll.myVote] : []);
+    if (!poll.multi) return mine.length === 1 && mine[0] === index ? [] : [index];
+    return (mine.includes(index) ? mine.filter((i) => i !== index) : [...mine, index]).sort((a, b) => a - b);
+  }
+  function voteFields(list, multi) {
+    const chosen = (Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i) && i >= 0 && i < POLL_MAX);
+    return multi ? { options: chosen } : { option: chosen.length ? chosen[0] : null };
+  }
+  function withVotes(p, list, now = Date.now()) {
+    const poll = pollOf(p, now);
+    if (!poll) return p;
+    const chosen = [...new Set((Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i) && i >= 0 && i < poll.options.length))].sort((a, b) => a - b);
+    const next = poll.multi ? chosen : chosen.slice(0, 1);
+    const counts = poll.counts.map((c, i) => Math.max(0, c - (poll.myVotes.includes(i) ? 1 : 0) + (next.includes(i) ? 1 : 0)));
+    const voters = Math.max(0, poll.voters - (poll.myVotes.length ? 1 : 0) + (next.length ? 1 : 0));
+    return { ...p, poll: { ...p.poll, options: poll.options, counts, total: counts.reduce((a, b) => a + b, 0), myVote: next.length ? next[0] : -1, myVotes: next, voters } };
+  }
+  function withVote(p, option, now = Date.now()) {
+    return withVotes(p, option == null ? [] : [option], now);
+  }
+  function votersOf(r) {
+    const groups = (Array.isArray(r?.options) ? r.options : []).map((o) => ({
+      text: typeof o?.text === "string" ? o.text : "",
+      people: (Array.isArray(o?.voters) ? o.voters : []).filter((v) => v && validKey(v.key)).map((v) => ({ key: v.key, name: String(v.name || "").trim() || "?", avatarId: v.avatarId ?? null }))
+    })).filter((g) => g.text && g.people.length);
+    const seen = new Set(groups.flatMap((g) => g.people.map((v) => v.key)));
+    return { groups, voters: Math.max(seen.size, Math.floor(Number(r?.voters) || 0)) };
+  }
+  function pollOptions(list) {
+    const clean = (Array.isArray(list) ? list : []).map((o) => String(o ?? "").replace(/[\r\n]/g, " ").trim().slice(0, POLL_OPTION_MAX).trim()).filter(Boolean);
+    return clean.length >= POLL_MIN && clean.length <= POLL_MAX ? clean : null;
+  }
+  function pollFields(list, days, multi = false) {
+    const options = pollOptions(list);
+    return options ? { poll: { options, days: POLL_DAYS.includes(days) ? days : 0, ...multi === true ? { multi: true } : {} } } : {};
+  }
+  function canPostPoll(text, list) {
+    const body = String(text || "").trim();
+    return body.length > 0 && body.length <= MAX_TEXT && !!pollOptions(list);
+  }
+  const SCHEDULE_MAX_AHEAD_MS = 366 * 24 * 36e5;
+  function validScheduleTime(at, now = Date.now()) {
+    return Number.isFinite(at) && at > now && at - now <= SCHEDULE_MAX_AHEAD_MS;
+  }
+  function scheduleChoices(now = Date.now()) {
+    const at = (days, hour) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + days);
+      d.setHours(hour, 0, 0, 0);
+      return d.getTime();
+    };
+    return [
+      { key: "hour", at: now + 36e5 },
+      { key: "tonight", at: at(0, 20) },
+      { key: "tomorrow", at: at(1, 8) },
+      { key: "day", at: now + 24 * 36e5 }
+    ].filter((c) => c.at > now);
+  }
+  function scheduledOf(view) {
+    return (Array.isArray(view?.scheduled) ? view.scheduled : []).filter((s) => s && validId(s.id) && Number.isFinite(Number(s.at))).map((s) => ({
+      id: s.id,
+      at: Number(s.at),
+      text: typeof s.text === "string" ? s.text : "",
+      images: Math.max(0, Math.min(MAX_IMAGES, Math.floor(Number(s.images) || 0))),
+      video: s.video === true,
+      gif: s.gif === true,
+      poll: (Array.isArray(s.poll) ? s.poll : []).filter((o) => typeof o === "string" && o),
+      thumbId: typeof s.thumbId === "string" && s.thumbId ? s.thumbId : null,
+      failed: s.failed === true,
+      // Stufe 66 – zum Bearbeiten: Laufzeit und Mehrfachauswahl der Umfrage, Erwähnungen im Text, Ausschnitt des Videos.
+      pollDays: POLL_DAYS.includes(s.pollDays) ? s.pollDays : 0,
+      pollMulti: s.pollMulti === true,
+      mentions: (Array.isArray(s.mentions) ? s.mentions : []).filter((m) => m && validKey(m.id) && Number.isInteger(m.start) && Number.isInteger(m.length)).map((m) => ({ id: m.id, start: m.start, length: m.length })),
+      trim: Number.isFinite(s.trimStartMs) && Number.isFinite(s.trimEndMs) && s.trimEndMs > s.trimStartMs ? { startMs: s.trimStartMs, endMs: s.trimEndMs } : null
+    })).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  }
+  function scheduledParts(s) {
+    const out = [];
+    if (s?.video) out.push({ kind: "video", count: 1 });
+    else if (s?.gif) out.push({ kind: "gif", count: 1 });
+    else if (s?.images > 0) out.push({ kind: s.images === 1 ? "photo" : "photos", count: s.images });
+    if (s?.poll?.length) out.push({ kind: "poll", count: s.poll.length });
+    return out;
+  }
+  function scheduledHasMedia(s) {
+    return !!s && (s.images > 0 || s.video === true || s.gif === true);
+  }
+  function scheduledDraft(s) {
+    return {
+      text: String(s?.text || "").slice(0, MAX_TEXT),
+      mentions: Array.isArray(s?.mentions) ? s.mentions.map((m) => ({ id: m.id, start: m.start, length: m.length })) : [],
+      poll: s?.poll?.length ? { options: [...s.poll], days: POLL_DAYS.includes(s.pollDays) ? s.pollDays : 0, multi: s.pollMulti === true } : null,
+      at: Number(s?.at) || 0,
+      kept: scheduledHasMedia(s)
+    };
+  }
+  function editScheduledFields(id, kept) {
+    return { scheduled: id, media: kept ? "keep" : "none" };
+  }
+  function photoMode(img, wanted = false, max = PHOTO_INLINE_MAX) {
+    const f = fullPhoto(img);
+    if (!f) return "none";
+    if (!f.ready) return "pending";
+    return wanted || f.size <= max ? "auto" : "click";
+  }
+  function videoMode(p, autoplay, wanted = false, max = VIDEO_INLINE_MAX) {
+    const v = p?.video;
+    if (!v || p.gif || autoplay !== true || v.ready !== true) return "none";
+    if (wanted || inlineVideo(p, autoplay, max)) return "auto";
+    return "click";
+  }
+  function transferKey(ref) {
+    if (typeof ref?.feed !== "string" || !ref.feed) return null;
+    return Number.isInteger(ref.photo) ? `${ref.feed}#${ref.photo}` : ref.feed;
+  }
+  function transferPercent(ev) {
+    const total = Number(ev?.total) || 0;
+    if (!(total > 0)) return null;
+    return Math.max(0, Math.min(100, Math.round((Number(ev.received) || 0) / total * 100)));
+  }
+  function fullPhoto(img) {
+    const f = img?.full;
+    return f && typeof f === "object" ? { ready: f.ready === true, size: Math.max(0, Number(f.size) || 0) } : null;
+  }
+  function photoRef(p, index) {
+    return { feed: keyOf(p), photo: index };
+  }
+  const PHOTO_INLINE_MAX = 8 * 1024 * 1024;
+  function inlinePhoto(img, max = PHOTO_INLINE_MAX) {
+    const f = fullPhoto(img);
+    return !!f && f.ready && f.size <= max;
+  }
+  function photoPending(img) {
+    const f = fullPhoto(img);
+    return !!f && !f.ready;
+  }
+  function deleteKind(p) {
+    if (!p?.canDelete && !p?.mine) return null;
+    return p.mine ? "own" : "comment";
+  }
+  return Object.freeze({
+    fromChat,
+    deleteKind,
+    SHARE_PREFIX,
+    MAX_TEXT,
+    MAX_IMAGES,
+    DEFAULT_REACTION,
+    PAGE,
+    MAX_PAGE,
+    validKey,
+    validId,
+    shareUrl,
+    parseShareUrl,
+    shareOf,
+    isShareText,
+    tagRanges,
+    tags,
+    textParts,
+    tagChips,
+    keyOf,
+    target,
+    head,
+    reactionChips,
+    toggleReaction,
+    heartReaction,
+    withReaction,
+    gridKind,
+    ratio,
+    videoTime,
+    fileRef,
+    followState,
+    quoteOf,
+    cursorOf,
+    mergePage,
+    refreshLimit,
+    canPost,
+    pickMedia,
+    MAX_MENTIONS,
+    MAX_VIDEO_MS,
+    mentionRanges,
+    isGif,
+    mediaKind,
+    canEdit,
+    canSaveEdit,
+    trimFields,
+    mentionPeople,
+    freshCount,
+    notice,
+    noticeTarget,
+    MAX_QUERY,
+    VIDEO_INLINE_MAX,
+    KEEP_CHOICES,
+    searchQuery,
+    requestsOf,
+    followersWithoutRequests,
+    inlineVideo,
+    boostFields,
+    draftText,
+    prefsOf,
+    prefsPatch,
+    followLink,
+    POLL_MIN,
+    POLL_MAX,
+    POLL_OPTION_MAX,
+    POLL_DAYS,
+    POLL_DEFAULT_DAYS,
+    pollOf,
+    pollRows,
+    voteChoice,
+    withVote,
+    voteNext,
+    voteFields,
+    withVotes,
+    votersOf,
+    scheduledHasMedia,
+    scheduledDraft,
+    editScheduledFields,
+    photoMode,
+    videoMode,
+    transferKey,
+    transferPercent,
+    pollOptions,
+    pollFields,
+    canPostPoll,
+    SCHEDULE_MAX_AHEAD_MS,
+    validScheduleTime,
+    scheduleChoices,
+    scheduledOf,
+    scheduledParts,
+    fullPhoto,
+    photoRef,
+    photoPending,
+    PHOTO_INLINE_MAX,
+    inlinePhoto
+  });
+});
+
+
 // ---- src/renderer/links.js ----
 "use strict";
 (() => {
@@ -13638,11 +14749,13 @@ function mentionPeopleNow(chat) {
   const e = mentionPeopleCache.get(chat);
   return e?.people && Date.now() - e.at < MENTION_PEOPLE_MS ? e.people : null;
 }
+const mentionSources = /* @__PURE__ */ new Map();
 function loadMentionPeople(chat) {
   const e = mentionPeopleCache.get(chat);
   if (e?.promise) return e.promise;
-  const promise = api.rpc("chatInfo", { chat }).then((info) => {
-    const people = (info.members || []).filter((m) => m.key).map((m) => ({
+  const source = mentionSources.get(chat);
+  const promise = (source ? source().then((people) => ({ people })) : api.rpc("chatInfo", { chat })).then((info) => {
+    const people = info.people || (info.members || []).filter((m) => m.key).map((m) => ({
       id: m.key,
       mentionName: m.mentionName || m.name,
       name: m.name || m.mentionName,
@@ -13762,7 +14875,7 @@ function updateMentionSuggest(field) {
     return void 0;
   }
   if (s.el && s.field === field && s.query === q.text && s.start === q.start) return void 0;
-  const items = MeshMentions.suggestions(people, q.text, t("mention_all"));
+  const items = MeshMentions.suggestions(people, q.text, t("mention_all")).filter((item) => item.person || !mentionSources.has(chat));
   hideMentionSuggest();
   if (!items.length) return void 0;
   Object.assign(s, { field, items, sel: 0, query: q.text, start: q.start });
@@ -15206,6 +16319,10 @@ function onTransfer(ev) {
     else if (ev.total > 0) setSending(ev.chat, { label: t("uploading"), progress: ev.sent / ev.total });
     return;
   }
+  if (ev.kind === "download" && ev.ref?.feed) {
+    onFeedTransfer(ev);
+    return;
+  }
   if (ev.kind === "download" && ev.ref) {
     const key = refKey(ev.ref);
     if (ev.done) S.downloads.delete(key);
@@ -15328,8 +16445,10 @@ function openViewer(messageId, source = null) {
   const overlay = h("div", { class: "viewer", onclick: (e) => {
     if (e.target === overlay || e.target === body) close();
   } }, h("div", { class: "v-head" }, info, tools), body, prev, next);
+  const pauseCustom = () => body.querySelectorAll("video.v-custom").forEach((v) => v.pause());
   function close() {
     leaveViewerVideo();
+    pauseCustom();
     overlay.remove();
     document.removeEventListener("keydown", onKey, true);
   }
@@ -15363,8 +16482,34 @@ function openViewer(messageId, source = null) {
     current = list[index];
     const m = current;
     leaveViewerVideo();
+    pauseCustom();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
+    if (m.custom) {
+      const c = m.custom;
+      const run = (fn, done) => () => Promise.resolve().then(fn).then(() => done && toast(done)).catch((err) => toast(errorText(err)));
+      setChildren(info, h("b", {}, c.title || ""), c.time ? h("span", {}, chatTime(c.time)) : null);
+      setChildren(
+        tools,
+        c.copy ? h("button", { class: "icon-btn", title: t("copy_image"), onclick: run(c.copy, t("image_copied")) }, icon("copy")) : null,
+        c.save ? h("button", { class: "icon-btn", title: t("save_as"), onclick: run(c.save) }, icon("download")) : null,
+        h("button", { class: "icon-btn", title: t("close"), onclick: close }, icon("close"))
+      );
+      if (c.video) {
+        body.replaceChildren(c.video());
+        return;
+      }
+      if (c.view) {
+        body.replaceChildren(c.view(() => current === m));
+        return;
+      }
+      const img = h("img", { alt: "" });
+      body.replaceChildren(img);
+      c.load().then((url) => {
+        if (current === m) setImageSource(img, url);
+      }).catch(() => body.replaceChildren(h("div", { class: "v-msg" }, t("photo_unavailable"))));
+      return;
+    }
     info.replaceChildren(h("b", {}, senderOf(m)), h("span", {}, fmtTime.format(m.time)));
     const save = h("button", { class: "icon-btn", title: t("save_as"), onclick: () => saveMessageFile(m) }, icon("download"));
     const imageFile = MeshImageFile.showsAsImage(m);
@@ -17628,6 +18773,7 @@ function openMessageMenu(m, anchor, point) {
   }
   const statusKind = sticker ? null : MeshStoryMedia.fromMessage(m);
   if (statusKind) items.push(menuButton(t("post_as_status"), "status", () => messageStatus(m), false, statusKind === "video" ? "storyVideo" : "status"));
+  if (feedFromChat(m)) items.push(menuButton(t("feed_from_chat"), "feed", () => messageFeedPost(m)));
   const album = albumOf(m);
   const parts = album || [m];
   const starrable = parts.filter((x) => x.canStar);
@@ -19434,6 +20580,8 @@ function contactInfoEl(info) {
     ),
     info.about ? infoGroup(null, infoLine("info", info.about, aboutSub(info))) : null,
     mediaGroup(c?.id),
+    // Stufe 62: sein Feed wie im Profil der App – „Folgen“ und die neuesten Beiträge (feed.js).
+    info.blocked ? null : feedInfoGroup(info.key),
     infoGroup(null, c ? muteSwitch(c) : null, infoLine("lock", t("info_encryption"), t("info_encryption_sub")), timerAction(c, info), c ? favoriteAction(c) : null),
     info.groups?.length ? commonGroups(info.groups) : null,
     infoGroup(
@@ -21535,7 +22683,7 @@ function loadStoryMedia(s) {
 
 // ---- src/renderer/nav.js ----
 "use strict";
-const SECTION_OF = { chats: "chats", contacts: "chats", starred: "chats", archived: "chats", listEdit: "chats", status: "status", calls: "calls", communities: "communities", settings: "settings", profile: "profile" };
+const SECTION_OF = { chats: "chats", contacts: "chats", starred: "chats", archived: "chats", listEdit: "chats", status: "status", feed: "feed", calls: "calls", communities: "communities", settings: "settings", profile: "profile" };
 function currentSection() {
   return SECTION_OF[S.sideMode] || "chats";
 }
@@ -21552,6 +22700,9 @@ function refreshRail() {
     lockTitle("status", t("status")),
     lockTitle("callLog", t("calls")),
     lockTitle("communities", t("communities")),
+    lockTitle("feed", t("feed_title")),
+    canUse("feed"),
+    MeshFeed.freshCount(FEED.fresh),
     canUse("status"),
     canUse("callLog"),
     canUse("communities"),
@@ -21591,6 +22742,8 @@ function railItems() {
   return [
     btn("chats", "chat", t("chats"), { badge: unread }),
     btn("status", "status", t("status"), { dot: newStatus, disabled: !st.connected || !canUse("status"), title: lockTitle("status", t("status")) }),
+    // Stufe 62: Feed (feed.js) – wie in der App neben dem Status; Zahl neuer Beiträge seit dem letzten Blick („Feed (3)“).
+    btn("feed", "feed", t("feed_title"), { badge: section !== "feed" ? MeshFeed.freshCount(FEED.fresh) : 0, disabled: !st.connected || !canUse("feed"), title: lockTitle("feed", t("feed_title")) }),
     btn("calls", "call", t("calls"), { badge: missedCalls(), disabled: !st.connected || !canUse("callLog"), title: lockTitle("callLog", t("calls")) }),
     // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
     // Stufe 51: Zahl offener Einladungen zu Communitys (wie am Reiter der App).
@@ -21604,6 +22757,8 @@ function showSection(key) {
   closeFloating();
   if (key === "status") {
     showStatus();
+  } else if (key === "feed") {
+    showFeed();
   } else if (key === "calls") {
     showCalls();
   } else if (key === "communities") {
@@ -21633,6 +22788,7 @@ function sectionWelcome() {
   const section = currentSection();
   const card = (iconName, title, text, lock) => h("div", { class: "welcome section-welcome" }, h("div", {}, h("span", { class: "welcome-icon" }, icon(iconName)), h("h1", {}, title), text ? h("p", {}, text) : null, lock ? h("div", { class: "lock" }, icon("lock"), lock) : null));
   if (section === "calls") return card("call", t("calls_welcome_title"), canUse("calls") ? t("calls_welcome_text") : t("calls_web_off"), t("calls_lock"));
+  if (section === "feed") return card("feed", t("feed_title"), t("feed_welcome_text"), null);
   if (section === "communities") return card("community", t("communities_welcome_title"), t("communities_welcome_text"), null);
   if (section === "settings") return card("settings", t("settings"), t("settings_welcome_text"), null);
   if (section === "profile") return card("person", t("profile"), t("profile_name_hint"), t("welcome_lock"));
@@ -26126,6 +27282,2201 @@ function eventDetails(m) {
 if (typeof module === "object" && module.exports) module.exports = { eventDates, webUrl, birthdayText };
 
 
+// ---- src/renderer/feed.js ----
+"use strict";
+const FEED = {
+  /** Seiten über der Zeitleiste: {kind: 'thread', author, id} | {kind: 'profile', key} | {kind: 'people'} | {kind: 'tag', tag} | {kind: 'settings'}. */
+  stack: [],
+  /** Neue fremde Beiträge seit dem letzten Blick (Punkt an der Leiste). */
+  fresh: 0,
+  /** Gewählter Hashtag-Chip über der Zeitleiste. */
+  tag: null,
+  /** Daten je Seite (Schlüssel feedPageKey) – die Antwort des Handys, dazu sig (zum Vergleichen) und loading/error. */
+  views: /* @__PURE__ */ new Map(),
+  /** Reiter der Personen-Seite: 0 Folge ich, 1 Follower, 2 Kontakte, 3 Ausgeblendete; null = noch nicht gewählt. */
+  peopleTab: null,
+  /** Entwürfe der Kommentare je Beitrag: {text, answering}. */
+  drafts: /* @__PURE__ */ new Map(),
+  /** Nach dem nächsten Zeichnen ans Ende der Kommentare rollen (eigener Kommentar abgeschickt). */
+  scrollEnd: null,
+  /** Läuft gerade „Mehr laden“ (Schlüssel der Seite)? */
+  more: null,
+  /** Stufe 64 – Suche über der Zeitleiste: was im Feld steht (input) und wonach gerade gefragt wird (query). */
+  input: "",
+  query: "",
+  searchTimer: null,
+  /** Stufe 64: „Videos automatisch abspielen“ laut Handy (autoplay an den Antworten) – dann laufen fertige Videos in der Karte. */
+  autoplay: false,
+  /** Stufe 64: Konten, deren Folge-Anfrage gemeldet wurde – ein Klick auf die Benachrichtigung führt zu den Anfragen. */
+  asked: /* @__PURE__ */ new Set()
+};
+const FEED_TIMELINE = Object.freeze({ kind: "timeline" });
+function feedPage() {
+  return FEED.stack[FEED.stack.length - 1] || FEED_TIMELINE;
+}
+function feedPageKey(page) {
+  if (page.kind === "thread") return `thread:${page.author}/${page.id}`;
+  if (page.kind === "profile") return `profile:${page.key}`;
+  if (page.kind === "tag") return `tag:${page.tag}`;
+  if (page.kind === "people") return "people";
+  if (page.kind === "settings") return "settings";
+  return `timeline:${FEED.tag || ""}${FEED.query ? `?${FEED.query}` : ""}`;
+}
+function showFeed() {
+  closeFloating();
+  FEED.stack = [];
+  S.sideMode = "feed";
+  renderSidebar();
+  loadFeedPage();
+}
+function feedPageOpen() {
+  return S.sideMode === "feed" && FEED.stack.length > 0;
+}
+function openFeedPage(page) {
+  closeFloating();
+  const top = feedPage();
+  if (S.sideMode !== "feed" || feedPageKey(top) !== feedPageKey(page)) FEED.stack.push(page);
+  S.sideMode = "feed";
+  renderSidebar();
+  loadFeedPage();
+}
+function closeFeedPage() {
+  if (feedPage().kind === "people" && FEED.peopleTab === 3) {
+    FEED.peopleTab = 0;
+    renderSidebar();
+    return;
+  }
+  FEED.stack.pop();
+  renderSidebar();
+  loadFeedPage();
+}
+function openFeedPost(author, id) {
+  openFeedPage({ kind: "thread", author, id });
+}
+function openFeedProfile(key) {
+  openFeedPage({ kind: "profile", key });
+}
+function openFeedTag(tag) {
+  openFeedPage({ kind: "tag", tag });
+}
+function feedRpc(action, params = {}) {
+  return api.rpc("feed", { action, ...params }).then((r) => {
+    if (typeof r?.autoplay === "boolean") FEED.autoplay = r.autoplay;
+    return r;
+  });
+}
+function onFeedEvent(m) {
+  FEED.fresh = Number(m.new) || 0;
+  if (S.sideMode === "feed") whenShown("feed", () => S.sideMode === "feed" && loadFeedPage({ quiet: true }));
+  else refreshRail();
+  whenShown("feedInfo", refreshFeedInfo);
+}
+function onFeedNotice(m) {
+  if (!canUse("feedNotices")) return;
+  const prefs = notifyPrefs();
+  if (!prefs.messages) return;
+  const n = MeshFeed.notice(m, prefs.preview);
+  if (!n) return;
+  if (m.kind === "request") FEED.asked.add(m.key);
+  if (S.focused && S.sideMode === "feed" && !pageHidden()) return;
+  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null });
+}
+function openFeedTarget(v) {
+  const target = MeshFeed.noticeTarget(v);
+  if (!target || !S.app?.connected || !canUse("feed")) return;
+  if (target.id) openFeedPost(target.author, target.id);
+  else if (FEED.asked.has(target.key) && canUse("feedRequests")) openFeedRequests();
+  else openFeedProfile(target.key);
+}
+function openFeedRequests() {
+  FEED.peopleTab = 1;
+  openFeedPage({ kind: "people" });
+}
+async function loadFeedFresh() {
+  try {
+    FEED.fresh = Number((await feedRpc("timeline", { limit: 1 })).new) || 0;
+    refreshRail();
+  } catch {
+  }
+}
+function feedRequest(page, loaded = 0) {
+  const limit = MeshFeed.refreshLimit(loaded);
+  if (page.kind === "thread") return ["post", { author: page.author, post: page.id }];
+  if (page.kind === "profile") return ["author", { key: page.key, limit }];
+  if (page.kind === "people") return ["people", {}];
+  if (page.kind === "settings") return ["prefs", {}];
+  if (page.kind === "tag") return ["timeline", { tag: page.tag, limit }];
+  return ["timeline", { limit, ...FEED.tag ? { tag: FEED.tag } : {}, ...FEED.query && canUse("feedSearch") ? { query: FEED.query } : {} }];
+}
+async function loadFeedPage({ quiet = false } = {}) {
+  if (!S.app?.connected || !canUse("feed")) return;
+  const page = feedPage();
+  const key = feedPageKey(page);
+  const old = FEED.views.get(key);
+  const [action, params] = feedRequest(page, old?.posts?.length || 0);
+  try {
+    const r = await feedRpc(action, params);
+    const sig = JSON.stringify(r);
+    const changed = sig !== old?.sig;
+    FEED.views.set(key, { ...r, sig, error: null });
+    if (page.kind === "timeline" && S.sideMode === "feed" && !pageHidden()) markFeedSeen(r.new);
+    if (changed && S.sideMode === "feed" && feedPageKey(feedPage()) === key) renderSidebar();
+  } catch (e) {
+    if (!old) {
+      FEED.views.set(key, { error: errorText(e) });
+      if (S.sideMode === "feed" && feedPageKey(feedPage()) === key) renderSidebar();
+    } else if (!quiet) {
+      toast(errorText(e));
+    }
+  }
+}
+function markFeedSeen(count) {
+  if (!(count > 0) && !(FEED.fresh > 0)) return;
+  FEED.fresh = 0;
+  refreshRail();
+  feedRpc("seen").catch(() => {
+  });
+}
+async function loadMoreFeed() {
+  const page = feedPage();
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  if (!view?.more || !view.posts?.length || FEED.more === key) return;
+  FEED.more = key;
+  try {
+    const [action, params] = feedRequest(page);
+    const r = await feedRpc(action, { ...params, limit: MeshFeed.PAGE, ...MeshFeed.cursorOf(view.posts) });
+    const now = FEED.views.get(key);
+    if (now) FEED.views.set(key, { ...now, posts: MeshFeed.mergePage(now.posts, r.posts), more: !!r.more, sig: "" });
+  } catch (e) {
+    toast(errorText(e));
+  } finally {
+    FEED.more = null;
+    if (S.sideMode === "feed" && feedPageKey(feedPage()) === key) renderSidebar();
+  }
+}
+function patchFeedPost(next) {
+  const key = MeshFeed.keyOf(next);
+  const swap = (p) => p && MeshFeed.keyOf(p) === key ? next : p;
+  for (const [k, v] of FEED.views) {
+    if (v.posts) FEED.views.set(k, { ...v, posts: v.posts.map(swap), sig: "" });
+    else if (v.post) FEED.views.set(k, { ...v, post: swap(v.post), replies: (v.replies || []).map(swap), sig: "" });
+  }
+  if (S.sideMode === "feed") renderSidebar();
+}
+function loadFeedImage(id, opts = {}) {
+  return cachedMedia(`feed:${id}`, () => fetchMedia("feedMedia", { image: id }), opts);
+}
+function feedImageInto(box, id) {
+  if (!id) return;
+  lazyImage(box, `feed:${id}`, () => loadFeedImage(id, { urgent: false }), (url) => {
+    const img = h("img", { alt: "" });
+    setImageSource(img, url);
+    box.prepend(img);
+  });
+}
+async function feedImageBytes(id) {
+  await loadFeedImage(id);
+  const blob = MEDIA.cache.peek(`feed:${id}`)?.blob;
+  if (blob) return new Uint8Array(await blob.arrayBuffer());
+  if (api.mediaCachedBytes) return api.mediaCachedBytes("feedMedia", { image: id });
+  throw new Error(t("photo_unavailable"));
+}
+function feedFullKey(p, i) {
+  return `feedfull:${MeshFeed.keyOf(p)}#${i}`;
+}
+function feedFullName(p, i) {
+  return `MeshUp-Feed-${p.id.slice(0, 8)}-${i + 1}.jpg`;
+}
+function feedFullOf(p, i) {
+  return canUse("feedHqPhotos") ? MeshFeed.fullPhoto(p.images?.[i]) : null;
+}
+function loadFeedFull(p, i, urgent = true) {
+  const ref = MeshFeed.photoRef(p, i);
+  const name = feedFullName(p, i);
+  return cachedMedia(
+    feedFullKey(p, i),
+    async () => {
+      if (S.app?.web) {
+        const blob = new Blob([await api.mediaBytes(ref, name)], { type: "image/jpeg" });
+        return { url: URL.createObjectURL(blob), size: blob.size, blob };
+      }
+      return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+    },
+    { urgent }
+  );
+}
+async function feedPhotoBytes(p, i) {
+  if (feedFullOf(p, i) && cachedUrl(feedFullKey(p, i))) return api.mediaBytes(MeshFeed.photoRef(p, i), feedFullName(p, i));
+  return feedImageBytes(p.images[i].id);
+}
+const FEED_FULL_TRIES = 40;
+const FEED_WANTED = /* @__PURE__ */ new Set();
+const FEED_WAITING = /* @__PURE__ */ new Map();
+function feedLoadBusy(button, busy) {
+  button.classList.toggle("loading", busy);
+  button.setAttribute("aria-busy", String(busy));
+  if (!busy) setChildren(button.querySelector(".feed-load-pct"));
+}
+function feedLoadButton({ dl, label, title, busy = false, onClick }) {
+  const button = h(
+    "button",
+    { class: "feed-load", type: "button", title, "aria-label": title, "data-feed-dl": dl || "" },
+    h("span", { class: "feed-load-icon" }, icon("download")),
+    h("span", { class: "spinner small" }),
+    h("span", { class: "feed-load-label" }, label),
+    h("span", { class: "feed-load-pct" })
+  );
+  button.onclick = (e) => {
+    e.stopPropagation();
+    if (button.classList.contains("loading")) return;
+    feedLoadBusy(button, true);
+    onClick(button);
+  };
+  if (busy) feedLoadBusy(button, true);
+  return button;
+}
+function onFeedTransfer(ev) {
+  const key = MeshFeed.transferKey(ev.ref);
+  if (!key) return;
+  const percent = ev.done ? null : MeshFeed.transferPercent(ev);
+  for (const el of document.querySelectorAll(`.feed-load[data-feed-dl="${CSS.escape(key)}"]`)) {
+    const out = el.querySelector(".feed-load-pct");
+    if (out) out.textContent = percent == null ? "" : t("feed_load_percent", { percent });
+  }
+}
+function feedTileFull(tile, url) {
+  let img = tile.querySelector(":scope > img");
+  if (!img) {
+    img = h("img", { alt: "" });
+    tile.prepend(img);
+  }
+  setImageSource(img, url);
+  tile.dataset.full = "1";
+  delete tile.dataset.pending;
+  tile.parentElement?.querySelector(":scope > .feed-load")?.remove();
+}
+function feedAwaitFull(p, i, retries = 0) {
+  const key = feedFullKey(p, i);
+  if (FEED_WAITING.has(key)) return;
+  FEED_WAITING.set(key, 0);
+  const tiles = () => document.querySelectorAll(`.feed-tile[data-full-key="${CSS.escape(key)}"]`);
+  const attempt = () => {
+    loadFeedFull(p, i).then(
+      (url) => {
+        FEED_WAITING.delete(key);
+        for (const tile of tiles()) feedTileFull(tile, url);
+      },
+      (e) => {
+        const tries = (FEED_WAITING.get(key) || 0) + 1;
+        if (tries <= retries && S.app?.connected) {
+          FEED_WAITING.set(key, tries);
+          setTimeout(attempt, 3e3);
+          return;
+        }
+        FEED_WAITING.delete(key);
+        FEED_WANTED.delete(key);
+        let shown = false;
+        for (const tile of tiles()) {
+          const button = tile.parentElement?.querySelector(":scope > .feed-load");
+          if (button) feedLoadBusy(button, false);
+          shown = true;
+        }
+        if (shown) toast(retries > 0 ? t("feed_hq_unavailable") : errorText(e));
+      }
+    );
+  };
+  attempt();
+}
+function feedPhotoView(p, i, still) {
+  const img = h("img", { alt: "" });
+  const hint = h("div", { class: "feed-hq-loading", hidden: true }, h("span", { class: "spinner small" }), h("span", {}, t("feed_hq_loading")));
+  const wrap = h("div", { class: "feed-photo-view" }, img, hint);
+  const ready = cachedUrl(feedFullKey(p, i));
+  if (ready) {
+    setImageSource(img, ready);
+    wrap.dataset.full = "1";
+    return wrap;
+  }
+  let tries = 0;
+  loadFeedImage(p.images[i].id).then((url) => {
+    if (!wrap.dataset.full && still()) setImageSource(img, url);
+  }).catch(() => {
+  });
+  const load = () => {
+    if (!still() || tries > 0 && !wrap.isConnected) return;
+    loadFeedFull(p, i).then((url) => {
+      hint.hidden = true;
+      if (!still()) return;
+      wrap.dataset.full = "1";
+      setImageSource(img, url);
+    }).catch(() => {
+      if (!still()) return;
+      if (tries++ < FEED_FULL_TRIES) {
+        hint.hidden = false;
+        setTimeout(load, 3e3);
+      } else {
+        setChildren(hint, t("feed_hq_unavailable"));
+      }
+    });
+  };
+  load();
+  return wrap;
+}
+function feedViewerItems(p) {
+  const who = MeshFeed.head(p);
+  return (p.images || []).map((img, i) => ({
+    id: `feed:${img.id}`,
+    custom: {
+      title: who.name,
+      time: who.at,
+      load: () => loadFeedImage(img.id),
+      // Stufe 65: Foto in hoher Qualität – erst die Vorschau, dann die volle Datei (feedPhotoView).
+      ...feedFullOf(p, i) ? { view: (still) => feedPhotoView(p, i, still) } : {},
+      save: async () => api.saveBytes(await feedPhotoBytes(p, i), feedFullName(p, i)),
+      copy: async () => api.copyImage(await pngBytes(await feedPhotoBytes(p, i)))
+    }
+  }));
+}
+function feedPhotoInto(tile, p, i, cell = null) {
+  const img = p.images[i];
+  const full = feedFullOf(p, i);
+  const key = feedFullKey(p, i);
+  const show = (url) => {
+    if (tile.dataset.full) return;
+    let el = tile.querySelector(":scope > img");
+    if (!el) {
+      el = h("img", { alt: "" });
+      tile.prepend(el);
+    }
+    setImageSource(el, url);
+  };
+  const ready = full ? cachedUrl(key) : null;
+  if (ready) {
+    feedTileFull(tile, ready);
+    return;
+  }
+  if (img.id) lazyImage(tile, `feed:${img.id}`, () => loadFeedImage(img.id, { urgent: false }), show);
+  if (!full) return;
+  tile.dataset.fullKey = key;
+  const wanted = FEED_WANTED.has(key);
+  const mode = MeshFeed.photoMode(img, wanted);
+  if (mode === "pending") tile.dataset.pending = "1";
+  if (mode === "auto" && !wanted) {
+    MeshMediaLoad.whenVisible(tile, () => loadFeedFull(p, i, false).then((url) => tile.isConnected && feedTileFull(tile, url), () => {
+    }));
+    return;
+  }
+  if (!cell) return;
+  const retries = full.ready ? 0 : FEED_FULL_TRIES;
+  const title = t(mode === "pending" ? "feed_hq_pending" : "feed_hq_load");
+  const label = full.ready && full.size > 0 ? t("feed_hq_size", { size: bytes(full.size) }) : t("feed_hq_mark");
+  cell.append(
+    feedLoadButton({
+      dl: MeshFeed.transferKey(MeshFeed.photoRef(p, i)),
+      label,
+      title,
+      busy: wanted,
+      onClick: () => {
+        FEED_WANTED.add(key);
+        feedAwaitFull(p, i, retries);
+      }
+    })
+  );
+  if (wanted) feedAwaitFull(p, i, retries);
+}
+function feedVideoView(p) {
+  const wrap = h("div", { class: "feed-video-view" }, h("div", { class: "v-msg" }, h("div", { class: "spinner" })));
+  let tries = 0;
+  const load = () => {
+    api.mediaFile(MeshFeed.fileRef(p), `MeshUp-Feed-${p.id.slice(0, 8)}.mp4`).then(({ url }) => {
+      if (!wrap.isConnected) return;
+      wrap.replaceChildren(h("video", { class: "v-custom", src: url, controls: true, autoplay: true, playsinline: true }));
+    }).catch((e) => {
+      if (!wrap.isConnected) return;
+      if (tries++ < 40) {
+        setChildren(wrap, h("div", { class: "v-msg" }, h("div", { class: "spinner" }), h("div", {}, tries > 1 ? t("feed_video_loading") : "")));
+        setTimeout(() => wrap.isConnected && load(), 3e3);
+        return;
+      }
+      setChildren(wrap, h("div", { class: "v-msg" }, errorText(e)));
+    });
+  };
+  queueMicrotask(load);
+  return wrap;
+}
+function openFeedVideo(p) {
+  const who = MeshFeed.head(p);
+  const item = { id: `feedvideo:${MeshFeed.keyOf(p)}`, custom: { title: who.name, time: who.at, video: () => feedVideoView(p) } };
+  openViewer(item.id, { items: () => [item] });
+}
+function feedImagesEl(p) {
+  const images = (p.images || []).slice(0, MeshFeed.MAX_IMAGES);
+  if (!images.length) return null;
+  const items = feedViewerItems(p);
+  return h(
+    "div",
+    { class: `feed-media grid-${MeshFeed.gridKind(images.length)}` },
+    images.map((img, i) => {
+      const tile = h("button", {
+        class: "feed-tile",
+        type: "button",
+        title: t("feed_open_photo"),
+        "aria-label": t("feed_open_photo"),
+        style: images.length === 1 ? { aspectRatio: String(MeshFeed.ratio(img.w, img.h)) } : null,
+        onclick: (e) => {
+          e.stopPropagation();
+          openViewer(items[i].id, { items: () => items });
+        }
+      });
+      const cell = h("div", { class: "feed-cell" }, tile);
+      feedPhotoInto(tile, p, i, cell);
+      return cell;
+    })
+  );
+}
+function loadFeedVideo(p, urgent = false) {
+  const ref = MeshFeed.fileRef(p);
+  const name = `MeshUp-Feed-${p.id.slice(0, 8)}.mp4`;
+  return cachedMedia(
+    `feedinline:${MeshFeed.keyOf(p)}`,
+    async () => {
+      if (S.app?.web) {
+        const blob = new Blob([await api.mediaBytes(ref, name)], { type: "video/mp4" });
+        return { url: URL.createObjectURL(blob), size: blob.size, blob };
+      }
+      return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+    },
+    { urgent }
+  );
+}
+const feedVideoWatch = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (e.isIntersecting) e.target.play?.().catch(() => {
+    });
+    else e.target.pause?.();
+  }
+}) : null;
+function feedInlineVideo(box, p, cell = null) {
+  if (!canUse("feedInlineVideo")) return;
+  const key = `feedinline:${MeshFeed.keyOf(p)}`;
+  const wanted = FEED_WANTED.has(key);
+  const mode = MeshFeed.videoMode(p, FEED.autoplay, wanted);
+  if (mode === "none") return;
+  const show = (url) => {
+    cell?.querySelector(":scope > .feed-load")?.remove();
+    if (box.dataset.inline) return;
+    const video = h("video", { class: "feed-inline-video", src: url, loop: true, playsinline: true, preload: "auto", "aria-hidden": "true", tabindex: "-1" });
+    video.muted = true;
+    video.defaultMuted = true;
+    video.autoplay = true;
+    video.addEventListener("playing", () => {
+      box.dataset.playing = "1";
+    }, { once: true });
+    video.addEventListener("error", () => {
+      delete box.dataset.inline;
+      delete box.dataset.playing;
+      video.remove();
+    }, { once: true });
+    box.dataset.inline = "1";
+    box.append(video, h("span", { class: "feed-video-muted", title: t("feed_video_muted"), "aria-label": t("feed_video_muted") }, icon("muted")));
+    if (feedVideoWatch) feedVideoWatch.observe(video);
+    else video.play().catch(() => {
+    });
+  };
+  const ready = cachedUrl(key);
+  if (ready) {
+    show(ready);
+    return;
+  }
+  if (mode === "auto" && !wanted) {
+    MeshMediaLoad.whenVisible(box, () => loadFeedVideo(p).then((url) => box.isConnected && show(url), () => {
+    }));
+    return;
+  }
+  if (!cell) return;
+  const size = Number(p.video.size) || 0;
+  let button = null;
+  const start = () => loadFeedVideo(p, true).then(
+    (url) => box.isConnected && show(url),
+    (e) => {
+      FEED_WANTED.delete(key);
+      if (!button.isConnected) return;
+      feedLoadBusy(button, false);
+      toast(errorText(e));
+    }
+  );
+  button = feedLoadButton({
+    dl: MeshFeed.transferKey(MeshFeed.fileRef(p)),
+    label: size > 0 ? bytes(size) : t("feed_video_load"),
+    title: t("feed_video_load_title"),
+    busy: wanted,
+    onClick: () => {
+      FEED_WANTED.add(key);
+      start();
+    }
+  });
+  cell.append(button);
+  if (wanted) start();
+}
+function feedVideoEl(p) {
+  const v = p.video;
+  const box = h(
+    "button",
+    {
+      class: "feed-video",
+      type: "button",
+      title: t("feed_play_video"),
+      "aria-label": t("feed_play_video"),
+      style: { aspectRatio: String(MeshFeed.ratio(v.w, v.h, 16 / 9)) },
+      onclick: (e) => {
+        e.stopPropagation();
+        openFeedVideo(p);
+      }
+    },
+    h("span", { class: "feed-play" }, icon("play")),
+    v.ms > 0 ? h("span", { class: "feed-duration" }, MeshFeed.videoTime(v.ms)) : null
+  );
+  feedImageInto(box, v.thumbId);
+  const cell = h("div", { class: "feed-media feed-cell" }, box);
+  feedInlineVideo(box, p, cell);
+  return cell;
+}
+const FEED_GIF_RETRY_MS = 6e4;
+const feedGifFailed = /* @__PURE__ */ new Map();
+function feedGifKey(p) {
+  return `feedgif:${MeshFeed.keyOf(p)}`;
+}
+function loadFeedGif(p, urgent = true) {
+  const key = feedGifKey(p);
+  const failed = feedGifFailed.get(key);
+  if (failed && Date.now() - failed < FEED_GIF_RETRY_MS) return Promise.reject(new Error("gif"));
+  const ref = MeshFeed.fileRef(p);
+  const name = `MeshUp-Feed-${p.id.slice(0, 8)}.gif`;
+  const load = async () => {
+    if (S.app?.web) {
+      const blob = new Blob([await api.mediaBytes(ref, name)], { type: "image/gif" });
+      return { url: URL.createObjectURL(blob), size: blob.size, blob };
+    }
+    return { url: (await api.mediaFile(ref, name)).url, size: 0 };
+  };
+  const promise = cachedMedia(key, load, { urgent });
+  promise.then(() => feedGifFailed.delete(key), () => feedGifFailed.set(key, Date.now()));
+  return promise;
+}
+function feedGifEl(p) {
+  const g = p.gif;
+  const key = feedGifKey(p);
+  const box = h(
+    "button",
+    { class: "feed-media feed-video feed-gif", type: "button", title: t("feed_gif_play"), "aria-label": t("feed_gif_play"), style: { aspectRatio: String(MeshFeed.ratio(g.w, g.h, 4 / 3)) } },
+    h("span", { class: "feed-duration feed-gif-badge" }, "GIF")
+  );
+  let img = null;
+  const show = (url, animated) => {
+    if (!img) {
+      img = h("img", { alt: "" });
+      box.prepend(img);
+    }
+    setImageSource(img, url);
+    if (animated) box.dataset.gif = "1";
+  };
+  const play = (urgent) => {
+    box.classList.add("loading");
+    return loadFeedGif(p, urgent).then((url) => show(url, true)).catch(() => {
+    }).finally(() => box.classList.remove("loading"));
+  };
+  const ready = cachedUrl(key);
+  if (ready) {
+    show(ready, true);
+  } else {
+    if (g.thumbId) {
+      lazyImage(box, `feed:${g.thumbId}`, () => loadFeedImage(g.thumbId, { urgent: false }), (url) => !box.dataset.gif && show(url, false));
+    }
+    if ((Number(g.size) || 0) <= MeshImageFile.GIF_INLINE_MAX) MeshMediaLoad.whenVisible(box, () => play(false));
+  }
+  box.onclick = (e) => {
+    e.stopPropagation();
+    if (!box.dataset.gif) {
+      feedGifFailed.delete(key);
+      play(true);
+      return;
+    }
+    const who = MeshFeed.head(p);
+    const item = {
+      id: key,
+      custom: {
+        title: who.name,
+        time: who.at,
+        load: () => loadFeedGif(p),
+        save: async () => api.saveBytes(await api.mediaBytes(MeshFeed.fileRef(p), `MeshUp-Feed-${p.id.slice(0, 8)}.gif`), `MeshUp-Feed-${p.id.slice(0, 8)}.gif`)
+      }
+    };
+    openViewer(item.id, { items: () => [item] });
+  };
+  return box;
+}
+function feedLinkEl(link) {
+  let host = link.url;
+  try {
+    host = new URL(link.url).hostname.replace(/^www\./, "");
+  } catch {
+  }
+  const slot = link.imageId ? h("div", { class: "lc-img" }) : null;
+  if (slot) feedImageInto(slot, link.imageId);
+  return h(
+    "a",
+    {
+      class: "link-card feed-link",
+      href: "#",
+      onclick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        api.openExternal(link.url);
+      }
+    },
+    slot,
+    h("div", { class: "lc-body" }, link.title ? h("div", { class: "lc-title" }, link.title) : null, link.description ? h("div", { class: "lc-desc" }, link.description) : null, h("div", { class: "lc-host" }, host))
+  );
+}
+function feedTextEl(text, mentions = null) {
+  return h(
+    "div",
+    { class: "feed-text" },
+    MeshFeed.textParts(text, mentions).map((part) => {
+      if (part.mention) {
+        return h("a", { href: "#", class: "mention feed-mention", "data-mention": part.mention, onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openFeedProfile(part.mention);
+        } }, part.text);
+      }
+      if (part.url) {
+        return h("a", { href: "#", onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          api.openExternal(part.url);
+        } }, part.text);
+      }
+      if (part.tag) {
+        return h("a", { href: "#", class: "feed-tag", "data-tag": part.tag, onclick: (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openFeedTag(part.tag);
+        } }, part.text);
+      }
+      return part.text;
+    })
+  );
+}
+function feedReact(p, emoji) {
+  if (emoji) emojiUsed(emoji);
+  if ((p.myReaction || null) === (emoji || null)) return;
+  patchFeedPost(MeshFeed.withReaction(p, emoji));
+  feedRpc("react", { author: p.author, post: p.id, emoji: emoji || null }).catch((e) => {
+    toast(errorText(e));
+    loadFeedPage({ quiet: true });
+  });
+}
+function feedVote(p, votes) {
+  patchFeedPost(MeshFeed.withVotes(p, votes));
+  feedRpc("vote", { author: p.author, post: p.id, ...MeshFeed.voteFields(votes, canUse("feedPollMulti")) }).catch((e) => toast(errorText(e))).finally(() => loadFeedPage({ quiet: true }));
+}
+function feedPollEnds(ms) {
+  return scheduledLabel(ms);
+}
+function feedEndPollDialog(p) {
+  dialog({
+    title: t("feed_poll_end_title"),
+    text: t("feed_poll_end_text"),
+    confirm: t("feed_poll_end"),
+    onConfirm: () => feedRpc("endPoll", { post: p.id }).then(() => {
+      if (p.poll) patchFeedPost({ ...p, poll: { ...p.poll, ended: true, closedAt: p.poll.closedAt || Date.now() } });
+    }).catch((e) => toast(errorText(e))).finally(() => loadFeedPage({ quiet: true }))
+  });
+}
+async function feedVotersDialog(p) {
+  try {
+    const view = MeshFeed.votersOf(await feedRpc("voters", { post: p.id }));
+    const rows = view.groups.flatMap((g) => [
+      h("div", { class: "list-label feed-voters-option" }, t("feed_poll_votes_option", { option: g.text, count: g.people.length })),
+      ...g.people.map((v) => h("button", { class: "feed-person-row feed-voter-row", type: "button", onclick: () => {
+        overlay.remove();
+        openFeedProfile(v.key);
+      } }, avatar(v.avatarId, 40, v.name, v.key), h("span", { class: "feed-row-name" }, v.name)))
+    ]);
+    const overlay = simpleDialog(t("feed_poll_votes_view"), rows.length ? rows : [h("div", { class: "empty-list" }, t("feed_poll_no_votes"))]);
+    overlay.classList.add("feed-voters-overlay");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+function feedPollEl(p) {
+  if (!canUse("feedPolls")) return null;
+  const poll = MeshFeed.pollOf(p);
+  if (!poll) return null;
+  const rows = MeshFeed.pollRows(poll).map((r, i) => {
+    const label = poll.ended ? null : t(r.mine ? "feed_poll_unvote" : "feed_poll_vote");
+    const row = h(
+      "button",
+      {
+        class: `poll-opt feed-poll-opt${r.mine ? " mine" : ""}`,
+        type: "button",
+        disabled: poll.ended,
+        title: label,
+        // Einfachauswahl rund wie ein Auswahlknopf, Mehrfachauswahl eckig wie ein Kästchen.
+        ...poll.multi ? { role: "checkbox", "aria-checked": String(r.mine) } : { "aria-pressed": String(r.mine) },
+        "data-option": String(i),
+        onclick: (e) => {
+          e.stopPropagation();
+          const votes2 = MeshFeed.voteNext(poll, i);
+          if (votes2 !== void 0) feedVote(p, votes2);
+        }
+      },
+      h("span", { class: "poll-mark" }, r.mine ? icon("check") : null),
+      h("span", { class: "poll-text" }, r.text),
+      h("span", { class: "poll-count feed-poll-count" }, h("b", {}, t("feed_poll_share", { percent: r.percent })), h("span", {}, String(r.count)))
+    );
+    row.style.setProperty("--share", `${r.percent}%`);
+    return row;
+  });
+  const votes = poll.multi ? t("feed_poll_voters_n", { count: poll.voters }) : t("votes_n", { count: poll.total });
+  const end = !poll.ended && poll.endsAt > 0 ? ` · ${t("feed_poll_ends", { time: feedPollEnds(poll.endsAt) })}` : "";
+  const canView = poll.own && canUse("feedPollVoters") && (poll.multi ? poll.voters : poll.total) > 0;
+  const foot = canView ? h("button", { class: "feed-poll-foot feed-poll-votes", type: "button", title: t("feed_poll_votes_view"), onclick: (e) => {
+    e.stopPropagation();
+    feedVotersDialog(p);
+  } }, votes + end) : h("div", { class: "feed-poll-foot" }, votes + end);
+  return h(
+    "div",
+    { class: `feed-poll${poll.ended ? " ended" : ""}${poll.multi ? " multi" : ""}`, role: "group", "aria-label": t("feed_poll") },
+    h("div", { class: "feed-poll-label" }, icon("poll"), h("span", {}, t(poll.ended ? "feed_poll_ended" : poll.multi ? "feed_poll_multi_label" : "feed_poll"))),
+    h("div", { class: "poll-opts" }, rows),
+    foot
+  );
+}
+function openFeedReactions(p, anchor) {
+  closeFloating();
+  const mine = p.myReaction || null;
+  const pop = h(
+    "div",
+    { class: "popover feed-reactions-pop" },
+    QUICK.map(
+      (emoji) => h(
+        "button",
+        {
+          class: emoji === mine ? "mine" : "",
+          title: emoji === mine ? t("remove_reaction") : t("react"),
+          onclick: () => {
+            closeFloating();
+            feedReact(p, MeshFeed.toggleReaction(p, emoji));
+          }
+        },
+        emoji
+      )
+    ),
+    h(
+      "button",
+      {
+        class: "more",
+        title: t("emoji_more"),
+        "aria-label": t("emoji_more"),
+        onclick: (e) => {
+          e.stopPropagation();
+          openEmojiPanel({ anchor, current: mine, onPick: (emoji) => feedReact(p, MeshFeed.toggleReaction(p, emoji)) });
+        }
+      },
+      icon("add")
+    )
+  );
+  placeNear(pop, anchor, true);
+}
+function feedReactionChips(p) {
+  const chips = MeshFeed.reactionChips(p);
+  if (!chips.length) return null;
+  return h(
+    "div",
+    { class: "reactions feed-chips", role: "group", "aria-label": t("reactions") },
+    chips.map(
+      (r) => h(
+        "button",
+        {
+          class: `reaction${r.mine ? " mine" : ""}`,
+          type: "button",
+          title: r.mine ? t("remove_reaction") : t("react_with", { emoji: r.emoji }),
+          "aria-pressed": String(r.mine),
+          onclick: (e) => {
+            e.stopPropagation();
+            feedReact(p, MeshFeed.toggleReaction(p, r.emoji));
+          }
+        },
+        h("span", { class: "r-emoji" }, r.emoji),
+        h("span", { class: "r-count" }, String(r.count))
+      )
+    )
+  );
+}
+function feedShareDialog(p) {
+  forwardDialog(null, {
+    title: t("feed_share_title"),
+    send: (targets) => feedRpc("share", { author: p.author, post: p.id, targets }),
+    done: (r) => r.sent > 0 ? r.skipped || r.failed?.length ? t("feed_share_partial", { sent: r.sent }) : t("feed_share_done") : t("feed_share_failed")
+  });
+}
+function feedBoostDialog(p) {
+  const withComment = canUse("feedBoostComment");
+  const input = withComment ? h("textarea", { class: "feed-boost-comment-input", rows: "3", maxlength: String(MeshFeed.MAX_TEXT), placeholder: t("feed_boost_comment"), "aria-label": t("feed_boost_comment") }) : null;
+  dialog({
+    title: t("feed_boost_confirm"),
+    confirm: t("feed_boost"),
+    extra: input,
+    onConfirm: () => feedRpc("boost", { author: p.author, post: p.id, ...input ? MeshFeed.boostFields(input.value) : {} }).then(() => toast(t("feed_boosted"))).catch((e) => toast(errorText(e)))
+  });
+  input?.focus();
+}
+function feedBlockDialog(p) {
+  dialog({
+    title: t("feed_block", { name: p.name }),
+    text: t("feed_block_confirm", { name: p.name }),
+    confirm: t("feed_block_action"),
+    danger: true,
+    onConfirm: () => feedRpc("block", { key: p.author }).then(() => {
+      toast(t("feed_blocked_done", { name: p.name }));
+      const top = feedPage();
+      if (top.kind === "thread" && top.author === p.author || top.kind === "profile" && top.key === p.author) closeFeedPage();
+      else loadFeedPage({ quiet: true });
+    }).catch((e) => toast(errorText(e)))
+  });
+}
+function feedDeleteDialog(p) {
+  const own = MeshFeed.deleteKind(p) === "own";
+  dialog({
+    // Eigener Beitrag: bei allen löschen; fremder Kommentar unter einem eigenen Beitrag: bei mir und meinen Followern entfernen.
+    title: t(own ? "feed_delete_confirm" : "feed_remove_comment_confirm"),
+    confirm: t("feed_delete"),
+    danger: true,
+    onConfirm: () => feedRpc("delete", own ? { post: p.id } : { post: p.id, author: p.author }).then(() => {
+      const top = feedPage();
+      if (top.kind === "thread" && top.author === p.author && top.id === p.id) closeFeedPage();
+      else loadFeedPage({ quiet: true });
+    }).catch((e) => toast(errorText(e)))
+  });
+}
+function feedMute(key, muted) {
+  feedRpc("mute", { key, muted }).then(() => {
+    if (muted) toast(t("feed_muted_done"));
+    loadFeedPage({ quiet: true });
+  }).catch((e) => toast(errorText(e)));
+}
+async function feedLikersDialog(p) {
+  try {
+    const r = await feedRpc("likers", { post: p.id });
+    const rows = (r.likers || []).map(
+      (l) => h(
+        "button",
+        { class: "feed-person-row", type: "button", onclick: () => {
+          overlay.remove();
+          openFeedProfile(l.key);
+        } },
+        avatar(l.avatarId, 40, l.name, l.key),
+        h("span", { class: "feed-row-name" }, l.name),
+        h("span", { class: "feed-liker-emoji" }, l.emoji)
+      )
+    );
+    const overlay = simpleDialog(t("feed_liked_by"), rows.length ? rows : [h("div", { class: "empty-list" }, t("feed_no_reactions"))]);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+function openFeedPostMenu(p, anchor, comment) {
+  closeFloating();
+  const item = (label, onClick, danger = false) => h("button", { class: danger ? "danger" : "", onclick: () => {
+    closeFloating();
+    onClick();
+  } }, label);
+  const poll = !comment && canUse("feedPolls") ? MeshFeed.pollOf(p) : null;
+  const ownPoll = !!poll?.own && p.mine && !p.boost;
+  const menu = h(
+    "div",
+    { class: "menu feed-menu" },
+    item(t("feed_share_chat"), () => feedShareDialog(p)),
+    p.mine && !p.boost && p.likes > 0 ? item(t("feed_liked_by"), () => feedLikersDialog(p)) : null,
+    ownPoll && canUse("feedPollVoters") ? item(t("feed_poll_votes_view"), () => feedVotersDialog(p)) : null,
+    ownPoll && !poll.ended && canUse("feedPollEnd") ? item(t("feed_poll_end"), () => feedEndPollDialog(p)) : null,
+    // Stufe 63: Text eines eigenen Beitrags bzw. Kommentars ändern (wie „Bearbeiten“ in der App).
+    MeshFeed.canEdit(p) && canUse("feedEdit") ? item(t("edit"), () => openFeedCompose({ edit: p })) : null,
+    MeshFeed.deleteKind(p) ? item(t("feed_delete"), () => feedDeleteDialog(p), true) : null,
+    // Beiträge dieses Kontos aus der eigenen Zeitleiste nehmen (rückgängig unter Personen → ⋮ → Ausgeblendete).
+    !comment && !p.mine ? item(t("feed_mute", { name: p.name }), () => feedMute(p.author, true)) : null,
+    // Stufe 64: wie in der App direkt darunter „… blockieren“ (mit Rückfrage).
+    !comment && !p.mine && canUse("feedBlock") ? item(t("feed_block", { name: p.name }), () => feedBlockDialog(p), true) : null
+  );
+  placeNear(menu, anchor, false);
+}
+function openFeedPersonMenu(key, anchor) {
+  closeFloating();
+  const item = (label, onClick) => h("button", { onclick: () => {
+    closeFloating();
+    onClick();
+  } }, label);
+  placeNear(h("div", { class: "menu feed-menu feed-person-menu" }, item(t("feed_open_contact"), () => feedOpenChat(key, true)), item(t("feed_open_posts"), () => openFeedProfile(key))), anchor, false);
+}
+function feedCard(p, { open = null, comment = false, inProfile = false, quote = null, onReply = null } = {}) {
+  const who = MeshFeed.head(p);
+  const action = (iconName, label, count, onClick, cls = "") => {
+    const b = h("button", { class: `feed-action${cls ? ` ${cls}` : ""}`, type: "button", title: label, "aria-label": label }, icon(iconName), count > 0 ? h("span", {}, String(count)) : null);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      onClick(b);
+    };
+    return b;
+  };
+  const heart = action(p.myReaction ? "heart" : "heartOutline", t(p.myReaction ? "feed_unlike" : "feed_like"), p.likes, () => feedReact(p, MeshFeed.heartReaction(p)), p.myReaction ? "feed-heart on" : "feed-heart");
+  heart.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openFeedReactions(p, heart);
+  };
+  const card = h(
+    "article",
+    { class: `feed-card${comment ? " comment" : ""}${open ? " clickable" : ""}`, "data-post": MeshFeed.keyOf(p) },
+    p.boost ? h("div", { class: "feed-boosted" }, icon("repeat"), h("span", {}, p.mine ? t("feed_boosted_by_me") : t("feed_boosted_by", { name: p.name }))) : null,
+    // Stufe 64: geteilt mit eigenem Kommentar – der Text des Teilenden über dem Original (wie FeedParts).
+    p.boost && p.comment ? h("div", { class: "feed-boost-comment" }, feedTextEl(p.comment)) : null,
+    h(
+      "div",
+      { class: "feed-head" },
+      h(
+        "button",
+        {
+          class: "feed-person",
+          type: "button",
+          disabled: inProfile,
+          onclick: (e) => {
+            e.stopPropagation();
+            if (who.contact && who.key !== S.profile?.key) openFeedPersonMenu(who.key, e.currentTarget);
+            else openFeedProfile(who.key);
+          }
+        },
+        avatar(who.avatarId, comment ? 32 : 40, who.name, who.key),
+        h("span", { class: "feed-who" }, h("span", { class: "feed-name" }, who.name), h("span", { class: "feed-time" }, chatTime(who.at), !p.boost && p.editedAt > 0 ? h("span", { class: "feed-edited" }, ` · ${t("feed_edited")}`) : null))
+      ),
+      h("button", { class: "icon-btn feed-more", type: "button", title: t("feed_more"), "aria-label": t("feed_more"), onclick: (e) => {
+        e.stopPropagation();
+        openFeedPostMenu(p, e.currentTarget, comment);
+      } }, icon("more"))
+    ),
+    h(
+      "div",
+      { class: "feed-body" },
+      quote ? h("div", { class: "feed-quote" }, h("div", { class: "feed-quote-name" }, quote.name), quote.text ? h("div", { class: "feed-quote-text" }, quote.text) : null) : null,
+      p.text ? feedTextEl(p.text, p.mentions) : null,
+      // Stufe 65: die Umfrage – ihre Frage ist der Text darüber.
+      comment ? null : feedPollEl(p),
+      p.gif ? feedGifEl(p) : p.video ? feedVideoEl(p) : feedImagesEl(p),
+      p.link ? feedLinkEl(p.link) : null
+    ),
+    feedReactionChips(p),
+    h(
+      "div",
+      { class: "feed-actions" },
+      comment ? null : action("chat", t("feed_comment"), p.replies, () => open ? open() : document.getElementById("feed-comment")?.focus()),
+      !comment && p.canBoost ? action("repeat", t("feed_boost"), 0, () => feedBoostDialog(p)) : null,
+      heart,
+      action("addReaction", t("feed_react"), 0, (b) => openFeedReactions(p, b), "feed-react"),
+      h("span", { class: "feed-space" }),
+      onReply ? h("button", { class: "feed-reply", type: "button", onclick: (e) => {
+        e.stopPropagation();
+        onReply();
+      } }, t("feed_reply")) : null,
+      comment ? null : action("send", t("feed_share_chat"), 0, () => feedShareDialog(p), "feed-share")
+    )
+  );
+  if (open) {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("a, button, .feed-media") || String(window.getSelection() || "").trim()) return;
+      open();
+    });
+  }
+  return card;
+}
+function feedListEl(key, cls, ...children) {
+  const old = document.getElementById("feed-list");
+  const top = old && old.dataset.page === key ? old.scrollTop : 0;
+  const list = h("div", { class: `chat-list feed-list ${cls}`, id: "feed-list", "data-page": key, onscroll: () => {
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < 600) loadMoreFeed();
+  } }, ...children);
+  const end = FEED.scrollEnd === key;
+  if (end) FEED.scrollEnd = null;
+  queueMicrotask(() => {
+    list.scrollTop = end ? list.scrollHeight : top;
+  });
+  return list;
+}
+function feedLoadingEl(view) {
+  if (view?.error) return h("div", { class: "empty-list feed-error" }, view.error);
+  return h("div", { class: "empty-list" }, h("div", { class: "spinner center" }));
+}
+function feedMoreEl(view, key) {
+  if (!view?.more) return null;
+  return h("button", { class: "pill feed-more-btn", type: "button", disabled: FEED.more === key, onclick: () => loadMoreFeed() }, FEED.more === key ? t("feed_loading") : t("feed_load_more"));
+}
+function feedPostCards(posts, opts = {}) {
+  return posts.map((p) => feedCard(p, { open: () => openFeedPost(p.author, p.id), ...opts }));
+}
+function feedSidebar() {
+  const typing = ["feed-comment", "feed-search"].includes(document.activeElement?.id) ? document.activeElement : null;
+  if (typing) {
+    const caret = [typing.selectionStart, typing.selectionEnd];
+    const field = typing.id;
+    queueMicrotask(() => {
+      const input = document.getElementById(field);
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(...caret);
+    });
+  }
+  const page = feedPage();
+  if (page.kind === "thread") return feedThreadEls(page);
+  if (page.kind === "profile") return feedProfileEls(page);
+  if (page.kind === "people") return feedPeopleEls();
+  if (page.kind === "tag") return feedTagEls(page);
+  if (page.kind === "settings") return feedSettingsEls();
+  return feedTimelineEls();
+}
+function applyFeedSearch() {
+  clearTimeout(FEED.searchTimer);
+  FEED.searchTimer = null;
+  const next = MeshFeed.searchQuery(FEED.input) || "";
+  if (next === FEED.query) return;
+  if (FEED.query) FEED.views.delete(feedPageKey(FEED_TIMELINE));
+  FEED.query = next;
+  if (S.sideMode !== "feed" || feedPage().kind !== "timeline") return;
+  if (FEED.views.has(feedPageKey(FEED_TIMELINE))) renderSidebar();
+  loadFeedPage();
+}
+function feedSearchEl() {
+  if (!canUse("feedSearch")) return null;
+  const input = h("input", { id: "feed-search", type: "search", maxlength: String(MeshFeed.MAX_QUERY), placeholder: t("feed_search_hint"), "aria-label": t("feed_search_hint"), value: FEED.input });
+  input.oninput = () => {
+    FEED.input = input.value;
+    clearTimeout(FEED.searchTimer);
+    FEED.searchTimer = setTimeout(applyFeedSearch, input.value ? 300 : 0);
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyFeedSearch();
+    } else if (e.key === "Escape" && input.value) {
+      e.stopPropagation();
+      input.value = "";
+      FEED.input = "";
+      applyFeedSearch();
+    }
+  };
+  return h("label", { class: "search feed-search" }, icon("search"), input);
+}
+function feedTimelineEls() {
+  const key = feedPageKey(FEED_TIMELINE);
+  const view = FEED.views.get(key);
+  const me = S.profile;
+  const composeRow = h(
+    "div",
+    { class: "feed-compose-row" },
+    h("button", { class: "feed-me", type: "button", title: t("feed_my_posts"), "aria-label": t("feed_my_posts"), disabled: !me?.key, onclick: () => openFeedProfile(me.key) }, avatar(me?.avatarId, 44, me?.name, me?.key)),
+    h("button", { class: "feed-prompt", type: "button", onclick: () => openFeedCompose() }, t("feed_compose_prompt"))
+  );
+  const known = view || [...FEED.views].filter(([k]) => k.startsWith("timeline:")).map(([, v]) => v).filter((v) => v.tags).at(-1);
+  const asking = canUse("feedRequests") ? MeshFeed.freshCount(known?.requests) : 0;
+  const chips = MeshFeed.tagChips(known?.tags, FEED.tag);
+  const setTag = (tag) => {
+    FEED.tag = FEED.tag === tag ? null : tag;
+    renderSidebar();
+    loadFeedPage();
+  };
+  const filters = chips.length ? h(
+    "div",
+    { class: "filters feed-tags", role: "toolbar", "aria-label": t("feed_tags") },
+    chips.map((tag) => h("button", { class: `chip${tag === FEED.tag ? " on" : ""}`, type: "button", "aria-pressed": String(tag === FEED.tag), "data-tag": tag, onclick: () => setTag(tag) }, tag === FEED.tag ? icon("check", "chip-icon") : null, h("span", {}, `#${tag}`)))
+  ) : null;
+  let body;
+  if (!view?.posts) {
+    body = [feedLoadingEl(view)];
+  } else if (!view.posts.length) {
+    body = [
+      FEED.query ? h("div", { class: "empty-list feed-search-empty" }, t("feed_search_empty")) : FEED.tag ? h("div", { class: "empty-list" }, t("feed_tag_empty")) : h("div", { class: "feed-empty" }, h("b", {}, t("feed_empty_title")), h("span", {}, t("feed_empty_text")), h("button", { class: "pill", type: "button", onclick: () => openFeedPage({ kind: "people" }) }, t("feed_find_people")))
+    ];
+  } else {
+    body = [...feedPostCards(view.posts), feedMoreEl(view, key)];
+  }
+  return [
+    sectionHead(
+      t("feed_title"),
+      // Stufe 64: offene Folge-Anfragen als Zahl an „Personen“ – der Klick führt dann gleich zu den Followern.
+      h(
+        "button",
+        { class: "icon-btn feed-people-btn", title: asking ? t("feed_requests_open", { count: asking }) : t("feed_people"), "aria-label": asking ? t("feed_requests_open", { count: asking }) : t("feed_people"), onclick: () => asking ? openFeedRequests() : openFeedPage({ kind: "people" }) },
+        icon("group"),
+        asking ? h("span", { class: "feed-requests-badge" }, String(asking)) : null
+      ),
+      canUse("feedSettings") ? h("button", { class: "icon-btn feed-settings-btn", title: t("feed_settings"), "aria-label": t("feed_settings"), onclick: () => openFeedPage({ kind: "settings" }) }, icon("settings")) : null,
+      h("button", { class: "icon-btn feed-new", title: t("feed_new_post"), "aria-label": t("feed_new_post"), onclick: () => openFeedCompose() }, icon("addCircle"))
+    ),
+    feedListEl(key, "feed-timeline", composeRow, feedSearchEl(), filters, ...body)
+  ];
+}
+function feedTagEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  const body = !view?.posts ? [feedLoadingEl(view)] : view.posts.length ? [...feedPostCards(view.posts), feedMoreEl(view, key)] : [h("div", { class: "empty-list" }, t("feed_tag_empty"))];
+  return [subHead(`#${page.tag}`, () => closeFeedPage()), feedListEl(key, "feed-tag-page", ...body)];
+}
+function feedFollowButton(person, onDone = null) {
+  const state = MeshFeed.followState(person);
+  const follow = state === "none";
+  return h(
+    "button",
+    {
+      class: `pill feed-follow ${state}`,
+      type: "button",
+      "data-follow": state,
+      title: follow ? t("feed_follow") : t("feed_unfollow"),
+      onclick: (e) => {
+        e.stopPropagation();
+        feedRpc("follow", { key: person.key, follow }).then(() => onDone ? onDone() : loadFeedPage({ quiet: true })).catch((err) => toast(errorText(err)));
+      }
+    },
+    t(state === "none" ? "feed_follow" : state === "requested" ? "feed_requested" : "feed_following")
+  );
+}
+function feedProfileEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  if (!view?.person) return [subHead(t("feed_title"), () => closeFeedPage()), feedListEl(key, "feed-profile", feedLoadingEl(view))];
+  const person = view.person;
+  const me = person.mine;
+  const sub = me ? t("feed_profile_counts", { followers: view.followers || 0, following: view.following || 0 }) : person.follower ? t("feed_follows_you") : null;
+  const hero = h(
+    "div",
+    { class: "feed-hero" },
+    // Bild und Name führen wie im Chat zum Profil des Kontakts (beim eigenen zum eigenen Profil) – wie in der App.
+    h(
+      me || person.contact ? "button" : "div",
+      { class: "feed-hero-top", type: me || person.contact ? "button" : null, title: me || person.contact ? t("feed_open_contact") : null, onclick: me ? () => showSection("profile") : person.contact ? () => feedOpenChat(person.key, true) : null },
+      avatar(person.avatarId, 72, person.name, person.key),
+      h("div", { class: "feed-hero-text" }, h("h2", {}, person.name), sub ? h("span", {}, sub) : null)
+    ),
+    me ? h(
+      "div",
+      { class: "feed-hero-actions" },
+      h("button", { class: "pill wide", type: "button", onclick: () => openFeedPage({ kind: "people" }) }, t("feed_people")),
+      h("button", { class: "pill wide primary", type: "button", onclick: () => openFeedCompose() }, t("feed_new_post")),
+      // Stufe 64: „Folge mir“-Link als Link zum Kopieren und QR-Code (wie im eigenen Feed der App).
+      canUse("feedFollowLink") ? h("button", { class: "feed-text-btn feed-link-btn", type: "button", onclick: () => feedFollowLinkDialog() }, t("feed_follow_link")) : null
+    ) : h(
+      "div",
+      { class: "feed-hero-actions column" },
+      feedFollowButton(person),
+      // Seine Beiträge aus der eigenen Zeitleiste nehmen bzw. wieder zeigen – hier im Profil bleiben sie sichtbar.
+      h("button", { class: "feed-text-btn", type: "button", onclick: () => feedMute(person.key, !person.muted) }, t(person.muted ? "feed_unmute_long" : "feed_mute_long")),
+      person.contact ? h("button", { class: "feed-text-btn", type: "button", onclick: () => feedOpenChat(person.key) }, t("feed_open_chat")) : null
+    )
+  );
+  const posts = view.posts || [];
+  return [
+    subHead(t("feed_title"), () => closeFeedPage()),
+    feedListEl(
+      key,
+      "feed-profile",
+      hero,
+      // Stufe 65: im eigenen Feed die geplanten Beiträge (wie FeedProfileScreen).
+      me ? feedScheduledEls(view) : null,
+      h("div", { class: "list-label" }, t("feed_profile_posts")),
+      posts.length ? null : h("div", { class: "feed-none" }, t(me || person.following ? "feed_profile_empty" : "feed_profile_empty_follow")),
+      ...feedPostCards(posts, { inProfile: true }),
+      feedMoreEl(view, key)
+    )
+  ];
+}
+function feedScheduledPartsText(s) {
+  return MeshFeed.scheduledParts(s).map((part) => part.kind === "photos" ? t("feed_scheduled_photos", { count: part.count }) : t({ photo: "feed_scheduled_photo", video: "feed_scheduled_video", gif: "feed_scheduled_gif", poll: "feed_poll" }[part.kind])).join(" · ");
+}
+function feedScheduledEls(view) {
+  if (!canUse("feedSchedule")) return null;
+  const list = MeshFeed.scheduledOf(view);
+  if (!list.length) return null;
+  const failed = (e) => {
+    toast(errorText(e));
+    loadFeedPage({ quiet: true });
+  };
+  const postNow = (s, button) => {
+    button.disabled = true;
+    feedRpc("postScheduled", { scheduled: s.id }).then(() => {
+      toast(t("feed_scheduled_posting"));
+      loadFeedPage({ quiet: true });
+    }).catch(failed);
+  };
+  const remove = (s) => dialog({
+    title: t("feed_scheduled_delete_confirm"),
+    text: s.text ? s.text.slice(0, 200) : feedScheduledPartsText(s),
+    confirm: t("feed_delete"),
+    danger: true,
+    onConfirm: () => feedRpc("cancelScheduled", { scheduled: s.id }).then(() => loadFeedPage({ quiet: true })).catch(failed)
+  });
+  const row = (s) => {
+    const parts = feedScheduledPartsText(s);
+    const thumb = s.thumbId ? h("div", { class: "feed-scheduled-thumb" }) : null;
+    if (thumb) feedImageInto(thumb, s.thumbId);
+    const now = h("button", { class: "pill primary feed-scheduled-now", type: "button", onclick: () => postNow(s, now) }, t("feed_scheduled_now"));
+    const edit = canUse("feedScheduleEdit") ? h("button", { class: "pill outline feed-scheduled-edit", type: "button", onclick: () => openFeedCompose({ scheduled: s }) }, t("edit")) : null;
+    return h(
+      "div",
+      { class: `feed-scheduled-row${s.failed ? " failed" : ""}`, "data-scheduled": s.id },
+      h(
+        "div",
+        { class: "feed-scheduled-top" },
+        thumb,
+        h(
+          "div",
+          { class: "feed-scheduled-main" },
+          h("div", { class: "feed-scheduled-when" }, icon("schedule"), h("span", {}, s.failed ? t("feed_scheduled_failed") : t("feed_scheduled_at", { time: scheduledLabel(s.at) }))),
+          s.text ? h("div", { class: "feed-scheduled-text" }, s.text) : null,
+          parts ? h("div", { class: "feed-scheduled-parts" }, parts) : null
+        )
+      ),
+      h("div", { class: "feed-scheduled-actions" }, h("button", { class: "pill outline feed-scheduled-delete", type: "button", onclick: () => remove(s) }, t("feed_delete")), edit, now)
+    );
+  };
+  return h(
+    "div",
+    { class: "feed-scheduled" },
+    h("div", { class: "list-label" }, t("feed_scheduled")),
+    // Ohne „Wecker und Erinnerungen“ am Handy kann es bis zu 10 Minuten später werden (wie der Hinweis der App).
+    view.exactAlarms === false ? h("p", { class: "set-note feed-scheduled-hint" }, t("feed_scheduled_exact_hint")) : null,
+    list.map(row)
+  );
+}
+async function feedFollowLinkDialog() {
+  let link;
+  try {
+    link = MeshFeed.followLink((await feedRpc("followLink")).link);
+    if (!link) throw new Error(t("feed_follow_link_failed"));
+  } catch (e) {
+    toast(errorText(e));
+    return null;
+  }
+  const qr = h("img", { class: "feed-link-qr", alt: t("qr_alt") });
+  const field = h("input", { class: "feed-link-field", type: "text", readonly: true, value: link, "aria-label": t("feed_follow_link"), onfocus: (e) => e.target.select() });
+  const copy = (text, done) => api.copyText(text).then(() => toast(t(done)), (e) => toast(errorText(e)));
+  const overlay = simpleDialog(t("feed_follow_link"), [
+    h(
+      "div",
+      { class: "feed-link-box" },
+      h("div", { class: "qr feed-link-code" }, qr),
+      h("p", { class: "feed-link-hint" }, t("feed_follow_link_hint")),
+      field,
+      h(
+        "div",
+        { class: "buttons" },
+        h("button", { class: "feed-link-copy-text", type: "button", onclick: () => copy(t("feed_follow_link_text", { link }), "feed_follow_link_copied") }, t("feed_follow_link_copy_text")),
+        h("button", { class: "primary feed-link-copy", type: "button", onclick: () => copy(link, "feed_follow_link_copied") }, t("feed_follow_link_copy"))
+      )
+    )
+  ]);
+  overlay.querySelector(".dialog")?.classList.add("feed-link-dialog");
+  Promise.resolve(api.textQr ? api.textQr(link) : Promise.reject(new Error("qr"))).then((svg) => {
+    if (qr.isConnected) qr.src = svg;
+  }).catch(() => qr.closest(".feed-link-code")?.remove());
+  return overlay;
+}
+async function feedOpenChat(key, info = false) {
+  try {
+    const r = await api.rpc("startChat", { key });
+    if (!r?.chat) return;
+    await openChat(r.chat);
+    if (info) openPanel("info");
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+function feedPolicyDialog(current) {
+  const pick = (policy) => {
+    overlay.remove();
+    if (policy === current) return;
+    feedRpc("policy", { policy }).then(() => loadFeedPage({ quiet: true })).catch((e) => toast(errorText(e)));
+  };
+  const row = (policy, label) => h(
+    "button",
+    { class: `feed-choice${policy === current ? " on" : ""}`, type: "button", role: "radio", "aria-checked": String(policy === current), "data-policy": policy, onclick: () => pick(policy) },
+    h("span", { class: "feed-radio" }),
+    h("span", {}, label)
+  );
+  const overlay = h(
+    "div",
+    { class: "overlay", onclick: (e) => e.target === overlay && overlay.remove() },
+    h(
+      "div",
+      { class: "dialog feed-policy", role: "dialog" },
+      h("h3", {}, t("feed_policy_title")),
+      // Stufe 63: „Jede Anfrage bestätigen“ – annehmen bzw. ablehnen lässt sich eine Anfrage hier ab Stufe 64, sonst am Handy.
+      h("div", { role: "radiogroup", "aria-label": t("feed_policy_title") }, row("everyone", t("feed_policy_everyone")), row("contacts", t("feed_policy_contacts")), canUse("feedNotices") ? row("approve", t("feed_policy_approve")) : null),
+      h("p", {}, t("feed_policy_note")),
+      canUse("feedNotices") ? h("p", { class: "feed-policy-approve-note" }, t(canUse("feedRequests") ? "feed_policy_approve_here" : "feed_policy_approve_note")) : null,
+      h("div", { class: "buttons" }, h("button", { onclick: () => overlay.remove() }, t("cancel")))
+    )
+  );
+  overlayRoot().append(overlay);
+}
+function feedPeopleEls() {
+  const view = FEED.views.get("people");
+  if (!view?.following) return [subHead(t("feed_people"), () => closeFeedPage()), feedListEl("people", "feed-people", feedLoadingEl(view))];
+  if (FEED.peopleTab == null) FEED.peopleTab = view.following.length ? 0 : 2;
+  const tab = FEED.peopleTab;
+  const requests = canUse("feedRequests") ? MeshFeed.requestsOf(view) : [];
+  const asking = new Set(requests.map((p) => p.key));
+  const list = tab === 1 ? [...requests, ...MeshFeed.followersWithoutRequests({ ...view, requests })] : [view.following, view.followers, view.suggestions, view.muted][tab] || [];
+  const answer = (p, accept) => feedRpc("answerRequest", { key: p.key, accept }).then(() => {
+    FEED.asked.delete(p.key);
+    if (accept) toast(t("feed_request_accepted", { name: p.name }));
+    loadFeedPage({ quiet: true });
+  }).catch((err) => toast(errorText(err)));
+  const setTab = (i) => {
+    FEED.peopleTab = i;
+    renderSidebar();
+  };
+  const more = h("button", {
+    class: "icon-btn",
+    title: t("feed_more"),
+    "aria-label": t("feed_more"),
+    onclick: (e) => {
+      e.stopPropagation();
+      closeFloating();
+      placeNear(
+        h(
+          "div",
+          { class: "menu feed-menu" },
+          h("button", { onclick: () => {
+            closeFloating();
+            setTab(3);
+          } }, t("feed_muted_title")),
+          h("button", { onclick: () => {
+            closeFloating();
+            feedPolicyDialog(view.policy);
+          } }, t("feed_policy_title")),
+          canUse("feedSettings") ? h("button", { onclick: () => {
+            closeFloating();
+            openFeedPage({ kind: "settings" });
+          } }, t("feed_settings")) : null
+        ),
+        e.currentTarget,
+        false
+      );
+    }
+  }, icon("more"));
+  const head = subHead(t(tab === 3 ? "feed_muted_title" : "feed_people"), () => closeFeedPage());
+  if (tab !== 3) head.append(h("span", { class: "feed-space" }), more);
+  const tabs = tab === 3 ? null : h(
+    "div",
+    { class: "seg-buttons feed-tabs", role: "radiogroup", "aria-label": t("feed_people") },
+    ["feed_tab_following", "feed_tab_followers", "feed_tab_contacts"].map(
+      (label, i) => h("button", { type: "button", role: "radio", "aria-checked": String(tab === i), class: tab === i ? "on" : "", onclick: () => setTab(i) }, h("span", {}, t(label)), i === 1 && requests.length ? h("span", { class: "feed-requests-badge" }, String(requests.length)) : null)
+    )
+  );
+  const requestRow = (p) => h(
+    "div",
+    { class: "feed-person-row feed-request-row", "data-key": p.key, "data-request": "1", role: "button", tabindex: "0", onclick: () => openFeedProfile(p.key) },
+    avatar(p.avatarId, 44, p.name, p.key),
+    h("span", { class: "feed-row-name" }, h("span", {}, p.name), h("small", { class: "feed-request-wants" }, t("feed_request_wants"))),
+    // Die Knöpfe stehen in einer eigenen Zeile darunter – neben dem Namen wäre die Leiste zu schmal.
+    h(
+      "div",
+      { class: "feed-request-actions" },
+      h("button", { class: "pill outline feed-request-decline", type: "button", onclick: (e) => {
+        e.stopPropagation();
+        answer(p, false);
+      } }, t("feed_request_decline")),
+      h("button", { class: "pill primary feed-request-accept", type: "button", onclick: (e) => {
+        e.stopPropagation();
+        answer(p, true);
+      } }, t("feed_request_accept"))
+    )
+  );
+  const row = (p) => tab === 1 && asking.has(p.key) ? requestRow(p) : h(
+    "div",
+    { class: "feed-person-row", "data-key": p.key, role: "button", tabindex: "0", onclick: () => openFeedProfile(p.key) },
+    avatar(p.avatarId, 44, p.name, p.key),
+    h("span", { class: "feed-row-name" }, h("span", {}, p.name), p.follower && tab !== 1 ? h("small", {}, t("feed_follows_you")) : null),
+    tab === 3 ? h("button", { class: "pill outline", type: "button", onclick: (e) => {
+      e.stopPropagation();
+      feedMute(p.key, false);
+    } }, t("feed_unmute")) : feedFollowButton(p),
+    tab === 1 ? h("button", {
+      class: "icon-btn small",
+      title: t("feed_more"),
+      "aria-label": t("feed_more"),
+      onclick: (e) => {
+        e.stopPropagation();
+        closeFloating();
+        const remove = () => {
+          closeFloating();
+          feedRpc("removeFollower", { key: p.key }).then(() => loadFeedPage({ quiet: true })).catch((err) => toast(errorText(err)));
+        };
+        placeNear(h("div", { class: "menu feed-menu" }, h("button", { class: "danger", onclick: remove }, t("feed_remove_follower"))), e.currentTarget, false);
+      }
+    }, icon("more")) : null
+  );
+  const empty = ["feed_people_empty_following", "feed_people_empty_followers", "feed_people_empty_contacts", "feed_muted_empty"][tab];
+  return [head, tabs, feedListEl("people", `feed-people tab-${tab}`, list.length ? h("div", { class: "feed-person-list" }, list.map(row)) : h("div", { class: "feed-none" }, t(empty)))];
+}
+function feedSettingsEls() {
+  const view = FEED.views.get("settings");
+  const head = subHead(t("feed_settings"), () => closeFeedPage());
+  if (!view?.prefs) return [head, h("div", { class: "chat-list settings-list feed-settings", "data-page": "feed" }, feedLoadingEl(view))];
+  const prefs = MeshFeed.prefsOf(view);
+  const store = (r) => {
+    const now = FEED.views.get("settings");
+    FEED.views.set("settings", { ...now, ...r, sig: "" });
+  };
+  const failed = (e) => {
+    toast(errorText(e));
+    loadFeedPage({ quiet: true });
+  };
+  const set = (field, value) => {
+    const patch = MeshFeed.prefsPatch(field, value, prefs.keepChoices);
+    if (!patch) return;
+    store({ prefs: { ...view.prefs, ...patch } });
+    if (field === "autoplayVideos") FEED.autoplay = value;
+    feedRpc("setPrefs", patch).then(store, failed).finally(() => feedPage().kind === "settings" && renderSidebar());
+  };
+  const setPolicy = (policy) => {
+    store({ policy });
+    feedRpc("policy", { policy }).catch(failed).finally(() => feedPage().kind === "settings" && renderSidebar());
+  };
+  const keepLabel = (days) => days > 0 ? t("feed_keep_days", { count: days }) : t("feed_keep_forever");
+  const toggle = (field, title, sub = null) => setToggle({ title, sub, checked: prefs[field], cls: `feed-pref-${field}`, onChange: (v) => set(field, v) });
+  return [
+    head,
+    h(
+      "div",
+      { class: "chat-list settings-list feed-settings", "data-page": "feed" },
+      h("div", { class: "list-label" }, t("feed_policy_title")),
+      setChoice("feed-policy", prefs.policy, [["everyone", t("feed_policy_everyone")], ["contacts", t("feed_policy_contacts")], ["approve", t("feed_policy_approve")]], setPolicy),
+      h("p", { class: "set-note" }, t("feed_policy_note")),
+      h("div", { class: "list-label" }, t("feed_keep_title")),
+      setChoice("feed-keep", String(prefs.keepDays), prefs.keepChoices.map((d) => [String(d), keepLabel(d)]), (d) => set("keepDays", Number(d))),
+      h("p", { class: "set-note" }, t("feed_keep_note")),
+      h("div", { class: "list-label" }, t("feed_settings_videos")),
+      toggle("autoplayVideos", t("feed_autoplay"), t("feed_autoplay_sub")),
+      // Stufe 65: „Fotos in hoher Qualität“ – gilt auch für Beiträge vom Computer (das Handy bereitet die Fotos auf).
+      canUse("feedHqPhotos") ? h("div", { class: "list-label" }, t("feed_settings_media")) : null,
+      canUse("feedHqPhotos") ? toggle("hqPhotos", t("feed_hq"), t("feed_hq_sub")) : null,
+      h("div", { class: "list-label" }, t("settings_notifications")),
+      toggle("notifyFollowers", t("feed_notify_followers")),
+      toggle("notifyComments", t("feed_notify_comments")),
+      toggle("notifyReactions", t("feed_notify_reactions")),
+      toggle("notifyMentions", t("feed_notify_mentions")),
+      h("p", { class: "set-note" }, t("feed_notify_note"))
+    )
+  ];
+}
+function feedThreadEls(page) {
+  const key = feedPageKey(page);
+  const view = FEED.views.get(key);
+  const head = subHead(t("feed_thread_title"), () => closeFeedPage());
+  if (!view || !view.post && view.found !== false) return [head, feedListEl(key, "feed-thread", feedLoadingEl(view))];
+  if (!view.post) {
+    return [
+      head,
+      feedListEl(
+        key,
+        "feed-thread",
+        h(
+          "div",
+          { class: "feed-empty feed-unavailable" },
+          h("b", {}, t("feed_unavailable")),
+          h("span", {}, t("feed_unavailable_hint")),
+          h("button", { class: "pill", type: "button", onclick: () => {
+            FEED.stack.pop();
+            openFeedProfile(page.author);
+          } }, t("feed_open_profile", { name: view.person?.name || "" }))
+        )
+      )
+    ];
+  }
+  const post = view.post;
+  const replies = view.replies || [];
+  const draft = FEED.drafts.get(key) || { text: "", answering: null };
+  const setDraft = (next) => FEED.drafts.set(key, { ...draft, ...next });
+  const target = MeshFeed.target(post);
+  const input = h("textarea", {
+    id: "feed-comment",
+    rows: "1",
+    maxlength: String(MeshFeed.MAX_TEXT),
+    placeholder: t("feed_comment_hint"),
+    "aria-label": t("feed_comment_hint")
+  });
+  input.value = draft.text;
+  const mentionsOn = canUse("feedMentions");
+  if (mentionsOn) {
+    attachMentionSuggest(input, { box: () => input.parentElement, chat: () => FEED_MENTIONS });
+    setFieldMentions(input, draft.mentions || []);
+  }
+  const sendBtn = h("button", { class: "send feed-send", type: "button", title: t("feed_post"), "aria-label": t("feed_post"), disabled: !draft.text.trim() }, icon("send"));
+  const grow = () => {
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  };
+  input.oninput = () => {
+    draft.text = input.value;
+    if (mentionsOn) draft.mentions = fieldMentions(input);
+    FEED.drafts.set(key, draft);
+    sendBtn.disabled = !input.value.trim();
+    grow();
+  };
+  const send = async () => {
+    const { text, mentions } = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
+    if (!text || sendBtn.dataset.busy) return;
+    sendBtn.dataset.busy = "1";
+    sendBtn.disabled = true;
+    const quote = draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null;
+    try {
+      await feedRpc("send", { text, reply: target, ...quote ? { quote } : {}, ...mentions.length ? { mentions } : {} });
+      FEED.drafts.delete(key);
+      FEED.scrollEnd = key;
+      await loadFeedPage({ quiet: true });
+      if (feedPageKey(feedPage()) === key) renderSidebar();
+    } catch (e) {
+      toast(t("feed_post_failed_reason", { error: errorText(e) }));
+      delete sendBtn.dataset.busy;
+      sendBtn.disabled = false;
+    }
+  };
+  sendBtn.onclick = send;
+  const withMedia = (files = []) => openFeedCompose({
+    files,
+    text: input.value,
+    mentions: mentionsOn ? fieldMentions(input) : [],
+    reply: target,
+    replyName: MeshFeed.head(post).name,
+    quote: draft.answering ? { author: draft.answering.author, id: draft.answering.id } : null,
+    onPosted: () => {
+      FEED.drafts.delete(key);
+      FEED.scrollEnd = key;
+    }
+  });
+  const attach = h("button", { class: "icon-btn feed-attach", type: "button", title: t("feed_add_photo"), "aria-label": t("feed_add_photo"), onclick: () => withMedia() }, icon("image"));
+  input.onpaste = (e) => {
+    const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));
+    if (!images.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fromFileList(images).then(withMedia).catch((err) => toast(errorText(err)));
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    } else if (e.key === "Escape" && draft.answering) {
+      e.stopPropagation();
+      setDraft({ answering: null });
+      renderSidebar();
+    }
+  };
+  queueMicrotask(grow);
+  const answering = draft.answering ? h(
+    "div",
+    { class: "feed-answering" },
+    h("div", {}, h("b", {}, t("feed_replying_to", { name: draft.answering.name })), draft.answering.text ? h("span", {}, draft.answering.text) : null),
+    h("button", { class: "icon-btn small", title: t("cancel"), "aria-label": t("cancel"), onclick: () => {
+      setDraft({ answering: null });
+      renderSidebar();
+    } }, icon("close"))
+  ) : null;
+  const reply = (r) => () => {
+    FEED.drafts.set(key, { text: document.getElementById("feed-comment")?.value ?? draft.text, mentions: draft.mentions, answering: { author: r.author, id: r.id, name: r.name, text: r.text || "" } });
+    renderSidebar();
+    queueMicrotask(() => {
+      document.getElementById("feed-comment")?.focus();
+      document.querySelector(`#feed-list [data-post="${CSS.escape(MeshFeed.keyOf(r))}"]`)?.scrollIntoView({ block: "end" });
+    });
+  };
+  return [
+    head,
+    feedListEl(
+      key,
+      "feed-thread",
+      feedCard(post),
+      h("div", { class: "list-label" }, t("feed_comments")),
+      replies.length ? null : h("div", { class: "feed-none" }, t("feed_no_comments")),
+      ...replies.map((r) => feedCard(r, { comment: true, quote: MeshFeed.quoteOf(r, replies), onReply: reply(r) }))
+    ),
+    answering,
+    h("div", { class: "feed-composer" }, attach, input, sendBtn)
+  ];
+}
+function feedDraftTile(f, onRemove, { onTrim = null, trim = null } = {}) {
+  const video = /^video\//.test(f.mime || "");
+  const gif = MeshFeed.isGif(f.mime);
+  const media = video ? h("video", { src: f.url, muted: true, preload: "metadata" }) : h("img", { src: f.url, alt: "" });
+  return h(
+    "div",
+    { class: `feed-draft${video ? " video" : ""}${gif ? " gif" : ""}` },
+    media,
+    video ? h("span", { class: "feed-play small" }, icon("play")) : null,
+    gif ? h("span", { class: "feed-duration feed-gif-badge" }, "GIF") : null,
+    // Stufe 63: nur ein Abschnitt des Videos (videotrim.js) – gewählt steht er an der Kachel.
+    video && trim ? h("span", { class: "feed-duration feed-trim-range" }, `${MeshFeed.videoTime(trim.startMs)} – ${MeshFeed.videoTime(trim.endMs)}`) : null,
+    video && onTrim ? h("button", { class: "feed-draft-trim", type: "button", title: t("video_trim"), "aria-label": t("video_trim"), onclick: onTrim }, icon("trim")) : null,
+    h("button", { class: "feed-draft-remove", type: "button", title: t("feed_remove_photo"), "aria-label": t("feed_remove_photo"), onclick: onRemove }, icon("close"))
+  );
+}
+function feedKeptTile(s, onRemove) {
+  const parts = feedScheduledPartsText({ ...s, poll: [] });
+  const range = s.video && s.trim ? ` · ${MeshFeed.videoTime(s.trim.startMs)} – ${MeshFeed.videoTime(s.trim.endMs)}` : "";
+  const box = h(
+    "div",
+    { class: `feed-draft kept${s.video ? " video" : ""}${s.gif ? " gif" : ""}`, title: t("feed_scheduled_media_kept") },
+    s.video ? h("span", { class: "feed-play small" }, icon("play")) : null,
+    h("span", { class: "feed-duration feed-kept-label" }, parts + range),
+    h("button", { class: "feed-draft-remove", type: "button", title: t("feed_scheduled_media_remove"), "aria-label": t("feed_scheduled_media_remove"), onclick: onRemove }, icon("close"))
+  );
+  feedImageInto(box, s.thumbId);
+  return box;
+}
+const FEED_MENTIONS = "@feed";
+mentionSources.set(FEED_MENTIONS, () => feedRpc("mentionable").then((r) => MeshFeed.mentionPeople(r.people)));
+function feedTrimDialog(file, range, onDone) {
+  const stage = h("div", { class: "feed-trim-stage" });
+  let editor = null;
+  const close = () => {
+    editor?.destroy();
+    overlay.remove();
+  };
+  const done = h("button", { class: "primary feed-trim-done", type: "button", onclick: () => {
+    const r = editor?.range || null;
+    close();
+    onDone(r);
+  } }, t("done"));
+  const overlay = h(
+    "div",
+    { class: "overlay feed-trim-overlay" },
+    h("div", { class: "dialog feed-trim", role: "dialog", "aria-label": t("video_trim") }, h("h3", {}, t("video_trim")), stage, h("div", { class: "buttons" }, h("button", { type: "button", onclick: close }, t("cancel")), done))
+  );
+  overlay.requestClose = close;
+  overlayRoot().append(overlay);
+  editor = trimEditor(stage, file.url, { start: range, maxMs: MeshFeed.MAX_VIDEO_MS });
+  return overlay;
+}
+function openFeedCompose({ files = [], text = "", mentions = [], reply = null, replyName = "", quote = null, onPosted = null, edit = null, scheduled = null } = {}) {
+  closeFloating();
+  if (!S.app?.connected) return null;
+  document.querySelector(".overlay.feed-compose-overlay")?.remove();
+  let media = { images: [], video: null };
+  let trim = null;
+  let sending = false;
+  let poll = null;
+  const pollsOn = !edit && !reply && canUse("feedPolls");
+  const scheduleOn = !edit && !reply && canUse("feedSchedule");
+  const multiOn = canUse("feedPollMulti");
+  const plan = scheduled && !edit && !reply && scheduleOn && canUse("feedScheduleEdit") ? scheduled : null;
+  let kept = false;
+  const me = S.profile;
+  if (plan) {
+    const start = MeshFeed.scheduledDraft(plan);
+    text = start.text;
+    mentions = start.mentions;
+    poll = pollsOn ? start.poll : null;
+    kept = start.kept;
+  }
+  if (edit) {
+    text = edit.text || "";
+    mentions = MeshFeed.mentionRanges(text, edit.mentions).map((m) => ({ id: m.mention, start: m.start, length: m.end - m.start }));
+  }
+  const drafting = !edit && !reply && !plan && !text && !files.length && canUse("feedDraft");
+  let draftSaved = null;
+  let draftTimer = null;
+  const comment = edit ? !!edit.reply : !!reply;
+  const title = t(plan ? "feed_scheduled_edit" : edit ? comment ? "feed_edit_comment" : "feed_edit_post" : reply ? "feed_new_comment" : "feed_new_post");
+  const hint = t(comment ? "feed_comment_hint" : "feed_compose_hint");
+  const mentionsOn = canUse("feedMentions");
+  const refs = reply ? { reply, ...quote ? { quote } : {} } : {};
+  const input = h("textarea", { class: "feed-compose-text", maxlength: String(MeshFeed.MAX_TEXT), placeholder: hint, "aria-label": hint, rows: "4" });
+  input.value = text.slice(0, MeshFeed.MAX_TEXT);
+  if (mentionsOn) {
+    attachMentionSuggest(input, { box: () => input, chat: () => FEED_MENTIONS });
+    setFieldMentions(input, mentions);
+  }
+  const tiles = h("div", { class: "feed-drafts" });
+  const counter = h("span", { class: "feed-counter" });
+  const add = h("button", { class: "icon-btn feed-add-photo", type: "button", title: t("feed_add_photo"), "aria-label": t("feed_add_photo") }, icon("image"));
+  const post = h("button", { class: "primary feed-post", type: "button" }, t("feed_post"));
+  const cancel = h("button", { type: "button" }, t("cancel"));
+  const pollBtn = pollsOn ? h("button", { class: "icon-btn feed-add-poll", type: "button", title: t("feed_poll_add"), "aria-label": t("feed_poll_add"), "aria-pressed": "false" }, icon("poll")) : null;
+  const laterLabel = t(plan ? "feed_scheduled_retime" : "feed_schedule");
+  const later = scheduleOn ? h("button", { class: "icon-btn feed-later", type: "button", title: laterLabel, "aria-label": laterLabel }, icon("schedule")) : null;
+  const pollBox = h("div", { class: "feed-poll-edit", hidden: true });
+  const paintPoll = (focus = -1) => {
+    pollBox.hidden = !poll;
+    if (pollBtn) {
+      pollBtn.title = t(poll ? "feed_poll_remove" : "feed_poll_add");
+      pollBtn.setAttribute("aria-label", pollBtn.title);
+      pollBtn.setAttribute("aria-pressed", String(!!poll));
+      pollBtn.classList.toggle("on", !!poll);
+    }
+    if (!poll) {
+      setChildren(pollBox);
+      return;
+    }
+    const fields = poll.options.map((value, i) => {
+      const field = h("input", { class: "poll-input feed-poll-input", type: "text", maxlength: String(MeshFeed.POLL_OPTION_MAX), placeholder: t("feed_poll_option", { n: i + 1 }), "aria-label": t("feed_poll_option", { n: i + 1 }) });
+      field.value = value;
+      field.oninput = () => {
+        poll.options[i] = field.value;
+        paint();
+      };
+      field.onkeydown = (e) => {
+        if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (i + 1 < poll.options.length) pollBox.querySelectorAll(".feed-poll-input")[i + 1]?.focus();
+        else if (poll.options.length < MeshFeed.POLL_MAX && field.value.trim()) addOption();
+      };
+      const remove = poll.options.length > MeshFeed.POLL_MIN ? h("button", { class: "icon-btn small feed-poll-option-remove", type: "button", title: t("feed_poll_option_remove"), "aria-label": t("feed_poll_option_remove"), onclick: () => {
+        poll.options.splice(i, 1);
+        paintPoll();
+        paint();
+      } }, icon("close")) : null;
+      return h("div", { class: "feed-poll-field" }, field, remove);
+    });
+    const addOption = () => {
+      if (poll.options.length >= MeshFeed.POLL_MAX) return;
+      poll.options.push("");
+      paintPoll(poll.options.length - 1);
+      paint();
+    };
+    const days = (d) => d === 0 ? t("feed_poll_no_end") : d === 1 ? t("feed_poll_1day") : t("feed_poll_days", { count: d });
+    setChildren(
+      pollBox,
+      h("div", { class: "feed-poll-edit-head" }, icon("poll"), h("b", {}, t("feed_poll")), h("span", {}, t("feed_poll_hint"))),
+      fields,
+      poll.options.length < MeshFeed.POLL_MAX ? h("button", { class: "feed-text-btn feed-poll-option-add", type: "button", onclick: addOption }, t("feed_poll_option_add")) : null,
+      h("div", { class: "feed-poll-duration-label" }, t("feed_poll_duration")),
+      h(
+        "div",
+        { class: "seg-buttons feed-poll-duration", role: "radiogroup", "aria-label": t("feed_poll_duration") },
+        MeshFeed.POLL_DAYS.map((d) => h("button", { type: "button", role: "radio", "aria-checked": String(poll.days === d), class: poll.days === d ? "on" : "", "data-days": String(d), onclick: () => {
+          poll.days = d;
+          paintPoll();
+        } }, days(d)))
+      ),
+      // Stufe 66: Mehrfachauswahl – es dürfen mehrere Antworten gewählt werden (wie der Schalter im Editor der App).
+      multiOn ? setToggle({ title: t("feed_poll_multi"), sub: t("feed_poll_multi_sub"), checked: poll.multi === true, cls: "feed-poll-multi", onChange: (on) => {
+        poll.multi = on;
+      } }) : null
+    );
+    if (focus >= 0) pollBox.querySelectorAll(".feed-poll-input")[focus]?.focus();
+  };
+  if (pollBtn) {
+    pollBtn.onclick = () => {
+      if (sending) return;
+      poll = poll ? null : { options: ["", ""], days: MeshFeed.POLL_DEFAULT_DAYS, multi: false };
+      paintPoll(poll ? 0 : -1);
+      paint();
+    };
+  }
+  const postable = () => MeshFeed.canPost(input.value, media.images.length, !!media.video || kept) && (!poll || MeshFeed.canPostPoll(input.value, poll.options));
+  const planState = () => JSON.stringify([input.value.trim(), kept, media.images.length, !!media.video, poll ? [poll.options.map((o) => o.trim()), poll.days, poll.multi === true] : null]);
+  const planStart = plan ? planState() : null;
+  const editMentions = () => MeshMentions.trimmed(input.value, fieldMentions(input), MeshFeed.MAX_TEXT).mentions;
+  const dirty = () => plan ? planState() !== planStart : edit ? input.value.trim() !== String(edit.text || "").trim() : !!input.value.trim() || media.images.length > 0 || !!media.video || !!poll?.options.some((o) => o.trim());
+  const saveDraft = (value) => {
+    clearTimeout(draftTimer);
+    draftTimer = null;
+    if (!drafting) return;
+    const next = MeshFeed.draftText(value);
+    if (draftSaved == null ? next !== "" : next === draftSaved) return;
+    draftSaved = next;
+    feedRpc("saveDraft", { text: next }).catch(() => {
+    });
+  };
+  const close = () => overlay.remove();
+  const paint = () => {
+    const list = media.video ? [media.video] : media.images;
+    const trimmable = !!media.video && !MeshFeed.isGif(media.video.mime) && canUse("feedTrim");
+    const keptTiles = kept ? [feedKeptTile(plan, () => {
+      if (!sending) {
+        kept = false;
+        paint();
+      }
+    })] : [];
+    setChildren(tiles, keptTiles, list.map((f) => feedDraftTile(
+      f,
+      () => {
+        media = media.video ? { images: [], video: null } : { images: media.images.filter((x) => x !== f), video: null };
+        trim = null;
+        paint();
+      },
+      trimmable && !sending ? { trim, onTrim: () => feedTrimDialog(f, trim, (range) => {
+        trim = range;
+        paint();
+      }) } : { trim: trimmable ? trim : null }
+    )));
+    tiles.className = `feed-drafts count-${list.length + keptTiles.length}`;
+    counter.textContent = `${input.value.length} / ${MeshFeed.MAX_TEXT}`;
+    add.disabled = sending || !!media.video || media.images.length >= MeshFeed.MAX_IMAGES;
+    if (edit) {
+      post.disabled = sending || !MeshFeed.canSaveEdit(edit, input.value, mentionsOn ? editMentions() : null);
+      post.textContent = t("save");
+      return;
+    }
+    post.disabled = sending || !postable();
+    post.textContent = plan ? t("save") : sending ? t("feed_posting") : t("feed_post");
+    if (later) later.disabled = post.disabled;
+    if (pollBtn) pollBtn.disabled = sending;
+  };
+  const take = (list) => {
+    if (edit) return;
+    const next = MeshFeed.pickMedia(media, list, true, canUse("feedGif"));
+    if (next.dropped > 0) toast(t("feed_media_limit"));
+    if (next.video !== media.video) trim = null;
+    media = { images: next.images, video: next.video };
+    if (kept && (media.images.length || media.video)) {
+      kept = false;
+      toast(t("feed_scheduled_media_replaced"));
+    }
+    paint();
+  };
+  add.onclick = async () => {
+    try {
+      take(await api.pickFiles({ media: true }));
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  input.oninput = () => {
+    paint();
+    if (drafting && draftSaved != null) {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(() => saveDraft(input.value), 1500);
+    }
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !post.disabled) submit();
+  };
+  const submit = async (at = null) => {
+    if (post.disabled) return;
+    sending = true;
+    paint();
+    if (edit) {
+      try {
+        const next = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
+        await feedRpc("edit", { post: edit.id, text: next.text, ...mentionsOn ? { mentions: next.mentions } : {} });
+        close();
+        if (S.sideMode === "feed") loadFeedPage({ quiet: true });
+      } catch (e) {
+        toast(t("feed_edit_failed", { error: errorText(e) }));
+        sending = false;
+        if (overlay.isConnected) paint();
+      }
+      return;
+    }
+    const trimmed = MeshMentions.trimmed(input.value, mentionsOn ? fieldMentions(input) : [], MeshFeed.MAX_TEXT);
+    const body = trimmed.text;
+    const list = (media.video ? [media.video] : media.images).map((f) => ({ token: f.token, bytes: f.bytes, name: f.name, mime: f.mime, size: f.size }));
+    const isVideo = !!media.video && !MeshFeed.isGif(media.video.mime);
+    const planned = at != null && scheduleOn;
+    const video = isVideo && !planned;
+    const extra = {
+      ...trimmed.mentions.length ? { mentions: trimmed.mentions } : {},
+      ...isVideo && canUse("feedTrim") ? MeshFeed.trimFields(trim) : {},
+      // Stufe 65: die Umfrage – ihr Ende zählt ab dem Posten.
+      ...poll && pollsOn ? MeshFeed.pollFields(poll.options, poll.days, multiOn && poll.multi === true) : {}
+    };
+    if (video) {
+      close();
+      toast(t("feed_video_posting"));
+    }
+    try {
+      if (plan) {
+        if (list.length) await api.feedPost({ text: body, files: list, at, scheduled: plan.id, ...extra });
+        else await feedRpc("editScheduled", { ...MeshFeed.editScheduledFields(plan.id, kept), text: body, at, ...extra });
+        toast(t("feed_scheduled_saved"));
+      } else if (planned) {
+        if (list.length) await api.feedPost({ text: body, files: list, at, ...extra });
+        else await feedRpc("schedule", { text: body, at, ...extra });
+        toast(t("feed_schedule_done"));
+      } else if (list.length) await api.feedPost({ text: body, files: list, ...refs, ...extra });
+      else await feedRpc("send", { text: body, ...refs, ...extra });
+      onPosted?.();
+      saveDraft("");
+      if (!video) close();
+      else toast(t("feed_video_posted"));
+      if (S.sideMode === "feed") loadFeedPage({ quiet: true });
+    } catch (e) {
+      toast(t(plan ? "feed_scheduled_save_failed" : planned ? "feed_schedule_failed" : "feed_post_failed_reason", { error: errorText(e) }));
+      sending = false;
+      if (overlay.isConnected) paint();
+    }
+  };
+  const pickTime = () => feedScheduleDialog((at) => overlay.isConnected && submit(at), input.value.trim().slice(0, 200), laterLabel);
+  post.onclick = () => !plan ? submit() : post.disabled ? null : MeshFeed.validScheduleTime(plan.at) ? submit(plan.at) : pickTime();
+  if (later) later.onclick = () => !later.disabled && pickTime();
+  const requestClose = () => {
+    if (sending) return;
+    if (drafting && draftSaved != null) {
+      const keep = MeshFeed.draftText(input.value);
+      const changed = keep !== draftSaved;
+      saveDraft(input.value);
+      if (!media.images.length && !media.video) {
+        if (keep && changed) toast(t("feed_draft_saved"));
+        return close();
+      }
+    }
+    if (!dirty()) return close();
+    dialog({ title: t(plan ? "feed_scheduled_discard" : "feed_discard"), text: drafting && draftSaved ? t("feed_discard_draft_kept") : null, confirm: t("feed_discard_confirm"), danger: true, onConfirm: close });
+  };
+  cancel.onclick = requestClose;
+  const box = h(
+    "div",
+    { class: `dialog feed-compose${comment ? " comment" : ""}${edit ? " edit" : ""}${plan ? " planned" : ""}`, role: "dialog", "aria-label": title, "data-scheduled": plan ? plan.id : null },
+    h("div", { class: "pick-head" }, h("h3", {}, title), h("button", { class: "icon-btn", title: t("close"), "aria-label": t("close"), onclick: requestClose }, icon("close"))),
+    reply ? h("div", { class: "feed-reply-to" }, t("feed_reply_to", { name: replyName })) : null,
+    plan ? h("div", { class: `feed-reply-to feed-compose-when${MeshFeed.validScheduleTime(plan.at) ? "" : " failed"}` }, MeshFeed.validScheduleTime(plan.at) ? t("feed_scheduled_at", { time: scheduledLabel(plan.at) }) : t("feed_scheduled_overdue")) : null,
+    h(
+      "div",
+      { class: "feed-compose-body" },
+      avatar(me?.avatarId, 40, me?.name, me?.key),
+      // Der Hinweis „nicht vertraulich“ steht nur am eigenen Beitrag (wie in der App).
+      h("div", { class: "feed-compose-main" }, input, pollsOn ? pollBox : null, tiles, edit || reply ? null : h("p", { class: "feed-compose-note" }, t("feed_compose_note")))
+    ),
+    h("div", { class: "feed-compose-foot" }, edit ? null : add, pollBtn, counter, h("span", { class: "feed-space" }), h("div", { class: "buttons" }, cancel, later, post))
+  );
+  const overlay = h("div", { class: "overlay feed-compose-overlay", onclick: (e) => e.target === overlay && requestClose() }, box);
+  overlay.requestClose = requestClose;
+  overlay.addEventListener("paste", (e) => {
+    const images = Array.from(e.clipboardData?.files || []).filter((f) => /^(image|video)\//.test(f.type));
+    if (!images.length) return;
+    e.preventDefault();
+    fromFileList(images).then(take).catch((err) => toast(errorText(err)));
+  });
+  overlay.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    box.classList.add("dropping");
+  });
+  overlay.addEventListener("dragleave", () => box.classList.remove("dropping"));
+  overlay.addEventListener("drop", (e) => {
+    box.classList.remove("dropping");
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fromFileList(e.dataTransfer.files).then(take).catch((err) => toast(errorText(err)));
+  });
+  overlayRoot().append(overlay);
+  paint();
+  if (poll) paintPoll();
+  if (files.length) take(files);
+  input.focus();
+  if (drafting) {
+    feedRpc("draft").then((r) => {
+      const saved = MeshFeed.draftText(r?.text);
+      if (!overlay.isConnected) return;
+      if (saved && !input.value) {
+        input.value = saved;
+        input.setSelectionRange(saved.length, saved.length);
+        overlay.dataset.draft = "1";
+        draftSaved = saved;
+        paint();
+      } else {
+        draftSaved = saved;
+        if (input.value) saveDraft(input.value);
+      }
+    }).catch(() => {
+    });
+  }
+  return overlay;
+}
+function feedScheduleDialog(onPick, preview = "", title = t("feed_schedule")) {
+  const pick = (at) => {
+    overlay.remove();
+    if (!MeshFeed.validScheduleTime(at)) {
+      toast(t("sched_past"));
+      return;
+    }
+    onPick(at);
+  };
+  const row = (key, at) => h("button", { class: "feed-choice feed-schedule-choice", type: "button", "data-choice": key, onclick: () => pick(at) }, icon("schedule"), h("span", { class: "feed-schedule-label" }, t(`feed_schedule_${key}`)), h("small", {}, scheduledLabel(at)));
+  const custom = h(
+    "button",
+    {
+      class: "feed-choice feed-schedule-choice feed-schedule-pick",
+      type: "button",
+      "data-choice": "pick",
+      onclick: () => {
+        overlay.remove();
+        scheduleDialog({ title, text: preview, captions: [], confirm: t("feed_schedule_confirm"), onConfirm: (ms) => pick(ms) });
+      }
+    },
+    icon("edit"),
+    h("span", { class: "feed-schedule-label" }, t("feed_schedule_pick"))
+  );
+  const overlay = h(
+    "div",
+    { class: "overlay feed-schedule-overlay", onclick: (e) => e.target === overlay && overlay.remove() },
+    h("div", { class: "dialog feed-schedule", role: "dialog", "aria-label": title }, h("h3", {}, title), h("div", { class: "feed-schedule-choices" }, MeshFeed.scheduleChoices().map((c) => row(c.key, c.at)), custom), h("div", { class: "buttons" }, h("button", { type: "button", onclick: () => overlay.remove() }, t("cancel"))))
+  );
+  overlayRoot().append(overlay);
+  return overlay;
+}
+function feedDropZone(target) {
+  if (S.sideMode !== "feed" || !S.app?.connected || !canUse("feed") || !(target instanceof Element)) return null;
+  if (document.querySelector(".overlay:not(.leaving), .viewer")) return null;
+  return target.closest("#sidebar") || !S.open && target.closest("#conversation") || null;
+}
+function feedDropHint(zone) {
+  for (const el of document.querySelectorAll(".feed-drop-hint")) if (el.parentElement !== zone) el.remove();
+  if (zone && !zone.querySelector(":scope > .feed-drop-hint")) zone.append(h("div", { class: "drop-hint status-drop-hint feed-drop-hint" }, h("div", {}, icon("gallery"), t("feed_drop"))));
+}
+document.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  const zone = feedDropZone(e.target);
+  feedDropHint(zone);
+  if (!zone) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+document.addEventListener("dragleave", (e) => {
+  if (!e.relatedTarget) feedDropHint(null);
+});
+document.addEventListener("drop", (e) => {
+  feedDropHint(null);
+  const zone = feedDropZone(e.target);
+  if (!zone || !e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  const media = Array.from(e.dataTransfer.files).filter((f) => /^(image|video)\//.test(f.type));
+  if (!media.length) {
+    toast(t("feed_drop_none"));
+    return;
+  }
+  fromFileList(media).then((files) => files.length && openFeedCompose({ files })).catch((err) => toast(errorText(err)));
+});
+document.addEventListener("paste", (e) => {
+  if (S.sideMode !== "feed" || !S.app?.connected || !canUse("feed")) return;
+  if (document.querySelector(".overlay:not(.leaving), .viewer")) return;
+  const el = e.target;
+  if (el instanceof Element && el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
+  const images = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type));
+  if (!images.length) return;
+  e.preventDefault();
+  fromFileList(images).then((files) => files.length && openFeedCompose({ files })).catch((err) => toast(errorText(err)));
+});
+function feedShareEl(m, ref) {
+  const link = m.link;
+  const gone = link?.title === "";
+  const slot = link?.hasImage && !gone ? h("div", { class: "lc-img" }) : null;
+  const card = h(
+    "button",
+    { class: `link-card feed-share-card${gone ? " gone" : ""}`, type: "button", "data-feed-post": `${ref.author}/${ref.id}`, title: t(gone ? "feed_shared_gone" : "feed_shared_open"), onclick: (e) => {
+      e.stopPropagation();
+      openFeedPost(ref.author, ref.id);
+    } },
+    slot,
+    h(
+      "div",
+      { class: "lc-body" },
+      h("div", { class: "lc-host feed-share-label" }, icon("feed"), t("feed_shared_label")),
+      link?.title ? h("div", { class: "lc-title" }, link.title) : null,
+      link?.description ? h("div", { class: "lc-desc" }, link.description) : null,
+      h("div", { class: "feed-share-open" }, t(gone ? "feed_shared_gone" : "feed_shared_open"))
+    )
+  );
+  if (slot) {
+    const key = `${m.id}#link`;
+    const show = (url) => {
+      const img = h("img", { alt: "" });
+      setImageSource(img, url);
+      slot.replaceChildren(img);
+    };
+    lazyImage(slot, key, () => cachedMedia(key, () => fetchMedia("media", { message: m.id, link: true }), { urgent: false }), show, { onError: () => slot.remove() });
+  }
+  return card;
+}
+function feedShareOf(m) {
+  return canUse("feed") ? MeshFeed.shareOf(m) : null;
+}
+function feedFromChat(m) {
+  if (!canUse("feed") || !m || m.deleted) return null;
+  return MeshFeed.fromChat(albumOf(m) || [m], (x) => isSticker(x) ? null : MeshStoryMedia.fromMessage(x), KIND.TEXT);
+}
+async function messageFeedPost(m) {
+  const from = feedFromChat(m);
+  if (!from) return;
+  if (!from.media) {
+    openFeedCompose({ text: from.text });
+    return;
+  }
+  try {
+    if (from.video) toast(t("status_from_chat_loading"));
+    const files = [];
+    for (const x of from.media) {
+      if (x.kind === KIND.IMAGE) {
+        const bytes2 = await mediaBytes(x.id, { message: x.id });
+        files.push({ bytes: bytes2, name: `MeshUp_${stamp(x.time)}.jpg`, size: bytes2.length, mime: "image/jpeg", url: URL.createObjectURL(new Blob([bytes2], { type: "image/jpeg" })) });
+      } else {
+        const local = await api.mediaLocal({ message: x.id }, x.file.name || "file");
+        if (!local) throw new Error(t("photo_unavailable"));
+        files.push({ ...local, name: x.file.name || local.name, mime: x.file.mime || local.mime });
+      }
+    }
+    openFeedCompose({ files, text: from.text });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+const FEED_INFO_POSTS = 3;
+function feedInfoGroup(key) {
+  if (!canUse("feed") || !MeshFeed.validKey(key) || key === S.profile?.key) return null;
+  const box = h("div", { class: "feed-info", "data-key": key });
+  fillFeedInfo(box);
+  return box;
+}
+async function fillFeedInfo(box) {
+  const key = box.dataset.key;
+  let r;
+  try {
+    r = await feedRpc("author", { key, limit: FEED_INFO_POSTS + 1 });
+  } catch {
+    return;
+  }
+  if (!box.isConnected && box.dataset.filled) return;
+  const sig = JSON.stringify(r);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.dataset.filled = "1";
+  const person = r.person;
+  const posts = r.posts || [];
+  const line = person.follower ? t("feed_follows_you") : posts.length ? t("feed_profile_posts") : t(person.following ? "feed_profile_empty" : "feed_profile_empty_follow");
+  setChildren(
+    box,
+    // Eine Zeile auf eigener Fläche wie die übrigen Optionen der Info: Symbol, „Feed“, Stand – rechts „Folgen“; ein Klick
+    // öffnet seinen Feed.
+    h(
+      "div",
+      { class: "feed-info-head", role: "button", tabindex: "0", onclick: () => openFeedProfile(key) },
+      icon("feed"),
+      h("span", { class: "feed-info-text" }, h("b", {}, t("feed_title")), h("small", {}, line)),
+      feedFollowButton(person, () => fillFeedInfo(box))
+    ),
+    posts.slice(0, FEED_INFO_POSTS).map((p) => feedCard(p, { open: () => openFeedPost(p.author, p.id), inProfile: true })),
+    posts.length > FEED_INFO_POSTS || r.more ? h("button", { class: "feed-text-btn feed-info-all", type: "button", onclick: () => openFeedProfile(key) }, t("feed_profile_all")) : null
+  );
+}
+function refreshFeedInfo() {
+  for (const box of document.querySelectorAll(".feed-info[data-key]")) fillFeedInfo(box);
+}
+
+
 // ---- src/renderer/callupgrade.js ----
 "use strict";
 (function(root, factory) {
@@ -27392,6 +30743,9 @@ const ICONS = {
   // Archiv der Chatliste (Stufe 44): wie in der App Material „archive“ bzw. „unarchive“.
   archive: "M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z",
   unarchive: "M20.55 5.22l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.15.55L3.46 5.22C3.17 5.57 3 6.01 3 6.5V19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.49-.17-.93-.45-1.28zM12 9.5l5.5 5.5H14v2h-4v-2H6.5L12 9.5zM5.12 5l.82-1h12l.93 1H5.12z",
+  // Feed (feed.js): Leiste links (Material „dynamic_feed“) und „Im Feed teilen“ (Material „repeat“).
+  feed: "M8 8H6v7c0 1.1.9 2 2 2h9v-2H8V8zm12-5h-8c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 8h-8V7h8v4zM4 12H2v7c0 1.1.9 2 2 2h9v-2H4v-7z",
+  repeat: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z",
   trophy: "M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"
 };
 const LOGO = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
@@ -28003,6 +31357,7 @@ function renderSidebar() {
   if (S.sideMode === "calls" || S.sideMode === "communities" || S.sideMode === "settings" || S.sideMode === "profile") return side.replaceChildren(...navSidebar());
   if (S.sideMode === "contacts") return side.replaceChildren(...contactsSidebar());
   if (S.sideMode === "status") return side.replaceChildren(...statusSidebar());
+  if (S.sideMode === "feed") return side.replaceChildren(...feedSidebar().filter(Boolean));
   if (S.sideMode === "starred") return side.replaceChildren(...starredSidebar());
   if (S.sideMode === "archived") return renderArchivedSidebar(side);
   if (S.sideMode === "listEdit") return side.replaceChildren(...chatListEditSidebar());
@@ -28453,7 +31808,11 @@ function chatRowEl(c) {
     c.recording ? icon("mic", "typing-mic") : null,
     h("span", { class: "typing-dots small", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     c.recording ? t("list_recording") : t("list_typing")
-  ) : [c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null, h("span", {}, previewNodes(c.lastText, c.lastKind))];
+  ) : [
+    c.lastOutgoing && c.lastKind !== KIND.SYSTEM ? tickIcon(c.lastStatus) : null,
+    // Geteilter Feed-Beitrag: nicht der lange Link, sondern was es ist (wie in der App).
+    h("span", {}, MeshFeed.isShareText(c.lastText) ? t("feed_shared_label") : previewNodes(c.lastText, c.lastKind))
+  ];
   const ring = storyRingOf(storyKeyOf(c));
   const netName = c.network ? c.netLabel || c.network : null;
   const av = h(
@@ -29948,6 +33307,13 @@ function bubbleEl(m, showSender) {
     bubble.classList.add("card-bubble");
     metaPad();
     add(stickerPackEl(m), metaEl(m));
+  } else if (feedShareOf(m)) {
+    const shared = feedShareOf(m);
+    bubble.classList.add("card-bubble");
+    add(feedShareEl(m, shared));
+    if (shared.onlyLink) metaPad();
+    else add(caption(m.text || ""));
+    add(metaEl(m));
   } else {
     if (m.link) add(linkCardEl(m));
     const inviteLink = !m.outgoing && m.kind === KIND.TEXT ? MeshNetInvite.linkIn(m.text, currentChat()?.netCaps?.inviteLinks) : null;
@@ -31059,6 +34425,7 @@ async function loadAll() {
   MeshSessionPush.need("calls", since, () => loadCalls(true));
   if (canUse("chatLists")) MeshSessionPush.need("chatLists", since, () => loadChatLists());
   if (canUse("communityInvites")) MeshSessionPush.need("communityInvites", since, () => loadCommunityInvites());
+  if (canUse("feed")) MeshSessionPush.need("feed", since, () => loadFeedFresh());
   if (canUse("status")) loadStories({ quiet: true });
   try {
     S.profile = await api.rpc("profile");
@@ -31101,6 +34468,10 @@ function onEvent(m) {
     stickersChanged();
   } else if (m.e === "chatLists") {
     onChatListsEvent(m.lists, m.filters);
+  } else if (m.e === "feed") {
+    onFeedEvent(m);
+  } else if (m.e === "feedNotice") {
+    onFeedNotice(m);
   } else if (m.e === "communityInvites") {
     onCommunityInvitesEvent(m.invites);
   } else if (m.e === "liveMap") {
@@ -31267,6 +34638,8 @@ document.addEventListener("keydown", (e) => {
     } else if (S.sideMode === "communities" && clearCommunitySearch()) {
     } else if (communityPageOpen()) {
       closeCommunityPage();
+    } else if (feedPageOpen()) {
+      closeFeedPage();
     } else if (S.sideMode === "contacts" || S.sideMode === "starred" || S.sideMode === "archived") {
       S.sideMode = "chats";
       renderSidebar();
@@ -31297,6 +34670,7 @@ setInterval(() => {
     else if (S.thread && S.open === target.chat) closeThread();
     else openChat(target.chat);
   });
+  api.onOpenFeed?.((v) => openFeedTarget(v));
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) onPageShown();
