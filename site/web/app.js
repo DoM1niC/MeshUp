@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+5c21efc1 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+9aa3eb0f – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -5732,6 +5732,49 @@
             return null;
           }
         }
+        /** Kann dieser Browser Knöpfe an Benachrichtigungen (nur über den Service Worker; Chromium ja, Firefox und Safari nicht)? */
+        canNoteActions() {
+          return typeof Notification === "function" && Notification.permission === "granted" && Number(Notification.maxActions) >= 2 && !!navigator.serviceWorker?.controller;
+        }
+        /**
+         * Benachrichtigung des Feeds mit Knöpfen „Gefällt mir“ und „Antworten“ – über den Service Worker (sw.js, „notificationclick“),
+         * der den Klick an diese Seite zurückgibt ([onFeedNoteClick]). Eine Direktantwort kennt der Browser nicht: „Antworten“ öffnet
+         * den Beitrag. Liefert, ob sie gezeigt wurde (sonst zeigt der Aufrufer die einfache).
+         */
+        async showFeedNote(n, target) {
+          try {
+            if (!this.feedNoteListening) {
+              this.feedNoteListening = true;
+              navigator.serviceWorker.addEventListener("message", (e) => this.onFeedNoteClick(e.data));
+            }
+            const reg = await navigator.serviceWorker.ready;
+            const icon = await this.iconFor(n.avatarId);
+            const label = (v, fallback) => String(n.act.labels?.[v] || fallback).slice(0, 40);
+            await reg.showNotification(String(n.title || "MeshUp"), {
+              body: String(n.body || ""),
+              icon,
+              silent: !!n.silent,
+              tag: String(n.tag).slice(0, 200),
+              renotify: true,
+              actions: [
+                { action: "like", title: label("like", "Like") },
+                { action: "reply", title: label("reply", "Reply") }
+              ],
+              data: { meshup: "feed", target, like: n.act.like, send: n.act.send }
+            });
+            return true;
+          } catch {
+            return false;
+          }
+        }
+        /** Klick auf eine solche Benachrichtigung bzw. einen ihrer Knöpfe (vom Service Worker): an die Oberfläche (feed.js). */
+        onFeedNoteClick(m) {
+          if (m?.t !== "meshup-feed-note" || m.note?.meshup !== "feed") return;
+          const { target, like, send } = m.note;
+          if (m.action === "like") this.emit("feedNoteAction", { action: { kind: "like", like }, target });
+          else if (m.action === "reply") this.emit("feedNoteAction", { action: { kind: "reply", text: "", send }, target });
+          else this.emit("openFeed", target);
+        }
         /**
          * Benachrichtigung zu einer Nachricht wie am Computer (main/chatnotes.js): je Chat eine (Tag „chat-…“), die nächste
          * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
@@ -5854,6 +5897,12 @@
             notify: (n) => {
               if (n && n.feed && typeof n.feed === "object" && n.tag) {
                 const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+                if (n.act && c.canNoteActions()) {
+                  c.showFeedNote(n, target).then((shown) => {
+                    if (!shown) c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit("openFeed", target) });
+                  });
+                  return;
+                }
                 c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit("openFeed", target) });
                 return;
               }
@@ -5880,6 +5929,7 @@
             onEvent: on("event"),
             onOpenChat: on("openChat"),
             onOpenFeed: on("openFeed"),
+            onFeedNoteAction: on("feedNoteAction"),
             onFocus: on("focus"),
             // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so
             // werden auch große Videos beim Senden stückweise gelesen statt ganz in den Speicher.
@@ -6175,7 +6225,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+5c21efc1" : "dev";
+  var VERSION = true ? "0.1.0+9aa3eb0f" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7738,6 +7788,7 @@
     feed_gif_play: "Play GIF",
     feed_notice_follow: "{name} now follows you",
     feed_notice_request: "{name} wants to follow you",
+    feed_notice_accepted: "{name} accepted your follow request",
     feed_notice_comment: "{name} commented on your post",
     feed_notice_answer: "{name} replied to your comment",
     feed_notice_mention: "{name} mentioned you in a post",
@@ -9350,6 +9401,7 @@
     feed_gif_play: "GIF abspielen",
     feed_notice_follow: "{name} folgt dir jetzt",
     feed_notice_request: "{name} möchte dir folgen",
+    feed_notice_accepted: "{name} hat deine Folge-Anfrage angenommen",
     feed_notice_comment: "{name} hat deinen Beitrag kommentiert",
     feed_notice_answer: "{name} hat auf deinen Kommentar geantwortet",
     feed_notice_mention: "{name} hat dich in einem Beitrag erwähnt",
@@ -12592,20 +12644,37 @@ function communityInfoParts(c, info) {
   function freshCount(n) {
     return Math.max(0, Math.floor(Number(n) || 0));
   }
-  const NOTICE_KINDS = Object.freeze(["follow", "request", "comment", "answer", "reaction", "mention"]);
+  const NOTICE_KINDS = Object.freeze(["follow", "request", "accepted", "comment", "answer", "reaction", "mention"]);
   function notice(m, preview = true) {
     if (!m || !NOTICE_KINDS.includes(m.kind) || !validKey(m.key)) return null;
     const post = validKey(m.author) && validId(m.post) ? { author: m.author, id: m.post } : null;
     const text = typeof m.text === "string" ? m.text.trim() : "";
     const reaction = m.kind === "reaction";
     const others = reaction ? freshCount(m.others) : 0;
+    const item = post && ["comment", "answer", "mention"].includes(m.kind) && validId(m.item) ? m.item : null;
+    const about = item ? { author: m.key, id: item } : null;
     return {
+      act: about ? { like: about, send: item === post.id ? { reply: about } : { reply: post, quote: about } } : null,
       title: others > 0 ? "feed_notice_reaction_more" : `feed_notice_${m.kind}`,
       params: { name: String(m.name || "").trim() || "?", emoji: reaction ? text || DEFAULT_REACTION : "", count: others },
-      body: preview && !reaction && m.kind !== "follow" && m.kind !== "request" ? text.slice(0, 200) : "",
+      body: preview && !reaction && m.kind !== "follow" && m.kind !== "request" && m.kind !== "accepted" ? text.slice(0, 200) : "",
       target: post || { key: m.key },
       tag: `feed:${m.kind}:${post ? post.id : m.key}`
     };
+  }
+  function noticeAction(v) {
+    const ref = (r) => validKey(r?.author) && validId(r?.id) ? { author: r.author, id: r.id } : null;
+    if (v?.kind === "like") {
+      const like = ref(v.like);
+      return like ? { kind: "like", like } : null;
+    }
+    if (v?.kind !== "reply") return null;
+    const reply = ref(v.send?.reply);
+    if (!reply) return null;
+    const quote = v.send.quote ? ref(v.send.quote) : null;
+    if (v.send.quote && !quote) return null;
+    const text = typeof v.text === "string" ? v.text.trim().slice(0, MAX_TEXT) : "";
+    return { kind: "reply", text, send: quote ? { reply, quote } : { reply } };
   }
   function noticeTarget(v) {
     if (validKey(v?.author) && validId(v?.id)) return { author: v.author, id: v.id };
@@ -12894,6 +12963,7 @@ function communityInfoParts(c, info) {
     freshCount,
     notice,
     noticeTarget,
+    noticeAction,
     MAX_QUERY,
     VIDEO_INLINE_MAX,
     KEEP_CHOICES,
@@ -27387,7 +27457,17 @@ function onFeedNotice(m) {
   if (!n) return;
   if (m.kind === "request") FEED.asked.add(m.key);
   if (S.focused && S.sideMode === "feed" && !pageHidden()) return;
-  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null });
+  const act = n.act ? { ...n.act, labels: { like: t("feed_like"), reply: t("feed_reply"), hint: t("feed_comment_hint") } } : null;
+  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null, ...act ? { act } : {} });
+}
+function onFeedNoteAction(v, target) {
+  const a = MeshFeed.noticeAction(v);
+  if (!a) return;
+  if (a.kind === "like") {
+    feedRpc("react", { author: a.like.author, post: a.like.id, emoji: MeshFeed.DEFAULT_REACTION }).catch((e) => toast(errorText(e)));
+  } else if (a.text) {
+    feedRpc("send", { text: a.text, ...a.send }).then(() => S.sideMode === "feed" && loadFeedPage({ quiet: true })).catch((e) => toast(t("feed_post_failed_reason", { error: errorText(e) })));
+  } else openFeedTarget(target);
 }
 function openFeedTarget(v) {
   const target = MeshFeed.noticeTarget(v);
@@ -34682,6 +34762,7 @@ setInterval(() => {
     else openChat(target.chat);
   });
   api.onOpenFeed?.((v) => openFeedTarget(v));
+  api.onFeedNoteAction?.((v) => onFeedNoteAction(v?.action, v?.target));
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) onPageShown();

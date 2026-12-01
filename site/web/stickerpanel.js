@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+5c21efc1 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+9aa3eb0f – nachgeladen */
 
 // ---- src/renderer/stickerpanel.js ----
 "use strict";

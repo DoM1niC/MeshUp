@@ -8,7 +8,7 @@
  * Bilder und Dateien vom Handy laufen über den WebSocket zum Mesh-Node und kommen hier nie vorbei – sie
  * werden nicht gespeichert.
  */
-const CACHE = "meshup-web-8feec3df8cbb";
+const CACHE = "meshup-web-7f76bb2eccb7";
 const SHELL = ["index.html","app.js","app.css","callcodec.js","callworklet.js","emojidata.js","callmedia.js","mapview.js","storyedit.js","stickerview.js","stickertexts.js","stickerpanel.js","stickermask.js","stickereditor.js","stickers.css","qrcode.js","manifest.webmanifest","icon-192.png","icon-512.png","icon-maskable-512.png","icon.svg","fonts/roboto-latin-ext-wght-italic.woff2","fonts/roboto-latin-ext-wght-normal.woff2","fonts/roboto-latin-wght-italic.woff2","fonts/roboto-latin-wght-normal.woff2"];
 
 self.addEventListener('install', (event) => {
@@ -58,5 +58,26 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => caches.match(key).then((hit) => hit || Response.error())),
+  );
+});
+
+/*
+ * Benachrichtigung des Feeds mit Knöpfen (src/web/api.js showFeedNote): Knöpfe gibt es im Browser nur an Benachrichtigungen,
+ * die über den Service Worker gezeigt werden – der Klick kommt deshalb hier an und geht an die offene Seite weiter
+ * ({t: 'meshup-feed-note', action: '' | 'like' | 'reply', note}). Ohne offene Seite geschieht nichts: Die Verbindung zum
+ * Handy hält nur sie.
+ */
+self.addEventListener('notificationclick', (event) => {
+  const note = event.notification.data;
+  if (!note || note.meshup !== 'feed') return;
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => {
+      const client = all.find((c) => c.id === note.client) || all[0];
+      if (!client) return undefined;
+      client.postMessage({ t: 'meshup-feed-note', action: event.action || '', note });
+      // „Gefällt mir“ bleibt im Hintergrund; alles andere holt die Seite nach vorn.
+      return event.action === 'like' ? undefined : client.focus().catch(() => undefined);
+    }),
   );
 });
