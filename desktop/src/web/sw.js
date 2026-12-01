@@ -61,3 +61,24 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(key).then((hit) => hit || Response.error())),
   );
 });
+
+/*
+ * Benachrichtigung des Feeds mit Knöpfen (src/web/api.js showFeedNote): Knöpfe gibt es im Browser nur an Benachrichtigungen,
+ * die über den Service Worker gezeigt werden – der Klick kommt deshalb hier an und geht an die offene Seite weiter
+ * ({t: 'meshup-feed-note', action: '' | 'like' | 'reply', note}). Ohne offene Seite geschieht nichts: Die Verbindung zum
+ * Handy hält nur sie.
+ */
+self.addEventListener('notificationclick', (event) => {
+  const note = event.notification.data;
+  if (!note || note.meshup !== 'feed') return;
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((all) => {
+      const client = all.find((c) => c.id === note.client) || all[0];
+      if (!client) return undefined;
+      client.postMessage({ t: 'meshup-feed-note', action: event.action || '', note });
+      // „Gefällt mir“ bleibt im Hintergrund; alles andere holt die Seite nach vorn.
+      return event.action === 'like' ? undefined : client.focus().catch(() => undefined);
+    }),
+  );
+});

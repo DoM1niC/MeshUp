@@ -2876,9 +2876,9 @@ class DemoFeed {
   }
 
   /** Stufe 63: Hinweis wie Notifier.notifyFeed – Ereignis „feedNotice“ (kind follow | comment | answer | reaction | mention). */
-  notice({ kind, key, author = null, post = null, text = null, others = 0 }) {
+  notice({ kind, key, author = null, post = null, text = null, others = 0, item = null }) {
     if (this.api < 63) return;
-    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text, others });
+    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text, others, ...(item ? { item } : {}) });
   }
 
   find(author, id) {

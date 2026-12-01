@@ -161,7 +161,25 @@ function onFeedNotice(m) {
   // Stufe 64: Eine Anfrage lässt sich hier beantworten – der Klick führt dann zu Personen → Follower.
   if (m.kind === 'request') FEED.asked.add(m.key);
   if (S.focused && S.sideMode === 'feed' && !pageHidden()) return;
-  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null });
+  // Knöpfe „Gefällt mir“ und „Antworten“ (Kommentar, Antwort, Erwähnung) – wo die Benachrichtigungen des Systems sie können.
+  const act = n.act ? { ...n.act, labels: { like: t('feed_like'), reply: t('feed_reply'), hint: t('feed_comment_hint') } } : null;
+  api.notify({ title: t(n.title, n.params), body: n.body, feed: n.target, tag: n.tag, avatarId: m.avatarId || null, ...(act ? { act } : {}) });
+}
+
+/**
+ * Knopf an einer Benachrichtigung des Feeds (app.js onFeedNoteAction): „Gefällt mir“ setzt ❤️ auf den Kommentar bzw. Beitrag,
+ * „Antworten“ schickt den dort getippten Text – ohne Text (Linux kennt keine Direktantwort) öffnet es den Beitrag.
+ */
+function onFeedNoteAction(v, target) {
+  const a = MeshFeed.noticeAction(v);
+  if (!a) return;
+  if (a.kind === 'like') {
+    feedRpc('react', { author: a.like.author, post: a.like.id, emoji: MeshFeed.DEFAULT_REACTION }).catch((e) => toast(errorText(e)));
+  } else if (a.text) {
+    feedRpc('send', { text: a.text, ...a.send })
+      .then(() => S.sideMode === 'feed' && loadFeedPage({ quiet: true }))
+      .catch((e) => toast(t('feed_post_failed_reason', { error: errorText(e) })));
+  } else openFeedTarget(target);
 }
 
 /** Aus einer Benachrichtigung des Feeds (app.js onOpenFeed): den Beitrag bzw. den Feed des Kontos öffnen. */

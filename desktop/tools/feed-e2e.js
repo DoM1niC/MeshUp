@@ -144,7 +144,7 @@ async function main() {
   const notesFile = path.join(dir, 'notes.jsonl');
   fs.writeFileSync(notesFile, '');
   const notes = () => fs.readFileSync(notesFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((n) => !n.t);
-  const env = { ...process.env, MESHUP_NOTIFY_LOG: notesFile, MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
+  const env = { ...process.env, MESHUP_NOTIFY_LOG: notesFile, MESHUP_NOTIFY_PRESS: '0', MESHUP_HIDDEN: '1', MESHUP_NO_TRAY: '1', MESHUP_NO_UPDATE: '1', MESHUP_PRINT_PAIRING: '1', MESHUP_DATA_DIR: path.join(dir, 'data'), MESHUP_PORT: String(port) };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(require('electron'), [ROOT, `--remote-debugging-port=${debugPort}`, '--lang=de'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.pipe(log);
@@ -600,13 +600,19 @@ async function main() {
     feed.notice({ kind: 'comment', key: LUCAS, author: ME, post: 'p3', text: 'Stark gemacht!' });
     const commentNote = await waitFor('Benachrichtigung', () => notes().find((n) => n.title === 'Lucas Brandt hat deinen Beitrag kommentiert'), 5000);
     check('Hinweis „Kommentar“: Benachrichtigung mit Namen und Text', commentNote.body === 'Stark gemacht!' && commentNote.chat === 'feed:comment:p3', JSON.stringify(commentNote));
+    check('Ohne `item` (älteres Handy): keine Knöpfe', commentNote.actions === undefined, JSON.stringify(commentNote));
+    // Mit `item`: Knöpfe „Gefällt mir“ (und unter Linux „Antworten“); der erste Knopf setzt ❤️ auf den Kommentar.
+    feed.notice({ kind: 'comment', key: LUCAS, author: ME, post: 'p2', text: 'Mit Knopf', item: 'c1' });
+    const acted = await waitFor('Benachrichtigung mit Knöpfen', () => notes().find((n) => n.body === 'Mit Knopf'), 5000);
+    check('Hinweis mit `item`: Knopf „Gefällt mir“', acted.actions?.[0] === 'Gefällt mir' && (acted.hasReply || acted.actions?.[1] === 'Antworten'), JSON.stringify(acted));
+    await waitFor('„Gefällt mir“ aus der Benachrichtigung', () => last('react')?.post === 'c1' && last('react')?.author === LUCAS && !!last('react')?.emoji, 5000);
     feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'p3', text: '🎉' });
     feed.notice({ kind: 'reaction', key: LUCAS, author: ME, post: 'c1', text: '👍', others: 2 });
     feed.notice({ kind: 'follow', key: MAMA });
     feed.notice({ kind: 'request', key: STEVEN });
     feed.notice({ kind: 'answer', key: LUCAS, author: LUCAS, post: 'p1', text: 'Abgemacht' });
     feed.notice({ kind: 'mention', key: LUCAS, author: LUCAS, post: 'p2', text: 'Schau mal @Anna' });
-    await waitFor('alle Arten', () => notes().length >= 7, 5000);
+    await waitFor('alle Arten', () => notes().filter((n) => n.t !== 'close').length >= 8, 5000);
     const titles = notes().map((n) => n.title);
     check('Hinweise: Reaktion, neuer Follower, Antwort, Erwähnung', titles.includes('Lucas Brandt reagiert mit 🎉') && titles.includes('Mama folgt dir jetzt') && titles.includes('Lucas Brandt hat auf deinen Kommentar geantwortet') && titles.includes('Lucas Brandt hat dich in einem Beitrag erwähnt'), titles.join(' | '));
     check('Mehrere Reaktionen auf einen Beitrag: „… und 2 weitere haben reagiert“', titles.includes('Lucas Brandt und 2 weitere haben reagiert'), titles.join(' | '));

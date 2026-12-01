@@ -212,7 +212,7 @@ class AppContainer(val app: Application) {
         isRevokedDevice = { deviceLists.isRevokedDevice(it) },
         notify = { kind, actor, name, postAuthor, postId, text, others, itemId ->
             // Auch an verbundene Computer (Stufe 63, DesktopFeeds.NOTICE) – unabhängig davon, ob das Handy selbst benachrichtigt.
-            desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others)
+            desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others, itemId)
             notifier.notifyFeed(kind, actor, name, postAuthor, postId, text, others, itemId)
         },
     )

@@ -287,6 +287,16 @@ async function main() {
     await page.eval('window.__notes[0].onclick(); true');
     await waitFor('Beitrag aus der Benachrichtigung', () => has(`#feed-list.feed-thread [data-post="${ME}/p3"]`));
     check('Klick auf die Benachrichtigung öffnet den Beitrag im Bereich „Feed“', (await page.eval('S.sideMode')) === 'feed');
+    // Mit `item` und einem Browser, der Knöpfe kann: über den Service Worker (hier nachgebaut), mit „Gefällt mir“/„Antworten“;
+    // der Knopf kommt als Nachricht des Service Workers zurück und setzt ❤️ auf den Kommentar.
+    await page.eval("(() => { const sw = navigator.serviceWorker; window.__swNotes = []; window.Notification.maxActions = 2; Object.defineProperty(sw, 'controller', { get: () => ({}), configurable: true }); Object.defineProperty(sw, 'ready', { get: () => Promise.resolve({ showNotification: (title, o) => { window.__swNotes.push({ title, o }); return Promise.resolve(); } }), configurable: true }); return true; })()");
+    feed.notice({ kind: 'comment', key: LUCAS, author: ME, post: 'p2', text: 'Mit Knopf', item: 'c1' });
+    await waitFor('Benachrichtigung mit Knöpfen', () => page.eval('window.__swNotes.length === 1'));
+    const acted = await page.eval('(() => { const n = window.__swNotes[0]; return { body: n.o.body, actions: n.o.actions.map((a) => a.action + ":" + a.title).join(","), plain: window.__notes.length }; })()');
+    check('Hinweis mit `item`: Benachrichtigung über den Service Worker mit „Gefällt mir“ und „Antworten“', acted.body === 'Mit Knopf' && acted.actions === 'like:Gefällt mir,reply:Antworten' && acted.plain === 1, JSON.stringify(acted));
+    await page.eval("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { t: 'meshup-feed-note', action: 'like', note: window.__swNotes[0].o.data } })); true");
+    await waitFor('„Gefällt mir“ aus der Benachrichtigung', () => last('react')?.post === 'c1' && last('react')?.author === LUCAS, 8000);
+    await page.eval("(() => { window.Notification.maxActions = 0; return true; })()");
     feed.notice({ kind: 'follow', key: LUCAS });
     await waitFor('zweite Benachrichtigung', () => page.eval('window.__notes.length === 2'));
     await page.eval('window.__notes[1].onclick(); true');

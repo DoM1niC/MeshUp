@@ -52,7 +52,7 @@ class DesktopLevel63Test {
         // Bearbeiten mit den Erwähnungen des neuen Texts.
         assertTrue(api.contains("feedJob { f.edit(id, text, mentions) }"))
         // Hinweise: von FeedRepository über den AppContainer an die Computer, die sie kennen.
-        assertTrue(container.contains("desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others)"))
+        assertTrue(container.contains("desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others, itemId)"))
         assertTrue(bridge.contains("if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }"))
         assertFalse(DesktopFeeds.noticeWanted(62))
         assertFalse(DesktopFeeds.noticeWanted(null))
@@ -150,6 +150,10 @@ class DesktopLevel63Test {
         assertEquals(me, comment.str("author"))
         assertEquals("p1", comment.str("post"))
         assertEquals(DesktopFeeds.NOTICE_TEXT, comment.str("text")!!.length)
+        // Knöpfe am Computer: der Kommentar, um den es geht – nur bei Kommentar, Antwort und Erwähnung.
+        assertEquals(null, comment.str("item"))
+        assertEquals("c1", DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_COMMENT, anna, null, me, "p1", "x", itemId = "c1"), face(anna, null), register)!!.str("item"))
+        assertEquals(null, DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_REACTION, anna, null, me, "p1", "x", itemId = "c1"), face(anna, null), register)!!.str("item"))
         // Neuer Follower: kein Beitrag, kein Text – ein Klick öffnet den Feed des Kontos.
         val follow = DesktopFeeds.noticeJson(DesktopFeeds.Notice(Notifier.FEED_FOLLOW, anna, null, null, null, "egal"), face(anna, null), register)!!
         assertEquals("follow", follow.str("kind"))

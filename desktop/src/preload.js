@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('meshup', {
   onOpenChat: on('open-chat'),
   // Aus einer Benachrichtigung des Feeds (Stufe 63): {author, id} bzw. {key}.
   onOpenFeed: on('open-feed'),
+  // Knopf an einer Benachrichtigung des Feeds: {action: {kind: 'like'|'reply', …}, target}.
+  onFeedNoteAction: on('feed-note-action'),
   onFocus: on('focus'),
 
   // Dateien und Zwischenablage – Pfade gibt der Hauptprozess nicht heraus, nur Kennungen (files.js).

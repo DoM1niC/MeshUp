@@ -122,6 +122,7 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(shell.includes('stickereditor.js') && shell.includes('stickers.css'), 'kleine Sticker-Teile offline da');
   assert.ok(!shell.some((f) => /\.(wasm|onnx)$|^vendor\//.test(f)), 'WASM, Modelle und fremde Bibliotheken nicht im Gerüst (nicht jeder braucht sie)');
   assert.ok(!sw.includes('__MESHUP_'), 'Platzhalter ersetzt');
+  assert.ok(sw.includes("addEventListener('notificationclick'") && sw.includes("t: 'meshup-feed-note'"), 'Knöpfe an Feed-Benachrichtigungen');
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));

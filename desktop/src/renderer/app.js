@@ -5261,6 +5261,8 @@ setInterval(() => {
   });
   // Aus einer Benachrichtigung des Feeds (Stufe 63): der Beitrag bzw. der Feed des Kontos (feed.js).
   api.onOpenFeed?.((v) => openFeedTarget(v));
+  // Knopf „Gefällt mir“ bzw. „Antworten“ an einer solchen Benachrichtigung: {action, target}.
+  api.onFeedNoteAction?.((v) => onFeedNoteAction(v?.action, v?.target));
   api.onFocus((focused) => {
     S.focused = focused;
     if (focused) onPageShown();

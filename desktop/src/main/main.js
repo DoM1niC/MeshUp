@@ -297,6 +297,13 @@ function createNotification(options, chat) {
       on: (event, fn) => handlers.set(event, fn),
       show() {
         const entry = { title: options.title, body: options.body, chat, icon: 'app' };
+        // Knöpfe (Feed): ihre Beschriftungen, und ob es eine Direktantwort gibt. MESHUP_NOTIFY_PRESS=<Nummer> drückt den Knopf gleich.
+        if (options.actions) {
+          entry.actions = options.actions.map((a) => a.text);
+          entry.hasReply = !!options.hasReply;
+          const press = process.env.MESHUP_NOTIFY_PRESS;
+          if (press != null && press !== '') setTimeout(() => handlers.get('action')?.({ actionIndex: Number(press) }, Number(press)), 50);
+        }
         if (options.icon && options.icon !== ICON && typeof options.icon.toPNG === 'function') {
           const file = `${NOTIFY_LOG}.${++notesLogged}.png`;
           fs.writeFileSync(file, options.icon.toPNG());
@@ -1018,10 +1025,35 @@ async function start() {
       const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
       const ticket = chatNotes.begin(tag, null);
       const icon = await icons.get(n.avatarId);
-      chatNotes.show(tag, ticket, { title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent }, () => {
+      // Knöpfe „Gefällt mir“ und „Antworten“ (Kommentar, Antwort, Erwähnung): Knöpfe kennen macOS, Windows und Linux (dort nur,
+      // wenn der Benachrichtigungsdienst sie anbietet), die Direktantwort nur macOS und Windows – unter Linux öffnet
+      // „Antworten“ den Beitrag. Die Oberfläche prüft, was zurückkommt (feedlogic.js noticeAction).
+      const act = n.act && typeof n.act === 'object' ? n.act : null;
+      const label = (v, fallback) => String(act?.labels?.[v] || fallback).slice(0, 40);
+      const inline = process.platform === 'darwin' || process.platform === 'win32';
+      const extra = !act
+        ? {}
+        : {
+            actions: [{ type: 'button', text: label('like', 'Like') }, ...(inline ? [] : [{ type: 'button', text: label('reply', 'Reply') }])],
+            ...(inline ? { hasReply: true, replyPlaceholder: label('hint', 'Reply') } : {}),
+          };
+      const note = chatNotes.show(tag, ticket, { title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent, ...extra }, () => {
         showWindow();
         win.webContents.send('open-feed', target);
       });
+      if (note && act) {
+        const done = (action, show) => {
+          chatNotes.close(tag);
+          if (show) showWindow();
+          win.webContents.send('feed-note-action', { action, target });
+        };
+        note.on('action', (e, index) => {
+          const i = Number(e?.actionIndex ?? index);
+          if (i === 0) done({ kind: 'like', like: act.like }, false);
+          else done({ kind: 'reply', text: '', send: act.send }, true);
+        });
+        note.on('reply', (e, reply) => done({ kind: 'reply', text: String(e?.reply ?? reply ?? ''), send: act.send }, false));
+      }
       return;
     }
     if (!n || !n.chat) return;

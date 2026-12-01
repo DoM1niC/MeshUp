@@ -397,7 +397,7 @@ test('Stufe 63: GIF allein wie ein Video, Zuschnitt nur gültig', () => {
 test('Stufe 63: Hinweise des Feeds als Benachrichtigung', () => {
   const base = { key: ANNA, name: 'Anna', avatarId: null };
   const comment = F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: ' Schön! ' });
-  assert.deepEqual(comment, { title: 'feed_notice_comment', params: { name: 'Anna', emoji: '', count: 0 }, body: 'Schön!', target: { author: BEN, id: 'p1' }, tag: 'feed:comment:p1' });
+  assert.deepEqual(comment, { act: null, title: 'feed_notice_comment', params: { name: 'Anna', emoji: '', count: 0 }, body: 'Schön!', target: { author: BEN, id: 'p1' }, tag: 'feed:comment:p1' });
   // Ohne Vorschau kein Text des Kommentars.
   assert.equal(F.notice({ ...base, kind: 'answer', author: BEN, post: 'p1', text: 'Geheim' }, false).body, '');
   // Reaktion: das Emoji steht im Titel, nicht im Text.
@@ -408,6 +408,18 @@ test('Stufe 63: Hinweise des Feeds als Benachrichtigung', () => {
   const more = F.notice({ ...base, kind: 'reaction', author: BEN, post: 'p1', text: '👍', others: 2 });
   assert.deepEqual([more.title, more.params.count, more.tag], ['feed_notice_reaction_more', 2, 'feed:reaction:p1']);
   assert.equal(F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: 'a', others: 5 }).title, 'feed_notice_comment');
+  // Knöpfe „Gefällt mir“/„Antworten“: am Kommentar von ANNA unter Beitrag p1 – beantwortet wird der Kommentar; ohne item keine.
+  const acted = F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: 'a', item: 'c1' });
+  assert.deepEqual(acted.act, { like: { author: ANNA, id: 'c1' }, send: { reply: { author: BEN, id: 'p1' }, quote: { author: ANNA, id: 'c1' } } });
+  // Erwähnung in einem Beitrag selbst: Er wird kommentiert.
+  assert.deepEqual(F.notice({ ...base, kind: 'mention', author: ANNA, post: 'p2', text: 'Hi', item: 'p2' }).act.send, { reply: { author: ANNA, id: 'p2' } });
+  assert.equal(F.notice({ ...base, kind: 'comment', author: BEN, post: 'p1', text: 'a' }).act, null);
+  assert.equal(F.notice({ ...base, kind: 'reaction', author: BEN, post: 'p1', text: '👍', item: 'c1' }).act, null);
+  assert.deepEqual(F.noticeAction({ kind: 'like', like: { author: ANNA, id: 'c1', x: 1 } }), { kind: 'like', like: { author: ANNA, id: 'c1' } });
+  assert.deepEqual(F.noticeAction({ kind: 'reply', text: ' Danke ', send: acted.act.send }), { kind: 'reply', text: 'Danke', send: acted.act.send });
+  assert.equal(F.noticeAction({ kind: 'reply', text: 'x', send: { reply: { author: 'x', id: 'p1' } } }), null);
+  assert.equal(F.noticeAction({ kind: 'like', like: { author: ANNA, id: '../x' } }), null);
+  assert.equal(F.noticeAction({ kind: 'poke' }), null);
   // Neuer Follower: kein Beitrag – der Klick öffnet den Feed des Kontos.
   const follow = F.notice({ ...base, kind: 'follow', author: null, post: null, text: null });
   assert.deepEqual([follow.target, follow.tag, follow.body], [{ key: ANNA }, `feed:follow:${ANNA}`, '']);

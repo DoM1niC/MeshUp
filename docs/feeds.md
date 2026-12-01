@@ -517,6 +517,12 @@ dafür kurz, auch wenn sie zu ist (`NotificationActionReceiver`, `FeedRepository
 sich mehrere Kommentare unter demselben Beitrag zu einer Benachrichtigung zusammen, gelten die Knöpfe dem neuesten. Mit
 verborgenen Inhalten (App-Sperre) gibt es keine Knöpfe.
 
+Am Computer und im Web tragen dieselben Benachrichtigungen die Knöpfe ebenfalls (das Handy nennt dafür im Ereignis „feedNotice“
+`item`, den Kommentar bzw. Beitrag): am Computer über Electron – „Gefällt mir“ als Knopf unter macOS, Windows und Linux (dort
+nur, wenn der Benachrichtigungsdienst Knöpfe anbietet), „Antworten“ als Direktantwort unter macOS und Windows, unter Linux als
+Knopf, der den Beitrag öffnet. Im Web gehen Knöpfe nur über den Service Worker (`sw.js`, „notificationclick“) und nur in
+Browsern, die sie kennen (Chromium); „Antworten“ öffnet dort den Beitrag. Sonst bleibt es bei der einfachen Benachrichtigung.
+
 ## Daten (DB 59)
 
 | Tabelle | Inhalt |

@@ -285,8 +285,8 @@ class DesktopBridge(
     }
 
     /** Hinweis des Feeds (FeedRepository, wie Notifier.notifyFeed) an die verbundenen Computer – Stufe 63, [DesktopFeeds.NOTICE]. */
-    fun feedNotice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0) {
-        api.feedNotice(DesktopFeeds.Notice(kind, actor, name, postAuthor, postId, text, others))
+    fun feedNotice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0, itemId: String? = null) {
+        api.feedNotice(DesktopFeeds.Notice(kind, actor, name, postAuthor, postId, text, others, itemId))
     }
 
     /**

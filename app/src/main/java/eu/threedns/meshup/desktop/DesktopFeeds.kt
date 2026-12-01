@@ -465,9 +465,14 @@ internal object DesktopFeeds {
 
     /**
      * Hinweis, wie ihn FeedRepository meldet (Notifier.notifyFeed): Art, wer, Name laut Beitrag, Beitrag und Text bzw. Emoji;
-     * [others] = so viele weitere haben auf denselben Beitrag reagiert („Anna und 2 weitere haben reagiert“).
+     * [others] = so viele weitere haben auf denselben Beitrag reagiert („Anna und 2 weitere haben reagiert“). [itemId] = der
+     * Kommentar bzw. Beitrag von [actor], um den es geht (Kommentar, Antwort, Erwähnung) – darauf zielen am Computer die Knöpfe
+     * „Gefällt mir“ und „Antworten“ der Benachrichtigung.
      */
-    data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0)
+    data class Notice(
+        val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0,
+        val itemId: String? = null,
+    )
 
     /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_REQUEST; „request“ = möchte mir folgen, wartet auf Bestätigung). */
     val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention", 5 to "request", 6 to "accepted")
@@ -492,6 +497,7 @@ internal object DesktopFeeds {
             "post" to post.takeIf { author != null },
             "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && kind != "request" && kind != "accepted" && it.isNotBlank() },
             "others" to n.others.coerceAtLeast(0),
+            "item" to n.itemId?.takeIf { Feeds.validId(it) && post != null && author != null && (kind == "comment" || kind == "answer" || kind == "mention") },
         )
     }
 

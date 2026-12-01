@@ -694,6 +694,52 @@ class WebClient {
     }
   }
 
+  /** Kann dieser Browser Knöpfe an Benachrichtigungen (nur über den Service Worker; Chromium ja, Firefox und Safari nicht)? */
+  canNoteActions() {
+    return typeof Notification === 'function' && Notification.permission === 'granted' && Number(Notification.maxActions) >= 2 && !!navigator.serviceWorker?.controller;
+  }
+
+  /**
+   * Benachrichtigung des Feeds mit Knöpfen „Gefällt mir“ und „Antworten“ – über den Service Worker (sw.js, „notificationclick“),
+   * der den Klick an diese Seite zurückgibt ([onFeedNoteClick]). Eine Direktantwort kennt der Browser nicht: „Antworten“ öffnet
+   * den Beitrag. Liefert, ob sie gezeigt wurde (sonst zeigt der Aufrufer die einfache).
+   */
+  async showFeedNote(n, target) {
+    try {
+      if (!this.feedNoteListening) {
+        this.feedNoteListening = true;
+        navigator.serviceWorker.addEventListener('message', (e) => this.onFeedNoteClick(e.data));
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const icon = await this.iconFor(n.avatarId);
+      const label = (v, fallback) => String(n.act.labels?.[v] || fallback).slice(0, 40);
+      await reg.showNotification(String(n.title || 'MeshUp'), {
+        body: String(n.body || ''),
+        icon,
+        silent: !!n.silent,
+        tag: String(n.tag).slice(0, 200),
+        renotify: true,
+        actions: [
+          { action: 'like', title: label('like', 'Like') },
+          { action: 'reply', title: label('reply', 'Reply') },
+        ],
+        data: { meshup: 'feed', target, like: n.act.like, send: n.act.send },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Klick auf eine solche Benachrichtigung bzw. einen ihrer Knöpfe (vom Service Worker): an die Oberfläche (feed.js). */
+  onFeedNoteClick(m) {
+    if (m?.t !== 'meshup-feed-note' || m.note?.meshup !== 'feed') return;
+    const { target, like, send } = m.note;
+    if (m.action === 'like') this.emit('feedNoteAction', { action: { kind: 'like', like }, target });
+    else if (m.action === 'reply') this.emit('feedNoteAction', { action: { kind: 'reply', text: '', send }, target });
+    else this.emit('openFeed', target);
+  }
+
   /**
    * Benachrichtigung zu einer Nachricht wie am Computer (main/chatnotes.js): je Chat eine (Tag „chat-…“), die nächste
    * ersetzt sie; dieselbe Nachricht (key) nicht zweimal. Wird der Chat gelesen, während das Profilbild noch lädt,
@@ -827,6 +873,13 @@ class WebClient {
         // Feed des Kontos.
         if (n && n.feed && typeof n.feed === 'object' && n.tag) {
           const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+          // Kommentar, Antwort, Erwähnung: mit Knöpfen „Gefällt mir“/„Antworten“, wo der Browser sie kann (showFeedNote).
+          if (n.act && c.canNoteActions()) {
+            c.showFeedNote(n, target).then((shown) => {
+              if (!shown) c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit('openFeed', target) });
+            });
+            return;
+          }
           c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit('openFeed', target) });
           return;
         }
@@ -852,6 +905,7 @@ class WebClient {
       onEvent: on('event'),
       onOpenChat: on('openChat'),
       onOpenFeed: on('openFeed'),
+      onFeedNoteAction: on('feedNoteAction'),
       onFocus: on('focus'),
 
       // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so

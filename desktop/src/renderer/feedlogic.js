@@ -332,13 +332,37 @@
     const reaction = m.kind === 'reaction';
     // Mehrere Reaktionen auf denselben Beitrag fassen sich zusammen: „Anna und 2 weitere haben reagiert“.
     const others = reaction ? freshCount(m.others) : 0;
+    // Kommentar, Antwort, Erwähnung: Knöpfe „Gefällt mir“ und „Antworten“ – am Kommentar bzw. Beitrag von m.key (item). Ein
+    // Kommentar wird beantwortet (reply = der Beitrag, quote = der Kommentar), ein Beitrag kommentiert.
+    const item = post && ['comment', 'answer', 'mention'].includes(m.kind) && validId(m.item) ? m.item : null;
+    const about = item ? { author: m.key, id: item } : null;
     return {
+      act: about ? { like: about, send: item === post.id ? { reply: about } : { reply: post, quote: about } } : null,
       title: others > 0 ? 'feed_notice_reaction_more' : `feed_notice_${m.kind}`,
       params: { name: String(m.name || '').trim() || '?', emoji: reaction ? text || DEFAULT_REACTION : '', count: others },
       body: preview && !reaction && m.kind !== 'follow' && m.kind !== 'request' && m.kind !== 'accepted' ? text.slice(0, 200) : '',
       target: post || { key: m.key },
       tag: `feed:${m.kind}:${post ? post.id : m.key}`,
     };
+  }
+
+  /**
+   * Knopf einer Feed-Benachrichtigung prüfen (kommt über den Hauptprozess zurück): {kind: 'like', like: {author, id}} bzw.
+   * {kind: 'reply', text, send: {reply, quote?}} – ohne Text nur das Ziel zum Öffnen. null = unbrauchbar.
+   */
+  function noticeAction(v) {
+    const ref = (r) => (validKey(r?.author) && validId(r?.id) ? { author: r.author, id: r.id } : null);
+    if (v?.kind === 'like') {
+      const like = ref(v.like);
+      return like ? { kind: 'like', like } : null;
+    }
+    if (v?.kind !== 'reply') return null;
+    const reply = ref(v.send?.reply);
+    if (!reply) return null;
+    const quote = v.send.quote ? ref(v.send.quote) : null;
+    if (v.send.quote && !quote) return null;
+    const text = typeof v.text === 'string' ? v.text.trim().slice(0, MAX_TEXT) : '';
+    return { kind: 'reply', text, send: quote ? { reply, quote } : { reply } };
   }
 
   /** Ziel einer Feed-Benachrichtigung prüfen (kommt über den Hauptprozess zurück): {author, id} | {key} | null. */
@@ -785,6 +809,7 @@
     freshCount,
     notice,
     noticeTarget,
+    noticeAction,
     MAX_QUERY,
     VIDEO_INLINE_MAX,
     KEEP_CHOICES,
