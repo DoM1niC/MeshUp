@@ -568,7 +568,7 @@ class FeedRepository(
             images = more.map { FeedImage(it.bytes, it.width, it.height) }, quote = answered, auth = auth, mentions = mentioned,
             poll = question, photos = offers,
         )
-        distribute(id, payload, extra = listOfNotNull(reply?.author))
+        distribute(id, payload, extra = listOfNotNull(reply?.author), wake = noticed(reply, answered, mentioned))
         if (reply != null) commented(reply)
         return id
     }
@@ -680,7 +680,7 @@ class FeedRepository(
         )
         distribute(
             id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = answered, auth = auth, mentions = mentioned, poll = question),
-            extra = listOfNotNull(reply?.author),
+            extra = listOfNotNull(reply?.author), wake = noticed(reply, answered, mentioned),
         )
         if (reply != null) commented(reply)
         return id
@@ -758,7 +758,7 @@ class FeedRepository(
             feed.insert(entity)
             distribute(
                 id, Payload.FeedPost(id, now, body, link = preview, reply = reply, file = offer, quote = quote, auth = auth, mentions = mentioned, poll = question),
-                extra = listOfNotNull(reply?.author),
+                extra = listOfNotNull(reply?.author), wake = noticed(reply, quote, mentioned),
             )
             if (reply != null) commented(reply)
             return id
@@ -970,10 +970,25 @@ class FeedRepository(
         )
     }
 
-    private suspend fun distribute(id: String, payload: Payload.FeedPost, extra: List<String> = emptyList()) {
+    /**
+     * [wake]: Konten, bei denen der Beitrag einen Hinweis auslöst ([noticed]) – ihr Umschlag weckt per Push ([Feeds.noticeTag]),
+     * alle anderen holen ihn beim nächsten Kontakt ab.
+     */
+    private suspend fun distribute(id: String, payload: Payload.FeedPost, extra: List<String> = emptyList(), wake: Set<String> = emptySet()) {
         val targets = (followers() + extra).distinct().filterNot { identities.isMine(it) }
-        outbox.announce(outbox.sealToChat(null, targets, payload, messageId = Feeds.envelopeTag(id), mirror = true).all)
+        val (loud, quiet) = targets.partition { it in wake }
+        val ids = ArrayList(outbox.sealToChat(null, quiet, payload, messageId = Feeds.envelopeTag(id), mirror = true).all)
+        if (loud.isNotEmpty()) ids += outbox.sealToChat(null, loud, payload, messageId = Feeds.noticeTag(id), mirror = false).all
+        outbox.announce(ids)
     }
+
+    /** Wer zu einem eigenen Beitrag einen Hinweis bekommt: der Verfasser des kommentierten Beitrags, der des Kommentars, Erwähnte. */
+    private fun noticed(reply: FeedRef?, answered: FeedRef?, mentioned: List<Mention>): Set<String> =
+        buildSet {
+            reply?.let { add(it.author) }
+            answered?.let { add(it.author) }
+            mentioned.forEach { add(it.id) }
+        }
 
     /** Nach einem eigenen Kommentar: unter eigenen Beiträgen neu zählen, unter fremden sofort eins mehr zeigen. */
     private suspend fun commented(reply: FeedRef) {
@@ -1024,7 +1039,9 @@ class FeedRepository(
             feed.showReactions(target.author, target.id, shown.sumOf { it.second }, Feeds.encodeReactions(shown))
             Payload.FeedLike(target.author, target.id, at, reaction != null, reaction)
         }
-        outbox.announce(outbox.seal(target.author, payload, messageId = Feeds.envelopeTag(target.id)))
+        // Eine Reaktion meldet sich beim Verfasser – sie weckt ihn; das Zurücknehmen nicht.
+        val tag = if (reaction != null) Feeds.noticeTag(target.id) else Feeds.envelopeTag(target.id)
+        outbox.announce(outbox.seal(target.author, payload, messageId = tag))
         syncOwn(target.author, payload)
     }
 
@@ -1126,12 +1143,13 @@ class FeedRepository(
     // ---------------------------------------------------------------- Folgen
 
     /** Dem Konto [key] folgen: angefragt, bis es bestätigt. */
-    suspend fun follow(key: String) = setFollowing(key, true)
+    suspend fun follow(key: String) = setFollowing(key, true, wake = true)
 
     /** Nicht mehr folgen: seine Beiträge verschwinden hier (Kommentare unter eigenen Beiträgen bleiben). */
     suspend fun unfollow(key: String) = setFollowing(key, false)
 
-    private suspend fun setFollowing(key: String, follow: Boolean) {
+    /** [wake]: per Push wecken – beim Folgen von Hand (der andere bekommt einen Hinweis bzw. eine Anfrage), nicht beim automatischen. */
+    private suspend fun setFollowing(key: String, follow: Boolean, wake: Boolean = false) {
         if (!Feeds.validKey(key) || identities.isMine(key)) return
         val payload = lock.withLock {
             val old = feed.person(key) ?: FeedPersonEntity(key)
@@ -1141,7 +1159,7 @@ class FeedRepository(
             Payload.FeedFollow(follow, at)
         }
         if (!follow) forget(key)
-        outbox.announce(outbox.seal(key, payload, messageId = FOLLOW_TAG))
+        outbox.announce(outbox.seal(key, payload, messageId = if (follow && wake) FOLLOW_NOTICE_TAG else FOLLOW_TAG))
         syncOwn(key, payload)
     }
 
@@ -1156,7 +1174,7 @@ class FeedRepository(
             .distinctUntilChanged()
             .collect { keys ->
                 // Nicht mehr folgen, wenn die Einstellung inzwischen aus ist (die Liste kann von vorher sein).
-                for (key in keys) if (prefs.value.autoFollowContacts) runCatching { follow(key) }.onFailure { Log.w(TAG, "Automatisch folgen", it) }
+                for (key in keys) if (prefs.value.autoFollowContacts) runCatching { setFollowing(key, true) }.onFailure { Log.w(TAG, "Automatisch folgen", it) }
             }
     }
 
@@ -1350,7 +1368,11 @@ class FeedRepository(
         val targets = followers().filter { it != sender && !identities.isMine(it) }
         if (targets.isEmpty()) return
         val relayed = p.copy(author = FeedAuthor(sender, nameOf(sender, null), thumbOf(sender)))
-        outbox.announce(outbox.sealToChat(null, targets, relayed, messageId = Feeds.envelopeTag(p.id)).all)
+        // Antwort auf den Kommentar eines Followers: Er bekommt einen Hinweis – sein Umschlag weckt ([Feeds.noticeTag]).
+        val (loud, quiet) = targets.partition { it == p.quote?.author }
+        val ids = ArrayList(outbox.sealToChat(null, quiet, relayed, messageId = Feeds.envelopeTag(p.id)).all)
+        if (loud.isNotEmpty()) ids += outbox.sealToChat(null, loud, relayed, messageId = Feeds.noticeTag(p.id)).all
+        outbox.announce(ids)
     }
 
     private suspend fun store(author: String, authorName: String?, p: Payload.FeedPost, via: String?, now: Long): FeedPostEntity? {
@@ -1695,6 +1717,7 @@ class FeedRepository(
         const val KEEP_MS = 90L * 24 * 3600_000
         private const val SEEN_SYNC_MS = 60_000L
         private const val FOLLOW_TAG = "feed:follow"
+        private const val FOLLOW_NOTICE_TAG = "feednote:follow"
         private const val MAX_NAME = 80
         private const val MAX_COUNT = 1_000_000
         private const val MAX_AVATAR_BYTES = 8 * 1024

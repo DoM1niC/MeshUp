@@ -2040,7 +2040,7 @@ interface EnvelopeDao {
     fun observeOutboxCount(): Flow<Int>
 
     /**
-     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status, ohne Feed-Beiträge (data.Feeds.envelopeTag) und ohne „zuletzt online“-Hinweise
+     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status, ohne Feed-Beiträge (data.Feeds.envelopeTag; was einen Hinweis auslöst, weckt: data.Feeds.noticeTag) und ohne „zuletzt online“-Hinweise
      * ([eu.threedns.meshup.data.Outbox.SEEN_TAG]): für sie weckt niemand per Push, und es wird kein Tunnel über einen
      * Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen

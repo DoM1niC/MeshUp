@@ -67,7 +67,8 @@ sich deshalb erst, wenn es hier ganz geladen ist. Ein Beitrag hat Fotos oder ein
 
 Angenommen wird ein Beitrag nur von Konten, denen man folgt (`Feeds.classify`). Die Zeit ist die Uhr des Verfassers, höchstens
 die Empfangszeit. `FeedDelete` löscht eigene Beiträge bei allen Followern. Feed-Umschläge (`feed:<id>`) wecken niemanden per
-Push.
+Push – außer dem, was beim Empfänger einen Hinweis auslöst (Reaktion, Kommentar, Antwort, Erwähnung, Folgen von Hand): Diese
+Umschläge tragen `feednote:<id>` und wecken wie eine Nachricht.
 
 ## Kommentare
 

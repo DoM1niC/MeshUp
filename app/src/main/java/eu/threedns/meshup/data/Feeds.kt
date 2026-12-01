@@ -255,8 +255,14 @@ object Feeds {
     /** Suchmuster für LIKE: Sonderzeichen entschärft (ESCAPE '\\'), irgendwo im Text. */
     fun likePattern(query: String): String = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
-    /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices). */
+    /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices) – außer mit [noticeTag]. */
     fun envelopeTag(postId: String) = "feed:$postId"
+
+    /**
+     * Envelope-Kennung für das, was beim Empfänger einen Hinweis auslöst (Reaktion, Kommentar, Antwort, Erwähnung, Folgen): Sie
+     * weckt per Push wie eine Nachricht – bewusst ohne die Vorsilbe „feed:“, die EnvelopeDao.observePendingDevices ausnimmt.
+     */
+    fun noticeTag(postId: String) = "feednote:$postId"
 
     fun cleanText(text: String?): String? = text?.trim()?.take(MAX_TEXT)?.ifBlank { null }
 

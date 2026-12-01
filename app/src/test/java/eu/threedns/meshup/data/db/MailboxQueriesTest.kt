@@ -94,6 +94,18 @@ class MailboxQueriesTest {
     }
 
     @Test
+    fun feedPostsNeverWakeButWhatRaisesANoticeDoes() {
+        // Ein Beitrag an einen Follower weckt nicht; Reaktion, Kommentar, Erwähnung und Folgen von Hand wecken wie eine Nachricht.
+        envelope("p", "devP", eu.threedns.meshup.data.Feeds.envelopeTag("p1"), now - 30)
+        envelope("f", "devF", "feed:follow", now - 25)
+        envelope("n", "devN", eu.threedns.meshup.data.Feeds.noticeTag("p1"), now - 20)
+        envelope("r", "devR", "feednote:follow", now - 10)
+        assertEquals(listOf("devN", "devR"), rows(PENDING_DEVICES).map { it[0] }.sortedBy { it.toString() })
+        // Ins Postfach gehen alle.
+        assertEquals(listOf("p", "n"), rows(CANDIDATES, now, "devP", "devN", "devX", 200).map { it[0] })
+    }
+
+    @Test
     fun seenNotesGoToTheMailboxButNeverWakeOrAskForATunnel() {
         envelope("s1", "devS", Outbox.SEEN_TAG, now - 30)
         envelope("s2", null, Outbox.SEEN_TAG, now - 20, recipient = "acct2")
@@ -213,7 +225,7 @@ class MailboxQueriesTest {
             "MIN(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
             "MAX(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
             "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + Outbox.SEEN_TAG + "')) " +
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE 'feed:%' AND messageId != '" + Outbox.SEEN_TAG + "')) " +
             "GROUP BY COALESCE(deviceKey, recipientKey)"
 
         // Wie in Daos.kt (EnvelopeDao.deleteOwnTagged, ContactDao.raiseLastSeen, ContactDao.seenNoteTargets).
