@@ -131,7 +131,7 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
     fun receive(intent: Intent): Session? {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
         val text = ShareRules.textOf(textOf(intent), intent.getStringExtra(Intent.EXTRA_SUBJECT))
-        val all = streamsOf(intent)
+        val all = streamsOf(intent, text != null)
         // Nur ContentProvider-Inhalte: „file://“ könnte auf eigene, private Dateien zeigen.
         val accepted = all.filter { ShareRules.acceptsScheme(it.scheme) }
         val streams = accepted.take(ShareRules.MAX_ITEMS)
@@ -233,7 +233,7 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
             .filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
-    private fun streamsOf(intent: Intent): List<Uri> {
+    private fun streamsOf(intent: Intent, hasText: Boolean): List<Uri> {
         val list = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> runCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()?.let { list += it }
@@ -246,8 +246,8 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
                 }
             }
         }
-        // Manche Apps legen die Dateien nur in ClipData.
-        if (list.isEmpty()) {
+        // Manche Apps legen die Dateien nur in ClipData – bei einem geteilten Link ist es aber bloß das Vorschaubild.
+        if (list.isEmpty() && !ShareRules.clipIsPreview(intent.type, hasText)) {
             intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { list += it } }
         }
         return list.distinct()
