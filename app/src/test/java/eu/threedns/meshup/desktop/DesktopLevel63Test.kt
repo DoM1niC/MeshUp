@@ -127,6 +127,7 @@ class DesktopLevel63Test {
         assertEquals("reaction", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_REACTION])
         assertEquals("mention", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_MENTION])
         assertEquals("request", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_REQUEST])
+        assertEquals("accepted", DesktopFeeds.NOTICE_KINDS[Notifier.FEED_ACCEPTED])
     }
 
     @Test

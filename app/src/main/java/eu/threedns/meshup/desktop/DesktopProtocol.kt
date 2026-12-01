@@ -418,7 +418,8 @@ import kotlinx.serialization.json.JsonPrimitive
  *     Kommentar bearbeiten; am Beitrag `canEdit`, `editedAt`) und `mentionable` (wen ich erwähnen kann); `send` nimmt
  *     `mentions`, für ein Video `trimStartMs`/`trimEndMs` und eine einzelne GIF-Datei (am Beitrag `gif` statt `video`, die
  *     Datei per „fileInfo“/„fileChunk“ mit `feed`); am Beitrag `mentions`; Ereignis „feedNotice“ `{kind, key, name, avatarId,
- *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung) für Benachrichtigungen am Computer.
+ *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung; später auch `accepted` = meine
+ *     Folge-Anfrage wurde angenommen – Computer, die die Art nicht kennen, überlesen sie) für Benachrichtigungen am Computer.
  *     Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto (phonecompat.js,
  *     `feedEdit`, `feedMentions`, `feedTrim`, `feedGif`, `feedNotices`); ältere Computer überlesen die Felder.
  * 64. Feed – was die App schon konnte ([DesktopFeeds.MORE_API]): „feed“ mit `answerRequest` `{key, accept}` (Folge-Anfrage;

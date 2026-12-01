@@ -112,8 +112,13 @@ object MailboxRules {
     /** Das erste Postfach des Geräts an einem verbundenen Node, der eins anbietet; null = gerade keins erreichbar. */
     fun target(hints: List<Hint>, connected: Set<String>): Hint? = hints.firstOrNull { it.node in connected }
 
-    /** Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie (wie push.WakeWait). */
-    fun wakes(messageId: String?): Boolean = messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG
+    /**
+     * Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie (wie push.WakeWait) – und nicht für
+     * Beiträge im Feed ([eu.threedns.meshup.data.Feeds.QUIET_PREFIX]): Sonst weckte jeder Beitrag alle Follower. Was im Feed
+     * einen Hinweis auslöst, weckt (data.Feeds.noticeTag).
+     */
+    fun wakes(messageId: String?): Boolean =
+        messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG && messageId?.startsWith(eu.threedns.meshup.data.Feeds.QUIET_PREFIX) != true
 
     /**
      * Platz im Postfach (relay/src/mailbox.js, `slot`): Ein Umschlag mit Platz ersetzt dort den bisherigen desselben Absenders –

@@ -256,7 +256,10 @@ object Feeds {
     fun likePattern(query: String): String = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
     /** Envelope-Kennung: Feed-Umschläge wecken niemanden per Push (EnvelopeDao.observePendingDevices) – außer mit [noticeTag]. */
-    fun envelopeTag(postId: String) = "feed:$postId"
+    fun envelopeTag(postId: String) = QUIET_PREFIX + postId
+
+    /** Vorsilbe der Feed-Umschläge, die niemanden wecken – weder die App (observePendingDevices) noch der Node (mesh.MailboxRules.wakes). */
+    const val QUIET_PREFIX = "feed:"
 
     /**
      * Envelope-Kennung für das, was beim Empfänger einen Hinweis auslöst (Reaktion, Kommentar, Antwort, Erwähnung, Folgen): Sie

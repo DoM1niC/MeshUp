@@ -633,10 +633,13 @@ sealed class Payload {
     @SerialName("feed-follow")
     data class FeedFollow(val follow: Boolean, val at: Long) : Payload()
 
-    /** Antwort auf [FeedFollow] mit follow = true: angenommen ([at] daraus). Danach kommen die letzten Beiträge nach. */
+    /**
+     * Antwort auf [FeedFollow] mit follow = true: angenommen ([at] daraus). Danach kommen die letzten Beiträge nach.
+     * [approved] = von Hand bestätigt (Folgen nur nach Bestätigung) – nur dann gibt es beim Anfragenden einen Hinweis.
+     */
     @Serializable
     @SerialName("feed-followed")
-    data class FeedFollowed(val at: Long) : Payload()
+    data class FeedFollowed(val at: Long, val approved: Boolean = false) : Payload()
 
     /**
      * Reaktion auf Beitrag [id] von [author] (Konto, Hex) – an den Verfasser: [liked] = gesetzt bzw. zurückgenommen, [emoji] =

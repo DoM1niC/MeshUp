@@ -1286,6 +1286,7 @@ class Notifier(
             hidden -> Strings.get(R.string.feed_notif_hidden)
             kind == FEED_FOLLOW -> Strings.get(R.string.feed_notif_follow, who)
             kind == FEED_REQUEST -> Strings.get(R.string.feed_notif_request, who)
+            kind == FEED_ACCEPTED -> Strings.get(R.string.feed_notif_accepted, who)
             kind == FEED_COMMENT -> Strings.get(R.string.feed_notif_comment, who)
             kind == FEED_ANSWER -> Strings.get(R.string.feed_notif_answer, who)
             kind == FEED_MENTION -> Strings.get(R.string.feed_notif_mention, who)
@@ -1300,7 +1301,7 @@ class Notifier(
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .setAutoCancel(true)
         if (!hidden) {
-            if (kind != FEED_FOLLOW && kind != FEED_REQUEST && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
+            if (kind != FEED_FOLLOW && kind != FEED_REQUEST && kind != FEED_ACCEPTED && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
             builder.setLargeIcon(AvatarBitmaps.person(who, actor, contact?.avatarPath))
             if (itemId != null && (kind == FEED_COMMENT || kind == FEED_ANSWER || kind == FEED_MENTION)) {
                 fun action(name: String, request: Int, flags: Int) = PendingIntent.getBroadcast(
@@ -1921,6 +1922,9 @@ class Notifier(
         const val FEED_REACTION = 3
         const val FEED_MENTION = 4
         const val FEED_REQUEST = 5
+
+        /** Jemand hat meine Folge-Anfrage von Hand angenommen (nur bei Fremden, siehe FeedRepository.receiveFollowed). */
+        const val FEED_ACCEPTED = 6
         /** So lange steht „Antwort gesendet“ ([feedReplied]) noch da. */
         const val FEED_REPLIED_MS = 4_000L
 

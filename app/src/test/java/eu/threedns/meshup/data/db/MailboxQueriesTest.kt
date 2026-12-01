@@ -216,17 +216,12 @@ class MailboxQueriesTest {
     }
 
     private companion object {
-        // Wie in Daos.kt (EnvelopeDao.mailboxCandidates, observePendingDevices, observePendingMessages).
-        val CANDIDATES = "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
-            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > ? " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (?, ?, ?) " +
-            "ORDER BY +storedAt LIMIT ?"
-        val PENDING_DEVICES = "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
-            "MAX(CASE WHEN messageId = '" + Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
-            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE 'feed:%' AND messageId != '" + Outbox.SEEN_TAG + "')) " +
-            "GROUP BY COALESCE(deviceKey, recipientKey)"
+        // Dieselben Abfragen wie EnvelopeDao.mailboxCandidates und observePendingDevices (EnvelopeSql) – nur mit „?“ statt der
+        // benannten Parameter von Room; die Geräte-Liste hier mit drei Plätzen.
+        val CANDIDATES = EnvelopeSql.MAILBOX_CANDIDATES.replace(":now", "?").replace("(:devices)", "(?, ?, ?)").replace(":limit", "?")
+        const val PENDING_DEVICES = EnvelopeSql.PENDING_DEVICES
+
+        // Wie in Daos.kt (EnvelopeDao.observePendingMessages).
 
         // Wie in Daos.kt (EnvelopeDao.deleteOwnTagged, ContactDao.raiseLastSeen, ContactDao.seenNoteTargets).
         const val DELETE_TAGGED = "DELETE FROM envelopes WHERE own = 1 AND messageId = ? AND recipientKey = ?"

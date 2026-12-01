@@ -470,7 +470,7 @@ internal object DesktopFeeds {
     data class Notice(val kind: Int, val actor: String, val name: String?, val postAuthor: String?, val postId: String?, val text: String?, val others: Int = 0)
 
     /** Arten der Hinweise beim Namen (Notifier.FEED_FOLLOW … FEED_REQUEST; „request“ = möchte mir folgen, wartet auf Bestätigung). */
-    val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention", 5 to "request")
+    val NOTICE_KINDS = mapOf(0 to "follow", 1 to "comment", 2 to "answer", 3 to "reaction", 4 to "mention", 5 to "request", 6 to "accepted")
 
     /** So viel Text eines Kommentars geht im Hinweis mit (wie die Benachrichtigung der App). */
     const val NOTICE_TEXT = 200
@@ -490,7 +490,7 @@ internal object DesktopFeeds {
             "avatarId" to face.avatarPath?.let(register),
             "author" to author.takeIf { post != null },
             "post" to post.takeIf { author != null },
-            "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && kind != "request" && it.isNotBlank() },
+            "text" to n.text?.take(NOTICE_TEXT)?.takeIf { kind != "follow" && kind != "request" && kind != "accepted" && it.isNotBlank() },
             "others" to n.others.coerceAtLeast(0),
         )
     }

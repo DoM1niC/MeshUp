@@ -507,7 +507,7 @@ test('Oberfläche, Stufe 63: Bearbeiten, GIF, Zuschneiden, Erwähnungen und Hinw
   assert.ok(web.includes('const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };'));
   // Texte der Hinweise auf Englisch und Deutsch.
   const i18n = read('renderer/i18n.js');
-  for (const kind of ['follow', 'request', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
+  for (const kind of ['follow', 'request', 'accepted', 'comment', 'answer', 'reaction', 'reaction_more', 'mention']) assert.equal(i18n.split(`\n    feed_notice_${kind}: `).length, 3, kind);
   // Vorschläge aus einer anderen Quelle als den Mitgliedern eines Chats – dort ohne „@alle“.
   const suggest = read('renderer/mentionsuggest.js');
   assert.ok(suggest.includes('const mentionSources = new Map();') && suggest.includes('!mentionSources.has(chat)'));

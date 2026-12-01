@@ -68,7 +68,8 @@ sich deshalb erst, wenn es hier ganz geladen ist. Ein Beitrag hat Fotos oder ein
 Angenommen wird ein Beitrag nur von Konten, denen man folgt (`Feeds.classify`). Die Zeit ist die Uhr des Verfassers, höchstens
 die Empfangszeit. `FeedDelete` löscht eigene Beiträge bei allen Followern. Feed-Umschläge (`feed:<id>`) wecken niemanden per
 Push – außer dem, was beim Empfänger einen Hinweis auslöst (Reaktion, Kommentar, Antwort, Erwähnung, Folgen von Hand): Diese
-Umschläge tragen `feednote:<id>` und wecken wie eine Nachricht.
+Umschläge tragen `feednote:<id>` und wecken wie eine Nachricht. Das gilt für den Weckruf der App wie für den des Mesh-Nodes
+nach der Ablage im Postfach (`MailboxRules.wakes`).
 
 ## Kommentare
 
@@ -505,6 +506,8 @@ Kanal „Feed“ (mittlere Wichtigkeit): neuer Follower, Kommentar unter einem e
 Reaktion, Erwähnung. Antippen öffnet den Beitrag bzw. den Feed des Kontos. Nie für ausgeblendete Konten.
 „… folgt dir jetzt“ kommt nur, wenn ein Fremder folgt: Gespeicherte Kontakte folgen einander von selbst, dafür gibt es
 keinen Hinweis (auch nicht am Computer und im Web). Eine Folge-Anfrage („… möchte dir folgen“) meldet sich immer.
+„… hat deine Folge-Anfrage angenommen“ kommt, wenn ein Fremder die eigene Anfrage von Hand bestätigt (`FeedFollowed.approved`) –
+nicht bei gespeicherten Kontakten und nicht, wenn das Folgen ohne Bestätigung gleich gilt.
 
 Kommentar, Antwort und Erwähnung tragen am Handy zwei Knöpfe: **Gefällt mir** setzt ❤️ auf den Kommentar bzw. Beitrag (eine
 eigene Reaktion, die es schon gibt, bleibt) und nimmt die Benachrichtigung weg; **Antworten** schreibt direkt aus der

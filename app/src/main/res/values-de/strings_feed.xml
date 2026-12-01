@@ -129,6 +129,7 @@
     <string name="feed_request_decline">Ablehnen</string>
     <string name="feed_request_wants">Möchte dir folgen</string>
     <string name="feed_notif_request">%1$s möchte dir folgen</string>
+    <string name="feed_notif_accepted">%1$s hat deine Folge-Anfrage angenommen</string>
     <string name="feed_follow_link">„Folge mir“-Link</string>
     <string name="feed_follow_link_hint">Wer diesen Code scannt oder den Link öffnet, fügt dich in MeshUp hinzu und folgt deinem Feed.</string>
     <string name="feed_follow_link_share">Link teilen</string>

@@ -318,7 +318,7 @@
     return Math.max(0, Math.floor(Number(n) || 0));
   }
 
-  const NOTICE_KINDS = Object.freeze(['follow', 'request', 'comment', 'answer', 'reaction', 'mention']);
+  const NOTICE_KINDS = Object.freeze(['follow', 'request', 'accepted', 'comment', 'answer', 'reaction', 'mention']);
 
   /**
    * Hinweis des Feeds (Ereignis „feedNotice“, Stufe 63) als Benachrichtigung – wie Notifier.notifyFeed der App: {title: Schlüssel
@@ -335,7 +335,7 @@
     return {
       title: others > 0 ? 'feed_notice_reaction_more' : `feed_notice_${m.kind}`,
       params: { name: String(m.name || '').trim() || '?', emoji: reaction ? text || DEFAULT_REACTION : '', count: others },
-      body: preview && !reaction && m.kind !== 'follow' && m.kind !== 'request' ? text.slice(0, 200) : '',
+      body: preview && !reaction && m.kind !== 'follow' && m.kind !== 'request' && m.kind !== 'accepted' ? text.slice(0, 200) : '',
       target: post || { key: m.key },
       tag: `feed:${m.kind}:${post ? post.id : m.key}`,
     };

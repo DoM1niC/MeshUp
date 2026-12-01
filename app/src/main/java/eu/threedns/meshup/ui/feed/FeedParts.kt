@@ -172,10 +172,8 @@ fun FeedPostCard(
     modifier: Modifier = Modifier,
     onOpen: (() -> Unit)? = null,
     comment: Boolean = false,
-    /** Im Profil des Verfassers gezeigt: Bild und Name führen dann nirgendwohin. */
-    inProfile: Boolean = false,
     /** Fotos und Videos flacher zeigen (Hochformat wird beschnitten) – in Profilen, wo sonst ein Bild den Schirm füllt. */
-    compactMedia: Boolean = inProfile,
+    compactMedia: Boolean = false,
     /** Kommentar: „Antworten“ (null = nicht angeboten). */
     onReply: (() -> Unit)? = null,
     /** Kommentar, der auf einen anderen antwortet: wem, und der Anfang von dessen Text (null = liegt hier nicht mehr). */
@@ -226,7 +224,7 @@ fun FeedPostCard(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = !inProfile) {
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable {
                     // Kontakte: Auswahl „Profil öffnen“ oder „Beiträge ansehen“; ich selbst und Unbekannte haben nur den Feed.
                     if (author.key != vm.myKey && contacts.containsKey(author.key)) personMenu = true else nav.open(FeedProfile(author.key))
                 },

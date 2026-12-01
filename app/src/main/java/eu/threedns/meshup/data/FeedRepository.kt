@@ -1280,8 +1280,10 @@ class FeedRepository(
     }
 
     /** Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern. */
-    private suspend fun welcome(key: String, at: Long) {
-        val ids = ArrayList(outbox.seal(key, Payload.FeedFollowed(at), messageId = FOLLOW_TAG))
+    private suspend fun welcome(key: String, at: Long, approved: Boolean = false) {
+        // Von Hand bestätigt: Der Anfragende bekommt einen Hinweis – das weckt ihn. Kontakte bekommen keinen, sie weckt es nicht.
+        val loud = approved && contacts.get(key)?.saved != true
+        val ids = ArrayList(outbox.seal(key, Payload.FeedFollowed(at, approved), messageId = if (loud) FOLLOW_NOTICE_TAG else FOLLOW_TAG))
         feed.latestByAuthor(myKey, Feeds.CATCH_UP).sortedBy { it.at }.forEach { post ->
             ids += outbox.seal(key, payloadOf(post), messageId = Feeds.envelopeTag(post.id))
         }
@@ -1296,16 +1298,20 @@ class FeedRepository(
             feed.upsertPerson(old.copy(follower = accept, followerAt = if (accept) old.requestAt else old.followerAt, requestAt = 0))
             old.requestAt
         }
-        if (accept) welcome(key, at)
+        if (accept) welcome(key, at, approved = true)
         syncOwn(key, Payload.FeedOwn(follower = accept))
     }
 
     /** Bestätigung von [sender]: aus „angefragt“ wird „folge ich“. */
     suspend fun receiveFollowed(sender: String, p: Payload.FeedFollowed) {
-        lock.withLock {
+        val accepted = lock.withLock {
             val old = feed.person(sender) ?: return
-            if (old.following == FeedFollowState.REQUESTED && p.at >= old.followingAt) feed.upsertPerson(old.copy(following = FeedFollowState.FOLLOWING))
+            if (old.following != FeedFollowState.REQUESTED || p.at < old.followingAt) return@withLock false
+            feed.upsertPerson(old.copy(following = FeedFollowState.FOLLOWING))
+            true
         }
+        // Von Hand bestätigt: Bescheid sagen – nur bei Fremden; mit Kontakten ist man ohnehin im Gespräch.
+        if (accepted && p.approved && contacts.get(sender)?.saved != true) notice(Notifier.FEED_ACCEPTED, sender, null, null, null, null)
     }
 
     /** Beitrag, geteilter Beitrag oder Kommentar von [sender]. Liefert ihn, wenn er neu ist. */
@@ -1352,7 +1358,7 @@ class FeedRepository(
         if (feed.person(actor)?.muted == true) return
         val p = _prefs.value
         val wanted = when (kind) {
-            Notifier.FEED_FOLLOW, Notifier.FEED_REQUEST -> p.notifyFollowers
+            Notifier.FEED_FOLLOW, Notifier.FEED_REQUEST, Notifier.FEED_ACCEPTED -> p.notifyFollowers
             Notifier.FEED_COMMENT, Notifier.FEED_ANSWER -> p.notifyComments
             Notifier.FEED_REACTION -> p.notifyReactions
             else -> p.notifyMentions

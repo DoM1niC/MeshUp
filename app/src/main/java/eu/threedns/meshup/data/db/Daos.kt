@@ -1998,12 +1998,7 @@ interface EnvelopeDao {
      * ältesten zuerst. Nur an diese Geräte: Sonst füllten Umschläge an Kontakte ohne Postfach (ältere Versionen) die Liste.
      * „+storedAt“: sortiert nach dem abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
      */
-    @Query(
-        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
-            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
-            "ORDER BY +storedAt LIMIT :limit",
-    )
+    @Query(EnvelopeSql.MAILBOX_CANDIDATES)
     suspend fun mailboxCandidates(now: Long, devices: List<String>, limit: Int): List<MailboxCandidate>
 
     /** Postfach-Stand eines eigenen Umschlags setzen (mesh.MailboxState). */
@@ -2049,14 +2044,7 @@ interface EnvelopeDao {
      * Für sie weckt die App nicht mehr und bleibt nicht wach. [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung)
      * abgelegt wurde – Neues weckt gleich wieder.
      */
-    @Query(
-        "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
-            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
-            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE 'feed:%' AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
-            "GROUP BY COALESCE(deviceKey, recipientKey)",
-    )
+    @Query(EnvelopeSql.PENDING_DEVICES)
     fun observePendingDevices(): Flow<List<PendingDevice>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
@@ -2802,3 +2790,26 @@ internal const val LAST_HEARD_VOICE = """
         )
       END
 """
+
+/**
+ * Abfragen von [EnvelopeDao], die auch der Test (MailboxQueriesTest) gegen das echte Schema laufen lässt – an einer Stelle,
+ * damit beide nicht auseinanderlaufen.
+ */
+object EnvelopeSql {
+    /** [EnvelopeDao.mailboxCandidates]. */
+    const val MAILBOX_CANDIDATES =
+        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
+            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
+            "ORDER BY +storedAt LIMIT :limit"
+
+    /** [EnvelopeDao.observePendingDevices]. */
+    const val PENDING_DEVICES =
+        "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
+            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
+            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE '" + eu.threedns.meshup.data.Feeds.QUIET_PREFIX + "%' " +
+            "AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
+            "GROUP BY COALESCE(deviceKey, recipientKey)"
+}

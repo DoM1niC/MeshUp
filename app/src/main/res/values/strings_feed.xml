@@ -130,6 +130,7 @@
     <string name="feed_request_decline">Decline</string>
     <string name="feed_request_wants">Wants to follow you</string>
     <string name="feed_notif_request">%1$s wants to follow you</string>
+    <string name="feed_notif_accepted">%1$s accepted your follow request</string>
     <string name="feed_follow_link">“Follow me” link</string>
     <string name="feed_follow_link_hint">Whoever scans this code or opens the link adds you in MeshUp and follows your feed.</string>
     <string name="feed_follow_link_share">Share link</string>
