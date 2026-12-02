@@ -384,6 +384,9 @@ async function main() {
     await click(`${card(ME, 'p3')} .feed-more`);
     const ownMenu = await page.eval("(() => { const l = [...document.querySelectorAll('.menu:not(.leaving) button')].map((b) => b.textContent); closeFloating(); return l.join('|'); })()");
     check('Eigener Beitrag: Menü mit „Reaktionen“, „Bearbeiten“ und „Löschen“', ownMenu === 'In Chat teilen|Reaktionen|Bearbeiten|Löschen', ownMenu);
+    // Umschalter: derselbe Knopf schließt sein Menü wieder, der „⋮“ eines anderen Beitrags öffnet gleich seines.
+    const toggled = await page.eval(`(() => { const open = () => document.querySelectorAll('.menu:not(.leaving)').length; const a = document.querySelector('${card(ME, 'p3')} .feed-more'); const b = document.querySelector('${card(STEVEN, 'c3')} .feed-more'); a.click(); const one = open(); a.click(); const none = open(); a.click(); b.click(); const other = open(); b.click(); return [one, none, other, open()].join(','); })()`);
+    check('Menü am Beitrag: erneuter Klick schließt es, ein anderer „⋮“ öffnet seines', toggled === '1,0,1,0', toggled);
     await click(`${card(ME, 'p3')} .feed-more`);
     await menuItem('Reaktionen');
     await waitFor('Reaktionen', () => has('.overlay .dialog .feed-person-row'), 4000);

@@ -1002,7 +1002,7 @@ function feedPollEl(p) {
 
 /** Schnellauswahl wie im Chat: sechs Emoji, „+“ öffnet die ganze Auswahl. */
 function openFeedReactions(p, anchor) {
-  closeFloating();
+  if (feedShut(anchor)) return;
   const mine = p.myReaction || null;
   const pop = h(
     'div',
@@ -1035,7 +1035,7 @@ function openFeedReactions(p, anchor) {
       icon('add'),
     ),
   );
-  placeNear(pop, anchor, true);
+  feedPlace(pop, anchor, true);
 }
 
 function feedReactionChips(p) {
@@ -1156,8 +1156,24 @@ async function feedLikersDialog(p) {
   }
 }
 
-function openFeedPostMenu(p, anchor, comment) {
+/**
+ * Umschalter für die Menüs im Feed: Hängt das offene Menü an genau diesem Knopf, schließt der erneute Klick es nur
+ * (true = nicht neu öffnen). Anders als toggledShut() je Knopf – der „⋮“ eines anderen Beitrags öffnet gleich seines.
+ */
+function feedShut(anchor) {
+  const open = anchor?._feedFloat;
+  const was = !!open && open.isConnected && !open.classList.contains('leaving');
   closeFloating();
+  return was;
+}
+
+function feedPlace(el, anchor, above) {
+  placeNear(el, anchor, above);
+  if (anchor instanceof Element) anchor._feedFloat = el;
+}
+
+function openFeedPostMenu(p, anchor, comment) {
+  if (feedShut(anchor)) return;
   const item = (label, onClick, danger = false) => h('button', { class: danger ? 'danger' : '', onclick: () => { closeFloating(); onClick(); } }, label);
   // Stufe 66: an der eigenen Umfrage „Stimmen ansehen“ und – solange sie läuft – „Umfrage beenden“ (wie in der App).
   const poll = !comment && canUse('feedPolls') ? MeshFeed.pollOf(p) : null;
@@ -1177,14 +1193,14 @@ function openFeedPostMenu(p, anchor, comment) {
     // Stufe 64: wie in der App direkt darunter „… blockieren“ (mit Rückfrage).
     !comment && !p.mine && canUse('feedBlock') ? item(t('feed_block', { name: p.name }), () => feedBlockDialog(p), true) : null,
   );
-  placeNear(menu, anchor, false);
+  feedPlace(menu, anchor, false);
 }
 
 /** Am Bild bzw. Namen eines Kontakts: „Profil öffnen“ (sein Chat mit der Info rechts) oder „Beiträge ansehen“. */
 function openFeedPersonMenu(key, anchor) {
-  closeFloating();
+  if (feedShut(anchor)) return;
   const item = (label, onClick) => h('button', { onclick: () => { closeFloating(); onClick(); } }, label);
-  placeNear(h('div', { class: 'menu feed-menu feed-person-menu' }, item(t('feed_open_contact'), () => feedOpenChat(key, true)), item(t('feed_open_posts'), () => openFeedProfile(key))), anchor, false);
+  feedPlace(h('div', { class: 'menu feed-menu feed-person-menu' }, item(t('feed_open_contact'), () => feedOpenChat(key, true)), item(t('feed_open_posts'), () => openFeedProfile(key))), anchor, false);
 }
 
 /**
@@ -1688,8 +1704,8 @@ function feedPeopleEls() {
     'aria-label': t('feed_more'),
     onclick: (e) => {
       e.stopPropagation();
-      closeFloating();
-      placeNear(
+      if (feedShut(e.currentTarget)) return;
+      feedPlace(
         h(
           'div',
           { class: 'menu feed-menu' },
@@ -1744,14 +1760,14 @@ function feedPeopleEls() {
             'aria-label': t('feed_more'),
             onclick: (e) => {
               e.stopPropagation();
-              closeFloating();
+              if (feedShut(e.currentTarget)) return;
               const remove = () => {
                 closeFloating();
                 feedRpc('removeFollower', { key: p.key })
                   .then(() => loadFeedPage({ quiet: true }))
                   .catch((err) => toast(errorText(err)));
               };
-              placeNear(h('div', { class: 'menu feed-menu' }, h('button', { class: 'danger', onclick: remove }, t('feed_remove_follower'))), e.currentTarget, false);
+              feedPlace(h('div', { class: 'menu feed-menu' }, h('button', { class: 'danger', onclick: remove }, t('feed_remove_follower'))), e.currentTarget, false);
             },
           }, icon('more'))
         : null,
