@@ -1789,6 +1789,8 @@ class Networks(
     /** Eine eigene Sendung trägt ab jetzt die Ereignis-ID der Bridge – samt allem, was auf sie verweist. */
     private suspend fun rekey(old: String, new: String) {
         if (old == new) return
+        // Vor dem Schreiben: Was die Nachricht gerade zeigt (Lightbox, Nachrichteninfo), folgt ihr zur neuen ID, statt sich zu schließen.
+        eu.threedns.meshup.data.MessageRekeys.note(old, new)
         if (messages.get(new) != null) {
             // Schon unter der neuen ID da (Echo und Bestätigung kreuzten sich): die alte Fassung fällt weg.
             if (messages.get(old) != null) messages.delete(listOf(old))

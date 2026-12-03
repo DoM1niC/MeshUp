@@ -160,7 +160,10 @@ private fun pendingReason(info: PendingInfo?, name: String, failed: Boolean, now
  * Alles läuft live mit; verschwindet die Nachricht, geht es zurück zum Chat.
  */
 @Composable
-fun MessageInfoScreen(conversationId: String, messageId: String) {
+fun MessageInfoScreen(conversationId: String, openedId: String) {
+    // Netz-Chat: Mit der Bestätigung der Bridge bekommt die eigene Sendung eine neue ID (MessageRekeys) – ihr folgen.
+    val moves by eu.threedns.meshup.data.MessageRekeys.moves.collectAsStateWithLifecycle()
+    val messageId = moves.current(openedId)
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val repo = container.repository
@@ -199,8 +202,13 @@ fun MessageInfoScreen(conversationId: String, messageId: String) {
     }
 
     // Gelöscht oder Chat geleert: Hier gibt es nichts mehr zu zeigen.
-    LaunchedEffect(loaded) {
-        if (loaded != null && (row == null || row.message.deleted) && nav.backStack.lastOrNull() == MessageInfo(conversationId, messageId)) nav.back()
+    LaunchedEffect(loaded, messageId) {
+        if (loaded != null && (row == null || row.message.deleted)) {
+            // Kurz warten: Beim Wechsel der ID (siehe oben) fehlt die Nachricht einen Augenblick – unter der alten schon, unter
+            // der neuen noch. Kommt sie, beginnt dieser Effekt neu und schließt nichts.
+            delay(500)
+            if (nav.backStack.lastOrNull() == MessageInfo(conversationId, openedId)) nav.back()
+        }
     }
 
     // Broadcast-Liste: wie in einer Gruppe je Empfänger (Stand seiner Kopie im Einzelchat).

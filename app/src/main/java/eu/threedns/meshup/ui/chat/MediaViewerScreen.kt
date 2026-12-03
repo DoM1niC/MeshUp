@@ -7,6 +7,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -17,6 +18,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import eu.threedns.meshup.data.MessageRekeys
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
@@ -38,8 +40,14 @@ fun MediaViewerScreen(conversationId: String, startId: String) {
         return
     }
     // Gemerkt wird die Nachricht, nicht die Seite: kommen Bilder dazu oder fallen weg, bleibt man beim selben.
-    var currentId by rememberSaveable { mutableStateOf(startId) }
-    val start = LightboxRules.pageOf(list.map { it.message.id }, currentId)
+    var savedId by rememberSaveable { mutableStateOf(startId) }
+    // Netz-Chat: Die eigene Sendung bekommt mit der Bestätigung der Bridge eine neue ID (MessageRekeys) – ihr folgen, statt
+    // die Lightbox mitten im Ansehen zu schließen, sobald das Senden fertig ist.
+    val moves by MessageRekeys.moves.collectAsStateWithLifecycle()
+    val ids = list.map { it.message.id }
+    val currentId = if (savedId in ids) savedId else MessageRekeys.current(savedId)
+    if (currentId != savedId) SideEffect { savedId = currentId }
+    val start = LightboxRules.pageOf(ids, currentId)
     if (start == null) {
         // Nie ein anderes Medium zeigen als das angetippte (früher Seite 0: das älteste Video des Chats).
         LaunchedEffect(Unit) { nav.back() }
@@ -52,11 +60,12 @@ fun MediaViewerScreen(conversationId: String, startId: String) {
         if (index >= 0 && index != pager.currentPage) pager.scrollToPage(index)
     }
     LaunchedEffect(pager, list) {
-        snapshotFlow { pager.settledPage }.collect { page -> list.getOrNull(page)?.let { currentId = it.message.id } }
+        snapshotFlow { pager.settledPage }.collect { page -> list.getOrNull(page)?.let { savedId = it.message.id } }
     }
     HorizontalPager(
         state = pager,
-        key = { list.getOrNull(it)?.message?.id ?: it },
+        // Schlüssel = erste ID der Nachricht: Wechselt sie die ID, bleibt die Seite dieselbe (Video läuft weiter, Zoom bleibt).
+        key = { list.getOrNull(it)?.message?.id?.let(moves::first) ?: it },
         modifier = Modifier.fillMaxSize().background(Color.Black),
     ) { page ->
         val row = list[page]
