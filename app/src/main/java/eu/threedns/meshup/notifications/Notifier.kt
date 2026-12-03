@@ -84,6 +84,11 @@ class Notifier(
     private val messagesOf = HashMap<Int, List<String>>()
     private val postedAt = HashMap<Int, Long>()
 
+    /** Wofür es schon geklingelt hat – über den Prozess hinaus ([AlertedMessages]); geklingelt wird nur für neue Nachrichten. */
+    private val alerted = context.getSharedPreferences("notified_messages", Context.MODE_PRIVATE).let { prefs ->
+        AlertedMessages({ prefs.getString("alerted", null) }, { prefs.edit().putString("alerted", it).apply() })
+    }
+
     /** Vom Nutzer eben weggewischt ([noteDismissed]): gilt sofort als weg, auch in der Schonfrist nach dem Senden. */
     private val dismissed = HashSet<Int>()
 
@@ -333,17 +338,24 @@ class Notifier(
         // Nichts Neues in diesem Chat (etwa gerade gelesen): Die gemeinsamen Benachrichtigungen melden sich
         // nicht erneut – sonst klingelte „N neue Nachrichten“ wieder, weil andere Chats noch Ungelesenes haben.
         val nothingNew = NotificationRefresh.nothingNew(unread.size, force)
+        // Geklingelt wird nur für Neues: Meldet sich der Chat erneut mit denselben ungelesenen Nachrichten (zweiter Weg,
+        // Abgleich beim Öffnen der App, neuer Prozess nach dem Weckruf), bleibt es still – eine weggewischte kommt nicht zurück.
+        val fresh = alerted.alert(conversationId, unread.map { it.id }) || force
+        if (!nothingNew && !fresh) Log.i(TAG, "Chat ${conversationId.take(8)} meldet sich ohne neue Nachricht – still")
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
         if (settings.settings.value.hideNotificationContent) {
+            // cancelConversation nimmt auch die gemeinsame weg – ohne Neues steht sie danach still wieder da, wenn sie zu sehen war.
+            val wasShown = activeIds()?.contains(ID_HIDDEN_MESSAGES) == true
             cancelConversation(conversationId)
             // Gelesen: Die gemeinsame ist damit weg (cancelConversation), wie nach dem Lesen eines MeshUp-Chats.
-            if (!nothingNew) postHidden(force)
+            if (nothingNew) return
+            if (fresh) postHidden(force) else if (wasShown) postHidden(force = false, silent = true)
             return
         }
         // Gesperrter Chat: „Neue Nachricht“ ohne Absender, Inhalt, Bild und Antworten (LockedNotifications).
         if (conv.locked) {
             cancelConversation(conversationId)
-            if (nothingNew) refreshLocked() else postLocked(force = force && unread.isNotEmpty(), silent = false)
+            if (nothingNew || !fresh) refreshLocked() else postLocked(force = force && unread.isNotEmpty(), silent = false)
             return
         }
         if (nothingNew) {
@@ -351,7 +363,7 @@ class Notifier(
             if (NotificationRefresh.removeWhenRead(conversationId in replying)) cancelConversation(conversationId)
             return
         }
-        postConversation(conv, unread, fallbackText, silent = false)
+        if (fresh) postConversation(conv, unread, fallbackText, silent = false) else postConversation(conv, unread, fallbackText, silent = true, onlyIfShown = true)
     }
 
     /**
