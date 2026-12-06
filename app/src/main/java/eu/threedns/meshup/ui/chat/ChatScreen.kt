@@ -744,6 +744,14 @@ fun ChatScreen(
             listState.scrollToItem(0)
         }
     }
+    // Erneut geöffnet (Benachrichtigung), während diese Seite schon offen war (Navigator.reopened): Sie bleibt mit ihrem Zustand
+    // stehen, also auch weiter oben, wenn man gescrollt hatte – dann wie beim Öffnen zum Neuesten bzw. zur gemeinten Nachricht.
+    LaunchedEffect(nav, conversationId, threadRoot) {
+        nav.reopened.collect { event ->
+            if (event.conversationId != conversationId || event.root != threadRoot) return@collect
+            if (event.jumpTo != null) launch { scrollTo(event.jumpTo, flash = true) } else listState.scrollToItem(0)
+        }
+    }
     // Suchtreffer: der aktuelle wird angesprungen (0 = neuester).
     LaunchedEffect(searchResults, searchIndex) {
         searchResults.getOrNull(searchIndex)?.let { scrollTo(it) }

@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.feed
 
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -131,6 +132,25 @@ fun FeedThreadScreen(author: String, id: String) {
             scrollToOwn = false
             // Beitrag und Überschrift stehen vor den Kommentaren.
             listState.animateScrollToItem(replies.lastIndex + 2)
+        }
+    }
+    // Aus einer Benachrichtigung geöffnet (Navigator.feedJump) – auch, wenn dieser Beitrag schon offen und woandershin gerollt
+    // war: zum gemeinten Kommentar (sobald er geladen ist) bzw. ohne ihn an den Anfang.
+    LaunchedEffect(nav, author, id) {
+        nav.feedJump.collectLatest { jump ->
+            if (jump == null || jump.author != author || jump.id != id) return@collectLatest
+            nav.feedJump.compareAndSet(jump, null)
+            if (jump.item == null) {
+                listState.scrollToItem(0)
+                return@collectLatest
+            }
+            val index = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                androidx.compose.runtime.snapshotFlow {
+                    if (live == null) -1 else replies.indexOfFirst { it.id == jump.item && (jump.itemAuthor == null || it.authorKey == jump.itemAuthor) }
+                }.first { it >= 0 }
+            } ?: return@collectLatest
+            // Beitrag und Überschrift stehen vor den Kommentaren.
+            listState.scrollToItem(index + 2)
         }
     }
     var sending by remember { mutableStateOf(false) }

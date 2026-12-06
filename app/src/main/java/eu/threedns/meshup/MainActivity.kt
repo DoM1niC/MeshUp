@@ -124,7 +124,7 @@ sealed interface AppEvent {
     data object NewStatus : AppEvent
 
     /** Benachrichtigung aus dem Feed: den Beitrag [postId] von [author] bzw. – ohne Beitrag – den Feed des Kontos. */
-    data class OpenFeed(val author: String, val postId: String?) : AppEvent
+    data class OpenFeed(val author: String, val postId: String?, val item: String? = null, val itemAuthor: String? = null) : AppEvent
 
     /** Benachrichtigung „… hat dich in einem Status erwähnt“: diesen Status im Betrachter. */
     data class OpenStory(val authorKey: String, val storyId: String) : AppEvent
@@ -268,7 +268,9 @@ class MainActivity : ComponentActivity() {
             }
             Notifier.ACTION_OPEN_FEED -> {
                 val author = intent.getStringExtra(Notifier.EXTRA_FEED_AUTHOR) ?: return
-                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenFeed(author, intent.getStringExtra(Notifier.EXTRA_FEED_POST)))
+                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(
+                    AppEvent.OpenFeed(author, intent.getStringExtra(Notifier.EXTRA_FEED_POST), intent.getStringExtra(Notifier.EXTRA_FEED_ITEM), intent.getStringExtra(Notifier.EXTRA_FEED_ITEM_AUTHOR)),
+                )
             }
             Notifier.ACTION_OPEN_STORY -> {
                 val author = intent.getStringExtra(Notifier.EXTRA_STORY_AUTHOR) ?: return
@@ -400,9 +402,8 @@ private fun AppRoot(
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
                     is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
-                    is AppEvent.OpenFeed -> navigator.open(
-                        event.postId?.let { eu.threedns.meshup.ui.nav.FeedThread(event.author, it) } ?: eu.threedns.meshup.ui.nav.FeedProfile(event.author),
-                    )
+                    is AppEvent.OpenFeed -> event.postId?.let { navigator.openFeedThread(event.author, it, event.item, event.itemAuthor) }
+                        ?: navigator.open(eu.threedns.meshup.ui.nav.FeedProfile(event.author))
                     is AppEvent.OpenStory -> navigator.open(eu.threedns.meshup.ui.nav.StoryViewer(event.authorKey, storyId = event.storyId))
                     AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
                     is AppEvent.Share -> navigator.open(event.key)

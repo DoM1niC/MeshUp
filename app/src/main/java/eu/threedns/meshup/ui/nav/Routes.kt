@@ -356,6 +356,22 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
         backStack.add(key)
     }
 
+    /**
+     * Sprung in einem Beitrag des Feeds (Benachrichtigung): zum Kommentar [item] (von [itemAuthor], falls bekannt) bzw. – ohne –
+     * an den Anfang. Kein Teil des Schlüssels: So gilt er auch, wenn der Beitrag schon offen ist (die Seite bleibt samt
+     * angefangenem Kommentar stehen), und „zurück“ führt nicht zweimal durch denselben Beitrag.
+     */
+    data class FeedJump(val author: String, val id: String, val item: String?, val itemAuthor: String?)
+
+    /** Offener Sprung für ui.feed.FeedThreadScreen; die Seite nimmt ihn weg, sobald sie ihn ausgeführt hat. */
+    val feedJump = kotlinx.coroutines.flow.MutableStateFlow<FeedJump?>(null)
+
+    /** Beitrag [id] von [author] aus einer Benachrichtigung öffnen, siehe [FeedJump]. */
+    fun openFeedThread(author: String, id: String, item: String? = null, itemAuthor: String? = null) {
+        feedJump.value = FeedJump(author, id, item, itemAuthor)
+        open(FeedThread(author, id))
+    }
+
     fun back() {
         if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
@@ -377,18 +393,34 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
 
     /** Zum Chat springen: alles über der Startseite verwerfen; [jumpTo] = dort zu dieser Nachricht, [callBack] siehe [Chat]. */
     fun openChat(conversationId: String, jumpTo: String? = null, callBack: Long = 0L) {
+        val key = Chat(conversationId, jumpTo = jumpTo, callBack = callBack)
+        val shown = key in backStack
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack.add(Chat(conversationId, jumpTo = jumpTo, callBack = callBack))
+        backStack.add(key)
+        if (shown) reopened.tryEmit(Reopened(conversationId, null, jumpTo))
     }
+
+    /** Erneut geöffnet, obwohl die Seite schon im Stapel lag: [root] = der Thread (sonst der Chat selbst), [jumpTo] wie beim Öffnen. */
+    data class Reopened(val conversationId: String, val root: String?, val jumpTo: String?)
+
+    /**
+     * Ein Chat bzw. Thread wurde erneut geöffnet (Benachrichtigung), lag aber mit demselben Schlüssel schon im Stapel: Die Seite
+     * bleibt dann samt Zustand stehen – auch dort, wohin man in ihr gescrollt hatte. Sie hört hier mit und springt selbst zum
+     * Neuesten bzw. zur gemeinten Nachricht. Ohne Wiederholung: Eine frisch aufgebaute Seite stellt sich selbst ein.
+     */
+    val reopened = kotlinx.coroutines.flow.MutableSharedFlow<Reopened>(extraBufferCapacity = 4)
 
     /**
      * In einen Thread springen (Benachrichtigung, Suche, markierte Nachrichten): alles über der Startseite verwerfen, darunter der
      * Chat – „zurück“ führt in ihn –, darauf der Thread mit [root], dort bei [jumpTo].
      */
     fun openThread(conversationId: String, root: String, jumpTo: String? = null) {
+        val key = ChatThread(conversationId, root, jumpTo)
+        val shown = key in backStack
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         backStack.add(Chat(conversationId))
-        backStack.add(ChatThread(conversationId, root, jumpTo))
+        backStack.add(key)
+        if (shown) reopened.tryEmit(Reopened(conversationId, root, jumpTo))
     }
 
     /**

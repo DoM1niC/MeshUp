@@ -1290,6 +1290,9 @@ class Notifier(
                 .setAction(ACTION_OPEN_FEED)
                 .putExtra(EXTRA_FEED_AUTHOR, postAuthor ?: actor)
                 .putExtra(EXTRA_FEED_POST, postId)
+                // Kommentar, Antwort, Erwähnung: Der Beitrag öffnet sich bei diesem Kommentar.
+                .putExtra(EXTRA_FEED_ITEM, itemId)
+                .putExtra(EXTRA_FEED_ITEM_AUTHOR, itemId?.let { actor })
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -1927,6 +1930,9 @@ class Notifier(
         const val ACTION_OPEN_FEED = "eu.threedns.meshup.OPEN_FEED"
         const val EXTRA_FEED_AUTHOR = "feed_author"
         const val EXTRA_FEED_POST = "feed_post"
+        /** Kommentar [EXTRA_FEED_ITEM] von [EXTRA_FEED_ITEM_AUTHOR] im Beitrag: dorthin rollen. */
+        const val EXTRA_FEED_ITEM = "feed_item"
+        const val EXTRA_FEED_ITEM_AUTHOR = "feed_item_author"
         const val CHANNEL_FEED = "feed"
         const val FEED_FOLLOW = 0
         const val FEED_COMMENT = 1
