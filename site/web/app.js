@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+3dc83e35 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+2d569c3c – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6225,7 +6225,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+3dc83e35" : "dev";
+  var VERSION = true ? "0.1.0+2d569c3c" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -14402,7 +14402,10 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   showPreview(null);
   MeshMotion.animateRemoval(panel);
   if (mount) mount.append(panel);
-  else placeNear(panel, anchorRect || anchor, true);
+  else {
+    placeNear(panel, anchorRect || anchor, true);
+    if (anchor instanceof Element) anchor._float = panel;
+  }
   fillTop();
   highlight();
   search.focus();
@@ -18820,7 +18823,7 @@ function reactionAnchor(m) {
   return document.querySelector(`.msg [data-mid="${id}"]`) || row?.querySelector(".bubble, .big-emoji, .sticker, .vnote") || row;
 }
 function openMessageMenu(m, anchor, point) {
-  closeFloating();
+  if (anchorShut(anchor)) return;
   const items = [];
   if (!m.deleted && m.kind !== KIND.CALL && !m.system) {
     const chat = currentChat();
@@ -31320,11 +31323,18 @@ function toggledShut(selector) {
   closeFloating();
   return !!open;
 }
+function anchorShut(anchor) {
+  const open = anchor instanceof Element ? anchor._float : null;
+  const was = !!open && open.isConnected && !open.classList.contains("leaving");
+  closeFloating();
+  return was;
+}
 function floatTop() {
   return 8 + (parseFloat(getComputedStyle(document.body).getPropertyValue("--titlebar-h")) || 0);
 }
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
+  if (anchor instanceof Element) anchor._float = el;
   const a = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
   const w = el.offsetWidth;
   const hgt = el.offsetHeight;
@@ -33231,7 +33241,7 @@ function reactionsEl(m) {
   return h("div", { class: "reactions", role: "group", "aria-label": t("reactions") }, chips, add);
 }
 function openReactions(m, anchor) {
-  closeFloating();
+  if (anchorShut(anchor)) return;
   const mine = m.reactions?.find((r) => r.mine)?.emoji || null;
   const pop = h(
     "div",
