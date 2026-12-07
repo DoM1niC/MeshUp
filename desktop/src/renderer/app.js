@@ -841,6 +841,17 @@ function toggledShut(selector) {
 }
 
 /**
+ * Umschalter je Knopf (Antwort-Knöpfe an der Nachricht): Hängt das offene Menü, die Reaktionen oder die Emoji-Auswahl
+ * an genau diesem Knopf (placeNear merkt es sich), schließt der erneute Klick nur – true heißt „nicht neu öffnen“.
+ */
+function anchorShut(anchor) {
+  const open = anchor instanceof Element ? anchor._float : null;
+  const was = !!open && open.isConnected && !open.classList.contains('leaving');
+  closeFloating();
+  return was;
+}
+
+/**
  * el fest neben anchor (Element oder schon gemessenes Rechteck, etwa von einem inzwischen geschlossenen Menü). Gemessen
  * wird die Größe ohne die laufende Einblend-Animation (offsetWidth); das Menü wächst aus der Ecke am Anker.
  */
@@ -851,6 +862,7 @@ function floatTop() {
 
 function placeNear(el, anchor, above = true) {
   document.body.append(el);
+  if (anchor instanceof Element) anchor._float = el;
   const a = anchor instanceof Element ? anchor.getBoundingClientRect() : anchor;
   const w = el.offsetWidth;
   const hgt = el.offsetHeight;
@@ -3280,7 +3292,7 @@ function reactionsEl(m) {
 }
 
 function openReactions(m, anchor) {
-  closeFloating();
+  if (anchorShut(anchor)) return;
   const mine = m.reactions?.find((r) => r.mine)?.emoji || null;
   const pop = h(
     'div',

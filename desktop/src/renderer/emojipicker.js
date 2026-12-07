@@ -436,7 +436,11 @@ function buildEmojiPanel({ onPick, keepOpen = false, mount = null, anchor = null
   // Schließen blendet aus (motion.js) – auch über dem Eingabefeld, wo die Auswahl nicht direkt in <body> hängt.
   MeshMotion.animateRemoval(panel);
   if (mount) mount.append(panel);
-  else placeNear(panel, anchorRect || anchor, true);
+  else {
+    placeNear(panel, anchorRect || anchor, true);
+    // Der Knopf merkt sich die Auswahl: Ein erneuter Klick schließt sie nur (anchorShut).
+    if (anchor instanceof Element) anchor._float = panel;
+  }
   fillTop();
   highlight();
   search.focus();
