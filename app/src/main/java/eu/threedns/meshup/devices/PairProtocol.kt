@@ -253,6 +253,10 @@ data class PairMessage(
     val push: String? = null,
     /** HANDOVER_KEY: was mit dem Hauptgerät wechselt ([HandoverExtras] als JSON). */
     val extra: String? = null,
+    /** Konto umziehen ([MoveProtocol]): NONCE bzw. REVEAL – Zufallszahl der Seite. */
+    @ByteString val nonce: ByteArray? = null,
+    /** Konto umziehen, HELLO auf dem Weg per Zahl: Festlegung von A auf seine Zufallszahl. */
+    @ByteString val commit: ByteArray? = null,
 ) {
     /** Die mitgeschickte Geräteliste, falls vorhanden. */
     fun list(): SignedDeviceList? = if (listBody != null && listSig != null) SignedDeviceList(listBody, listSig) else null

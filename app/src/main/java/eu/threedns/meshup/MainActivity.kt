@@ -107,6 +107,9 @@ sealed interface AppEvent {
     data class CommunityLink(val invite: eu.threedns.meshup.contact.CommunityInvite) : AppEvent
     data class DesktopLink(val uri: String) : AppEvent
 
+    /** Umzugscode des neuen Handys (meshup://move?…) – „Auf neues Handy umziehen“. */
+    data class MoveLink(val uri: String) : AppEvent
+
     /** Kopplungslink einer Bridge (meshup://bridge?…) – „Verbundene Netze“. */
     data class BridgeLink(val uri: String) : AppEvent
 
@@ -314,6 +317,11 @@ class MainActivity : ComponentActivity() {
                     events.trySend(AppEvent.BridgeLink(data))
                     return
                 }
+                // Konto aufs neue Handy umziehen (dessen QR-Code, mit der Kamera-App gescannt).
+                if (eu.threedns.meshup.devices.MoveCode.looksLike(data)) {
+                    events.trySend(AppEvent.MoveLink(data))
+                    return
+                }
                 // Computer oder ein neues Handy koppeln (beides unter Verknüpfte Geräte).
                 val phone = eu.threedns.meshup.devices.PairCode.looksLike(data)
                 if (DesktopPairing.parse(data) != null || phone) {
@@ -400,6 +408,7 @@ private fun AppRoot(
                     is AppEvent.JoinLink -> pendingInvite = event.invite
                     is AppEvent.CommunityLink -> pendingCommunity = event.invite
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
+                    is AppEvent.MoveLink -> navigator.open(eu.threedns.meshup.ui.nav.MoveOut(event.uri))
                     is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
                     is AppEvent.OpenFeed -> event.postId?.let { navigator.openFeedThread(event.author, it, event.item, event.itemAuthor) }
@@ -525,6 +534,8 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.CommunityMembers> { eu.threedns.meshup.ui.communities.CommunityMembersScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.NewCommunityGroup> { eu.threedns.meshup.ui.communities.NewCommunityGroupScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen(it.start) }
+                    entry<eu.threedns.meshup.ui.nav.MoveOut> { eu.threedns.meshup.ui.settings.MoveOutScreen(it.uri) }
+                    entry<eu.threedns.meshup.ui.nav.MoveIn> { eu.threedns.meshup.ui.onboarding.MoveInScreen() }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
                     entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId, it.thread) } }

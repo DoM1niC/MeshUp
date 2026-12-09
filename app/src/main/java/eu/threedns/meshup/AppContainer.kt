@@ -407,6 +407,12 @@ class AppContainer(val app: Application) {
      */
     val handover = eu.threedns.meshup.devices.HandoverManager(this)
 
+    /**
+     * Konto umziehen: das ganze Konto per WLAN, Hotspot oder Bluetooth auf ein neues Handy; das alte setzt sich danach
+     * zurück (devices.MoveProtocol).
+     */
+    val move = eu.threedns.meshup.devices.MoveManager(this)
+
     /** Mehrgeräte: geänderte eigene Geräteliste sofort an Kontakte, Gruppenmitglieder und eigene Geräte. */
     private val deviceListDistribution = eu.threedns.meshup.devices.DeviceListDistribution(deviceLists, db, outbox, { engineRef }, appScope)
 

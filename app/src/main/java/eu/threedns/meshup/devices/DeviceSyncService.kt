@@ -133,6 +133,7 @@ internal object DeviceSyncNotifications {
                 DeviceSyncWork.Kind.ADDING -> R.string.device_sync_adding
                 DeviceSyncWork.Kind.LINKING -> R.string.device_sync_linking
                 DeviceSyncWork.Kind.MEDIA -> R.string.device_sync_media
+                DeviceSyncWork.Kind.MOVING -> R.string.device_sync_moving
                 else -> R.string.device_sync_gaps
             },
         )

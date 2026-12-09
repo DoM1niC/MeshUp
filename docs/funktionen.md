@@ -1043,6 +1043,10 @@ Zu finden unter Einstellungen > Chats > Chat-Backup.
   Einstellungen (mit Warnung): Passwort prüfen, entschlüsseln, Datenbank, Dateien und Schlüssel
   in einem Schritt tauschen, neu starten – danach gleiche Kurz-ID, gleiche Kontakte und Chats.
   „Konto übertragen“ erzeugt Dateien im selben Format
+- **Direkt aufs neue Handy umziehen** (Konto übertragen → „Auf neues Handy umziehen“, beim Einrichten „Vom alten
+  Handy übertragen“): QR-Code scannen oder per sechsstelliger Zahl verbinden, über WLAN, einen eigenen Hotspot des
+  neuen Handys oder Bluetooth; ohne Datei und Passwort. Das alte Handy setzt sich danach zurück
+  ([Details](mehrgeraete.md#konto-auf-ein-neues-handy-umziehen))
 - **Vor „Mit anderem Konto verknüpfen“** (Einstellungen → Konto: dieses Handy wird weiteres Gerät eines anderen
   Kontos, das bisherige verschwindet von hier) zeigt die Rückfrage den Stand des letzten Backups mit „Backup
   erstellen“ – ist dieses Handy das einzige Gerät des Kontos, ist es ohne Backup danach verloren

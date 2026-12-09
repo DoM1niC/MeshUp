@@ -454,6 +454,15 @@ class MeshEngine(
     @Volatile
     var blocked = false
 
+    /**
+     * Konto umziehen (devices.MoveManager): Dieses Gerät gibt sein Konto gerade an ein neues Handy ab und spricht nur noch
+     * Kopplungs-Frames ([HOLD_FRAMES]) – keine Nachrichten annehmen, quittieren oder senden, kein Abgleich beim Verbinden.
+     * Was in der Zeit kommt, bleibt beim Mesh-Node und bei den Absendern liegen und erreicht danach das neue Handy (oder,
+     * falls der Umzug scheitert, wieder dieses).
+     */
+    @Volatile
+    var holding = false
+
     fun registerTransport(transport: Transport) {
         transports += transport
     }
@@ -989,6 +998,7 @@ class MeshEngine(
 
         private fun enqueue(o: Outgoing) {
             if (closed) return
+            if (holding && o.type !in HOLD_FRAMES) return
             // Wer uns mit Anfragen zuschüttet, ohne abzunehmen, fliegt raus.
             if (queued.incrementAndGet() > MAX_QUEUED) {
                 Log.w(TAG, "Warteschlange zu ${shortId} übergelaufen — Verbindung getrennt")
@@ -1003,7 +1013,7 @@ class MeshEngine(
         }
 
         fun sendSignal(type: Int, body: ByteArray): Boolean {
-            if (closed) return false
+            if (closed || holding && type !in HOLD_FRAMES) return false
             val result = signals.trySend(Outgoing(type, body, null, null, counted = false))
             if (result.isSuccess) return true
             if (!result.isClosed) {
@@ -1019,14 +1029,14 @@ class MeshEngine(
         }
 
         fun sendRealtime(type: Int, body: ByteArray): Boolean =
-            !closed && realtime.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
+            !closed && !holding && realtime.trySend(Outgoing(type, body, null, null, counted = false)).isSuccess
 
         /**
          * Alle Fragmente eines Videobildes oder keins: Ein halbes Bild nützt dem Empfänger nichts.
          * Ein einzelnes großes Bild (Schlüsselbild) darf über die Grenze, wenn sonst nichts wartet.
          */
         fun sendVideo(type: Int, fragments: List<ByteArray>): Boolean {
-            if (closed || fragments.isEmpty()) return false
+            if (closed || holding || fragments.isEmpty()) return false
             val size = fragments.sumOf { it.size }
             val backlog = videoBacklog.get()
             if (backlog > 0 && backlog + size > VIDEO_BACKLOG_BYTES) return false
@@ -1234,6 +1244,8 @@ class MeshEngine(
     }
 
     private suspend fun onLinkUp(s: Session) {
+        // Konto zieht gerade um: kein Abgleich (Nachrichten bleiben, wo sie sind).
+        if (holding) return
         // 0. Eigener Online-Status — klein, deshalb vor dem Abgleich. Als Antwortender auch die Info, die im Hello fehlte.
         callbacks.presenceFor(s.key)?.let { s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), it)) }
         if (!s.link.initiator) s.send(FrameType.ABOUT, Codec.cbor.encodeToByteArray(AboutSignal.serializer(), callbacks.aboutFor(s.key)))
@@ -1281,6 +1293,7 @@ class MeshEngine(
     }
 
     private suspend fun handleFrame(s: Session, frame: Frame) {
+        if (holding && frame.type !in HOLD_FRAMES) return
         when (frame.type) {
             // Mit Vorrang: hinter einer langen Warteschlange hielte uns die Gegenseite sonst für tot.
             // Mehrere PINGs hintereinander: ein PONG reicht (sonst wüchse die Schlange, wenn die Gegenseite nicht liest).
@@ -1533,6 +1546,8 @@ class MeshEngine(
      * Liegen bleibt er nur, wenn die Verarbeitung gerade nicht geht ([MailboxIntake.HELD]).
      */
     suspend fun receiveFromMailbox(bytes: ByteArray, blob: ByteArray? = null): MailboxIntake {
+        // Konto zieht um: nichts annehmen und nichts quittieren – es bleibt im Postfach und geht ans neue Handy.
+        if (holding) return MailboxIntake.HELD
         val envelope = runCatching { Envelope.decode(bytes) }.getOrNull() ?: return MailboxIntake.INVALID
         val id = envelope.id.toHex()
         val now = System.currentTimeMillis()
@@ -1928,6 +1943,9 @@ class MeshEngine(
     companion object {
         private const val TAG = "Mesh"
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
+
+        /** Was ein Gerät beim Konto-Umzug ([holding]) noch spricht: Lebenszeichen und Kopplung. */
+        private val HOLD_FRAMES = setOf(FrameType.PING, FrameType.PONG, FrameType.PAIR, FrameType.PAIR_DATA)
 
         /** Länger nimmt „In der Nähe“ keine Info an (wie ChatRepository.MAX_ABOUT). */
         private const val MAX_ABOUT_CHARS = 140

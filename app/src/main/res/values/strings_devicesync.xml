@@ -6,6 +6,7 @@
     <string name="device_sync_adding">Adding device</string>
     <string name="device_sync_linking">Linking to your account</string>
     <string name="device_sync_media">Loading full-size photos</string>
+    <string name="device_sync_moving">Moving your account</string>
     <string name="device_sync_gaps">Catching up with your devices</string>
     <string name="device_sync_progress">%1$d %%</string>
     <string name="device_sync_keep">Keeps running in the background</string>

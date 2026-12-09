@@ -415,13 +415,25 @@ object AccountBackup {
         password: CharArray,
         onManifest: (Manifest) -> Unit = {},
         onProgress: (Long) -> Unit,
+    ): Manifest = stageImport(container, input, { it.decrypt(password) }, onManifest, onProgress)
+
+    /**
+     * Wie oben, entschlüsselt mit [decrypt] – beim Konto-Umzug (devices.MoveManager) mit dem privaten Geräteschlüssel dieses
+     * Handys statt eines Passworts.
+     */
+    suspend fun stageImport(
+        container: AppContainer,
+        input: InputStream,
+        decrypt: (BackupFormat.Sealed) -> InputStream,
+        onManifest: (Manifest) -> Unit = {},
+        onProgress: (Long) -> Unit,
     ): Manifest =
         withContext(Dispatchers.IO) {
             val context = container.app
             val base = restoreDir(context).apply { deleteRecursively() }
             val staged = File(base, "staged").apply { mkdirs() }
             try {
-                val plain = BackupFormat.open(BufferedInputStream(input, IO_BUFFER)).decrypt(password)
+                val plain = decrypt(BackupFormat.open(BufferedInputStream(input, IO_BUFFER)))
                 var manifest: Manifest? = null
                 var identity: ByteArray? = null
                 var pseudonyms: List<Pseudonym> = emptyList()
@@ -706,6 +718,12 @@ object AccountBackup {
             // Das neue Gerät hat noch keine Berechtigungen (Bluetooth, WLAN, Benachrichtigungen):
             // nach dem Start den letzten Schritt der Einrichtung zeigen.
             File(context.filesDir, RESTORED_FLAG).writeText("1")
+            // Postfach am Node: Kennung und Schlüssel kommen aus einem Geheimnis in den SharedPreferences (nicht im Backup). Hatte
+            // dieses Gerät mit seinem bisherigen Schlüssel schon ein Postfach (etwa beim Umzug, wo die Engine vor der Einrichtung
+            // läuft), gehört die Kennung am Node dem alten Schlüssel und das Einrichten scheitert („taken“). Neues Geheimnis: Der
+            // Node legt ein neues Postfach an und zieht dabei das frühere desselben Kontoschlüssels hinein. Beim Koppeln bleibt
+            // der Geräteschlüssel – dort nicht.
+            if (manifest?.mode != MODE_PAIR) context.deleteSharedPreferences(eu.threedns.meshup.mesh.Mailbox.PREFS)
             // Mehrgeräte: Übertragungen und „ersetzt“ des bisherigen Kontos gelten nicht mehr; nach einem Backup des
             // Hauptgeräts ist eine neue Liste fällig (siehe stageImport).
             val handover = File(context.noBackupFilesDir, eu.threedns.meshup.devices.HandoverStore.DIR)
