@@ -150,6 +150,7 @@ struct GroupInfoView: View {
                     }
                 }
                 Text(statusLine(g)).font(.subheadline).foregroundStyle(.secondary)
+                CommunityGroupLink(group: g) { dismiss() }
                 if groups.isAdmin && g.active {
                     HStack {
                         PhotosPicker(selection: $photo, matching: .images) { Text("Bild ändern") }

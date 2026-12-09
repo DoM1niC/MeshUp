@@ -411,3 +411,25 @@ enum CommunityText {
         (error as? ProtocolError)?.description ?? error.localizedDescription
     }
 }
+
+/// Zeile in der Gruppeninfo einer Gruppe, die zu einer Community gehört („Community: Name“, group_in_community der App):
+/// öffnet die Seite der Community im Reiter „Communitys“; [close] schließt vorher die Gruppeninfo.
+struct CommunityGroupLink: View {
+    let group: GroupInfo
+    let close: () -> Void
+    private var model: CommunityModel { CommunityModel.shared }
+
+    var body: some View {
+        if let c = model.groupCommunities[group.id] {
+            Button {
+                close()
+                model.openCommunity(c.id)
+            } label: {
+                Label("Community: \(c.name)", systemImage: "person.3")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("groupInfo.community")
+        }
+    }
+}

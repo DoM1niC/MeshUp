@@ -64,6 +64,22 @@ extension Messenger {
         store.communitiesNaming(groupId).first { $0.announcement && store.community($0.community) != nil }?.community
     }
 
+    /// Community, zu der die Gruppe [groupId] gehört (Hinweis „Community · …“ im Chatkopf und in der Gruppeninfo): verknüpfte
+    /// Gruppe laut ihrer communityId, sonst die Community, deren Ankündigungsgruppe sie ist – auch eine aufgelöste. nil = keine.
+    public func communityOfGroup(_ groupId: String) -> CommunityInfo? {
+        if let id = store.group(groupId)?.communityId, let c = store.community(id) { return c }
+        return communityOfAnnouncement(groupId).flatMap { store.community($0) }
+    }
+
+    /// [communityOfGroup] für alle Gruppen auf diesem Gerät (Gruppen-ID → Community), ohne Gruppen ohne Community.
+    public func groupCommunities() -> [String: CommunityInfo] {
+        var out = [String: CommunityInfo]()
+        for g in store.groups() {
+            if let c = communityOfGroup(g.id) { out[g.id] = c }
+        }
+        return out
+    }
+
     /// Gruppen, die sich der Community hinzufügen lassen: eigene signierte Gruppen, in denen ich Admin bin, ohne Community und
     /// keine Ankündigungsgruppe.
     public func linkableGroups(_ id: String) -> [GroupInfo] {

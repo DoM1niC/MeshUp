@@ -91,14 +91,16 @@ extension AppModel {
         guard let g = openGroup(chat) else { return nil }
         if g.rejected { return String(localized: "Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink.") }
         if g.placeholder { return String(localized: "Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.") }
+        if let notice = CommunityModel.shared.composerNotice(g) { return notice }
         if !g.active { return String(localized: "Du kannst keine Nachrichten senden, weil du kein Mitglied dieser Gruppe mehr bist.") }
         if !groups.mayPost { return String(localized: "Nur Admins können Nachrichten senden") }
         return nil
     }
 
-    /// Untertitel im Chatkopf: Mitglieder, eigene zuletzt („Anna, Bea, Du“).
+    /// Untertitel im Chatkopf: „Community · Name“ bei Gruppen einer Community, sonst Mitglieder, eigene zuletzt („Anna, Bea, Du“).
     func groupSubtitle(_ chat: String) -> String {
-        guard openGroup(chat) != nil else { return "" }
+        guard let g = openGroup(chat) else { return "" }
+        if let hint = CommunityModel.shared.headerHint(g) { return hint }
         let others = groups.members.filter { $0.key != myKey }.map { groups.names[$0.key] ?? $0.name }
         let mine = groups.members.contains { $0.key == myKey } ? [String(localized: "Du")] : []
         return (others + mine).joined(separator: ", ")
