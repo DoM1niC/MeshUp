@@ -92,6 +92,7 @@ extension Messenger {
             // Gegenüber hat eigene Sprachnachrichten abgespielt bzw. Einmal-Medien geöffnet – sichtbar nur mit eigenen
             // Lesebestätigungen (Privacy/, wie IncomingHandler.onOpened).
             guard acceptsReceipts else { return }
+            noteOpened(sender, ids: ids)
             var changed = false
             for id in ids.prefix(500) {
                 guard let m = store.message(id, chat: sender), m.outgoing, m.media?.voice != nil || m.media?.viewOnce != nil else { continue }

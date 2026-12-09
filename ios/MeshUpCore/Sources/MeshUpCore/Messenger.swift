@@ -673,6 +673,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func envelopeSent(_ id: String) async {
+        await noteEnvelopeSent(id)
         guard let e = store.envelope(id), let messageId = e.messageId, messageId != receiptTag else { return }
         if groupEnvelopeStatus(e, .sent) { return }
         store.raiseStatus(chat: e.recipient, ids: [messageId], to: .sent)
@@ -680,6 +681,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func envelopeDelivered(_ e: StoredEnvelope) async {
+        noteEnvelopeDelivered(e)
         if let messageId = e.messageId, messageId != receiptTag, !groupEnvelopeStatus(e, .delivered) {
             store.raiseStatus(chat: e.recipient, ids: [messageId], to: .delivered)
             emit(.changed(chat: e.recipient))
@@ -689,6 +691,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Im Postfach abgelegt = ✓ wie „an ein Gerät übergeben“.
     private func envelopeDeposited(_ id: String) async {
+        await noteEnvelopeSent(id, deposited: true)
         await envelopeSent(id)
     }
 
@@ -752,9 +755,10 @@ public actor Messenger: MeshEngineDelegate {
         if await groupContent(sender, content) { return }
         switch content {
         case .message(let m): await onMessage(sender, m, arrival: arrival)
-        case .readReceipt(let ids, _):
+        case .readReceipt(let ids, let at):
             // Wer selbst keine Lesebestätigungen sendet, sieht auch keine (Privacy/).
             guard acceptsReceipts else { return }
+            noteRead(sender, ids: ids, at: at)
             if store.markReadByPeer(chat: sender, ids: Array(ids.prefix(500))) { emit(.changed(chat: sender)) }
         case .profile(let p): onProfile(sender, p)
         case .nodes(let n): onNodes(sender, n)
@@ -826,7 +830,8 @@ public actor Messenger: MeshEngineDelegate {
         kind = m.unsupported.isEmpty ? .text : .unsupported
         // Live gehörter Funkspruch (Calls/RadioManager): still und als gehört.
         let heardLive = radioHeardLive(m, incoming)
-        let read = (openChat == sender && foreground) || heardLive
+        // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
+        let read = (openChat == sender && foreground && (m.thread == nil || m.thread == m.id)) || heardLive
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
             read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
@@ -906,6 +911,7 @@ public actor Messenger: MeshEngineDelegate {
             acks.append((e.envelope.hex, ack))
         }
         if !acks.isEmpty { await engine.confirmAcks(acks) }
+        noteRoute(sender, entries)
     }
 
     /// Zustellweg-Meldungen an Absender, gesammelt je Absender (RouteReports): Bringt der Node mehrere auf einmal, geht nur

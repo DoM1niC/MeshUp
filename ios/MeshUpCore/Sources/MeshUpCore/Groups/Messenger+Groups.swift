@@ -649,7 +649,7 @@ extension Messenger {
         guard let g else { return false }
         let now = Store.now()
         let text = String((m.text ?? "").prefix(Messenger.maxText))
-        let read = openChat == groupId && foreground
+        let read = openChat == groupId && foreground && (m.thread == nil || m.thread == m.id)
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: now, status: .delivered, read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
