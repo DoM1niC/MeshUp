@@ -156,7 +156,7 @@ if (process.argv.includes('--gateway')) {
   // MESHUP_PROXY (proxy.js). Ohne Rückfall auf direkt; eine falsche Angabe beendet den Start.
   const proxy = parseProxy(arg('proxy', process.env.MESHUP_PROXY ?? null));
   const outbound = proxy ? proxyFetch(proxy) : undefined;
-  if (proxy) console.log(`Ausgehendes HTTP (Weckrufe, FCM) über den Proxy ${proxyUrl(proxy)}`);
+  if (proxy) console.log(`Ausgehendes HTTP (Weckrufe, FCM, APNs) über den Proxy ${proxyUrl(proxy)}`);
 
   // FCM zuerst: Weckrufe im Auftrag von Browsern gehen an die eigenen FCM-Adressen direkt (wake.js).
   const fcmPort = Number(arg('fcm-port', 0));
@@ -165,7 +165,8 @@ if (process.argv.includes('--gateway')) {
   // Bridge-Gateway mit Mandanten (alle Instanzen von einer Adresse): ohne Grenzen je Adresse.
   const exemptAddresses = list('exempt-addresses');
   const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies, exemptAddresses, fetch: outbound }) : null;
-  // APNs für MeshUp auf dem iPhone (HTTP/2 direkt zu Apple, nicht über --proxy): .p8-Schlüssel, Team-ID und Key-ID aus dem Apple-Entwicklerkonto (Kommandozeile bzw. Umgebung).
+  // APNs für MeshUp auf dem iPhone (HTTP/2 zu Apple, mit --proxy durch den Proxy): .p8-Schlüssel, Team-ID und Key-ID aus dem
+  // Apple-Entwicklerkonto (Kommandozeile bzw. Umgebung).
   const apnsPort = Number(arg('apns-port', 0));
   const apns = apnsPort
     ? new ApnsGateway({
@@ -177,6 +178,7 @@ if (process.argv.includes('--gateway')) {
         log: (m) => console.log(m),
         trustedProxies,
         exemptAddresses,
+        proxy,
       })
     : null;
   const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns, fetch: outbound });

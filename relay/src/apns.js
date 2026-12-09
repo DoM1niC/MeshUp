@@ -27,9 +27,11 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const http2 = require('node:http2');
+const tls = require('node:tls');
 const { DailyQuota } = require('./directory');
 const { addressBucket } = require('./relay');
 const { isTrustedProxy } = require('./ws');
+const { dialViaProxy } = require('./proxy');
 
 const PATH_PREFIX = '/apns/';
 /** APNs-Geräte-Token: Hex (heute 32 Byte = 64 Zeichen), Luft für längere. */
@@ -104,9 +106,11 @@ class ApnsGateway {
   /**
    * @param {{keyFile?: string|null, keyPem?: string|null, teamId?: string|null, keyId?: string|null, topic?: string, sandbox?: boolean,
    *          origin?: string|null, log?: (m: string) => void, now?: () => number, limits?: object, responseWaitMs?: number,
-   *          trustedProxies?: string[], exemptAddresses?: string[]}} options
+   *          trustedProxies?: string[], exemptAddresses?: string[], proxy?: object|string|null, dial?: Function}} options
    *   keyFile bzw. keyPem: der .p8-Schlüssel (PKCS#8, EC P-256); teamId und keyId aus dem Entwicklerkonto; topic: Bundle-ID der
-   *   App; sandbox: Entwicklungs-Builds (Xcode) statt TestFlight/App Store; origin: anderer APNs-Server (nur Tests, auch h2c).
+   *   App; sandbox: Entwicklungs-Builds (Xcode) statt TestFlight/App Store; origin: anderer APNs-Server (nur Tests, auch h2c);
+   *   proxy: wie --proxy (proxy.js) – dann geht auch HTTP/2 zu Apple durch den Proxy (TLS im Tunnel), ohne Rückfall auf direkt;
+   *   dial: eigener Tunnelaufbau (Tests).
    */
   constructor({
     keyFile = null,
@@ -122,7 +126,11 @@ class ApnsGateway {
     responseWaitMs = RESPONSE_WAIT_MS,
     trustedProxies = [],
     exemptAddresses = [],
+    proxy = null,
+    dial = dialViaProxy,
   } = {}) {
+    this.proxy = proxy;
+    this.dial = dial;
     this.keyFile = keyFile;
     this.keyPem = keyPem;
     this.teamId = teamId;
@@ -143,6 +151,7 @@ class ApnsGateway {
     this.counts = { sent: 0, failed: 0, gone: 0, limited: 0 };
     this.servers = [];
     this.session = null;
+    this.connecting = null;
     this.jwt = null;
     this.keyCheckedAt = 0;
     this.key = null;
@@ -189,9 +198,28 @@ class ApnsGateway {
     return this.jwt.token;
   }
 
-  connection() {
+  /** HTTP/2-Sitzung zu Apple – direkt oder, mit proxy, durch einen Tunnel (TLS mit ALPN h2 darin). */
+  async connection() {
     if (this.session && !this.session.closed && !this.session.destroyed) return this.session;
-    const session = http2.connect(this.origin);
+    if (this.connecting) return this.connecting;
+    this.connecting = this.open().finally(() => {
+      this.connecting = null;
+    });
+    return this.connecting;
+  }
+
+  async open() {
+    let options = {};
+    if (this.proxy) {
+      const url = new URL(this.origin);
+      const port = Number(url.port) || 443;
+      const raw = await this.dial(this.proxy, url.hostname, port);
+      const secure = url.protocol === 'https:'
+        ? tls.connect({ socket: raw, servername: url.hostname, ALPNProtocols: ['h2'] })
+        : raw;
+      options = { createConnection: () => secure };
+    }
+    const session = http2.connect(this.origin, options);
     session.on('error', () => {});
     session.on('goaway', () => session.close());
     session.setTimeout(10 * MINUTE_MS, () => session.close());
@@ -201,7 +229,14 @@ class ApnsGateway {
   }
 
   /** Eine Benachrichtigung an APNs; liefert {status, reason?}. */
-  send(token, { ttl, priority }) {
+  async send(token, { ttl, priority }) {
+    let session;
+    try {
+      session = await this.connection();
+    } catch (e) {
+      this.log(`APNs: keine Verbindung${this.proxy ? ' über den Proxy' : ''} (${e.code || e.message})`);
+      return { status: 0 };
+    }
     return new Promise((resolve) => {
       let done = false;
       const finish = (r) => {
@@ -212,7 +247,7 @@ class ApnsGateway {
       };
       let req;
       try {
-        req = this.connection().request({
+        req = session.request({
           ':method': 'POST',
           ':path': `/3/device/${token}`,
           authorization: `bearer ${this.authToken()}`,
@@ -356,6 +391,8 @@ class ApnsGateway {
         resolve();
       });
     });
+    // Danach bleibt ein Handler: ein späterer Fehler am Listener darf den Node nicht beenden (wie fcm.js).
+    server.on('error', (e) => this.log(`APNs-Listener: ${e.code || e.message}`));
     this.servers.push(server);
     return server.address().port;
   }
