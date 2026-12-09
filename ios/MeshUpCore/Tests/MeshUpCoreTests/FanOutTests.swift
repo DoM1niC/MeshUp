@@ -263,4 +263,9 @@ final class FanOutTests: XCTestCase {
         XCTAssertFalse(FanRules.wakes(receiptTag))
         XCTAssertTrue(FanRules.wakes(nil))
     }
+
+    func testHelloDeclaresSharedContent() {
+        XCTAssertEqual(Messenger.featureSharedContent, 2048)
+        XCTAssertEqual(Messenger.helloFeatures & 2048, 2048)
+    }
 }

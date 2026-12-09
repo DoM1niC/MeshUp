@@ -6,13 +6,13 @@ import Foundation
 /// [me] ist jeweils die eigene Identität, an die der Umschlag ging: die Hauptidentität oder ein Pseudonym (anonym beigetreten,
 /// Groups/Pseudonyms.swift) – eine Gruppe nimmt nur an, was an ihre eigene Identität ging (ChatRepository.selfOf).
 ///
-/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (Abgleich, Gerätelisten), keine Sammel-Ablage und keine Zählstände
-/// (Tally). Gruppen aufnehmen darf jeder (wie die Voreinstellung der App, „Datenschutz → Gruppen: Jeder“).
+/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (Abgleich, Gerätelisten) und keine Zählstände (Tally); die
+/// Sammel-Ablage steht in Fan/. Gruppen aufnehmen darf jeder (wie die Voreinstellung der App, „Datenschutz → Gruppen: Jeder“).
 extension Messenger {
     static let groupMessageIdPattern = #"^[A-Za-z0-9-]{1,64}$"#
-    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände – und was
-    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift).
-    static let helloFeatures = 256 | socialHelloFeatures
+    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände –, was
+    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift) und FEATURE_SHARED_CONTENT (Sammel-Ablage, Fan/).
+    static let helloFeatures = 256 | socialHelloFeatures | featureSharedContent
     static let groupImageMax = 56 * 1024 * 2
     static let groupBannerMax = 120 * 1024 * 2
     /// Nach einer Moderations-Aktion zieht ein Admin den Stand frühestens so spät nach (zufällig gestreut, wie die App).
