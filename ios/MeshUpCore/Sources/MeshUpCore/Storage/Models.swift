@@ -101,6 +101,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public var hasImage = false
     public var imageWidth = 0
     public var imageHeight = 0
+    /// Sprachnachricht, Datei, Standort, Album, Karte, Sticker … (Media/MessageMedia.swift); nil = keine.
+    public var media: MessageMedia?
 
     public struct Reaction: Codable, Equatable, Sendable {
         public var emoji: String

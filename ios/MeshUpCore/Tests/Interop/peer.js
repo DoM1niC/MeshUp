@@ -17,6 +17,9 @@
  *   ← {cmd:"profile", to, intro}              Profil mit Postfach-Hinweis für `to` über den Tunnel
  *   ← {cmd:"fetchMailbox"}                    eigenes Postfach abholen (öffnen, bestätigen)
  *   ← {cmd:"putMailbox", to, hint:{id,label,token}, payload}  Inhalt (siehe encode) in das Postfach von `to` legen
+ *   ← {cmd:"offerFile", to, id, size, name, mime}  Datei mit zufälligem Inhalt anbieten (Manifest in einer Nachricht, Blöcke
+ *                                             auf Anfrage über FILE_* wie files/FileTransfers.kt; Bausteine aus relay/src/gateway/media.js)
+ *   ← {cmd:"fetchFile", id}                   die Datei aus der empfangenen Nachricht `id` über FILE_QUERY/REQUEST laden
  *   → {event:"link"}, {event:"payload", via, type, fields, envelopeId, ackSecret}, {event:"done", id}, {event:"reply", …}
  *
  * Nur für Tests: verbindet ausschließlich mit dem eigenen, lokal gestarteten Node.
@@ -35,8 +38,20 @@ const { SecureLink, FrameType } = require(path.join(RELAY, 'src/mesh/securelink'
 const envelope = require(path.join(RELAY, 'src/mesh/envelope'));
 const cbor = require(path.join(RELAY, 'src/mesh/cbor'));
 const { mailboxToken } = require(path.join(RELAY, 'src/mailbox'));
+const payloads = require(path.join(RELAY, 'src/mesh/payload'));
+const media = require(path.join(RELAY, 'src/gateway/media'));
 
 let appleRequests = [];
+const u16 = (v) => {
+  const b = Buffer.alloc(2);
+  b.writeUInt16BE(v);
+  return b;
+};
+const u32 = (v) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(v);
+  return b;
+};
 let out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 /** Ereignisse anders ausgeben (Demo-Skript). */
 function setOutput(fn) {
@@ -151,6 +166,8 @@ class Peer {
     this.received = new Set();
     this.relay = null;
     this.quiet = false;
+    this.files = new Map(); // Datei-ID (hex) → {fileId, key, chunkSize, size, hashes, chunks: [Buffer|null], done}
+    this.offers = new Map(); // Nachrichten-ID → FileOffer aus empfangenen Nachrichten
   }
 
   get link() {
@@ -228,6 +245,12 @@ class Peer {
       case FrameType.PRESENCE:
         out({ event: 'presence', fields: plain(cbor.decode(body)) });
         break;
+      case FrameType.FILE_QUERY:
+      case FrameType.FILE_HAVE:
+      case FrameType.FILE_REQUEST:
+      case FrameType.FILE_CHUNK:
+        this.onFileFrame(link, type, body);
+        break;
       default:
         out({ event: 'frame', type });
     }
@@ -242,6 +265,12 @@ class Peer {
     if (this.received.has(id)) return;
     this.received.add(id);
     const v = cbor.decode(opened.payload);
+    // Datei-Angebote merken (fetchFile) – gelesen mit dem Codec wie kotlinx (relay/src/mesh/payload.js).
+    try {
+      const p = payloads.decodePayload(opened.payload);
+      const offer = p.file || p.viewOnce?.file;
+      if (p.$type === 'msg' && offer) this.offers.set(p.id, offer);
+    } catch {}
     out({
       event: 'payload',
       via,
@@ -268,6 +297,97 @@ class Peer {
     if (!link) throw new Error('keine Verbindung');
     link.send(FrameType.ENVELOPE, bytes);
     return id;
+  }
+
+  // ---------------------------------------------------------------- Dateien (FILE_QUERY 0x50 … FILE_CHUNK 0x53)
+
+  onFileFrame(link, type, body) {
+    if (type === FrameType.FILE_QUERY) {
+      const count = body.readUInt16BE(0);
+      const entries = [];
+      for (let i = 0; i < count; i++) {
+        const id = body.subarray(2 + i * 16, 18 + i * 16);
+        const f = this.files.get(id.toString('hex'));
+        if (f && f.chunks.every(Boolean)) entries.push(Buffer.concat([id, Buffer.from([1, 0, 0])]));
+      }
+      if (entries.length) link.send(FrameType.FILE_HAVE, Buffer.concat([u16(entries.length), ...entries]));
+      out({ event: 'file-query', count });
+    } else if (type === FrameType.FILE_HAVE) {
+      let pos = 2;
+      for (let i = 0; i < body.readUInt16BE(0); i++) {
+        const id = body.subarray(pos, pos + 16).toString('hex');
+        const flags = body[pos + 16];
+        const len = body.readUInt16BE(pos + 17);
+        const bits = new media.Bits(this.files.get(id)?.chunks.length ?? 0, body.subarray(pos + 19, pos + 19 + len));
+        pos += 19 + len;
+        const f = this.files.get(id);
+        if (!f || f.done) continue;
+        const missing = f.chunks.map((c, k) => k).filter((k) => !f.chunks[k] && (flags & 1 || bits.has(k)));
+        out({ event: 'file-have', complete: !!(flags & 1), bits: len });
+        for (let k = 0; k < missing.length; k += 16) {
+          const pick = missing.slice(k, k + 16);
+          link.send(FrameType.FILE_REQUEST, Buffer.concat([f.fileId, u16(pick.length), ...pick.map(u32)]));
+        }
+      }
+    } else if (type === FrameType.FILE_REQUEST) {
+      const id = body.subarray(0, 16);
+      const f = this.files.get(id.toString('hex'));
+      const count = body.readUInt16BE(16);
+      for (let i = 0; i < count; i++) {
+        const index = body.readUInt32BE(18 + i * 4);
+        const enc = f?.chunks[index];
+        if (enc) link.send(FrameType.FILE_CHUNK, Buffer.concat([id, u32(index), enc]));
+      }
+      out({ event: 'file-request', count });
+    } else if (type === FrameType.FILE_CHUNK) {
+      const id = body.subarray(0, 16).toString('hex');
+      const index = body.readUInt32BE(16);
+      const enc = body.subarray(20);
+      const f = this.files.get(id);
+      if (!f || f.done || f.chunks[index]) return;
+      const expected = f.hashes.subarray(index * 32, index * 32 + 32);
+      if (!crypto.createHash('sha256').update(enc).digest().equals(expected)) return out({ event: 'file-bad-chunk', index });
+      f.chunks[index] = Buffer.from(enc);
+      if (f.chunks.every(Boolean)) {
+        f.done = true;
+        const plainBytes = Buffer.concat(f.chunks.map((c, k) => media.openChunk(f.key, f.fileId, k, c)));
+        out({ event: 'file-complete', id, size: plainBytes.length, sha256: crypto.createHash('sha256').update(plainBytes).digest('hex') });
+      }
+    }
+  }
+
+  offerFile(c) {
+    const content = crypto.randomBytes(c.size);
+    const fileId = crypto.randomBytes(16);
+    const key = crypto.randomBytes(32);
+    const chunkSize = media.chunkSizeFor(content.length);
+    const chunks = [];
+    for (let i = 0; i * chunkSize < content.length; i++) {
+      chunks.push(media.sealChunk(key, fileId, i, content.subarray(i * chunkSize, (i + 1) * chunkSize)));
+    }
+    const hashes = Buffer.concat(chunks.map((e) => crypto.createHash('sha256').update(e).digest()));
+    this.files.set(fileId.toString('hex'), { fileId, key, chunkSize, size: content.length, hashes, chunks, done: true });
+    const file = { fileId, name: c.name, mime: c.mime, size: content.length, chunkSize, key, hashes, durationMs: c.durationMs ?? 0 };
+    const msg = { $type: 'msg', id: c.id, sentAt: Date.now(), text: c.text ?? null, file };
+    if (c.audioDurationMs) msg.audioDurationMs = c.audioDurationMs;
+    const env = envelope.seal(this.keys, Buffer.from(c.to, 'hex'), payloads.encodePayload(msg), Date.now()).envelope;
+    const bytes = env.encode();
+    this.pending.set(env.id.toString('hex'), bytes);
+    this.link.send(FrameType.ENVELOPE, bytes);
+    return { fileId: fileId.toString('hex'), sha256: crypto.createHash('sha256').update(content).digest('hex'), chunks: chunks.length };
+  }
+
+  fetchFile(c) {
+    const offer = this.offers.get(c.id);
+    if (!offer) throw new Error(`kein Angebot in ${c.id}`);
+    const fileId = Buffer.from(offer.fileId);
+    const count = Math.ceil(Number(offer.size) / offer.chunkSize);
+    this.files.set(fileId.toString('hex'), {
+      fileId, key: Buffer.from(offer.key), chunkSize: offer.chunkSize, size: Number(offer.size), hashes: Buffer.from(offer.hashes),
+      chunks: new Array(count).fill(null), done: false,
+    });
+    this.link.send(FrameType.FILE_QUERY, Buffer.concat([u16(1), fileId]));
+    return { fileId: fileId.toString('hex'), chunks: count, name: offer.name, mime: offer.mime };
   }
 
   mailbox() {
@@ -333,6 +453,10 @@ class Peer {
         if (ids.length) await this.relay.request({ t: 'mbox-ack', ids });
         return { count: ids.length };
       }
+      case 'offerFile':
+        return this.offerFile(c);
+      case 'fetchFile':
+        return this.fetchFile(c);
       case 'putMailbox': {
         const env = this.seal(c.to, c.payload);
         const reply = await this.relay.request({

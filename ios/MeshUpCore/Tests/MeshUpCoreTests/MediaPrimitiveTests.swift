@@ -240,4 +240,94 @@ final class MediaPrimitiveTests: XCTestCase {
         XCTAssertFalse(ChunkBits(packed: Data([0x01]))[200])
         XCTAssertEqual(ChunkBits.full(10).packed, Data([0xff, 0x03]))
     }
+    /// Datei-Frames wie FileTransfers.kt (Big Endian): leere bzw. vollständige HAVE-Einträge, Anfragen höchstens 16.
+    func testFileFramesLikeFileTransfers() throws {
+        let id = Data((0..<16).map { UInt8($0) })
+        XCTAssertEqual(FileFrames.packHave([(id, false, Data())]).hex, "0001" + id.hex + "000000")
+        XCTAssertEqual(FileFrames.packHave([(id, true, Data([0xff]))]).hex, "0001" + id.hex + "010000")
+        XCTAssertEqual(FileFrames.packHave([(id, false, Data([0x05, 0x01]))]).hex, "0001" + id.hex + "000002" + "0501")
+        let have = try XCTUnwrap(FileFrames.unpackHave(Data(hex: "0001" + id.hex + "000002" + "0501")!))
+        XCTAssertEqual(have.first?.fileId, id.hex)
+        XCTAssertEqual(have.first?.bits, Data([0x05, 0x01]))
+        XCTAssertNil(FileFrames.unpackHave(Data(hex: "0002" + id.hex + "000000")!), "abgeschnitten")
+        XCTAssertEqual(FileFrames.packQuery([id, id]).hex, "0002" + id.hex + id.hex)
+        XCTAssertEqual(FileFrames.unpackQuery(FileFrames.packQuery([id])), [id.hex])
+        let request = FileFrames.packRequest(id, Array(0..<20))
+        XCTAssertEqual(request.count, 16 + 2 + 16 * 4)
+        XCTAssertEqual(request.subdata(in: 16..<22).hex, "0010" + "00000000")
+        let (rid, indices) = try XCTUnwrap(FileFrames.unpackRequest(FileFrames.packRequest(id, [3, 0x0102_0304, 3])))
+        XCTAssertEqual(rid, id)
+        XCTAssertEqual(indices, [3, 0x0102_0304])
+        let chunk = FileFrames.packChunk(id, index: 7, Data(repeating: 9, count: 20))
+        XCTAssertEqual(chunk.subdata(in: 16..<20).hex, "00000007")
+        let (cid, index, enc) = try XCTUnwrap(FileFrames.unpackChunk(chunk))
+        XCTAssertEqual([cid.hex, String(index)], [id.hex, "7"])
+        XCTAssertEqual(enc, Data(repeating: 9, count: 20))
+        XCTAssertNil(FileFrames.unpackChunk(Data(count: 35)), "kürzer als ID, Index und Tag")
+    }
+
+    /// Karten: vCard-Namen (auch aus N), genau ein Termin, Zusammenfassung und Text für Ältere, iCalendar hin und zurück.
+    func testCardsLikeCardsKt() throws {
+        let vcards = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Musterfrau;Erika;;;\r\nTEL;TYPE=CELL:+49 170 1\r\n 234567\r\nEMAIL:erika@example.org\r\nEND:VCARD\r\n"
+            + "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Zoë Weiß\r\nORG:3DNS\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n"
+        let cards = Cards.contacts(vcards)
+        XCTAssertEqual(cards.map(\.name), ["Erika Musterfrau", "Zoë Weiß"])
+        XCTAssertEqual(cards.first?.phones, ["+49 170 1234567"], "gefaltete Zeile")
+        XCTAssertEqual(Cards.contactSummary(cards), "Erika Musterfrau\nZoë Weiß")
+        XCTAssertEqual(Cards.contactsFallback(cards), "👤 Erika Musterfrau\n📞 +49 170 1234567\n✉️ erika@example.org\n\n👤 Zoë Weiß\n3DNS")
+        XCTAssertNil(Cards.receive(vcard: "BEGIN:VCARD\r\nEND:VCARD", ics: nil))
+        var media = MessageMedia()
+        media.card = .init(vcard: vcards)
+        XCTAssertEqual(media.preview(text: "Erika Musterfrau\nZoë Weiß", outgoing: false), "👤 Erika Musterfrau und 1 weiterer")
+
+        let event = Cards.Event(title: "Grillen; mit Freunden", start: Date(timeIntervalSince1970: 1_791_090_000),
+                                end: Date(timeIntervalSince1970: 1_791_097_200), location: "Garten, hinten", description: "Bitte Salat mitbringen")
+        let ics = Cards.writeEvent(event)
+        XCTAssertTrue(ics.contains("PRODID:-//3DNS//MeshUp//EN\r\n"))
+        XCTAssertTrue(ics.contains("@meshup\r\n"))
+        let parsed = try XCTUnwrap(Cards.singleEvent(ics))
+        XCTAssertEqual(parsed.title, event.title)
+        XCTAssertEqual(parsed.start, event.start)
+        XCTAssertEqual(parsed.end, event.end)
+        XCTAssertEqual(parsed.location, event.location)
+        XCTAssertNil(Cards.singleEvent(ics + ics), "zwei Kalender, zwei Termine")
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        XCTAssertEqual(Cards.eventFallback(parsed, timeZone: berlin), "📅 Grillen; mit Freunden\n🕒 So. 4. Okt. 2026, 07:00–09:00 (MESZ)\n📍 Garten, hinten\n\nBitte Salat mitbringen")
+        let allDay = try XCTUnwrap(Cards.singleEvent("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Urlaub\nDTSTART;VALUE=DATE:20261012\nDTEND;VALUE=DATE:20261014\nEND:VEVENT\nEND:VCALENDAR"))
+        XCTAssertTrue(allDay.allDay)
+        XCTAssertEqual(Cards.eventFallback(allDay, timeZone: berlin), "📅 Urlaub\n🕒 Mo. 12. Okt. 2026 – Di. 13. Okt. 2026 (ganztägig)")
+    }
+
+    /// Vorschauzeilen wie Notifier/WidgetTexts der App.
+    func testPreviewLinesLikeTheApp() {
+        var m = MessageMedia()
+        m.voice = .init(durationMs: 75_400, waveform: Data())
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎤 Sprachnachricht (1:15)")
+        m.voice?.radio = true
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📻 Funkspruch (1:15)")
+        m = MessageMedia()
+        m.file = .init(fileId: "x", name: "film.mp4", mime: "video/mp4", size: 1, durationMs: 12_600, videoNote: true)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📹 Videonotiz (0:13)")
+        m.file?.videoNote = false
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎬 film.mp4")
+        XCTAssertEqual(m.preview(text: "Urlaub", outgoing: false), "🎬 Urlaub")
+        m.file = .init(fileId: "x", name: "Song_Titel.mp3", mime: "audio/mpeg", size: 1)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎵 Song Titel")
+        m.file = .init(fileId: "x", name: "a.pdf", mime: "application/pdf", size: 1)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📎 a.pdf")
+        m = MessageMedia()
+        m.location = .init(lat: 1, lon: 2, liveUntil: 5)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📍 Live-Standort")
+        m = MessageMedia()
+        m.locationRequest = .init(until: 1)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "📍 bittet um deinen Live-Standort")
+        XCTAssertEqual(m.preview(text: "", outgoing: true), "📍 Live-Standort angefragt")
+        m = MessageMedia()
+        m.viewOnce = .init(kind: .voice)
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎤 Sprachnachricht zum einmaligen Anhören")
+        m = MessageMedia()
+        m.sticker = StickerInfo(emoji: "🎉✨")
+        XCTAssertEqual(m.preview(text: "", outgoing: false), "🎉 Sticker")
+        XCTAssertEqual(MessageMedia.duration(3_723_000), "1:02:03")
+    }
 }

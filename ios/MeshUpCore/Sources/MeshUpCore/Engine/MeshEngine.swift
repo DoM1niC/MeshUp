@@ -99,6 +99,8 @@ actor MeshEngine {
     private var inFlight = Set<String>()
     /// Bis wann eine Gegenstelle die Quittungen schon hat (nur für diesen Prozess).
     private var doneSyncedUntil = [String: Int64]()
+    /// Datei-Frames 0x50–0x53 gehen an die Übertragungen (Media/FileTransfers) – setzt der Messenger.
+    private var fileFrames: (@Sendable (String, UInt8, Data) async -> Void)?
 
     static let handshakeTimeout: TimeInterval = 20
     static let maxClockSkewMs: Int64 = 24 * 3600 * 1000
@@ -140,6 +142,16 @@ actor MeshEngine {
 
     func transport(to key: String) -> TransportKind? {
         sessions.values.filter { !$0.closed && $0.key == key }.map(\.kind).max { $0.medium < $1.medium }
+    }
+
+    func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
+
+    /// Frame an [key] über die beste offene Verbindung (Dateien, Aufnahme-Signal); false = keine.
+    @discardableResult
+    func sendFrame(to key: String, _ type: UInt8, _ body: Data) -> Bool {
+        guard let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return false }
+        send(s, type, body)
+        return !s.closed
     }
 
     // ---------------------------------------------------------------- Verbindungen
@@ -324,8 +336,10 @@ actor MeshEngine {
             if let p = try? PresenceSignal.decode(body) { await delegate?.peerPresence(s.key, p) }
         case FrameType.typing:
             if let t = try? TypingSignal.decode(body) { await delegate?.peerTyping(s.key, t) }
+        case 0x50...0x53:
+            await fileFrames?(s.key, type, body)
         default:
-            // ABOUT, Anrufe, Dateien, Gerätelisten … kennt der MVP nicht – ignorieren, ohne zu trennen.
+            // ABOUT, Anrufe, Gerätelisten … kennt der MVP nicht – ignorieren, ohne zu trennen.
             break
         }
     }
