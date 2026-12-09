@@ -23,7 +23,8 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen | fertig (nur auf dem Gerät) | Simulator, Speichertests |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
 | Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik, Sticker | offen | – |
-| Gruppen, Broadcast-Listen | offen | – |
+| Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt, Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne anonyme Mitgliedschaft, Communitys, Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
+| Broadcast-Listen | offen | – |
 | Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
@@ -33,7 +34,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Mehrere Geräte, Bluetooth, Netze/Bridges, Backup, Export, Speicher, Widgets, Desktop-Kopplung | offen | – |
 | WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
 
-Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort, Gruppen …), zeigt es als Hinweis „in dieser Version noch
+Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort …), zeigt es als Hinweis „in dieser Version noch
 nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der Umschlag wird trotzdem quittiert.
 
 ## Grenzen von iOS
@@ -67,10 +68,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
-| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false}` ohne Merkmale (`features` 0) – die App behandelt ihn wie eine ältere Version und schickt nur, was jede versteht |
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 256}` – nur `FEATURE_GROUP_SIGNATURES` (signierte Gruppenstände); sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht |
 | Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE, PRESENCE, TYPING; ABOUT als Antwortender (verborgen). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
-| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit `nodes`, `mailboxes`, `pushEndpoint`), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken); CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit `nodes`, `mailboxes`, `pushEndpoint`), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), Gruppen: `group`, `groupmod`, `join`, `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
 | Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node) |
 
@@ -160,6 +161,9 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Push** (`testMailboxWakesViaApns`): Node mit APNs-Gateway, Apple durch einen HTTP/2-Server ersetzt – Push-Adresse aus
   `wake.apns`, im Profil und beim Einrichten des Postfachs; Ablage bei abwesendem iOS weckt über APNs.
 - **Speicher** (`StoreTests`): Chatliste, Gelesen, Haken nur nach vorn, Umschläge, Grabsteine, Neustart, Schlüsselbund.
+- **Gruppen** (`GroupVectorTests`, `Group*RulesTests`, `GroupFormatTests`, `GroupMessengerTests`): Vektoren aus
+  `IosGroupVectorsTest.kt` byte-genau (auch das Signieren), die Regeltests der App portiert, mehrere Kerne ohne Netz
+  (Anlegen, Haken je Mitglied, Moderation, Beitritt über Link, Austritt); `GroupUITests` legt im Simulator eine Gruppe an.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -172,9 +176,13 @@ cd ios && TEST_RUNNER_MESHUP_DEMO_NODE=127.0.0.1:47499 TEST_RUNNER_MESHUP_DEMO_L
 
 Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im Code mit „Annahme“ markiert):
 
-- Ein Gerät ohne Merkmale im Hello (`features` 0) bekommt von der App alles, was ein Einzelchat braucht, ohne
-  Mehrgeräte-Hülle – inzwischen an der echten App im Emulator bestätigt.
+- Ein Gerät, das im Hello nur `FEATURE_GROUP_SIGNATURES` nennt (`features` 256), bekommt von der App alles, was ein
+  Einzelchat braucht, ohne Mehrgeräte-Hülle – mit `features` 0 an der echten App im Emulator bestätigt, mit 256 aus dem Code
+  gelesen (die App nutzt das Merkmal nur für den Hinweis beim Ernennen eines Admins, dass ältere Versionen nicht signieren).
 - Ohne APNs am Node richtet die App ihr Postfach ohne Push-Adresse ein; der Node meldet Absendern dann `wake: false` – geweckt
   wird niemand, abgeholt beim nächsten Öffnen bzw. Hintergrundabruf.
 - „Zuletzt online“ teilt der Client nicht (Presence ohne `lastActiveAgoMs`), Lesebestätigungen schickt er immer.
-- Gruppennachrichten (die ohne Mitgliedschaft nicht kommen sollten) werden verworfen und quittiert.
+- Gruppennachrichten von Nicht-Mitgliedern werden verworfen und quittiert; kommt eine Nachricht vor dem Gruppenstand, wartet sie
+  (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
+- Gruppen: Stände, die das Zweitgerät eines Admins signiert hat, nimmt iOS nicht an (es kennt keine Gerätelisten); ohne
+  Admin-Signatur gilt dann der bisherige Stand, bis ein Admin selbst einen schickt.
