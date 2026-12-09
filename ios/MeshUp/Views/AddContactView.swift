@@ -14,6 +14,7 @@ struct AddContactView: View {
     enum Mode: Hashable { case show, scan }
     @State private var mode: Mode
     @State private var linkText = ""
+    @State private var nfc = NFCContactReader()
     @State private var found: FoundCard?
     @State private var error: String?
     @State private var verifyResult: Bool?
@@ -131,6 +132,16 @@ struct AddContactView: View {
                     .padding(.horizontal, 32)
             } else {
                 pasteLink
+                // Android-Handy mit „Mein Code“ an das iPhone halten (Contacts/NFCContactReader.swift).
+                if NFCContactReader.available {
+                    Button {
+                        nfc.scan { text in
+                            guard let text, found == nil else { return }
+                            if let card = model.card(from: text) { onCard(card, verified: true) } else { error = String(localized: "Kein MeshUp-Kontakt auf diesem Gerät.") }
+                        }
+                    } label: { Label("Per NFC lesen", systemImage: "wave.3.right") }
+                    .buttonStyle(.bordered)
+                }
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
@@ -180,7 +191,7 @@ struct ConfirmContactView: View {
             Text(card.key.chunked(4).prefix(4).joined(separator: " ") + " …")
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Text(verified ? "Persönlich ausgetauscht (QR) – der Kontakt wird als verifiziert markiert."
+            Text(verified ? "Persönlich ausgetauscht (QR/NFC) – der Kontakt wird als verifiziert markiert."
                           : "Prüft danach gemeinsam die Sicherheitsnummer, um sicherzugehen, dass niemand dazwischen sitzt.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

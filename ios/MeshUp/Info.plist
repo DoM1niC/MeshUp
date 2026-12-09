@@ -46,6 +46,8 @@
 	<true/>
 	<key>MeshUpKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)eu.threedns.meshup.ios.shared</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>MeshUp liest per NFC die Kontaktkarte eines Android-Handys, auf dem „Mein Code“ geöffnet ist.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN.</string>
 	<key>NSBonjourServices</key>

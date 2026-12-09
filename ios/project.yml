@@ -78,6 +78,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN.
         NSBonjourServices: [_meshup._tcp]
         NSFaceIDUsageDescription: MeshUp entsperrt sich und gesperrte Chats mit Face ID.
+        NFCReaderUsageDescription: MeshUp liest per NFC die Kontaktkarte eines Android-Handys, auf dem „Mein Code“ geöffnet ist.
         # audio: Sprachnachrichten und Anrufe laufen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund;
         # voip: VoIP-Push (PushKit) des eigenen Mesh-Nodes weckt die App für einen Anruf (Calls/CallController.swift).
         UIBackgroundModes: [fetch, remote-notification, audio, location, voip]
