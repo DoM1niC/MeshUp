@@ -32,6 +32,8 @@ targets:
       - package: MeshUpCore
       # Holt nach einem Weckruf selbst ab und zeigt Absender und Text (NotificationService/)
       - target: MeshUpNotificationService
+      # Teilen aus anderen Apps an MeshUp-Chats (ShareExtension/)
+      - target: MeshUpShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios
@@ -95,6 +97,40 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+  MeshUpShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      # Fotos und Linkvorschauen wie beim Senden in der App
+      - path: MeshUp/PhotoEncoder.swift
+      - path: MeshUp/LinkPreviews.swift
+    dependencies:
+      - package: MeshUpCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios.share
+        PRODUCT_NAME: MeshUpShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: MeshUp
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
   MeshUpUITests:
     type: bundle.ui-testing
     platform: iOS

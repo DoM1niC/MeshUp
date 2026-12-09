@@ -443,6 +443,12 @@ public final class Store: @unchecked Sendable {
                         [.text(recipient), .int(Int64(MailboxState.open)), .int(now)])) ?? []).map(Store.envelope)
     }
 
+    /// Empfänger eigener Umschläge, die weder übertragen noch im Postfach abgelegt sind.
+    func unsentRecipients(now: Int64) -> Set<String> {
+        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND transmitted = 0 AND mailbox = ?",
+                            [.int(now), .int(Int64(MailboxState.open))])) ?? []).compactMap { $0.text("recipient") })
+    }
+
     func setMailbox(_ id: String, _ state: Int) {
         try? db.execute("UPDATE envelopes SET mailbox = ? WHERE id = ?", [.int(Int64(state)), .text(id)])
     }

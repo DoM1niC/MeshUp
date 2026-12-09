@@ -9,11 +9,13 @@
 /* Begin PBXBuildFile section */
 		080E2686F29C50C2A81172F9 /* QRViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17EE6AED8052D50E95FBD78C /* QRViews.swift */; };
 		17D29D9D15ECAB353B03D9E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EB02EB71790E3B40866FE24D /* Assets.xcassets */; };
+		18DE2188BD58FDC202E91878 /* MeshUpShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CF2907C4ACFD79EF73272754 /* MeshUpShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1F1DA18B27388BB1EC3CF5DF /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8462D431053B2148C5AD5412 /* SettingsView.swift */; };
 		256914AEFC268FA7FA3FA7E6 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D5D9704DE6B6FB2065BBAC /* AppModel.swift */; };
 		2B9A13A25B9F8DC7C520EB22 /* AddContactView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11D33C99358F3DE68AEFA28 /* AddContactView.swift */; };
 		2DC2637105521749A347C99D /* PhotoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7AD9078A439AF5811BBC96 /* PhotoEncoder.swift */; };
 		5054AA280C81FD54E414A9CA /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 3B3D9A17234EDBB3FF5090E9 /* InfoPlist.xcstrings */; };
+		55DA22CAB0BE5FF192DD54FA /* LinkPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB40264A49257257BB837A35 /* LinkPreviews.swift */; };
 		5E52F08F16530F19372FBD5E /* SafetyNumberView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1766654BCA1C4763088583F /* SafetyNumberView.swift */; };
 		67AE4AAE03078DFE1C933F71 /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B71D58C69F8530A14DD91C /* ChatListView.swift */; };
 		6C82697EE8AF34D3D1982FDE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4A8C5CB6FFF36D2379E0ACC /* AppDelegate.swift */; };
@@ -22,12 +24,16 @@
 		85D79213CCD17230A6B5F192 /* MeshUpUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461A164DE9DA87AA243CE1ED /* MeshUpUITests.swift */; };
 		8D892B5BF562362E641A5508 /* MeshUpCore in Frameworks */ = {isa = PBXBuildFile; productRef = E339F2035BFA778F85B4C1E0 /* MeshUpCore */; };
 		9537FE8E1952FA3715FDBD38 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E9B823B32B24EC509C7408 /* OnboardingView.swift */; };
+		B93E2AC5EE9584E84E260CB3 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4393E07FC4B62350DBCEE1C /* ShareViewController.swift */; };
 		C273B02092B21E0A253D2345 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70A4D1D57A0E7D62E734C257 /* NotificationService.swift */; };
+		CB5FADEC7BFAF258F19A61B8 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AD9D7358916394F9D66FAC4F /* Localizable.xcstrings */; };
+		CE60555DECDB8F5D2ED94B7F /* MeshUpCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3C78E52ACB7A2695A004C5FD /* MeshUpCore */; };
 		D464AB1AE426D15EB0DB3FFF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9B1AC6F8493106A003A3BCDD /* Localizable.xcstrings */; };
 		E21622447C5958E3A8CF19F9 /* MeshUpApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3CE9ED8460262E0ED9D79B6 /* MeshUpApp.swift */; };
 		E43021C90B88A1DB20DB6932 /* MeshUpCore in Frameworks */ = {isa = PBXBuildFile; productRef = 872022D50989619E59A029AF /* MeshUpCore */; };
 		E46E3A9AAA0E27BEF42ED772 /* LinkPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB40264A49257257BB837A35 /* LinkPreviews.swift */; };
 		FC5414CDB67F029BAE660200 /* MeshUpNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 273D8BFA10C986CB9B4A8202 /* MeshUpNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FF9B19B88E960D525E78CA24 /* PhotoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F7AD9078A439AF5811BBC96 /* PhotoEncoder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,6 +51,13 @@
 			remoteGlobalIDString = 4EBDDA5CF461DB150E71395A;
 			remoteInfo = MeshUp;
 		};
+		CC4A11BE43818452CF496E2A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F004FDE14300741DE2AEEE61 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C58F1C3BAFE67A47E90568B2;
+			remoteInfo = MeshUpShare;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -55,6 +68,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				FC5414CDB67F029BAE660200 /* MeshUpNotificationService.appex in Embed Foundation Extensions */,
+				18DE2188BD58FDC202E91878 /* MeshUpShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -75,13 +89,18 @@
 		8462D431053B2148C5AD5412 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9B1AC6F8493106A003A3BCDD /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		9F7AD9078A439AF5811BBC96 /* PhotoEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEncoder.swift; sourceTree = "<group>"; };
+		A4393E07FC4B62350DBCEE1C /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		AD9D7358916394F9D66FAC4F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		B010ACD0311A269C3EC2251E /* MeshUp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MeshUp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B11D33C99358F3DE68AEFA28 /* AddContactView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddContactView.swift; sourceTree = "<group>"; };
 		B339245CF5171EBCC307406D /* MeshUpUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MeshUpUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B4A8C5CB6FFF36D2379E0ACC /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		B9A72C220573825603AD8103 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		BB40264A49257257BB837A35 /* LinkPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkPreviews.swift; sourceTree = "<group>"; };
 		C2E9B823B32B24EC509C7408 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		C3CE9ED8460262E0ED9D79B6 /* MeshUpApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshUpApp.swift; sourceTree = "<group>"; };
+		CF2907C4ACFD79EF73272754 /* MeshUpShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MeshUpShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1C9EBEB7E3F404EABC7808B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D80877694534A52C30859140 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E0112CBC37A4CFD7D9184B33 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		EB02EB71790E3B40866FE24D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -91,6 +110,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		93AEAC98C6C291765400BA67 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CE60555DECDB8F5D2ED94B7F /* MeshUpCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C4E3E573F5914254BBD6C714 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -158,6 +185,7 @@
 				32F862AC3C99D67BCD8F2445 /* MeshUpUITests */,
 				26E07EFCAEAF8975A47A7CD5 /* NotificationService */,
 				44C2F005DAE9725D46B28620 /* Packages */,
+				C3C96C0FC5A3EDE79CF3BB8D /* ShareExtension */,
 				CE2FD22FD36CD777B570F66C /* Products */,
 			);
 			sourceTree = "<group>";
@@ -188,11 +216,23 @@
 			path = MeshUp;
 			sourceTree = "<group>";
 		};
+		C3C96C0FC5A3EDE79CF3BB8D /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				D1C9EBEB7E3F404EABC7808B /* Info.plist */,
+				AD9D7358916394F9D66FAC4F /* Localizable.xcstrings */,
+				B9A72C220573825603AD8103 /* ShareExtension.entitlements */,
+				A4393E07FC4B62350DBCEE1C /* ShareViewController.swift */,
+			);
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
 		CE2FD22FD36CD777B570F66C /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				B010ACD0311A269C3EC2251E /* MeshUp.app */,
 				273D8BFA10C986CB9B4A8202 /* MeshUpNotificationService.appex */,
+				CF2907C4ACFD79EF73272754 /* MeshUpShare.appex */,
 				B339245CF5171EBCC307406D /* MeshUpUITests.xctest */,
 			);
 			name = Products;
@@ -234,6 +274,7 @@
 			);
 			dependencies = (
 				4C05A7FE9EC2A1A8EB498D56 /* PBXTargetDependency */,
+				5DE8568025727CE1FC037095 /* PBXTargetDependency */,
 			);
 			name = MeshUp;
 			packageProductDependencies = (
@@ -242,6 +283,26 @@
 			productName = MeshUp;
 			productReference = B010ACD0311A269C3EC2251E /* MeshUp.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C58F1C3BAFE67A47E90568B2 /* MeshUpShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 11F7F54D093B1560C4355FAB /* Build configuration list for PBXNativeTarget "MeshUpShare" */;
+			buildPhases = (
+				E38B77C240380C2D5DB4FFCB /* Sources */,
+				5F0CD1B33642D5190EB191A0 /* Resources */,
+				93AEAC98C6C291765400BA67 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MeshUpShare;
+			packageProductDependencies = (
+				3C78E52ACB7A2695A004C5FD /* MeshUpCore */,
+			);
+			productName = MeshUpShare;
+			productReference = CF2907C4ACFD79EF73272754 /* MeshUpShare.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		EA26321D05351C90234B9AB5 /* MeshUpUITests */ = {
 			isa = PBXNativeTarget;
@@ -278,6 +339,10 @@
 						DevelopmentTeam = 847SSJ3B3K;
 						ProvisioningStyle = Automatic;
 					};
+					C58F1C3BAFE67A47E90568B2 = {
+						DevelopmentTeam = 847SSJ3B3K;
+						ProvisioningStyle = Automatic;
+					};
 					EA26321D05351C90234B9AB5 = {
 						DevelopmentTeam = 847SSJ3B3K;
 						ProvisioningStyle = Automatic;
@@ -305,12 +370,21 @@
 			targets = (
 				4EBDDA5CF461DB150E71395A /* MeshUp */,
 				46211C0ABE8A2EEAA172AD14 /* MeshUpNotificationService */,
+				C58F1C3BAFE67A47E90568B2 /* MeshUpShare */,
 				EA26321D05351C90234B9AB5 /* MeshUpUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		5F0CD1B33642D5190EB191A0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CB5FADEC7BFAF258F19A61B8 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A69039423D679032154D4DBE /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -367,6 +441,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E38B77C240380C2D5DB4FFCB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				55DA22CAB0BE5FF192DD54FA /* LinkPreviews.swift in Sources */,
+				FF9B19B88E960D525E78CA24 /* PhotoEncoder.swift in Sources */,
+				B93E2AC5EE9584E84E260CB3 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -374,6 +458,11 @@
 			isa = PBXTargetDependency;
 			target = 46211C0ABE8A2EEAA172AD14 /* MeshUpNotificationService */;
 			targetProxy = 114A8AAA74CD54FD72049A0A /* PBXContainerItemProxy */;
+		};
+		5DE8568025727CE1FC037095 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C58F1C3BAFE67A47E90568B2 /* MeshUpShare */;
+			targetProxy = CC4A11BE43818452CF496E2A /* PBXContainerItemProxy */;
 		};
 		6F5176E8ABEE769535DE7C9E /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -397,6 +486,44 @@
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = MeshUp;
+			};
+			name = Release;
+		};
+		241EF8803911DB5EBE5CA593 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = eu.threedns.meshup.ios.share;
+				PRODUCT_NAME = MeshUpShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4ED027BEDB1026E711B4610A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = eu.threedns.meshup.ios.share;
+				PRODUCT_NAME = MeshUpShare;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -642,6 +769,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		11F7F54D093B1560C4355FAB /* Build configuration list for PBXNativeTarget "MeshUpShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				241EF8803911DB5EBE5CA593 /* Debug */,
+				4ED027BEDB1026E711B4610A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		3BD409B7942495D334531F63 /* Build configuration list for PBXNativeTarget "MeshUp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -679,6 +815,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		3C78E52ACB7A2695A004C5FD /* MeshUpCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MeshUpCore;
+		};
 		872022D50989619E59A029AF /* MeshUpCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MeshUpCore;

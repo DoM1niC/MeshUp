@@ -882,6 +882,26 @@ public actor Messenger: MeshEngineDelegate {
         return reached
     }
 
+    /// Share Extension: verbinden, kurz auf direkte Zustellung warten (Empfänger online), den Rest ins Postfach legen und wieder
+    /// trennen – höchstens [timeout] Sekunden. Liefert, ob alles übertragen oder abgelegt ist.
+    @discardableResult
+    public func deliverOnce(timeout: TimeInterval) async -> Bool {
+        await start()
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline, await relay.connectedNodes.isEmpty {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        await refreshWanted()
+        let direct = min(deadline, Date().addingTimeInterval(4))
+        while Date() < direct, !store.unsentRecipients(now: Store.now()).isEmpty {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        _ = await mailbox.deposit(beforeSleep: true)
+        let waiting = !store.unsentRecipients(now: Store.now()).isEmpty
+        await stop()
+        return !waiting
+    }
+
     /// Nach einem Weckruf bzw. beim Öffnen: eigenes Postfach auf allen verbundenen Nodes leeren.
     public func fetchMailboxes() async {
         for (node, info) in await relay.connectedNodes where info.hasMailbox { await mailbox.fetch(node) }
