@@ -194,6 +194,10 @@ extension Messenger {
     /// Nach dem Handshake (peerConnected): Hello merken; Fähigkeiten eines Zweitgeräts gelten auch für sein Konto.
     func noteDeviceHello(_ key: String, _ hello: Hello) {
         devices.hellos[key] = hello
+        // Jede neue Verbindung gleicht ab (DeviceLists.linkUp der App läuft je Verbindung), auch eine, die eine bestehende zum
+        // selben Gerät ablöst: Eine DEVICES_REQUEST über die abgelöste ging mit ihr verloren, und ihr Hello kann eine neuere
+        // Liste nennen. Aus [linked] nehmen, damit das folgende peersChanged sie wie neu behandelt.
+        devices.linked.remove(key)
     }
 
     /// Neue Verbindungen: Listen abgleichen (DeviceLists.onLinkUp) – wer eine neuere nennt, wird gefragt; wer eine ältere

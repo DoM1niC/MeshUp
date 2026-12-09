@@ -13,10 +13,11 @@ final class DuplicateLinkTests: XCTestCase {
     }
 
     /// Verbindung zwischen [engine] und der Gegenseite [remote]; liefert, was accept meldet, und das Ende der Gegenseite.
-    private func connect(_ engine: MeshEngine, engineInitiates: Bool, remote: KeyPair) async throws -> (String?, SecureLink) {
+    private func connect(_ engine: MeshEngine, engineInitiates: Bool, remote: KeyPair,
+                         hello: Hello = Hello(name: "Gegenseite")) async throws -> (String?, SecureLink) {
         let (a, b) = MemoryStream.pair()
         async let accepted = engine.accept(stream: a, kind: .relay, initiator: engineInitiates)
-        let link = try await SecureLink.handshake(stream: b, identity: remote, hello: Hello(name: "Gegenseite"), initiator: !engineInitiates)
+        let link = try await SecureLink.handshake(stream: b, identity: remote, hello: hello, initiator: !engineInitiates)
         return (await accepted, link)
     }
 
@@ -91,6 +92,27 @@ final class DuplicateLinkTests: XCTestCase {
         let again = await next(FrameType.fileQuery, on: new)
         XCTAssertNotNil(again, "keine FILE_QUERY über die neue Verbindung")
         if let again { XCTAssertEqual(FileFrames.unpackQuery(again.body), [fileId]) }
+        await me.stop()
+    }
+
+    /// Löst eine neue Verbindung die bestehende ab und nennt ihr Hello eine neuere Geräteliste, fragt der Kern sie über die neue an
+    /// (DeviceLists.linkUp der App läuft je Verbindung) – nicht nur bei einem ganz neu verbundenen Gerät.
+    func testReplacingLinkRequestsNewerDeviceList() async throws {
+        let me = try await messenger()
+        let remote = KeyPair.generate()
+        let remoteKey = remote.publicKey.hex
+        me.store.upsert(Contact(key: remoteKey, name: "Bea", saved: true, createdAt: 1))
+        var plain = Hello(name: "Gegenseite", features: Messenger.featureDeviceLists)
+        plain.devices = 0
+        let (first, old) = try await connect(await me.engine, engineInitiates: false, remote: remote, hello: plain)
+        XCTAssertEqual(first, remoteKey)
+        var newer = plain
+        newer.devices = 3
+        let (second, new) = try await connect(await me.engine, engineInitiates: false, remote: remote, hello: newer)
+        XCTAssertEqual(second, remoteKey)
+        let asked = await next(Messenger.deviceFrameRequest, on: new)
+        XCTAssertNotNil(asked, "keine DEVICES_REQUEST über die neue Verbindung")
+        withExtendedLifetime(old) {}
         await me.stop()
     }
 }
