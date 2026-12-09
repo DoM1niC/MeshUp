@@ -24,6 +24,7 @@ enum SocialNoteText {
             return String(localized: "Die Community „\(t)“ wurde aufgelöst")
         case .groupLinked: return String(localized: "Diese Gruppe gehört jetzt zur Community „\(t)“")
         case .groupUnlinked: return String(localized: "Diese Gruppe gehört nicht mehr zur Community „\(t)“")
+        case .contactViaGroup: return String(localized: "\(note.by ?? "") hat dich über die Gruppe „\(t)“ als Kontakt hinzugefügt")
         }
     }
 }

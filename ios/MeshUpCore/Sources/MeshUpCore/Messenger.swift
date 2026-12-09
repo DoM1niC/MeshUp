@@ -895,7 +895,9 @@ public actor Messenger: MeshEngineDelegate {
         if p.intro && !c.saved && (!existed || store.messages(chat: sender, limit: 1).isEmpty) {
             // Kontaktanfrage: Chat mit Hinweis anlegen (mit „Hinzufügen/Blockieren“).
             let now = Store.now()
-            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: "intro", sentAt: now, receivedAt: now,
+            // Über eine Gruppe: „… hat dich über die Gruppe „…“ als Kontakt hinzugefügt“ (Groups/GroupContactRequests.swift).
+            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: introText(sender, p, name: c.displayName),
+                                     sentAt: now, receivedAt: now,
                                      status: .delivered, read: false, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
         }
         emit(.changed(chat: sender))
