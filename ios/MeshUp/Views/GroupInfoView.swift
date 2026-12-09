@@ -150,6 +150,14 @@ struct GroupInfoView: View {
                     }
                 }
                 Text(statusLine(g)).font(.subheadline).foregroundStyle(.secondary)
+                if let anonymous = model.anonymousName(g.id) {
+                    Label("Du bist hier anonym als „\(anonymous)“", systemImage: "lock")
+                        .font(.footnote)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                        .accessibilityIdentifier("group.anonymousSelf")
+                }
                 CommunityGroupLink(group: g) { dismiss() }
                 if groups.isAdmin && g.active {
                     HStack {
@@ -236,14 +244,17 @@ struct GroupInfoView: View {
     // ---------------------------------------------------------------- Mitglieder
 
     private func memberRow(_ member: GroupMemberInfo, group g: GroupInfo) -> some View {
-        let me = member.key == model.myKey
-        let name = me ? String(localized: "Du") : (groups.names[member.key] ?? member.name)
+        // In anonymen Gruppen ist man selbst das Pseudonym; Anonyme stehen mit ihrem Fantasienamen da (wie die App).
+        let me = member.key == model.chatSelfKey(g.id)
+        let name = me ? String(localized: "Du")
+            : member.anonymous ? (member.name.isEmpty ? String(localized: "Anonym") : member.name)
+            : (groups.names[member.key] ?? member.name)
         return HStack(spacing: 12) {
-            AvatarView(key: member.key, name: name, size: 36, online: !me && model.isOnline(member.key))
+            AvatarView(key: member.key, name: name, size: 36, online: !me && !member.anonymous && model.isOnline(member.key))
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                 if member.anonymous {
-                    Text("Anonymes Mitglied · ~\(String(member.key.prefix(6)))").font(.caption).foregroundStyle(.secondary)
+                    Text("Anonymes Mitglied · ~\(String(member.key.prefix(8)))").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
@@ -252,6 +263,7 @@ struct GroupInfoView: View {
             } else if member.moderator {
                 RoleBadge(text: String(localized: "Moderator"))
             }
+            if member.anonymous { RoleBadge(text: String(localized: "Anonym")) }
             if !me && g.active && mayManage(member) {
                 Menu {
                     memberActions(member, group: g)

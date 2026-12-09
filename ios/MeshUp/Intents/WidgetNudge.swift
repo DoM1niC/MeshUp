@@ -23,7 +23,8 @@ enum WidgetNudge {
         var newest = [String: Incoming]()
         for item in incoming { newest[item.chat] = item }
         for (id, item) in newest {
-            guard let summary = byId[id], !summary.contact.blocked, summary.group?.active ?? true else { continue }
+            // Wie Integrations.eligible: keine verlassenen und keine anonymen Gruppen.
+            guard let summary = byId[id], !summary.contact.blocked, summary.group.map({ $0.active && !$0.anonymous }) ?? true else { continue }
             let index = snapshot.chats.firstIndex { $0.id == id }
             var chat = index.map { snapshot.chats[$0] }
                 ?? WidgetSnapshot.Chat(id: id, title: item.title, group: summary.group != nil, pinned: summary.settings.pinned)

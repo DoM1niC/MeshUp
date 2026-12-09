@@ -24,7 +24,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen | fertig (nur auf dem Gerät) | Simulator, Speichertests |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
 | Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik, Sticker | offen | – |
-| Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt, Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne anonyme Mitgliedschaft, Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
+| Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
@@ -220,6 +220,9 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Gruppen** (`GroupVectorTests`, `Group*RulesTests`, `GroupFormatTests`, `GroupMessengerTests`): Vektoren aus
   `IosGroupVectorsTest.kt` byte-genau (auch das Signieren), die Regeltests der App portiert, mehrere Kerne ohne Netz
   (Anlegen, Haken je Mitglied, Moderation, Beitritt über Link, Austritt); `GroupUITests` legt im Simulator eine Gruppe an.
+  Anonym beitreten (`AnonymousRulesTests`, `AnonymousGroupTests`): `InventoryRulesTest` und `CoverRulesTest` der App portiert;
+  mehrere Kerne: Beitritt unter dem Pseudonym, Nachrichten in beide Richtungen, Admin und Mitglieder sehen nur das Pseudonym,
+  Sperren erneuert den Link, Austritt, anonymer Admin, Zustellung an das Pseudonym über das Inventar einer Verbindung.
 - **Verbundene Netze** (`NetVectorTests`, `NetworksMessengerTests`, `NetCookieLoginTests`): alle net-*-Vektoren aus
   `relay/test/vectors/kotlin.json` hin und zurück Byte für Byte (auch NetBatch, Einladungen, Frames 0x32–0x34); ein Kern mit
   nachgebildeter Bridge: Kopplung, Schnappschuss, Chats, Ereignisse, Senden mit Quittung, Bearbeiten, Reaktion, Lesen,
@@ -253,6 +256,12 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
 - Gruppen: Stände, die das Zweitgerät eines Admins signiert hat, nimmt iOS nicht an (es kennt keine Gerätelisten); ohne
   Admin-Signatur gilt dann der bisherige Stand, bis ein Admin selbst einen schickt.
+- Anonyme Mitgliedschaft (Migration `groups-2-pseudonyms`): je Gruppe ein eigenes Schlüsselpaar, der private Schlüssel mit
+  einem aus der Identität abgeleiteten Schlüssel versiegelt. Umschläge vom Pseudonym gehen nie ins Postfach; die Verbindung
+  läuft immer mit der Hauptidentität, Umschläge an Pseudonyme werden im Inventar angeboten und zur Tarnung mit fremden
+  angefordert (über den Mesh-Node mit den Grenzen der App), quittiert mit Verzögerung. iOS leitet nicht weiter und bietet
+  deshalb nur Umschläge an Pseudonyme an. In anonymen Gruppen legt iOS – strenger als die App – keine Kontakte für die
+  anderen Mitglieder an; Pseudonym-Chats erscheinen nicht in Widgets, Kurzbefehlen und beim Teilen eines Status.
 - Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
   `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute, Likes, Stimmen), `community-1` (`cm_communities`,
   `cm_admins`, `cm_groups`, `cm_invites`).

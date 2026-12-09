@@ -99,4 +99,46 @@ final class GroupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Wandergruppe"].waitForExistence(timeout: 5))
         screenshot("gruppe-liste")
     }
+
+    /// Anonym beitreten über einen Gruppenlink (Admin nicht erreichbar): Schalter setzt den Fantasienamen, der Chat zeigt
+    /// „Du bist hier anonym als …“ und die wartende Anfrage, die Gruppeninfo ebenso.
+    func testJoinAnonymouslyViaLink() {
+        continueAfterFailure = false
+        let app = launch()
+        onboard(app, name: "Dominic")
+
+        app.buttons["chats.newGroup"].tap()
+        let link = app.textFields["group.joinLink"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        link.typeText("meshup://join?g=3f9c2a10-6b7d-4e21-9a8b-0c1d2e3f4a5b&s=XB4KfZOyT26KHC0-T1Bhcg"
+                      + "&a=jyptHEs-WnCRwtPk9aa3yNng8aKzxNXm9wgZKjtMXW4&n=Wandergruppe")
+        app.buttons["Beitreten"].firstMatch.tap()
+
+        // Bestätigung: erst mit dem eigenen Namen, anonym mit vorgeschlagenem Fantasienamen.
+        let anonymous = app.switches["group.joinAnonymous"]
+        XCTAssertTrue(anonymous.waitForExistence(timeout: 5))
+        let name = app.textFields["group.joinName"]
+        expectation(for: NSPredicate(format: "value == 'Dominic'"), evaluatedWith: name)
+        waitForExpectations(timeout: 5)
+        anonymous.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        expectation(for: NSPredicate(format: "value BEGINSWITH 'Anonym-'"), evaluatedWith: name)
+        waitForExpectations(timeout: 5)
+        let pseudonym = name.value as? String ?? ""
+        screenshot("gruppe-anonym-beitreten")
+        app.buttons["group.join"].tap()
+
+        // Chat: Hinweis oben, Anfrage im Verlauf, Eingabe gesperrt bis zur Aufnahme.
+        let banner = app.descendants(matching: .any)["chat.anonymousBanner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(banner.label.contains("Du bist hier anonym als „\(pseudonym)“"), banner.label)
+        let request = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Du trittst anonym als „\(pseudonym)“ bei.'")).firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 5))
+        screenshot("gruppe-anonym-chat")
+
+        app.buttons["chat.groupInfo"].tap()
+        XCTAssertTrue(app.navigationBars["Gruppeninfo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["group.anonymousSelf"].waitForExistence(timeout: 5))
+        screenshot("gruppe-anonym-info")
+    }
 }

@@ -19,6 +19,8 @@ final class GroupUIState {
     var mayPin = false
     /// Anzeigenamen der Mitglieder und früherer Absender (Schlüssel → Name).
     var names: [String: String] = [:]
+    /// Fantasiename, wenn man in der offenen Gruppe anonym ist (Pseudonym); nil = mit der eigenen Identität.
+    var anonymousName: String?
     /// Gruppenlink aus einem Link (meshup://join?…) – wartet auf Bestätigung.
     var incomingInvite: GroupInvite?
 
@@ -32,6 +34,7 @@ final class GroupUIState {
         mayPost = false
         mayPin = false
         names = [:]
+        anonymousName = nil
     }
 }
 
@@ -52,9 +55,11 @@ extension AppModel {
         }
         let members = await m.groupMembers(chat)
         let names = await m.memberNames(Set(members.map(\.key) + messages.compactMap(\.sender)), in: chat)
+        // In anonymen Gruppen ist man selbst das Pseudonym.
+        let me = g.selfKey ?? myKey
         groups.info = g
         groups.members = members.sorted { a, b in
-            if (a.key == myKey) != (b.key == myKey) { return a.key == myKey }
+            if (a.key == me) != (b.key == me) { return a.key == me }
             if a.admin != b.admin { return a.admin }
             if a.moderator != b.moderator { return a.moderator }
             return (names[a.key] ?? "").localizedCaseInsensitiveCompare(names[b.key] ?? "") == .orderedAscending
@@ -66,7 +71,15 @@ extension AppModel {
         groups.mayPost = await m.mayPostInGroup(chat)
         groups.mayPin = await m.mayPinInGroup(chat)
         groups.names = names
+        groups.anonymousName = m.anonymousName(chat)
     }
+
+    /// Eigener Schlüssel im Chat [chat]: in der offenen anonymen Gruppe das Pseudonym (eigene Stimmen, Reaktionen, Erwähnungen),
+    /// sonst die eigene Identität.
+    func chatSelfKey(_ chat: String) -> String { openGroup(chat)?.selfKey ?? myKey }
+
+    /// „Du bist hier anonym als …“ über dem Verlauf der offenen Gruppe [chat]; nil = nicht anonym.
+    func anonymousName(_ chat: String) -> String? { openGroup(chat) == nil ? nil : groups.anonymousName }
 
     /// Absender einer Nachricht in der offenen Gruppe.
     func senderName(_ m: ChatMessage) -> String {
@@ -101,8 +114,9 @@ extension AppModel {
     func groupSubtitle(_ chat: String) -> String {
         guard let g = openGroup(chat) else { return "" }
         if let hint = CommunityModel.shared.headerHint(g) { return hint }
-        let others = groups.members.filter { $0.key != myKey }.map { groups.names[$0.key] ?? $0.name }
-        let mine = groups.members.contains { $0.key == myKey } ? [String(localized: "Du")] : []
+        let me = g.selfKey ?? myKey
+        let others = groups.members.filter { $0.key != me }.map { groups.names[$0.key] ?? $0.name }
+        let mine = groups.members.contains { $0.key == me } ? [String(localized: "Du")] : []
         return (others + mine).joined(separator: ", ")
     }
 
@@ -128,11 +142,19 @@ extension AppModel {
 
     func joinConflicts(_ invite: GroupInvite) async -> Bool { await messenger?.groupJoinConflicts(invite) ?? false }
 
-    /// Beitrittsanfrage an den Admin bzw. Moderator aus dem Link; liefert die Gruppe.
-    func join(_ invite: GroupInvite) async throws -> String {
+    /// Eigener Profilname (Vorschlag beim Beitritt) – auch, solange [myName] noch nicht geladen ist.
+    func profileName() async -> String {
+        guard myName.isEmpty, let m = messenger else { return myName }
+        return await m.profileName
+    }
+
+    /// Beitrittsanfrage an den Admin bzw. Moderator aus dem Link unter dem Namen [name] – [anonymous] mit eigenem Pseudonym nur
+    /// für diese Gruppe (ChatRepository.joinGroup der App); liefert die Gruppe.
+    func join(_ invite: GroupInvite, name: String, anonymous: Bool) async throws -> String {
         guard let m = messenger else { throw CancellationError() }
-        guard invite.adminKey != myKey else { throw GroupJoinError.ownLink }
-        let id = try await m.joinGroup(invite, name: myName)
+        // Eigener Link – auch der, den man als anonymer Admin bzw. Moderator unter dem Pseudonym teilt.
+        guard invite.adminKey != myKey, invite.adminKey != m.chatSelfKey(invite.groupId) else { throw GroupJoinError.ownLink }
+        let id = try await m.joinGroup(invite, name: name, anonymous: anonymous)
         await refresh()
         return id
     }

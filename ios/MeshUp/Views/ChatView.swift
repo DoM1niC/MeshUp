@@ -36,13 +36,14 @@ struct ChatView: View {
             if chat.isNetChat { NetChatBanner(chat: chat) }
             if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
             if let p = pinned { pinnedBanner(p) }
+            if let name = model.anonymousName(chat) { AnonymousGroupBanner(name: name) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(model.messages) { m in
                             if !AlbumLayout.hidden(m, in: model.messages) {
                                 let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
-                                MessageRow(message: m, quoted: quoted, myKey: model.myKey,
+                                MessageRow(message: m, quoted: quoted, myKey: model.chatSelfKey(chat),
                                            album: AlbumLayout.parts(of: m, in: model.messages),
                                            sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
                                            quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in

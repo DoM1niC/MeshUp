@@ -67,11 +67,11 @@ final class Integrations {
         ConversationDonations.shared.update(eligible, store: m.store)
     }
 
-    /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine verlassenen Gruppen; blockierte Kontakte
-    /// stehen gar nicht erst in der Liste.
+    /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine verlassenen Gruppen und keine anonymen
+    /// (Pseudonym-Chats); blockierte Kontakte stehen gar nicht erst in der Liste.
     static func eligible(_ c: ChatSummary) -> Bool {
         if c.contact.blocked { return false }
-        if let g = c.group { return g.active }
+        if let g = c.group { return g.active && !g.anonymous }
         return true
     }
 

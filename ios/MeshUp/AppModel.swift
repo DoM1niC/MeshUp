@@ -371,7 +371,7 @@ final class AppModel {
     }
 
     func react(_ emoji: String, to message: ChatMessage) async {
-        let mine = message.reactions[myKey]?.emoji
+        let mine = message.reactions[chatSelfKey(message.chat)]?.emoji
         try? await messenger?.react(mine == emoji ? "" : emoji, to: message.id, in: message.chat)
     }
 
