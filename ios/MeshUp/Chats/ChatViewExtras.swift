@@ -304,3 +304,101 @@ extension View {
         modifier(ChatExtrasSheets(chat: chat, title: title, extras: extras))
     }
 }
+
+/// „Anpinnen“ mit Dauer wie in der App (ui/chat/Pinned.kt): 24 Stunden, 7 Tage (Vorgabe) oder 30 Tage; angepinnt „Lösen“.
+struct PinMenu: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+
+    static let days: [(days: Int64, title: LocalizedStringKey)] = [(1, "24 Stunden"), (7, "7 Tage"), (30, "30 Tage")]
+
+    var body: some View {
+        if message.pinnedUntil > Store.now() {
+            Button { Task { await model.pin(message, on: false) } } label: { Label("Lösen", systemImage: "pin.slash") }
+        } else {
+            Menu {
+                ForEach(Self.days, id: \.days) { choice in
+                    Button(choice.title) {
+                        Task { try? await model.messenger?.pin(message.id, in: message.chat, durationMs: choice.days * 86_400_000) }
+                    }
+                }
+            } label: { Label("Anpinnen", systemImage: "pin") }
+        }
+    }
+}
+
+/// Geplante Nachricht über dem Eingabefeld: Antippen bearbeitet (Text und Zeitpunkt), langer Druck: „Jetzt senden“,
+/// „Bearbeiten“, „Löschen“ (Kern: Chats/Messenger+Scheduled.swift).
+struct ScheduledRowActions: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let scheduled: ScheduledMessage
+    @State private var editing = false
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onTapGesture { editing = true }
+            .contextMenu {
+                Button { Task { await model.messenger?.sendScheduledNow(scheduled.id) } } label: {
+                    Label("Jetzt senden", systemImage: "paperplane")
+                }
+                Button { editing = true } label: { Label("Bearbeiten", systemImage: "pencil") }
+                Button(role: .destructive) { Task { await model.cancelScheduled(scheduled.id) } } label: {
+                    Label("Löschen", systemImage: "trash")
+                }
+            }
+            .accessibilityAction(named: "Jetzt senden") { Task { await model.messenger?.sendScheduledNow(scheduled.id) } }
+            .sheet(isPresented: $editing) { ScheduledEditSheet(scheduled: scheduled) }
+    }
+}
+
+struct ScheduledEditSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let scheduled: ScheduledMessage
+    @State private var text = ""
+    @State private var date = Date()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Nachricht", text: $text, axis: .vertical).lineLimit(2...8)
+                    .accessibilityIdentifier("scheduled.text")
+                DatePicker("Senden am", selection: $date, in: Date()...)
+                Button { Task { await model.messenger?.sendScheduledNow(scheduled.id); dismiss() } } label: {
+                    Label("Jetzt senden", systemImage: "paperplane")
+                }
+            }
+            .navigationTitle("Geplante Nachricht")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        let ms = Int64(date.timeIntervalSince1970 * 1000)
+                        Task { await model.messenger?.updateScheduled(scheduled.id, text: text, at: ms) }
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear {
+            text = scheduled.text
+            date = Date(timeIntervalSince1970: Double(scheduled.sendAt) / 1000)
+        }
+    }
+}
+
+/// Punkt am ⋮-Menü, solange Threads des Chats ungelesene Antworten haben (wie die App).
+struct ThreadUnreadDot: View {
+    @State private var chats = ChatsModel.shared
+
+    var body: some View {
+        if chats.unreadThreads > 0 {
+            Circle().fill(.tint).frame(width: 8, height: 8).offset(x: 2, y: -2)
+                .accessibilityLabel("Ungelesene Antworten in Threads")
+        }
+    }
+}

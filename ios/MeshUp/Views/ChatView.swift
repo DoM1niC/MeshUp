@@ -165,9 +165,8 @@ struct ChatView: View {
             }
             ShareOutButton(message: m)
             if group == nil || model.groups.mayPin {
-                Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
-                    Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
-                }
+                // Dauer wählbar: 24 Stunden, 7 Tage, 30 Tage (Chats/ChatViewExtras.swift).
+                PinMenu(message: m)
             }
             if m.outgoing && m.poll == nil && m.kind == .text && MediaContent.editable(m) {
                 Button { startEdit(m) } label: { Label("Bearbeiten", systemImage: "pencil") }
@@ -220,6 +219,7 @@ struct ChatView: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
+                .overlay(alignment: .topTrailing) { ThreadUnreadDot() }
         }
         .accessibilityLabel("Mehr")
     }
@@ -284,6 +284,7 @@ struct ChatView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(.bar)
+        .modifier(ScheduledRowActions(scheduled: s))
     }
 
     @ViewBuilder

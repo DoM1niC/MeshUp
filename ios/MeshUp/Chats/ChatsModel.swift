@@ -18,6 +18,8 @@ final class ChatsModel {
     private(set) var lists = [ChatList]()
     /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
     var openThread: String?
+    /// Laufende Live-Standorte aus allen Chats (Live-Karte, Chats/LiveMap.swift).
+    private(set) var live = [LiveLocationPin]()
 
     private var messenger: Messenger? { AppModel.shared.messenger }
     /// Beendet abgelaufene eigene Umfragen, solange die App läuft (Chats/Messenger+Polls.swift im Kern).
@@ -35,6 +37,8 @@ final class ChatsModel {
         }
         flags = await m.chatFlags()
         lists = await m.chatLists()
+        let pins = await m.liveLocations()
+        if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
     }
 

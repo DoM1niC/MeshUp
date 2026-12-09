@@ -729,6 +729,8 @@ struct LocationView: View {
     let message: ChatMessage
     let location: MessageMedia.Location
     @State private var now = Date()
+    /// Live-Karte mit diesem Standort (Chats/LiveMap.swift).
+    @State private var showMap = false
 
     var body: some View {
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
@@ -741,7 +743,8 @@ struct LocationView: View {
             .frame(width: 240, height: 140)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .allowsHitTesting(false)
-            .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { openInMaps(coordinate) } }
+            .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { showMap = true } }
+            .sheet(isPresented: $showMap) { LiveMapView(focus: message) }
             HStack {
                 Image(systemName: location.isLive ? "location.fill.viewfinder" : "mappin.and.ellipse").foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 1) {
