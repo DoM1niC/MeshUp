@@ -126,6 +126,8 @@ actor MeshEngine {
     private var callFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
     /// Frames der eigenen Bridge 0x32–0x34 (NET_SIGNAL, NET_PRESENCE, NET_WATCH) – setzt der Messenger (Networks/).
     private var netFrames: (@Sendable (String, UInt8, Data) async -> Void)?
+    /// Gerätelisten, Kopplung und Lücken-Abgleich (0x22–0x27) – setzt der Messenger (Devices/). Mit der Technik der Verbindung.
+    private var deviceFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
 
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
@@ -190,6 +192,8 @@ actor MeshEngine {
         sessions.values.filter { !$0.closed && $0.key == key }.map { max($0.lastReceived, $0.link.lastChunkReceived ?? .distantPast) }.max()
     }
     func setNetFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { netFrames = handler }
+
+    func setDeviceFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { deviceFrames = handler }
 
     /// Frame an [key] über die beste offene Verbindung (Dateien, Aufnahme-Signal); false = keine.
     @discardableResult
@@ -427,8 +431,10 @@ actor MeshEngine {
             await callFrames?(s.key, s.kind, type, body)
         case 0x32...0x34:
             await netFrames?(s.key, type, body)
+        case 0x22...0x27:
+            await deviceFrames?(s.key, s.kind, type, body)
         default:
-            // Gerätelisten … kennt der iOS-Client noch nicht – ignorieren, ohne zu trennen.
+            // Unbekanntes ignorieren, ohne zu trennen.
             break
         }
     }

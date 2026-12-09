@@ -236,9 +236,11 @@ actor Mailbox {
         let linked = await engine.linkedKeys
         var stored = 0
         for recipient in store.pendingRecipients(now: Store.now()) where !linked.contains(recipient) {
-            guard let contact = store.contact(recipient), !contact.blocked else { continue }
+            // Ein Gerät eines Kontakts (je Gerät versiegelt) hat eigene Postfächer (Devices/DeviceListStore.swift).
+            let contact = store.contact(recipient)
+            guard let boxes = contact.map({ $0.blocked ? nil : $0.mailboxes }) ?? store.deviceMailboxes(recipient) else { continue }
             let usable = Set(nodes.keys.filter { (pausedUntil[$0] ?? .distantPast) <= now })
-            guard let hint = contact.mailboxes.first(where: { usable.contains($0.node) }), let info = nodes[hint.node] else { continue }
+            guard let hint = boxes.first(where: { usable.contains($0.node) }), let info = nodes[hint.node] else { continue }
             for e in store.mailboxCandidates(recipient: recipient, now: Store.now()) {
                 if (retryAt[e.id] ?? .distantPast) > now { continue }
                 let delay = e.messageId == receiptTag ? policy.receiptDelay : policy.contentDelay
@@ -263,9 +265,12 @@ actor Mailbox {
                 case "gone", "denied":
                     // Dieses Postfach gilt nicht mehr – vergessen, bis das Gegenüber ein neues nennt.
                     log.info("Ein Postfach auf \(hint.node, privacy: .public) gilt nicht mehr")
-                    var c = contact
-                    c.mailboxes.removeAll { $0.node == hint.node }
-                    store.upsert(c)
+                    if var c = contact {
+                        c.mailboxes.removeAll { $0.node == hint.node }
+                        store.upsert(c)
+                    } else {
+                        store.dropDeviceMailbox(recipient, node: hint.node)
+                    }
                 case "too-large", "invalid":
                     retryAt[e.id] = .distantFuture
                 case "limited":

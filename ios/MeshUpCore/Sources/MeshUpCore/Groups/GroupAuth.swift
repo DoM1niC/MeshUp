@@ -6,9 +6,9 @@ import Foundation
 /// der setzende Admin B im Stand Admin ist, B ihn signiert hat und (für Geräte, die die Gruppe noch nicht kennen) eine Kette von
 /// Ernennungen B ← X ← … ← F führt.
 ///
-/// Annahme (Mehrgeräte): iOS kennt keine Gerätelisten (DeviceListRules). Signiert ein Zweitgerät eines Android-Admins
-/// (`signer` ≠ `by`), gilt das hier nicht als nachgewiesen – solche Stände bzw. Ernennungen nimmt iOS nicht an. iOS selbst
-/// signiert immer als Konto (ohne `signer`) und reicht mitgeschickte Gerätelisten anderer Admins weiter.
+/// Mehrgeräte: Signiert ein Zweitgerät eines Android-Admins (`signer` ≠ `by`), muss eine mitgeschickte, vom Admin signierte
+/// Geräteliste (`lists`) das Gerät nennen (Verifier.deviceOf wie in der App). iOS selbst signiert immer als Konto (ohne
+/// `signer`) und reicht mitgeschickte Gerätelisten anderer Admins weiter.
 public enum GroupAuth {
     public static let maxCerts = 128
     public static let maxLists = 8
@@ -27,7 +27,7 @@ public enum GroupAuth {
     }
 
     /// Prüft Stand [u] einer Gruppe mit signierter ID; [chain] = auch die Kette bis zum Gründer verlangen.
-    public static func verify(_ u: GroupUpdate, chain: Bool) -> Check {
+    public static func verify(_ u: GroupUpdate, chain: Bool, isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Check {
         guard let a = u.auth else { return .invalid("unsigniert") }
         guard let by = a.by else { return .invalid("ohne Admin") }
         guard a.sig != nil else { return .invalid("ohne Signatur") }
@@ -38,7 +38,7 @@ public enum GroupAuth {
         if a.certs.count > maxCerts || a.lists.count > maxLists { return .invalid("zu viele Ernennungen") }
         if let problem = structureProblem(u) { return .invalid(problem) }
         guard u.admins.contains(by) else { return .invalid("kein Admin im eigenen Stand") }
-        let verifier = Verifier(groupId: u.groupId, certs: a.certs, budget: maxChecks)
+        let verifier = Verifier(groupId: u.groupId, certs: a.certs, budget: maxChecks, lists: a.lists, isRevokedDevice: isRevokedDevice)
         let signer = a.signer.flatMap { $0 == by ? nil : $0 }
         if let signer, !verifier.deviceOf(account: by, device: signer) { return .invalid("Gerät gehört nicht zum Admin") }
         var required: [(Data?, Int)] = [(a.sig, 1)]
@@ -57,15 +57,16 @@ public enum GroupAuth {
     }
 
     /// Signatur einer Moderations-Aktion: vom Moderator [GroupModeration.by] selbst (Geräte siehe oben).
-    public static func verifyModeration(_ m: GroupModeration) -> Check {
+    public static func verifyModeration(_ m: GroupModeration, isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Check {
         guard m.by.count == GroupStateCodec.keySize else { return .invalid("Länge") }
         if let s = m.signer, s.count != GroupStateCodec.keySize { return .invalid("Länge des Geräts") }
         guard m.sig.count == XEdDSA.signatureSize else { return .invalid("Länge der Signatur") }
         guard m.lists.count <= maxLists else { return .invalid("zu viele Gerätelisten") }
         guard GroupStateCodec.isSignedId(m.groupId) else { return .invalid("keine signierte Gruppen-ID") }
         let signer = m.signer.flatMap { $0 == m.by ? nil : $0 }
-        if signer != nil { return .invalid("Gerät gehört nicht zum Moderator") }
-        guard XEdDSA.verify(publicKey: m.by, message: GroupStateCodec.moderationMessage(m), signature: m.sig) else { return .invalid("Signatur ungültig") }
+        if let signer, !Verifier(groupId: m.groupId, certs: [], budget: maxChecks, lists: m.lists, isRevokedDevice: isRevokedDevice)
+            .deviceOf(account: m.by, device: signer) { return .invalid("Gerät gehört nicht zum Moderator") }
+        guard XEdDSA.verify(publicKey: signer ?? m.by, message: GroupStateCodec.moderationMessage(m), signature: m.sig) else { return .invalid("Signatur ungültig") }
         return .valid(by: m.by.hex, chained: false)
     }
 
@@ -174,12 +175,19 @@ public enum GroupAuth {
         private let budget: Int
         /// Etikett der Ernennungen: Gruppen bzw. Communitys (CommunityCodec.adminLabel) – eine taugt nie für das andere.
         private let label: Data
+        /// Mitgeschickte Gerätelisten (Zweitgeräte von Admins) und gesperrte Geräte (DeviceLists.isRevokedDevice).
+        private let lists: [SignedDeviceList]
+        private let isRevokedDevice: (String) -> Bool
+        private var devices = [String: Bool]()
 
-        init(groupId: String, certs: [AdminCert], budget: Int, label: Data = GroupStateCodec.adminLabel) {
+        init(groupId: String, certs: [AdminCert], budget: Int, label: Data = GroupStateCodec.adminLabel, lists: [SignedDeviceList] = [],
+             isRevokedDevice: @escaping (String) -> Bool = { _ in false }) {
             self.groupId = groupId
             self.certs = certs
             self.budget = budget
             self.label = label
+            self.lists = lists
+            self.isRevokedDevice = isRevokedDevice
         }
 
         /// Selbst eben ausgestellt – gilt ohne Prüfung.
@@ -193,8 +201,26 @@ public enum GroupAuth {
             return checks < budget
         }
 
-        /// Gerät eines Kontos: braucht eine geprüfte Geräteliste – iOS kennt keine (siehe Annahme oben).
-        func deviceOf(account: Data, device: Data) -> Bool { false }
+        /// Gehört Gerät [device] laut einer mitgeschickten, von [account] signierten Liste zu [account]? (Verifier.deviceOf der App)
+        func deviceOf(account: Data, device: Data) -> Bool {
+            let id = account.hex + "/" + device.hex
+            if let known = devices[id] { return known }
+            var ok = false
+            if !isRevokedDevice(device.hex) {
+                for list in lists {
+                    // Erst billig vorsortieren: nur Listen dieses Kontos, die das Gerät nennen.
+                    guard let body = try? DeviceListBody.decode(list.body), body.account == account,
+                          body.devices.contains(where: { $0.key == device }), spend(),
+                          case .success(let checked) = DeviceListRules.check(account: account.hex, body: list.body, sig: list.sig) else { continue }
+                    if checked.devices.contains(where: { $0.key == device.hex }) && !checked.revoked.contains(device.hex) {
+                        ok = true
+                        break
+                    }
+                }
+            }
+            devices[id] = ok
+            return ok
+        }
 
         private func isValid(_ i: Int) -> Bool {
             if let v = valid[i] { return v }

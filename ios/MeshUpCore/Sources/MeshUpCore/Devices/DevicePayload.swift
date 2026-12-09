@@ -10,12 +10,38 @@ public enum DevicePayload: Equatable, Sendable {
     case fromDevice(listVersion: Int64, inner: Data, senderVersion: Int64, listBody: Data? = nil, listSig: Data? = nil, push: String? = nil, features: Int = 0)
     /// Ein Zweitgerät meldet sich ab (Payload.DeviceLeave, „devices-leave“).
     case deviceLeave(at: Int64)
+    /// Abgleich eigener Geräte (Payload.Own, „own“).
+    case own(OwnPayload)
+    /// Vom Hauptgerät weitergereicht: Inhalt eines Kontakts, der nur das Hauptgerät erreichte (Payload.Bridged, „bridged“).
+    case bridged(from: String, device: String, inner: Data, features: Int = 0, quiet: Bool = false)
+    /// „Für mich gelöscht“ (Payload.DeleteForMe, „delete-me“).
+    case deleteMe(ids: [String])
+    case ownReceipt(OwnReceipt)
+    /// Gesammelte Zustellstände (Payload.OwnReceipts, „own-receipts“).
+    case ownReceipts([OwnReceipt])
+    case ownContact(OwnContact)
+    case ownChat(OwnChat)
+    /// Konto-Einstellungen mit Uhr je Name (Payload.OwnSettings, „own-settings“).
+    case ownSettings([OwnSetting])
+    case ownCall(OwnCall)
+    /// Anrufe aus der Liste löschen (Payload.OwnCallDelete, „own-call-delete“): [upTo] > 0 = alle bis dahin.
+    case ownCallDelete(ids: [String], upTo: Int64)
 
     var serialName: String {
         switch self {
         case .deviceList: return "devices"
         case .fromDevice: return "mdd"
         case .deviceLeave: return "devices-leave"
+        case .own: return "own"
+        case .bridged: return "bridged"
+        case .deleteMe: return "delete-me"
+        case .ownReceipt: return "own-receipt"
+        case .ownReceipts: return "own-receipts"
+        case .ownContact: return "own-contact"
+        case .ownChat: return "own-chat"
+        case .ownSettings: return "own-settings"
+        case .ownCall: return "own-call"
+        case .ownCallDelete: return "own-call-delete"
         }
     }
 
@@ -52,6 +78,61 @@ public enum DevicePayload: Equatable, Sendable {
         case .deviceLeave(let at):
             w.text("at")
             w.int(at)
+        case .own(let o): o.write(&w)
+        case .bridged(let from, let device, let inner, let features, let quiet):
+            w.text("from")
+            w.text(from)
+            w.text("device")
+            w.text(device)
+            w.text("inner")
+            w.bytes(inner)
+            if features != 0 {
+                w.text("features")
+                w.int(Int64(features))
+            }
+            if quiet {
+                w.text("quiet")
+                w.bool(true)
+            }
+        case .deleteMe(let ids):
+            w.text("ids")
+            w.textList(ids)
+        case .ownReceipt(let r): r.write(&w)
+        case .ownReceipts(let list):
+            w.text("receipts")
+            w.startArray()
+            for r in list {
+                w.startMap()
+                r.write(&w)
+                w.end()
+            }
+            w.end()
+        case .ownContact(let c): c.write(&w)
+        case .ownChat(let c): c.write(&w)
+        case .ownSettings(let entries):
+            w.text("entries")
+            w.startArray()
+            for e in entries {
+                w.startMap()
+                w.text("key")
+                w.text(e.key)
+                w.text("value")
+                w.text(e.value)
+                w.text("at")
+                w.int(e.at)
+                w.end()
+            }
+            w.end()
+        case .ownCall(let c): c.write(&w)
+        case .ownCallDelete(let ids, let upTo):
+            if !ids.isEmpty {
+                w.text("ids")
+                w.textList(ids)
+            }
+            if upTo != 0 {
+                w.text("upTo")
+                w.int(upTo)
+            }
         }
     }
 
@@ -68,6 +149,24 @@ public enum DevicePayload: Equatable, Sendable {
                                features: try o.int("features") ?? 0)
         case "devices-leave":
             return .deviceLeave(at: try o.requiredInt64("at"))
+        case "own": return .own(try OwnPayload(o))
+        case "bridged":
+            guard let inner = try o.bytes("inner") else { throw CBORError("bridged: inner fehlt") }
+            return .bridged(from: try o.requiredString("from"), device: try o.requiredString("device"), inner: inner,
+                            features: try o.int("features") ?? 0, quiet: try o.bool("quiet") ?? false)
+        case "delete-me": return .deleteMe(ids: try o.stringList("ids") ?? [])
+        case "own-receipt": return .ownReceipt(try OwnReceipt(o))
+        case "own-receipts":
+            return .ownReceipts(try (o.list("receipts") ?? []).map { try OwnReceipt(KotlinxObject($0, context: "own-receipt")) })
+        case "own-contact": return .ownContact(try OwnContact(o))
+        case "own-chat": return .ownChat(try OwnChat(o))
+        case "own-settings":
+            return .ownSettings(try (o.list("entries") ?? []).map {
+                let e = try KotlinxObject($0, context: "own-settings")
+                return OwnSetting(key: try e.requiredString("key"), value: try e.string("value") ?? "", at: try e.requiredInt64("at"))
+            })
+        case "own-call": return .ownCall(try OwnCall(o))
+        case "own-call-delete": return .ownCallDelete(ids: try o.stringList("ids") ?? [], upTo: try o.int64("upTo") ?? 0)
         default:
             return nil
         }
