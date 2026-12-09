@@ -89,7 +89,7 @@ public struct SosAlert: Equatable, Sendable {
     public static func newId() -> String { Crypto.randomBytes(16).hex }
 }
 
-/// Notruf an alle Geräte in der Nähe (SosBeacon.kt, Frame 0x60, nur WLAN): wird weitergereicht, auch von Fremden. Alles außer
+/// Notruf an alle Geräte in der Nähe (SosBeacon.kt, Frame 0x60, WLAN und Bluetooth): wird weitergereicht, auch von Fremden. Alles außer
 /// [hops] ist mit dem Identitätsschlüssel [key] signiert (XEdDSA über [signedBytes]).
 public struct SosBeacon: Equatable, Sendable {
     public static let idSize = 16

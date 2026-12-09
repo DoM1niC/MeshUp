@@ -72,7 +72,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
                 } footer: {
-                    Text("MeshUp für iOS – erste Fassung: Einzelchats mit Text. Gruppen, Anrufe, Medien und Push folgen.")
+                    Text("MeshUp für iOS: Chats und Gruppen, Medien, Anrufe und Gruppenanrufe, Funkgerät, Notruf und verbundene Netze – auch ohne Internet über WLAN, Bluetooth und Mesh-Nodes.")
                 }
             }
             .navigationTitle("Einstellungen")
