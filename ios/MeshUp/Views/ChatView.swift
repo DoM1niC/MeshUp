@@ -23,6 +23,8 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var confirmLeaveGroup = false
     @State private var confirmNetBlock = false
+    /// Name über der Blase bzw. Erwähnung angetippt: Info bzw. Kontaktanfrage (GroupMemberViews.swift).
+    @State private var memberTarget: GroupMemberTarget?
     @FocusState private var inputFocused: Bool
 
     private var contact: Contact? { model.openContact }
@@ -48,7 +50,8 @@ struct ChatView: View {
                                 MessageRow(message: m, quoted: quoted, myKey: model.chatSelfKey(chat),
                                            album: AlbumLayout.parts(of: m, in: model.messages),
                                            sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
-                                           quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in
+                                           quotedSender: showsSenders ? quoted.map(model.senderName) : nil,
+                                           openMember: group == nil ? nil : { memberTarget = GroupMemberTarget(key: $0, group: chat) }) { choices in
                                     Task { await model.vote(m, choices: choices) }
                                 }
                                 .id(m.id)
@@ -144,6 +147,7 @@ struct ChatView: View {
         .sheet(item: $details) { d in MessageDetailsSheet(details: d, chat: chat) }
         .mediaErrors()
         .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
+        .groupMemberSheets($memberTarget)
         .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
             Button("Verlassen", role: .destructive) { Task { await model.leaveGroup(chat) } }
         }
@@ -423,6 +427,8 @@ struct MessageRow: View {
     /// Gruppen: Name des Absenders über der Blase und des Zitierten (GroupNoteText.swift).
     var sender: String?
     var quotedSender: String?
+    /// MeshUp-Gruppen: Name über der Blase bzw. Erwähnung angetippt (Schlüssel des Mitglieds).
+    var openMember: ((String) -> Void)?
     let vote: ([Int]) -> Void
 
     var body: some View {
@@ -475,6 +481,7 @@ struct MessageRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if let sender {
                 Text(sender).font(.caption.bold()).foregroundStyle(SenderColor.color(for: message.sender ?? message.chat)).lineLimit(1)
+                    .memberTap(message.sender, openMember)
             }
             if message.forwarded {
                 Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right").font(.caption).foregroundStyle(.secondary)
@@ -541,7 +548,8 @@ struct MessageRow: View {
             }
             if let link = message.link { LinkCard(link: link) }
             if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) {
-                Text(message.mentions.isEmpty ? AttributedString(message.text) : MentionText.attributed(message, myKey: myKey))
+                Text(message.mentions.isEmpty ? AttributedString(message.text) : MentionText.attributed(message, myKey: myKey, links: openMember != nil))
+                    .mentionTaps(openMember)
             }
         }
     }

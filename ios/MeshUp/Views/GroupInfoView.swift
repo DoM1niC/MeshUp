@@ -1,9 +1,10 @@
 import MeshUpCore
-import PhotosUI
 import SwiftUI
 
-/// Gruppeninfo: Bild, Name, Beschreibung, Einstellungen (nur Admins senden, wer anpinnen darf), Gruppenlink, Mitglieder mit
-/// Rollen und Aktionen (Admin, Moderator, entfernen, sperren), Gesperrte, Verlassen bzw. Löschen – wie GroupScreens der App.
+/// Gruppeninfo: Banner und Bild (Admins schneiden sie zu), Name, Beschreibung, Einstellungen (nur Admins senden, wer anpinnen
+/// darf), Gruppenlink, Mitglieder mit Rollen und Aktionen (Admin, Moderator, entfernen, sperren), ab 15 Mitgliedern mit Suche,
+/// Antippen öffnet die Info bzw. „Kontaktanfrage senden“ (GroupMemberViews.swift), Gesperrte, Verlassen bzw. Löschen – wie
+/// GroupScreens der App.
 struct GroupInfoView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -14,13 +15,16 @@ struct GroupInfoView: View {
     @State private var nameDraft = ""
     @State private var editingDescription = false
     @State private var descriptionDraft = ""
-    @State private var photo: PhotosPickerItem?
     @State private var showAdd = false
     @State private var banTarget: GroupMemberInfo?
     @State private var confirmLeave = false
     /// Gerade geänderte Einstellungen, bis der neue Stand (signiert und verteilt) da ist.
     @State private var announcePending: Bool?
     @State private var pinPending: Bool?
+    /// Suche in der Mitgliederliste (ab MemberSearch.minMembers).
+    @State private var memberQuery = ""
+    /// Angetipptes Mitglied: Info bzw. Kontaktanfrage.
+    @State private var memberTarget: GroupMemberTarget?
 
     private var groups: GroupUIState { model.groups }
 
@@ -60,7 +64,7 @@ struct GroupInfoView: View {
                     }
                     .accessibilityIdentifier("group.link")
                 }
-                ForEach(groups.members) { member in memberRow(member, group: g) }
+                memberList(g)
             } header: {
                 Text("Mitglieder (\(groups.members.count))")
             }
@@ -123,13 +127,7 @@ struct GroupInfoView: View {
         .sheet(isPresented: $showAdd) {
             AddGroupMembersView(group: g, existing: Set(groups.members.map(\.key)))
         }
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            photo = nil
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self) { await model.setGroupAvatar(g.id, photo: data) }
-            }
-        }
+        .groupMemberSheets($memberTarget) { dismiss() }
     }
 
     // ---------------------------------------------------------------- Kopf, Beschreibung, Einstellungen
@@ -137,7 +135,7 @@ struct GroupInfoView: View {
     private func header(_ g: GroupInfo) -> some View {
         Section {
             VStack(spacing: 10) {
-                GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash, size: 96, data: groups.avatar)
+                GroupInfoImages(group: g, avatar: groups.avatar, isAdmin: groups.isAdmin && g.active)
                 HStack(spacing: 6) {
                     Text(g.name).font(.title2.bold()).multilineTextAlignment(.center)
                     if groups.isAdmin && g.active {
@@ -160,14 +158,7 @@ struct GroupInfoView: View {
                 }
                 CommunityGroupLink(group: g) { dismiss() }
                 if groups.isAdmin && g.active {
-                    HStack {
-                        PhotosPicker(selection: $photo, matching: .images) { Text("Bild ändern") }
-                        if groups.avatar != nil {
-                            Button("Bild entfernen", role: .destructive) { Task { await model.setGroupAvatar(g.id, photo: nil) } }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .font(.footnote)
+                    GroupImageControls(group: g, hasAvatar: groups.avatar != nil)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -243,20 +234,55 @@ struct GroupInfoView: View {
 
     // ---------------------------------------------------------------- Mitglieder
 
-    private func memberRow(_ member: GroupMemberInfo, group g: GroupInfo) -> some View {
-        // In anonymen Gruppen ist man selbst das Pseudonym; Anonyme stehen mit ihrem Fantasienamen da (wie die App).
-        let me = member.key == model.chatSelfKey(g.id)
-        let name = me ? String(localized: "Du")
-            : member.anonymous ? (member.name.isEmpty ? String(localized: "Anonym") : member.name)
-            : (groups.names[member.key] ?? member.name)
-        return HStack(spacing: 12) {
-            AvatarView(key: member.key, name: name, size: 36, online: !me && !member.anonymous && model.isOnline(member.key))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name)
-                if member.anonymous {
-                    Text("Anonymes Mitglied · ~\(String(member.key.prefix(8)))").font(.caption).foregroundStyle(.secondary)
-                }
+    /// Mitglieder – ab 15 mit Suchfeld (Name, Kontaktname, Kennung; die Reihenfolge bleibt, Admins zuerst).
+    @ViewBuilder
+    private func memberList(_ g: GroupInfo) -> some View {
+        if MemberSearch.shows(groups.members.count) {
+            let contacts = Dictionary(model.chats.filter { $0.group == nil }.map { ($0.id, $0.contact) }, uniquingKeysWith: { a, _ in a })
+            let shown = MemberSearch.filter(groups.members, query: memberQuery) { m in
+                let c = m.anonymous ? nil : contacts[m.key]
+                return [memberName(m, group: g), m.name, c?.name, c?.alias, m.anonymous ? "~" + String(m.key.prefix(8)) : m.key]
             }
+            MemberSearchField(query: $memberQuery)
+            if shown.isEmpty {
+                Text("Keine Mitglieder gefunden").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(shown) { member in memberRow(member, group: g) }
+        } else {
+            ForEach(groups.members) { member in memberRow(member, group: g) }
+        }
+    }
+
+    /// In anonymen Gruppen ist man selbst das Pseudonym; Anonyme stehen mit ihrem Fantasienamen da (wie die App).
+    private func memberName(_ member: GroupMemberInfo, group g: GroupInfo) -> String {
+        if member.key == model.chatSelfKey(g.id) { return String(localized: "Du") }
+        if member.anonymous { return member.name.isEmpty ? String(localized: "Anonym") : member.name }
+        return groups.names[member.key] ?? member.name
+    }
+
+    private func memberRow(_ member: GroupMemberInfo, group g: GroupInfo) -> some View {
+        let me = member.key == model.chatSelfKey(g.id)
+        let name = memberName(member, group: g)
+        return HStack(spacing: 12) {
+            // Antippen: Kontakt-Info bzw. „Kontaktanfrage senden“ – nicht bei einem selbst und anonymen Mitgliedern.
+            Button {
+                memberTarget = GroupMemberTarget(key: member.key, group: g.id)
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarView(key: member.key, name: name, size: 36, online: !me && !member.anonymous && model.isOnline(member.key))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name).foregroundStyle(.primary)
+                        if member.anonymous {
+                            Text("Anonymes Mitglied · ~\(String(member.key.prefix(8)))").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(me || member.anonymous)
+            .accessibilityIdentifier("group.member")
             Spacer()
             if member.admin {
                 RoleBadge(text: String(localized: "Admin"))
@@ -285,6 +311,11 @@ struct GroupInfoView: View {
 
     @ViewBuilder
     private func memberActions(_ member: GroupMemberInfo, group g: GroupInfo) -> some View {
+        if !member.anonymous {
+            Button { memberTarget = GroupMemberTarget(key: member.key, group: g.id) } label: {
+                Label("Info anzeigen", systemImage: "info.circle")
+            }
+        }
         if groups.isAdmin {
             Button {
                 Task { await model.setGroupAdmin(g.id, member.key, !member.admin) }
