@@ -151,6 +151,7 @@ public actor Messenger: MeshEngineDelegate {
             var ticks = 0
             while !Task.isCancelled {
                 await self?.sendDueScheduled()
+                await self?.socialHousekeeping(tick: ticks)
                 if ticks % 6 == 0 { await self?.cleanup() }
                 ticks += 1
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -341,9 +342,11 @@ public actor Messenger: MeshEngineDelegate {
 
     // ---------------------------------------------------------------- Chats
 
-    public func chats() -> [ChatSummary] { mergeNetChats(mergeGroupChats(store.chatSummaries())) }
+    public func chats() -> [ChatSummary] { mergeNetChats(mergeBroadcastChats(mergeGroupChats(store.chatSummaries()))) }
 
-    public func messages(chat: String) -> [ChatMessage] { store.messages(chat: chat) }
+    public func messages(chat: String) -> [ChatMessage] {
+        BroadcastRules.isListId(chat) ? broadcastMessages(chat) : store.messages(chat: chat)
+    }
 
     public func connectionStatus() async -> ConnectionStatus {
         let nodes = await relay.connectedNodes
@@ -373,6 +376,7 @@ public actor Messenger: MeshEngineDelegate {
     @discardableResult
     public func send(_ draft: OutgoingMessage, to chat: String) async throws -> String {
         if chat.isNetChat { return try await sendNet(draft, to: chat) }
+        if BroadcastRules.isListId(chat) { return try await sendBroadcast(draft, list: chat) }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey || mayPostInGroup(chat) else { throw ProtocolError("Leere Nachricht") }
         let body = String(draft.text.prefix(Messenger.maxText))
@@ -421,6 +425,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Eigene Textnachricht bearbeiten.
     public func edit(_ messageId: String, in chat: String, text: String) async throws {
+        if BroadcastRules.isListId(chat) { return try await editBroadcast(messageId, list: chat, text: text) }
         guard let m = store.message(messageId, chat: chat), m.outgoing, !m.deleted, m.poll == nil else { return }
         let body = String(text.prefix(Messenger.maxText))
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text else { return }
@@ -431,6 +436,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Eigene Nachrichten für alle löschen.
     public func deleteForAll(_ ids: [String], in chat: String) async throws {
+        if BroadcastRules.isListId(chat) { return try await deleteBroadcast(ids, list: chat) }
         let own = ids.filter { store.message($0, chat: chat)?.outgoing == true }
         guard !own.isEmpty else { return }
         store.deleteOwn(chat: chat, ids: own)
@@ -643,6 +649,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
+        notePeerFeatures(key, hello.features)
         guard let c = store.contact(key) else { return true }
         if c.blocked { return false }
         let name = String(hello.name.prefix(Messenger.maxName))
@@ -804,6 +811,8 @@ public actor Messenger: MeshEngineDelegate {
 
     func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
         guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
+        // Einladung in eine MeshUp-Community: eine Anfrage im Reiter „Communitys“, keine Nachricht im Chat (Community/).
+        if m.communityInvite != nil && m.groupId == nil { return onCommunityInvite(sender, m) }
         // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
         // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
         guard m.groupId == nil else { return }

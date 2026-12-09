@@ -20,6 +20,7 @@ struct MeshUpApp: App {
                     if AppLinks.handle(url) { return }
                     if let card = model.card(from: url.absoluteString) { model.incomingCard = card }
                     else if let invite = model.groupInvite(from: url.absoluteString) { model.groups.incomingInvite = invite }
+                    else if let link = CommunityLink.find(url.absoluteString) { CommunityModel.shared.open(link) }
                 }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -45,14 +46,21 @@ struct RootView: View {
         case .onboarding:
             OnboardingView()
         case .ready:
-            // Unten zwei Reiter wie in der App: Chats und Status. Der Statusbetrachter liegt darüber (aus Liste, Chat, Kontaktinfo).
+            // Unten die Reiter wie in der App: Chats, Aktuelles (Status, Feed) und Communitys. Der Statusbetrachter liegt darüber (aus Liste, Chat, Kontaktinfo).
             TabView(selection: $status.tab) {
                 ChatListView()
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
                     .tag(StatusModel.AppTab.chats)
-                StatusListView()
-                    .tabItem { Label("Status", systemImage: "circle.dashed") }
+                // „Aktuelles“ wie in der App: Status und Feed (Views/Social/FeedViews.swift).
+                UpdatesView()
+                    .tabItem { Label("Aktuelles", systemImage: "circle.dashed") }
+                    .badge(FeedModel.shared.newCount)
                     .tag(StatusModel.AppTab.status)
+                // „Communitys“ wie in der App (Views/Social/CommunityViews.swift), Zahl = offene Einladungen.
+                CommunitiesView()
+                    .tabItem { Label("Communitys", systemImage: "person.3.sequence") }
+                    .badge(CommunityModel.shared.openInvites)
+                    .tag(StatusModel.AppTab.communities)
                 CallLogView()
                     .tabItem { Label("Anrufe", systemImage: "phone") }
                     .badge(CallController.shared.unseenMissed)

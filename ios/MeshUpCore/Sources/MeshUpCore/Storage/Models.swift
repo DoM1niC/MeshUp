@@ -176,6 +176,8 @@ public struct ChatSummary: Sendable, Equatable, Identifiable {
     public var settings = ChatSettings()
     /// Gruppen-Chat (Groups/): [contact] ist dann nur eine Attrappe mit Gruppen-ID und -Namen.
     public var group: GroupInfo?
+    /// Broadcast-Liste (Broadcast/): [contact] ist dann nur eine Attrappe mit Listen-ID und -Namen.
+    public var broadcast: BroadcastInfo?
     public var id: String { contact.key }
 }
 

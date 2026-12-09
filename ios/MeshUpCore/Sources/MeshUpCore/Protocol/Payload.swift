@@ -257,6 +257,10 @@ public struct MessagePayload: Equatable, Sendable {
     public var replyFallback = false
     /// Medienfelder (Sprachnachricht, Datei, Standort, Album, „Einmal ansehen“, Karten, Sticker …) – Media/MessageMediaFields.swift.
     public var media = MediaFields()
+    /// Einladung in eine MeshUp-Community (Community/), nur im Einzelchat; [text] ist der Rückfall mit dem Community-Link.
+    public var communityInvite: CommunityInvitation?
+    /// Ankündigungsgruppe: Der Verfasser (Admin) sammelt Reaktionen und Stimmen und verteilt den Stand (Community/Tallies).
+    public var tally = false
     /// Nur beim Lesen: Was außer Text drinsteckt (Feldnamen wie in Payload.kt), das noch nicht dargestellt wird.
     public var unsupported: [String] = []
 
@@ -302,6 +306,8 @@ public struct MessagePayload: Equatable, Sendable {
         thread = try o.string("thread")
         replyFallback = try o.bool("replyFallback") ?? false
         media = try MediaFields(o)
+        communityInvite = try o.object("communityInvite").map(CommunityInvitation.init)
+        tally = try o.bool("tally") ?? false
         unsupported = MessagePayload.mediaFields.filter { !MessagePayload.supportedFields.contains($0) && o.has($0) }
     }
 
@@ -363,6 +369,12 @@ public struct MessagePayload: Equatable, Sendable {
             w.bool(true)
         }
         media.writeStickerPackAndEmojis(&w)
+        if let communityInvite {
+            w.text("communityInvite")
+            communityInvite.write(&w)
+        }
+        // Hier stünde groupInvite (Netze, nur vom Gateway).
+        w.optionalTrue("tally", tally)
     }
 }
 

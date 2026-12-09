@@ -85,7 +85,8 @@ extension Messenger {
 
     /// Neue Gruppe [name] mit den Kontakten [members] – mit signierter ID (Gründer = eigenes Konto). Liefert die Gruppen-ID.
     @discardableResult
-    public func createGroup(name: String, members: [String], description: String? = nil, announce: Bool = false) async throws -> String {
+    public func createGroup(name: String, members: [String], description: String? = nil, announce: Bool = false,
+                            communityId: String? = nil) async throws -> String {
         let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxName))
         guard !title.isEmpty else { throw ProtocolError("Gruppe ohne Namen") }
         let nonce = Crypto.randomBytes(GroupStateCodec.nonceSize)
@@ -95,6 +96,7 @@ extension Messenger {
         g.inviteSecret = Crypto.randomBytes(16).hex
         g.announce = announce
         g.callsOff = GroupCalls.offForNew(announce: announce)
+        g.communityId = communityId
         g.description = description.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).utf16.prefix(GroupStateCodec.maxDescription)) ?? "" }?.nilIfEmpty
         var seen: Set<String> = [myKey]
         let others = members.filter { $0.isMeshKey && seen.insert($0).inserted }.prefix(Messenger.maxGroupMembers - 1)
@@ -257,6 +259,8 @@ extension Messenger {
         let base = signGroupState(g, groupUpdateOf(g, members: members, bans: store.groupBans(id)))
         let inviteKeys = Set(members.filter { $0.admin || $0.moderator }.map(\.key))
         let images = store.groupImages(id)
+        // Neue Mitglieder einer Gruppe einer Community bekommen deren Stand beigelegt (Community/).
+        let community = imagesFor.isEmpty ? nil : communityAttachment(for: id)
         var seen = Set<String>()
         var ids = [String]()
         for r in members.map(\.key) + extraRecipients where r != myKey && r.isMeshKey && seen.insert(r).inserted {
@@ -268,12 +272,14 @@ extension Messenger {
                 update.avatar = images.avatar
                 update.banner = images.banner
             }
+            if imagesFor.contains(r) { update.community = community }
             ids += (try? await profileIfNeeded(r)) ?? []
             if let e = try? seal(.group(.update(update)), to: r, messageId: nil) { ids.append(e) }
         }
         await engine.announce(ids)
         await refreshWanted()
         await contactsChanged()
+        await communityGroupChanged(id)
     }
 
     /// Den geltenden Stand (mit Bildern) nur an [key] – etwa nach einer erneuten Beitrittsanfrage.
@@ -285,6 +291,7 @@ extension Messenger {
         let images = store.groupImages(id)
         update.avatar = images.avatar
         update.banner = images.banner
+        update.community = communityAttachment(for: id)
         if member.admin || member.moderator, let secret = g.inviteSecret { update.invite = Data(hex: secret) }
         if !member.anonymous { ensureContact(key, name: member.name) }
         var ids = (try? await profileIfNeeded(key)) ?? []

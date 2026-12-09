@@ -172,11 +172,14 @@ public enum GroupAuth {
         private var valid = [Int: Bool]()
         private var checks = 0
         private let budget: Int
+        /// Etikett der Ernennungen: Gruppen bzw. Communitys (CommunityCodec.adminLabel) – eine taugt nie für das andere.
+        private let label: Data
 
-        init(groupId: String, certs: [AdminCert], budget: Int) {
+        init(groupId: String, certs: [AdminCert], budget: Int, label: Data = GroupStateCodec.adminLabel) {
             self.groupId = groupId
             self.certs = certs
             self.budget = budget
+            self.label = label
         }
 
         /// Selbst eben ausgestellt – gilt ohne Prüfung.
@@ -200,7 +203,7 @@ public enum GroupAuth {
             let signer = c.signer.flatMap { $0 == c.by ? nil : $0 }
             if ok, let signer, signer.count != GroupStateCodec.keySize || !deviceOf(account: c.by, device: signer) { ok = false }
             if ok {
-                ok = spend() && XEdDSA.verify(publicKey: signer ?? c.by, message: GroupStateCodec.certMessage(groupId, admin: c.admin, by: c.by), signature: c.sig)
+                ok = spend() && XEdDSA.verify(publicKey: signer ?? c.by, message: label + GroupStateCodec.idBytes(groupId) + c.admin + c.by, signature: c.sig)
             }
             valid[i] = ok
             return ok

@@ -70,7 +70,7 @@ struct ChatListView: View {
             }
             .navigationTitle("Chats")
             .navigationDestination(for: String.self) { key in
-                ChatView(chat: key)
+                if BroadcastRules.isListId(key) { BroadcastChatView(list: key) } else { ChatView(chat: key) }
             }
             .lockedChatsDestination()
             .toolbar {
@@ -118,6 +118,7 @@ struct ChatListView: View {
                 }
             }
             .modifier(GroupListAdditions(path: $path))
+            .modifier(SocialListAdditions(path: $path))
         }
     }
 
@@ -148,7 +149,9 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if let g = chat.group {
+            if chat.broadcast != nil {
+                BroadcastAvatar()
+            } else if let g = chat.group {
                 GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash)
             } else {
                 AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: StatusModel.shared.ring(for: chat.contact.key))

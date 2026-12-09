@@ -8,8 +8,9 @@ import Foundation
 /// App, „Datenschutz → Gruppen: Jeder“).
 extension Messenger {
     static let groupMessageIdPattern = #"^[A-Za-z0-9-]{1,64}$"#
-    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): nur FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände.
-    static let helloFeatures = 256
+    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände – und was
+    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift).
+    static let helloFeatures = 256 | socialHelloFeatures
     static let groupImageMax = 56 * 1024 * 2
     static let groupBannerMax = 120 * 1024 * 2
     /// Nach einer Moderations-Aktion zieht ein Admin den Stand frühestens so spät nach (zufällig gestreut, wie die App).
@@ -123,6 +124,8 @@ extension Messenger {
         await contactsChanged()
         // Mitglied: den Admins einmal die eigenen Postfächer nennen (Payload.Nodes).
         if iAmMember { await shareMailboxWithAdmins(admins) }
+        // Communitys (Community/): beigelegten Stand übernehmen, über die Gruppe der Ankündigungsgruppe beitreten, entfernt → vergessen.
+        await afterCommunityGroupState(sender, signed, member: iAmMember)
 
         let by = memberLabel(sender, names: names, anonymous: anonymous)
         let oldKeys = Set(oldMembers.map(\.key))
@@ -186,6 +189,7 @@ extension Messenger {
         bare.invite = nil
         bare.avatar = nil
         bare.banner = nil
+        bare.community = nil
         return try? Payload.group(.update(bare)).encode()
     }
 
@@ -382,6 +386,8 @@ extension Messenger {
         }
         let name = leaving.anonymous ? GroupNote.anonymous(leaving.name.nilIfEmpty) : displayName(sender)
         addGroupNote(groupId, GroupNote(.memberLeft, names: [name]), sender: sender)
+        // Admin einer Community verlässt ihre Ankündigungsgruppe: dort kein Admin mehr (Community/).
+        communityMemberLeft(groupId, key: sender)
         emit(.changed(chat: groupId))
     }
 
@@ -397,11 +403,16 @@ extension Messenger {
         }
         if !admin && (!moderator || r.secret.isEmpty) { return }
         let isMember = members.contains { $0.key == sender }
-        guard let secret = g.inviteSecret.flatMap({ Data(hex: $0) }) else { return }
-        guard Crypto.constantTimeEquals(secret, r.secret) else {
-            log.info("Beitrittsanfrage mit ungültigem Link für \(String(g.id.prefix(8)), privacy: .public)")
-            await rejectJoin(g.id, requester: sender, reason: JoinRejection.invalidLink)
-            return
+        // Communitys (Community/): über die Community mit Nachweis bzw. mit offener Einladung ohne Geheimnis; volle Ankündigungsgruppe.
+        let gate = await communityJoinGate(g, requester: sender, r, admin: admin, isMember: isMember)
+        if gate == false { return }
+        if gate == nil {
+            guard let secret = g.inviteSecret.flatMap({ Data(hex: $0) }) else { return }
+            guard Crypto.constantTimeEquals(secret, r.secret) else {
+                log.info("Beitrittsanfrage mit ungültigem Link für \(String(g.id.prefix(8)), privacy: .public)")
+                await rejectJoin(g.id, requester: sender, reason: JoinRejection.invalidLink)
+                return
+            }
         }
         if store.groupBans(g.id).contains(where: { $0.key == sender }) {
             await rejectJoin(g.id, requester: sender, reason: JoinRejection.banned)

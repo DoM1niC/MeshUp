@@ -8,7 +8,7 @@ enum GroupNoteText {
     static func text(_ raw: String) -> String? {
         // Hinweise aus verbundenen Netzen („net:…“, Networks/NetText.swift).
         if let net = NetText.notice(raw) { return net }
-        return GroupNote.decode(raw).map(text)
+        return GroupNote.decode(raw).map(text) ?? SocialNoteText.text(raw)
     }
 
     static func text(_ note: GroupNote) -> String {

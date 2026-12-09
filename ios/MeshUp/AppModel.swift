@@ -180,6 +180,8 @@ final class AppModel {
             await ProfileModel.shared.refresh()
             await StatusModel.shared.refresh()
             await AccountModel.shared.refresh()
+            await FeedModel.shared.changed(chat)
+            await CommunityModel.shared.changed(chat)
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
@@ -205,6 +207,8 @@ final class AppModel {
         await ProfileModel.shared.refresh()
         await StatusModel.shared.refresh()
         await AccountModel.shared.refresh()
+        await FeedModel.shared.refresh()
+        await CommunityModel.shared.refresh()
     }
 
     private func refreshChats() async {
@@ -425,6 +429,8 @@ final class AppModel {
         guard let m = messenger else { throw CancellationError() }
         guard card.key != myKey else { throw AddContactError.ownCard }
         let chat = try await m.addContact(card)
+        // „Folge mir“-Link (f=1): gleich dem Feed folgen.
+        if card.follow { await m.follow(card.key) }
         await refresh()
         return chat
     }
