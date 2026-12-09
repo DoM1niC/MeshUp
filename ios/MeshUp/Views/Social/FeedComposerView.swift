@@ -2,12 +2,17 @@ import MeshUpCore
 import PhotosUI
 import SwiftUI
 
-/// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos und auf Wunsch eine Umfrage (die Frage ist der Text).
+/// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF und auf Wunsch eine Umfrage (die
+/// Frage ist der Text).
 struct FeedComposerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var picked: [PhotosPickerItem] = []
     @State private var photos: [Photo] = []
+    /// Video bzw. GIF – fertig vorbereitet; ein Beitrag hat Fotos oder ein Video, nicht beides.
+    @State private var video: FileDraft?
+    @State private var preparing = false
+    @State private var posted = false
     @State private var pollOn = false
     @State private var options = ["", ""]
     @State private var days = 1
@@ -28,9 +33,9 @@ struct FeedComposerView: View {
     }
 
     private var canPost: Bool {
-        if sending { return false }
+        if sending || preparing { return false }
         if pollOn { return !body_.isEmpty && poll != nil }
-        return !body_.isEmpty || !photos.isEmpty
+        return !body_.isEmpty || !photos.isEmpty || video != nil
     }
 
     var body: some View {
@@ -66,9 +71,16 @@ struct FeedComposerView: View {
                             }
                         }
                     }
-                    if photos.count < FeedRules.maxImages {
-                        PhotosPicker(selection: $picked, maxSelectionCount: FeedRules.maxImages - photos.count, matching: .images) {
-                            Label("Fotos hinzufügen", systemImage: "photo.on.rectangle")
+                    if let video { videoPreview(video) }
+                    if preparing {
+                        HStack {
+                            ProgressView()
+                            Text("Video wird vorbereitet …").foregroundStyle(.secondary)
+                        }
+                    } else if video == nil && photos.count < FeedRules.maxImages {
+                        PhotosPicker(selection: $picked, maxSelectionCount: FeedRules.maxImages - photos.count,
+                                     matching: .any(of: [.images, .videos])) {
+                            Label("Fotos oder Video hinzufügen", systemImage: "photo.on.rectangle")
                         }
                     }
                 }
@@ -118,16 +130,71 @@ struct FeedComposerView: View {
             .onChange(of: picked) { _, items in
                 guard !items.isEmpty else { return }
                 picked = []
-                Task {
-                    for item in items {
-                        guard photos.count < FeedRules.maxImages, let data = try? await item.loadTransferable(type: Data.self),
-                              let image = UIImage(data: data) else { continue }
-                        photos.append(Photo(data: data, image: image))
-                    }
-                }
+                Task { await add(items) }
             }
             .alert("Der Beitrag konnte nicht gesendet werden.", isPresented: $failed) { Button("OK") {} }
-            .interactiveDismissDisabled(sending)
+            .interactiveDismissDisabled(sending || preparing)
+            .onDisappear { if !posted, let video { FeedMedia.remove([video.url]) } }
+        }
+    }
+
+    /// Ausgewähltes übernehmen: Fotos dazu; ein Video bzw. animiertes GIF ersetzt alles andere (Video umgewandelt, höchstens
+    /// drei Minuten).
+    private func add(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            let types = item.supportedContentTypes
+            if types.contains(where: { $0.conforms(to: .movie) }) {
+                preparing = true
+                defer { preparing = false }
+                guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else { continue }
+                defer { FeedMedia.remove([movie.url]) }
+                guard let draft = try? await FeedMedia.video(movie.url) else {
+                    failed = true
+                    continue
+                }
+                setVideo(draft)
+                return
+            }
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            if types.contains(where: { $0.conforms(to: .gif) }), let gif = await Task.detached(operation: { FeedMedia.gif(data) }).value {
+                setVideo(gif)
+                return
+            }
+            guard photos.count < FeedRules.maxImages, let image = UIImage(data: data) else { continue }
+            photos.append(Photo(data: data, image: image))
+        }
+    }
+
+    private func setVideo(_ draft: FileDraft) {
+        if let old = video { FeedMedia.remove([old.url]) }
+        photos = []
+        video = draft
+    }
+
+    private func videoPreview(_ draft: FileDraft) -> some View {
+        ZStack {
+            Color.black.opacity(0.85)
+            if let thumb = draft.thumbnail.flatMap(UIImage.init(data:)) { Image(uiImage: thumb).resizable().scaledToFill() }
+            Image(systemName: draft.mime == FeedRules.gifMime ? "photo.stack" : "play.circle.fill").font(.title).foregroundStyle(.white)
+        }
+        .frame(width: 120, height: 120)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .topTrailing) {
+            Button {
+                FeedMedia.remove([draft.url])
+                video = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
+            }
+            .buttonStyle(.borderless)
+            .padding(4)
+            .accessibilityLabel("Entfernen")
+        }
+        .overlay(alignment: .bottomLeading) {
+            Text(draft.mime == FeedRules.gifMime ? "GIF" : FeedTime.duration(draft.durationMs))
+                .font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.black.opacity(0.5), in: Capsule()).foregroundStyle(.white)
+                .padding(6)
         }
     }
 
@@ -136,8 +203,15 @@ struct FeedComposerView: View {
         let text = body_
         let data = photos.map(\.data)
         let poll = poll
+        let video = video
         Task {
-            if await FeedModel.shared.post(text: text, photos: data, poll: poll) {
+            let ok = if let video {
+                await FeedModel.shared.postVideo(text: text, video: video, poll: poll)
+            } else {
+                await FeedModel.shared.post(text: text, photos: data, poll: poll)
+            }
+            if ok {
+                posted = true
                 dismiss()
             } else {
                 failed = true

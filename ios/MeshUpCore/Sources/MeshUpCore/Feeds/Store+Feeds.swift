@@ -37,6 +37,11 @@ extension Store {
             """,
             "CREATE TABLE IF NOT EXISTS fd_stats_due(post_id TEXT PRIMARY KEY, due_at INTEGER NOT NULL)",
         ]),
+        // Videos und Fotos in hoher Qualität als P2P-Dateien: welche angenommen sind (Datei-IDs der Tabelle files).
+        (name: "feed-2", statements: [
+            "ALTER TABLE fd_posts ADD COLUMN fd_file TEXT",
+            "ALTER TABLE fd_posts ADD COLUMN fd_photo_files TEXT",
+        ]),
     ]
 
     // ---------------------------------------------------------------- Personen
@@ -84,15 +89,17 @@ extension Store {
         do {
             try db.execute("""
                 INSERT OR IGNORE INTO fd_posts(author, id, at, received_at, text, tags, reply_author, reply_id, quote_author, quote_id,
-                  boost_author, boost_id, via, author_name, payload, signed, poll_closed_at, poll_counts, poll_voters, my_vote)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  boost_author, boost_id, via, author_name, payload, signed, poll_closed_at, poll_counts, poll_voters, my_vote,
+                  fd_file, fd_photo_files)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, [
                     .text(row.author), .text(row.id), .int(row.at), .int(row.receivedAt), .optionalText(row.text),
                     .optionalText(FeedRules.encodeTags(FeedRules.tags(row.text))), .optionalText(row.post.reply?.author), .optionalText(row.post.reply?.id),
                     .optionalText(row.post.quote?.author), .optionalText(row.post.quote?.id), .optionalText(row.post.boost?.author),
                     .optionalText(row.post.boost?.id), .optionalText(row.via), .optionalText(row.authorName), .blob(try Payload.feed(.post(row.post)).encode()),
                     .bool(row.signed), .int(row.pollClosedAt), .optionalText(Store.countsText(row.pollCounts)), .int(Int64(row.pollVoters)),
-                    .int(Int64(row.myVote)),
+                    .int(Int64(row.myVote)), .optionalText(row.file),
+                    .optionalText(row.photoFiles.isEmpty ? nil : row.photoFiles.joined(separator: ",")),
                 ])
             return db.changes > 0
         } catch {
@@ -245,7 +252,21 @@ extension Store {
         row.myVote = Int(r.int("my_vote"))
         row.votedAt = r.int("voted_at")
         row.editedAt = r.int("edited_at")
+        row.file = r.text("fd_file")
+        row.photoFiles = (r.text("fd_photo_files") ?? "").split(separator: ",").map(String.init)
         return row
+    }
+
+    /// Dateien des Feeds (message_id „feed:…“), die kein Beitrag mehr zeigt – auch kein geteiltes Abbild – und die vor [before]
+    /// angelegt wurden (ein Beitrag, der gerade entsteht, hat seine Zeile vielleicht noch nicht).
+    func orphanedFeedFiles(before: Int64) -> [String] {
+        var used = Set<String>()
+        for r in (try? db.query("SELECT fd_file, fd_photo_files FROM fd_posts WHERE fd_file IS NOT NULL OR fd_photo_files IS NOT NULL")) ?? [] {
+            if let f = r.text("fd_file") { used.insert(f) }
+            for p in (r.text("fd_photo_files") ?? "").split(separator: ",") { used.insert(String(p)) }
+        }
+        return ((try? db.query("SELECT file_id FROM files WHERE message_id LIKE 'feed:%' AND created_at < ?", [.int(before)])) ?? [])
+            .compactMap { $0.text("file_id") }.filter { !used.contains($0) }
     }
 
     static func countsText(_ counts: [Int]) -> String? { counts.isEmpty ? nil : counts.map { String(max($0, 0)) }.joined(separator: ",") }
@@ -350,6 +371,9 @@ struct FeedRow: Sendable {
     var myVote = 0
     var votedAt: Int64 = 0
     var editedAt: Int64 = 0
+    /// Angenommenes Video bzw. GIF (Datei-ID) und Fotos in hoher Qualität (Datei-IDs in der Reihenfolge der Fotos).
+    var file: String?
+    var photoFiles: [String] = []
 
     init(author: String, id: String, at: Int64, receivedAt: Int64, post: FeedPost) {
         self.author = author

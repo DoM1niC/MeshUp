@@ -109,8 +109,9 @@ extension Store {
         // Für alle gelöschte Nachrichten behalten ihre Zeile, aber nicht ihre Medien.
         try? db.execute("DELETE FROM attachments WHERE EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id AND m.deleted = 1)")
         try? db.execute("UPDATE messages SET media = NULL WHERE deleted = 1 AND media IS NOT NULL")
+        // Dateien des Feeds („feed:<ID>“) räumt der Feed selbst auf (Store.orphanedFeedFiles).
         let rows = (try? db.query("""
-            SELECT file_id FROM files f WHERE NOT EXISTS (
+            SELECT file_id FROM files f WHERE f.message_id NOT LIKE 'feed:%' AND NOT EXISTS (
               SELECT 1 FROM messages m WHERE m.chat = f.chat AND m.media IS NOT NULL AND
                 (json_extract(m.media, '$.file.fileId') = f.file_id OR json_extract(m.media, '$.stickerPack.fileId') = f.file_id))
             """)) ?? []

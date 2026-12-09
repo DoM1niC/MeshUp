@@ -21,6 +21,14 @@ public enum FeedRules {
     static let maxReceivedVideoMs = 6 * 60_000
     /// Länge eines eigenen Videos höchstens (wie beim Status gekürzt).
     public static let maxVideoMs = 3 * 60_000
+    /// Videos bzw. GIFs bis zu dieser Größe laden von selbst, größere beim Abspielen (FeedRepository.AUTO_DOWNLOAD_BYTES).
+    static let autoDownloadBytes: Int64 = 30 * 1024 * 1024
+    /// „Fotos in hoher Qualität“: Vorschau je Foto im Umschlag höchstens (Feeds.PREVIEW_LIMIT) …
+    public static let previewLimit = 64 * 1024
+    /// … und das Foto als Datei höchstens (Feeds.MAX_PHOTO_FILE_BYTES).
+    public static let maxPhotoFileBytes: Int64 = 16 * 1024 * 1024
+    /// GIF als Datei (GifMedia.MIME).
+    public static let gifMime = "image/gif"
     public static let maxName = 80
     /// Fremde Beiträge werden nach so vielen Tagen vergessen (FeedPrefs.keepDays, Vorgabe).
     static let keepDays: Int64 = 90
@@ -53,6 +61,22 @@ public enum FeedRules {
 
     /// Größe, die ein Foto höchstens haben darf, wenn [count] Fotos in den Beitrag sollen.
     public static func imageLimit(_ count: Int) -> Int { imageBudget / min(max(count, 1), maxImages) }
+
+    // MARK: Videos und Fotos als Dateien
+
+    /// Angebot eines Videos bzw. GIFs am Beitrag (video/…, die GIF-Datei oder ein stummer Clip als GIF) – dann gibt es keine Fotos.
+    public static func isVideoOffer(_ offer: FileOffer) -> Bool { offer.mime.hasPrefix("video/") || offer.mime == gifMime || offer.gif }
+
+    /// GIF: läuft stumm in Schleife.
+    public static func isGif(_ offer: FileOffer) -> Bool { offer.mime == gifMime || offer.gif }
+
+    /// Fotos in hoher Qualität (Feeds.photoOffersFit): genau ein Angebot je Foto, höchstens [maxImages], jedes ein Bild bis
+    /// [maxPhotoFileBytes], keine ID doppelt – sonst bleiben die Fotos aus dem Umschlag alles.
+    public static func photoOffersFit(_ offers: [FileOffer], images: Int) -> Bool {
+        !offers.isEmpty && offers.count == images && images <= maxImages
+            && offers.allSatisfy { $0.mime.hasPrefix("image/") && (1...maxPhotoFileBytes).contains($0.size) }
+            && Set(offers.map(\.fileId)).count == offers.count
+    }
 
     // MARK: Umfragen
 

@@ -15,6 +15,8 @@ final class FeedModel {
     private(set) var policy: FeedFollowPolicy = .everyone
     /// Welche Hinweise als Benachrichtigung kommen (Feed-Einstellungen).
     private(set) var notify = FeedNotifySettings()
+    /// Medien: Fotos in hoher Qualität, Videos automatisch abspielen (Feed-Einstellungen).
+    private(set) var media = FeedMediaSettings()
     private(set) var newCount = 0
     private(set) var tags: [String] = []
     /// Anzeigenamen der Leute im Feed (Kontakt bzw. mitgeschickter Name).
@@ -46,6 +48,7 @@ final class FeedModel {
         names = named
         policy = await m.feedFollowPolicy
         notify = await m.feedNotifySettings
+        media = await m.feedMediaSettings
         newCount = await m.newFeedCount()
         tags = await m.feedTopTags()
         revision += 1
@@ -72,6 +75,7 @@ final class FeedModel {
     func setMuted(_ key: String, _ muted: Bool) async { await messenger?.setFeedMuted(key, muted) }
     func setPolicy(_ policy: FeedFollowPolicy) async { await messenger?.setFeedFollowPolicy(policy) }
     func setNotify(_ notify: FeedNotifySettings) async { await messenger?.setFeedNotifySettings(notify) }
+    func setMedia(_ media: FeedMediaSettings) async { await messenger?.setFeedMediaSettings(media) }
 
     /// Gespeicherte Kontakte, denen ich noch nicht folge – zum Folgen aus der Leute-Liste.
     func unfollowedContacts() async -> [Contact] {
@@ -113,23 +117,43 @@ final class FeedModel {
 
     // ---------------------------------------------------------------- Schreiben
 
-    /// Neuer Beitrag bzw. Kommentar. Fotos werden für den Umschlag verkleinert (zusammen höchstens FeedRules.imageBudget).
+    /// Neuer Beitrag bzw. Kommentar. Fotos werden für den Umschlag verkleinert (zusammen höchstens FeedRules.imageBudget); mit
+    /// „Fotos in hoher Qualität“ reist im Umschlag je Foto nur eine Vorschau, das Foto selbst als Datei (FeedMedia.highQuality).
     func post(text: String, photos: [Data] = [], poll: FeedPoll? = nil, reply: FeedRef? = nil, quote: FeedRef? = nil) async -> Bool {
         guard let m = messenger else { return false }
         let picked = Array(photos.prefix(FeedRules.maxImages))
-        let limit = FeedRules.imageLimit(picked.count)
+        let hq = media.hqPhotos && !picked.isEmpty
+        let limit = hq ? FeedRules.previewLimit : FeedRules.imageLimit(picked.count)
         let encoded = await Task.detached { picked.compactMap { FeedPhotos.encode($0, maxBytes: limit) } }.value
         guard encoded.count == picked.count else { return false }
         let images = encoded.map { (data: $0.jpeg, width: $0.width, height: $0.height) }
+        let files = hq ? await Task.detached { FeedMedia.highQuality(picked) }.value : []
+        guard !hq || files.count == picked.count else { return false }
+        defer { FeedMedia.remove(files.map(\.url)) }
         // Linkvorschau wie im Chat (LinkPreviews), nur an Beiträgen ohne Fotos.
         let link = picked.isEmpty && reply == nil ? await LinkPreviews.fetch(for: text) : nil
         do {
-            try await m.postToFeed(text: text, images: images, link: link, reply: reply, quote: quote, poll: poll)
+            try await m.postToFeed(text: text, images: images, link: link, reply: reply, quote: quote, poll: poll, photos: files)
             return true
         } catch {
             return false
         }
     }
+
+    /// Neuer Beitrag mit einem Video bzw. GIF (FeedMedia.video bzw. .gif hat es vorbereitet); gepostet geht die Kopie weg (der
+    /// Kern hat seine eigene), sonst bleibt sie für einen neuen Versuch.
+    func postVideo(text: String, video: FileDraft, poll: FeedPoll? = nil) async -> Bool {
+        guard let m = messenger, (try? await m.postVideoToFeed(text: text, video: video, poll: poll)) != nil else { return false }
+        FeedMedia.remove([video.url])
+        return true
+    }
+
+    // ---------------------------------------------------------------- Dateien (Video, GIF, Fotos in hoher Qualität)
+
+    func fileProgress(_ id: String) async -> FileProgress? { await messenger?.feedFileProgress(id) }
+    func fileURL(_ id: String) async -> URL? { await messenger?.feedFileURL(id) }
+    func startDownload(_ id: String) async { await messenger?.startFeedDownload(id) }
+    func pauseDownload(_ id: String) async { await messenger?.pauseFeedDownload(id) }
 
     func boost(_ item: FeedItem, comment: String?) async -> Bool { await messenger?.boostInFeed(item.ref, comment: comment) != nil }
     func delete(_ item: FeedItem) async { await messenger?.deleteFeedPost(item.postId) }

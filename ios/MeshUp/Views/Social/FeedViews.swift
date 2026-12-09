@@ -216,16 +216,7 @@ struct FeedCard: View {
                 .textSelection(.enabled)
         }
         if item.imageCount > 0 { FeedPhotosView(item: item) }
-        if let video = item.video {
-            Label(video.durationMs > 0 ? String(localized: "Video · \(FeedTime.duration(video.durationMs))") : String(localized: "Video"),
-                  systemImage: "play.rectangle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHint("Videos aus dem Feed spielt MeshUp für iOS noch nicht ab.")
-        }
+        if let video = item.video { FeedVideoView(item: item, video: video) }
         if let link = item.link, let url = URL(string: link.url) {
             Link(destination: url) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -346,15 +337,23 @@ enum FeedText {
     }
 }
 
-/// Fotos eines Beitrags: eins in voller Breite, mehrere im Raster; Tipp öffnet sie groß.
+/// Fotos eines Beitrags: eins in voller Breite, mehrere im Raster; Tipp öffnet sie groß. Fotos in hoher Qualität zeigen die
+/// volle Datei, sobald sie da ist – bis dahin die Vorschau mit der Marke „HD“.
 struct FeedPhotosView: View {
     let item: FeedItem
     @State private var images: [UIImage] = []
+    @State private var full: [Int: UIImage] = [:]
+    @State private var progress: [Int: FileProgress] = [:]
     @State private var viewer: Viewer?
 
     private struct Viewer: Identifiable {
         let start: Int
         var id: Int { start }
+    }
+
+    @ViewBuilder
+    private func badge(_ i: Int) -> some View {
+        if i < item.photoFiles.count, full[i] == nil { FeedHDBadge(progress: progress[i]) }
     }
 
     var body: some View {
@@ -363,7 +362,8 @@ struct FeedPhotosView: View {
                 let ratio = item.width > 0 && item.height > 0 ? CGFloat(item.width) / CGFloat(item.height) : image.size.width / max(image.size.height, 1)
                 Color.clear
                     .aspectRatio(max(ratio, 0.6), contentMode: .fit)
-                    .overlay { Image(uiImage: image).resizable().scaledToFill() }
+                    .overlay { Image(uiImage: full[0] ?? image).resizable().scaledToFill() }
+                    .overlay(alignment: .bottomTrailing) { badge(0) }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .contentShape(Rectangle())
                     .onTapGesture { viewer = Viewer(start: 0) }
@@ -372,7 +372,8 @@ struct FeedPhotosView: View {
                     ForEach(images.indices, id: \.self) { i in
                         Color.clear
                             .aspectRatio(1, contentMode: .fit)
-                            .overlay { Image(uiImage: images[i]).resizable().scaledToFill() }
+                            .overlay { Image(uiImage: full[i] ?? images[i]).resizable().scaledToFill() }
+                            .overlay(alignment: .bottomTrailing) { badge(i) }
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                             .onTapGesture { viewer = Viewer(start: i) }
@@ -384,23 +385,38 @@ struct FeedPhotosView: View {
             }
         }
         .task(id: item.id) { images = await FeedModel.shared.images(item) }
-        .fullScreenCover(item: $viewer) { v in FeedPhotoViewer(images: images, start: v.start) }
+        .feedFullPhotos(item.photoFiles, side: 1200, $full, $progress)
+        .fullScreenCover(item: $viewer) { v in FeedPhotoViewer(images: images, start: v.start, files: item.photoFiles) }
     }
 }
 
-/// Fotos groß, zum Durchblättern.
+/// Fotos groß, zum Durchblättern. Fotos in hoher Qualität laden hier spätestens (wie im Bildbetrachter der App) und
+/// ersetzen die Vorschau, sobald sie da sind.
 struct FeedPhotoViewer: View {
     let images: [UIImage]
     @State var start: Int
+    var files: [String] = []
+    @State private var full: [Int: UIImage] = [:]
+    @State private var progress: [Int: FileProgress] = [:]
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             TabView(selection: $start) {
                 ForEach(images.indices, id: \.self) { i in
-                    Image(uiImage: images[i]).resizable().scaledToFit().tag(i)
+                    Image(uiImage: full[i] ?? images[i]).resizable().scaledToFit().tag(i)
+                        .overlay(alignment: .bottom) {
+                            if i < files.count, full[i] == nil, progress[i]?.wanted == true {
+                                Label("Volle Qualität lädt", systemImage: "arrow.down.circle")
+                                    .font(.caption).padding(8)
+                                    .background(.black.opacity(0.55), in: Capsule()).foregroundStyle(.white)
+                                    .padding(.bottom, 40)
+                            }
+                        }
                 }
             }
+            .feedFullPhotos(files, side: 2560, $full, $progress)
+            .task { for id in files { await FeedModel.shared.startDownload(id) } }
             .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .always : .never))
             .background(.black)
             .toolbar {
