@@ -9,6 +9,9 @@ extension Messenger {
         p.online = store.setting("privacy.online").flatMap { Int($0) }.flatMap(OnlineVisibility.init) ?? .everyone
         p.readReceipts = store.setting("privacy.readReceipts") != "0"
         p.typingIndicators = store.setting("privacy.typing") != "0"
+        p.groupsAdd = store.setting("privacy.groupsAdd") == "1" ? .contacts : .everyone
+        p.silenceUnknownCallers = store.setting("privacy.silenceUnknown") == "1"
+        p.mapPreviews = store.setting("privacy.mapPreviews") != "0"
         return p
     }
 
@@ -20,6 +23,9 @@ extension Messenger {
         store.setSetting("privacy.online", String(p.online.rawValue))
         store.setSetting("privacy.readReceipts", p.readReceipts ? nil : "0")
         store.setSetting("privacy.typing", p.typingIndicators ? nil : "0")
+        store.setSetting("privacy.groupsAdd", p.groupsAdd == .everyone ? nil : "1")
+        store.setSetting("privacy.silenceUnknown", p.silenceUnknownCallers ? "1" : nil)
+        store.setSetting("privacy.mapPreviews", p.mapPreviews ? nil : "0")
         if p.lastSeen != old.lastSeen || p.online != old.online { await engine.broadcastPresence() }
         emit(.changed(chat: nil))
     }
@@ -49,6 +55,16 @@ extension Messenger {
 
     /// Tipp-Anzeige an das Gegenüber – nur, wenn eingeschaltet.
     var sendsTyping: Bool { privacy.typingIndicators }
+
+    /// Darf [sender] mich neu in eine Gruppe aufnehmen? (IncomingHandler.mayAddToGroup: alle bzw. nur gespeicherte Kontakte)
+    func mayAddToGroup(_ sender: String) -> Bool {
+        privacy.groupsAdd == .everyone || store.contact(store.accountOf(sender))?.saved == true
+    }
+
+    /// Anruf von [key] stumm: „Unbekannte Anrufer stummschalten“ und nicht gespeichert (CallManager der App).
+    func callSilenced(_ key: String) -> Bool {
+        privacy.silenceUnknownCallers && store.contact(store.accountOf(key))?.saved != true
+    }
 
     // ---------------------------------------------------------------- Blockierte Kontakte
 

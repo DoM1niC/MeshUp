@@ -38,7 +38,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Notruf: Notfallkontakte, Standort, Antworten, Baken in der Nähe (WLAN) | fertig | Vektoren, Kerntests |
 | Gruppenanrufe, Funkgerät in Gruppen | offen (braucht Gruppen) | – |
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
-| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, Blockierte), Chat-Sperre (Face ID, Geheimcode), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Oberfläche nur gebaut |
+| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Simulator (Einstellungsseiten) |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |

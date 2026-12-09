@@ -447,6 +447,12 @@ public actor CallManager {
         }
         // Blockiert: still übergehen.
         if await host.callBlocked(device) { return }
+        // Datenschutz → „Unbekannte Anrufer stummschalten“: kein Klingeln, nur ein Eintrag in der Anrufliste (Privacy/).
+        if await host.callSilenced(device) {
+            await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined))
+            await logMissed(device, signal.callId, video: signal.video)
+            return
+        }
         if endedStatus(signal.callId) != nil || (s?.callId == signal.callId && s?.phase == .ended) {
             await replyEnded(device, signal.callId)
             return

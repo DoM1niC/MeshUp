@@ -269,7 +269,9 @@ final class AppModel {
             // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift).
             AccountModel.shared.protect(content, chat: chat)
         }
-        let final = messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
+        // Gesperrter Chat: keine Unterhaltung mit Absender und Bild (wie die Erweiterung, person: nil).
+        let final = AccountModel.shared.isLocked(chat) ? content
+            : messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: final, trigger: nil))
     }
 

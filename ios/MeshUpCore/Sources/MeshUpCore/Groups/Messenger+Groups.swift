@@ -49,7 +49,7 @@ extension Messenger {
                                   lastBy: trust.lastBy, warned: Set(trust.warned))
         }
         let now = Store.now()
-        let decision = GroupStateRules.decide(u, senderKey: sender, me: myKey, known: known, mayAdd: existing == nil, now: now)
+        let decision = GroupStateRules.decide(u, senderKey: sender, me: myKey, known: known, mayAdd: existing == nil && mayAddToGroup(sender), now: now)
         if case .reject(let reason, let suspicious, let conflict, let chained) = decision {
             if suspicious { log.warning("Gruppenstand \(String(u.groupId.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             var adopted = trust

@@ -40,6 +40,7 @@ final class Integrations {
         withObservationTracking {
             _ = AppModel.shared.chats
             _ = AppModel.shared.lockSetting
+            _ = AccountModel.shared.locked
             _ = StatusModel.shared.stories
             _ = ProfileModel.shared.avatars
             _ = NetworksModel.shared.chats
@@ -71,6 +72,8 @@ final class Integrations {
     /// stehen gar nicht erst in der Liste.
     static func eligible(_ c: ChatSummary) -> Bool {
         if c.contact.blocked { return false }
+        // Gesperrte Chats verraten sich nicht: nicht in Widgets, Kurzbefehlen und Vorschlägen im Teilen-Menü (Account/).
+        if AccountModel.shared.isLocked(c.contact.key) { return false }
         if let g = c.group { return g.active }
         return true
     }
