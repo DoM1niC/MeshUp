@@ -13,6 +13,8 @@ struct ChatView: View {
     @State private var thread: String?
     @State private var editing: ChatMessage?
     @State private var forwarding: ChatMessage?
+    /// Reaktionen bzw. Stimmen einer Nachricht im Detail (Views/Social/TallyViews.swift).
+    @State private var details: MessageDetails?
     @State private var showSafety = false
     @State private var showInfo = false
     @State private var showPoll = false
@@ -139,6 +141,7 @@ struct ChatView: View {
             Task { await model.schedule(text, at: date) }
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+        .sheet(item: $details) { d in MessageDetailsSheet(details: d, chat: chat) }
         .mediaErrors()
         .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
         .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
@@ -178,6 +181,7 @@ struct ChatView: View {
                     Button(e) { Task { await model.react(e, to: m) } }
                 }
             }
+            MessageDetails.menu(for: m) { details = $0 }
             Button { startReply(m) } label: { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
             Button {
                 thread = m.thread ?? m.id
