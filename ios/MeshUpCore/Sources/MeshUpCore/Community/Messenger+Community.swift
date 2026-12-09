@@ -358,9 +358,12 @@ extension Messenger {
         let members = store.community(id)?.announcement.map { store.groupMembers($0).filter { !$0.anonymous }.map(\.key) } ?? []
         var seen = Set<String>()
         var ids = [String]()
-        for r in members + extra where r != myKey && r.isMeshKey && seen.insert(r).inserted {
+        let recipients = (members + extra).filter { $0 != myKey && $0.isMeshKey && seen.insert($0).inserted }
+        // Derselbe Stand an viele: für die Sammel-Ablage merken (Fan/).
+        let fan = recipients.count >= FanPlan.minItems
+        for r in recipients {
             let payload = imagesChanged || imagesFor.contains(r) ? full : state
-            if let e = try? seal(.community(.update(payload)), to: r, messageId: nil) { ids.append(e) }
+            if let e = try? seal(.community(.update(payload)), to: r, messageId: nil, fan: fan) { ids.append(e) }
         }
         await engine.announce(ids)
         emit(.changed(chat: Messenger.communityEventChat))

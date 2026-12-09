@@ -30,6 +30,8 @@ public struct NodeInfo: Sendable, Equatable {
     /// annimmt (`wake.apns`, relay/src/apns.js) – daraus bildet die App ihre Push-Adresse https://<name>/apns/<Token>.
     public var wakeHosts: Set<String> = []
     public var apnsHosts: [String] = []
+    /// Sammel-Ablage (`mbox.fan`, Fan/FanOut.swift) – nil bei Nodes ohne diese Fähigkeit.
+    public var fan: FanLimits?
 
     public var hasMailbox: Bool { features.contains("mbox") }
 }
@@ -83,6 +85,7 @@ final class RelayControl: @unchecked Sendable {
                 let wake = json["wake"] as? [String: Any]
                 info.wakeHosts = Set((wake?["hosts"] as? [Any])?.compactMap { ($0 as? String)?.lowercased() } ?? [])
                 info.apnsHosts = (wake?["apns"] as? [Any])?.compactMap { ($0 as? String)?.lowercased() } ?? []
+                info.fan = FanLimits(mbox?["fan"] as? [String: Any])
                 return RelayControl(node: node, stream: stream, send: send, recv: recv, info: info)
             }
         } catch {

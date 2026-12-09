@@ -121,6 +121,7 @@ public actor Messenger: MeshEngineDelegate {
         running = true
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
+        await startFan()
         await startPseudonyms()
         await startMedia()
         await startCalls()
@@ -587,13 +588,16 @@ public actor Messenger: MeshEngineDelegate {
     // ---------------------------------------------------------------- Versiegeln
 
     /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]). [sender]: ein
-    /// Pseudonym (anonyme Gruppe, Groups/Pseudonyms.swift) statt der Hauptidentität – dann nie ins Postfach.
-    func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs, from sender: KeyPair? = nil) throws -> String {
+    /// Pseudonym (anonyme Gruppe, Groups/Pseudonyms.swift) statt der Hauptidentität – dann nie ins Postfach. [fan]: derselbe Inhalt
+    /// geht an mehrere – zusätzlich für die Sammel-Ablage merken (Fan/Messenger+Fan.swift), nie für Pseudonyme.
+    func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs, from sender: KeyPair? = nil,
+              fan: Bool = false) throws -> String {
         // Lesebestätigungen aus: Bestätigungen gar nicht erst versiegeln (Privacy/Messenger+Privacy.swift).
         try checkPrivacy(payload)
         guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
         let now = Store.now()
-        let sealed = try EnvelopeCrypto.seal(sender: sender ?? identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
+        let inner = try payload.encode()
+        let sealed = try EnvelopeCrypto.seal(sender: sender ?? identity, recipientKey: key, payload: inner, createdAt: now, ttlMs: ttlMs)
         // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat (Outbox.INITIAL_HOPS).
         let e = sealed.envelope.withHops(Int.random(in: 0..<4))
         try store.insert(StoredEnvelope(
@@ -601,6 +605,7 @@ public actor Messenger: MeshEngineDelegate {
             data: e.encode(), recipient: recipient, messageId: messageId, storedAt: now, transmitted: false,
             mailbox: sender == nil || sender == identity ? MailboxState.open : MailboxState.never
         ))
+        if fan && (sender == nil || sender == identity) { noteFan(inner, envelope: e, ackSecret: sealed.ackSecret, recipient: recipient) }
         return e.idHex
     }
 
@@ -628,9 +633,16 @@ public actor Messenger: MeshEngineDelegate {
     private func announceMailboxes() async {
         let version = Store.now()
         var ids = [String]()
+        var done = Set<String>()
         for c in store.contacts() where !c.blocked && c.profileSentVersion > 0 {
             let hint = NodesPayload(nodes: advertisedNodes(), version: version, mailboxes: await mailbox.hints(for: c.key))
             if let id = try? seal(.nodes(hint), to: c.key, messageId: receiptTag) { ids.append(id) }
+            done.insert(c.key)
+        }
+        // Admins, denen wir das Postfach genannt haben (Fan/Messenger+Fan.swift): auch ohne Profil.
+        for a in hintedAdmins() where !done.contains(a) && store.contact(a)?.blocked != true {
+            let hint = NodesPayload(nodes: advertisedNodes(), version: version, mailboxes: await mailbox.hints(for: a))
+            if let id = try? seal(.nodes(hint), to: a, messageId: receiptTag) { ids.append(id) }
         }
         await engine.announce(ids)
     }
@@ -751,6 +763,8 @@ public actor Messenger: MeshEngineDelegate {
             if case .multiDevice = unwrapped { return }
             content = unwrapped
         }
+        // Sammel-Ablage: Der Inhalt liegt im Blob, der mit dem Umschlag aus dem Postfach kam (Fan/Messenger+Fan.swift).
+        if case .shared(let s) = content { return try await onShared(sender, s, arrival: arrival) }
         if isMine(sender) { return }
         if let c = store.contact(sender), c.blocked {
             // Einzelnachricht: nicht quittieren – bei ihm bleibt es bei einem Haken. Alles andere still verwerfen.
@@ -811,7 +825,7 @@ public actor Messenger: MeshEngineDelegate {
         case .community(let p): try await onCommunityPayload(sender, p, arrival: arrival)
         case .feed(let p): try await onFeedPayload(sender, p, arrival: arrival)
         case .net(let p): try await onNetPayload(sender, p, arrival: arrival)
-        case .multiDevice, .unknown:
+        case .multiDevice, .shared, .unknown:
             // Wie ältere Versionen der App: unbekannte Inhalte still verwerfen – der Umschlag wird trotzdem quittiert.
             break
         }
@@ -900,7 +914,7 @@ public actor Messenger: MeshEngineDelegate {
         var out = [MailboxHint]()
         for h in hints where h.id.count == 16 && h.label.count == 16 && h.token.count == 16 {
             guard let node = NodeAddress.normalize(h.node, allowLocal: configuration.allowLocalNodes), !out.contains(where: { $0.node == node }) else { continue }
-            out.append(MailboxHint(node: node, id: h.id, label: h.label, token: h.token))
+            out.append(MailboxHint(node: node, id: h.id, label: h.label, token: h.token, shared: h.shared))
             if out.count == NodeAddress.maxPerPeer { break }
         }
         return out

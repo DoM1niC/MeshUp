@@ -148,9 +148,11 @@ extension Messenger {
         }
         store.addGroupReceipts(chat: chat, messageId: p.id, members: recipients)
         var ids = [String]()
+        // Derselbe Inhalt an mehrere: für die Sammel-Ablage merken (Fan/).
+        let fan = recipients.count >= FanPlan.minItems
         for r in recipients {
             if !g.anonymous { ids += (try? await profileIfNeeded(r)) ?? [] }
-            ids.append(try seal(.message(p), to: r, messageId: Messenger.groupEnvelopeTag(chat: chat, messageId: p.id), from: keys))
+            ids.append(try seal(.message(p), to: r, messageId: Messenger.groupEnvelopeTag(chat: chat, messageId: p.id), from: keys, fan: fan))
         }
         await engine.announce(ids)
         await refreshWanted()
@@ -185,7 +187,10 @@ extension Messenger {
         let me = selfKey(of: g)
         let recipients = only ?? store.groupMembers(groupId).map(\.key)
         var seen = Set<String>()
-        return recipients.filter { $0 != me && $0 != myKey && seen.insert($0).inserted }.compactMap { try? seal(payload, to: $0, messageId: messageId, from: keys) }
+        let targets = recipients.filter { $0 != me && $0 != myKey && seen.insert($0).inserted }
+        // Derselbe Inhalt an mehrere: für die Sammel-Ablage merken (Fan/).
+        let fan = targets.count >= FanPlan.minItems
+        return targets.compactMap { try? seal(payload, to: $0, messageId: messageId, from: keys, fan: fan) }
     }
 
     /// ID wie beim Absender: „id~absender“ ist nur die hiesige Ablage einer doppelt vergebenen ID.
@@ -301,7 +306,9 @@ extension Messenger {
             }
             if imagesFor.contains(r) { update.community = community }
             if !g.anonymous { ids += (try? await profileIfNeeded(r)) ?? [] }
-            if let e = try? seal(.group(.update(update)), to: r, messageId: nil, from: keys) { ids.append(e) }
+            // Derselbe Stand an viele: für die Sammel-Ablage merken (Fan/) – Admins und Moderatoren (Einladungsgeheimnis) und
+            // neue Mitglieder (Bilder) bekommen ihren eigenen Inhalt.
+            if let e = try? seal(.group(.update(update)), to: r, messageId: nil, from: keys, fan: members.count > 2) { ids.append(e) }
         }
         await engine.announce(ids)
         await refreshWanted()
@@ -632,7 +639,7 @@ extension Messenger {
             }
             if known.moderators.contains(r), let secret = g.inviteSecret { p.invite = Data(hex: secret) }
             if !g.anonymous { ids += (try? await profileIfNeeded(r)) ?? [] }
-            if let e = try? seal(.group(.moderation(p)), to: r, messageId: nil, from: keys) { ids.append(e) }
+            if let e = try? seal(.group(.moderation(p)), to: r, messageId: nil, from: keys, fan: known.members.count > 2) { ids.append(e) }
         }
         await engine.announce(ids)
         await refreshWanted()

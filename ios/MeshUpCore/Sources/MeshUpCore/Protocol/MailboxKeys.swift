@@ -24,10 +24,11 @@ public enum MailboxKeys {
     /// Ablage-Token zu [label] (16 Byte).
     public static func token(boxKey: Data, label: Data) -> Data { Crypto.hmacSha256(key: boxKey, tokenLabel, label).prefix(16) }
 
-    /// Hinweis für Kontakt [contact] auf das Postfach an [node].
+    /// Hinweis für Kontakt [contact] auf das Postfach an [node] – diese Version nimmt dort auch Sammel-Ablagen an (Fan/).
     public static func hint(master: Data, node: String, nodeKey: Data, contact: Data) -> MailboxHint {
         let l = label(master: master, nodeKey: nodeKey, contact: contact)
-        return MailboxHint(node: node, id: boxId(master: master, nodeKey: nodeKey), label: l, token: token(boxKey: boxKey(master: master, nodeKey: nodeKey), label: l))
+        return MailboxHint(node: node, id: boxId(master: master, nodeKey: nodeKey), label: l,
+                           token: token(boxKey: boxKey(master: master, nodeKey: nodeKey), label: l), shared: true)
     }
 }
 

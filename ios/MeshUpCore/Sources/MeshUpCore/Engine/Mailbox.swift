@@ -32,12 +32,17 @@ actor Mailbox {
     }
 
     private let master: Data
-    private let relay: RelayTransport
-    private let engine: MeshEngine
-    private let store: Store
+    let relay: RelayTransport
+    let engine: MeshEngine
+    let store: Store
     private let policy: MailboxPolicy
     private let allowLocalNodes: Bool
-    private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Mailbox")
+    let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Mailbox")
+    /// Sammel-Ablage (Fan/): Inhalte an mehrere, einmal verschlüsselt – nur im Speicher.
+    nonisolated let fans = FanStore()
+    /// Sammel-Ablage läuft gerade (Fan/Mailbox+Fan.swift) bzw. ist bald dran.
+    var fanning = false
+    var soon: Task<Void, Never>?
 
     /// Eingerichtete eigene Postfächer je Node (Schreibweise wie in den Hinweisen) – auch ohne Verbindung (für Profile).
     private var opened: [String: Opened]
@@ -46,12 +51,12 @@ actor Mailbox {
     private var fetching = Set<String>()
     /// Nodes, auf denen gerade eingerichtet wird (zwischen mbox-open und dem ersten Abholen).
     private var opening = Set<String>()
-    private var retryAt = [String: Date]()
-    private var pausedUntil = [String: Date]()
+    var retryAt = [String: Date]()
+    var pausedUntil = [String: Date]()
     private var courier: Task<Void, Never>?
 
     /// Umschlag liegt im Postfach (✓).
-    private var onDeposited: (@Sendable (String) async -> Void)?
+    var onDeposited: (@Sendable (String) async -> Void)?
     /// Eigene Postfächer haben sich geändert – Kontakte bekommen einen neuen Hinweis.
     private var onHintsChanged: (@Sendable () async -> Void)?
     /// Konten blockierter Kontakte (ihre Labels gehen beim Einrichten als gesperrt mit).
@@ -77,6 +82,8 @@ actor Mailbox {
     }
 
     private static let openedSetting = "mailbox.opened"
+    /// Was den Kontakten zuletzt gemeldet wurde (FanRules.fingerprint).
+    private static let announcedSetting = "mailbox.announced"
 
     init(master: Data, relay: RelayTransport, engine: MeshEngine, store: Store, policy: MailboxPolicy, allowLocalNodes: Bool) {
         self.master = master
@@ -145,7 +152,10 @@ actor Mailbox {
             openedWith[node] = signature
             guard reply.bool("ok") == true else {
                 log.warning("Postfach auf \(node, privacy: .public) nicht eingerichtet: \(reply.string("error") ?? "?", privacy: .public)")
-                if opened[node] != nil { save(opened.filter { $0.key != node }) }
+                if opened[node] != nil {
+                    save(opened.filter { $0.key != node })
+                    await announceIfChanged()
+                }
                 continue
             }
             let box = Opened(nodeKey: info.nodeKey.hex, id: id.hex)
@@ -154,10 +164,22 @@ actor Mailbox {
                 var next = opened
                 next[node] = box
                 save(next)
-                await onHintsChanged?()
             }
+            await announceIfChanged()
             if (reply.int("count") ?? 0) > 0 { await fetch(node) }
         }
+    }
+
+    /// Eigene Postfächer geändert (eingerichtet, anderer Node) oder seit dem Update noch nicht mit „shared“ gemeldet: Kontakte
+    /// bekommen einen neuen Hinweis – nicht bei jedem Start (Mailbox.announcements der App).
+    private func announceIfChanged() async {
+        let print = FanRules.fingerprint(opened.mapValues(\.id))
+        let announced = store.setting(Mailbox.announcedSetting)
+        guard print != announced else { return }
+        store.setSetting(Mailbox.announcedSetting, print)
+        // Noch nie etwas gemeldet und noch kein Postfach: nichts zu sagen.
+        if announced == nil && print.isEmpty { return }
+        await onHintsChanged?()
     }
 
     /// Für einen kurzen Abruf (Notification Service Extension): auf jedem verbundenen Node mit Postfach eingerichtet, und nichts
@@ -198,7 +220,9 @@ actor Mailbox {
             var ack = [String]()
             for item in items {
                 guard let id = item.string("id"), let env = item.string("env").flatMap({ Data(base64Encoded: $0) }) else { continue }
-                if await engine.receiveFromMailbox(env) != .held { ack.append(id) }
+                // Sammel-Ablage: der Blob kommt mit dem Eintrag.
+                let blob = item.string("blob").flatMap { Data(base64Encoded: $0) }
+                if await engine.receiveFromMailbox(env, blob: blob) != .held { ack.append(id) }
             }
             if !ack.isEmpty {
                 _ = await relay.mailboxCall(node, RelayMessage(["t": "mbox-ack", "ids": ack]), last: "mbox-acked")
@@ -234,7 +258,9 @@ actor Mailbox {
         guard !nodes.isEmpty else { return 0 }
         let now = Date()
         let linked = await engine.linkedKeys
-        var stored = 0
+        // Sammel-Ablagen zuerst (Fan/Mailbox+Fan.swift) – sofort, nicht erst nach einer Minute; was dort nicht ging, kommt unten
+        // einzeln dran (sofern es so weit ist).
+        var stored = await fanOut(nodes: nodes, linked: linked)
         for recipient in store.pendingRecipients(now: Store.now()) where !linked.contains(recipient) {
             guard let contact = store.contact(recipient), !contact.blocked else { continue }
             let usable = Set(nodes.keys.filter { (pausedUntil[$0] ?? .distantPast) <= now })
@@ -258,6 +284,7 @@ actor Mailbox {
                 case "stored", "duplicate":
                     store.setMailbox(e.id, reply?.bool("wake") == true ? MailboxState.deposited : MailboxState.depositedSelfWake)
                     retryAt[e.id] = nil
+                    fans.done(e.id, viaFan: false)
                     stored += 1
                     await onDeposited?(e.id)
                 case "gone", "denied":

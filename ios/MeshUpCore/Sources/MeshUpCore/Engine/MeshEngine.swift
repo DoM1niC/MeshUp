@@ -36,6 +36,8 @@ public struct EnvelopeArrival: Sendable {
     public let ack: Data?
     /// An ein eigenes Pseudonym (anonyme Gruppe, Groups/Pseudonyms.swift) statt an die Hauptidentität – sein Schlüssel (Hex).
     public var recipient: String? = nil
+    /// Sammel-Ablage: der Blob, der mit dem Umschlag aus dem Postfach kam (Payload.Shared, Fan/SharedContent.swift).
+    public var blob: Data? = nil
 }
 
 /// Was mit einem Umschlag aus dem Postfach geschieht: bestätigen (der Node löscht) oder liegen lassen ([held]).
@@ -134,6 +136,10 @@ actor MeshEngine {
     private var netFrames: (@Sendable (String, UInt8, Data) async -> Void)?
     /// Pseudonyme (anonyme Gruppen): eigene nach Empfänger-Tag, die anderer fürs Inventar, Tarnabruf (Groups/PseudonymRouting.swift).
     var pseudonyms = PseudonymRouting()
+    /// Eben per Sammel-Ablage abgelegt (Fan/FanOut.swift, FanStore.recentlyFanned): vorerst nicht über einen Tunnel am Node.
+    private var deferRemote: (@Sendable (String) -> Bool)?
+
+    func setDeferRemote(_ check: @escaping @Sendable (String) -> Bool) { deferRemote = check }
 
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
@@ -389,9 +395,11 @@ actor MeshEngine {
             let about = await delegate?.aboutFor(s.key) ?? AboutSignal(hidden: true)
             send(s, FrameType.about, about.encode())
         }
-        // 1. Was direkt an die Gegenseite adressiert ist.
+        // 1. Was direkt an die Gegenseite adressiert ist. Über den Mesh-Node nicht, was eben per Sammel-Ablage ins Postfach ging
+        //    (der Empfänger holt es gerade dort) – sonst trüge der Tunnel den ganzen Inhalt doch noch einmal.
         let now = Store.now()
-        let direct = Array(store.envelopeIds(tag: s.tag, now: now).prefix(MeshEngine.directPushLimit))
+        let deferred = s.kind.nearby ? nil : deferRemote
+        let direct = Array(store.envelopeIds(tag: s.tag, now: now).filter { deferred?($0) != true }.prefix(MeshEngine.directPushLimit))
         for id in direct { await sendEnvelope(s, id) }
         // 2. Inventar: Umschläge für andere reicht der iOS-Client nicht weiter – angeboten wird nur, was an Pseudonyme anderer geht
         //    (das Gegenüber könnte es sein, ohne dass wir es ihm ansehen), nicht in der Nähe mit den Größen davor.
@@ -597,8 +605,9 @@ actor MeshEngine {
         await handleDone(nil, MeshEngine.packDone(valid))
     }
 
-    /// Ein Umschlag aus dem Postfach eines Mesh-Nodes: wie ein direkt empfangener, nur ohne Verbindung.
-    func receiveFromMailbox(_ bytes: Data) async -> MailboxIntake {
+    /// Ein Umschlag aus dem Postfach eines Mesh-Nodes: wie ein direkt empfangener, nur ohne Verbindung. [blob] = Blob einer
+    /// Sammel-Ablage, der mit dem Eintrag kam.
+    func receiveFromMailbox(_ bytes: Data, blob: Data? = nil) async -> MailboxIntake {
         guard let envelope = try? Envelope.decode(bytes), plausible(envelope) else { return .invalid }
         let tag = envelope.tag.hex
         guard let owner = tag == myTag ? identity : pseudonyms.owner(tag) else { return .invalid }
@@ -612,6 +621,7 @@ actor MeshEngine {
         var arrival = EnvelopeArrival(envelopeId: id, via: .relay, fromSender: false, hops: envelope.hops, expiresAt: envelope.expiresAt,
                                       mailbox: true, ack: opened.ackSecret)
         if pseudonym { arrival.recipient = owner.publicKey.hex }
+        arrival.blob = blob
         do {
             try await delegate?.envelopeOpened(sender: opened.senderKey.hex, payload: opened.payload, arrival: arrival)
         } catch is EnvelopeRefused {
