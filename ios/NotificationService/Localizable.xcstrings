@@ -1,12 +1,138 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "%@ (anonym)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (anonymous)"
+          }
+        }
+      }
+    },
+    "%@ hat dich zur Gruppe „%@“ hinzugefügt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ hat dich zur Gruppe „%2$@“ hinzugefügt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added you to the group “%2$@”"
+          }
+        }
+      }
+    },
+    "Anonym" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anonymous"
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Admin konnte nicht bestätigen, dass du in der Community bist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the admin couldn't confirm you're in the community."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the invite link is invalid or has been reset."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — diese Community ist voll." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — this community is full."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — du bist in dieser Gruppe gesperrt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — you're banned from this group."
+          }
+        }
+      }
+    },
+    "Du" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "Du bist der Gruppe „%@“ beigetreten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You joined the group “%1$@”"
+          }
+        }
+      }
+    },
+    "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin didn't confirm that you were added — whoever added you is no longer a moderator of this group. You're not in the group."
+          }
+        }
+      }
+    },
+    "Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group"
+          }
+        }
+      }
+    },
     "Neue Nachricht" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "New message"
+          }
+        }
+      }
+    },
+    "dich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "you"
           }
         }
       }

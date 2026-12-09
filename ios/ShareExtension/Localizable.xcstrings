@@ -1,15 +1,292 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
-    "Abbrechen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } } } },
-    "Chats durchsuchen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Search chats" } } } },
-    "Kommentar hinzufügen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a comment" } } } },
-    "MeshUp ist noch nicht eingerichtet" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "MeshUp isn't set up yet" } } } },
-    "Noch keine Chats" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No chats yet" } } } },
-    "Öffne MeshUp einmal und richte dein Profil ein." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open MeshUp once and set up your profile." } } } },
-    "Senden" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send" } } } },
-    "Senden an" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to" } } } },
-    "Teilen mit MeshUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Share with MeshUp" } } } }
+    "%@ (anonym)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (anonymous)"
+          }
+        }
+      }
+    },
+    "%@ hat dich zur Gruppe „%@“ hinzugefügt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ hat dich zur Gruppe „%2$@“ hinzugefügt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added you to the group “%2$@”"
+          }
+        }
+      }
+    },
+    "Abbrechen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "Anonym" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anonymous"
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Admin konnte nicht bestätigen, dass du in der Community bist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the admin couldn't confirm you're in the community."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the invite link is invalid or has been reset."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — diese Community ist voll." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — this community is full."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — du bist in dieser Gruppe gesperrt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — you're banned from this group."
+          }
+        }
+      }
+    },
+    "Chats durchsuchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search chats"
+          }
+        }
+      }
+    },
+    "Du" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "Du bist der Gruppe „%@“ beigetreten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You joined the group “%1$@”"
+          }
+        }
+      }
+    },
+    "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin didn't confirm that you were added — whoever added you is no longer a moderator of this group. You're not in the group."
+          }
+        }
+      }
+    },
+    "Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group"
+          }
+        }
+      }
+    },
+    "Hoch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
+    },
+    "Kein Video" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No video"
+          }
+        }
+      }
+    },
+    "Kommentar hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a comment"
+          }
+        }
+      }
+    },
+    "MeshUp ist noch nicht eingerichtet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp isn't set up yet"
+          }
+        }
+      }
+    },
+    "Niedrig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        }
+      }
+    },
+    "Noch keine Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No chats yet"
+          }
+        }
+      }
+    },
+    "Original (als Datei)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original (as file)"
+          }
+        }
+      }
+    },
+    "Senden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        }
+      }
+    },
+    "Senden an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Teilen mit MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share with MeshUp"
+          }
+        }
+      }
+    },
+    "Video lässt sich nicht umwandeln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't convert the video"
+          }
+        }
+      }
+    },
+    "Videonotizen sind höchstens eine Minute lang" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video notes are at most one minute long"
+          }
+        }
+      }
+    },
+    "dich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "you"
+          }
+        }
+      }
+    },
+    "Öffne MeshUp einmal und richte dein Profil ein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open MeshUp once and set up your profile."
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }
