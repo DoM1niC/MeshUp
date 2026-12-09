@@ -119,6 +119,7 @@ struct ChatListView: View {
             }
             .modifier(GroupListAdditions(path: $path))
             .modifier(SocialListAdditions(path: $path))
+            .modifier(NetListAdditions(path: $path))
         }
     }
 

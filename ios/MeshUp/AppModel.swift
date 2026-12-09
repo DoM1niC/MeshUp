@@ -412,6 +412,8 @@ final class AppModel {
     func name(of key: String) -> String {
         if key == myKey { return String(localized: "Du") }
         if let member = groups.names[key] { return member }
+        // Kontakt im Netz (etwa Verfasser eines Status aus WhatsApp).
+        if key.isNetChat, let name = NetworksModel.shared.ghostNames[key] { return name }
         return chats.first { $0.contact.key == key }?.contact.displayName ?? String(key.prefix(8))
     }
 

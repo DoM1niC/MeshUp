@@ -187,7 +187,8 @@ struct ChatView: View {
                 Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
             }
             ShareOutButton(message: m)
-            if group == nil || model.groups.mayPin {
+            // Netz-Chats: Anpinnen geht nicht über die Bridge (wie die App).
+            if !chat.isNetChat && (group == nil || model.groups.mayPin) {
                 Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
                     Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
                 }

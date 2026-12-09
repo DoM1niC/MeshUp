@@ -157,6 +157,12 @@ struct StoryViewerView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(mine ? String(localized: "Mein Status") : AppModel.shared.name(of: target.author)).font(.subheadline.bold())
                     Text(Date(timeIntervalSince1970: Double(story.createdAt) / 1000), format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
+                    // Status aus einem Netz: „über WhatsApp“ bzw. eigener „In WhatsApp gepostet“.
+                    if let net = NetworksModel.shared.storyNetwork(story.id) {
+                        Text(mine ? String(localized: "In \(net) gepostet") : NetText.via(net)).font(.caption).foregroundStyle(.secondary)
+                    } else if mine, let nets = NetworksModel.shared.storySends[story.id] {
+                        Text("Auch auf \(nets.formatted(.list(type: .and)))").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 menu(story)
@@ -178,7 +184,10 @@ struct StoryViewerView: View {
         .accessibilityLabel("Menü")
         .accessibilityIdentifier("story.menu")
         .confirmationDialog("Status", isPresented: $showMenu) {
-            Button("In Chat teilen") { showShare = true }
+            // Status aus einem Netz lassen sich nicht in MeshUp-Chats teilen (die Empfänger haben ihn nicht).
+            if !target.author.isNetChat && NetworksModel.shared.storyLinks[story.id] == nil {
+                Button("In Chat teilen") { showShare = true }
+            }
             // Speichern nur, wenn der Verfasser es erlaubt (noSave) – eigene immer.
             if story.kind == StoryKind.image && (mine || !story.noSave), let image {
                 Button("Speichern") {
@@ -190,8 +199,19 @@ struct StoryViewerView: View {
                 Button("Löschen", role: .destructive) { confirmDelete = true }
             } else {
                 Button("Chat öffnen") {
-                    AppModel.shared.pendingChat = target.author
-                    StatusModel.shared.tab = .chats
+                    let author = target.author
+                    if author.isNetChat {
+                        // Kontakt im Netz: sein Einzelchat dort (legt die Bridge notfalls an).
+                        Task {
+                            if let chat = await NetworksModel.shared.directChat(with: author) {
+                                AppModel.shared.pendingChat = chat
+                                StatusModel.shared.tab = .chats
+                            }
+                        }
+                    } else {
+                        AppModel.shared.pendingChat = author
+                        StatusModel.shared.tab = .chats
+                    }
                     dismiss()
                 }
                 Button(status.muted.contains(target.author) ? "Stummschaltung aufheben" : "Stummschalten") { confirmMute = true }
@@ -224,15 +244,8 @@ struct StoryViewerView: View {
                         .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
                         .accessibilityIdentifier("story.reply")
                     if reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            let now = !liked
-                            liked = now
-                            Task { await status.setLiked(story.id, now) }
-                        } label: {
-                            Image(systemName: liked ? "heart.fill" : "heart").font(.title2).foregroundStyle(liked ? .red : .white)
-                        }
-                        .accessibilityLabel(liked ? "Geliket" : "Gefällt mir")
-                        .accessibilityIdentifier("story.like")
+                        // Status aus einem Netz kennen keine Likes.
+                        if !target.author.isNetChat { likeButton(story) }
                     } else {
                         Button { send(reply, story) } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
                             .accessibilityLabel("Senden")
@@ -243,6 +256,18 @@ struct StoryViewerView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
+    }
+
+    private func likeButton(_ story: Story) -> some View {
+        Button {
+            let now = !liked
+            liked = now
+            Task { await status.setLiked(story.id, now) }
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart").font(.title2).foregroundStyle(liked ? .red : .white)
+        }
+        .accessibilityLabel(liked ? "Geliket" : "Gefällt mir")
+        .accessibilityIdentifier("story.like")
     }
 
     // ---------------------------------------------------------------- Ablauf

@@ -25,6 +25,24 @@ final class NetworksModel {
     private(set) var openMayWrite = true
     /// Einladungen und Sendefehler der Nachrichten im offenen Chat.
     private(set) var openExtras = NetMessageExtras()
+    /// Namen der Kontakte im Netz, die gerade Status haben (x:-ID → Name).
+    private(set) var ghostNames: [String: String] = [:]
+    /// Status aus Netzen (Status-ID → Bridge, Netz, Ereignis).
+    private(set) var storyLinks: [String: NetStoryLink] = [:]
+    /// Medien, die die Bridge nicht holen konnte (Datei-ID → Fehler).
+    private(set) var mediaProblems: [String: NetError] = [:]
+    /// Ziele für eigene Status im Netz (meist keins oder WhatsApp über die eigene Bridge).
+    private(set) var statusTargets: [NetStatusTarget] = []
+    /// Eigene Status, die auch ins Netz gingen (Status-ID → Netze).
+    private(set) var storySends: [String: [String]] = [:]
+    /// Hinweise zu eigenen Status im Netz, die der Status-Tab noch zeigen muss.
+    var statusProblems: [NetStatusProblem] = []
+    /// „Status standardmäßig auch an WhatsApp“: Stellung des Schalters in neuen Status.
+    var statusDefault = UserDefaults.standard.bool(forKey: NetworksModel.statusDefaultKey) {
+        didSet { UserDefaults.standard.set(statusDefault, forKey: NetworksModel.statusDefaultKey) }
+    }
+
+    private static let statusDefaultKey = "net.statusDefault"
 
     /// Kopplungslink aus einem Link (meshup://bridge?…) – wartet auf Bestätigung.
     var incomingLink: String?
@@ -49,6 +67,7 @@ final class NetworksModel {
             _ = AppModel.shared.chats
             _ = AppModel.shared.messages
             _ = AppModel.shared.openChat
+            _ = StatusModel.shared.stories
         } onChange: {
             Task { @MainActor in
                 NetworksModel.shared.scheduleRefresh()
@@ -85,6 +104,19 @@ final class NetworksModel {
         if self.sync != sync { self.sync = sync }
         let chats = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         if self.chats != chats { self.chats = chats }
+        let authors = Set(StatusModel.shared.stories.map(\.author).filter(\.isNetChat))
+        let names = authors.isEmpty ? [:] : await m.netGhostNames(authors)
+        if ghostNames != names { ghostNames = names }
+        let links = bridges.isEmpty ? [:] : await m.netStoryLinks()
+        if storyLinks != links { storyLinks = links }
+        let problems = bridges.isEmpty ? [:] : await m.netMediaProblems()
+        if mediaProblems != problems { mediaProblems = problems }
+        let targets = bridges.isEmpty ? [] : await m.netStatusTargets()
+        if statusTargets != targets { statusTargets = targets }
+        let sends = bridges.isEmpty ? [:] : await m.netStorySendNetworks()
+        if storySends != sends { storySends = sends }
+        let statusNotes = await m.takeNetStatusProblems()
+        if !statusNotes.isEmpty { statusProblems += statusNotes }
         await refreshOpen(m)
     }
 
@@ -232,4 +264,87 @@ final class NetworksModel {
     func requestBackfill(_ chat: String) async {
         await AppModel.shared.messenger?.requestNetBackfill(chat)
     }
+
+    // ---------------------------------------------------------------- Status, Medien, Neuer Chat, Communitys
+
+    /// Netz eines Status („WhatsApp“); nil = MeshUp-Status.
+    func storyNetwork(_ storyId: String) -> String? {
+        storyLinks[storyId].map { NetText.networkName($0.network, bridge: bridge($0.bridge)) }
+    }
+
+    /// Name der Ziele für eigene Status („WhatsApp“); nil = keins.
+    var statusTargetName: String? {
+        var names = [String]()
+        for t in statusTargets where !names.contains(t.name) { names.append(t.name) }
+        return names.isEmpty ? nil : names.formatted(.list(type: .and))
+    }
+
+    /// Eigenen Status auch ins Netz (nach dem Posten in MeshUp, ohne darauf zu warten).
+    func postStory(_ id: String) async {
+        guard let m = AppModel.shared.messenger else { return }
+        await m.postNetStory(id)
+        await refresh()
+    }
+
+    /// Text eines Hinweises zu einem eigenen Status im Netz.
+    static func statusProblemText(_ p: NetStatusProblem) -> String {
+        p.delete ? String(localized: "Nicht in \(p.target) gelöscht (\(NetText.errorText(p.error))) – der Status bleibt dort.")
+            : String(localized: "Status nicht an \(p.target) gesendet: \(NetText.errorText(p.error))")
+    }
+
+    /// Netz eines Kontakts im Netz („x:<bridge8>:<netz>:<nutzer>“); nil = keins bekannt.
+    func networkName(ofGhost id: String) -> String? {
+        guard id.isNetChat else { return nil }
+        let parts = id.split(separator: ":")
+        guard parts.count >= 3, let b = bridges.first(where: { NetIds.bridgeTag($0.key) == String(parts[1]) }) else { return nil }
+        return NetText.networkName(String(parts[2]), bridge: b)
+    }
+
+    /// Einzelchat im Netz mit einem Kontakt (für „Chat öffnen“ im Status-Betrachter) – vorhanden oder neu angelegt.
+    func directChat(with ghost: String) async -> String? {
+        await AppModel.shared.messenger?.netDirectChat(with: ghost)
+    }
+
+    /// „Beim Handy nachfordern“; liefert einen Fehlersatz oder nil.
+    func requestMedia(_ fileId: String) async -> String? {
+        guard let m = AppModel.shared.messenger else { return nil }
+        let error = await m.requestNetMedia(fileId: fileId)
+        await refresh()
+        return error.map { NetText.mediaError($0) }
+    }
+
+    /// Ziele für „Neuer Chat“: je gekoppelter Bridge die Netze mit einem nicht abgemeldeten Konto.
+    var targets: [NetTarget] {
+        var out = [NetTarget]()
+        for b in bridges where b.paired {
+            var seen = Set<String>()
+            for l in logins[b.key] ?? [] where !NetText.needsReconnect(NetText.state(l)) && seen.insert(l.network).inserted {
+                out.append(NetTarget(bridge: b.key, network: l.network, name: NetText.networkName(l.network, bridge: b)))
+            }
+        }
+        return out
+    }
+
+    /// Communitys aus den Netzen (Spaces) mit ihren Gruppen – ohne gesperrte Chats.
+    var communities: [NetCommunityBlock] {
+        guard chats.values.contains(where: { $0.kind == NetCommunityRules.kindSpace }) else { return [] }
+        var activity = [String: Int64]()
+        for c in AppModel.shared.chats where c.id.isNetChat { activity[c.id] = c.last?.receivedAt ?? c.contact.createdAt }
+        let visible = chats.values.filter { !AccountModel.shared.isLocked($0.id) }
+        return NetCommunityRules.overview(Array(visible), activity: activity)
+    }
+
+    /// Ungelesene Chats einer Community.
+    func unread(_ block: NetCommunityBlock) -> Int {
+        let ids = Set(([block.announcements].compactMap { $0 } + block.groups).map(\.id))
+        return AppModel.shared.chats.filter { ids.contains($0.id) && $0.unread > 0 }.count
+    }
+}
+
+/// Ein Netz einer Bridge, in dem ein neuer Chat beginnen kann.
+struct NetTarget: Hashable, Identifiable {
+    let bridge: String
+    let network: String
+    let name: String
+    var id: String { bridge + "|" + network }
 }

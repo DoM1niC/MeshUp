@@ -101,6 +101,27 @@ enum NetText {
         }
     }
 
+    /// Medium nicht geladen (Networks.mediaErrorText der App).
+    static func mediaError(_ e: NetError?) -> String {
+        switch e?.code {
+        case "media_expired": return String(localized: "Nicht mehr auf dem Server des Netzes")
+        case "not_logged_in": return errorText(code: "not_logged_in")
+        case nil, "network_error", "timeout": return String(localized: "Bridge gerade nicht erreichbar")
+        default:
+            if let message = e?.message?.nilIfBlank { return String(localized: "Nicht geladen: \(message)") }
+            return String(localized: "Bridge gerade nicht erreichbar")
+        }
+    }
+
+    /// Fehler bei „Neuer Chat“ (create_dm): unbekannte Nummer, keine Antwort, sonst wie üblich.
+    static func startError(_ e: NetError, network: String) -> String {
+        switch e.code {
+        case "bad_request", "not_found": return String(localized: "Diese Nummer ist nicht im Netz")
+        case "timeout": return String(localized: "\(network)-Bridge antwortet nicht")
+        default: return errorText(e)
+        }
+    }
+
     /// Fehler beim Blockieren (NetBlock der App).
     static func blockError(_ e: NetError, network: String) -> String {
         switch e.code {

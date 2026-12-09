@@ -79,7 +79,8 @@ extension Messenger {
 
     /// Kontakte, von denen wir gerade eine Datei laden – zu ihnen fragt der Node einen Tunnel an (wie für Wartendes).
     func fileSources() async -> Set<String> {
-        await self.files.chatsWithWantedFiles()
+        // Netz-Chats laden von ihrer Bridge (Networks/).
+        Set(await self.files.chatsWithWantedFiles().map { netFileSource($0) ?? $0 })
     }
 
     // ---------------------------------------------------------------- Inhalte des Bereichs
@@ -124,7 +125,8 @@ extension Messenger {
 
     /// Medienfelder einer empfangenen Nachricht prüfen (IncomingHandler.onMessage): Einmal-Medium auspacken, Datei-Angebote
     /// übernehmen, Karten, Sticker, Standort, Album … nil = Nachricht verwerfen (ungültiges Angebot, Einmal-Medium ohne genau ein Medium).
-    func incomingMedia(_ sender: String, _ raw: MessagePayload, now: Int64) async -> IncomingMedia? {
+    /// [verifyByKey] und [autoDownload]: Netz-Chats (Angebote der eigenen Bridge ohne Prüfsummen, Verlauf lädt nie von selbst).
+    func incomingMedia(_ sender: String, _ raw: MessagePayload, now: Int64, verifyByKey: Bool = false, autoDownload: Bool? = nil) async -> IncomingMedia? {
         var result = IncomingMedia()
         var media = MessageMedia()
         var m = raw
@@ -158,8 +160,9 @@ extension Messenger {
         // Datei-Angebot übernehmen; ungültig = verwerfen (wie die App).
         var fileId: String?
         if let offer = m.file {
-            let auto = offer.size <= FileTransfers.autoDownloadBytes
-            guard let id = await self.files.registerIncoming(offer, chat: sender, messageId: m.id, autoDownload: auto) else { return nil }
+            let auto = (autoDownload ?? true) && offer.size <= FileTransfers.autoDownloadBytes
+            guard let id = await self.files.registerIncoming(offer, chat: sender, messageId: m.id, autoDownload: auto,
+                                                             verifyByKey: verifyByKey && offer.hashes.isEmpty) else { return nil }
             fileId = id
         }
         let voice = m.audio.map { $0.count <= VoiceAudio.maxInlineBytes } ?? false

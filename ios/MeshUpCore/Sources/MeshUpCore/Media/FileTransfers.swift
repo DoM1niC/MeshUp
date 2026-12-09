@@ -163,16 +163,20 @@ actor FileTransfers {
     // ---------------------------------------------------------------- Empfangen
 
     /// Manifest aus einer Nachricht übernehmen (registerIncoming); nil = ungültig bzw. dieselbe ID mit anderem Inhalt.
-    func registerIncoming(_ offer: FileOffer, chat: String, messageId: String, autoDownload: Bool) -> String? {
+    /// [verifyByKey]: Das Angebot darf ohne Block-Prüfsummen kommen – nur von der eigenen Bridge (Netz-Chats), die ein Medium erst
+    /// holt, wenn es jemand annimmt. Jeder Block wird dann über den AEAD-Tag geprüft (den Schlüssel kennt nur, wer das Manifest hat).
+    func registerIncoming(_ offer: FileOffer, chat: String, messageId: String, autoDownload: Bool, verifyByKey: Bool = false) -> String? {
         guard offer.fileId.count == 16, offer.key.count == 32 else { return nil }
         guard offer.size > 0, offer.size <= FileTransfers.maxSize else { return nil }
         guard (FileCrypto.minChunk...FileCrypto.maxChunk).contains(offer.chunkSize) else { return nil }
         let count = FileCrypto.chunkCount(size: offer.size, chunkSize: offer.chunkSize)
-        // Ohne Prüfsummen nur von der eigenen Bridge – die hat der iOS-Client nicht.
-        guard offer.hashes.count == count * 32 else { return nil }
+        let byKey = verifyByKey && offer.hashes.isEmpty
+        guard offer.hashes.count == count * 32 || byKey else { return nil }
         let id = offer.idHex
         if let existing = store.file(id) {
-            return existing.key == offer.key && existing.hashes == offer.hashes && existing.size == offer.size ? id : nil
+            // Ohne Prüfsummen: dieselbe Datei, auch wenn sie hier schon nachgerechnet sind.
+            let same = existing.key == offer.key && existing.size == offer.size && (existing.hashes == offer.hashes || byKey)
+            return same ? id : nil
         }
         let row = Store.FileRow(fileId: id, chat: chat, messageId: messageId, name: FileCrypto.sanitizeName(offer.name), mime: FileTransfers.cleanMime(offer.mime),
                                 size: offer.size, chunkSize: offer.chunkSize, chunkCount: count, key: offer.key, hashes: offer.hashes, have: Data(),
@@ -307,8 +311,7 @@ actor FileTransfers {
         guard let a = load(id) else { return }
         inflight[id]?[index] = nil
         guard index >= 0, index < a.meta.chunkCount, !a.have[index], enc.count == a.plainLength(index) + FileCrypto.tagSize else { return }
-        let expected = a.meta.hashes.subdata(in: a.meta.hashes.startIndex + index * 32 ..< a.meta.hashes.startIndex + index * 32 + 32)
-        guard Crypto.sha256(enc) == expected else {
+        guard chunkValid(a, index, enc) else {
             log.warning("Falscher Block \(index) von \(String(peer.prefix(8)), privacy: .public)")
             return
         }
@@ -329,8 +332,30 @@ actor FileTransfers {
         wake()
     }
 
+    /// Block prüfen: mit der Prüfsumme aus dem Manifest – oder, bei Angeboten der eigenen Bridge ohne Prüfsummen, indem er sich mit
+    /// dem Schlüssel entschlüsseln lässt (ChaCha20-Poly1305: der Tag scheitert bei jeder Änderung).
+    private func chunkValid(_ a: Active, _ index: Int, _ enc: Data) -> Bool {
+        if a.meta.hashes.isEmpty {
+            return (try? FileCrypto.open(key: a.meta.key, fileId: a.fileIdBytes, index: index, sealed: enc)) != nil
+        }
+        let expected = a.meta.hashes.subdata(in: a.meta.hashes.startIndex + index * 32 ..< a.meta.hashes.startIndex + index * 32 + 32)
+        return Crypto.sha256(enc) == expected
+    }
+
+    /// Datei ohne Prüfsummen ist ganz da: sie aus den gespeicherten Blöcken nachrechnen (Weiterleiten, erneut Senden).
+    private func fillHashes(_ a: Active) {
+        var hashes = Data(capacity: a.meta.chunkCount * 32)
+        for i in 0..<a.meta.chunkCount {
+            guard let enc = readEncrypted(a, i) else { return }
+            hashes.append(Crypto.sha256(enc))
+        }
+        a.meta.hashes = hashes
+        store.setFileHashes(a.meta.fileId, hashes)
+    }
+
     /// Alle Blöcke da: entschlüsseln (außerhalb des Actors), Stand schreiben, Interessierten melden.
     private func finish(_ a: Active) async {
+        if a.meta.hashes.isEmpty { fillHashes(a) }
         let meta = a.meta
         let part = partURL(meta.fileId)
         let target = plainURL(fileId: meta.fileId, name: meta.name)
