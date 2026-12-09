@@ -284,6 +284,8 @@ public final class Store: @unchecked Sendable {
         m.storyId = r.text("story_id")
         m.sharedStory = r.bool("shared_story")
         m.media = Store.decodeMedia(r.text("media"))
+        m.sender = r.text("sender")
+        m.mentions = json(r.text("mentions")) ?? []
         return m
     }
 

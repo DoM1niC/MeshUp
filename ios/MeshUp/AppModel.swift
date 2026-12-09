@@ -41,6 +41,8 @@ final class AppModel {
     var incomingCard: ContactCard?
     /// Chat aus einer angetippten Benachrichtigung – die Chatliste öffnet ihn.
     var pendingChat: String?
+    /// Offene Gruppe und Gruppenlink, der auf Bestätigung wartet (AppModel+Groups.swift).
+    let groups = GroupUIState()
     /// App-Sperre (Face ID, Touch ID bzw. Gerätecode) – wie die App-Sperre der Android-App (lock/).
     var appLock: Bool {
         get { defaults.bool(forKey: "appLock") }
@@ -200,6 +202,7 @@ final class AppModel {
         openContact = await m.contact(chat)
         openSettings = await m.chatSettings(chat)
         openScheduled = await m.scheduled(chat: chat)
+        await refreshOpenGroup()
     }
 
     // ---------------------------------------------------------------- Benachrichtigungen und Push
@@ -384,6 +387,7 @@ final class AppModel {
 
     func name(of key: String) -> String {
         if key == myKey { return String(localized: "Du") }
+        if let member = groups.names[key] { return member }
         return chats.first { $0.contact.key == key }?.contact.displayName ?? String(key.prefix(8))
     }
 

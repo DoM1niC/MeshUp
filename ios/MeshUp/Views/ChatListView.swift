@@ -104,6 +104,7 @@ struct ChatListView: View {
                     if let chat { path = [chat] }
                 }
             }
+            .modifier(GroupListAdditions(path: $path))
         }
     }
 
@@ -134,7 +135,11 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: StatusModel.shared.ring(for: chat.contact.key))
+            if let g = chat.group {
+                GroupAvatarView(id: g.id, name: g.name, hash: g.avatarHash)
+            } else {
+                AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: StatusModel.shared.ring(for: chat.contact.key))
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(chat.contact.displayName)
@@ -161,8 +166,8 @@ struct ChatRow: View {
                     } else if !chat.settings.draft.isEmpty {
                         Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
                     } else if let last = chat.last {
-                        if last.outgoing { StatusTicks(status: last.status) }
-                        Text(MessageText.preview(last))
+                        if last.outgoing && last.kind != .system { StatusTicks(status: last.status) }
+                        Text(GroupNoteText.preview(chat, last))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if !chat.contact.saved {
@@ -260,7 +265,9 @@ enum MessageText {
         if let media = m.media?.preview(text: m.text, outgoing: m.outgoing) { return media }
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {
-        case .system: return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
+        case .system:
+            if let note = GroupNoteText.text(m.text) { return note }
+            return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
         case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
         case .text: return m.text
         }

@@ -106,6 +106,9 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public var sharedStory = false
     /// Sprachnachricht, Datei, Standort, Album, Karte, Sticker … (Media/MessageMedia.swift); nil = keine.
     public var media: MessageMedia?
+    /// Gruppen: Absender (Schlüssel) einer fremden Nachricht und Erwähnungen „@Name“ im Text (Groups/).
+    public var sender: String?
+    public var mentions: [Mention] = []
 
     public struct Reaction: Codable, Equatable, Sendable {
         public var emoji: String
@@ -171,6 +174,8 @@ public struct ChatSummary: Sendable, Equatable, Identifiable {
     public var last: ChatMessage?
     public var unread: Int
     public var settings = ChatSettings()
+    /// Gruppen-Chat (Groups/): [contact] ist dann nur eine Attrappe mit Gruppen-ID und -Namen.
+    public var group: GroupInfo?
     public var id: String { contact.key }
 }
 

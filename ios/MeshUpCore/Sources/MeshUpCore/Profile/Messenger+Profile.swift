@@ -91,7 +91,7 @@ extension Messenger {
     /// sie per ABOUT. Die Prüfsummen der Bilder außer bei „Niemand“: Dann fehlen sie, und Gegenstellen löschen ein altes Bild
     /// schon beim Verbinden; bei „Meine Kontakte“ fragen sie nach und bekommen es nur, wenn sie dürfen.
     func profileHello() -> Hello {
-        var hello = Hello(name: profileName, relay: false)
+        var hello = Hello(name: profileName, relay: false, features: Messenger.helloFeatures)
         if aboutVisibility == .everyone {
             hello.about = profileAbout
         } else {
