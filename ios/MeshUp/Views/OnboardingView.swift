@@ -5,6 +5,7 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
     @State private var busy = false
+    @State private var restoring = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -48,8 +49,13 @@ struct OnboardingView: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("onboarding.start")
             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+            // Konto und Daten: Backup von iPhone oder Android (Account/BackupViews.swift).
+            Button("Backup wiederherstellen") { restoring = true }
+                .accessibilityIdentifier("onboarding.restore")
+                .disabled(busy)
         }
         .padding(24)
+        .sheet(isPresented: $restoring) { RestoreBackupView() }
         .onAppear { focused = true }
     }
 

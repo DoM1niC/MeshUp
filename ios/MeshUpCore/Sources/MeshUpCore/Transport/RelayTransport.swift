@@ -267,7 +267,8 @@ actor RelayTransport {
             // Abholen in einer eigenen Aufgabe: Es wartet auf Antworten, die erst diese Schleife liest.
             let name = key(of: node)
             Task { [weak self] in await self?.mailboxNews(name) }
-        case "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored":
+        // dir-*: Antworten des Verzeichnisses (Discovery/Messenger+Discovery.swift) über denselben Aufruf.
+        case "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "dir-registered", "dir-removed", "dir-result":
             guard let ref = m.ref, var call = l.calls[ref] else { return }
             call.items.append(m)
             if m.type == call.last {

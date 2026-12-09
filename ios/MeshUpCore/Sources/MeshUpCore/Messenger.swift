@@ -159,6 +159,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Die App geht in den Hintergrund: alles Wartende ins Postfach, dann ruhen (iOS hält Verbindungen nicht offen).
     public func willSleep() async -> Int {
+        noteActive()
         foreground = false
         await engine.broadcastPresence()
         return await mailbox.deposit(beforeSleep: true)
@@ -549,6 +550,8 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     public func sendTyping(to chat: String, typing: Bool) async {
+        // Tipp-Anzeige abgeschaltet (Privacy/Messenger+Privacy.swift): nichts senden.
+        guard sendsTyping else { return }
         await engine.sendTyping(to: chat, typing: typing)
     }
 
@@ -556,6 +559,8 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]).
     func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+        // Lesebestätigungen aus: Bestätigungen gar nicht erst versiegeln (Privacy/Messenger+Privacy.swift).
+        try checkPrivacy(payload)
         guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
         let now = Store.now()
         let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
@@ -659,9 +664,8 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func presence(for key: String) async -> PresenceSignal? {
-        // Annahme: „Zuletzt online“ teilt der MVP nicht (lastActiveAgoMs fehlt = verborgen, wie in PresenceSignal beschrieben) –
-        // nur, ob die App gerade offen ist.
-        PresenceSignal(active: foreground)
+        // „Online“ und „zuletzt online“ nach Datenschutz (Privacy/Messenger+Privacy.swift).
+        privacyPresence(for: key)
     }
 
     func peerPresence(_ key: String, _ signal: PresenceSignal) async {
@@ -720,6 +724,8 @@ public actor Messenger: MeshEngineDelegate {
         switch content {
         case .message(let m): await onMessage(sender, m, arrival: arrival)
         case .readReceipt(let ids, _):
+            // Wer selbst keine Lesebestätigungen sendet, sieht auch keine (Privacy/).
+            guard acceptsReceipts else { return }
             if store.markReadByPeer(chat: sender, ids: Array(ids.prefix(500))) { emit(.changed(chat: sender)) }
         case .profile(let p): onProfile(sender, p)
         case .nodes(let n): onNodes(sender, n)

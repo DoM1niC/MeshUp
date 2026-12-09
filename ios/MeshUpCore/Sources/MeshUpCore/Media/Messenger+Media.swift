@@ -89,7 +89,9 @@ extension Messenger {
         let now = Store.now()
         switch payload {
         case .opened(let ids, _):
-            // Gegenüber hat eigene Sprachnachrichten abgespielt bzw. Einmal-Medien geöffnet.
+            // Gegenüber hat eigene Sprachnachrichten abgespielt bzw. Einmal-Medien geöffnet – sichtbar nur mit eigenen
+            // Lesebestätigungen (Privacy/, wie IncomingHandler.onOpened).
+            guard acceptsReceipts else { return }
             var changed = false
             for id in ids.prefix(500) {
                 guard let m = store.message(id, chat: sender), m.outgoing, m.media?.voice != nil || m.media?.viewOnce != nil else { continue }
@@ -329,6 +331,8 @@ extension Messenger {
 
     /// „Nimmt Sprachnachricht auf …“ an [chat] (TypingSignal mit recording) bzw. beendet.
     public func sendRecording(to chat: String, recording: Bool) async {
+        // Tipp-Anzeige abgeschaltet (Privacy/): auch kein „nimmt auf …“.
+        guard sendsTyping else { return }
         await engine.sendFrame(to: chat, FrameType.typing, TypingSignal(typing: recording, recording: recording).encode())
     }
 }

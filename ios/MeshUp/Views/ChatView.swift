@@ -96,6 +96,8 @@ struct ChatView: View {
                                     TypingLabel(chat: chat)
                                 } else if model.isOnline(chat) {
                                     Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                                } else if let seen = AccountModel.shared.lastSeenText(contact) {
+                                    Text(seen).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }
                         }
@@ -120,6 +122,7 @@ struct ChatView: View {
         .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
             Button("Verlassen", role: .destructive) { Task { await model.leaveGroup(chat) } }
         }
+        .accountChat(chat)
         .confirmationDialog("Kontakt blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Blockieren", role: .destructive) {
                 Task {
@@ -209,6 +212,7 @@ struct ChatView: View {
             Button { Task { await model.updateChat(chat) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
                 Label(model.openSettings.muted ? "Stumm aus" : "Stummschalten", systemImage: "bell.slash")
             }
+            AccountChatMenuItems(chat: chat)
             if let g = group {
                 if g.active {
                     Button(role: .destructive) { confirmLeaveGroup = true } label: { Label("Gruppe verlassen", systemImage: "rectangle.portrait.and.arrow.right") }
@@ -518,6 +522,7 @@ struct MessageImage: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var image: UIImage?
+    @State private var missing = false
     @State private var full = false
 
     var body: some View {
@@ -525,6 +530,9 @@ struct MessageImage: View {
         Group {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
+            } else if missing {
+                // Auf diesem Gerät gelöscht (Account/StorageView.swift).
+                Rectangle().fill(Color(.tertiarySystemFill)).overlay(Label("Foto gelöscht", systemImage: "photo").font(.caption).foregroundStyle(.secondary))
             } else {
                 Rectangle().fill(Color(.tertiarySystemFill)).overlay(ProgressView())
             }
@@ -535,7 +543,7 @@ struct MessageImage: View {
         .onTapGesture { if image != nil { full = true } }
         .accessibilityLabel("Foto")
         .task(id: message.id) {
-            if let data = await model.imageData(message) { image = UIImage(data: data) }
+            if let data = await model.imageData(message) { image = UIImage(data: data) } else { missing = true }
         }
         .fullScreenCover(isPresented: $full) {
             ZStack(alignment: .topTrailing) {

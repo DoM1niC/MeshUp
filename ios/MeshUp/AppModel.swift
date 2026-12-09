@@ -141,6 +141,16 @@ final class AppModel {
         }
     }
 
+    /// Konto und Daten (Account/BackupViews.swift): wo Datenbank und Schlüssel liegen – für Backup und Wiederherstellen.
+    var accountStorage: (databasePath: String, secrets: SecretStore) { (databaseURL.path, secrets) }
+
+    /// Nach dem Wiederherstellen eines Backups in der Einrichtung: neu laden.
+    func reloadAfterRestore() async {
+        guard messenger == nil else { return }
+        phase = .loading
+        await load()
+    }
+
     private func attach(_ m: Messenger) async {
         messenger = m
         myKey = m.myKey
@@ -165,6 +175,7 @@ final class AppModel {
             if chat == nil || chat == openChat { await refreshOpenChat() }
             await ProfileModel.shared.refresh()
             await StatusModel.shared.refresh()
+            await AccountModel.shared.refresh()
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
@@ -189,6 +200,7 @@ final class AppModel {
         await refreshOpenChat()
         await ProfileModel.shared.refresh()
         await StatusModel.shared.refresh()
+        await AccountModel.shared.refresh()
     }
 
     private func refreshChats() async {
@@ -236,6 +248,8 @@ final class AppModel {
             content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
             content.categoryIdentifier = AppDelegate.messageCategory
             content.userInfo = ["chat": chat]
+            // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift).
+            AccountModel.shared.protect(content, chat: chat)
         }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: content, trigger: nil))
     }
@@ -269,6 +283,7 @@ final class AppModel {
     /// Vordergrund: Verbindungen und Postfach; Hintergrund: Wartendes ins Postfach, solange iOS die App noch lässt.
     func scenePhaseChanged(active: Bool) async {
         if !active && appLock { locked = true }
+        AccountModel.shared.sceneChanged(active: active)
         if active && locked { await unlock() }
         guard let m = messenger else { return }
         if active {

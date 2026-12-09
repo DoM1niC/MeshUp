@@ -37,6 +37,11 @@ enum Repo {
     static var groupVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-groups.json") }
     }
+
+    /// Konto und Daten (IosAccountVectorsTest.kt): Chat-Sperre, Export, Backup, Kontakte finden, Mehrgeräte-Inhalte.
+    static var accountVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-account.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {

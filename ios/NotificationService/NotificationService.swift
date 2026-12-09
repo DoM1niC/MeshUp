@@ -87,7 +87,9 @@ enum NotificationFetch {
         // Ereignisse, die noch unterwegs sind, abwarten; dann endet die Schleife mit dem Abbruch.
         try? await Task.sleep(nanoseconds: 200_000_000)
         collector.cancel()
-        return await collector.value
+        // Gesperrte Chats: weder Absender noch Inhalt (Privacy/ChatLock.swift).
+        let locked = await messenger.lockedChats()
+        return await collector.value.map { locked.contains($0.chat) ? Item(chat: $0.chat, messageId: $0.messageId, sender: "MeshUp", preview: "") : $0 }
     }
 
     static func fill(_ content: UNMutableNotificationContent, with item: Item) {
