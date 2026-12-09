@@ -113,6 +113,13 @@ final class TallyMessengerTests: XCTestCase {
         XCTAssertEqual(vicePending, 0, "nur der Verfasser verteilt")
         await boss.core.flushTallies()
         XCTAssertEqual(waiting(boss, to: all), Set(members.map(\.key)))
+        // Ab zwei Empfängern per Sammel-Ablage: je Stand ein Blob, je Mitglied ein Verweis.
+        let fans = await boss.core.mailbox.fans
+        let sealed = boss.core.store.testEnvelopes(recipients: members.map(\.key))
+        XCTAssertEqual(sealed.count, 6)
+        let refs = sealed.compactMap { fans.ref($0.id) }
+        XCTAssertEqual(refs.count, 6)
+        XCTAssertEqual(Set(refs.map(\.content)).count, 2)
         log.removeAll()
         try await settle(all)
         let tallies = log.compactMap { s -> (String, Tally)? in if case .community(.tally(let t)) = s.payload { return (s.recipient, t) } else { return nil } }

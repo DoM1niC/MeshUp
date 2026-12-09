@@ -27,7 +27,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne Gruppenanrufe) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Sammel-Ablage (`FEATURE_SHARED_CONTENT`): was an mehrere geht (Gruppen- und Ankündigungsnachrichten, Steuerinhalte in Gruppen, Gruppen- und Community-Stände), liegt einmal als Blob am Node, je Empfänger ein kleiner Verweis (`mbox-fan`); Empfang mit Blob, Zustellweg und Quittung für den ersetzten Umschlag | fertig (ohne Feed und Status; nur im Speicher) | Vektoren der App und des Nodes, Regeltests der App, mehrere Kerne, Ende-zu-Ende gegen Node und JS |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
-| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
+| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“) | fertig (ohne Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
 | Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
@@ -107,10 +107,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
-| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 12192}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – `FEATURE_NETWORKS` (32) und `FEATURE_NET_BATCH` (128) (net-* der eigenen Bridge, gebündelte Schnappschüsse), `FEATURE_GROUP_SIGNATURES` (256), `FEATURE_COMMUNITIES` (512), `FEATURE_COMMUNITY_INVITES` (1024), `FEATURE_SHARED_CONTENT` (2048, Sammel-Ablage) und `FEATURE_FEEDS` (8192); `FEATURE_ANNOUNCE_TALLY` (4096) nicht, `tally` verwirft iOS still. Sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Die Merkmale der Gegenstellen merkt sich der Kern (`peerFeatures`). Über WLAN, Bluetooth (L2CAP) und Mesh-Node gleich |
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 16288}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – `FEATURE_NETWORKS` (32) und `FEATURE_NET_BATCH` (128) (net-* der eigenen Bridge, gebündelte Schnappschüsse), `FEATURE_GROUP_SIGNATURES` (256), `FEATURE_COMMUNITIES` (512), `FEATURE_COMMUNITY_INVITES` (1024), `FEATURE_SHARED_CONTENT` (2048, Sammel-Ablage), `FEATURE_ANNOUNCE_TALLY` (4096, Reaktionen und Stimmen in Ankündigungsgruppen nur an die Admins) und `FEATURE_FEEDS` (8192). Sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Die Merkmale der Gegenstellen merkt sich der Kern (`peerFeatures`). Über WLAN, Bluetooth (L2CAP) und Mesh-Node gleich |
 | Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING, Datei-Frames 0x50–0x53, Frames der eigenen Bridge 0x32–0x34; ABOUT als Antwortender (je nach Sichtbarkeit); Anrufe CALL_SIGNAL/CALL_AUDIO/CALL_VIDEO (0x40–0x42, ADPCM 16 kHz, H.264 mit 18-Byte-Kopf), Funkgerät 0x43/0x44, Notruf-Bake 0x60 (nur WLAN und Bluetooth). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
-| Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), `shared` (nur aus dem Postfach, mit Blob), `sos`, `sos-reply`, Gruppen: `group`, `groupmod`, `join` (auch mit Community-Nachweis bzw. Einladung), `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; Communitys: `community`, `community-invite-answer`, `msg` mit `communityInvite` (`tally` nur lesen); Feed: `feed-post`, `-follow`, `-followed`, `-like`, `-vote`, `-poll-end`, `-delete`, `-edit`, `-own`, `-stats`; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), `shared` (nur aus dem Postfach, mit Blob), `sos`, `sos-reply`, Gruppen: `group`, `groupmod`, `join` (auch mit Community-Nachweis bzw. Einladung), `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; Communitys: `community`, `community-invite-answer`, `msg` mit `communityInvite`, `tally` (Zählstand einer Ankündigung) und `msg` mit `tally`; Feed: `feed-post`, `-follow`, `-followed`, `-like`, `-vote`, `-poll-end`, `-delete`, `-edit`, `-own`, `-stats`; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put`, Sammel-Ablage `mbox-fan` (nur bei Nodes mit `mbox.fan` im Handshake, sonst einzeln wie bisher), Blob am `mbox-item` |
 | Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node); eigene Hinweise mit `shared: true` (nimmt Sammel-Ablagen an), einmal neu gemeldet (Fingerabdruck mit `shared;`) |
 | Sammel-Ablage | Blob = ChaCha20-Poly1305 mit Zufallsschlüssel, Nonce 0, AD `MeshUp-shared/1`; Blob-ID = SHA-256[0..16) (gemeinsamer Vektor mit App und Node); je Empfänger ein Umschlag mit `shared` (Blob-ID, Schlüssel, Größe, `replaces` + `ack` des gewöhnlichen Umschlags). Der gewöhnliche bleibt beim Absender, geht 10 Minuten nicht über Tunnel am Node und fällt mit der Quittung aus dem Zustellweg weg; kommt er doch noch, nur DONE. Nie von bzw. an Pseudonyme |
@@ -142,7 +142,7 @@ ios/
       Messenger.swift         Logik der Einzelchats (wie ChatRepository, IncomingHandler, Outbox der App)
       Groups/                 Gruppen: signierte Stände, Regeln, Beitritt, Moderation
       Broadcast/              Broadcast-Listen (Broadcasts.kt)
-      Community/              Communitys (MeshCommunities.kt, CommunityInvites.kt), Merkmale der Gegenstellen, Hinweise
+      Community/              Communitys (MeshCommunities.kt, CommunityInvites.kt), Zählstände (Tallies.kt), Merkmale, Hinweise
       Feeds/                  Feed (Feeds.kt): Inhalte, Signaturen, Regeln, Zeitleiste
       Fan/                    Sammel-Ablage (SharedContent.kt, FanStore, FanPlan, MailboxRules): Blob, Verweis, Ablage, Empfang
     Tests/MeshUpCoreTests/    Vektor-, Speicher- und Ende-zu-Ende-Tests; Vectors/kotlin-extra.json
@@ -231,12 +231,14 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   nachgebildeter Bridge: Kopplung, Schnappschuss, Chats, Ereignisse, Senden mit Quittung, Bearbeiten, Reaktion, Lesen,
   Stumm/Anheften als Befehl, Kopplung aufheben; die Regeln des Cookie-Logins wie `CookieLogin` der App.
 - **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
-- **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`): Vektoren aus
-  `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
-  `FeedExtrasTest` und `FeedAuthTest` portiert; mehrere Kerne ohne Netz: Rundnachricht mit Kopien und Status, Folgen mit
-  Anfrage, Beitrag, Like, Kommentar, Umfrage; Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen, Beitritt mit
-  Nachweis, über den Link, Verlassen als letzter Admin, Auflösen. `CommunityUITests` legt im Simulator eine Community mit
-  Gruppe an, zeigt den Link, öffnet die Ankündigungen und löst sie auf.
+- **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
+  Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
+  `FeedExtrasTest`, `FeedAuthTest` und `TalliesTest` portiert; mehrere Kerne ohne Netz: Rundnachricht mit Kopien und Status,
+  Folgen mit Anfrage, Beitrag, Like, Kommentar, Umfrage; Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen,
+  Beitritt mit Nachweis, über den Link, Verlassen als letzter Admin, Auflösen; Reaktionen und Stimmen in einer
+  Ankündigungsgruppe (nur an die Admins, Zählstand an die Mitglieder, eigene nicht doppelt, Admins mit Namen, Endstand, anonymes
+  Mitglied wie bisher). `CommunityUITests` legt im Simulator eine Community mit Gruppe an, zeigt den Link, öffnet die
+  Ankündigungen und löst sie auf.
 - **Sammel-Ablage** (`FanOutTests`, `FanMessengerTests`, `FanInteropTests`): `Vectors/kotlin-shared.json` aus
   `IosSharedVectorsTest.kt` (Payload.Shared, Blob und Verweis, Hinweise mit `shared`) und der Blob-ID-Vektor des Nodes byte-genau,
   die Regeln aus `SharedContentTest` und `FanOutTest` portiert (FanStore, FanPlan, Ergebnisse, Fingerabdruck); mehrere Kerne
@@ -276,15 +278,17 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
   `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute, Likes, Stimmen), `community-1` (`cm_communities`,
   `cm_admins`, `cm_groups`, `cm_invites`).
-- Communitys: Reaktionen und Stimmen in Ankündigungsgruppen schickt iOS wie ältere App-Versionen an alle; den Zählstand
-  (`tally`, `FEATURE_ANNOUNCE_TALLY`) verwirft es und nennt das Merkmal nicht. Bei Nachrichten, die ein Admin der App dafür
-  markiert, sieht ein iOS-Mitglied deshalb nur die Reaktionen, die an alle gingen. Einladungen erscheinen nur im Reiter
-  „Communitys“ (ohne Benachrichtigung); eigene weitere Geräte gleicht iOS nicht ab.
-- Sammel-Ablage: gesammelt abgelegt werden Gruppen- und Ankündigungsnachrichten, Reaktionen und Stimmen von Admins,
-  Steuerinhalte in Gruppen, Gruppenstände (ohne die für Admins, Moderatoren und neue Mitglieder) und Community-Stände – Feed und
-  Status nicht. Der Speicher dafür (`FanStore`, 32 MB, höchstens 6 Stunden) liegt wie in der App nur im Speicher; nach einem
-  Neustart geht Wartendes einzeln ins Postfach. Den Zustellweg für den ersetzten Umschlag meldet iOS bei Einzel- und
-  Gruppennachrichten (die App bei Nachrichten), bei anderen Inhalten nicht – deren gewöhnlicher Umschlag wartet beim Absender,
-  bis eine direkte Verbindung ihn mit DONE erledigt.
+- Communitys: Reaktionen und Stimmen in Ankündigungsgruppen wie die App (`Community/Tallies.swift`). Die Platzhalter des
+  Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
+  Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
+  verteilt immer als Hauptgerät (keine weiteren eigenen Geräte). Die Details öffnen sich über das Kontextmenü der Nachricht
+  („Reaktionen“, „Stimmen ansehen“). Einladungen erscheinen nur im Reiter „Communitys“ (ohne Benachrichtigung); eigene weitere
+  Geräte gleicht iOS nicht ab.
+- Sammel-Ablage: gesammelt abgelegt werden Gruppen- und Ankündigungsnachrichten, Reaktionen und Stimmen von Admins, Zählstände
+  der Ankündigungen, Steuerinhalte in Gruppen, Gruppenstände (ohne die für Admins, Moderatoren und neue Mitglieder) und
+  Community-Stände – Feed und Status nicht. Der Speicher dafür (`FanStore`, 32 MB, höchstens 6 Stunden) liegt wie in der App
+  nur im Speicher; nach einem Neustart geht Wartendes einzeln ins Postfach. Den Zustellweg für den ersetzten Umschlag meldet
+  iOS bei Einzel- und Gruppennachrichten (die App bei Nachrichten), bei anderen Inhalten nicht – deren gewöhnlicher Umschlag
+  wartet beim Absender, bis eine direkte Verbindung ihn mit DONE erledigt.
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.

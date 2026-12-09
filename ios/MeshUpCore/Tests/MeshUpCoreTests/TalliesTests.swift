@@ -19,6 +19,7 @@ final class TalliesTests: XCTestCase {
     func testMembersSendOnlyToAdminsWhenTheAuthorDistributes() {
         let tally = Messenger.featureAnnounceTally
         XCTAssertEqual(tally, 4096)
+        XCTAssertEqual(Messenger.helloFeatures & tally, tally, "das Hello nennt das Merkmal")
         XCTAssertTrue(Tallies.routeToAdmins(announce: true, iAmAdmin: false, anonymous: false, outgoing: false, authorFeatures: tally))
         // Ältere Verfasser (ohne Merkmal): wie bisher an alle – sonst sähe niemand die Reaktion.
         XCTAssertFalse(Tallies.routeToAdmins(announce: true, iAmAdmin: false, anonymous: false, outgoing: false, authorFeatures: Messenger.featureCommunities))

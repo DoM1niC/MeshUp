@@ -6,14 +6,16 @@ extension Messenger {
     static let featureCommunities = 512
     /// Einladungen in Communitys als Anfrage (Message.communityInvite).
     static let featureCommunityInvites = 1024
-    /// Zählstände in Ankündigungsgruppen (Tally): Reaktionen und Stimmen gehen nur an die Admins.
+    /// Zählstände in Ankündigungsgruppen (Community/Tallies.swift): Als Admin markiert iOS eigene Nachrichten (MessagePayload.tally)
+    /// und verteilt den Stand (Tally); als Mitglied schickt es an Verfasser mit diesem Merkmal nur an die Admins. Gelernt auch aus
+    /// markierten Nachrichten (ohne direkte Verbindung).
     static let featureAnnounceTally = 4096
     /// Feed: Beiträge an Follower.
     static let featureFeeds = 8192
 
-    /// Was iOS davon wirklich verarbeitet – geht mit FEATURE_GROUP_SIGNATURES ins Hello (Messenger.helloFeatures). Ohne
-    /// FEATURE_ANNOUNCE_TALLY: Reaktionen und Stimmen in Ankündigungsgruppen gehen von iOS weiter an alle, Tally-Stände verwirft es.
-    static let socialHelloFeatures = featureCommunities | featureCommunityInvites | featureFeeds
+    /// Was iOS davon verarbeitet – geht mit FEATURE_GROUP_SIGNATURES ins Hello (Messenger.helloFeatures): Communitys, Einladungen,
+    /// Zählstände in Ankündigungsgruppen und Feed – alles wie die App.
+    static let socialHelloFeatures = featureCommunities | featureCommunityInvites | featureAnnounceTally | featureFeeds
 
     /// Fähigkeiten von [key] laut letztem Hello (0 = unbekannt).
     func peerFeatures(_ key: String) -> Int { store.peerFeatures(key) }
