@@ -3,8 +3,10 @@ import Foundation
 /// Eine Kontaktkarte (contact/ContactCard.kt): öffentlicher Schlüssel + Anzeigename, dazu die eigenen Mesh-Nodes. Dasselbe
 /// Format steckt im QR-Code und im Einladungstext:
 ///
-///   meshup://add?k=<Schlüssel, base64url ohne Padding>&n=<Name, URL-kodiert>[&r=<Nodes host:port, kommagetrennt, URL-kodiert>]
+///   meshup://add?k=<Schlüssel, base64url ohne Padding>&n=<Name, URL-kodiert>[&r=<Nodes host:port, kommagetrennt, URL-kodiert>][&f=1]
 ///
+/// f=1 ist ein „Folge mir“-Link der Android-App (nach dem Hinzufügen dem Feed des Kontos folgen); iOS liest und schreibt das
+/// Flag, damit es beim Weitergeben einer Karte nicht verloren geht.
 /// Der Name ist nur ein Vorschlag; maßgeblich ist der Schlüssel.
 public struct ContactCard: Equatable, Sendable, Identifiable {
     public static let scheme = "meshup"
@@ -13,13 +15,15 @@ public struct ContactCard: Equatable, Sendable, Identifiable {
     public var key: String
     public var name: String
     public var nodes: [String]
+    public var follow: Bool
 
     public var id: String { key }
 
-    public init(key: String, name: String, nodes: [String] = []) {
+    public init(key: String, name: String, nodes: [String] = [], follow: Bool = false) {
         self.key = key
         self.name = name
         self.nodes = nodes
+        self.follow = follow
     }
 
     public func toUri(allowLocalNodes: Bool = false) -> String {
@@ -31,7 +35,7 @@ public struct ContactCard: Equatable, Sendable, Identifiable {
         let n = ContactCard.formEncode(String(utf16CodeUnits: Array(name.utf16.prefix(64)), count: min(64, name.utf16.count)))
         let cleaned = NodeAddress.clean(nodes, allowLocal: allowLocalNodes)
         let r = cleaned.isEmpty ? "" : "&r=" + ContactCard.formEncode(cleaned.joined(separator: ","))
-        return "\(ContactCard.scheme)://\(ContactCard.host)?k=\(k)&n=\(n)\(r)"
+        return "\(ContactCard.scheme)://\(ContactCard.host)?k=\(k)&n=\(n)\(r)" + (follow ? "&f=1" : "")
     }
 
     /// Einladungstext zum Teilen, mit dem Link am Ende (Wortlaut wie contact_invitation in der App).
@@ -70,7 +74,8 @@ public struct ContactCard: Equatable, Sendable, Identifiable {
         return ContactCard(
             key: key.hex,
             name: shortName.trimmingCharacters(in: .whitespacesAndNewlines),
-            nodes: NodeAddress.clean(nodes, allowLocal: allowLocalNodes)
+            nodes: NodeAddress.clean(nodes, allowLocal: allowLocalNodes),
+            follow: params["f"] == "1"
         )
     }
 

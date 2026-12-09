@@ -96,7 +96,7 @@ ios/
     Tests/Interop/peer.js     Gegenstelle für die Ende-zu-Ende-Tests: lokaler Mesh-Node + Gerät mit relay/src/mesh
   tools/demo-peer.js          lokaler Mesh-Node mit einer Gegenstelle zum Ausprobieren im Simulator
   tools/android-ui-interop.js iOS-Simulator ↔ Android-Emulator über die Oberflächen beider Apps, mit Bildschirmfotos
-  tools/vectors/              Gen.java und gen.sh: zusätzliche Vektoren aus den Klassen der Android-App
+  tools/vectors/gen.sh        erzeugt Vectors/*.json über die Tests in app/src/test/…/meshup/ios/ der Android-App
 ```
 
 Keine Fremdabhängigkeiten: CryptoKit (X25519, ChaCha20-Poly1305, SHA-2, HMAC, Ed25519-Prüfung), Network.framework und SQLite
@@ -137,9 +137,12 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Vektoren** (`CryptoVectorTests`, `ProtocolVectorTests`): gegen `relay/test/vectors/kotlin.json` (erzeugt von
   `GatewayVectorsTest.kt` der App), `relay/test/noise_xx_vector.json` (cacophony) und `Vectors/kotlin-extra.json` – Noise XX
   und X, XEdDSA (Signieren und Prüfen), Umschläge, Inhalte und Hello Byte für Byte, SecureLink samt Drahtformat,
-  Sicherheitsnummer, Kontaktkarten, Postfach-Schlüssel. `kotlin-extra.json` erzeugt `tools/vectors/gen.sh` aus den
-  kompilierten Klassen der App (echtes kotlinx-serialization-cbor): Profil mit Nodes und Postfach, Node-Hinweis, Zustellweg,
-  „zuletzt online“, Info, das Hello dieses Clients, Sicherheitsnummern und Kontaktkarten.
+  Sicherheitsnummer, Kontaktkarten, Postfach-Schlüssel. Die Dateien unter `Vectors/` schreiben
+  die Tests in `app/src/test/java/eu/threedns/meshup/ios/` der Android-App (echtes kotlinx-serialization-cbor, benannte
+  Argumente); ohne `MESHUP_WRITE_VECTORS` vergleichen sie nur, so schlägt die Android-CI an, wenn sich ein Format ändert.
+  Neu erzeugen mit `tools/vectors/gen.sh`, danach `swift test`. `kotlin-extra.json`: Profil mit Nodes und Postfach,
+  Node-Hinweis, Zustellweg, „zuletzt online“, Info, das Hello dieses Clients, Sicherheitsnummern und Kontaktkarten (auch
+  „Folge mir“, f=1). Neue Bereiche bekommen eine eigene Datei samt eigenem Test (`IosVectors.check`).
 - **Ende-zu-Ende** (`RelayInteropTests`): startet per Node.js einen Mesh-Node aus `relay/src` mit Postfach auf einem freien
   lokalen Port und eine Gegenstelle mit dem JavaScript-Protokoll (`Tests/Interop/peer.js`). Geprüft: Kontakt per Karte mit
   Vorstellung durch den Tunnel, Nachrichten in beide Richtungen mit DONE, ✓✓ und gelesen, Postfach der Gegenstelle (Swift

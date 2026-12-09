@@ -3,7 +3,7 @@ import XCTest
 @testable import MeshUpCore
 
 /// Umschläge, Inhalte (CBOR wie kotlinx), Hello, Signal-Frames, SecureLink und Kontaktkarten Byte für Byte wie die App –
-/// gegen relay/test/vectors/kotlin.json (GatewayVectorsTest.kt) und Vectors/kotlin-extra.json (ios/tools/vectors/Gen.java).
+/// gegen relay/test/vectors/kotlin.json (GatewayVectorsTest.kt) und Vectors/kotlin-extra.json (IosExtraVectorsTest.kt, ios/tools/vectors/gen.sh).
 final class ProtocolVectorTests: XCTestCase {
 
     func testEnvelopesSealByteForByteLikeEnvelopeKt() throws {
@@ -244,12 +244,13 @@ final class ProtocolVectorTests: XCTestCase {
 
     func testContactCardsLikeKotlin() throws {
         for v in try Repo.extraVectors.list("contactCards") {
-            let card = ContactCard(key: v.str("key"), name: v.str("name"), nodes: v["nodes"] as! [String])
+            let card = ContactCard(key: v.str("key"), name: v.str("name"), nodes: v["nodes"] as! [String], follow: v["follow"] as? Bool ?? false)
             XCTAssertEqual(card.toUri(), v.str("uri"))
             let parsed = try XCTUnwrap(ContactCard.parse(v.str("uri")))
             XCTAssertEqual(parsed.key, card.key)
             XCTAssertEqual(parsed.name, card.name)
             XCTAssertEqual(parsed.nodes, NodeAddress.clean(card.nodes))
+            XCTAssertEqual(parsed.follow, card.follow)
             XCTAssertEqual(ContactCard.find("Hallo!\n" + card.invitation() + "\nGruß")?.key, card.key)
         }
         XCTAssertNil(ContactCard.parse("meshup://add?k=abc&n=x"))
