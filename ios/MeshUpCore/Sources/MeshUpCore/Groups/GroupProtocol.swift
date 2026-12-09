@@ -198,7 +198,7 @@ public struct GroupAuthInfo: Equatable, Sendable, Codable {
 }
 
 /// Vollständiger Gruppenstand (Payload.GroupUpdate, „group“). Nur Admins setzen ihn; in Gruppen mit signierter ID gilt er nur mit
-/// gültiger Signatur ([auth], GroupAuth). [community] (Stand einer Community, nicht signiert) liest iOS nicht und schreibt es nie.
+/// gültiger Signatur ([auth], GroupAuth). [community] = beigelegter Community-Stand (nicht von der Gruppe signiert, Community/).
 public struct GroupUpdate: Equatable, Sendable {
     public var groupId: String
     public var name: String
@@ -219,6 +219,8 @@ public struct GroupUpdate: Equatable, Sendable {
     public var description: String?
     public var announce: Bool?
     public var communityId: String?
+    /// Nicht Teil der Signatur der Gruppe: beigelegter Community-Stand (selbst signiert) für neue Mitglieder.
+    public var community: CommunityUpdate?
     // Format 3
     public var calls: Bool?
     // Format 4
@@ -252,6 +254,7 @@ public struct GroupUpdate: Equatable, Sendable {
         description = try o.string("description")
         announce = try o.bool("announce")
         communityId = try o.string("communityId")
+        community = try o.object("community").map(CommunityUpdate.init)
         calls = try o.bool("calls")
         moderators = try o.list("moderators").map { try $0.map { try KotlinxObject.bytes($0, context: "\(o.context).moderators") } }
     }
@@ -302,6 +305,10 @@ public struct GroupUpdate: Equatable, Sendable {
             w.bool(announce)
         }
         w.optionalText("communityId", communityId)
+        if let community {
+            w.text("community")
+            community.writeMap(&w)
+        }
         if let calls {
             w.text("calls")
             w.bool(calls)

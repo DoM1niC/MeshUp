@@ -186,6 +186,7 @@ extension Messenger {
         bare.invite = nil
         bare.avatar = nil
         bare.banner = nil
+        bare.community = nil
         return try? Payload.group(.update(bare)).encode()
     }
 

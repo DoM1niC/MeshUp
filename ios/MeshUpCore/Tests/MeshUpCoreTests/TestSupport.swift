@@ -37,6 +37,11 @@ enum Repo {
     static var groupVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-groups.json") }
     }
+
+    /// Communitys, Broadcast-Listen und Feed (IosSocialVectorsTest.kt): Community-Stände und Signaturen, Link, Feed-Signaturen, Inhalte.
+    static var socialVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-social.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {
