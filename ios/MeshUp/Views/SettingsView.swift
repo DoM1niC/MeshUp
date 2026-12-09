@@ -54,6 +54,7 @@ struct SettingsView: View {
                 IntegrationSettingsSection()
                 BluetoothSettingsSection()
                 NetworksSettingsSection()
+                ConnectionSettingsSection()
                 Section("Verbindung") {
                     LabeledContent("Mesh-Node", value: model.status.nodes.isEmpty ? String(localized: "nicht verbunden") : model.status.nodes.joined(separator: ", "))
                     LabeledContent("Postfach", value: model.status.mailboxNodes.isEmpty ? String(localized: "nicht eingerichtet") : String(localized: "eingerichtet"))

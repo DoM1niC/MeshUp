@@ -5,7 +5,8 @@ import os
 /// darüber Erreichbarkeit der Kontakte (watch), Tunnel zu ihnen (connect/ready/incoming) und die Postfach-Anfragen (mbox-*).
 /// In den Tunneln läuft die normale Geräteverbindung der Engine; der Node sieht nur Chiffretext.
 ///
-/// Nicht im MVP: Gast-Nodes (Nodes von Kontakten, die man selbst nicht nutzt), das Verzeichnis, verknüpfte Computer.
+/// Gast-Nodes (Nodes von Kontakten, die man selbst nicht nutzt): Erweiterung am Ende dieser Datei. Nicht im MVP: verknüpfte
+/// Computer.
 actor RelayTransport {
     private let identity: KeyPair
     private let myKey: String
@@ -44,6 +45,18 @@ actor RelayTransport {
     private var callPeers = Set<String>()
     private var refused = Set<String>()
     private var running = false
+
+    // Gast-Nodes („Nodes von Kontakten nutzen“, Erweiterung am Ende dieser Datei).
+    /// Verbundene Gast-Nodes – getrennt von [links], die nur eigene Nodes halten.
+    private var guestLinks = [String: NodeLink]()
+    private var guestRunners = [String: Task<Void, Never>]()
+    private var guestStops = [String: Task<Void, Never>]()
+    /// Schlüssel je laufendem Gast-Node (auch in der Nachlaufzeit) – nur sie werden dort beobachtet und angefragt.
+    private var guestKeys = [String: Set<String>]()
+    /// Gast-Nodes, die gerade nicht erreichbar sind – der Plan nimmt dann den nächsten Node des Gegenübers.
+    private var guestDown = Set<String>()
+    private var guestPlanner: (@Sendable () async -> [String: Set<String>])?
+    private var guestPlannerTask: Task<Void, Never>?
 
     /// Verbundene Nodes haben sich geändert (Name wie in den Postfach-Hinweisen → Angaben) – für das Postfach.
     private var onNodesChanged: (@Sendable ([String: NodeInfo]) async -> Void)?
@@ -87,6 +100,7 @@ actor RelayTransport {
         runners.removeAll()
         for l in links.values { l.control.close() }
         links.removeAll()
+        stopGuests()
     }
 
     func setNodes(_ list: [String]) {
@@ -101,6 +115,8 @@ actor RelayTransport {
         for node in nodes where runners[node] == nil {
             runners[node] = Task { [weak self] in await self?.run(node) }
         }
+        // Ein Gast-Node, der jetzt ein eigener ist, endet als Gast.
+        for node in guestRunners.keys where nodes.contains(node) { endGuest(node) }
     }
 
     func setWatch(_ keys: [String]) {
@@ -113,7 +129,7 @@ actor RelayTransport {
         let added = keys.subtracting(wanted)
         wanted = keys
         for key in added {
-            for node in links.keys { await requestTunnel(node, key) }
+            for node in Array(links.keys) + Array(guestLinks.keys) { await requestTunnel(node, key) }
         }
     }
 
@@ -122,7 +138,7 @@ actor RelayTransport {
         let added = keys.subtracting(callPeers)
         callPeers = keys
         for key in added {
-            for node in links.keys { await requestTunnel(node, key, retry: RelayTransport.callTunnelRetry) }
+            for node in Array(links.keys) + Array(guestLinks.keys) { await requestTunnel(node, key, retry: RelayTransport.callTunnelRetry) }
         }
     }
 
@@ -213,7 +229,7 @@ actor RelayTransport {
 
     /// Alle 5 s: Lebenszeichen, abgerissene Tunnel zu erreichbaren Kontakten, Wartendes. false = Verbindung vorbei.
     private func tick(_ node: String, control: RelayControl, ticks: Int) async -> Bool {
-        guard let l = links[node], l.control === control else { return false }
+        guard let l = link(node), l.control === control else { return false }
         let quiet = Date().timeIntervalSince(l.lastHeard)
         if quiet > RelayTransport.silentTimeout {
             log.info("Mesh-Node \(node, privacy: .public) antwortet nicht – neu verbinden")
@@ -232,7 +248,7 @@ actor RelayTransport {
     }
 
     private func handle(_ node: String, _ control: RelayControl, _ m: RelayMessage) async {
-        guard let l = links[node], l.control === control else { return }
+        guard let l = link(node), l.control === control else { return }
         l.lastHeard = Date()
         switch m.type {
         case "ping":
@@ -253,8 +269,10 @@ actor RelayTransport {
             guard let ref = m.ref, let key = l.tunnelRefs.removeValue(forKey: ref), let token = m.string("token") else { return }
             let engine = self.engine
             let dial = aliases[node] ?? node
+            // Gast-Node: Adresse vor dem Wählen prüfen (außer in Tests mit einem Node auf diesem Rechner).
+            let guest = guestLinks[node] === l && !allowLocalNodes
             Task { [weak self] in
-                if let stream = try? await RelayControl.openData(node: dial, tokenBase64: token) {
+                if let stream = try? await RelayControl.openData(node: dial, tokenBase64: token, guest: guest) {
                     let remote = await engine.accept(stream: stream, kind: .relay, initiator: true)
                     if remote != key { self?.logMismatch(key, remote) }
                 }
@@ -269,8 +287,10 @@ actor RelayTransport {
             }
             let engine = self.engine
             let dial = aliases[node] ?? node
+            // Gast-Node: Adresse vor dem Wählen prüfen (außer in Tests mit einem Node auf diesem Rechner).
+            let guest = guestLinks[node] === l && !allowLocalNodes
             Task {
-                if let stream = try? await RelayControl.openData(node: dial, tokenBase64: token) {
+                if let stream = try? await RelayControl.openData(node: dial, tokenBase64: token, guest: guest) {
                     await engine.accept(stream: stream, kind: .relay, initiator: false)
                 }
             }
@@ -301,7 +321,7 @@ actor RelayTransport {
     }
 
     private func tunnelDone(_ node: String, _ key: String) {
-        links[node]?.pendingSince[key] = nil
+        link(node)?.pendingSince[key] = nil
     }
 
     /// Beide sehen einander: nur das Gerät mit dem kleineren Schlüssel fragt sofort an, das andere nach einer Weile.
@@ -318,7 +338,9 @@ actor RelayTransport {
     }
 
     private func requestTunnel(_ node: String, _ key: String, retry: TimeInterval = RelayTransport.tunnelRetry) async {
-        guard key != myKey, key.isMeshKey, !refused.contains(key), let l = links[node] else { return }
+        guard key != myKey, key.isMeshKey, !refused.contains(key), let l = link(node) else { return }
+        // Als Gast nur die Schlüssel, derentwegen die App dort ist – sonst erführe der fremde Node, wen wir alles suchen.
+        if links[node] == nil && !(guestKeys[node]?.contains(key) ?? false) { return }
         if await engine.hasLink(key) { return }
         if let since = l.pendingSince[key], Date().timeIntervalSince(since) < retry { return }
         l.pendingSince[key] = Date()
@@ -332,7 +354,7 @@ actor RelayTransport {
     /// Anfrage an den Node [node] (Schreibweise wie [connectedNodes]); liefert alle Antworten mit derselben ref bis
     /// einschließlich der vom Typ [last] – nil ohne Verbindung oder Antwort.
     func mailboxCall(_ node: String, _ message: RelayMessage, last: String) async -> [RelayMessage]? {
-        guard let (name, l) = links.first(where: { key(of: $0.key) == node }) else { return nil }
+        guard let (name, l) = links.first(where: { key(of: $0.key) == node }) ?? guestLinks.first(where: { key(of: $0.key) == node }) else { return nil }
         let ref = l.ref()
         var msg = message.fields
         msg["ref"] = ref
@@ -349,7 +371,185 @@ actor RelayTransport {
     }
 
     private func expireCall(_ node: String, _ ref: Int) {
-        guard let call = links[node]?.calls.removeValue(forKey: ref) else { return }
+        guard let call = link(node)?.calls.removeValue(forKey: ref) else { return }
         call.done.resume(returning: nil)
+    }
+}
+
+// ---------------------------------------------------------------- Gast-Nodes, Proxy-Wechsel
+
+/// Gast-Nodes („Nodes von Kontakten nutzen“, mesh.GuestNodes und RelayTransport.setGuests in der App): Nutzt ein Gegenüber einen
+/// Node, den wir nicht haben, verbindet sich die App bei Bedarf als Gast mit seinem ([GuestNodes.plan]). Dort beobachtet und fragt
+/// sie nur nach den Schlüsseln, derentwegen sie da ist (unsere übrige Kontaktliste erfährt der fremde Node nicht), richtet kein
+/// eigenes Postfach ein und meldet sich nicht im Verzeichnis an – legt aber Umschläge in Postfächer dort ab ([mailboxNodes]). Fällt
+/// ein Gast-Node aus dem Plan, bleibt die Verbindung noch [guestLinger] (Antworten, Quittungen) und endet dann.
+extension RelayTransport {
+    static let guestLinger: TimeInterval = 90
+    /// So oft wird der Plan neu berechnet, damit Halte- und Wiederholfenster auch ohne Ereignis enden (GUEST_PLAN_TICK_MS).
+    static let guestPlanInterval: TimeInterval = 30
+
+    /// Eigene oder Gast-Verbindung zu [node].
+    private func link(_ node: String) -> NodeLink? { links[node] ?? guestLinks[node] }
+
+    /// Verbundene Nodes mit Postfach – eigene und Gast-Nodes (Schreibweise wie in den Postfach-Hinweisen); zum Ablegen bei anderen.
+    var mailboxNodes: [String: NodeInfo] {
+        var out = connectedNodes
+        for (node, l) in guestLinks where out[key(of: node)] == nil { out[key(of: node)] = l.control.info }
+        return out
+    }
+
+    /// Verbundene Gast-Nodes (Anzeige „als Gast bei …“).
+    var guestNodes: [String] { guestLinks.keys.map { key(of: $0) }.sorted() }
+
+    /// Gast-Nodes, die gerade nicht erreichbar sind (für den Plan).
+    var unreachableGuests: Set<String> { guestDown }
+
+    /// Eigene Nodes in der Schreibweise der Hinweise (für den Plan: dort ist man nie Gast).
+    var ownNodeKeys: Set<String> { Set(nodes.map { key(of: $0) }) }
+
+    /// Gegenüber im laufenden Anruf (für den Plan).
+    var callPeerKeys: Set<String> { callPeers }
+
+    /// Plan für Gast-Nodes: [planner] liefert Node → Schlüssel; berechnet alle [guestPlanInterval] und bei [replanGuests].
+    func setGuestPlanner(_ planner: @escaping @Sendable () async -> [String: Set<String>]) {
+        guestPlanner = planner
+        guestPlannerTask?.cancel()
+        guestPlannerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.replanGuests()
+                try? await Task.sleep(nanoseconds: UInt64(RelayTransport.guestPlanInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    /// Plan jetzt neu berechnen (etwas wartet neu, ein Chat ist offen, ein Anruf beginnt).
+    func replanGuests() async {
+        guard running, let planner = guestPlanner else { return }
+        let plan = await planner()
+        await setGuests(plan)
+    }
+
+    /// Gast-Nodes nach [plan] (Node → Schlüssel) starten und beenden. Eigene Nodes sind nie Gast. Fällt ein Node aus dem Plan, läuft
+    /// er noch [guestLinger] weiter (mit seinen bisherigen Schlüsseln) – kommt er bis dahin wieder vor, bleibt er einfach.
+    func setGuests(_ plan: [String: Set<String>]) async {
+        guard running else { return }
+        let own = Set(nodes.map { key(of: $0) })
+        let wanted = plan.filter { !own.contains(key(of: $0.key)) && !nodes.contains($0.key) }
+        for (node, keys) in wanted {
+            guestStops.removeValue(forKey: node)?.cancel()
+            let added = keys.subtracting(guestKeys[node] ?? [])
+            guestKeys[node] = keys
+            if guestRunners[node] == nil {
+                guestRunners[node] = Task { [weak self] in await self?.runGuest(node) }
+            } else if !added.isEmpty, let l = guestLinks[node] {
+                l.control.send(["t": "watch", "keys": guestWatchList(node)])
+                // Neu eingeplante Schlüssel gleich anfragen (wartende Nachrichten, Anruf) – nicht erst in der nächsten Runde.
+                for key in added where self.wanted.contains(key) || callPeers.contains(key) { await requestTunnel(node, key) }
+            }
+        }
+        for node in guestRunners.keys where wanted[node] == nil && guestStops[node] == nil {
+            guestStops[node] = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(RelayTransport.guestLinger * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                await self?.endGuest(node)
+            }
+        }
+    }
+
+    private func endGuest(_ node: String) {
+        guestStops.removeValue(forKey: node)?.cancel()
+        guestRunners.removeValue(forKey: node)?.cancel()
+        dropGuestLink(node, nil)
+        guestKeys[node] = nil
+        guestDown.remove(node)
+    }
+
+    private func stopGuests() {
+        guestPlannerTask?.cancel()
+        guestPlannerTask = nil
+        for node in Array(guestRunners.keys) + Array(guestStops.keys) { endGuest(node) }
+    }
+
+    private func guestWatchList(_ node: String) -> [String] {
+        Array((guestKeys[node] ?? []).filter { $0 != myKey && $0.isMeshKey }.sorted().prefix(5000))
+    }
+
+    /// Verbindung zum Gast-Node [node] halten, solange er im Plan (bzw. in der Nachlaufzeit) ist.
+    private func runGuest(_ node: String) async {
+        var backoff: TimeInterval = 3
+        while running && !Task.isCancelled {
+            let started = Date()
+            do {
+                let control = try await RelayControl.connect(node: node, dial: aliases[node], identity: identity, guest: !allowLocalNodes)
+                guard !Task.isCancelled else {
+                    control.close()
+                    return
+                }
+                guestDown.remove(node)
+                log.info("Mesh-Node \(node, privacy: .public) als Gast verbunden")
+                await serveGuest(node, control)
+                dropGuestLink(node, control)
+            } catch {
+                guestDown.insert(node)
+                log.info("Mesh-Node \(node, privacy: .public) (Gast) nicht erreichbar: \(String(describing: error), privacy: .public)")
+            }
+            guard running && !Task.isCancelled else { return }
+            if Date().timeIntervalSince(started) > 10 { backoff = 0.5 }
+            try? await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+            backoff = min(max(backoff * 2, 3), 120)
+        }
+    }
+
+    private func serveGuest(_ node: String, _ control: RelayControl) async {
+        let link = NodeLink(control: control)
+        guestLinks[node]?.control.close()
+        guestLinks[node] = link
+        // Tunnel zu uns erst nach unserer Zusage (Node-Fähigkeit „gate“) – sonst verriete schon „ready“ an einen Blockierten, dass
+        // wir am Node sind. Beobachtet werden nur die Schlüssel, derentwegen wir hier sind.
+        control.send(["t": "gate"])
+        control.send(["t": "watch", "keys": guestWatchList(node)])
+        for key in guestKeys[node] ?? [] where wanted.contains(key) || callPeers.contains(key) { await requestTunnel(node, key) }
+        let ticker = Task { [weak self] in
+            var ticks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                ticks += 1
+                guard let self, await self.tick(node, control: control, ticks: ticks) else { return }
+            }
+        }
+        defer { ticker.cancel() }
+        while !Task.isCancelled {
+            do {
+                let m = try await control.receive()
+                await handle(node, control, m)
+            } catch {
+                return
+            }
+        }
+    }
+
+    /// Gast-Verbindung zu [node] beenden – mit [control] nur, wenn sie noch dieselbe ist.
+    private func dropGuestLink(_ node: String, _ control: RelayControl?) {
+        guard let l = guestLinks[node], control == nil || l.control === control else { return }
+        l.control.close()
+        for (_, call) in l.calls { call.done.resume(returning: nil) }
+        l.calls.removeAll()
+        guestLinks[node] = nil
+    }
+
+    /// Proxy geändert (Transport/Proxy.swift): alle Verbindungen zu Nodes trennen – sie bauen sich gleich über den neuen Weg neu
+    /// auf. Wer gerade zwischen zwei Versuchen wartet, versucht es sofort wieder.
+    func reconnectAll() {
+        guard running else { return }
+        for l in links.values { l.control.close() }
+        for l in guestLinks.values { l.control.close() }
+        for (node, task) in runners where links[node] == nil {
+            task.cancel()
+            runners[node] = Task { [weak self] in await self?.run(node) }
+        }
+        for (node, task) in guestRunners where guestLinks[node] == nil && guestStops[node] == nil {
+            task.cancel()
+            guestRunners[node] = Task { [weak self] in await self?.runGuest(node) }
+        }
     }
 }

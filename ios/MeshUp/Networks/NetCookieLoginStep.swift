@@ -163,7 +163,12 @@ private struct NetCookieWebSheet: View {
 /// Die Web-Ansicht und ihre Abfragen (Cookies samt HttpOnly über den Cookie-Speicher, localStorage und extractJs über JavaScript).
 @MainActor
 final class NetCookieWeb {
-    let store = WKWebsiteDataStore.nonPersistent()
+    let store: WKWebsiteDataStore = {
+        let s = WKWebsiteDataStore.nonPersistent()
+        // Mit Proxy auch die Anmeldeseite darüber, ohne Ausweichen auf direkt (Transport/Proxy.swift).
+        s.proxyConfigurations = NetProxy.proxyConfigurations()
+        return s
+    }()
     var view: WKWebView?
     private var extracted = [String: String]()
     private var extractedFor: URL?

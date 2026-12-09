@@ -77,6 +77,13 @@ actor Mailbox {
     }
 
     private static let openedSetting = "mailbox.opened"
+    /// Schalter „Postfach auf dem Mesh-Node“ (mailboxEnabled in der App), Standard an.
+    static let enabledSetting = "mailbox.enabled"
+    /// Ausgeschaltet, aber noch nicht überall geschlossen: Nodes, denen beim nächsten Verbinden mbox-close gilt.
+    private static let closingSetting = "mailbox.closing"
+    private var enabled: Bool
+    /// Je Node: in welcher Verbindung (Kennung des Nodes) schon geschlossen wurde – nicht doppelt.
+    private var closedIn = [String: String]()
 
     init(master: Data, relay: RelayTransport, engine: MeshEngine, store: Store, policy: MailboxPolicy, allowLocalNodes: Bool) {
         self.master = master
@@ -86,6 +93,36 @@ actor Mailbox {
         self.policy = policy
         self.allowLocalNodes = allowLocalNodes
         opened = store.setting(Mailbox.openedSetting).flatMap { try? JSONDecoder().decode([String: Opened].self, from: Data($0.utf8)) } ?? [:]
+        enabled = store.setting(Mailbox.enabledSetting) != "0"
+    }
+
+    /// Postfach an bzw. aus (mesh.Mailbox.syncOwn): Aus – Kontakte erfahren sofort, dass es keins mehr gibt (neue Hinweise ohne
+    /// Postfach), die Nodes schließen es beim nächsten Verbinden; nichts wird mehr abgeholt oder bei anderen abgelegt. An – beim
+    /// nächsten Verbinden wieder eingerichtet (dieselbe Kennung).
+    func setEnabled(_ on: Bool) async {
+        guard on != enabled else { return }
+        enabled = on
+        store.setSetting(Mailbox.enabledSetting, on ? "1" : "0")
+        openedWith.removeAll()
+        closedIn.removeAll()
+        if on {
+            store.setSetting(Mailbox.closingSetting, nil)
+        } else if !opened.isEmpty {
+            setClosing(closing.union(opened.keys))
+            save([:])
+            await onHintsChanged?()
+        }
+        await nodesChanged(await relay.connectedNodes)
+    }
+
+    var isEnabled: Bool { enabled }
+
+    private var closing: Set<String> {
+        Set(store.setting(Mailbox.closingSetting).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? [])
+    }
+
+    private func setClosing(_ nodes: Set<String>) {
+        store.setSetting(Mailbox.closingSetting, nodes.isEmpty ? nil : (try? JSONEncoder().encode(nodes.sorted())).map { String(decoding: $0, as: UTF8.self) })
     }
 
     func setCallbacks(deposited: @escaping @Sendable (String) async -> Void, hintsChanged: @escaping @Sendable () async -> Void) {
@@ -126,6 +163,18 @@ actor Mailbox {
     /// Verbundene eigene Nodes haben sich geändert: dort einrichten bzw. erneuern und Wartendes abholen.
     func nodesChanged(_ nodes: [String: NodeInfo]) async {
         for node in openedWith.keys where nodes[node] == nil { openedWith[node] = nil }
+        for node in closedIn.keys where nodes[node] == nil { closedIn[node] = nil }
+        guard enabled else {
+            // Ausgeschaltet: wo noch eins steht, schließen (der Node löscht es samt Inhalt).
+            for (node, info) in nodes where info.hasMailbox && closing.contains(node) && closedIn[node] != info.nodeKey.hex {
+                closedIn[node] = info.nodeKey.hex
+                if await relay.mailboxCall(node, RelayMessage(["t": "mbox-close"]), last: "mbox-closed") != nil {
+                    log.info("Postfach auf \(node, privacy: .public) geschlossen")
+                    setClosing(closing.subtracting([node]))
+                }
+            }
+            return
+        }
         for (node, info) in nodes where info.hasMailbox && info.nodeKey.count == 32 {
             opening.insert(node)
             defer { opening.remove(node) }
@@ -163,6 +212,8 @@ actor Mailbox {
     /// Für einen kurzen Abruf (Notification Service Extension): auf jedem verbundenen Node mit Postfach eingerichtet, und nichts
     /// wird gerade eingerichtet oder abgeholt.
     func settled(_ nodes: [String: NodeInfo]) -> Bool {
+        // Ohne Postfach gibt es nichts abzuholen.
+        guard enabled else { return true }
         let boxes = nodes.filter { $0.value.hasMailbox && $0.value.nodeKey.count == 32 }.keys
         return !boxes.isEmpty && boxes.allSatisfy { openedWith[$0] != nil } && opening.isEmpty && fetching.isEmpty
     }
@@ -182,7 +233,7 @@ actor Mailbox {
     /// Eigenes Postfach auf [node] leeren: abholen, an die Engine geben und bestätigen – was gerade nicht angenommen wird,
     /// bleibt liegen. In Runden (der Node liefert höchstens einige Umschläge je Runde), weiter ab dem letzten.
     func fetch(_ node: String) async {
-        guard !fetching.contains(node) else { return }
+        guard enabled, !fetching.contains(node) else { return }
         fetching.insert(node)
         defer { fetching.remove(node) }
         var after: (String, Int64)?
@@ -216,7 +267,7 @@ actor Mailbox {
 
     /// Hinweise auf die eigenen Postfächer für Kontakt [contact]: Kennung und ein Ablage-Token nur für ihn. Nie an Blockierte.
     func hints(for contact: String) -> [MailboxHint] {
-        guard let key = Data(hex: contact), key.count == 32, !blocked.contains(contact) else { return [] }
+        guard enabled, let key = Data(hex: contact), key.count == 32, !blocked.contains(contact) else { return [] }
         return opened.sorted { $0.key < $1.key }.compactMap { node, box in
             guard let nodeKey = Data(hex: box.nodeKey), NodeAddress.normalize(node, allowLocal: allowLocalNodes) != nil else { return nil }
             return MailboxKeys.hint(master: master, node: node, nodeKey: nodeKey, contact: key)
@@ -225,12 +276,13 @@ actor Mailbox {
 
     // ---------------------------------------------------------------- bei anderen ablegen
 
-    /// Eigene Umschläge an Kontakte, die eine Weile nicht verbunden waren, in deren Postfach an einem verbundenen Node ablegen
-    /// ([beforeSleep]: alles, was wartet – die App geht gleich in den Hintergrund). Jeder Umschlag höchstens einmal; liefert
-    /// die Anzahl.
+    /// Eigene Umschläge an Kontakte, die eine Weile nicht verbunden waren, in deren Postfach an einem verbundenen Node ablegen – einem
+    /// eigenen oder einem Gast-Node („Nodes von Kontakten nutzen“) – ([beforeSleep]: alles, was wartet – die App geht gleich in den
+    /// Hintergrund). Jeder Umschlag höchstens einmal; liefert die Anzahl. Mit ausgeschaltetem Postfach nichts.
     @discardableResult
     func deposit(beforeSleep: Bool) async -> Int {
-        let nodes = await relay.connectedNodes.filter { $0.value.hasMailbox }
+        guard enabled else { return 0 }
+        let nodes = await relay.mailboxNodes.filter { $0.value.hasMailbox }
         guard !nodes.isEmpty else { return 0 }
         let now = Date()
         let linked = await engine.linkedKeys

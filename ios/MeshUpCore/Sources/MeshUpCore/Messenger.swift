@@ -147,6 +147,7 @@ public actor Messenger: MeshEngineDelegate {
         }
         if configuration.bluetoothEnabled { startBluetooth() }
         await refreshWanted()
+        await startGuestNodes()
         housekeeping = Task { [weak self] in
             var ticks = 0
             while !Task.isCancelled {
@@ -352,7 +353,9 @@ public actor Messenger: MeshEngineDelegate {
 
     public func connectionStatus() async -> ConnectionStatus {
         let nodes = await relay.connectedNodes
-        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: await engine.linkedKeys, mailboxNodes: nodes.filter { $0.value.hasMailbox }.keys.sorted())
+        // Postfach ausgeschaltet (Transport/Messenger+Connections.swift): keins eingerichtet.
+        let boxes = await mailbox.isEnabled ? nodes.filter { $0.value.hasMailbox }.keys.sorted() : []
+        return ConnectionStatus(nodes: nodes.keys.sorted(), linked: await engine.linkedKeys, mailboxNodes: boxes)
     }
 
     public func isOnline(_ key: String) async -> Bool {
@@ -364,6 +367,7 @@ public actor Messenger: MeshEngineDelegate {
     public func setOpenChat(_ chat: String?) async {
         openChat = chat
         await netOpenChatChanged(chat)
+        await guestsMayChange()
         if let chat { await markRead(chat: chat) }
     }
 
@@ -641,6 +645,7 @@ public actor Messenger: MeshEngineDelegate {
         let linked = await engine.linkedKeys
         // Auch zu Kontakten, von denen eine Datei geladen wird (Media/FileTransfers).
         await relay.setWanted(store.pendingRecipients(now: Store.now()).union(await fileSources()).subtracting(linked))
+        await guestsMayChange()
     }
 
     // ---------------------------------------------------------------- MeshEngineDelegate
