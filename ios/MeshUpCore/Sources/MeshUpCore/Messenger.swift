@@ -313,7 +313,7 @@ public actor Messenger: MeshEngineDelegate {
 
     // ---------------------------------------------------------------- Chats
 
-    public func chats() -> [ChatSummary] { store.chatSummaries() }
+    public func chats() -> [ChatSummary] { mergeGroupChats(store.chatSummaries()) }
 
     public func messages(chat: String) -> [ChatMessage] { store.messages(chat: chat) }
 
@@ -344,12 +344,12 @@ public actor Messenger: MeshEngineDelegate {
     @discardableResult
     public func send(_ draft: OutgoingMessage, to chat: String) async throws -> String {
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey else { throw ProtocolError("Leere Nachricht") }
+        guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey || mayPostInGroup(chat) else { throw ProtocolError("Leere Nachricht") }
         let body = String(draft.text.prefix(Messenger.maxText))
         let id = UUID().uuidString.lowercased()
         let now = Store.now()
         let ttl = store.chatSettings(chat).disappearingMs
-        ensureContact(chat)
+        if !isGroupChat(chat) { ensureContact(chat) }
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: now, status: .pending,
                                  read: true, replyTo: draft.replyTo, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
         store.setExtras(chat: chat, id: id, poll: draft.poll, link: draft.link, thread: draft.thread, forwarded: draft.forwarded)
@@ -365,6 +365,10 @@ public actor Messenger: MeshEngineDelegate {
         payload.poll = draft.poll
         payload.thread = draft.thread
         payload.replyFallback = draft.thread != nil && draft.replyTo == draft.thread
+        if isGroupChat(chat) {
+            try await sendGroupMessage(payload, draft: draft, chat: chat)
+            return id
+        }
         var ids = try await profileIfNeeded(chat)
         ids.append(try seal(.message(payload), to: chat, messageId: id))
         await engine.announce(ids)
@@ -463,6 +467,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Steuerinhalt (Reaktion, Bearbeitung, Löschen …) an den Chat – wie die App als gewöhnlicher Umschlag.
     func sendControl(_ payload: Payload, to chat: String) async throws {
+        if isGroupChat(chat) { return try await sendGroupControl(payload, to: chat) }
         guard let c = store.contact(chat), !c.blocked else { return }
         let id = try seal(payload, to: chat, messageId: nil)
         await engine.announce([id])
@@ -517,6 +522,7 @@ public actor Messenger: MeshEngineDelegate {
         let ids = store.markRead(chat: chat)
         guard !ids.isEmpty else { return }
         emit(.changed(chat: chat))
+        if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }
         if let id = try? seal(.readReceipt(ids: ids, at: Store.now()), to: chat, messageId: receiptTag) {
             await engine.announce([id])
@@ -584,11 +590,11 @@ public actor Messenger: MeshEngineDelegate {
     // ---------------------------------------------------------------- MeshEngineDelegate
 
     func currentHello() async -> Hello {
-        // Annahme: Der iOS-Client nennt keine Fähigkeiten (features: 0) und reicht nichts für andere weiter (relay: false).
-        // Die App behandelt ihn damit wie eine ältere Version: genau ein Umschlag an seinen Schlüssel, ohne Mehrgeräte-Hülle
-        // (DeviceEnvelopes.plan), keine Net*-Inhalte, keine signierten Gruppenstände – für Einzelchats mit Text reicht das, und
-        // nichts davon setzt ein Merkmal voraus (aus MeshEngine, IncomingHandler und Outbox gelesen, nicht an einem Gerät geprüft).
-        Hello(name: profileName, relay: false)
+        // Annahme: Der iOS-Client nennt nur FEATURE_GROUP_SIGNATURES (signiert Gruppenstände, Groups/) und reicht nichts für
+        // andere weiter (relay: false). Die App behandelt ihn sonst wie eine ältere Version: genau ein Umschlag an seinen Schlüssel,
+        // ohne Mehrgeräte-Hülle (DeviceEnvelopes.plan), keine Net*-Inhalte (aus MeshEngine, IncomingHandler und Outbox gelesen,
+        // nicht an einem Gerät geprüft).
+        Hello(name: profileName, relay: false, features: Messenger.helloFeatures)
     }
 
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
@@ -612,12 +618,13 @@ public actor Messenger: MeshEngineDelegate {
 
     func envelopeSent(_ id: String) async {
         guard let e = store.envelope(id), let messageId = e.messageId, messageId != receiptTag else { return }
+        if groupEnvelopeStatus(e, .sent) { return }
         store.raiseStatus(chat: e.recipient, ids: [messageId], to: .sent)
         emit(.changed(chat: e.recipient))
     }
 
     func envelopeDelivered(_ e: StoredEnvelope) async {
-        if let messageId = e.messageId, messageId != receiptTag {
+        if let messageId = e.messageId, messageId != receiptTag, !groupEnvelopeStatus(e, .delivered) {
             store.raiseStatus(chat: e.recipient, ids: [messageId], to: .delivered)
             emit(.changed(chat: e.recipient))
         }
@@ -683,6 +690,7 @@ public actor Messenger: MeshEngineDelegate {
             if case .message(let m) = content, m.groupId == nil { throw EnvelopeRefused() }
             return
         }
+        if await groupContent(sender, content) { return }
         switch content {
         case .message(let m): await onMessage(sender, m, arrival: arrival)
         case .readReceipt(let ids, _):
@@ -922,8 +930,9 @@ public actor Messenger: MeshEngineDelegate {
     private func cleanup() async {
         let now = Store.now()
         for e in store.removeExpiredEnvelopes(now: now) {
-            if let m = e.messageId, m != receiptTag { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
+            if let m = e.messageId, m != receiptTag, !groupEnvelopeStatus(e, .failed) { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
         }
+        await groupHousekeeping()
         store.deleteExpiredMessages(now: now)
         typingUntil = typingUntil.filter { $0.value > Date() }
     }
@@ -949,6 +958,8 @@ public struct OutgoingMessage: Sendable {
     public var image: Data?
     public var imageWidth = 0
     public var imageHeight = 0
+    /// Erwähnungen „@Name“ in [text] (nur Gruppen, Groups/).
+    public var mentions: [Mention] = []
 
     public init(text: String, replyTo: String? = nil, thread: String? = nil, link: LinkPreview? = nil, poll: PollInfo? = nil) {
         self.text = text

@@ -281,6 +281,8 @@ public final class Store: @unchecked Sendable {
         m.hasImage = r.bool("has_image")
         m.imageWidth = Int(r.int("image_width"))
         m.imageHeight = Int(r.int("image_height"))
+        m.sender = r.text("sender")
+        m.mentions = json(r.text("mentions")) ?? []
         return m
     }
 
