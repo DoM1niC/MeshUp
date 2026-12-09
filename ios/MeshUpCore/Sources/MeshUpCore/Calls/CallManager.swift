@@ -36,6 +36,8 @@ public actor CallManager {
     public private(set) var state: CallState?
     private var observer: (@Sendable (CallState?) -> Void)?
     private var events: (@Sendable (CallEvent) -> Void)?
+    /// Läuft ein Anruf (auch klingelnd)? Für das Funkgerät (Messenger+Calls).
+    private var activeHook: (@Sendable (Bool) -> Void)?
 
     /// Gerät der Gegenseite, sobald feststeht, wer spricht (eingehend: der Anrufer; ausgehend: wer angenommen hat).
     private var peerDevice: String?
@@ -86,6 +88,8 @@ public actor CallManager {
     }
 
     public func setEvents(_ f: @escaping @Sendable (CallEvent) -> Void) { events = f }
+
+    func setActiveHook(_ f: @escaping @Sendable (Bool) -> Void) { activeHook = f }
 
     // ---------------------------------------------------------------- Bedienung
 
@@ -836,6 +840,7 @@ public actor CallManager {
     /// Nach jeder Änderung: App informieren, Anrufverbindungen und Bild anpassen.
     private func changed() async {
         observer?(state)
+        activeHook?(state != nil)
         await refreshCallPeers()
         await updateMedia()
     }

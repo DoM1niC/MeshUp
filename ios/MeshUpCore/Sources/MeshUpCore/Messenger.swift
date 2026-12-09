@@ -784,7 +784,9 @@ public actor Messenger: MeshEngineDelegate {
         // Was der Kern noch nicht kennt, zeigt er als Hinweis – eine Bildunterschrift bleibt als Text dabei.
         let text = String((incoming.text ?? m.text ?? "").prefix(Messenger.maxText))
         kind = m.unsupported.isEmpty ? .text : .unsupported
-        let read = openChat == sender && foreground
+        // Live gehörter Funkspruch (Calls/RadioManager): still und als gehört.
+        let heardLive = radioHeardLive(m, incoming)
+        let read = (openChat == sender && foreground) || heardLive
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
             read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
@@ -802,6 +804,7 @@ public actor Messenger: MeshEngineDelegate {
             store.setImage(chat: sender, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
         }
         await applyIncomingMedia(sender, m.id, incoming, now: now)
+        if heardLive { markRadioHeard(chat: sender, id: m.id) }
         emit(.changed(chat: sender))
         if !read && !store.chatSettings(sender).muted {
             let preview = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)

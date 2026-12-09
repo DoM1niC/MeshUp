@@ -262,6 +262,113 @@ final class CallInteropTests: XCTestCase {
 
     // ---------------------------------------------------------------- Hilfen
 
+    /// Funkgerät: Ada hält gedrückt und spricht, Bob (Chat offen) hört live mit; gleichzeitig drücken ergibt „belegt“; nach dem
+    /// Loslassen kommt die Aufnahme als Funk-Sprachnachricht mit der ID aus TALK – bei Bob still und als gehört. Zu kurz
+    /// gedrückt: nichts.
+    func testRadioPushToTalkBetweenTwoSwiftClients() async throws {
+        let (node, a, b) = try await twoClients()
+        defer { node.stop() }
+        defer { Task { await a.stop(); await b.stop() } }
+        let audioA = FakeRadioAudio()
+        let audioB = FakeRadioAudio()
+        await a.radio.setAudio(audioA)
+        await b.radio.setAudio(audioB)
+
+        // Ausgeschaltet (Standard): nicht möglich.
+        let off = await a.radio.press(b.myKey)
+        XCTAssertEqual(off, .unavailable)
+        await a.setRadioEnabled(true)
+        await b.setRadioEnabled(true)
+        await b.setOpenChat(a.myKey)
+
+        let started = await a.radio.press(b.myKey)
+        XCTAssertEqual(started, .started)
+        XCTAssertEqual(audioA.captures, 1)
+        let talking = await a.radio.state(b.myKey)
+        XCTAssertTrue(talking.talking)
+        XCTAssertEqual(talking.listeners, 1)
+        try await eventually("Bob hört Ada") {
+            let s = await b.radio.state(a.myKey)
+            return s.speaker == a.myKey && s.audible
+        }
+        let speaking = await b.radio.state(a.myKey)
+        XCTAssertEqual(speaking.speakerName, "Ada")
+        XCTAssertEqual(audioB.playbacks, 1)
+        XCTAssertEqual(audioB.startChirps, 1)
+
+        // Bob drückt, während Ada spricht: belegt.
+        let busy = await b.radio.press(a.myKey)
+        XCTAssertEqual(busy, .busy)
+        XCTAssertEqual(audioB.busyTones, 1)
+
+        // 1,5 s Ton in Echtzeit-Häppchen; bei Bob kommt hörbarer Ton heraus.
+        var phase = 0.0
+        var loud = 0
+        for _ in 0..<15 {
+            for _ in 0..<5 {
+                var pcm = [Int16](repeating: 0, count: CallAudioFormat.frame)
+                for i in 0..<pcm.count {
+                    pcm[i] = Int16(8000 * sin(phase))
+                    phase += 2 * .pi * 440 / Double(CallAudioFormat.rate)
+                }
+                pcm.withUnsafeBufferPointer { a.radio.media.captured($0) }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            var out = [Int16](repeating: 0, count: CallAudioFormat.frame * 5)
+            out.withUnsafeMutableBufferPointer { b.radio.media.render(into: $0) }
+            if (out.map { abs(Int($0)) }.max() ?? 0) > 2000 { loud += 1 }
+        }
+        XCTAssertGreaterThan(loud, 3, "Funk bei Bob hörbar")
+        XCTAssertGreaterThan(a.radio.media.level, 0)
+
+        // Loslassen: Bob spielt aus, „Roger“, Kanal frei; die Aufnahme kommt als Funk-Sprachnachricht, still und gehört.
+        await a.radio.release()
+        XCTAssertEqual(audioA.captureStops, 1)
+        let released = await a.radio.state(b.myKey)
+        XCTAssertFalse(released.talking)
+        try await eventually("Bob: Kanal frei") { await b.radio.state(a.myKey).speaker == nil }
+        try await eventually("ausgespielt", timeout: 5) {
+            var out = [Int16](repeating: 0, count: CallAudioFormat.frame * 10)
+            out.withUnsafeMutableBufferPointer { b.radio.media.render(into: $0) }
+            return audioB.endChirps == 1
+        }
+        XCTAssertGreaterThanOrEqual(audioB.playbackStops, 1)
+        try await eventually("Funkspruch als Sprachnachricht", timeout: 15) {
+            await b.messages(chat: a.myKey).contains { $0.media?.voice?.radio == true }
+        }
+        let bobMessages = await b.messages(chat: a.myKey)
+        let message = try XCTUnwrap(bobMessages.first { $0.media?.voice?.radio == true })
+        XCTAssertTrue(message.read, "live gehört: still")
+        XCTAssertEqual(message.media?.opened, true, "live gehört: als abgespielt")
+        XCTAssertTrue(b.radio.heardLive(message.id))
+        let duration = message.media?.voice?.durationMs ?? 0
+        XCTAssertTrue((1300...1800).contains(duration), "Dauer \(duration)")
+        let sent = await a.messages(chat: b.myKey).first { $0.id == message.id }
+        XCTAssertEqual(sent?.media?.voice?.radio, true, "dieselbe ID wie in TALK")
+
+        // Zu kurz gedrückt: keine Sprachnachricht.
+        let again = await a.radio.press(b.myKey)
+        XCTAssertEqual(again, .started)
+        var short = [Int16](repeating: 1000, count: CallAudioFormat.frame * 10)
+        short.withUnsafeBufferPointer { a.radio.media.captured($0) }
+        short.removeAll()
+        await a.radio.release()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let radios = await b.messages(chat: a.myKey).filter { $0.media?.voice?.radio == true }
+        XCTAssertEqual(radios.count, 1)
+
+        // Chat zu: Funk kommt an, wird aber nicht abgespielt.
+        await b.setOpenChat(nil)
+        let playbacks = audioB.playbacks
+        _ = await a.radio.press(b.myKey)
+        try await eventually("Bob: Ada spricht, nicht hörbar") {
+            let s = await b.radio.state(a.myKey)
+            return s.speaker == a.myKey && !s.audible
+        }
+        XCTAssertEqual(audioB.playbacks, playbacks)
+        await a.radio.release()
+    }
+
     private func client(_ name: String, port: Int64) async throws -> Messenger {
         let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
                                             mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
@@ -333,4 +440,27 @@ private final class EventsLog: @unchecked Sendable {
         if case .missed(let entry, _) = e { lock.withLockUnchecked { ids.append(entry.id) } }
     }
     var missed: [String] { lock.withLockUnchecked { ids } }
+}
+
+private final class FakeRadioAudio: RadioAudioDevice, @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var counts = [String: Int]()
+    private func add(_ k: String) { lock.withLockUnchecked { counts[k, default: 0] += 1 } }
+    private func value(_ k: String) -> Int { lock.withLockUnchecked { counts[k] ?? 0 } }
+    func startCapture() -> Bool {
+        add("capture")
+        return true
+    }
+    func stopCapture() { add("captureStop") }
+    func startPlayback() { add("playback") }
+    func stopPlayback() { add("playbackStop") }
+    func chirp(start: Bool) { add(start ? "chirpStart" : "chirpEnd") }
+    func busyTone() { add("busy") }
+    var captures: Int { value("capture") }
+    var captureStops: Int { value("captureStop") }
+    var playbacks: Int { value("playback") }
+    var playbackStops: Int { value("playbackStop") }
+    var startChirps: Int { value("chirpStart") }
+    var endChirps: Int { value("chirpEnd") }
+    var busyTones: Int { value("busy") }
 }
