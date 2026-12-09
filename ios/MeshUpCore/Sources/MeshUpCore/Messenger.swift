@@ -139,6 +139,7 @@ public actor Messenger: MeshEngineDelegate {
             var ticks = 0
             while !Task.isCancelled {
                 await self?.sendDueScheduled()
+                await self?.socialHousekeeping(tick: ticks)
                 if ticks % 6 == 0 { await self?.cleanup() }
                 ticks += 1
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
@@ -622,6 +623,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
+        notePeerFeatures(key, hello.features)
         guard let c = store.contact(key) else { return true }
         if c.blocked { return false }
         let name = String(hello.name.prefix(Messenger.maxName))

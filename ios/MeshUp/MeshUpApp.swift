@@ -42,13 +42,15 @@ struct RootView: View {
         case .onboarding:
             OnboardingView()
         case .ready:
-            // Unten zwei Reiter wie in der App: Chats und Status. Der Statusbetrachter liegt darüber (aus Liste, Chat, Kontaktinfo).
+            // Unten die Reiter wie in der App: Chats und Aktuelles (Status, Feed). Der Statusbetrachter liegt darüber (aus Liste, Chat, Kontaktinfo).
             TabView(selection: $status.tab) {
                 ChatListView()
                     .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
                     .tag(StatusModel.AppTab.chats)
-                StatusListView()
-                    .tabItem { Label("Status", systemImage: "circle.dashed") }
+                // „Aktuelles“ wie in der App: Status und Feed (Views/Social/FeedViews.swift).
+                UpdatesView()
+                    .tabItem { Label("Aktuelles", systemImage: "circle.dashed") }
+                    .badge(FeedModel.shared.newCount)
                     .tag(StatusModel.AppTab.status)
             }
             .fullScreenCover(item: $status.viewer) { target in

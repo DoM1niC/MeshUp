@@ -8,8 +8,9 @@ import Foundation
 /// App, „Datenschutz → Gruppen: Jeder“).
 extension Messenger {
     static let groupMessageIdPattern = #"^[A-Za-z0-9-]{1,64}$"#
-    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): nur FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände.
-    static let helloFeatures = 256
+    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände – und was
+    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift).
+    static let helloFeatures = 256 | socialHelloFeatures
     static let groupImageMax = 56 * 1024 * 2
     static let groupBannerMax = 120 * 1024 * 2
     /// Nach einer Moderations-Aktion zieht ein Admin den Stand frühestens so spät nach (zufällig gestreut, wie die App).
