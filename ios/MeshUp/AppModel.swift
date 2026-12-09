@@ -182,6 +182,7 @@ final class AppModel {
             await AccountModel.shared.refresh()
             await FeedModel.shared.changed(chat)
             await CommunityModel.shared.changed(chat)
+            await ChatsModel.shared.changed(chat)
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
@@ -209,6 +210,7 @@ final class AppModel {
         await AccountModel.shared.refresh()
         await FeedModel.shared.refresh()
         await CommunityModel.shared.refresh()
+        await ChatsModel.shared.changed(nil)
     }
 
     private func refreshChats() async {
@@ -340,6 +342,7 @@ final class AppModel {
         openContact = nil
         await messenger?.setOpenChat(chat)
         await refreshOpenChat()
+        await ChatsModel.shared.open(chat)
     }
 
     /// Senden mit Antwort bzw. Thread; enthält der Text einen Link, holt die App vorher eine Vorschau (wie die Android-App: vom

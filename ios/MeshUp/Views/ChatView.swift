@@ -21,7 +21,9 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var confirmLeaveGroup = false
     @State private var confirmNetBlock = false
-    @FocusState private var inputFocused: Bool
+    @State private var inputFocused = false
+    /// Suche, Markierte, Threads, Medien, Hintergrund … (Chats/ChatViewExtras.swift).
+    @State private var extras = ChatExtras()
 
     private var contact: Contact? { model.openContact }
     /// Gruppen-Chat (GroupInfoView, AppModel+Groups.swift).
@@ -36,33 +38,8 @@ struct ChatView: View {
             if chat.isNetChat { NetChatBanner(chat: chat) }
             if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
             if let p = pinned { pinnedBanner(p) }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(model.messages) { m in
-                            if !AlbumLayout.hidden(m, in: model.messages) {
-                                let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
-                                MessageRow(message: m, quoted: quoted, myKey: model.myKey,
-                                           album: AlbumLayout.parts(of: m, in: model.messages),
-                                           sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
-                                           quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in
-                                    Task { await model.vote(m, choices: choices) }
-                                }
-                                .id(m.id)
-                                .contextMenu { menu(for: m) }
-                                NetMessageAddons(message: m)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: model.messages.last?.id) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: model.messages), anchor: .bottom) } }
-                }
-            }
+            // Verlauf mit Datums-Chips, Ungelesen-Trenner, Threads, Suche (Chats/ChatViewExtras.swift).
+            ChatTimelineList(chat: chat, extras: extras, showsSenders: showsSenders, menu: { menu(for: $0) }, reply: startReply, edit: startEdit)
             ForEach(model.openScheduled) { s in scheduledRow(s) }
             RadioPanel(chat: chat)
             composerContext
@@ -78,7 +55,9 @@ struct ChatView: View {
                 inputBar
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(ChatWallpaperView(chat: chat).ignoresSafeArea())
+        .chatExtras(chat: chat, title: title, extras: extras)
+        .onChange(of: draft) { _, text in extras.typed(text, chat: chat, group: group != nil) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -177,11 +156,9 @@ struct ChatView: View {
                     Button(e) { Task { await model.react(e, to: m) } }
                 }
             }
+            ChatMessageMenuExtras(message: m, extras: extras)
             Button { startReply(m) } label: { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
-            Button {
-                thread = m.thread ?? m.id
-                startReply(m)
-            } label: { Label("Im Thread antworten", systemImage: "bubble.left.and.text.bubble.right") }
+            Button { extras.thread = .init(id: m.thread ?? m.id) } label: { Label("Im Thread antworten", systemImage: "bubble.left.and.text.bubble.right") }
             Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
             if m.media?.viewOnce == nil {
                 Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
@@ -193,12 +170,7 @@ struct ChatView: View {
                 }
             }
             if m.outgoing && m.poll == nil && m.kind == .text && MediaContent.editable(m) {
-                Button {
-                    editing = m
-                    replyTo = nil
-                    draft = m.text
-                    inputFocused = true
-                } label: { Label("Bearbeiten", systemImage: "pencil") }
+                Button { startEdit(m) } label: { Label("Bearbeiten", systemImage: "pencil") }
             }
             if m.outgoing && m.poll != nil && !m.pollClosed {
                 Button { Task { await model.closePoll(m) } } label: { Label("Umfrage beenden", systemImage: "checkmark.circle") }
@@ -220,6 +192,7 @@ struct ChatView: View {
             if model.groupComposerNotice(chat) == nil {
                 Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") }
             }
+            ChatMenuExtras(chat: chat, extras: extras)
             if (group == nil && !chat.isNetChat) || model.groups.isAdmin {
                 Menu {
                     ForEach(TimerChoice.all, id: \.ms) { choice in
@@ -254,6 +227,13 @@ struct ChatView: View {
     private func startReply(_ m: ChatMessage) {
         editing = nil
         replyTo = m
+        inputFocused = true
+    }
+
+    private func startEdit(_ m: ChatMessage) {
+        editing = m
+        replyTo = nil
+        draft = m.text
         inputFocused = true
     }
 
@@ -337,12 +317,8 @@ struct ChatView: View {
                 RecordingBar()
             } else {
                 AttachmentButton(draft: $draft, replyTo: $replyTo)
-                TextField("Nachricht", text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($inputFocused)
-                    .accessibilityIdentifier("chat.input")
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                // Live-Formatierung, Emoticons, Enter zum Senden (Chats/ComposerField.swift).
+                ComposerField(text: $draft, focused: $inputFocused, onSubmit: send)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
             }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
@@ -370,7 +346,7 @@ struct ChatView: View {
     }
 
     private func send() {
-        let text = draft
+        let text = ComposerField.finished(draft, memo: ComposerMemo.current)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draft = ""
         let reply = replyTo?.id
@@ -419,9 +395,22 @@ struct MessageRow: View {
     var sender: String?
     var quotedSender: String?
     let vote: ([Int]) -> Void
+    @Environment(\.chatStarred) private var starred
+    @Environment(\.chatHighlight) private var highlight
 
     var body: some View {
-        if message.kind == .system {
+        if message.kind != .system, BigEmojiText.count(message) > 0 {
+            // Nur Emojis: groß, ohne Blase (Chats/FormattedText.swift).
+            HStack {
+                if message.outgoing { Spacer(minLength: 48) }
+                VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 0) {
+                    BigEmojiText(text: message.text, count: BigEmojiText.count(message))
+                    if !message.reactions.isEmpty { reactions }
+                    footer
+                }
+                if !message.outgoing { Spacer(minLength: 48) }
+            }
+        } else if message.kind == .system {
             Text(systemText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -489,25 +478,30 @@ struct MessageRow: View {
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
             }
             content
-            HStack(spacing: 3) {
-                Spacer(minLength: 0)
-                if message.expiresAt > 0 { Image(systemName: "timer") }
-                if message.edited { Text("bearbeitet") }
-                Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
-                if message.outgoing { StatusTicks(status: message.status) }
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            footer
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(message.outgoing ? Color.accentColor.opacity(0.18) : Color(.secondarySystemGroupedBackground))
+                .fill(message.outgoing ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
         )
         .frame(maxWidth: 520, alignment: message.outgoing ? .trailing : .leading)
         // Kein .textSelection: Sein Langdruck nähme dem Kontextmenü (Antworten, Reagieren, Kopieren …) die Geste weg.
+    }
+
+    private var footer: some View {
+        HStack(spacing: 3) {
+            Spacer(minLength: 0)
+            if starred.contains(message.id) { Image(systemName: "star.fill").accessibilityLabel("Markiert") }
+            if message.expiresAt > 0 { Image(systemName: "timer") }
+            if message.edited { Text("bearbeitet") }
+            Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
+            if message.outgoing { StatusTicks(status: message.status) }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
@@ -536,7 +530,8 @@ struct MessageRow: View {
             }
             if let link = message.link { LinkCard(link: link) }
             if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) {
-                Text(message.mentions.isEmpty ? AttributedString(message.text) : MentionText.attributed(message, myKey: myKey))
+                // Formatierung, Links, Erwähnungen, Suchtreffer (Chats/FormattedText.swift).
+                Text(ChatText.attributed(message.text, mentions: message.mentions, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor))
             }
         }
     }

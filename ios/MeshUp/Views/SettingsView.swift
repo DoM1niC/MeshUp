@@ -48,6 +48,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Beim Öffnen Face ID, Touch ID bzw. den Gerätecode verlangen.")
                 }
+                ChatSettingsSection()
                 MediaSettingsSection()
                 AccountSettingsSection()
                 CallSettingsSection()

@@ -1,0 +1,106 @@
+import Foundation
+import MeshUpCore
+import Observation
+import SwiftUI
+
+/// Zustand des Bereichs Chats in der Oberfläche: markierte Nachrichten und Threads des offenen Chats, Favoriten, Marke
+/// „ungelesen“, eigene Listen. Lädt neu, wenn der Kern etwas meldet (Hook in AppModel.handle).
+@MainActor
+@Observable
+final class ChatsModel {
+    static let shared = ChatsModel()
+
+    private(set) var openChat: String?
+    private(set) var starred = Set<String>()
+    /// Threads des offenen Chats je Wurzel.
+    private(set) var threads = [String: ThreadSummary]()
+    private(set) var flags = [String: Store.ChatFlags]()
+    private(set) var lists = [ChatList]()
+    /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
+    var openThread: String?
+
+    private var messenger: Messenger? { AppModel.shared.messenger }
+
+    func changed(_ chat: String?) async {
+        guard let m = messenger else { return }
+        flags = await m.chatFlags()
+        lists = await m.chatLists()
+        if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
+    }
+
+    func open(_ chat: String?) async {
+        openChat = chat
+        starred = []
+        threads = [:]
+        guard let m = messenger, let chat else { return }
+        await m.clearUnreadMark(chat)
+        await loadOpen(chat, m)
+    }
+
+    private func loadOpen(_ chat: String, _ m: Messenger) async {
+        starred = await m.starredIds(chat: chat)
+        threads = Dictionary(await m.threads(chat: chat).map { ($0.root, $0) }, uniquingKeysWith: { a, _ in a })
+        if let t = openThread, threads[t]?.unread ?? 0 > 0, UIApplication.shared.applicationState == .active {
+            await m.markThreadRead(chat: chat, root: t)
+        }
+    }
+
+    // ---------------------------------------------------------------- Aktionen
+
+    func setStarred(_ message: ChatMessage, _ on: Bool) async {
+        await messenger?.setStarred([message.id], in: message.chat, on)
+    }
+
+    func starredMessages(chat: String?) async -> [ChatMessage] { await messenger?.starredMessages(chat: chat) ?? [] }
+
+    func info(_ message: ChatMessage) async -> MessageInfo? { await messenger?.messageInfo(message) }
+
+    func markThreadRead(_ chat: String, root: String) async { await messenger?.markThreadRead(chat: chat, root: root) }
+
+    func allThreads(_ chat: String) async -> [ThreadSummary] { await messenger?.threads(chat: chat) ?? [] }
+
+    func setFavorite(_ chat: String, _ on: Bool) async { await messenger?.setFavorite(chat, on) }
+
+    func markUnread(_ chat: String) async { await messenger?.markUnread(chat) }
+
+    func markRead(_ chat: String) async { await messenger?.markChatRead(chat) }
+
+    func saveList(_ list: ChatList) async { await messenger?.saveChatList(list) }
+
+    func deleteList(_ id: String) async { await messenger?.deleteChatList(id) }
+
+    func addToList(_ id: String, chats: [String]) async { await messenger?.addToChatList(id, chats: chats) }
+
+    func mediaMessages(_ chat: String) async -> [ChatMessage] { await messenger?.mediaMessages(chat: chat) ?? [] }
+
+    func isFavorite(_ chat: String) -> Bool { flags[chat]?.favorite ?? false }
+
+    func hasUnreadMark(_ chat: String) -> Bool { flags[chat]?.unreadMark ?? false }
+
+    /// Ungelesene Thread-Antworten im offenen Chat (Punkt am ⋮).
+    var unreadThreads: Int { threads.values.reduce(0) { $0 + $1.unread } }
+}
+
+// ---------------------------------------------------------------- Umgebung für die Blasen
+
+private struct StarredKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+private struct HighlightKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// Markierte Nachrichten des Chats (Stern an der Blase).
+    var chatStarred: Set<String> {
+        get { self[StarredKey.self] }
+        set { self[StarredKey.self] = newValue }
+    }
+
+    /// Suchbegriff im Chat (Treffer hervorgehoben).
+    var chatHighlight: String? {
+        get { self[HighlightKey.self] }
+        set { self[HighlightKey.self] = newValue }
+    }
+}
