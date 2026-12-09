@@ -148,6 +148,8 @@ final class AppModel {
         await requestNotifications()
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
         await startMedia()
+        // Anrufe: Stand beobachten, CallKit und Ton (Calls/CallController.swift).
+        await CallController.shared.attach(m)
         eventTask = Task { [weak self] in
             for await event in m.events {
                 await self?.handle(event)

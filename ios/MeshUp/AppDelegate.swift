@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
         center.setNotificationCategories([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])])
+        // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
+        CallController.shared.registerPushKit()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
             AppDelegate.schedule()
             let work = Task { @MainActor in

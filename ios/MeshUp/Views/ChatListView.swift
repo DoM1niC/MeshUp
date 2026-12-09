@@ -260,7 +260,9 @@ enum MessageText {
         if let media = m.media?.preview(text: m.text, outgoing: m.outgoing) { return media }
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {
-        case .system: return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
+        case .system:
+            if let call = CallText.chat(m.text, outgoing: m.outgoing) { return call }
+            return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
         case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
         case .text: return m.text
         }

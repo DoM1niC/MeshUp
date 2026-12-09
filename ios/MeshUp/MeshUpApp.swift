@@ -49,7 +49,12 @@ struct RootView: View {
                 StatusListView()
                     .tabItem { Label("Status", systemImage: "circle.dashed") }
                     .tag(StatusModel.AppTab.status)
+                CallLogView()
+                    .tabItem { Label("Anrufe", systemImage: "phone") }
+                    .badge(CallController.shared.unseenMissed)
+                    .tag(StatusModel.AppTab.calls)
             }
+            .callScreen()
             .fullScreenCover(item: $status.viewer) { target in
                 StoryViewerView(target: target)
                     .environment(model)

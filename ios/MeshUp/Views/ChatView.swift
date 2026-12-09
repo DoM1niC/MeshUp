@@ -76,7 +76,14 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("chat.info")
             }
-            ToolbarItem(placement: .topBarTrailing) { chatMenu }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Anrufe (Calls/): Video und Sprache.
+                Button { Task { await CallController.shared.start(chat, video: true) } } label: { Image(systemName: "video") }
+                    .accessibilityLabel("Videoanruf")
+                Button { Task { await CallController.shared.start(chat, video: false) } } label: { Image(systemName: "phone") }
+                    .accessibilityLabel("Sprachanruf")
+                chatMenu
+            }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
         .sheet(isPresented: $showInfo) { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
@@ -363,6 +370,7 @@ struct MessageRow: View {
     }
 
     private var systemText: String {
+        if let call = CallText.chat(message.text, outgoing: message.outgoing) { return call }
         if message.text.hasPrefix("timer:") { return TimerChoice.text(Int64(message.text.dropFirst(6)) ?? 0) }
         return String(localized: "hat dich als Kontakt hinzugefügt")
     }

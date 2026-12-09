@@ -10,13 +10,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen."
+            "value": "MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen, für Videoanrufe und Videonotizen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "MeshUp uses the camera to scan a contact's QR code."
+            "value": "MeshUp uses the camera to scan a contact's QR code, for video calls and video notes."
           }
         }
       }
