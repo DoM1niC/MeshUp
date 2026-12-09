@@ -40,8 +40,12 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>MeshUpKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)eu.threedns.meshup.ios.shared</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_meshup._tcp</string>

@@ -14,9 +14,10 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""
+    # Team von 3DNS (wie meet_ios); CI überschreibt es mit IOS_TEAM_ID bzw. APPLE_TEAM_ID, falls gesetzt.
+    DEVELOPMENT_TEAM: 847SSJ3B3K
     CODE_SIGN_STYLE: Automatic
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -38,7 +39,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: MeshUp
         GENERATE_INFOPLIST_FILE: NO
-        # Push braucht ein Apple-Team mit Push-Berechtigung; im Simulator und ohne Team kommt dann eben kein Token.
+        # Push, App Group und gemeinsame Schlüsselbund-Gruppe (mit den Erweiterungen); im Simulator ohne Signatur fehlen sie –
+        # dann gibt es eben kein Token, und Datenbank und Identität bleiben im Bereich der App (AppGroup.swift).
         CODE_SIGN_ENTITLEMENTS: MeshUp/MeshUp.entitlements
     info:
       path: MeshUp/Info.plist
@@ -63,6 +65,8 @@ targets:
         NSFaceIDUsageDescription: MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.
         UIBackgroundModes: [fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
+        MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
+        ITSAppUsesNonExemptEncryption: false
   MeshUpUITests:
     type: bundle.ui-testing
     platform: iOS

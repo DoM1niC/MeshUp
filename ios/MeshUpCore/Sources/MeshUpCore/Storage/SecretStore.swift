@@ -17,11 +17,17 @@ public struct SecretStoreError: Error, CustomStringConvertible {
 /// Schlüsselbund von iOS: nur auf diesem Gerät (kein iCloud-Schlüsselbund, nicht in Backups auf andere Geräte) und erst nach
 /// dem ersten Entsperren lesbar – wie der Android-Keystore, der den Schlüssel der Identität nie herausgibt. Der Secure Enclave
 /// kennt kein X25519, deshalb liegt der Schlüssel selbst (32 Byte) verschlüsselt im Schlüsselbund.
+///
+/// [accessGroup]: gemeinsame Zugriffsgruppe von App und Erweiterungen (Notification Service, Teilen) – „<Team-ID>.<Name>“ aus
+/// den Entitlements. Fehlt die Berechtigung (Simulator ohne Team, mit fremder Apple-ID neu signiert), gilt die Standardgruppe
+/// der App; Lesen sucht immer in allen Gruppen, die die App sehen darf.
 public struct KeychainSecretStore: SecretStore {
     private let service: String
+    private let accessGroup: String?
 
-    public init(service: String = "eu.threedns.meshup.ios") {
+    public init(service: String = "eu.threedns.meshup.ios", accessGroup: String? = nil) {
         self.service = service
+        self.accessGroup = accessGroup?.isEmpty == false ? accessGroup : nil
     }
 
     private func query(_ name: String) -> [String: Any] {
@@ -50,6 +56,13 @@ public struct KeychainSecretStore: SecretStore {
         var q = query(name)
         q[kSecValueData as String] = value
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        if let accessGroup {
+            var shared = q
+            shared[kSecAttrAccessGroup as String] = accessGroup
+            let status = SecItemAdd(shared as CFDictionary, nil)
+            if status == errSecSuccess { return }
+            guard status == errSecMissingEntitlement else { throw SecretStoreError(status: status, description: "Schlüsselbund nicht beschreibbar (\(status))") }
+        }
         let status = SecItemAdd(q as CFDictionary, nil)
         guard status == errSecSuccess else { throw SecretStoreError(status: status, description: "Schlüsselbund nicht beschreibbar (\(status))") }
     }
@@ -58,6 +71,21 @@ public struct KeychainSecretStore: SecretStore {
         let status = SecItemDelete(query(name) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw SecretStoreError(status: status, description: "Schlüsselbund: Löschen fehlgeschlagen (\(status))")
+        }
+    }
+
+    /// Einträge aus der Standardgruppe der App in die gemeinsame [accessGroup] verschieben (einmal nach dem Update, damit die
+    /// Erweiterungen sie lesen können). Ohne Berechtigung bleibt alles, wo es ist.
+    public func adoptAccessGroup(_ names: [String]) {
+        guard let accessGroup else { return }
+        for name in names {
+            var q = query(name)
+            q[kSecReturnAttributes as String] = true
+            q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+                  let attributes = out as? [String: Any], attributes[kSecAttrAccessGroup as String] as? String != accessGroup else { continue }
+            _ = SecItemUpdate(query(name) as CFDictionary, [kSecAttrAccessGroup as String: accessGroup] as CFDictionary)
         }
     }
 }
@@ -79,6 +107,8 @@ public final class MemorySecretStore: SecretStore, @unchecked Sendable {
 public struct IdentityStore: Sendable {
     static let identityName = "identity"
     static let mailboxSecretName = "mailbox-secret"
+    /// Alle Namen, die die Identität im Schlüsselbund belegt.
+    public static let names = [identityName, mailboxSecretName]
     private let secrets: SecretStore
 
     public init(secrets: SecretStore) {

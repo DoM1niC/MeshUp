@@ -55,7 +55,7 @@ final class AppModel {
 
     private var messenger: Messenger?
     private var eventTask: Task<Void, Never>?
-    private let secrets = KeychainSecretStore()
+    private let secrets = AppGroup.secretStore()
     private let defaults = UserDefaults.standard
 
     /// Eigene Mesh-Nodes; in Debug-Builds hat das Startargument `-MeshUpNode host:port` Vorrang (lokaler Node zum Testen).
@@ -75,10 +75,9 @@ final class AppModel {
         #endif
     }
 
+    /// Datenbank in der App Group (die Notification Service Extension liest mit), sonst unter Application Support.
     private var databaseURL: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeshUp", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("meshup.sqlite")
+        AppGroup.dataDirectory().appendingPathComponent("meshup.sqlite")
     }
 
     private var configuration: MessengerConfiguration {
@@ -109,6 +108,8 @@ final class AppModel {
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: databaseURL.path + suffix) }
         }
         #endif
+        // Identität aus Versionen ohne gemeinsame Schlüsselbund-Gruppe für die Erweiterungen lesbar machen.
+        secrets.adoptAccessGroup(IdentityStore.names)
         do {
             // Ohne Profilnamen (etwa nach dem Neuinstallieren – der Schlüssel bleibt im Schlüsselbund) erst die Einrichtung.
             if let m = try Messenger.open(secrets: secrets, configuration: configuration), await !m.profileName.isEmpty {

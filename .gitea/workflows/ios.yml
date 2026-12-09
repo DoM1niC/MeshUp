@@ -1,0 +1,449 @@
+name: iOS Nightly
+
+# MeshUp für iOS (ios/): baut auf dem eigenen Mac-Runner `macos-arm64` (Xcode 27) und hängt die .ipa an das Release
+# „nightly“ (Abschnitt „ios“ im Release-Text, .gitea/scripts/nightly-release.sh). Vorlage: meet_ios (.gitea/workflows/ios.yml).
+# Läuft nach jedem Push auf `ios` oder `main`, der die iOS-App betrifft (siehe paths) – Ziel dann „ipa“ –, und von Hand
+# (Actions → iOS Nightly → „Run workflow“) mit wählbarem Ziel. Der Runner ist ein Laptop: Läufe warten, bis er wach ist.
+#
+# - ziel=build: Kompilierprüfung (App samt Erweiterungen für Geräte, ohne Signatur, als ganzes Modul, damit eine Runde alle
+#   Compilerfehler zeigt) und die MeshUpCore-Tests unter macOS (Vektoren der Android-App, Ende-zu-Ende gegen relay/).
+# - ziel=iphone: dazu ein signierter Entwicklungs-Build direkt aufs iPhone, das per USB (oder im WLAN gekoppelt) am Mac hängt.
+#   Xcode registriert das Gerät dabei im Team (danach ist es auch im Ad-Hoc-Profil von ziel=ipa). Auf dem iPhone: dem Mac
+#   vertrauen, Entwicklermodus an, entsperrt lassen.
+# - ziel=ipa (Vorgabe nach einem Push): dazu ein unsigniertes .ipa (AltStore/Sideloadly signieren es mit der eigenen Apple-ID
+#   neu) und, sobald ein App-Store-Connect-Schlüssel hinterlegt ist, ein signiertes .ipa (Ad Hoc) mit Manifest zum
+#   Installieren per Safari.
+# - ziel=testflight: dazu ein Build mit App-Store-Signatur, hochgeladen zu App Store Connect und an die TestFlight-Gruppen
+#   verteilt (braucht die App „MeshUp“ mit der Bundle-ID eu.threedns.meshup.ios in App Store Connect).
+# - ziel=alles: ipa und testflight in einem Lauf (ein Archiv, zwei Exporte; TestFlight zuletzt).
+#
+# Signieren (automatisch, Xcode holt Zertifikat und Profile über den Schlüssel) braucht diese Secrets (Benutzer, Organisation
+# oder Repository):
+#   IOS_ASC_KEY_ID      Key-ID eines App-Store-Connect-API-Schlüssels (Rolle Admin)
+#   IOS_ASC_ISSUER_ID   Issuer-ID dazu
+#   IOS_ASC_KEY         Inhalt der .p8 (als Text oder Base64 davon)
+#   IOS_TEAM_ID         optional; sonst APPLE_TEAM_ID, sonst 847SSJ3B3K
+# Art des Exports über die Action-Variable IOS_EXPORT_METHOD: release-testing (Standard, Ad Hoc für registrierte Geräte),
+# app-store-connect oder debugging. Nur Ad Hoc/Entwicklung lassen sich per Manifest installieren.
+# Optional (sonst wird github.token genutzt):
+#   GITEA_TOKEN         PAT mit `write:repository`-Scope
+#
+# Das Xcode-Projekt entsteht aus ios/project.yml mit XcodeGen; die Version liegt fest, das Programm im Cache des Runners.
+# Achtung macOS-Bash 3.2: mit `set -u` gilt ein leeres Array in "${A[@]}" als ungesetzt.
+on:
+  push:
+    branches: [ios, main]
+    paths:
+      - 'ios/**'
+      - '.gitea/workflows/ios.yml'
+      - '.gitea/scripts/nightly-release.sh'
+  workflow_dispatch:
+    inputs:
+      ziel:
+        description: 'ipa (.ipa ans Release nightly), alles (.ipa und TestFlight), testflight, iphone (aufs angeschlossene iPhone) oder build (nur prüfen)'
+        required: false
+        type: choice
+        options:
+          - ipa
+          - alles
+          - testflight
+          - iphone
+          - build
+        default: 'ipa'
+
+env:
+  XCODEGEN_VERSION: '2.49.0'
+  BUNDLE_ID: eu.threedns.meshup.ios
+
+jobs:
+  ios:
+    runs-on: macos-arm64
+    timeout-minutes: 90
+    # Ein neuerer Lauf bricht einen älteren ab, sonst mischten sich Dateien zweier Stände am Release.
+    concurrency:
+      group: nightly-ios
+      cancel-in-progress: true
+    env:
+      ZIEL: ${{ github.event.inputs.ziel || 'ipa' }}
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Ganze Historie: die Build-Nummer ist die Zahl der Commits
+          fetch-depth: 0
+
+      - name: Xcode prüfen
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -showsdks | grep -q iphoneos || { echo "FEHLER: iOS-Plattform fehlt (xcodebuild -downloadPlatform iOS)" >&2; exit 1; }
+          echo "Ziel: $ZIEL"
+
+      - name: Version bestimmen
+        id: ver
+        run: |
+          set -euo pipefail
+          MARKETING=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' project.yml | head -n 1)
+          COMMITS=$(git rev-list --count HEAD)
+          # CFBundleVersion steigt je Commit und je Lauf (zwei Läufe desselben Stands bleiben unterscheidbar)
+          BUILD="$COMMITS.${GITHUB_RUN_NUMBER:-0}"
+          echo "marketing=$MARKETING" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Version $MARKETING ($BUILD)"
+
+      - name: XcodeGen holen
+        run: |
+          set -euo pipefail
+          DIR="$HOME/Library/Caches/meshup-ios/xcodegen-$XCODEGEN_VERSION"
+          if [ ! -x "$DIR/bin/xcodegen" ]; then
+            rm -rf "$DIR" && mkdir -p "$DIR"
+            curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+            rm -rf "$RUNNER_TEMP/xcodegen" && unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+            cp -R "$RUNNER_TEMP/xcodegen/xcodegen/." "$DIR/"
+          fi
+          echo "$DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Projekt erzeugen
+        run: xcodegen generate
+
+      - name: App bauen (ohne Signatur)
+        # Whole Module: der Compiler prüft alle Dateien in einem Durchgang und meldet alle Fehler auf einmal.
+        env:
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          set -euo pipefail
+          set +e
+          xcodebuild build \
+            -project MeshUp.xcodeproj -scheme MeshUp -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            SWIFT_COMPILATION_MODE=wholemodule \
+            > "$RUNNER_TEMP/build.log" 2>&1
+          STATUS=$?
+          set -e
+          echo "::group::Fehler und Warnungen"
+          grep -E "(error|warning): " "$RUNNER_TEMP/build.log" | grep -v "^ld: warning" | sort -u | head -400 || true
+          echo "::endgroup::"
+          tail -40 "$RUNNER_TEMP/build.log"
+          exit $STATUS
+
+      - name: MeshUpCore-Tests (macOS)
+        # Vektoren der Android-App und Ende-zu-Ende gegen den Mesh-Node aus relay/ (braucht Node.js ≥ 22, sonst übersprungen).
+        run: |
+          set -euo pipefail
+          cd MeshUpCore
+          swift test 2>&1 | tail -40
+
+      - name: Aufs angeschlossene iPhone
+        if: env.ZIEL == 'iphone'
+        env:
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.IOS_ASC_KEY }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY:-}" ]; then
+            echo "FEHLER: ohne App-Store-Connect-Schlüssel (IOS_ASC_*) lässt sich nicht signieren." >&2
+            exit 1
+          fi
+          TEAM="${IOS_TEAM_ID:-${APPLE_TEAM_ID:-847SSJ3B3K}}"
+
+          # Erstes iPhone/iPad, das der Mac gerade erreicht (USB oder im WLAN gekoppelt)
+          xcrun devicectl list devices --json-output "$RUNNER_TEMP/devices.json" >/dev/null
+          read -r UDID NAME <<<"$(python3 - "$RUNNER_TEMP/devices.json" <<'PY'
+          import json, sys
+          devs = json.load(open(sys.argv[1])).get("result", {}).get("devices", [])
+          for d in devs:
+              hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+              if hw.get("platform") != "iOS" or hw.get("reality") == "virtual":
+                  continue
+              if conn.get("tunnelState") in ("connected", "disconnected") and conn.get("pairingState") == "paired":
+                  print(hw.get("udid", ""), d.get("deviceProperties", {}).get("name", "iPhone").replace(" ", "_"))
+                  break
+          PY
+          )" || true
+          if [ -z "${UDID:-}" ]; then
+            echo "FEHLER: kein gekoppeltes iPhone gefunden. iPhone per USB an den Mac, „Diesem Computer vertrauen“," >&2
+            echo "Entwicklermodus einschalten (Einstellungen › Datenschutz & Sicherheit) und entsperrt lassen." >&2
+            xcrun devicectl list devices || true
+            exit 1
+          fi
+          echo "Gerät: $NAME ($UDID)"
+
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY"' EXIT
+          bash tools/ci/ci-asc-key.sh "$KEY"
+          if ! ASC_KEY_FILE="$KEY" python3 tools/ci/asc-check.py; then
+            echo "FEHLER: Apple lehnt den API-Schlüssel ab (IOS_ASC_KEY_ID, IOS_ASC_ISSUER_ID und IOS_ASC_KEY prüfen)." >&2
+            exit 1
+          fi
+          AUTH=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration -authenticationKeyPath "$KEY"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          DD="$RUNNER_TEMP/dd-device"
+          set +e
+          xcodebuild build \
+            -project MeshUp.xcodeproj -scheme MeshUp -configuration Debug \
+            -destination "id=$UDID" \
+            -derivedDataPath "$DD" \
+            MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD" DEVELOPMENT_TEAM="$TEAM" \
+            "${AUTH[@]}" > "$RUNNER_TEMP/device-build.log" 2>&1
+          STATUS=$?
+          set -e
+          grep -E "(error|warning): " "$RUNNER_TEMP/device-build.log" | grep -v "^ld: warning" | grep -i -E "error|sign|provision|profile" | sort -u | head -100 || true
+          tail -25 "$RUNNER_TEMP/device-build.log"
+          [ "$STATUS" = 0 ] || exit "$STATUS"
+
+          APP="$DD/Build/Products/Debug-iphoneos/MeshUp.app"
+          [ -d "$APP" ] || { echo "FEHLER: $APP fehlt." >&2; exit 1; }
+          xcrun devicectl device install app --device "$UDID" "$APP"
+          xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" || echo "Start übersprungen (iPhone gesperrt?)"
+
+      - name: Unsigniertes .ipa
+        if: env.ZIEL == 'ipa' || env.ZIEL == 'alles'
+        env:
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/MeshUp-unsigned.xcarchive"
+          rm -rf "$ARCHIVE"
+          xcodebuild -quiet archive \
+            -project MeshUp.xcodeproj -scheme MeshUp -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
+            MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          APP="$ARCHIVE/Products/Applications/MeshUp.app"
+          [ -d "$APP" ] || { echo "FEHLER: MeshUp.app fehlt im Archiv." >&2; exit 1; }
+          STAGE="$RUNNER_TEMP/payload"
+          rm -rf "$STAGE" && mkdir -p "$STAGE/Payload" "$GITHUB_WORKSPACE/release"
+          cp -R "$APP" "$STAGE/Payload/"
+          (cd "$STAGE" && zip -qry "$GITHUB_WORKSPACE/release/MeshUp-iOS-unsigned.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE/release"
+
+      - name: Signiertes Archiv (nur mit App-Store-Connect-Schlüssel)
+        # Ein Archiv mit Signatur für beide Exporte (Ad Hoc und TestFlight). Scheitert es, kommt bei ziel=ipa wenigstens das
+        # unsignierte .ipa ans Release; TestFlight meldet dann den Fehler.
+        if: env.ZIEL == 'ipa' || env.ZIEL == 'testflight' || env.ZIEL == 'alles'
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.IOS_ASC_KEY }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY:-}" ]; then
+            echo "Kein App-Store-Connect-Schlüssel (IOS_ASC_*) -> kein signiertes Archiv."
+            exit 0
+          fi
+          TEAM="${IOS_TEAM_ID:-${APPLE_TEAM_ID:-847SSJ3B3K}}"
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY"' EXIT
+          bash tools/ci/ci-asc-key.sh "$KEY"
+          if ! ASC_KEY_FILE="$KEY" python3 tools/ci/asc-check.py; then
+            echo "FEHLER: Apple lehnt den API-Schlüssel ab (IOS_ASC_KEY_ID, IOS_ASC_ISSUER_ID und IOS_ASC_KEY prüfen)." >&2
+            exit 1
+          fi
+          ARCHIVE="$RUNNER_TEMP/MeshUp-signed.xcarchive"
+          rm -rf "$ARCHIVE"
+          # Release-Konfiguration mit APNs Produktion (Ad Hoc und TestFlight nutzen die Produktions-APNs)
+          xcodebuild -quiet archive \
+            -project MeshUp.xcodeproj -scheme MeshUp -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
+            MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD" DEVELOPMENT_TEAM="$TEAM" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Archiv: $MARKETING ($BUILD)"
+
+      - name: Signiertes .ipa
+        if: env.ZIEL == 'ipa' || env.ZIEL == 'alles'
+        # Scheitert das Signieren (Profil fehlt), kommt wenigstens das unsignierte .ipa ans Release
+        continue-on-error: true
+        env:
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.IOS_ASC_KEY }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/MeshUp-signed.xcarchive"
+          [ -d "$ARCHIVE" ] || { echo "Kein signiertes Archiv -> nur das unsignierte .ipa."; exit 0; }
+          TEAM="${IOS_TEAM_ID:-${APPLE_TEAM_ID:-847SSJ3B3K}}"
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY"' EXIT
+          bash tools/ci/ci-asc-key.sh "$KEY"
+          rm -rf "$RUNNER_TEMP/export"
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>${EXPORT_METHOD:-release-testing}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          IPA=$(ls "$RUNNER_TEMP/export/"*.ipa | head -n 1)
+          [ -f "$IPA" ] || { echo "FEHLER: der Export hat kein .ipa erzeugt." >&2; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          cp "$IPA" "$GITHUB_WORKSPACE/release/MeshUp-iOS.ipa"
+          # Ad Hoc läuft nur auf den Geräten im Profil -- die Zahl zeigt, ob ein neu registriertes iPhone schon drin ist
+          PROV="$RUNNER_TEMP/embedded.plist"
+          unzip -p "$IPA" 'Payload/MeshUp.app/embedded.mobileprovision' | security cms -D > "$PROV" 2>/dev/null || true
+          N=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$PROV" 2>/dev/null | grep -c '^ ' || true)
+          echo "Profil: $(/usr/libexec/PlistBuddy -c 'Print :Name' "$PROV" 2>/dev/null || echo '?'), $N Geräte"
+          rm -f "$PROV"
+          ls -lh "$GITHUB_WORKSPACE/release"
+
+      - name: OTA-Manifest (Installation per Safari)
+        # Safari installiert über itms-services://?action=download-manifest&url=… Manifest und .ipa müssen per HTTPS ohne
+        # Anmeldung erreichbar sein (öffentliches Repo). Nur Ad Hoc, Entwicklung oder Enterprise -- kein App-Store-Export.
+        if: env.ZIEL == 'ipa' || env.ZIEL == 'alles'
+        env:
+          EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          IPA="$GITHUB_WORKSPACE/release/MeshUp-iOS.ipa"
+          [ -f "$IPA" ] || { echo "Kein signiertes .ipa -> kein Manifest."; exit 0; }
+          case "${EXPORT_METHOD:-release-testing}" in
+            app-store-connect|app-store) echo "Export für den App Store -> kein Manifest."; exit 0 ;;
+          esac
+          # Kennung und Version aus dem fertigen .ipa: das Manifest muss genau zur signierten App passen.
+          PLIST="$RUNNER_TEMP/ota-Info.plist"
+          unzip -p "$IPA" 'Payload/MeshUp.app/Info.plist' > "$PLIST"
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          BUNDLE_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")
+          rm -f "$PLIST"
+          IPA_URL="$SERVER/$REPO/releases/download/nightly/MeshUp-iOS.ipa"
+          cat > "$GITHUB_WORKSPACE/release/MeshUp-iOS-manifest.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key><string>software-package</string>
+                    <key>url</key><string>$IPA_URL</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key><string>$BUNDLE</string>
+                  <key>bundle-version</key><string>$BUNDLE_VER</string>
+                  <key>kind</key><string>software</string>
+                  <key>title</key><string>MeshUp</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          plutil -lint "$GITHUB_WORKSPACE/release/MeshUp-iOS-manifest.plist"
+
+      - name: Ans Release nightly hängen
+        if: env.ZIEL == 'ipa' || env.ZIEL == 'alles'
+        working-directory: .
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          set -euo pipefail
+          DL="$SERVER/$REPO/releases/download/nightly"
+          FILES=(release/MeshUp-iOS-unsigned.ipa)
+          {
+            printf '**iPhone (iOS 17+)** %s (%s) aus `%s`, Commit `%s`.\n\n' "$MARKETING" "$BUILD" "$REF" "${SHA:0:8}"
+            if [ -f release/MeshUp-iOS.ipa ]; then
+              FILES+=(release/MeshUp-iOS.ipa release/MeshUp-iOS-manifest.plist)
+              printf -- '- [MeshUp-iOS.ipa](%s/MeshUp-iOS.ipa) – signiert (Ad Hoc) für im Team registrierte Geräte. Installieren: diese Adresse in Safari öffnen:\n\n' "$DL"
+              printf '  ```\n  itms-services://?action=download-manifest&url=%s/MeshUp-iOS-manifest.plist\n  ```\n' "$DL"
+            fi
+            printf -- '- [MeshUp-iOS-unsigned.ipa](%s/MeshUp-iOS-unsigned.ipa) – unsigniert, zum Signieren mit AltStore oder Sideloadly.\n' "$DL"
+          } > release-ios.md
+          cat release-ios.md
+          bash .gitea/scripts/nightly-release.sh ios release-ios.md "${FILES[@]}"
+
+      - name: Zu TestFlight
+        # Export des signierten Archivs mit App-Store-Signatur, Upload zu App Store Connect und Verteilung an die TestFlight-
+        # Gruppen der App (tools/ci/asc-testflight.py). Gruppen über die Action-Variable IOS_TESTFLIGHT_GROUPS (Komma), sonst alle.
+        if: env.ZIEL == 'testflight' || env.ZIEL == 'alles'
+        env:
+          ASC_KEY_ID: ${{ secrets.IOS_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.IOS_ASC_ISSUER_ID }}
+          ASC_KEY: ${{ secrets.IOS_ASC_KEY }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GROUPS: ${{ vars.IOS_TESTFLIGHT_GROUPS }}
+          MARKETING: ${{ steps.ver.outputs.marketing }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY:-}" ]; then
+            echo "FEHLER: ohne App-Store-Connect-Schlüssel (IOS_ASC_*) geht nichts zu TestFlight." >&2
+            exit 1
+          fi
+          ARCHIVE="$RUNNER_TEMP/MeshUp-signed.xcarchive"
+          [ -d "$ARCHIVE" ] || { echo "FEHLER: kein signiertes Archiv (siehe Schritt „Signiertes Archiv“)." >&2; exit 1; }
+          TEAM="${IOS_TEAM_ID:-${APPLE_TEAM_ID:-847SSJ3B3K}}"
+          KEY="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -f "$KEY"' EXIT
+          bash tools/ci/ci-asc-key.sh "$KEY"
+          rm -rf "$RUNNER_TEMP/tf-export"
+          cat > "$RUNNER_TEMP/ExportOptions-testflight.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+            -exportPath "$RUNNER_TEMP/tf-export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-testflight.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Hochgeladen: $MARKETING ($BUILD)"
+          WHATS_NEW="Stand $(git rev-parse --short=8 HEAD). Zuletzt geändert:"$'\n'"$(git log -12 --format='• %s' -- .)"
+          ASC_KEY_FILE="$KEY" WHATS_NEW="$WHATS_NEW" python3 tools/ci/asc-testflight.py
