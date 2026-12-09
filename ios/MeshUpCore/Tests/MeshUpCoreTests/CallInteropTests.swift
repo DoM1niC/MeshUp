@@ -369,6 +369,104 @@ final class CallInteropTests: XCTestCase {
         await a.radio.release()
     }
 
+    /// Notruf an einen Notfallkontakt (Umschläge über den Node): auslösen mit Standort, Alarm und Chat-Eintrag beim Kontakt,
+    /// Antwort „Ich komme“, neuer Standort, beenden. Dazu Baken aus der Nähe: von Fremden nur mit eingeschalteter Funktion,
+    /// gefälschte nie.
+    func testSosToEmergencyContactAndNearbyBeacons() async throws {
+        let (node, a, b) = try await twoClients()
+        defer { node.stop() }
+        defer { Task { await a.stop(); await b.stop() } }
+        let eventsA = SosLog()
+        let eventsB = SosLog()
+        await a.setSosObserver { eventsA.add($0) }
+        await b.setSosObserver { eventsB.add($0) }
+        var settings = SosSettings()
+        settings.enabled = true
+        settings.contacts = [b.myKey]
+        await a.setSosSettings(settings)
+
+        let id = await a.triggerSos(text: "Bin gestürzt\u{0007}", nearby: false, position: SosPosition(lat: 52.52, lon: 13.405, accuracy: 12))
+        let again = await a.triggerSos(text: nil, nearby: false, position: nil)
+        XCTAssertEqual(again, id, "läuft schon: derselbe Notruf")
+        try await eventually("Alarm bei Bob") { await b.incomingSos().first?.id == id }
+        let v1 = await b.sosRecord(id)
+        var got = try XCTUnwrap(v1)
+        XCTAssertEqual(got.name, "Ada")
+        XCTAssertEqual(got.text, "Bin gestürzt", "Steuerzeichen entfernt")
+        XCTAssertEqual(got.latitude, 52.52)
+        XCTAssertEqual(got.longitude, 13.405)
+        XCTAssertTrue(got.direct)
+        XCTAssertFalse(got.nearby)
+        XCTAssertTrue(got.active)
+        XCTAssertEqual(eventsB.alarms, [id])
+        let note = await b.messages(chat: a.myKey).first { $0.text.hasPrefix("sos:started:") }
+        XCTAssertEqual(note?.text, "sos:started:Ada")
+        XCTAssertEqual(note?.kind, .system)
+
+        // Antwort: Ada sieht „kommt“.
+        await b.respondSos(id, kind: SosReply.coming)
+        try await eventually("Antwort bei Ada") { await a.ownSos()?.responses.first?.kind == SosReply.coming }
+        let v2 = await a.ownSos()?.responses.first?.name
+        XCTAssertEqual(v2, "Bob")
+        XCTAssertEqual(eventsA.responses, [SosReply.coming])
+        let v3 = await b.sosRecord(id)?.response
+        XCTAssertEqual(v3, SosReply.coming)
+
+        // Neuer Standort (sofort, weil erzwungen), dann beenden.
+        let moved = await a.updateSosLocation(SosPosition(lat: 52.53, lon: 13.41, accuracy: 8), force: true)
+        XCTAssertTrue(moved)
+        try await eventually("neuer Standort bei Bob") { await b.sosRecord(id)?.latitude == 52.53 }
+        let v4 = await b.sosRecord(id)
+        got = try XCTUnwrap(v4)
+        XCTAssertEqual(got.seq, 1)
+        await a.endSos()
+        let v5 = await a.ownSos()
+        XCTAssertNil(v5)
+        try await eventually("bei Bob beendet") { await b.sosRecord(id)?.active == false }
+        XCTAssertEqual(eventsB.ended, [id])
+        try await eventually("Chat-Eintrag Ende") { await b.messages(chat: a.myKey).contains { $0.text == "sos:ended:Ada" } }
+        let ownAfter = await a.sosRecord(id)
+        XCTAssertEqual(ownAfter?.recipients, [b.myKey])
+        let updated = await a.updateSosLocation(SosPosition(lat: 1, lon: 1, accuracy: 1))
+        XCTAssertFalse(updated, "kein laufender Notruf")
+
+        // Baken aus der Nähe (über WLAN): ein Fremder, signiert.
+        let stranger = KeyPair.generate()
+        let now = Store.now()
+        let beacon = try SosBeacon(id: Crypto.randomBytes(16), key: stranger.publicKey, name: "Fremde", startedAt: now - 1000, sentAt: now,
+                                   lat: 48.1, lon: 11.5, accuracy: 30, locatedAt: now, text: "Hilfe").signed(privateKey: stranger.privateKey)
+        // Notruf-Funktion aus: Fremde werden nicht angezeigt.
+        await b.onSosFrame(from: stranger.publicKey.hex, kind: .lan, body: beacon.encode())
+        let v6 = await b.sosRecord(beacon.idHex)
+        XCTAssertNil(v6)
+        var bSettings = SosSettings()
+        bSettings.enabled = true
+        await b.setSosSettings(bSettings)
+        var second = beacon
+        second.seq = 1
+        second = try second.signed(privateKey: stranger.privateKey)
+        // Über den Mesh-Node zählt die Bake nicht – nur in der Nähe.
+        await b.onSosFrame(from: stranger.publicKey.hex, kind: .relay, body: second.encode())
+        let v7 = await b.sosRecord(beacon.idHex)
+        XCTAssertNil(v7)
+        await b.onSosFrame(from: stranger.publicKey.hex, kind: .lan, body: second.encode())
+        let v8 = await b.sosRecord(beacon.idHex)
+        let near = try XCTUnwrap(v8)
+        XCTAssertEqual(near.name, "Fremde")
+        XCTAssertTrue(near.nearby)
+        XCTAssertFalse(near.direct)
+        XCTAssertEqual(near.hops, 0)
+        // Gefälscht (anderer Text, alte Signatur): verworfen.
+        var forged = second
+        forged.seq = 2
+        forged.text = "Falsch"
+        await b.onSosFrame(from: stranger.publicKey.hex, kind: .lan, body: forged.encode())
+        let v9 = await b.sosRecord(beacon.idHex)?.text
+        XCTAssertEqual(v9, "Hilfe")
+        // Zwei Alarme: Ada (als Notfallkontakt) und die Fremde aus der Nähe.
+        XCTAssertEqual(eventsB.alarms.count, 2)
+    }
+
     private func client(_ name: String, port: Int64) async throws -> Messenger {
         let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
                                             mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
@@ -463,4 +561,19 @@ private final class FakeRadioAudio: RadioAudioDevice, @unchecked Sendable {
     var startChirps: Int { value("chirpStart") }
     var endChirps: Int { value("chirpEnd") }
     var busyTones: Int { value("busy") }
+}
+
+private final class SosLog: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var list = [SosEvent]()
+    func add(_ e: SosEvent) { lock.withLockUnchecked { list.append(e) } }
+    var alarms: [String] {
+        lock.withLockUnchecked { list.compactMap { if case .alarm(let r, false) = $0 { return r.id } else { return nil } } }
+    }
+    var ended: [String] {
+        lock.withLockUnchecked { list.compactMap { if case .ended(let r) = $0 { return r.id } else { return nil } } }
+    }
+    var responses: [Int] {
+        lock.withLockUnchecked { list.compactMap { if case .response(_, let kind) = $0 { return kind } else { return nil } } }
+    }
 }

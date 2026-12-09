@@ -4,10 +4,12 @@ import Foundation
 final class CallRuntime: Sendable {
     let manager: CallManager
     let radio: RadioManager
+    let sos: SosRuntime
 
     init(engine: MeshEngine, relay: RelayTransport, myKey: String) {
         manager = CallManager(engine: engine, relay: relay, myKey: myKey)
         radio = RadioManager(engine: engine, calls: manager, myKey: myKey)
+        sos = SosRuntime(myKey: myKey)
     }
 }
 
@@ -39,6 +41,7 @@ extension Messenger {
                 await self?.otherCallFrame(from: peer, kind: kind, type: type, body: body)
             }
         }
+        await startSos()
     }
 
     private static let voipSetting = "voip.token"
@@ -54,16 +57,20 @@ extension Messenger {
     func stopCalls() async {
         await callRuntime.manager.hangUp()
         await callRuntime.radio.release()
+        stopSos()
     }
 
     /// Verbindungen haben sich geändert (MeshEngine → peersChanged).
     func callsPeersChanged(_ keys: Set<String>) async {
         await callRuntime.manager.linksChanged(keys)
         await callRuntime.radio.linksChanged(keys)
+        await sosPeersChanged(keys)
     }
 
-    /// Notruf in der Nähe (0x60).
-    func otherCallFrame(from peer: String, kind: TransportKind, type: UInt8, body: Data) async {}
+    /// Notruf in der Nähe (0x60, Messenger+Sos).
+    func otherCallFrame(from peer: String, kind: TransportKind, type: UInt8, body: Data) async {
+        if type == CallFrame.sos { await onSosFrame(from: peer, kind: kind, body: body) }
+    }
 
     // ---------------------------------------------------------------- Funkgerät
 
@@ -151,8 +158,8 @@ extension Messenger {
     /// Eingang der Inhalte des Bereichs Anrufe, Funkgerät und Notruf. Wirft EnvelopeRefused, wenn der Umschlag nicht quittiert werden soll.
     func onCallPayload(_ sender: String, _ payload: CallPayload, arrival: EnvelopeArrival) async throws {
         switch payload {
-        case .sos, .sosReply:
-            break
+        case .sos(let alert): onContactSos(sender, alert)
+        case .sosReply(let id, let kind, _, let name): onSosReply(sender, id: id, kind: kind, name: name)
         }
     }
 }
