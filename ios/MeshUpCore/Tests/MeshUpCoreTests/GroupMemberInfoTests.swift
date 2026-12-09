@@ -134,4 +134,26 @@ final class GroupMemberInfoTests: XCTestCase {
             XCTAssertNil(p.core.store.group(id)?.bannerHash)
         }
     }
+
+    /// Übersicht im Reiter „Communitys“ aus echten Daten: Ankündigungen und Gruppe auf der Karte, Nachrichten-Treffer.
+    func testCommunityOverviewFromRealCommunities() async throws {
+        let alice = try await peer("Alice")
+        let id = try await alice.core.createCommunity(name: "Wanderfreunde")
+        let tour = try await alice.core.createCommunityGroup(id, name: "Samstagstour", members: [])
+        let other = try await alice.core.createCommunity(name: "Lesekreis Köln")
+        let communities = await alice.core.communities()
+        let chats = await alice.core.chats()
+        let blocks = CommunityFilter.overview(communities, chats: chats)
+        XCTAssertEqual(Set(blocks.map(\.id)), [id, other])
+        let wander = try XCTUnwrap(blocks.first { $0.id == id })
+        XCTAssertEqual(wander.announcement?.id, communities.first { $0.id == id }?.announcement)
+        XCTAssertEqual(wander.groups.map(\.id), [tour])
+        XCTAssertEqual(wander.count, 2)
+        XCTAssertEqual(CommunityFilter.apply(blocks, key: CommunityFilter.all, query: "koln").map(\.id), [other])
+
+        let a = try XCTUnwrap(wander.announcement?.id)
+        _ = try await alice.core.send(OutgoingMessage(text: "Treffpunkt am Bahnhof"), to: a)
+        let hits = await alice.core.searchCommunityMessages("bahnhof", in: CommunityFilter.chatIds(blocks))
+        XCTAssertEqual(hits.map(\.text), ["Treffpunkt am Bahnhof"])
+    }
 }

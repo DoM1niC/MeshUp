@@ -100,13 +100,17 @@ final class CommunityUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Gruppe „Samstagstour“ zur Community hinzugefügt"].waitForExistence(timeout: 5))
         screenshot("community-ankuendigungen")
 
-        // Zurück in den Reiter: die Community steht in der Liste.
+        // Zurück in den Reiter: die Community steht als Karte in der Liste – Kopf mit „Community · 2 Gruppen“ (Ankündigungen und
+        // Samstagstour), die Ankündigungen, die Gruppe und „Alle ansehen“.
         app.tabBars.buttons["Communitys"].tap()
         XCTAssertTrue(app.navigationBars["Wanderfreunde"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let row = app.staticTexts["Wanderfreunde"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["1 Gruppe"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Community · 2 Gruppen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ankündigungen"].exists)
+        XCTAssertTrue(app.staticTexts["Samstagstour"].exists)
+        XCTAssertTrue(app.buttons["community.card.all"].exists)
         screenshot("community-liste")
 
         // Löschen (auflösen) und aus der Liste nehmen.
@@ -126,5 +130,88 @@ final class CommunityUITests: XCTestCase {
         screenshot("community-aufgeloest")
         app.buttons["Aus der Liste entfernen"].tap()
         XCTAssertTrue(app.staticTexts["Bleib mit deinen Communitys in Verbindung"].waitForExistence(timeout: 10))
+    }
+
+    /// Neue Community anlegen und zurück zur Übersicht.
+    private func createCommunity(_ app: XCUIApplication, _ title: String) {
+        let new = app.buttons["communities.new"]
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        new.tap()
+        let name = app.textFields["community.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(title)
+        app.buttons["community.create"].tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Ankündigungen"].waitForExistence(timeout: 5))
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: name)
+        wait(for: [gone], timeout: 5)
+    }
+
+    /// Übersicht mit zwei Communitys: Chips „Alle“/„Ungelesen“, Suche ohne Akzente („koln“ findet „Köln“), „Nachrichten in
+    /// Communitys“ und „Filter zurücksetzen“.
+    func testOverviewSearchAndFilter() {
+        continueAfterFailure = false
+        let app = launch()
+        onboard(app, name: "Dominic")
+
+        app.tabBars.buttons["Communitys"].tap()
+        createCommunity(app, "Wanderfreunde")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        createCommunity(app, "Lesekreis Köln")
+
+        // Eine Nachricht in den Ankündigungen (Reiter „Chats“).
+        app.staticTexts["Ankündigungen"].tap()
+        let input = app.textFields["chat.input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        input.tap()
+        input.typeText("Treffpunkt am Bahnhof")
+        app.buttons["chat.send"].tap()
+        XCTAssertTrue(app.staticTexts["Treffpunkt am Bahnhof"].waitForExistence(timeout: 10))
+        // Zurück zur Chatliste (die Tastatur verdeckt sonst die Reiter).
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Chats"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Communitys"].tap()
+        XCTAssertTrue(app.navigationBars["Lesekreis Köln"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["Wanderfreunde"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Lesekreis Köln"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Treffpunkt am Bahnhof'")).firstMatch.exists)
+        let all = app.buttons["communities.filter.all"]
+        let unread = app.buttons["communities.filter.unread"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        XCTAssertTrue(unread.exists)
+        screenshot("communitys-karten")
+
+        // Suche ohne Akzente.
+        let search = app.searchFields["Communitys suchen"]
+        if !search.waitForExistence(timeout: 3) { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("koln")
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.staticTexts["Wanderfreunde"])
+        wait(for: [gone], timeout: 5)
+        XCTAssertTrue(app.staticTexts["Lesekreis Köln"].exists)
+        screenshot("communitys-suche")
+
+        // Nachrichten in Communitys: keine Community passt, aber die Nachricht.
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "bahnhof")
+        XCTAssertTrue(app.staticTexts["Keine Communitys gefunden"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Nachrichten in Communitys"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["communities.messageHit"].waitForExistence(timeout: 5))
+        screenshot("communitys-nachrichten")
+
+        // „Filter zurücksetzen“ leert die Suche.
+        app.buttons["communities.reset"].tap()
+        XCTAssertTrue(app.staticTexts["Wanderfreunde"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Lesekreis Köln"].exists)
+
+        // „Ungelesen“: nichts Ungelesenes (die eigene Nachricht), erneut tippen geht zurück zu „Alle“.
+        XCTAssertTrue(unread.waitForExistence(timeout: 5))
+        unread.tap()
+        XCTAssertTrue(app.staticTexts["Keine Communitys gefunden"].waitForExistence(timeout: 5))
+        unread.tap()
+        XCTAssertTrue(app.staticTexts["Wanderfreunde"].waitForExistence(timeout: 5))
     }
 }

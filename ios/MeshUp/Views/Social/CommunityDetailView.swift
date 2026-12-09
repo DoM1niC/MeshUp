@@ -1,8 +1,8 @@
 import MeshUpCore
-import PhotosUI
 import SwiftUI
 
-/// Seite einer Community (CommunityScreen der App): Kopf, Ankündigungen, Gruppen (beitreten bzw. öffnen), Mitglieder, Einladen
+/// Seite einer Community (CommunityScreen der App): Kopf (Bild antippen zeigt es groß), Ankündigungen, Gruppen (beitreten bzw.
+/// öffnen, ab CommunityFilter.pageSearchMin Einträgen mit „Gruppen suchen“), Mitglieder (antippen: Nachricht bzw. Info), Einladen
 /// und – für Admins – Gruppen hinzufügen, Bearbeiten und Löschen.
 struct CommunityDetailView: View {
     @Environment(AppModel.self) private var app
@@ -16,6 +16,9 @@ struct CommunityDetailView: View {
     @State private var confirmLeave = false
     @State private var confirmDelete = false
     @State private var unlinkTarget: CommunityGroupEntry?
+    @State private var groupQuery = ""
+    @State private var viewer: ViewedImage?
+    @State private var memberTarget: CommunityMemberTarget?
     private var model: CommunityModel { CommunityModel.shared }
 
     var body: some View {
@@ -38,6 +41,11 @@ struct CommunityDetailView: View {
 
     private func content(_ d: CommunityModel.Detail) -> some View {
         let active = !d.info.dissolved
+        // Suche über Ankündigungen und Gruppen erst ab einigen Einträgen (gefaltet wie im Reiter).
+        let searchable = (d.info.announcement == nil ? 0 : 1) + d.groups.count >= CommunityFilter.pageSearchMin
+        let q = searchable ? groupQuery : ""
+        let groups = CommunityFilter.filterEntries(d.groups, query: q, title: groupTitle)
+        let announcementShown = !CommunityFilter.filterEntries([String(localized: "Ankündigungen")], query: q) { $0 }.isEmpty
         return List {
             header(d)
             if !active {
@@ -51,8 +59,16 @@ struct CommunityDetailView: View {
                     Button("Aus der Liste entfernen") { Task { await model.dismiss(id) } }
                 }
             }
-            announcementSection(d)
-            if !d.groups.isEmpty || (d.isAdmin && active) { groupsSection(d, active: active) }
+            if searchable {
+                Section {
+                    InlineSearchField(prompt: "Gruppen suchen", text: $groupQuery, identifier: "community.groupSearch")
+                    if groups.isEmpty && !announcementShown {
+                        Text("Keine Gruppen gefunden").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if announcementShown { announcementSection(d) }
+            if !groups.isEmpty || (d.isAdmin && active && q.isEmpty) { groupsSection(d, rows: groups, active: active) }
             if active && !d.members.isEmpty { membersSection(d) }
             if active && d.isAnnouncementAdmin { inviteSection(d) }
             if active {
@@ -73,6 +89,8 @@ struct CommunityDetailView: View {
             }
         }
         .sheet(isPresented: $editing) { CommunityEditView(info: d.info) }
+        .imageViewer($viewer)
+        .communityMemberActions($memberTarget)
         .sheet(isPresented: $creatingGroup) { CommunityNewGroupView(community: d.info) }
         .sheet(isPresented: $addingGroup) { CommunityAddGroupView(community: d.info, groups: d.linkable) }
         .sheet(isPresented: $inviting) { CommunityInviteContactsView(id: id) }
@@ -113,7 +131,17 @@ struct CommunityDetailView: View {
     private func header(_ d: CommunityModel.Detail) -> some View {
         Section {
             VStack(spacing: 8) {
-                CommunityImageView(source: .community(d.info.id), seed: d.info.id, hash: d.info.avatarHash, size: 88)
+                Button {
+                    Task {
+                        if let image = await model.avatar(d.info.id).flatMap(UIImage.init(data:)) { viewer = ViewedImage(image: image) }
+                    }
+                } label: {
+                    CommunityImageView(source: .community(d.info.id), seed: d.info.id, hash: d.info.avatarHash, size: 88)
+                }
+                .buttonStyle(.plain)
+                .disabled(d.info.avatarHash == nil)
+                .accessibilityLabel("Bild ansehen")
+                .accessibilityIdentifier("community.image")
                 Text(d.info.name).font(.title2.bold()).multilineTextAlignment(.center)
                 Text("Community · \(CommunityText.groups(d.info.linked.count))").font(.subheadline).foregroundStyle(.secondary)
                 if let text = d.info.description {
@@ -153,9 +181,9 @@ struct CommunityDetailView: View {
         }
     }
 
-    private func groupsSection(_ d: CommunityModel.Detail, active: Bool) -> some View {
+    private func groupsSection(_ d: CommunityModel.Detail, rows: [CommunityModel.GroupRow], active: Bool) -> some View {
         Section("Gruppen in dieser Community") {
-            ForEach(d.groups) { row in
+            ForEach(rows) { row in
                 groupRow(row, d: d, active: active)
                     .swipeActions {
                         if d.isAdmin && active {
@@ -194,7 +222,7 @@ struct CommunityDetailView: View {
                 CommunityImageView(source: .groupThumb(d.info.id, row.entry.groupId), seed: row.entry.groupId, hash: row.entry.thumbHash, size: 44)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.local.flatMap { row.joined ? $0.name : nil } ?? row.entry.name).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                Text(groupTitle(row)).font(.headline).foregroundStyle(.primary).lineLimit(1)
                 Text(groupLine(row)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -215,6 +243,11 @@ struct CommunityDetailView: View {
                 }
             }
         }
+    }
+
+    /// Name einer Gruppe wie in der Zeile (beigetreten: wie hier gespeichert, sonst laut Community).
+    private func groupTitle(_ row: CommunityModel.GroupRow) -> String {
+        row.local.flatMap { row.joined ? $0.name : nil } ?? row.entry.name
     }
 
     private func groupLine(_ row: CommunityModel.GroupRow) -> String {
@@ -242,7 +275,7 @@ struct CommunityDetailView: View {
     private func membersSection(_ d: CommunityModel.Detail) -> some View {
         Section {
             ForEach(d.members.prefix(5), id: \.key) { m in
-                CommunityMemberRow(member: m, name: memberName(m, d))
+                CommunityMemberButton(member: m, name: memberName(m, d)) { memberTarget = $0 }
             }
             NavigationLink(value: CommunityRoute.members(id)) { Text("Alle ansehen") }
         } header: {
@@ -293,6 +326,24 @@ private struct UnreadBadge: View {
     }
 }
 
+/// Ein Mitglied als Knopf: antippen öffnet „Nachricht an …“ / „Info anzeigen“ – nicht bei mir und anonymen Mitgliedern.
+struct CommunityMemberButton: View {
+    let member: GroupMemberInfo
+    let name: String
+    let tap: (CommunityMemberTarget) -> Void
+
+    var body: some View {
+        if CommunityMemberTarget.tappable(member) {
+            Button { tap(CommunityMemberTarget(member: member, name: name)) } label: {
+                CommunityMemberRow(member: member, name: name).foregroundStyle(Color.primary)
+            }
+            .accessibilityIdentifier("community.member")
+        } else {
+            CommunityMemberRow(member: member, name: name)
+        }
+    }
+}
+
 /// Ein Mitglied: Bild, Name, „Admin“.
 struct CommunityMemberRow: View {
     let member: GroupMemberInfo
@@ -325,6 +376,7 @@ struct CommunityMembersView: View {
     @State private var detail: CommunityModel.Detail?
     @State private var query = ""
     @State private var removeTarget: GroupMemberInfo?
+    @State private var memberTarget: CommunityMemberTarget?
     private var model: CommunityModel { CommunityModel.shared }
 
     var body: some View {
@@ -332,9 +384,13 @@ struct CommunityMembersView: View {
             if let d = detail {
                 let manage = d.isAnnouncementAdmin && !d.info.dissolved
                 Section {
-                    ForEach(filtered(d), id: \.key) { m in
+                    let shown = filtered(d)
+                    if shown.isEmpty && !query.isEmpty {
+                        Text("Keine Mitglieder gefunden").foregroundStyle(.secondary)
+                    }
+                    ForEach(shown, id: \.key) { m in
                         let name = memberName(m, d)
-                        CommunityMemberRow(member: m, name: name)
+                        CommunityMemberButton(member: m, name: name) { memberTarget = $0 }
                             .contextMenu {
                                 if manage && m.key != model.myKey && !m.anonymous {
                                     Button {
@@ -385,6 +441,17 @@ struct CommunityMembersView: View {
         .navigationTitle("Mitglieder")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.revision) { detail = await model.detail(id) }
+        // Antippen: Nachricht, Info und – für Admins – dieselben Aktionen wie im Kontextmenü.
+        .communityMemberActions($memberTarget) { t in
+            if let d = detail, d.isAnnouncementAdmin && !d.info.dissolved {
+                Button(t.member.admin ? "Als Admin entfernen" : "Zum Admin machen") {
+                    Task { await model.setAdmin(id, key: t.member.key, name: t.name, on: !t.member.admin) }
+                }
+                if !t.member.admin {
+                    Button("Aus Community entfernen", role: .destructive) { removeTarget = t.member }
+                }
+            }
+        }
         .sheet(item: $removeTarget) { m in
             if let d = detail {
                 CommunityRemoveMemberView(detail: d, member: m, name: memberName(m, d))
@@ -392,10 +459,9 @@ struct CommunityMembersView: View {
         }
     }
 
+    /// Suche wie in der App (CommunityMembers.search): jedes Wort im Namen, ohne Groß/Klein und Akzente.
     private func filtered(_ d: CommunityModel.Detail) -> [GroupMemberInfo] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return d.members }
-        return d.members.filter { memberName($0, d).localizedCaseInsensitiveContains(q) }
+        CommunityMemberSearch.search(d.members, query: query) { memberName($0, d) }
     }
 
     private func memberName(_ m: GroupMemberInfo, _ d: CommunityModel.Detail) -> String {
@@ -560,7 +626,6 @@ struct CommunityEditView: View {
     let info: CommunityInfo
     @State private var name = ""
     @State private var description = ""
-    @State private var photo: PhotosPickerItem?
     /// Neues Bild bzw. .some(nil) = entfernen; nil = unverändert.
     @State private var newImage: Data??
     @State private var current: Data?
@@ -572,7 +637,10 @@ struct CommunityEditView: View {
                     VStack(spacing: 10) {
                         CommunityPhotoPreview(data: shown, size: 88)
                         HStack {
-                            PhotosPicker(selection: $photo, matching: .images) { Text("Bild ändern") }
+                            // Zuschneiden wie Gruppenbild und Banner (Views/GroupImageViews.swift).
+                            CroppedPhotoPicker(aspect: 1, title: String(localized: "Bild zuschneiden"), circle: false) { cropped in
+                                if let data = cropped.jpegData(compressionQuality: 0.9) { newImage = .some(data) }
+                            } label: { Text("Bild ändern") }
                             if shown != nil {
                                 Button("Bild entfernen", role: .destructive) { newImage = .some(nil) }
                             }
@@ -607,11 +675,6 @@ struct CommunityEditView: View {
                 description = info.description ?? ""
             }
             .task { if info.avatarHash != nil { current = await CommunityModel.shared.avatar(info.id) } }
-            .onChange(of: photo) { _, item in
-                guard let item else { return }
-                photo = nil
-                Task { if let data = try? await item.loadTransferable(type: Data.self) { newImage = .some(data) } }
-            }
         }
     }
 

@@ -78,6 +78,9 @@ final class GroupUITests: XCTestCase {
         let announce = app.switches["group.announce"]
         XCTAssertTrue(announce.waitForExistence(timeout: 5))
         screenshot("gruppe-info")
+        // Admins ändern Bild und Banner (mit Zuschneiden).
+        XCTAssertTrue(app.buttons["group.bannerChange"].exists)
+        XCTAssertTrue(app.buttons["Bild ändern"].exists)
         announce.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: announce)
         waitForExpectations(timeout: 5)
