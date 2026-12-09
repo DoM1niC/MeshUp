@@ -121,6 +121,7 @@ public actor Messenger: MeshEngineDelegate {
         running = true
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
+        await startPseudonyms()
         await startMedia()
         await startCalls()
         await startNetworks()
@@ -418,7 +419,7 @@ public actor Messenger: MeshEngineDelegate {
         // Dieselbe Regel wie beim Empfang: Was die anderen verwerfen, stünde sonst nur hier.
         guard ReactionRules.accepts(emoji) else { return }
         let now = Store.now()
-        store.setReaction(chat: chat, messageId: messageId, from: myKey, emoji: emoji, at: now)
+        store.setReaction(chat: chat, messageId: messageId, from: chatSelfKey(chat), emoji: emoji, at: now)
         emit(.changed(chat: chat))
         try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat)
     }
@@ -464,9 +465,10 @@ public actor Messenger: MeshEngineDelegate {
     /// In der Umfrage [pollId] abstimmen (vollständige Auswahl, leer = zurückziehen).
     public func vote(_ choices: [Int], poll pollId: String, in chat: String) async throws {
         let now = Store.now()
-        guard store.setVote(chat: chat, pollId: pollId, voter: myKey, choices: choices, at: now) else { return }
+        let me = chatSelfKey(chat)
+        guard store.setVote(chat: chat, pollId: pollId, voter: me, choices: choices, at: now) else { return }
         emit(.changed(chat: chat))
-        let stored = store.message(pollId, chat: chat)?.votes[myKey]?.choices ?? []
+        let stored = store.message(pollId, chat: chat)?.votes[me]?.choices ?? []
         try await sendControl(.vote(pollId: pollId, choices: stored, at: now), to: chat)
     }
 
@@ -584,18 +586,20 @@ public actor Messenger: MeshEngineDelegate {
 
     // ---------------------------------------------------------------- Versiegeln
 
-    /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]).
-    func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+    /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]). [sender]: ein
+    /// Pseudonym (anonyme Gruppe, Groups/Pseudonyms.swift) statt der Hauptidentität – dann nie ins Postfach.
+    func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs, from sender: KeyPair? = nil) throws -> String {
         // Lesebestätigungen aus: Bestätigungen gar nicht erst versiegeln (Privacy/Messenger+Privacy.swift).
         try checkPrivacy(payload)
         guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
         let now = Store.now()
-        let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
+        let sealed = try EnvelopeCrypto.seal(sender: sender ?? identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
         // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat (Outbox.INITIAL_HOPS).
         let e = sealed.envelope.withHops(Int.random(in: 0..<4))
         try store.insert(StoredEnvelope(
             id: e.idHex, tag: e.tag.hex, ackHash: e.ackHash.hex, createdAt: e.createdAt, expiresAt: e.expiresAt, hops: e.hops,
-            data: e.encode(), recipient: recipient, messageId: messageId, storedAt: now, transmitted: false, mailbox: MailboxState.open
+            data: e.encode(), recipient: recipient, messageId: messageId, storedAt: now, transmitted: false,
+            mailbox: sender == nil || sender == identity ? MailboxState.open : MailboxState.never
         ))
         return e.idHex
     }
@@ -737,13 +741,17 @@ public actor Messenger: MeshEngineDelegate {
             log.warning("Unlesbarer Inhalt von \(String(sender.prefix(8)), privacy: .public): \(String(describing: error), privacy: .public)")
             return
         }
+        // An ein eigenes Pseudonym: nur, was zu dessen Gruppe gehört (Groups/Pseudonyms.swift) – ohne Mehrgeräte-Hülle.
+        if let recipient = arrival.recipient, recipient != myKey {
+            return try await onPseudonymContent(sender, content, recipient: recipient, arrival: arrival)
+        }
         // Mehrgeräte-Hülle: der Inhalt steckt darin (verschachtelt nie).
         if case .multiDevice(_, let inner, _) = content {
             guard let unwrapped = try? Payload.decode(inner) else { return }
             if case .multiDevice = unwrapped { return }
             content = unwrapped
         }
-        if sender == myKey { return }
+        if isMine(sender) { return }
         if let c = store.contact(sender), c.blocked {
             // Einzelnachricht: nicht quittieren – bei ihm bleibt es bei einem Haken. Alles andere still verwerfen.
             if case .message(let m) = content, m.groupId == nil { throw EnvelopeRefused() }

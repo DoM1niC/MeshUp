@@ -81,10 +81,10 @@ extension Messenger {
     }
 
     /// Gruppen, die sich der Community hinzufügen lassen: eigene signierte Gruppen, in denen ich Admin bin, ohne Community und
-    /// keine Ankündigungsgruppe.
+    /// keine Ankündigungsgruppe – nie eine, in der ich unter einem Pseudonym bin (MeshCommunities: selfKey == null).
     public func linkableGroups(_ id: String) -> [GroupInfo] {
         store.groups().filter { g in
-            g.active && g.version > 0 && g.signed && g.communityId == nil && g.id != id && isGroupAdmin(g.id)
+            g.active && g.version > 0 && g.signed && g.communityId == nil && g.id != id && g.selfKey == nil && isGroupAdmin(g.id)
                 && !store.communitiesNaming(g.id).contains { $0.announcement }
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
