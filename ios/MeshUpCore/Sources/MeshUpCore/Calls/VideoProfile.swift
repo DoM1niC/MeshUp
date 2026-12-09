@@ -49,18 +49,19 @@ public struct VideoProfile: Equatable, Sendable {
         VideoProfile(width: 480, height: 360, fps: 20, bitrate: 400_000, maxPacket: 16 * 1024),
     ]
 
-    /// Eigene Kamera im 1:1-Anruf je Weg; nil = gerade keine Verbindung (Bluetooth kennt der iOS-Client nicht).
+    /// Eigene Kamera im 1:1-Anruf je Weg; nil = gerade keine Verbindung bzw. Bluetooth (darüber geht kein Bild).
     public static func forTransport(_ kind: TransportKind?, quality: Int = medium) -> VideoProfile? {
         switch kind {
         case .lan: return lan[index(quality)]
         case .relay: return internet[index(quality)]
-        case nil: return nil
+        case .bluetooth, nil: return nil
         }
     }
 
-    /// Ein Encoder für alle Empfänger eines Gruppen-Videoanrufs: Der langsamste Weg bestimmt das Profil.
+    /// Ein Encoder für alle Empfänger eines Gruppen-Videoanrufs: Der langsamste Weg bestimmt das Profil. Über Bluetooth geht
+    /// kein Bild (diese Empfänger bekommen nur Ton).
     public static func forGroup(_ kinds: [TransportKind?], quality: Int = medium) -> VideoProfile? {
-        let usable = kinds.compactMap { $0 }
+        let usable = kinds.compactMap { $0 }.filter { $0 != .bluetooth }
         if usable.isEmpty { return nil }
         return usable.contains(.relay) ? groupInternet[index(quality)] : groupLan[index(quality)]
     }

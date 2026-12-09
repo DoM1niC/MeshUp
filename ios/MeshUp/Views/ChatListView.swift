@@ -158,6 +158,7 @@ struct ChatRow: View {
                     Text(chat.contact.displayName)
                         .font(.headline)
                         .lineLimit(1)
+                    NetChatBadge(chat: chat.id)
                     if chat.settings.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary) }
                     if chat.settings.muted { Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary) }
                     if chat.contact.verified {

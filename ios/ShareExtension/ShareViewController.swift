@@ -37,6 +37,8 @@ final class ShareModel {
     private(set) var files: [URL] = []
     private(set) var sharedText = ""
     var selected = Set<String>()
+    /// „Mein Status“ (ShareStatus/ShareAdditions.swift).
+    var asStatus = false
     var comment = ""
     var query = ""
 
@@ -53,7 +55,9 @@ final class ShareModel {
         return chats.filter { $0.contact.displayName.localizedCaseInsensitiveContains(q) }
     }
 
-    var canSend: Bool { phase == .ready && !selected.isEmpty && (!images.isEmpty || !files.isEmpty || !messageText.isEmpty) }
+    var canSend: Bool { phase == .ready && (!selected.isEmpty || asStatus) && (!images.isEmpty || !files.isEmpty || !messageText.isEmpty) }
+
+    var canPostStatus: Bool { StatusPosting.canPost(text: messageText, photos: images.count, others: files.count) }
 
     /// Kommentar und geteilter Text bzw. Link in einer Nachricht (der Link zuletzt, damit die Vorschau passt).
     var messageText: String {
@@ -74,6 +78,8 @@ final class ShareModel {
         }
         messenger = m
         chats = await m.chats().filter { !$0.contact.blocked && !$0.settings.archived }
+        // Vorschlag aus dem Teilen-Menü: dieser Chat ist schon ausgewählt.
+        if let chat = ShareAdditions.suggestedChat(context), chats.contains(where: { $0.contact.key == chat }) { selected.insert(chat) }
         phase = .ready
     }
 
@@ -89,6 +95,7 @@ final class ShareModel {
         let photos = await Task.detached { [images] in images.compactMap { PhotoEncoder.encode($0) } }.value
         var drafts = [FileDraft]()
         for url in files { if let draft = await SharedFiles.prepare(url) { drafts.append(draft) } }
+        if asStatus && canPostStatus { await StatusPosting.post(text: text, photos: images, with: m) }
         for chat in selected {
             // Fotos einzeln, die Bildunterschrift am ersten; Text ohne Foto als eigene Nachricht mit Linkvorschau.
             // Dateien danach (die Bildunterschrift am ersten, wenn es keine Fotos gibt); liefern kann sie später auch die App.
@@ -123,7 +130,7 @@ final class ShareModel {
     private func readAttachments() async {
         var texts = [String]()
         let providers = (context?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        for provider in providers.prefix(10) {
+        for provider in providers.prefix(ShareAdditions.maxItems) {
             if let type = SharedFiles.fileType(provider) {
                 if let url = await SharedFiles.load(provider, type: type) { files.append(url) }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
@@ -194,6 +201,7 @@ struct ShareView: View {
                             }
                         }
                         Section("Senden an") {
+                            StatusShareRow(isOn: $model.asStatus, possible: model.canPostStatus)
                             if model.chats.isEmpty {
                                 Text("Noch keine Chats").foregroundStyle(.secondary)
                             }

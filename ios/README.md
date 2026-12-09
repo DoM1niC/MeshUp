@@ -41,8 +41,11 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
 | Mehrere Geräte: Gerätelisten von Kontakten prüfen, deren Zweitgeräte (über ihr Hauptgerät) | teilweise – eigene Geräte koppeln offen | Vektoren (Listen, `md`, `mdd`, `devices`) |
 | NFC | offen | – |
-| Bluetooth, Netze/Bridges, Widgets | offen | – |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
+| Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, Mitteilungen als Unterhaltung (Communication Notifications) | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
+| Teilen an Chats (bis 30 Teile, Vorschlag aus dem Teilen-Menü vorgewählt, Zeile „Mein Status“), „Als Status teilen“ (Text, Fotos), Teilen aus MeshUp heraus | fertig | nur gebaut |
+| Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren | fertig (ohne Anrufe, Netz-Status, Community-Ansicht, Suche und neuer Chat im Netz) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
+| Bluetooth LE (L2CAP wie die App; iPhone wählt Android an, iPhones finden sich über ein GATT-Merkmal) | fertig, nur im Vordergrund | Regeltests, nur gebaut (Simulator ohne Bluetooth) |
 | WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
 
 Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort …), zeigt es als Hinweis „in dieser Version noch
@@ -57,8 +60,14 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   des Postfachs und im Profil; der Node bzw. die Kontakte wecken darüber. iOS zeigt dann eine Benachrichtigung „Neue
   Nachricht“ ohne Inhalt (der Node kennt keinen); antippen öffnet die App, die abholt. Eine Notification Service Extension, die
   schon vorher abholt und den Text zeigt, bräuchte eine App Group (Schlüsselbund und Datenbank teilen) – also ein Apple-Team.
-- **Bluetooth nur eingeschränkt.** Core Bluetooth erlaubt L2CAP-Kanäle, im Hintergrund aber nur stark gedrosselt und ohne
-  freies Advertising – ein Mesh wie auf Android geht damit nicht.
+- **Bluetooth nur im Vordergrund.** Das iPhone sucht den MeshUp-Dienst (`6d657368-7570-4c32-8000-…`), liest Kurz-ID und
+  L2CAP-PSM aus den Service-Daten der Android-App und öffnet einen L2CAP-Kanal, darin dieselbe Geräteverbindung (Noise) wie
+  über WLAN. iOS kann keine Service-Daten werben: Android-Geräte wählen ein iPhone deshalb nicht an – es wählt immer das
+  iPhone. Zwei iPhones finden sich über ein lesbares GATT-Merkmal (`…-8001-…`, gleiches Format). Ohne die Hintergrundmodi
+  `bluetooth-central`/`bluetooth-peripheral` (bewusst nicht gesetzt: ohne laufende Verbindungen, Lebenszeichen und Postfach im
+  Hintergrund brächten sie nur Werbung ins „Overflow“-Feld, die Android nicht sieht, und eine Begründung für die App-Prüfung)
+  ruhen Suche, Werbung und Kanäle, sobald die App nicht vorn ist; offene Kanäle reißen dann nach spätestens 75 s ab. Ein
+  Mesh wie auf Android (weiterreichen im Hintergrund) geht damit nicht.
 - **WLAN** braucht die Freigabe für das lokale Netz (`NSLocalNetworkUsageDescription`, `NSBonjourServices`) und läuft nur im
   Vordergrund.
 - **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
@@ -94,8 +103,8 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
-| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 256}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – nur `FEATURE_GROUP_SIGNATURES` (signierte Gruppenstände); sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht |
-| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING, Datei-Frames 0x50–0x53; ABOUT als Antwortender (je nach Sichtbarkeit); Anrufe CALL_SIGNAL/CALL_AUDIO/CALL_VIDEO (0x40–0x42, ADPCM 16 kHz, H.264 mit 18-Byte-Kopf), Funkgerät 0x43/0x44, Notruf-Bake 0x60 (nur WLAN). Unbekannte Frames ignoriert er, ohne zu trennen |
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 10144}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – `FEATURE_GROUP_SIGNATURES` (signierte Gruppenstände), `FEATURE_NETWORKS` und `FEATURE_NET_BATCH` (net-* der eigenen Bridge, gebündelte Schnappschüsse), `FEATURE_COMMUNITIES`, `FEATURE_COMMUNITY_INVITES`, `FEATURE_FEEDS`; sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Über WLAN, Bluetooth (L2CAP) und Mesh-Node gleich |
+| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING, Datei-Frames 0x50–0x53, Frames der eigenen Bridge 0x32–0x34; ABOUT als Antwortender (je nach Sichtbarkeit); Anrufe CALL_SIGNAL/CALL_AUDIO/CALL_VIDEO (0x40–0x42, ADPCM 16 kHz, H.264 mit 18-Byte-Kopf), Funkgerät 0x43/0x44, Notruf-Bake 0x60 (nur WLAN). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
 | Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), `sos`, `sos-reply`, Gruppen: `group`, `groupmod`, `join`, `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
@@ -108,14 +117,19 @@ ios/
   project.yml                 XcodeGen-Beschreibung; MeshUp.xcodeproj ist daraus erzeugt und liegt mit im Repo
   MeshUp.xcodeproj/           App und UI-Tests, hängt lokal von MeshUpCore ab
   MeshUp/                     App (SwiftUI): AppModel, Views (Einrichtung, Chatliste, Chat, Kontakt hinzufügen mit QR,
-                              Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
+                              Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist;
+                              Intents/ (Widget-Schnappschuss, Kurzbefehle, Vorschläge, Teilen aus MeshUp), Networks/ (verbundene
+                              Netze), Bluetooth/ (Einstellung)
+  Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
+  ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
   MeshUpUITests/              UI-Tests im Simulator (Einrichtung, Kontaktkarte, Chat mit der Demo-Gegenstelle)
   MeshUpCore/                 Swift Package – der Kern, auf dem Mac mit `swift test` prüfbar
     Sources/MeshUpCore/
       Crypto/                 CryptoKit-Bausteine, Noise (XX, X), Ed25519-Rechnung und XEdDSA, Sicherheitsnummer
       Protocol/               CBOR wie kotlinx, Payload, Hello und Signale, Umschlag, Kontaktkarte, Node-Adressen, Postfach-Schlüssel
       Link/                   Bytestrom (Network.framework), SecureLink
-      Transport/              Steuerverbindung und Tunnel zum Mesh-Node, WLAN (Bonjour)
+      Transport/              Steuerverbindung und Tunnel zum Mesh-Node, WLAN (Bonjour), Bluetooth LE (L2CAP)
+      Networks/               verbundene Netze: net-*-Inhalte, Speicher, Kopplung, Ereignisse, Cookie-Login-Regeln
       Engine/                 MeshEngine (Verbindungen, Umschläge, Quittungen), Mailbox (Postfach)
       Storage/                SQLite (Kontakte, Nachrichten, Umschläge, Grabsteine), Schlüsselbund, Identität
       Messenger.swift         Logik der Einzelchats (wie ChatRepository, IncomingHandler, Outbox der App)
@@ -197,6 +211,11 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Gruppen** (`GroupVectorTests`, `Group*RulesTests`, `GroupFormatTests`, `GroupMessengerTests`): Vektoren aus
   `IosGroupVectorsTest.kt` byte-genau (auch das Signieren), die Regeltests der App portiert, mehrere Kerne ohne Netz
   (Anlegen, Haken je Mitglied, Moderation, Beitritt über Link, Austritt); `GroupUITests` legt im Simulator eine Gruppe an.
+- **Verbundene Netze** (`NetVectorTests`, `NetworksMessengerTests`, `NetCookieLoginTests`): alle net-*-Vektoren aus
+  `relay/test/vectors/kotlin.json` hin und zurück Byte für Byte (auch NetBatch, Einladungen, Frames 0x32–0x34); ein Kern mit
+  nachgebildeter Bridge: Kopplung, Schnappschuss, Chats, Ereignisse, Senden mit Quittung, Bearbeiten, Reaktion, Lesen,
+  Stumm/Anheften als Befehl, Kopplung aufheben; die Regeln des Cookie-Logins wie `CookieLogin` der App.
+- **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash

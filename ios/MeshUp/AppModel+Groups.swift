@@ -46,6 +46,8 @@ extension AppModel {
     func refreshOpenGroup() async {
         guard let m = messenger, let chat = openChat, m.isGroupChat(chat), let g = await m.group(chat) else {
             groups.reset()
+            // Netz-Chats: Absendernamen aus Mitgliedern und Kontakten im Netz (Networks/NetChatViews.swift).
+            if let m = messenger, let chat = openChat, chat.isNetChat { groups.names = await m.netNames(chat) }
             return
         }
         let members = await m.groupMembers(chat)
@@ -85,6 +87,7 @@ extension AppModel {
 
     /// Hinweis statt Eingabezeile, wenn man in der offenen Gruppe nicht schreiben kann; nil = schreiben erlaubt.
     func groupComposerNotice(_ chat: String) -> String? {
+        if chat.isNetChat { return NetworksModel.shared.composerNotice(chat) }
         guard let g = openGroup(chat) else { return nil }
         if g.rejected { return String(localized: "Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink.") }
         if g.placeholder { return String(localized: "Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist.") }

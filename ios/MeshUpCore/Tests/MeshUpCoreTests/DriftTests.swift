@@ -118,9 +118,11 @@ final class DriftTests: XCTestCase {
             let v = try XCTUnwrap(all.first { $0.str("name") == name }, name)
             return (try Payload.decode(hex(v.str("hex"))), v["json"] as? [String: Any] ?? [:])
         }
+        // Verbundene Netze kennt der Kern (Networks/NetPayload.swift, alle Vektoren in NetVectorTests).
         for name in ["net-chat-blocked", "net-chat-readonly", "net-chat-readonly-admins", "net-chat-readonly-false", "net-chat-invite",
                      "net-chat-thread-replies"] {
-            XCTAssertEqual(try vector(name).0, .unknown(type: "net-chat"), name)
+            guard case .net(.chat(let c)) = try vector(name).0 else { return XCTFail(name) }
+            XCTAssertEqual(c.chatId, try vector(name).1.str("chatId"), name)
         }
         let (invite, inviteJson) = try vector("msg-group-invite")
         guard case .message(let m) = invite else { return XCTFail("msg-group-invite: \(invite)") }

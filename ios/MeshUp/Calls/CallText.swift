@@ -68,6 +68,7 @@ enum CallText {
         switch t {
         case .lan: return String(localized: "über WLAN")
         case .relay: return String(localized: "über den Mesh-Node")
+        case .bluetooth: return String(localized: "über Bluetooth")
         case nil: return nil
         }
     }

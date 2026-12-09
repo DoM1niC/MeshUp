@@ -67,6 +67,10 @@ extension Messenger {
     func sendMediaMessage(id: String = UUID().uuidString.lowercased(), to chat: String, text: String, replyTo: String? = nil, sentAt: Int64? = nil,
                           media: MessageMedia, image: (data: Data, width: Int, height: Int)? = nil, attachments: [IncomingMedia.Attachment] = [],
                           build: (inout MessagePayload) -> Void) async throws -> String {
+        if chat.isNetChat {
+            return try await sendNetMedia(id: id, to: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
+                                          attachments: attachments, build: build)
+        }
         guard chat.isMeshKey else { throw MediaError("Kein MeshUp-Kontakt") }
         let body = String(text.prefix(Messenger.maxText))
         let now = sentAt ?? Store.now()

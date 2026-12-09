@@ -14,8 +14,10 @@ struct MeshUpApp: App {
             RootView()
                 .privacyCover()
                 .environment(model)
+                .integrationRoot()
                 .task { await model.load() }
                 .onOpenURL { url in
+                    if AppLinks.handle(url) { return }
                     if let card = model.card(from: url.absoluteString) { model.incomingCard = card }
                     else if let invite = model.groupInvite(from: url.absoluteString) { model.groups.incomingInvite = invite }
                 }

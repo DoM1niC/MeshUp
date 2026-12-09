@@ -37,6 +37,26 @@
         }
       }
     },
+    "Als Status gehen auf dem iPhone nur Text und Fotos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On iPhone, only text and photos can be posted as status"
+          }
+        }
+      }
+    },
+    "Als eigenen Status posten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post as your own status"
+          }
+        }
+      }
+    },
     "Anonym" : {
       "localizations" : {
         "en" : {
@@ -163,6 +183,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add a comment"
+          }
+        }
+      }
+    },
+    "Mein Status" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My status"
           }
         }
       }

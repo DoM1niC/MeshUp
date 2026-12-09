@@ -13,6 +13,22 @@
         }
       }
     },
+    "NSBluetoothAlwaysUsageDescription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp connects directly to nearby MeshUp devices via Bluetooth – even without internet or Wi-Fi."
+          }
+        }
+      }
+    },
     "NSCalendarsWriteOnlyAccessUsageDescription" : {
       "localizations" : {
         "de" : {

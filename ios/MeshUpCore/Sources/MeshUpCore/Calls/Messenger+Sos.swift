@@ -64,7 +64,7 @@ final class SosRuntime: @unchecked Sendable {
 ///
 /// Wege eines Notrufs: an die **Notfallkontakte** Ende-zu-Ende als Payload „sos“ über Umschläge (jeder Stand ersetzt den noch
 /// nicht zugestellten vorherigen); nur mit ausdrücklicher Erlaubnis beim Auslösen an **alle Geräte in der Nähe** als signierte
-/// Bake (Frame 0x60 über WLAN-Verbindungen), die jedes Gerät weiterreicht ([SosFlood]). Empfänger antworten mit „Gesehen“ bzw.
+/// Bake (Frame 0x60 über WLAN- und Bluetooth-Verbindungen), die jedes Gerät weiterreicht ([SosFlood]). Empfänger antworten mit „Gesehen“ bzw.
 /// „Ich komme“ (Payload „sos-reply“). Den Standort liefert die App ([updateSosLocation]), höchstens alle 30 s; ohne neuen
 /// Standort geht spätestens alle 3 Minuten ein Lebenszeichen.
 extension Messenger {
@@ -268,11 +268,11 @@ extension Messenger {
         profileName.isEmpty ? String(myKey.prefix(8)) : profileName
     }
 
-    /// An alle Verbindungen in der Nähe (WLAN), außer [except]; liefert, an wie viele.
+    /// An alle Verbindungen in der Nähe (WLAN, Bluetooth), außer [except]; liefert, an wie viele.
     private func sendNearby(_ bytes: Data, except: String?) async -> Int {
         var n = 0
         for key in await engine.linkedKeys where key != except {
-            guard await engine.transport(to: key) == .lan else { continue }
+            guard let kind = await engine.transport(to: key), kind != .relay else { continue }
             if await engine.sendFrame(to: key, CallFrame.sos, bytes) { n += 1 }
         }
         return n
@@ -282,7 +282,7 @@ extension Messenger {
 
     /// Bake von [peer] – nur über Verbindungen in der Nähe.
     func onSosFrame(from peer: String, kind: TransportKind, body: Data) async {
-        guard kind == .lan else { return }
+        guard kind != .relay else { return }
         switch sos.flood.receive(peer: peer, body) {
         case .accepted(let beacon, let forward, _):
             if sosSettings().relayActive, let forward { _ = await sendNearby(forward, except: peer) }
@@ -297,7 +297,9 @@ extension Messenger {
     /// Neue Verbindungen in der Nähe bekommen die laufenden Notrufe nachgereicht; weggefallene vergessen ihren Eimer.
     func sosPeersChanged(_ keys: Set<String>) async {
         var nearby = Set<String>()
-        for key in keys where await engine.transport(to: key) == .lan { nearby.insert(key) }
+        for key in keys {
+            if let kind = await engine.transport(to: key), kind != .relay { nearby.insert(key) }
+        }
         let added = nearby.subtracting(sos.nearbyKeys)
         for gone in sos.nearbyKeys.subtracting(nearby) { sos.flood.forget(gone) }
         sos.nearbyKeys = nearby
