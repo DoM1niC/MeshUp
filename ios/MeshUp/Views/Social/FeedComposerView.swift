@@ -209,14 +209,14 @@ struct FeedComposerView: View {
     /// Uhrzeit.
     private var scheduleMenu: some View {
         Menu {
-            let now = Date()
+            // Die Zeitpunkte gelten ab dem Antippen, nicht ab dem Öffnen des Editors.
             let calendar = Calendar.current
-            let tonight = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now) ?? now
-            let tomorrow = calendar.date(byAdding: .day, value: 1, to: now).flatMap { calendar.date(bySettingHour: 8, minute: 0, second: 0, of: $0) } ?? now
-            Button("In 1 Stunde") { schedule(at: now.addingTimeInterval(3600)) }
-            if tonight.timeIntervalSince(now) > 600 { Button("Heute um 20 Uhr") { schedule(at: tonight) } }
-            Button("Morgen um 8 Uhr") { schedule(at: tomorrow) }
-            Button("In 24 Stunden") { schedule(at: now.addingTimeInterval(24 * 3600)) }
+            let tonight = { calendar.date(bySettingHour: 20, minute: 0, second: 0, of: Date()) ?? Date() }
+            let tomorrow = { calendar.date(byAdding: .day, value: 1, to: Date()).flatMap { calendar.date(bySettingHour: 8, minute: 0, second: 0, of: $0) } ?? Date() }
+            Button("In 1 Stunde") { schedule(at: Date().addingTimeInterval(3600)) }
+            if tonight().timeIntervalSinceNow > 600 { Button("Heute um 20 Uhr") { schedule(at: tonight()) } }
+            Button("Morgen um 8 Uhr") { schedule(at: tomorrow()) }
+            Button("In 24 Stunden") { schedule(at: Date().addingTimeInterval(24 * 3600)) }
             Button("Datum und Uhrzeit wählen …") { pickingTime = true }
         } label: {
             Image(systemName: "clock")

@@ -7,9 +7,10 @@ import Foundation
 /// Hinweise an den Nutzer (Follower, Kommentare, Antworten, Reaktionen, Erwähnungen) kommen als Benachrichtigung
 /// (Feeds/SocialNotice.swift).
 ///
-/// Videos, GIFs und Fotos in hoher Qualität reisen als P2P-Dateien (Feeds/Messenger+FeedMedia.swift).
+/// Videos, GIFs und Fotos in hoher Qualität reisen als P2P-Dateien (Feeds/Messenger+FeedMedia.swift); geplante Beiträge gehen
+/// im Takt hinaus (Feeds/Messenger+FeedSchedule.swift).
 ///
-/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen), keine geplanten Beiträge.
+/// Annahme gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen).
 extension Messenger {
     /// Kennung der Änderungs-Ereignisse des Feeds (MessengerEvent.changed) – kein Chat.
     public static let feedEventChat = "~feed"
