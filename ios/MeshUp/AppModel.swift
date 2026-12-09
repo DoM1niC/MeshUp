@@ -255,9 +255,13 @@ final class AppModel {
             content.title = sender
             content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
             content.categoryIdentifier = AppDelegate.messageCategory
-            content.userInfo = ["chat": chat]
-            // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift).
+            content.userInfo = ["chat": chat, NotificationCleanup.marker: NotificationCleanup.message]
+            // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift) – und kein Foto.
             AccountModel.shared.protect(content, chat: chat)
+            if !AccountModel.shared.locked.contains(chat), let m = messenger,
+               let attachment = await NotificationCleanup.attachment(m, chat: chat, messageId: messageId) {
+                content.attachments = [attachment]
+            }
         }
         let final = messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: final, trigger: nil))
@@ -268,6 +272,16 @@ final class AppModel {
         if messenger == nil { await load() }
         _ = try? await messenger?.sendText(text, to: chat)
         await messenger?.markRead(chat: chat)
+        NotificationCleanup.remove(chat: chat)
+        _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+    }
+
+    /// „Als gelesen markieren“ aus der Benachrichtigung: gelesen, Lesebestätigung gleich los (bzw. ins Postfach), Benachrichtigungen
+    /// des Chats weg.
+    func markReadFromNotification(_ chat: String) async {
+        if messenger == nil { await load() }
+        await messenger?.markRead(chat: chat)
+        NotificationCleanup.remove(chat: chat)
         _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
     }
 

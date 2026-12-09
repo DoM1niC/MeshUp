@@ -63,6 +63,10 @@ enum NotificationFetch {
         var sender: String
         var preview: String
         var person: CommunicationNotifications.Sender?
+        /// Foto der Nachricht (verkleinerte Kopie, MeshUpCore NotificationImages) – nie bei gesperrten Chats.
+        var image: URL?
+        /// Gesperrter Chat (Privacy/ChatLock.swift): ohne Absender, Inhalt und Direktantwort.
+        var locked = false
     }
 
     static func run(timeout: TimeInterval) async -> [Item] {
@@ -92,19 +96,41 @@ enum NotificationFetch {
         collector.cancel()
         // Gesperrte Chats: weder Absender noch Inhalt (Privacy/ChatLock.swift) – auch nicht als Person der Mitteilung.
         let locked = await messenger.lockedChats()
-        let items = await collector.value.map {
-            locked.contains($0.chat) ? Item(chat: $0.chat, messageId: $0.messageId, sender: "MeshUp", preview: "", person: nil) : $0
+        var items = [Item]()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notify", isDirectory: true)
+        for var item in await collector.value {
+            if locked.contains(item.chat) {
+                item = Item(chat: item.chat, messageId: item.messageId, sender: "MeshUp", preview: "", person: nil, locked: true)
+            } else if !item.messageId.hasPrefix(storyPrefix) {
+                item.image = await messenger.notificationImage(chat: item.chat, messageId: item.messageId, directory: directory)
+            }
+            items.append(item)
         }
         // Widgets nachziehen, solange die App schläft (Intents/WidgetNudge.swift).
         await WidgetNudge.apply(items.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) }, messenger: messenger)
         return items
     }
 
+    /// Erwähnung im Status (StoryRules.envelopeTag): wie in der App – Tippen öffnet den Status, keine Direktantwort.
+    static let storyPrefix = "story:"
+
     static func fill(_ content: UNMutableNotificationContent, with item: Item) {
+        content.threadIdentifier = item.chat
+        if item.messageId.hasPrefix(storyPrefix) {
+            content.title = String(localized: "\(item.sender) hat dich in einem Status erwähnt")
+            content.body = String(localized: "Tippe, um den Status anzusehen")
+            content.categoryIdentifier = ""
+            content.userInfo = ["chat": item.chat, "story": String(item.messageId.dropFirst(storyPrefix.count))]
+            return
+        }
         content.title = item.sender
         content.body = item.preview.isEmpty ? String(localized: "Neue Nachricht") : item.preview
-        content.threadIdentifier = item.chat
-        content.categoryIdentifier = "message"
-        content.userInfo = ["chat": item.chat]
+        // Gesperrter Chat (ohne Absender): keine Direktantwort, wie in der App (AccountModel.protect).
+        content.categoryIdentifier = item.locked ? "" : "message"
+        // Markierung: Sobald der Chat gelesen ist, räumt die App die Benachrichtigung weg (Notifications/NotificationCleanup.swift).
+        content.userInfo = ["chat": item.chat, "kind": "message"]
+        if let image = item.image, let attachment = try? UNNotificationAttachment(identifier: "image", url: image, options: nil) {
+            content.attachments = [attachment]
+        }
     }
 }

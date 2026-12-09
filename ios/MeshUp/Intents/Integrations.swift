@@ -65,6 +65,7 @@ final class Integrations {
         let eligible = AppModel.shared.chats.filter(Integrations.eligible)
         await writeSnapshot(eligible, store: m.store)
         ConversationDonations.shared.update(eligible, store: m.store)
+        QuickActions.update(eligible)
     }
 
     /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine verlassenen Gruppen; blockierte Kontakte

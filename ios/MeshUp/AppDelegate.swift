@@ -10,13 +10,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated static let refreshTask = "eu.threedns.meshup.ios.refresh"
     nonisolated static let messageCategory = "message"
     nonisolated static let replyAction = "reply"
+    /// „Als gelesen markieren“ (notif_action_mark_read): ohne die App zu öffnen.
+    nonisolated static let markReadAction = "markRead"
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
-        center.setNotificationCategories([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])])
+        let markRead = UNNotificationAction(identifier: AppDelegate.markReadAction, title: String(localized: "Als gelesen markieren"), options: [])
+        center.setNotificationCategories([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply, markRead], intentIdentifiers: [], options: [])])
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
         CallController.shared.registerPushKit()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
@@ -28,6 +31,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             task.expirationHandler = { work.cancel() }
         }
         return true
+    }
+
+    /// App-Kurzbefehle am App-Symbol (Notifications/QuickActions.swift): Beim Kaltstart kommt der gewählte mit der Szene, sonst
+    /// über den Szenen-Delegaten.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { QuickActions.perform(item) }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
     }
 
     /// Nächsten Hintergrundabruf anmelden (frühestens in 15 Minuten – wann genau, entscheidet iOS).
@@ -62,9 +75,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let chat = response.notification.request.content.userInfo["chat"] as? String
         let story = response.notification.request.content.userInfo["story"] as? String
         let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
+        let markRead = response.actionIdentifier == AppDelegate.markReadAction
         Task { @MainActor in
             if let chat, let reply {
                 await AppModel.shared.reply(reply, to: chat)
+            } else if let chat, markRead {
+                await AppModel.shared.markReadFromNotification(chat)
             } else {
                 await AppModel.shared.fetchNow()
                 if let chat, let story {
