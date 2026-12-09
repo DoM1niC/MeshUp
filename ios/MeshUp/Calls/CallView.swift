@@ -395,9 +395,15 @@ extension View {
 
 private struct CallScreenModifier: ViewModifier {
     @State private var calls = CallController.shared
+    @State private var sos = SosController.shared
 
     func body(content: Content) -> some View {
         content
+            // Notruf (Calls/SosView): auslösen bzw. eigener, empfangener im Vordergrund.
+            .sheet(isPresented: $sos.showOwn) { SosView() }
+            .sheet(item: Binding(get: { sos.alert }, set: { if $0 == nil { sos.close() } })) { r in
+                SosAlertView(record: r).interactiveDismissDisabled()
+            }
             .safeAreaInset(edge: .top, spacing: 0) { OngoingCallBar() }
             .fullScreenCover(isPresented: $calls.presented) { CallView() }
             .alert("Anruf", isPresented: Binding(get: { calls.notice != nil && !calls.presented }, set: { if !$0 { calls.notice = nil } })) {

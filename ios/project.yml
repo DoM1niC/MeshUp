@@ -65,7 +65,7 @@ targets:
             CFBundleURLSchemes: [meshup]
         NSCameraUsageDescription: MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen, für Videoanrufe und Videonotizen.
         NSMicrophoneUsageDescription: MeshUp braucht das Mikrofon für Anrufe, Funksprüche, Sprachnachrichten und Videonotizen.
-        NSLocationWhenInUseUsageDescription: MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.
+        NSLocationWhenInUseUsageDescription: MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft – und bei einem Notruf, bis du ihn beendest.
         NSPhotoLibraryAddUsageDescription: MeshUp speichert Fotos und Videos aus Chats und Status in deiner Mediathek, wenn du es möchtest.
         NSContactsUsageDescription: MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest.
         NSCalendarsWriteOnlyAccessUsageDescription: MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.

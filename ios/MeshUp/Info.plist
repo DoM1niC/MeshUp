@@ -61,7 +61,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.</string>
+	<string>MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft – und bei einem Notruf, bis du ihn beendest.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>MeshUp braucht das Mikrofon für Anrufe, Funksprüche, Sprachnachrichten und Videonotizen.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

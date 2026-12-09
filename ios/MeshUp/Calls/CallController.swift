@@ -114,6 +114,7 @@ final class CallController: NSObject {
         if let token = registry?.pushToken(for: .voIP) { await m.setVoipToken(token) }
         await refreshLog()
         await RadioController.shared.attach(m)
+        await SosController.shared.attach(m)
     }
 
     // ---------------------------------------------------------------- Bedienung

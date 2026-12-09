@@ -74,6 +74,9 @@ enum CallText {
 
     /// Eintrag im Chat (Systemnachricht „call:…“) wie ChatRepository.logCall: verbunden mit Dauer.
     static func chat(_ text: String, outgoing: Bool) -> String? {
+        // Notruf eines Kontakts (Messenger+Sos: „sos:started:<Name>“, „sos:ended:<Name>“).
+        if text.hasPrefix("sos:started:") { return String(localized: "🆘 \(String(text.dropFirst(12))) hat einen Notruf ausgelöst") }
+        if text.hasPrefix("sos:ended:") { return String(localized: "\(String(text.dropFirst(10))) hat den Notruf beendet") }
         guard let c = CallLogEntry.parse(chatText: text) else { return nil }
         let label: String
         switch c.status {

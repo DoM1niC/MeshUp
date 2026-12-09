@@ -73,6 +73,10 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    // Notruf (Calls/SosView), nur wenn eingeschaltet.
+                    SosToolbarButton()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showAdd = true } label: {
                         Image(systemName: "person.badge.plus")
                     }
