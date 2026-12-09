@@ -237,7 +237,8 @@ final class AppModel {
             content.categoryIdentifier = AppDelegate.messageCategory
             content.userInfo = ["chat": chat]
         }
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: content, trigger: nil))
+        let final = messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: final, trigger: nil))
     }
 
     /// Direktantwort aus der Benachrichtigung.

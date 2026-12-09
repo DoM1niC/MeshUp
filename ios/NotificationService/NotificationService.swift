@@ -41,16 +41,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             return (h, content)
         }
         guard let (handler, content) = pending else { return }
-        if let first = found.first {
-            NotificationFetch.fill(content, with: first)
-            for more in found.dropFirst() {
-                let extra = UNMutableNotificationContent()
-                extra.sound = .default
-                NotificationFetch.fill(extra, with: more)
-                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(more.chat)-\(more.messageId)", content: extra, trigger: nil))
-            }
+        guard let first = found.first else { return handler(content) }
+        NotificationFetch.fill(content, with: first)
+        for more in found.dropFirst() {
+            let extra = UNMutableNotificationContent()
+            extra.sound = .default
+            NotificationFetch.fill(extra, with: more)
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(more.chat)-\(more.messageId)",
+                                                                         content: CommunicationNotifications.decorate(extra, more.person), trigger: nil))
         }
-        handler(content)
+        // Als Mitteilung einer Unterhaltung: Profilbild des Absenders bzw. der Gruppe (Intents/CommunicationNotifications.swift).
+        handler(CommunicationNotifications.decorate(content, first.person))
     }
 }
 
@@ -61,6 +62,7 @@ enum NotificationFetch {
         var messageId: String
         var sender: String
         var preview: String
+        var person: CommunicationNotifications.Sender?
     }
 
     static func run(timeout: TimeInterval) async -> [Item] {
@@ -78,7 +80,8 @@ enum NotificationFetch {
             var items = [Item]()
             for await event in messenger.events {
                 if case .incoming(let chat, let messageId, let sender, let preview) = event {
-                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview))
+                    let person = CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
+                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person))
                 }
             }
             return items
@@ -87,7 +90,10 @@ enum NotificationFetch {
         // Ereignisse, die noch unterwegs sind, abwarten; dann endet die Schleife mit dem Abbruch.
         try? await Task.sleep(nanoseconds: 200_000_000)
         collector.cancel()
-        return await collector.value
+        let items = await collector.value
+        // Widgets nachziehen, solange die App schläft (Intents/WidgetNudge.swift).
+        await WidgetNudge.apply(items.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) }, messenger: messenger)
+        return items
     }
 
     static func fill(_ content: UNMutableNotificationContent, with item: Item) {

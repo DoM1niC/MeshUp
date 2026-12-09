@@ -34,6 +34,8 @@ targets:
       - target: MeshUpNotificationService
       # Teilen aus anderen Apps an MeshUp-Chats (ShareExtension/)
       - target: MeshUpShare
+      # Widgets auf Start- und Sperrbildschirm (Widgets/)
+      - target: MeshUpWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios
@@ -77,11 +79,17 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
         ITSAppUsesNonExemptEncryption: false
+        # Vorschläge im Teilen-Menü, Siri und Mitteilungen von Unterhaltungen (Intents/)
+        NSUserActivityTypes: [INSendMessageIntent]
   MeshUpNotificationService:
     type: app-extension
     platform: iOS
     sources:
       - path: NotificationService
+      # Mitteilungen einer Unterhaltung mit Profilbild (INSendMessageIntent)
+      - path: MeshUp/Intents/CommunicationNotifications.swift
+      # Widgets nachziehen, während die App schläft
+      - path: MeshUp/Intents/WidgetNudge.swift
     dependencies:
       - package: MeshUpCore
     settings:
@@ -103,6 +111,8 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+          NSExtensionAttributes:
+            IntentsSupported: [INSendMessageIntent]
   MeshUpShare:
     type: app-extension
     platform: iOS
@@ -142,6 +152,37 @@ targets:
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsMovieWithMaxCount: 10
               NSExtensionActivationSupportsFileWithMaxCount: 10
+  MeshUpWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      # Auswahl des Chats (App Intents) und Links in die App – dieselbe Datei wie in der App
+      - path: MeshUp/Intents/ChatEntity.swift
+    dependencies:
+      - package: MeshUpCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios.widgets
+        PRODUCT_NAME: MeshUpWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: MeshUp
+        CFBundleDevelopmentRegion: de
+        CFBundleLocalizations: [de, en]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   MeshUpUITests:
     type: bundle.ui-testing
     platform: iOS

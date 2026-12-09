@@ -66,6 +66,10 @@
 	<string>MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>MeshUp speichert Fotos und Videos aus Chats und Status in deiner Mediathek, wenn du es möchtest.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
