@@ -245,3 +245,50 @@ struct ThreadSummaryRow: View {
         .accessibilityIdentifier("thread.summary")
     }
 }
+
+// ---------------------------------------------------------------- Anrufe im Verlauf
+
+/// Anruf im Verlauf als Kachel (CallContent der App): Richtung, „Verpasster Sprachanruf“ bzw. Dauer, rechts der Hörer –
+/// Antippen ruft zurück (nach einem Videoanruf per Video). Nur in Einzelchats; sonst bleibt es beim Hinweis.
+struct CallBubble: View {
+    let message: ChatMessage
+    let call: (status: CallStatus, video: Bool, durationSec: Int)
+
+    private var canCallBack: Bool {
+        !message.chat.isNetChat && !(AppModel.shared.messenger?.isGroupChat(message.chat) ?? true) && !BroadcastRules.isListId(message.chat)
+    }
+
+    var body: some View {
+        let missed = call.status == .missed || call.status == .declined || call.status == .failed
+        let tone: Color = missed && !message.outgoing ? .red : .accentColor
+        HStack {
+            if message.outgoing { Spacer(minLength: 48) }
+            Button {
+                guard canCallBack else { return }
+                Task { await CallController.shared.start(message.chat, video: call.video) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: missed && !message.outgoing ? "phone.arrow.down.left" : message.outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
+                        .foregroundStyle(tone)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(tone.opacity(0.16)))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(CallText.chat(message.text, outgoing: message.outgoing)?.dropFirst(2).description ?? "").font(.subheadline.weight(.medium))
+                        Text(call.durationSec > 0 ? CallText.duration(call.durationSec)
+                             : canCallBack ? String(localized: "Tippen zum Zurückrufen") : Date(timeIntervalSince1970: Double(message.sentAt) / 1000).formatted(date: .omitted, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if canCallBack { Image(systemName: call.video ? "video" : "phone").foregroundStyle(.tint) }
+                }
+                .padding(8)
+                .frame(minWidth: 220)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemGroupedBackground)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(canCallBack ? String(localized: "Zurückrufen") : "")
+            .accessibilityIdentifier("call.back")
+            if !message.outgoing { Spacer(minLength: 48) }
+        }
+    }
+}

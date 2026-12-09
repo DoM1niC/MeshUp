@@ -28,6 +28,8 @@ struct ChatListView: View {
                 } else if model.chats.isEmpty {
                     emptyState
                 } else {
+                    // Filter-Chips und eigene Listen (Chats/ChatListExtras.swift).
+                    ChatFilterChips()
                     LockedChatsRow()
                     let archived = model.chats.filter(\.settings.archived)
                     if !archived.isEmpty {
@@ -35,12 +37,14 @@ struct ChatListView: View {
                             Label(showArchive ? "Archiv ausblenden" : "Archiviert (\(archived.count))", systemImage: "archivebox")
                         }
                     }
-                    ForEach(model.chats.filter { $0.settings.archived == showArchive && !AccountModel.shared.isLocked($0.contact.key) }) { chat in
+                    ForEach(ChatListFilter.shared.apply(model.chats.filter { $0.settings.archived == showArchive && !AccountModel.shared.isLocked($0.contact.key) })) { chat in
                         NavigationLink(value: chat.contact.key) {
                             ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing.contains(chat.contact.key))
                                 .accessibilityIdentifier("chats.row")
                         }
+                        .chatRowMenu(chat) { path = [chat.contact.key] }
                         .swipeActions(edge: .leading) {
+                            ChatReadButton(chat: chat)
                             Button { Task { await model.updateChat(chat.contact.key) { $0.pinned.toggle() } } } label: {
                                 Label(chat.settings.pinned ? "Lösen" : "Anheften", systemImage: "pin")
                             }
@@ -184,7 +188,7 @@ struct ChatRow: View {
                         Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
                     } else if let last = chat.last {
                         if last.outgoing && last.kind != .system { StatusTicks(status: last.status) }
-                        Text(GroupNoteText.preview(chat, last))
+                        Text(ChatText.plain(GroupNoteText.preview(chat, last)))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if !chat.contact.saved {
@@ -192,6 +196,7 @@ struct ChatRow: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    ChatRowMarks(chat: chat)
                     if chat.unread > 0 {
                         Text("\(chat.unread)")
                             .font(.caption.bold())

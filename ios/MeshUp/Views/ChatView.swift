@@ -410,6 +410,9 @@ struct MessageRow: View {
                 }
                 if !message.outgoing { Spacer(minLength: 48) }
             }
+        } else if message.kind == .system, let call = CallLogEntry.parse(chatText: message.text) {
+            // Anruf als Kachel mit Zurückrufen (Chats/ChatTimeline.swift).
+            CallBubble(message: message, call: call)
         } else if message.kind == .system {
             Text(systemText)
                 .font(.caption)
