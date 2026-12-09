@@ -21,6 +21,8 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var confirmLeaveGroup = false
     @State private var confirmNetBlock = false
+    /// Mitglied angetippt (Name über der Blase, Erwähnung): Kontaktanfrage bzw. Kontakt-Info (Contacts/ContactRequestSheet.swift).
+    @State private var memberTapped: MemberTap?
     @FocusState private var inputFocused: Bool
 
     private var contact: Contact? { model.openContact }
@@ -47,6 +49,8 @@ struct ChatView: View {
                                            sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
                                            quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in
                                     Task { await model.vote(m, choices: choices) }
+                                } onSender: {
+                                    if group != nil, let key = m.sender, key != model.myKey { memberTapped = MemberTap(key: key, group: chat) }
                                 }
                                 .id(m.id)
                                 .contextMenu { menu(for: m) }
@@ -127,6 +131,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
+        .contactRequests($memberTapped)
         .sheet(isPresented: $showInfo) {
             if chat.isNetChat { NetChatInfoView(chat: chat) } else { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
         }
@@ -420,6 +425,8 @@ struct MessageRow: View {
     var sender: String?
     var quotedSender: String?
     let vote: ([Int]) -> Void
+    /// Gruppen: Name über der Blase antippen (Kontaktanfrage bzw. Kontakt-Info).
+    var onSender: (() -> Void)?
 
     var body: some View {
         if message.kind == .system {
@@ -447,6 +454,7 @@ struct MessageRow: View {
         if let note = GroupNoteText.text(message.text) { return note }
         if let call = CallText.chat(message.text, outgoing: message.outgoing) { return call }
         if message.text.hasPrefix("timer:") { return TimerChoice.text(Int64(message.text.dropFirst(6)) ?? 0) }
+        if let intro = IntroText.text(message.text) { return intro }
         return String(localized: "hat dich als Kontakt hinzugefügt")
     }
 
@@ -471,6 +479,8 @@ struct MessageRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if let sender {
                 Text(sender).font(.caption.bold()).foregroundStyle(SenderColor.color(for: message.sender ?? message.chat)).lineLimit(1)
+                    .onTapGesture { onSender?() }
+                    .accessibilityAddTraits(onSender == nil ? [] : .isButton)
             }
             if message.forwarded {
                 Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right").font(.caption).foregroundStyle(.secondary)

@@ -258,13 +258,15 @@ public actor Messenger: MeshEngineDelegate {
     public func contact(_ key: String) -> Contact? { store.contact(key) ?? netContact(key) }
 
     /// Kontakt aus einer Karte speichern und sich vorstellen (Profil mit „hinzugefügt“). Liefert den Schlüssel (= Chat).
+    /// [verified] = persönlich ausgetauscht (QR-Code mit der Kamera gescannt): gilt dann als verifiziert (AddContactScreen.onCard).
     @discardableResult
-    public func addContact(_ card: ContactCard) async throws -> String {
+    public func addContact(_ card: ContactCard, verified: Bool = false) async throws -> String {
         guard card.key.isMeshKey, card.key != myKey else { throw ProtocolError("Ungültiger Schlüssel") }
         var c = store.contact(card.key) ?? Contact(key: card.key, name: String(card.name.prefix(Messenger.maxName)), saved: true, createdAt: Store.now())
         let wasSaved = c.saved && store.contact(card.key) != nil
         c.saved = true
         c.blocked = false
+        if verified { c.verified = true }
         if c.name.isEmpty { c.name = String(card.name.prefix(Messenger.maxName)) }
         if !card.nodes.isEmpty && c.nodes.isEmpty { c.nodes = card.nodes }
         store.upsert(c)
@@ -609,9 +611,12 @@ public actor Messenger: MeshEngineDelegate {
         return [id]
     }
 
-    /// Vorstellung nach dem Hinzufügen – immer, auch wenn das Profil schon bekannt ist (Outbox.introduce).
-    func introduce(_ recipient: String) async throws {
-        let id = try seal(.profile(await profilePayload(for: recipient, intro: true)), to: recipient, messageId: nil)
+    /// Vorstellung nach dem Hinzufügen – immer, auch wenn das Profil schon bekannt ist (Outbox.introduce). [viaGroup] = als
+    /// Kontaktanfrage aus dieser MeshUp-Gruppe heraus (Contacts/ContactRequests.swift).
+    func introduce(_ recipient: String, viaGroup: String? = nil) async throws {
+        var profile = await profilePayload(for: recipient, intro: true)
+        profile.viaGroup = viaGroup
+        let id = try seal(.profile(profile), to: recipient, messageId: nil)
         if var c = store.contact(recipient) {
             c.profileSentVersion = profileVersion
             store.upsert(c)
@@ -871,9 +876,9 @@ public actor Messenger: MeshEngineDelegate {
         if let hints = p.mailboxes { c.mailboxes = cleanHints(hints) }
         store.upsert(c)
         if p.intro && !c.saved && (!existed || store.messages(chat: sender, limit: 1).isEmpty) {
-            // Kontaktanfrage: Chat mit Hinweis anlegen (mit „Hinzufügen/Blockieren“).
+            // Kontaktanfrage: Chat mit Hinweis anlegen (mit „Hinzufügen/Blockieren“) – samt Herkunft (Gruppe bzw. Verzeichnis).
             let now = Store.now()
-            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: "intro", sentAt: now, receivedAt: now,
+            store.insert(ChatMessage(id: "intro-\(now)", chat: sender, outgoing: false, kind: .system, text: introSystemText(sender, p), sentAt: now, receivedAt: now,
                                      status: .delivered, read: false, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
         }
         emit(.changed(chat: sender))

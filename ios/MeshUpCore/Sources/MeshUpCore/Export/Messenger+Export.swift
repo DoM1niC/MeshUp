@@ -134,7 +134,7 @@ extension Messenger {
     /// Systemnachrichten wie in der App lesbar: Nachrichtendauer, „hat dich als Kontakt hinzugefügt“.
     static func systemText(_ m: ChatMessage, contact: String) -> String {
         if m.text.hasPrefix("timer:") { return ChatExportFormat.timerText(who: m.outgoing ? nil : contact, ms: Int64(m.text.dropFirst(6)) ?? 0) }
-        if m.text == "intro" { return "\(contact) hat dich als Kontakt hinzugefügt" }
+        if let origin = ContactRequests.origin(m.text) { return ContactRequests.sentence(origin, name: contact) }
         return m.text
     }
 

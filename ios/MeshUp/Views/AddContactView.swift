@@ -2,28 +2,59 @@ import MeshUpCore
 import SwiftUI
 
 /// Kontakt hinzufügen: eigene Kontaktkarte als QR-Code zeigen (und als Einladungslink teilen), fremde scannen oder einen
-/// Link einfügen – dasselbe Format wie in der Android-App (meshup://add?k=…&n=…&r=…).
+/// Link einfügen – dasselbe Format wie in der Android-App (meshup://add?k=…&n=…&r=…). Mit der Kamera gescannt gilt der Kontakt
+/// als persönlich verifiziert (AddContactScreen.onCard), eingefügt nicht. [verifyKey]: nur scannen und prüfen, ob der Code zu
+/// diesem Kontakt gehört („Sicherheitsnummer prüfen“ → „Code scannen“) – stimmt er, ist der Kontakt verifiziert.
 struct AddContactView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    let verifyKey: String?
     let onAdded: (String) -> Void
 
     enum Mode: Hashable { case show, scan }
-    @State private var mode: Mode = .show
+    @State private var mode: Mode
     @State private var linkText = ""
-    @State private var found: ContactCard?
+    @State private var found: FoundCard?
     @State private var error: String?
+    @State private var verifyResult: Bool?
+
+    /// [scan] = gleich mit dem Scanner beginnen (Tab „In der Nähe“: „Kontakt hinzufügen“).
+    init(scan: Bool = false, verifyKey: String? = nil, onAdded: @escaping (String) -> Void) {
+        self.verifyKey = verifyKey
+        self.onAdded = onAdded
+        _mode = State(initialValue: scan || verifyKey != nil ? .scan : .show)
+    }
+
+    /// Gefundene Kontaktkarte; [verified] = persönlich (Kamera) statt über einen eingefügten Link.
+    struct FoundCard: Identifiable {
+        let card: ContactCard
+        let verified: Bool
+        var id: String { card.id }
+    }
+
+    private func onCard(_ card: ContactCard, verified: Bool) {
+        guard found == nil, verifyResult == nil else { return }
+        if let verifyKey {
+            let match = card.key == verifyKey
+            if match && verified { Task { await model.markVerified(verifyKey) } }
+            verifyResult = match
+            return
+        }
+        found = FoundCard(card: card, verified: verified)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Picker("Art", selection: $mode) {
-                    Text("Mein Code").tag(Mode.show)
-                    Text("Scannen").tag(Mode.scan)
+                if verifyKey == nil {
+                    Picker("Art", selection: $mode) {
+                        Text("Mein Code").tag(Mode.show)
+                        Text("Scannen").tag(Mode.scan)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("add.mode")
+                    .padding(.horizontal)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("add.mode")
-                .padding(.horizontal)
 
                 switch mode {
                 case .show: myCard
@@ -32,18 +63,30 @@ struct AddContactView: View {
                 Spacer(minLength: 0)
             }
             .padding(.top)
-            .navigationTitle("Kontakt hinzufügen")
+            .navigationTitle(verifyKey != nil ? "Sicherheitsnummer prüfen" : "Kontakt hinzufügen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Schließen") { dismiss() }
                 }
             }
-            .sheet(item: $found) { card in
-                ConfirmContactView(card: card) { chat in
+            .sheet(item: $found) { f in
+                ConfirmContactView(card: f.card, verified: f.verified) { chat in
                     found = nil
                     if let chat { onAdded(chat) }
                 }
+            }
+            .alert(verifyResult == true ? "Verifiziert" : "Stimmt nicht überein",
+                   isPresented: Binding(get: { verifyResult != nil }, set: { if !$0 { verifyResult = nil } })) {
+                Button("OK") {
+                    let ok = verifyResult == true
+                    verifyResult = nil
+                    if ok { dismiss() }
+                }
+            } message: {
+                Text(verifyResult == true
+                     ? "Der Schlüssel dieses Kontakts ist bestätigt. Ab jetzt ist er als verifiziert markiert."
+                     : "Der gescannte Code gehört nicht zu diesem Kontakt. Möglicherweise hat sich jemand dazwischengeschaltet oder ihr habt den falschen Code gescannt.")
             }
         }
     }
@@ -74,12 +117,30 @@ struct AddContactView: View {
     private var scanner: some View {
         VStack(spacing: 14) {
             QRScannerView { text in
-                guard found == nil else { return }
-                if let card = model.card(from: text) { found = card } else { error = String(localized: "Kein MeshUp-Kontakt in diesem Code.") }
+                guard found == nil, verifyResult == nil else { return }
+                if let card = model.card(from: text) { onCard(card, verified: true) } else { error = String(localized: "Kein MeshUp-Kontakt in diesem Code.") }
             }
             .frame(height: 300)
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal)
+            if verifyKey != nil {
+                Text("Scanne den QR-Code in der App deines Kontakts („Mein Code“).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else {
+                pasteLink
+            }
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var pasteLink: some View {
+        VStack(spacing: 14) {
             Text("Oder Einladungslink einfügen:")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -90,15 +151,12 @@ struct AddContactView: View {
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("add.link")
                 Button("Prüfen") {
-                    if let card = model.card(from: linkText) { found = card } else { error = String(localized: "Kein gültiger Einladungslink.") }
+                    if let card = model.card(from: linkText) { onCard(card, verified: false) } else { error = String(localized: "Kein gültiger Einladungslink.") }
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("add.check")
             }
             .padding(.horizontal)
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
         }
     }
 }
@@ -107,6 +165,8 @@ struct AddContactView: View {
 struct ConfirmContactView: View {
     @Environment(AppModel.self) private var model
     let card: ContactCard
+    /// Persönlich ausgetauscht (QR-Code mit der Kamera): wird als verifiziert gespeichert.
+    var verified = false
     let done: (String?) -> Void
     @State private var error: String?
     @State private var busy = false
@@ -120,7 +180,8 @@ struct ConfirmContactView: View {
             Text(card.key.chunked(4).prefix(4).joined(separator: " ") + " …")
                 .font(.system(.footnote, design: .monospaced))
                 .foregroundStyle(.secondary)
-            Text("Prüft danach gemeinsam die Sicherheitsnummer, um sicherzugehen, dass niemand dazwischen sitzt.")
+            Text(verified ? "Persönlich ausgetauscht (QR) – der Kontakt wird als verifiziert markiert."
+                          : "Prüft danach gemeinsam die Sicherheitsnummer, um sicherzugehen, dass niemand dazwischen sitzt.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -135,7 +196,7 @@ struct ConfirmContactView: View {
                     busy = true
                     Task {
                         do {
-                            done(try await model.add(card))
+                            done(try await model.add(card, verified: verified))
                         } catch {
                             self.error = error.localizedDescription
                             busy = false

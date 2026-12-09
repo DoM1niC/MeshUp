@@ -440,11 +440,11 @@ final class AppModel {
         ContactCard.find(text, allowLocalNodes: allowLocalNodes)
     }
 
-    /// Speichert den Kontakt und liefert seinen Chat.
-    func add(_ card: ContactCard) async throws -> String {
+    /// Speichert den Kontakt und liefert seinen Chat. [verified] = persönlich ausgetauscht (QR-Code mit der Kamera gescannt).
+    func add(_ card: ContactCard, verified: Bool = false) async throws -> String {
         guard let m = messenger else { throw CancellationError() }
         guard card.key != myKey else { throw AddContactError.ownCard }
-        let chat = try await m.addContact(card)
+        let chat = try await m.addContact(card, verified: verified)
         // „Folge mir“-Link (f=1): gleich dem Feed folgen.
         if card.follow { await m.follow(card.key) }
         await refresh()

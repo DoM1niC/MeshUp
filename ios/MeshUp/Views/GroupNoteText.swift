@@ -114,6 +114,8 @@ enum MentionText {
             guard let range = Range<AttributedString.Index>(lower..<upper, in: out) else { continue }
             out[range].font = .body.bold()
             if mention.id == myKey || mention.id == Mention.all { out[range].foregroundColor = .accentColor }
+            // Andere Mitglieder antippbar: Kontaktanfrage bzw. Kontakt-Info (Contacts/ContactRequestSheet.swift).
+            else if mention.id.isMeshKey, let url = MemberLink.url(mention.id) { out[range].link = url }
         }
         return out
     }
