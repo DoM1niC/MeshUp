@@ -298,6 +298,8 @@ public actor Messenger: MeshEngineDelegate {
             // Laufende Status zurückziehen (Messenger+Status), Profil und Online-Status zurücknehmen und trennen (Messenger+Profile).
             await withdrawStories(from: key)
             await shutOut(key)
+            // Feed: kein Folgen mehr, seine Beiträge verschwinden (Messenger+FeedExtras).
+            feedBlocked(key)
         }
         await contactsChanged()
         if blocked { await engine.disconnect(key) }

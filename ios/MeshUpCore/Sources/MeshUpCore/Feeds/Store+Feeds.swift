@@ -185,6 +185,16 @@ extension Store {
             .filter { except == nil || $0.post.reply?.author != except }
     }
 
+    /// Alle Beiträge hier (Speicher verwalten).
+    func allFeedRows() -> [FeedRow] {
+        ((try? db.query("SELECT * FROM fd_posts")) ?? []).compactMap(Store.feedRow)
+    }
+
+    /// Alles, was [via] weitergereicht hat (Blockieren).
+    func feedRows(via: String) -> [FeedRow] {
+        ((try? db.query("SELECT * FROM fd_posts WHERE via = ?", [.text(via)])) ?? []).compactMap(Store.feedRow)
+    }
+
     /// Von [via] weitergereichte Kommentare mit diesen IDs bzw. Kommentare unter seinen Beiträgen mit diesen IDs.
     func feedRelayed(by via: String, ids: [String]) -> [FeedRow] {
         ids.flatMap { id in ((try? db.query("SELECT * FROM fd_posts WHERE via = ? AND id = ?", [.text(via), .text(id)])) ?? []).compactMap(Store.feedRow) }
@@ -330,6 +340,12 @@ extension Store {
     func saveFeedVote(_ postId: String, _ voter: String, choice: Int, at: Int64) {
         try? db.execute("INSERT OR REPLACE INTO fd_votes(post_id, voter, choice, at) VALUES(?, ?, ?, ?)",
                         [.text(postId), .text(voter), .int(Int64(choice)), .int(at)])
+    }
+
+    /// Wer wie gestimmt hat (nur gültige Stimmen), älteste zuerst.
+    func feedVoters(_ postId: String) -> [(key: String, choice: Int)] {
+        ((try? db.query("SELECT voter, choice FROM fd_votes WHERE post_id = ? AND choice > 0 ORDER BY at", [.text(postId)])) ?? [])
+            .compactMap { r in r.text("voter").map { ($0, Int(r.int("choice"))) } }
     }
 
     func feedVotes(_ postId: String) -> [Int] {

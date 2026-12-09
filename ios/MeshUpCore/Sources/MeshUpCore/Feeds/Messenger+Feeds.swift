@@ -201,6 +201,8 @@ extension Messenger {
         let all = (own + store.feedRelayed(by: sender, ids: Array(ids)) + store.feedCommentsUnder(sender, ids: Array(ids)))
             .filter { seen.insert($0.author + "/" + $0.id).inserted }
         store.deleteFeedPosts(all.map { ($0.author, $0.id) }, me: myKey)
+        // In Chats geteilt: Die Karte dort zeigt den Beitrag nicht weiter.
+        for r in own where r.post.reply == nil && r.post.boost == nil { feedSharedGone(author: r.author, id: r.id) }
         // Kommentare unter meinen Beiträgen: neu zählen und das Löschen an meine Follower weiterreichen.
         let mine = own.filter { $0.post.reply?.author == myKey }
         guard !mine.isEmpty else { return }
@@ -225,6 +227,7 @@ extension Messenger {
         if !valid { post.auth = nil }
         post.mentions = Mention.clean(e.mentions.filter { $0.id != Mention.all }, text: text, max: FeedRules.maxMentions)
         store.updateFeedPayload(author, e.id, post: post, signed: valid, editedAt: e.at)
+        if row.post.reply == nil { feedSharedEdited(author: author, id: e.id, text: text) }
         // Kommentar unter einem meiner Beiträge: an meine Follower weiterreichen.
         if row.post.reply?.author == myKey && valid {
             var forwarded = e
@@ -356,6 +359,7 @@ extension Messenger {
     /// Gespeicherten Kontakten folgen, über deren Feed noch nie entschieden wurde (wie „Kontakten automatisch folgen“ der App) –
     /// nicht, wenn ihr Hello zeigt, dass sie keinen Feed kennen.
     func autoFollowContacts() async {
+        guard feedPrefs.autoFollowContacts else { return }
         for c in store.contacts() where c.saved && !c.blocked && c.key.isMeshKey && c.key != myKey {
             if let p = store.feedPerson(c.key), p.followingAt > 0 || p.following != .none { continue }
             let features = peerFeatures(c.key)
@@ -487,11 +491,9 @@ extension Messenger {
                          quote: FeedRef?, mentions: [Mention], poll: FeedPoll?, file: (offer: FileOffer, row: Store.FileRow)?,
                          photos: [(offer: FileOffer, row: Store.FileRow)]) async throws -> String {
         let answered = reply != nil ? quote : nil
-        let body = FeedRules.cleanText(text)
+        // Erwähnungen rücken mit dem Kürzen des Texts mit (textAndMentions der App).
+        let (body, mentioned) = feedTextAndMentions(text, mentions)
         guard body != nil || !picked.isEmpty || file != nil else { throw ProtocolError("Leerer Beitrag") }
-        let audience = Set(feedFollowers())
-        let mentioned = body == nil ? [] : Mention.clean(mentions.filter { $0.id != Mention.all && audience.contains($0.id) }, text: body,
-                                                         max: FeedRules.maxMentions)
         let question = FeedRules.validPoll(poll).flatMap { body != nil && reply == nil ? $0 : nil }
         let now = Store.now()
         var post = FeedPost(id: id, sentAt: now, text: body)
@@ -576,6 +578,7 @@ extension Messenger {
     public func deleteFeedPost(_ id: String) async {
         guard let row = store.feedRow(myKey, id) else { return }
         store.deleteFeedPosts([(myKey, id)], me: myKey)
+        if row.post.reply == nil && row.post.boost == nil { feedSharedGone(author: myKey, id: id) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
         await sendFeed(.delete(ids: [id]), to: targets, tag: FeedRules.envelopeTag(id))
         if row.post.reply?.author == myKey, let replyId = row.post.reply?.id { recountFeed(replyId) }
@@ -591,21 +594,24 @@ extension Messenger {
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
-    /// Text eines eigenen Beitrags bzw. Kommentars ändern – bei allen, die ihn bekommen haben. Liefert, ob geändert.
+    /// Text eines eigenen Beitrags bzw. Kommentars ändern – bei allen, die ihn bekommen haben; [mentions] bleiben bzw. kommen
+    /// neu dazu (wie beim Posten nur Follower). Liefert, ob geändert.
     @discardableResult
-    public func editFeedPost(_ id: String, text: String?) async -> Bool {
+    public func editFeedPost(_ id: String, text: String?, mentions: [Mention] = []) async -> Bool {
         guard let row = store.feedRow(myKey, id), row.post.boost == nil else { return false }
-        let body = FeedRules.cleanText(text)
-        if body == row.post.text || body == nil && !canLoseText(row) { return false }
+        let (body, mentioned) = feedTextAndMentions(text, mentions)
+        if body == row.post.text && mentioned == row.post.mentions || body == nil && !canLoseText(row) { return false }
         let at = FeedRules.nextAt(last: row.editedAt, now: Store.now())
         var post = row.post
         post.text = body
         post.mentions = []
         guard let auth = try? FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity) else { return false }
         post.auth = auth
+        post.mentions = mentioned
         store.updateFeedPayload(myKey, id, post: post, signed: true, editedAt: at)
+        if row.post.reply == nil { feedSharedEdited(author: myKey, id: id, text: body) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
-        await sendFeed(.edit(FeedEdit(id: id, text: body, at: at, auth: auth)), to: targets, tag: FeedRules.envelopeTag(id))
+        await sendFeed(.edit(FeedEdit(id: id, text: body, at: at, auth: auth, mentions: mentioned)), to: targets, tag: FeedRules.envelopeTag(id))
         emit(.changed(chat: Messenger.feedEventChat))
         return true
     }
@@ -754,7 +760,8 @@ extension Messenger {
     func feedHousekeeping(tick: Int) async {
         await autoFollowContacts()
         await flushDueFeedStats()
-        if tick % 360 == 0 { store.cleanupFeed(before: Store.now() - Messenger.feedKeepMs, me: myKey) }
+        // „Beiträge anderer behalten“ (FeedPrefs): 0 Tage = für immer.
+        if tick % 360 == 0, let keep = feedKeepMsSetting { store.cleanupFeed(before: Store.now() - keep, me: myKey) }
         if tick % 60 == 30 { await sweepFeedFiles() }
         await postDueScheduledFeed()
         if tick % 360 == 0 { sweepFeedScheduledFiles() }
