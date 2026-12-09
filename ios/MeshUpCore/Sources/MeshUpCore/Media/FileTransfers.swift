@@ -130,9 +130,12 @@ actor FileTransfers {
         defer { try? input.close() }
         var hashes = Data(capacity: count * 32)
         for i in 0..<count {
-            let plain = try input.read(upToCount: chunkSize) ?? Data()
-            guard plain.count == FileCrypto.plainLength(index: i, size: size, chunkSize: chunkSize) else { throw ProtocolError("Datei änderte sich beim Lesen") }
-            hashes.append(Crypto.sha256(try FileCrypto.seal(key: key, fileId: fileId, index: i, plain: plain)))
+            // Je Block ein eigener Pool: sonst sammeln sich bei großen Dateien die gelesenen Puffer bis zum Ende an.
+            try autoreleasepool {
+                let plain = try input.read(upToCount: chunkSize) ?? Data()
+                guard plain.count == FileCrypto.plainLength(index: i, size: size, chunkSize: chunkSize) else { throw ProtocolError("Datei änderte sich beim Lesen") }
+                hashes.append(Crypto.sha256(try FileCrypto.seal(key: key, fileId: fileId, index: i, plain: plain)))
+            }
         }
         let offer = FileOffer(fileId: fileId, name: cleanName, mime: FileTransfers.cleanMime(mime), size: size, chunkSize: chunkSize, key: key, hashes: hashes)
         let row = Store.FileRow(fileId: fileId.hex, chat: "", messageId: "", name: cleanName, mime: offer.mime, size: size, chunkSize: chunkSize,
@@ -354,9 +357,11 @@ actor FileTransfers {
             defer { try? output.close() }
             let stride = UInt64(meta.chunkSize + FileCrypto.tagSize)
             for i in 0..<meta.chunkCount {
-                try input.seek(toOffset: UInt64(i) * stride)
-                let enc = try input.read(upToCount: FileCrypto.plainLength(index: i, size: meta.size, chunkSize: meta.chunkSize) + FileCrypto.tagSize) ?? Data()
-                try output.write(contentsOf: try FileCrypto.open(key: meta.key, fileId: fileId, index: i, sealed: enc))
+                try autoreleasepool {
+                    try input.seek(toOffset: UInt64(i) * stride)
+                    let enc = try input.read(upToCount: FileCrypto.plainLength(index: i, size: meta.size, chunkSize: meta.chunkSize) + FileCrypto.tagSize) ?? Data()
+                    try output.write(contentsOf: try FileCrypto.open(key: meta.key, fileId: fileId, index: i, sealed: enc))
+                }
             }
             return true
         } catch {
