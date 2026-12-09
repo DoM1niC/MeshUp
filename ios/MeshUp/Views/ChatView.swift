@@ -162,6 +162,7 @@ struct ChatView: View {
             if m.media?.viewOnce == nil {
                 Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
             }
+            ShareOutButton(message: m)
             if group == nil || model.groups.mayPin {
                 Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
                     Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
@@ -541,6 +542,7 @@ struct MessageImage: View {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
                 if let image { Image(uiImage: image).resizable().scaledToFit() }
+                SharePhotoButton(message: message).frame(maxWidth: .infinity, alignment: .leading)
                 Button { full = false } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }
                     .padding()
                     .accessibilityLabel("Schließen")

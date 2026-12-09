@@ -1,0 +1,156 @@
+{
+  "sourceLanguage" : "de",
+  "strings" : {
+    "24 Stunden sichtbar für die Kontakte, die deine Status-Einstellungen erlauben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible for 24 hours to the contacts your status settings allow."
+          }
+        }
+      }
+    },
+    "Abbrechen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "Als eigenen Status posten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post as your own status"
+          }
+        }
+      }
+    },
+    "Als Status gehen auf dem iPhone nur Text und Fotos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On iPhone, only text and photos can be posted as status"
+          }
+        }
+      }
+    },
+    "Als Status teilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share as status"
+          }
+        }
+      }
+    },
+    "Bildunterschrift" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption"
+          }
+        }
+      }
+    },
+    "Jedes Foto wird ein eigener Status, die Bildunterschrift steht am ersten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each photo becomes its own status; the caption goes on the first one."
+          }
+        }
+      }
+    },
+    "Mein Status" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My status"
+          }
+        }
+      }
+    },
+    "MeshUp ist noch nicht eingerichtet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp isn't set up yet"
+          }
+        }
+      }
+    },
+    "Nichts zum Teilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to share"
+          }
+        }
+      }
+    },
+    "Posten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post"
+          }
+        }
+      }
+    },
+    "Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text"
+          }
+        }
+      }
+    },
+    "Tippen ändert die Hintergrundfarbe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to change the background colour"
+          }
+        }
+      }
+    },
+    "Wird vorbereitet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing …"
+          }
+        }
+      }
+    },
+    "Öffne MeshUp einmal und richte dein Profil ein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open MeshUp once and set up your profile."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

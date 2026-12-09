@@ -137,6 +137,7 @@ struct AlbumPhotoCell: View {
                 ZStack(alignment: .topTrailing) {
                     Color.black.ignoresSafeArea()
                     if let image { Image(uiImage: image).resizable().scaledToFit() }
+                    SharePhotoButton(message: message).frame(maxWidth: .infinity, alignment: .leading)
                     Button { full = false } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white) }
                         .padding()
                         .accessibilityLabel("Schließen")

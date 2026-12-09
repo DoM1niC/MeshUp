@@ -2,14 +2,17 @@
   "sourceLanguage" : "de",
   "strings" : {
     "Abbrechen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } } } },
+    "Als eigenen Status posten" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Post as your own status" } } } },
+    "Als Status gehen auf dem iPhone nur Text und Fotos" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "On iPhone, only text and photos can be posted as status" } } } },
     "Chats durchsuchen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Search chats" } } } },
     "Kommentar hinzufügen" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Add a comment" } } } },
+    "Mein Status" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "My status" } } } },
     "MeshUp ist noch nicht eingerichtet" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "MeshUp isn't set up yet" } } } },
     "Noch keine Chats" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "No chats yet" } } } },
-    "Öffne MeshUp einmal und richte dein Profil ein." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open MeshUp once and set up your profile." } } } },
     "Senden" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send" } } } },
     "Senden an" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Send to" } } } },
-    "Teilen mit MeshUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Share with MeshUp" } } } }
+    "Teilen mit MeshUp" : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Share with MeshUp" } } } },
+    "Öffne MeshUp einmal und richte dein Profil ein." : { "localizations" : { "en" : { "stringUnit" : { "state" : "translated", "value" : "Open MeshUp once and set up your profile." } } } }
   },
   "version" : "1.0"
 }

@@ -64,6 +64,7 @@ struct IntegrationRootAdditions: ViewModifier {
             .fullScreenCover(isPresented: $links.showNewStatus) {
                 TextStoryComposer().environment(model)
             }
+            .modifier(ShareOutFailureAlert())
             .onChange(of: model.phase, initial: true) { _, phase in
                 if phase == .ready { Integrations.shared.start() }
             }
