@@ -91,11 +91,14 @@ struct PhotoStoryComposer: View {
     @State private var caption = ""
     @State private var sending = false
     @State private var failed = false
+    /// Bemalt, beschriftet bzw. zugeschnitten (Chats/PhotoMarkup.swift).
+    @State private var edited: UIImage?
+    @State private var editing = false
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let image = UIImage(data: data) {
+            if let image = edited ?? UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFit()
             }
             VStack {
@@ -103,6 +106,8 @@ struct PhotoStoryComposer: View {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.title2) }
                         .accessibilityLabel("Schließen")
                     Spacer()
+                    Button { editing = true } label: { Image(systemName: "pencil.tip.crop.circle").font(.title2) }
+                        .accessibilityLabel("Zeichnen, Text, Zuschneiden")
                 }
                 .padding()
                 Spacer()
@@ -124,13 +129,17 @@ struct PhotoStoryComposer: View {
         }
         .preferredColorScheme(.dark)
         .alert("Status konnte nicht gesendet werden", isPresented: $failed) { Button("OK") {} }
+        .fullScreenCover(isPresented: $editing) {
+            if let image = edited ?? UIImage(data: data) { PhotoMarkupView(image: image) { edited = $0 } }
+        }
     }
 
     private func send() {
         sending = true
         Task {
             do {
-                try await StatusModel.shared.postPhoto(data, caption: caption)
+                let photo = edited.flatMap { $0.jpegData(compressionQuality: 0.92) } ?? data
+                try await StatusModel.shared.postPhoto(photo, caption: caption)
                 dismiss()
             } catch {
                 failed = true

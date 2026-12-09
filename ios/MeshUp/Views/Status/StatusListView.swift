@@ -11,9 +11,16 @@ struct StatusListView: View {
     @State private var photo: PhotoData?
     @State private var showMuted = false
 
+    @State private var video: IdentifiedURL?
+
     private struct PhotoData: Identifiable {
         let id = UUID()
         let data: Data
+    }
+
+    private struct IdentifiedURL: Identifiable {
+        let id = UUID()
+        let url: URL
     }
 
     private var status: StatusModel { StatusModel.shared }
@@ -30,8 +37,8 @@ struct StatusListView: View {
                     myRow
                     Button { showText = true } label: { Label("Textstatus", systemImage: "textformat") }
                         .accessibilityIdentifier("status.newText")
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label("Fotostatus", systemImage: "photo")
+                    PhotosPicker(selection: $photoItem, matching: .any(of: [.images, .videos])) {
+                        Label("Foto- oder Videostatus", systemImage: "photo")
                     }
                     .accessibilityIdentifier("status.newPhoto")
                 }
@@ -77,11 +84,17 @@ struct StatusListView: View {
             .sheet(isPresented: $showPrivacy) { StoryPrivacyView() }
             .fullScreenCover(isPresented: $showText) { TextStoryComposer() }
             .fullScreenCover(item: $photo) { PhotoStoryComposer(data: $0.data) }
+            // Videostatus (Status/StoryVideo.swift).
+            .fullScreenCover(item: $video) { VideoStoryComposer(url: $0.url) }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 photoItem = nil
                 Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) { photo = PhotoData(data: data) }
+                    if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                        if let movie = try? await item.loadTransferable(type: PickedMovie.self) { video = IdentifiedURL(url: movie.url) }
+                    } else if let data = try? await item.loadTransferable(type: Data.self) {
+                        photo = PhotoData(data: data)
+                    }
                 }
             }
         }
