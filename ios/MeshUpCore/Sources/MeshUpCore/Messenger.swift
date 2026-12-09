@@ -374,6 +374,8 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Reagieren (leer = zurücknehmen).
     public func react(_ emoji: String, to messageId: String, in chat: String) async throws {
+        // Dieselbe Regel wie beim Empfang: Was die anderen verwerfen, stünde sonst nur hier.
+        guard ReactionRules.accepts(emoji) else { return }
         let now = Store.now()
         store.setReaction(chat: chat, messageId: messageId, from: myKey, emoji: emoji, at: now)
         emit(.changed(chat: chat))
@@ -703,8 +705,8 @@ public actor Messenger: MeshEngineDelegate {
             store.editMessage(chat: sender, id: id, text: String(text.prefix(Messenger.maxText)))
             emit(.changed(chat: sender))
         case .reaction(let messageId, let emoji, let groupId, let at):
-            guard groupId == nil else { return }
-            if store.setReaction(chat: sender, messageId: messageId, from: sender, emoji: String(emoji.prefix(32)), at: at) { emit(.changed(chat: sender)) }
+            guard groupId == nil, ReactionRules.accepts(emoji) else { return }
+            if store.setReaction(chat: sender, messageId: messageId, from: sender, emoji: emoji, at: at) { emit(.changed(chat: sender)) }
         case .vote(let pollId, let choices, let groupId, let at):
             guard groupId == nil else { return }
             if store.setVote(chat: sender, pollId: pollId, voter: sender, choices: choices, at: at) { emit(.changed(chat: sender)) }

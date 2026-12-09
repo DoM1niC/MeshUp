@@ -99,8 +99,12 @@ actor MeshEngine {
     private var inFlight = Set<String>()
     /// Bis wann eine Gegenstelle die Quittungen schon hat (nur für diesen Prozess).
     private var doneSyncedUntil = [String: Int64]()
+    /// Eingehende Handshakes begrenzen (HandshakeGate der App): insgesamt und je Adresse im WLAN.
+    private var inboundHandshakes = HandshakeGate()
 
     static let handshakeTimeout: TimeInterval = 20
+    /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
+    static let replyWindow: TimeInterval = 5
     static let maxClockSkewMs: Int64 = 24 * 3600 * 1000
     static let maxTtlMs: Int64 = 31 * 24 * 3600 * 1000
     static let maxWant = 1000
@@ -145,12 +149,25 @@ actor MeshEngine {
     // ---------------------------------------------------------------- Verbindungen
 
     /// Handshake über [stream] und Sitzung starten; liefert den Schlüssel der Gegenseite, nil = gescheitert bzw. abgewiesen.
+    /// [gateHost]: Adresse der Gegenseite im WLAN (eingehend je Adresse begrenzt), nil = unbekannt bzw. über den Mesh-Node.
     @discardableResult
-    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool) async -> String? {
+    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool, gateHost: String? = nil) async -> String? {
         guard running, let delegate else {
             stream.close()
             return nil
         }
+        // Eingehend: nur begrenzt viele Handshakes zugleich, im WLAN auch je Adresse – der Rest wird gleich geschlossen (die
+        // Gegenseite versucht es wieder). Über einen Mesh-Node kommen alle Tunnel von dessen Adresse: dort nur die Gesamtzahl.
+        let host = kind == .lan ? gateHost : nil
+        if !initiator {
+            guard inboundHandshakes.enter(host) else {
+                log.debug("Zu viele eingehende Handshakes – \(stream.description, privacy: .public) abgewiesen")
+                stream.close()
+                return nil
+            }
+        }
+        var gateHeld = !initiator
+        defer { if gateHeld { inboundHandshakes.leave(host) } }
         var hello = await delegate.currentHello()
         // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info.
         if !initiator {
@@ -165,6 +182,10 @@ actor MeshEngine {
             log.debug("Handshake mit \(stream.description, privacy: .public) fehlgeschlagen: \(String(describing: error), privacy: .public)")
             stream.close()
             return nil
+        }
+        if gateHeld {
+            inboundHandshakes.leave(host)
+            gateHeld = false
         }
         let key = link.remoteKey.hex
         guard running, key != myKey, !refused.contains(key) else {
@@ -256,22 +277,33 @@ actor MeshEngine {
         let now = Date()
         let pingAfter: TimeInterval = (s.kind == .lan ? 30 : 60) * (s.link.initiator ? 1 : 1.5)
         let deadAfter: TimeInterval = s.kind == .lan ? 75 : 150
-        if let probe = s.probeAt, probe > s.lastReceived {
-            if now.timeIntervalSince(probe) >= 5 {
+        // Ein Stück eines großen Frames zählt wie ein empfangener Frame (SecureLink.onChunkReceived der App).
+        let heard = max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast)
+        if let probe = s.probeAt, probe > heard {
+            if now.timeIntervalSince(probe) >= MeshEngine.replyWindow {
+                // Die Nachfrage wartet noch hinter einem großen Frame, der gerade hinausgeht: nicht trennen, solange er
+                // vorankommt (LinkTiming.writing).
+                if MeshEngine.writing(now, s.link.lastChunkSent) { return true }
                 log.info("\(String(s.key.prefix(8)), privacy: .public) antwortet nicht – Verbindung getrennt")
                 await unregister(id)
                 return false
             }
             return true
         }
-        if now.timeIntervalSince(s.lastReceived) >= deadAfter {
+        if now.timeIntervalSince(heard) >= deadAfter {
             s.probeAt = now
             send(s, FrameType.ping)
-        } else if now.timeIntervalSince(max(s.lastPing, min(s.lastSent, s.lastReceived))) >= pingAfter {
+        } else if now.timeIntervalSince(max(s.lastPing, min(s.lastSent, heard))) >= pingAfter {
             s.lastPing = now
             send(s, FrameType.ping)
         }
         return true
+    }
+
+    /// Geht gerade ein großer Frame hinaus? (LinkTiming.writing) [lastChunkSent] = wann zuletzt ein Stück davon beim System war.
+    static func writing(_ now: Date, _ lastChunkSent: Date?) -> Bool {
+        guard let lastChunkSent else { return false }
+        return now.timeIntervalSince(lastChunkSent) < replyWindow
     }
 
     private func send(_ s: Session, _ type: UInt8, _ body: Data = Data()) {

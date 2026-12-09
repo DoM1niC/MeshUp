@@ -10,12 +10,18 @@ public final class SecureLink: @unchecked Sendable {
     static let prologue = Data("MeshUp-link/1".utf8)
     static let chunk = 60_000
     static let maxFrame = Envelope.maxSize + 64 * 1024
+    /// Stücke je Frame (MAX_PARTS in mesh/securelink.js und relay.js): Alle Absender teilen zu 60000 Byte (höchstens 14) –
+    /// leere Stücke ohne Ende hielten sonst den Speicher.
+    static let maxParts = 1024
     static let handshakeTimeout: TimeInterval = 20
 
     private let stream: ByteStream
     private let sendCipher: CipherState
     private let recvCipher: CipherState
     private let writeLock = NSLock()
+    private let progressLock = NSLock()
+    private var chunkReceivedAt: Date?
+    private var chunkSentAt: Date?
     public let remoteKey: Data
     public let remoteHello: Hello
     public let initiator: Bool
@@ -76,9 +82,14 @@ public final class SecureLink: @unchecked Sendable {
 
     /// Bytes eines Frames auf der Leitung (verschlüsselt, in Stücken) – auch für die Vektor-Tests.
     static func encodeFrame(_ cipher: CipherState, type: UInt8, body: Data) throws -> Data {
+        try encodeChunks(cipher, type: type, body: body).reduce(Data(), +)
+    }
+
+    /// Die Stücke eines Frames einzeln (je eine Noise-Nachricht mit Längenpräfix).
+    static func encodeChunks(_ cipher: CipherState, type: UInt8, body: Data) throws -> [Data] {
         guard body.count + 1 <= maxFrame else { throw ProtocolError("Frame zu groß") }
         let f = Data([type]) + body
-        var out = Data()
+        var out = [Data]()
         var offset = 0
         while true {
             let n = min(chunk, f.count - offset)
@@ -92,22 +103,44 @@ public final class SecureLink: @unchecked Sendable {
         return out
     }
 
+    /// Fortschritt großer Frames (onChunkReceived/onChunkSent in SecureLink.kt): wann zuletzt ein Stück ankam bzw. beim System
+    /// war, ohne dass der Frame schon fertig ist – nil = nie. Ein langsamer Tunnel mit einem Frame von mehreren MB gilt so als
+    /// lebendig (MeshEngine.keepalive).
+    public var lastChunkReceived: Date? { progressLock.withLock { chunkReceivedAt } }
+    public var lastChunkSent: Date? { progressLock.withLock { chunkSentAt } }
+
+    private func markChunkSent() {
+        progressLock.withLock { chunkSentAt = Date() }
+    }
+
     /// Reiht den Frame ein (in Aufrufreihenfolge, thread-sicher).
     public func send(_ type: UInt8, _ body: Data = Data()) throws {
         writeLock.lock()
         defer { writeLock.unlock() }
-        stream.send(try SecureLink.encodeFrame(sendCipher, type: type, body: body))
+        let pieces = try SecureLink.encodeChunks(sendCipher, type: type, body: body)
+        for (i, piece) in pieces.enumerated() {
+            if i == pieces.count - 1 {
+                stream.send(piece)
+            } else {
+                // Ein volles Stück ist beim System angekommen: Der Frame kommt voran.
+                stream.send(piece) { [weak self] in self?.markChunkSent() }
+            }
+        }
     }
 
     /// Wartet auf den nächsten vollständigen Frame. Nur von einer Aufgabe aufrufen.
     public func receive() async throws -> (type: UInt8, body: Data) {
         var buffer = Data()
+        var parts = 0
         while true {
             let plain = try recvCipher.decryptWithAd(Data(), try await SecureLink.readNoiseMessage(stream))
             guard !plain.isEmpty else { throw ProtocolError("Leeres Stück") }
+            guard parts < SecureLink.maxParts else { throw ProtocolError("Frame in zu vielen Stücken") }
+            parts += 1
             buffer.append(plain.bytes(1..<plain.count))
             guard buffer.count <= SecureLink.maxFrame else { throw ProtocolError("Frame zu groß") }
             if plain[plain.startIndex] & 1 == 1 { break }
+            progressLock.withLock { chunkReceivedAt = Date() }
         }
         guard let type = buffer.first else { throw ProtocolError("Frame ohne Typ") }
         return (type, buffer.bytes(1..<buffer.count))

@@ -7,7 +7,17 @@ public protocol ByteStream: AnyObject, Sendable {
     var description: String { get }
     func read(exactly count: Int) async throws -> Data
     func send(_ data: Data)
+    /// Wie [send]; [onSent], sobald die Bytes beim System angekommen sind (Fortschritt großer Frames, SecureLink.onChunkSent).
+    func send(_ data: Data, onSent: @escaping @Sendable () -> Void)
     func close()
+}
+
+extension ByteStream {
+    /// Ohne Rückmeldung vom System: gilt mit dem Einreihen als übergeben.
+    public func send(_ data: Data, onSent: @escaping @Sendable () -> Void) {
+        send(data)
+        onSent()
+    }
 }
 
 public struct StreamClosed: Error, CustomStringConvertible {
@@ -133,6 +143,12 @@ public final class TCPStream: ByteStream, @unchecked Sendable {
     public func send(_ data: Data) {
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
             if error != nil { self?.close() }
+        })
+    }
+
+    public func send(_ data: Data, onSent: @escaping @Sendable () -> Void) {
+        connection.send(content: data, completion: .contentProcessed { [weak self] error in
+            if error != nil { self?.close() } else { onSent() }
         })
     }
 
