@@ -2,7 +2,8 @@
 
 Eigenständiger iOS-Client in Swift und SwiftUI – mit eigener Identität, ohne WebView und ohne Umweg über das Handy. Er
 spricht das MeshUp-Protokoll der Android-App (Noise, Umschläge, CBOR wie kotlinx, Mesh-Node, Postfach) und chattet mit ihr
-Ende-zu-Ende-verschlüsselt. Stand: Einzelchats mit Text, Fotos und allem rund um Nachrichten, Benachrichtigungen und Push. Zurück zur [README](../README.md); wie das Protokoll
+Ende-zu-Ende-verschlüsselt. Stand: Einzelchats mit Text, Fotos und allem rund um Nachrichten, Gruppen, Broadcast-Listen,
+Communitys, Status und Feed, Benachrichtigungen und Push. Zurück zur [README](../README.md); wie das Protokoll
 funktioniert, steht unter [So funktioniert es](../docs/so-funktioniert-es.md) und in [relay/README.md](../relay/README.md).
 
 **Inhalt:** [Stand](#stand) · [Grenzen von iOS](#grenzen-von-ios) ·
@@ -23,8 +24,10 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen | fertig (nur auf dem Gerät) | Simulator, Speichertests |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
 | Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik, Sticker | offen | – |
-| Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt, Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne anonyme Mitgliedschaft, Communitys, Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
-| Broadcast-Listen | offen | – |
+| Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt, Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne anonyme Mitgliedschaft, Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
+| Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
+| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
+| Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
 | Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
@@ -70,10 +73,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
-| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 256}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – nur `FEATURE_GROUP_SIGNATURES` (signierte Gruppenstände); sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht |
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 9984}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – `FEATURE_GROUP_SIGNATURES` (256), `FEATURE_COMMUNITIES` (512), `FEATURE_COMMUNITY_INVITES` (1024) und `FEATURE_FEEDS` (8192); `FEATURE_ANNOUNCE_TALLY` (4096) nicht, `tally` verwirft iOS still. Sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Die Merkmale der Gegenstellen merkt sich der Kern (`peerFeatures`) |
 | Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING, Datei-Frames 0x50–0x53; ABOUT als Antwortender (je nach Sichtbarkeit). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
-| Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), Gruppen: `group`, `groupmod`, `join`, `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), Gruppen: `group`, `groupmod`, `join` (auch mit Community-Nachweis bzw. Einladung), `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; Communitys: `community`, `community-invite-answer`, `msg` mit `communityInvite` (`tally` nur lesen); Feed: `feed-post`, `-follow`, `-followed`, `-like`, `-vote`, `-poll-end`, `-delete`, `-edit`, `-own`, `-stats`; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
 | Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node) |
 
@@ -85,6 +88,7 @@ ios/
   MeshUp.xcodeproj/           App und UI-Tests, hängt lokal von MeshUpCore ab
   MeshUp/                     App (SwiftUI): AppModel, Views (Einrichtung, Chatliste, Chat, Kontakt hinzufügen mit QR,
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
+    Social/, Views/Social/    FeedModel und CommunityModel, Oberflächen für Broadcast-Listen, Feed und Communitys
   MeshUpUITests/              UI-Tests im Simulator (Einrichtung, Kontaktkarte, Chat mit der Demo-Gegenstelle)
   MeshUpCore/                 Swift Package – der Kern, auf dem Mac mit `swift test` prüfbar
     Sources/MeshUpCore/
@@ -95,6 +99,10 @@ ios/
       Engine/                 MeshEngine (Verbindungen, Umschläge, Quittungen), Mailbox (Postfach)
       Storage/                SQLite (Kontakte, Nachrichten, Umschläge, Grabsteine), Schlüsselbund, Identität
       Messenger.swift         Logik der Einzelchats (wie ChatRepository, IncomingHandler, Outbox der App)
+      Groups/                 Gruppen: signierte Stände, Regeln, Beitritt, Moderation
+      Broadcast/              Broadcast-Listen (Broadcasts.kt)
+      Community/              Communitys (MeshCommunities.kt, CommunityInvites.kt), Merkmale der Gegenstellen, Hinweise
+      Feeds/                  Feed (Feeds.kt): Inhalte, Signaturen, Regeln, Zeitleiste
     Tests/MeshUpCoreTests/    Vektor-, Speicher- und Ende-zu-Ende-Tests; Vectors/kotlin-extra.json
     Tests/Interop/peer.js     Gegenstelle für die Ende-zu-Ende-Tests: lokaler Mesh-Node + Gerät mit relay/src/mesh
   tools/demo-peer.js          lokaler Mesh-Node mit einer Gegenstelle zum Ausprobieren im Simulator
@@ -168,6 +176,12 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Gruppen** (`GroupVectorTests`, `Group*RulesTests`, `GroupFormatTests`, `GroupMessengerTests`): Vektoren aus
   `IosGroupVectorsTest.kt` byte-genau (auch das Signieren), die Regeltests der App portiert, mehrere Kerne ohne Netz
   (Anlegen, Haken je Mitglied, Moderation, Beitritt über Link, Austritt); `GroupUITests` legt im Simulator eine Gruppe an.
+- **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`): Vektoren aus
+  `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
+  `FeedExtrasTest` und `FeedAuthTest` portiert; mehrere Kerne ohne Netz: Rundnachricht mit Kopien und Status, Folgen mit
+  Anfrage, Beitrag, Like, Kommentar, Umfrage; Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen, Beitritt mit
+  Nachweis, über den Link, Verlassen als letzter Admin, Auflösen. `CommunityUITests` legt im Simulator eine Community mit
+  Gruppe an, zeigt den Link, öffnet die Ankündigungen und löst sie auf.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -190,3 +204,12 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
 - Gruppen: Stände, die das Zweitgerät eines Admins signiert hat, nimmt iOS nicht an (es kennt keine Gerätelisten); ohne
   Admin-Signatur gilt dann der bisherige Stand, bis ein Admin selbst einen schickt.
+- Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
+  `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute, Likes, Stimmen), `community-1` (`cm_communities`,
+  `cm_admins`, `cm_groups`, `cm_invites`).
+- Communitys: Reaktionen und Stimmen in Ankündigungsgruppen schickt iOS wie ältere App-Versionen an alle; den Zählstand
+  (`tally`, `FEATURE_ANNOUNCE_TALLY`) verwirft es und nennt das Merkmal nicht. Bei Nachrichten, die ein Admin der App dafür
+  markiert, sieht ein iOS-Mitglied deshalb nur die Reaktionen, die an alle gingen. Einladungen erscheinen nur im Reiter
+  „Communitys“ (ohne Benachrichtigung); eigene weitere Geräte gleicht iOS nicht ab.
+- Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
+  nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.
