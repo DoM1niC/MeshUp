@@ -114,6 +114,8 @@ actor MeshEngine {
     private var sessions = [Int: Session]()
     private var nextId = 1
     private var running = false
+    /// Zählt jedes stop(): Ein Handshake, der davor begann und erst danach fertig wird, darf keine Sitzung mehr eintragen.
+    private var generation = 0
     /// Konten, die abgewiesen werden (blockiert) – setzt der Messenger.
     private var refused = Set<String>()
     /// Umschläge in Verarbeitung: Kommt derselbe zweimal zugleich (Tunnel und Postfach), nur einmal.
@@ -124,6 +126,8 @@ actor MeshEngine {
     private var inboundHandshakes = HandshakeGate()
     /// Datei-Frames 0x50–0x53 gehen an die Übertragungen (Media/FileTransfers) – setzt der Messenger.
     private var fileFrames: (@Sendable (String, UInt8, Data) async -> Void)?
+    /// Neue Verbindung zu [key] (auch als Ersatz einer bestehenden) – für die Dateien, setzt der Messenger.
+    private var fileLinkUp: (@Sendable (String) async -> Void)?
     /// Anrufe, Funk und Notruf (0x40–0x44, 0x60) gehen an Calls/ – setzt der Messenger. Mit der Technik der Verbindung.
     private var callFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
     /// Frames der eigenen Bridge 0x32–0x34 (NET_SIGNAL, NET_PRESENCE, NET_WATCH) – setzt der Messenger (Networks/).
@@ -157,6 +161,7 @@ actor MeshEngine {
 
     func stop() {
         running = false
+        generation += 1
         for s in sessions.values { close(s) }
         sessions.removeAll()
     }
@@ -207,6 +212,9 @@ actor MeshEngine {
 
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
 
+    /// Jede neue Verbindung, auch eine, die eine bestehende zum selben Gerät ablöst (onFilePeerUp der App).
+    func setFileLinkUp(_ handler: @escaping @Sendable (String) async -> Void) { fileLinkUp = handler }
+
     func setCallFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { callFrames = handler }
 
     /// Beste offene Verbindung zu [key] samt Technik – Anrufe schicken Ton und Bild direkt darüber (Calls/CallMedia).
@@ -241,6 +249,7 @@ actor MeshEngine {
             stream.close()
             return nil
         }
+        let generation = self.generation
         // Eingehend: nur begrenzt viele Handshakes zugleich, im WLAN auch je Adresse – der Rest wird gleich geschlossen (die
         // Gegenseite versucht es wieder). Über einen Mesh-Node kommen alle Tunnel von dessen Adresse: dort nur die Gesamtzahl.
         let host = kind == .lan ? gateHost : nil
@@ -273,11 +282,11 @@ actor MeshEngine {
             gateHeld = false
         }
         let key = link.remoteKey.hex
-        guard running, key != myKey, !refused.contains(key) else {
+        guard current(generation), key != myKey, !refused.contains(key) else {
             link.close()
             return nil
         }
-        guard await delegate.peerConnected(key, hello: link.remoteHello) else {
+        guard await delegate.peerConnected(key, hello: link.remoteHello), current(generation), !refused.contains(key) else {
             link.close()
             return nil
         }
@@ -285,6 +294,12 @@ actor MeshEngine {
         session.direct = direct
         nextId += 1
         await probeRivals(session)
+        // Während der Probe gestoppt (oder blockiert): nicht mehr eintragen – stop() hat nur die eingetragenen Sitzungen
+        // geschlossen, diese bliebe sonst offen, und die Gegenseite hielte sie für eine lebende Verbindung.
+        guard current(generation), !refused.contains(key) else {
+            session.link.close()
+            return nil
+        }
         if let rival = register(session) {
             // Die bestehende gewinnt (beide Seiten entscheiden gleich) – die neue schließen.
             log.debug("Doppelte Verbindung zu \(String(key.prefix(8)), privacy: .public) – behalte #\(rival.id)")
@@ -312,25 +327,31 @@ actor MeshEngine {
             }
         })
         await onLinkUp(session)
+        await fileLinkUp?(key)
         await delegate.peersChanged(linkedKeys)
         return key
     }
 
+    /// Läuft die Engine noch in dem Durchgang, in dem [generation] begann?
+    private func current(_ generation: Int) -> Bool { running && generation == self.generation }
+
     /// Bevor eine bestehende Verbindung die neue verdrängt: lebt sie überhaupt noch? (probeRivals der App) Wechselt die Gegenseite
     /// das Netz (WLAN aus, nur noch Mobilfunk), bleibt die alte ohne FIN scheinbar offen – der Tunnel über den Mesh-Node würde
-    /// abgewiesen, Nachrichten gingen bis zum Keepalive ins Leere. Antwortet sie nicht binnen 5 s auf ein PING, wird sie getrennt
-    /// und die neue übernimmt. Bluetooth meldet einen Abriss selbst.
+    /// abgewiesen, Nachrichten gingen bis zum Keepalive ins Leere. Bleibt sie offen und antwortet nicht binnen 5 s auf ein PING,
+    /// wird sie getrennt und die neue übernimmt. Wurde sie während der Probe geschlossen (die Gegenseite hat ihre Doppelverbindungen
+    /// schon aufgelöst, oder sie ging weg), ist das kein Befund: dann entscheidet allein [register] nach der Regel, die beide Seiten
+    /// gleich anwenden. Bluetooth meldet einen Abriss selbst.
     private func probeRivals(_ new: Session) async {
         let rivals = sessions.values.filter { !$0.closed && $0.key == new.key && $0.kind != .bluetooth && !prefer(new, $0) }
         for old in rivals {
-            if await isAlive(old) { continue }
+            if await isAlive(old) || old.closed { continue }
             log.info("Verbindung zu \(String(old.key.prefix(8)), privacy: .public) antwortet nicht mehr – die neue übernimmt")
             close(old)
             sessions[old.id] = nil
         }
     }
 
-    /// PING über [s] und bis zu 5 s auf irgendein Lebenszeichen warten.
+    /// PING über [s] und bis zu 5 s auf irgendein Lebenszeichen warten; false auch, wenn [s] inzwischen geschlossen ist.
     private func isAlive(_ s: Session) async -> Bool {
         let since = Date()
         send(s, FrameType.ping)
