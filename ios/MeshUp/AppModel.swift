@@ -159,7 +159,8 @@ final class AppModel {
         nodes = await m.nodes
         await m.start()
         phase = .ready
-        await requestNotifications()
+        // Nicht warten: Bis die Erlaubnis-Abfrage beantwortet ist, kämen sonst keine Ereignisse an (Verlauf stünde still).
+        Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
         await startMedia()
         // Anrufe: Stand beobachten, CallKit und Ton (Calls/CallController.swift).

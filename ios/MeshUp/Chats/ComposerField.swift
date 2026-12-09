@@ -45,10 +45,15 @@ struct ComposerField: UIViewRepresentable {
         }
         view.placeholder.isHidden = !text.isEmpty
         view.returnKeyType = ChatPreferences.shared.enterToSend && onSubmit != nil ? .send : .default
-        if focused && !view.isFirstResponder {
-            DispatchQueue.main.async { view.becomeFirstResponder() }
-        } else if !focused && view.isFirstResponder {
-            DispatchQueue.main.async { view.resignFirstResponder() }
+        // Nur auf Änderungen der Bindung reagieren: Ein Durchlauf mit dem alten Wert (während die Tastatur kommt) nähme dem
+        // Feld sonst gleich wieder den Fokus.
+        if focused != context.coordinator.lastFocused {
+            context.coordinator.lastFocused = focused
+            if focused && !view.isFirstResponder {
+                DispatchQueue.main.async { view.becomeFirstResponder() }
+            } else if !focused && view.isFirstResponder {
+                DispatchQueue.main.async { view.resignFirstResponder() }
+            }
         }
     }
 
@@ -75,6 +80,8 @@ struct ComposerField: UIViewRepresentable {
         private(set) var memo = Emoticons.Memo()
         /// Nächste Änderung war nicht getippt (Einfügen).
         var other = false
+        /// Zuletzt angewandter bzw. gemeldeter Fokus.
+        var lastFocused = false
 
         init(_ parent: ComposerField) { self.parent = parent }
 
@@ -84,8 +91,15 @@ struct ComposerField: UIViewRepresentable {
             ComposerMemo.current = memo
         }
 
-        func textViewDidBeginEditing(_ textView: UITextView) { if !parent.focused { parent.focused = true } }
-        func textViewDidEndEditing(_ textView: UITextView) { if parent.focused { parent.focused = false } }
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            lastFocused = true
+            if !parent.focused { parent.focused = true }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            lastFocused = false
+            if parent.focused { parent.focused = false }
+        }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             if text == "\n", ChatPreferences.shared.enterToSend, let submit = parent.onSubmit, !(textView as? ComposerTextView)!.shiftReturn {
@@ -121,7 +135,10 @@ struct ComposerField: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             let sel = textView.selectedRange
             let new = Emoticons.Value(textView.text, sel.location, sel.location + sel.length)
-            if new.text == value.text { memo = Emoticons.edit(value, new, memo).memo }
+            // Beim Tippen meldet UIKit die Auswahl vor dem Text: Geänderter Text gehört textViewDidChange (sonst sähe der
+            // Vergleich dort keine Änderung und kein Emoticon würde ersetzt).
+            guard new.text == value.text else { return }
+            memo = Emoticons.edit(value, new, memo).memo
             value = new
         }
 
