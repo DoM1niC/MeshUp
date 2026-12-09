@@ -946,13 +946,19 @@ struct StickerImage: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var image: UIImage?
+    /// Antippen: Sticker groß mit Favorit und Paket (Chats/Stickers.swift).
+    @State private var detail = false
 
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFit() } else { Text(message.media?.sticker?.emoji ?? "🙂").font(.system(size: 64)) }
         }
         .frame(width: 160, height: 160)
+        .contentShape(Rectangle())
+        .onTapGesture { detail = true }
+        .sheet(isPresented: $detail) { StickerDetailSheet(message: message) }
         .accessibilityLabel(MessageMedia.stickerLabel(message.media?.sticker))
+        .accessibilityAddTraits(.isButton)
         .task(id: message.id) {
             if let data = await model.imageData(message) { image = UIImage(data: data) }
         }
@@ -1001,7 +1007,8 @@ struct StickerPackView: View {
                     }
                 }
             }
-            Text("Sticker-Pakete kann diese Version noch nicht speichern.").font(.caption2).foregroundStyle(.secondary)
+            // „Hinzufügen“ legt das Paket bei den eigenen Stickern an (Chats/Stickers.swift).
+            StickerPackAddButton(message: message)
         }
         .frame(minWidth: 220, alignment: .leading)
         .task(id: message.id) {

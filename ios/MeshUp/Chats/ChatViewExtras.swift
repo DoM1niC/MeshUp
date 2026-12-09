@@ -22,6 +22,9 @@ final class ChatExtras {
     var showThreads = false
     var showMedia = false
     var showWallpaper = false
+    /// „Motiv ausschneiden“ (Sticker erstellen) und „Als Status posten“ aus einer Nachricht.
+    var cutout: IdentifiedImage?
+    var story: StoryFromChat?
     var thread: ThreadRoot?
     var top: TopRow?
     var scrolling = false
@@ -232,7 +235,37 @@ struct ChatMessageMenuExtras: View {
             if message.outgoing {
                 Button { extras.info = message } label: { Label("Info", systemImage: "info.circle") }
             }
+            if let sticker = message.media?.sticker, !sticker.lottie {
+                Button { Task { await AppModel.shared.messenger?.saveSticker(from: message, favorite: true); await StickerModel.shared.reload() } } label: {
+                    Label("Zu Favoriten", systemImage: "star.circle")
+                }
+            }
+            if GalleryMedia.isVisual(message) {
+                if !GalleryMedia.isVideo(message) {
+                    Button { Task { if let i = await GalleryMedia.image(message) { extras.cutout = IdentifiedImage(image: i) } } } label: {
+                        Label("Motiv ausschneiden", systemImage: "scissors")
+                    }
+                }
+                Button { Task { extras.story = await StoryFromChat.make(message) } } label: { Label("Als Status posten", systemImage: "circle.dashed") }
+            }
         }
+    }
+}
+
+/// Foto bzw. Video einer Nachricht für den Status-Editor (wie ui/stories/StoryFromChat.kt) – nur, was ganz auf dem Gerät liegt.
+struct StoryFromChat: Identifiable {
+    let id = UUID()
+    var photo: Data?
+    var video: URL?
+
+    @MainActor
+    static func make(_ m: ChatMessage) async -> StoryFromChat? {
+        if GalleryMedia.isVideo(m) {
+            guard let url = await AppModel.shared.fileURL(m) else { MediaModel.shared.error = String(localized: "Das Video ist noch nicht geladen"); return nil }
+            return StoryFromChat(video: url)
+        }
+        guard let data = await GalleryMedia.imageData(m) else { MediaModel.shared.error = String(localized: "Das Foto ist noch nicht geladen"); return nil }
+        return StoryFromChat(photo: data)
     }
 }
 
@@ -294,6 +327,10 @@ struct ChatExtrasSheets: ViewModifier {
                     WallpaperEditorView(chat: chat)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { extras.showWallpaper = false } } }
                 }
+            }
+            .fullScreenCover(item: $extras.cutout) { c in StickerCreatorView(image: c.image, chat: chat) }
+            .fullScreenCover(item: $extras.story) { s in
+                if let url = s.video { VideoStoryComposer(url: url) } else if let data = s.photo { PhotoStoryComposer(data: data) }
             }
             .onDisappear { extras.stopTyping(chat) }
     }

@@ -29,6 +29,8 @@ struct AttachmentButton: View {
     @State private var showEvent = false
     /// Auswahl im Sendedialog (Chats/MediaSendView.swift).
     @State private var pick: AttachmentPick?
+    /// Sticker-Fach (Chats/Stickers.swift).
+    @State private var showStickers = false
 
     var body: some View {
         Menu {
@@ -41,6 +43,7 @@ struct AttachmentButton: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { showNoteLibrary = true }
             } label: { Label("Videonotiz", systemImage: "video.circle") }
             Button { showOnce = true } label: { Label("Einmal ansehen", systemImage: "1.circle") }
+            Button { showStickers = true } label: { Label("Sticker", systemImage: "face.smiling") }
         } label: {
             Group {
                 if MediaModel.shared.preparing > 0 {
@@ -53,6 +56,7 @@ struct AttachmentButton: View {
         }
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
+        .modifier(StickerPanelPresenter(isPresented: $showStickers))
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
