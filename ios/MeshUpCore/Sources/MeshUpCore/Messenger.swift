@@ -68,6 +68,8 @@ public actor Messenger: MeshEngineDelegate {
     let mailbox: Mailbox
     /// Medien (Media/Messenger+Media.swift): Dateiübertragungen, Aufnahme-Signale.
     let media: MediaRuntime
+    /// Anrufe, Funkgerät und Notruf (Calls/Messenger+Calls.swift).
+    let callRuntime: CallRuntime
     private var lan: LanTransport?
     let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
 
@@ -96,6 +98,7 @@ public actor Messenger: MeshEngineDelegate {
         mailbox = Mailbox(master: mailboxSecret, relay: relay, engine: engine, store: store, policy: configuration.mailbox,
                           allowLocalNodes: configuration.allowLocalNodes)
         media = MediaRuntime(files: FileTransfers(store: store, engine: engine, dir: Messenger.mediaDirectory(configuration.databasePath)))
+        callRuntime = CallRuntime(engine: engine, relay: relay, myKey: identity.publicKey.hex)
     }
 
     /// Kern mit Identität aus [secrets] – nil, wenn es noch keine gibt (Einrichtung).
@@ -113,6 +116,7 @@ public actor Messenger: MeshEngineDelegate {
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
         await startMedia()
+        await startCalls()
         await engine.start()
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
@@ -150,6 +154,7 @@ public actor Messenger: MeshEngineDelegate {
         running = false
         housekeeping?.cancel()
         await stopMedia()
+        await stopCalls()
         await mailbox.stop()
         await relay.stop()
         await lan?.stop()
@@ -629,6 +634,7 @@ public actor Messenger: MeshEngineDelegate {
     func peersChanged(_ keys: Set<String>) async {
         presence = presence.filter { keys.contains($0.key) }
         await files.peersChanged(keys)
+        await callsPeersChanged(keys)
         await refreshWanted()
         emit(.connectivity(await connectionStatus()))
     }

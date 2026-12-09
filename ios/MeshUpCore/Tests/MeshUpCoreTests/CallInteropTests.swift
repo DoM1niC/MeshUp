@@ -1,0 +1,290 @@
+import Foundation
+import os
+import XCTest
+@testable import MeshUpCore
+
+/// Anrufe Ende-zu-Ende: zwei iOS-Clients über einen lokal gestarteten Mesh-Node (Tunnel, SecureLink) – Klingeln, Annehmen,
+/// Ton in beide Richtungen, Wechsel zu Video samt Bild, Auflegen, Anrufliste und Systemnachricht im Chat; dazu Ablehnen.
+final class CallInteropTests: XCTestCase {
+
+    func testVoiceCallUpgradeToVideoAndCallLogBetweenTwoSwiftClients() async throws {
+        let (node, a, b) = try await twoClients()
+        defer { node.stop() }
+        defer { Task { await a.stop(); await b.stop() } }
+        let seenA = StateLog()
+        let seenB = StateLog()
+        await a.callManager.setObserver { s in seenA.add(s) }
+        await b.callManager.setObserver { s in seenB.add(s) }
+
+        // Anrufen, klingeln, annehmen.
+        let callId = try await a.callManager.startCall(b.myKey)
+        try await eventually("klingelt bei Bob") { await b.callManager.state?.phase == .incoming }
+        try await eventually("Ada hört Freizeichen") { await a.callManager.state?.phase == .ringing }
+        let incoming = await b.callManager.state
+        XCTAssertEqual(incoming?.callId, callId)
+        XCTAssertEqual(incoming?.peerKey, a.myKey)
+        XCTAssertEqual(incoming?.name, "Ada")
+        XCTAssertEqual(incoming?.peerUpgrade, true)
+        await b.callManager.accept()
+        try await eventually("verbunden") {
+            let pa = await a.callManager.state?.phase
+            let pb = await b.callManager.state?.phase
+            return pa == .connected && pb == .connected
+        }
+        XCTAssertTrue(seenA.phases.starts(with: [.calling, .ringing]), "\(seenA.phases)")
+        XCTAssertTrue(seenB.phases.starts(with: [.incoming, .connected]), "\(seenB.phases)")
+
+        // Ton in beide Richtungen: Sinus hinein, beim anderen kommt hörbarer Ton heraus.
+        try await expectAudio(from: a, to: b, "Ada → Bob")
+        try await expectAudio(from: b, to: a, "Bob → Ada")
+
+        // Stumm: nichts geht mehr hinaus.
+        await a.callManager.setMuted(true)
+        let mutedState = await a.callManager.state
+        XCTAssertEqual(mutedState?.muted, true)
+        XCTAssertTrue(a.callManager.media.muted)
+        await a.callManager.setMuted(false)
+
+        // Wechsel zu Video: Ada fragt, Bob nimmt an – beide sind danach im Videoanruf.
+        let asked = await a.callManager.requestVideo()
+        XCTAssertTrue(asked)
+        try await eventually("Anfrage bei Bob") { await b.callManager.state?.videoRequest == .received }
+        await b.callManager.answerVideoRequest(accept: true)
+        try await eventually("beide im Videoanruf") {
+            let va = await a.callManager.state?.video
+            let vb = await b.callManager.state?.video
+            return va == true && vb == true
+        }
+        let afterUpgrade = await a.callManager.state
+        XCTAssertEqual(afterUpgrade?.cameraOn, true)
+        XCTAssertNil(afterUpgrade?.videoRequest)
+
+        // Bild: Ada schickt ein Schlüsselbild (größer als ein Paket über den Node), Bob setzt es zusammen.
+        let frames = FrameLog()
+        b.callManager.media.setVideoSink { f in frames.add(f) }
+        await a.callManager.setUiVisible(true)
+        await b.callManager.setUiVisible(true)
+        try await eventually("Bob sieht Adas Kamera") { await b.callManager.state?.remoteCameraOn == true }
+        let tick = a.callManager.media.videoTick()
+        XCTAssertNotNil(tick.profile)
+        XCTAssertEqual(tick.profile?.maxPacket, 16 * 1024, "über den Node: Internet-Profil")
+        let picture = Data((0..<40_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+        let config = Data([0, 0, 0, 1, 0x67, 0x42, 0, 0x1e, 0, 0, 0, 1, 0x68, 0xce])
+        try await eventually("Bild bei Bob", timeout: 15) {
+            if frames.frames.isEmpty {
+                _ = a.callManager.media.sendVideo(data: picture, config: config, keyframe: true, rotation: 90, width: 640, height: 480)
+            }
+            return !frames.frames.isEmpty
+        }
+        let got = try XCTUnwrap(frames.frames.first)
+        XCTAssertTrue(got.keyframe)
+        XCTAssertEqual(got.data, picture)
+        XCTAssertEqual(got.config, config)
+        XCTAssertEqual([got.width, got.height, got.rotation], [640, 480, 90])
+
+        // Kamera aus: Bob erfährt es (VIDEO_OFF).
+        await a.callManager.setCameraOn(false)
+        try await eventually("Adas Kamera aus") { await b.callManager.state?.remoteCameraOn == false }
+
+        // Auflegen: beide beendet, in der Anrufliste und als Systemnachricht im Chat.
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        await a.callManager.hangUp()
+        try await eventually("Bob: beendet") { await b.callManager.state?.end == .ended }
+        try await eventually("beide ohne Anruf") {
+            let sa = await a.callManager.state
+            let sb = await b.callManager.state
+            return sa == nil && sb == nil
+        }
+        let logA = await a.callLog()
+        let logB = await b.callLog()
+        XCTAssertEqual(logA.map(\.id), [callId])
+        XCTAssertEqual(logB.map(\.id), [callId])
+        XCTAssertEqual(logA.first?.status, .completed)
+        XCTAssertEqual(logB.first?.status, .completed)
+        XCTAssertEqual(logA.first?.outgoing, true)
+        XCTAssertEqual(logB.first?.outgoing, false)
+        XCTAssertEqual(logA.first?.video, true, "nach dem Wechsel zählt der Anruf als Videoanruf")
+        XCTAssertGreaterThanOrEqual(logA.first?.durationSec ?? 0, 1)
+        let messageA = await a.messages(chat: b.myKey).first { $0.id == "call-\(callId)" }
+        let messageB = await b.messages(chat: a.myKey).first { $0.id == "call-\(callId)" }
+        XCTAssertEqual(messageA?.kind, .system)
+        XCTAssertEqual(messageA.flatMap { CallLogEntry.parse(chatText: $0.text) }?.status, .completed)
+        XCTAssertEqual(messageB.flatMap { CallLogEntry.parse(chatText: $0.text) }?.video, true)
+        XCTAssertEqual(seenB.ends.last, .ended)
+    }
+
+    func testDeclineBusyAndMissedBetweenTwoSwiftClients() async throws {
+        let (node, a, b) = try await twoClients()
+        defer { node.stop() }
+        defer { Task { await a.stop(); await b.stop() } }
+        let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
+        let events = EventsLog()
+        await b.callManager.setEvents { e in events.add(e) }
+
+        // Abgelehnt.
+        let first = try await a.callManager.startCall(b.myKey)
+        try await eventually("klingelt bei Bob") { await b.callManager.state?.phase == .incoming }
+        await b.callManager.decline()
+        try await eventually("Ada: abgelehnt") { await a.callManager.state?.end == .declined }
+        try await eventually("beide ohne Anruf") {
+            let sa = await a.callManager.state
+            let sb = await b.callManager.state
+            return sa == nil && sb == nil
+        }
+        let declinedB = await b.callLog().first { $0.id == first }
+        XCTAssertEqual(declinedB?.status, .declined)
+        let declinedA = await a.callLog().first { $0.id == first }
+        XCTAssertEqual(declinedA?.status, .declined)
+
+        // Ada legt auf, bevor Bob annimmt: bei Bob verpasst (samt Ereignis für die Benachrichtigung), bei Ada „keine Antwort“.
+        let second = try await a.callManager.startCall(b.myKey, video: true)
+        try await eventually("klingelt wieder") { await b.callManager.state?.phase == .incoming }
+        let videoOffer = await b.callManager.state?.video
+        XCTAssertEqual(videoOffer, true)
+        await a.callManager.hangUp()
+        try await eventually("Bob: verpasst") { await b.callLog().first { $0.id == second }?.status == .missed }
+        let missedA = await a.callLog().first { $0.id == second }
+        XCTAssertEqual(missedA?.status, .missed)
+        XCTAssertEqual(missedA?.outgoing, true)
+        XCTAssertTrue(events.missed.contains(second))
+        XCTAssertEqual(b.store.unseenMissedCalls(), 1)
+        b.store.markCallsSeen()
+        XCTAssertEqual(b.store.unseenMissedCalls(), 0)
+
+        // Besetzt: Bob spricht mit Ada, Cleo ruft an – sie hört „besetzt“, bei Bob ist es ein verpasster Anruf.
+        try await eventually("beide frei") {
+            let sa = await a.callManager.state
+            let sb = await b.callManager.state
+            return sa == nil && sb == nil
+        }
+        let c = try await client("Cleo", port: port)
+        defer { Task { await c.stop() } }
+        try await c.addContact(await b.contactCard())
+        try await b.addContact(await c.contactCard())
+        try await eventually("Tunnel zu Cleo") { await c.connectionStatus().linked.contains(b.myKey) }
+        let third = try await a.callManager.startCall(b.myKey)
+        try await eventually("klingelt ein drittes Mal") { await b.callManager.state?.phase == .incoming }
+        await b.callManager.accept()
+        try await eventually("verbunden") { await a.callManager.state?.phase == .connected }
+        let again = try? await b.callManager.startCall(c.myKey)
+        XCTAssertNil(again, "im Gespräch kein zweiter Anruf")
+        let cleoCall = try await c.callManager.startCall(b.myKey)
+        try await eventually("Cleo: besetzt") { await c.callManager.state?.end == .busy }
+        try await eventually("Bob: Cleo verpasst") { await b.callLog().first { $0.id == cleoCall }?.status == .missed }
+        let stillTalking = await b.callManager.state?.callId
+        XCTAssertEqual(stillTalking, third)
+        await b.callManager.hangUp()
+        try await eventually("Ada: beendet") { await a.callManager.state?.end == .ended }
+        let done = await a.callLog().first { $0.id == third }
+        XCTAssertEqual(done?.status, .completed)
+        let cleo = await c.callLog().first { $0.id == cleoCall }
+        XCTAssertEqual(cleo?.status, .declined)
+    }
+
+    /// Abriss mitten im Gespräch: beide merken es („Verbindung wird wiederhergestellt“), der Node baut einen neuen Tunnel,
+    /// das Gespräch läuft mit RESUME weiter – Ton fließt wieder.
+    func testCallSurvivesLinkLossBetweenTwoSwiftClients() async throws {
+        let (node, a, b) = try await twoClients()
+        defer { node.stop() }
+        defer { Task { await a.stop(); await b.stop() } }
+        let callId = try await a.callManager.startCall(b.myKey)
+        try await eventually("klingelt bei Bob") { await b.callManager.state?.phase == .incoming }
+        await b.callManager.accept()
+        try await eventually("verbunden") { await a.callManager.state?.phase == .connected }
+        try await expectAudio(from: a, to: b, "Ton vorher")
+        // Die alte Verbindung festhalten, damit die neue nicht an derselben Adresse liegen kann.
+        let before = await a.engine.bestLink(to: b.myKey)?.link
+        XCTAssertNotNil(before)
+
+        await a.engine.disconnect(b.myKey)
+        // Je nachdem, wie schnell der neue Tunnel steht, sieht Ada kurz „Verbindung wird wiederhergestellt“ oder gar nichts.
+        try await eventually("wieder verbunden", timeout: 20) {
+            let pa = await a.callManager.state?.phase
+            let pb = await b.callManager.state?.phase
+            let now = await a.engine.bestLink(to: b.myKey)?.link
+            return pa == .connected && pb == .connected && now != nil && now !== before
+        }
+        try await expectAudio(from: a, to: b, "Ton danach")
+        try await expectAudio(from: b, to: a, "Ton zurück")
+        let same = await b.callManager.state?.callId
+        XCTAssertEqual(same, callId)
+        await b.callManager.hangUp()
+        try await eventually("Ada: beendet") { await a.callManager.state?.end == .ended }
+        let entry = await a.callLog().first { $0.id == callId }
+        XCTAssertEqual(entry?.status, .completed)
+    }
+
+    // ---------------------------------------------------------------- Hilfen
+
+    private func client(_ name: String, port: Int64) async throws -> Messenger {
+        let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
+        let m = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
+        await m.setProfileName(name)
+        await m.start()
+        return m
+    }
+
+    private func twoClients() async throws -> (JSPeer, Messenger, Messenger) {
+        let node = try JSPeer.start()
+        let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
+        let a = try await client("Ada", port: port)
+        let b = try await client("Bob", port: port)
+        try await a.addContact(await b.contactCard())
+        try await b.addContact(await a.contactCard())
+        try await eventually("Tunnel") {
+            let ab = await a.connectionStatus().linked.contains(b.myKey)
+            let ba = await b.connectionStatus().linked.contains(a.myKey)
+            return ab && ba
+        }
+        try await eventually("Namen") { await b.contact(a.myKey)?.name == "Ada" }
+        return (node, a, b)
+    }
+
+    /// Spricht 20-ms-Blöcke (Sinus, 440 Hz) bei [from] hinein, bis bei [to] hörbarer Ton herauskommt.
+    private func expectAudio(from: Messenger, to: Messenger, _ what: String) async throws {
+        var phase = 0.0
+        var heard = 0
+        try await eventually(what, timeout: 10) {
+            var pcm = [Int16](repeating: 0, count: CallAudioFormat.frame)
+            for i in 0..<pcm.count {
+                pcm[i] = Int16(8000 * sin(phase))
+                phase += 2 * .pi * 440 / Double(CallAudioFormat.rate)
+            }
+            pcm.withUnsafeBufferPointer { from.callManager.media.captured($0) }
+            var out = [Int16](repeating: 0, count: CallAudioFormat.frame)
+            out.withUnsafeMutableBufferPointer { to.callManager.media.render(into: $0) }
+            if (out.map { abs(Int($0)) }.max() ?? 0) > 2000 { heard += 1 }
+            return heard >= 5
+        }
+    }
+}
+
+private final class StateLog: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var states = [CallState?]()
+    func add(_ s: CallState?) { lock.withLockUnchecked { states.append(s) } }
+    /// Phasen ohne Wiederholungen.
+    var phases: [CallPhase] {
+        lock.withLockUnchecked {
+            states.compactMap { $0?.phase }.reduce(into: [CallPhase]()) { r, p in if r.last != p { r.append(p) } }
+        }
+    }
+    var ends: [CallEnd] { lock.withLockUnchecked { states.compactMap { $0?.end } } }
+}
+
+private final class FrameLog: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var list = [VideoFrame]()
+    func add(_ f: VideoFrame) { lock.withLockUnchecked { list.append(f) } }
+    var frames: [VideoFrame] { lock.withLockUnchecked { list } }
+}
+
+private final class EventsLog: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock()
+    private var ids = [String]()
+    func add(_ e: CallEvent) {
+        if case .missed(let entry, _) = e { lock.withLockUnchecked { ids.append(entry.id) } }
+    }
+    var missed: [String] { lock.withLockUnchecked { ids } }
+}

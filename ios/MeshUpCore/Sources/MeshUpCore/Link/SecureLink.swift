@@ -128,6 +128,18 @@ public final class SecureLink: @unchecked Sendable {
         }
     }
 
+    /// Wie [send]; [onSent] kommt, sobald das letzte Stück beim System ist (Anrufe messen so den Rückstau des Bildes).
+    public func send(_ type: UInt8, _ body: Data, onSent: @escaping @Sendable () -> Void) throws {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        let pieces = try SecureLink.encodeChunks(sendCipher, type: type, body: body)
+        for (i, piece) in pieces.enumerated() {
+            stream.send(piece) { [weak self] in
+                if i == pieces.count - 1 { onSent() } else { self?.markChunkSent() }
+            }
+        }
+    }
+
     /// Wartet auf den nächsten vollständigen Frame. Nur von einer Aufgabe aufrufen.
     public func receive() async throws -> (type: UInt8, body: Data) {
         var buffer = Data()
