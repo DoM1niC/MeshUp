@@ -14,10 +14,10 @@ final class CallRuntime: Sendable {
 }
 
 extension Messenger {
-    /// Anrufe (1:1): Stand, Bedienung, Ton und Bild ([CallManager.media]).
+    /// Anrufe (1:1, Gruppen, über die eigene Bridge): Stand, Bedienung, Ton und Bild ([CallManager.media]).
     public nonisolated var callManager: CallManager { callRuntime.manager }
 
-    /// Funkgerät (Push-to-Talk) in Einzelchats.
+    /// Funkgerät (Push-to-Talk) in Einzelchats und Gruppen.
     public nonisolated var radio: RadioManager { callRuntime.radio }
 
     // ---------------------------------------------------------------- Ablauf
@@ -27,6 +27,7 @@ extension Messenger {
         let manager = callRuntime.manager
         let radio = callRuntime.radio
         await manager.attach(self)
+        await manager.setVideoQuality(callVideoQuality())
         await radio.attach(self)
         // Anruf beginnt: Funk verstummt, eigenes Senden endet.
         await manager.setActiveHook { active in Task { await radio.callActive(active) } }
@@ -84,18 +85,13 @@ extension Messenger {
         if !on { await callRuntime.radio.switchedOff() }
     }
 
-    /// Funkgerät in diesem Chat möglich? Eingeschaltet, Einzelchat mit einem nicht blockierten Kontakt.
-    func radioAvailable(_ chat: String) -> Bool {
-        guard radioEnabled(), chat.isMeshKey, chat != myKey, let c = store.contact(chat) else { return false }
-        return !c.blocked
-    }
-
     /// Der Chat, der gerade offen ist (nur im Vordergrund) – nur dort wird Funk abgespielt.
     func radioOpenChat() -> String? { foreground ? openChat : nil }
 
     /// Aufnahme eines Funkspruchs als Sprachnachricht mit der ID aus TALK (ChatRepository.sendVoice mit radio und messageId):
     /// im Umschlag, notfalls wie jede lange Sprachnachricht (dann mit neuer ID).
     func sendRadioRecording(_ r: VoiceAudio.Recording, to chat: String, messageId: String) async {
+        if isGroupChat(chat) { return await sendGroupRadioRecording(r, to: chat, messageId: messageId) }
         guard store.contact(chat)?.blocked != true else { return }
         let duration = min(r.durationMs, VoiceAudio.maxDurationMs)
         let wave = Data(r.waveform.prefix(VoiceWaveform.bars))
@@ -137,12 +133,62 @@ extension Messenger {
         return store.peerProfile(key).pushEndpoint
     }
 
-    /// Anrufliste und Hinweis im Chat (ChatRepository.logCall).
-    func logCall(_ entry: CallLogEntry) {
+    /// Anrufliste und Hinweis im Chat (ChatRepository.logCall). Liefert, was jetzt dasteht (ein Eintrag wird nie schlechter).
+    @discardableResult
+    func logCall(_ entry: CallLogEntry) -> CallLogEntry {
         if entry.groupId == nil { ensureContact(entry.peerKey) }
         let logged = store.logCall(entry)
         store.writeCallMessage(logged)
         emit(.changed(chat: logged.groupId ?? logged.peerKey))
+        return logged
+    }
+
+    func loggedCall(_ id: String) -> CallLogEntry? { store.call(id) }
+
+    /// Konto hinter [device]: Ein Zweitgerät auf der geprüften Geräteliste eines Kontos spricht für dieses; sonst das Gerät selbst.
+    func callAccount(_ device: String) -> String {
+        if let owner = store.deviceOwner(device), owner != device, store.listedDevices(owner).contains(where: { $0.key == device }) {
+            return owner
+        }
+        return device
+    }
+
+    /// Geräte von [account]: das Konto selbst und seine Zweitgeräte laut Liste.
+    func callDevices(_ account: String) -> [String] {
+        [account] + store.listedDevices(account).map(\.key).filter { $0 != account }
+    }
+
+    /// Gruppe für einen Gruppenanruf: anrufbar sind Mitglieder ohne mich und ohne anonyme (callableMembers der App).
+    func callGroup(_ id: String) -> CallGroup? {
+        guard let g = store.group(id), !g.placeholder else { return nil }
+        var callable = [String]()
+        var names = [String: String]()
+        for m in store.groupMembers(id) where m.key != myKey && !m.anonymous {
+            callable.append(m.key)
+            names[m.key] = store.contact(m.key)?.displayName ?? (m.name.isEmpty ? String(m.key.prefix(8)) : m.name)
+        }
+        return CallGroup(name: g.name.isEmpty ? "Gruppe" : g.name, active: g.active, callsOff: g.callsOff, callable: callable, names: names)
+    }
+
+    /// Gruppenanruf in [chat] möglich (Knöpfe im Chat)? Mitglied, Anrufe nicht ausgeschaltet, jemand zum Anrufen da.
+    public func groupCallsAvailable(_ chat: String) -> Bool {
+        guard let g = callGroup(chat) else { return false }
+        return g.active && !g.callsOff && !g.callable.isEmpty
+    }
+
+    // ---------------------------------------------------------------- Videoqualität
+
+    static let videoQualitySetting = "call.videoQuality"
+
+    /// Videoqualität der Anrufe (VideoProfile.low/medium/high; Standard mittel).
+    public func callVideoQuality() -> Int {
+        store.setting(Messenger.videoQualitySetting).flatMap(Int.init).map(VideoProfile.index) ?? VideoProfile.medium
+    }
+
+    public func setCallVideoQuality(_ quality: Int) async {
+        let q = VideoProfile.index(quality)
+        store.setSetting(Messenger.videoQualitySetting, q == VideoProfile.medium ? nil : String(q))
+        await callRuntime.manager.setVideoQuality(q)
     }
 
     /// Anrufliste, neueste zuerst.
@@ -151,6 +197,11 @@ extension Messenger {
     /// Einträge aus der Anrufliste löschen (der Hinweis im Chat bleibt, wie in der App).
     public func deleteCalls(_ ids: [String]) {
         store.deleteCalls(ids)
+    }
+
+    /// „Anrufliste löschen“ (mit Rückfrage in der Oberfläche): alles bis zum jüngsten Anruf.
+    public func clearCallLog() {
+        store.clearCalls()
     }
 
     // ---------------------------------------------------------------- Umschläge

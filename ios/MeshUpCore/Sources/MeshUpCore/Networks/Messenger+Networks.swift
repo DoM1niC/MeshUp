@@ -51,9 +51,9 @@ public enum NetJoinResult: Sendable, Equatable {
 /// bzw. eigene Kennung (txn) in net_messages. Eingehende tragen die Ereignis-ID als ID; eigene behalten ihre ID, die Ereignis-ID
 /// kommt mit dem Echo bzw. der Quittung dazu.
 extension Messenger {
-    /// Hello.FEATURE_NETWORKS | FEATURE_NET_BATCH: Diese Geräte verstehen net-* und gebündelte Schnappschüsse. Anrufe über die
-    /// Bridge (FEATURE_NET_CALLS) noch nicht – der Anrufkern fehlt auf diesem Stand.
-    static let netHelloFeatures = 32 | 128
+    /// Hello.FEATURE_NETWORKS | FEATURE_NET_CALLS | FEATURE_NET_BATCH: Diese Geräte verstehen net-*, Anrufe über die eigene
+    /// Bridge (CallSignal.net, Calls/Messenger+NetCalls) und gebündelte Schnappschüsse.
+    static let netHelloFeatures = 32 | 64 | 128
 
     static let netPairId = "net-pair"
     static let netLoginStartId = "net-login-start"
@@ -545,8 +545,8 @@ extension Messenger {
         let quiet = backfill || e.silent
         defer { if e.fromMe, let txn = e.txn { finishNetOp(txn, ok: true, error: nil) } }
         if let call = e.call {
-            // Anrufe im Netz: hier nur als Hinweis – angenommen wird in der App des Netzes (Andockstelle für den Anrufkern).
-            onNetCall(chat, e, call, quiet: quiet)
+            // Anrufe im Netz: Anrufliste und Eintrag im Chat (Calls/Messenger+NetCalls); geführt werden sie über den CallManager.
+            onNetCallEvent(b, chat, e, call, sender: sender, quiet: quiet)
             return
         }
         guard let innerData = e.inner else {
@@ -648,23 +648,6 @@ extension Messenger {
         let body = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
         let preview = chat.isDirect ? body : "\(Messenger.plainLabel(netNames(chat.id)[sender] ?? store.netGhost(sender)?.name ?? "?")): \(body)"
         emit(.incoming(chat: chat.id, messageId: e.eventId, sender: chat.title, preview: preview))
-    }
-
-    private func onNetCall(_ chat: NetChatInfo, _ e: NetEvent, _ call: NetCall, quiet: Bool) {
-        let kind: String
-        switch call.state {
-        case "missed", "rejected", "timeout": kind = call.video ? "call-missed-video" : "call-missed"
-        case "ended", "hangup": kind = call.video ? "call-ended-video" : "call-ended"
-        case "ringing", "offer", "incoming":
-            guard !call.elsewhere else { return }
-            kind = call.video ? "call-ringing-video" : "call-ringing"
-        default: return
-        }
-        let id = "call-\(call.id)-\(kind)"
-        insertNetNotice(chat.id, id: id, at: e.at, text: "\(kind)|\(call.durationMs)")
-        guard !quiet, kind.hasPrefix("call-ringing") || kind.hasPrefix("call-missed"), !store.chatSettings(chat.id).muted else { return }
-        let label = kind.hasPrefix("call-ringing") ? "☎ Anruf – in der App des Netzes annehmen" : (call.video ? "Verpasster Videoanruf" : "Verpasster Anruf")
-        emit(.incoming(chat: chat.id, messageId: id, sender: chat.title, preview: label))
     }
 
     /// Hinweis im Verlauf (Systemnachricht „net:<art>|…“ – die Oberfläche macht daraus den Satz).

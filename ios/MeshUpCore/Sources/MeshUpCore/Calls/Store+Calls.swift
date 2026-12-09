@@ -44,15 +44,19 @@ public struct CallLogEntry: Sendable, Equatable, Identifiable {
     /// Ein verpasster eingehender Anruf steht ungelesen am Chat (OwnCalls.unread).
     public var unread: Bool { !outgoing && status == .missed }
 
-    /// Eintrag im Chat: Systemnachricht „call-<id>“ mit diesem Text (CallLogText in der App macht daraus „Verpasster Anruf“ …).
-    public var chatText: String { "call:\(status.rawValue):\(video ? 1 : 0):\(durationSec)" }
+    /// Gruppenanruf (nicht: Anruf in einem Netz-Chat, der trägt den Chat ebenfalls in [groupId]).
+    public var groupCall: Bool { groupId.map { !$0.isNetChat } ?? false }
+
+    /// Eintrag im Chat: Systemnachricht „call-<id>“ mit diesem Text (CallLogText in der App macht daraus „Verpasster Anruf“ …);
+    /// Gruppenanrufe mit „:g“ dahinter.
+    public var chatText: String { "call:\(status.rawValue):\(video ? 1 : 0):\(durationSec)" + (groupCall ? ":g" : "") }
 
     /// Aus dem Text eines Chat-Eintrags (nil = kein Anruf).
-    public static func parse(chatText text: String) -> (status: CallStatus, video: Bool, durationSec: Int)? {
+    public static func parse(chatText text: String) -> (status: CallStatus, video: Bool, durationSec: Int, group: Bool)? {
         guard text.hasPrefix("call:") else { return nil }
         let parts = text.dropFirst(5).split(separator: ":")
-        guard parts.count == 3, let s = Int(parts[0]).flatMap(CallStatus.init), let d = Int(parts[2]) else { return nil }
-        return (s, parts[1] == "1", d)
+        guard parts.count == 3 || (parts.count == 4 && parts[3] == "g"), let s = Int(parts[0]).flatMap(CallStatus.init), let d = Int(parts[2]) else { return nil }
+        return (s, parts[1] == "1", d, parts.count == 4)
     }
 }
 
@@ -75,7 +79,14 @@ extension Store {
               updated_at INTEGER NOT NULL, ended INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, PRIMARY KEY(id, sender))
             """,
         ]),
+        ("calls-2", [
+            // Aus der Anrufliste gelöschte Anrufe (call_deletions der App): ID → seit wann; „*“ = ganze Liste bis zu diesem Beginn.
+            "CREATE TABLE IF NOT EXISTS call_deletions(id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+        ]),
     ]
+
+    /// „Anrufliste löschen“ in call_deletions (CallDeletionEntity.ALL).
+    static let allCallsDeleted = "*"
 
     // ---------------------------------------------------------------- Anrufliste
 
@@ -92,6 +103,8 @@ extension Store {
                 result.startedAt = existing.startedAt
                 result.video = existing.video || new.video
             }
+            // Aus der Anrufliste gelöscht: dort nicht wieder (der Hinweis im Chat bleibt wie sonst).
+            if callDeleted(result.id, startedAt: result.startedAt) { return result }
             try db.execute("""
                 INSERT OR REPLACE INTO calls(id, peer, outgoing, started_at, duration, status, video, group_id, seen)
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -119,9 +132,38 @@ extension Store {
         try? db.execute("UPDATE calls SET seen = 1 WHERE seen = 0")
     }
 
+    /// Anrufe aus der Anrufliste löschen und merken, damit sie weder ein verspätetes Ereignis noch der Verlauf einer Bridge
+    /// zurückbringt (ChatRepository.deleteCalls). Die Hinweise in den Chats bleiben.
     public func deleteCalls(_ ids: [String]) {
-        for id in ids { try? db.execute("DELETE FROM calls WHERE id = ?", [.text(id)]) }
+        let now = Store.now()
+        try? db.transaction {
+            for id in Set(ids) where !id.isEmpty && id.count <= Store.maxCallId {
+                try db.execute("DELETE FROM calls WHERE id = ?", [.text(id)])
+                try db.execute("INSERT OR REPLACE INTO call_deletions(id, at) VALUES(?, ?)", [.text(id), .int(now)])
+            }
+        }
     }
+
+    /// „Anrufliste löschen“: alle bis zum Beginn des jüngsten Eintrags (ein gerade laufender Anruf kommt danach wie sonst).
+    public func clearCalls() {
+        try? db.transaction {
+            guard let upTo = try db.query("SELECT MAX(started_at) AS m FROM calls").first?.int("m"), upTo > 0 else { return }
+            try db.execute("DELETE FROM calls WHERE started_at <= ?", [.int(upTo)])
+            try db.execute("""
+                INSERT INTO call_deletions(id, at) VALUES(?, ?)
+                ON CONFLICT(id) DO UPDATE SET at = MAX(at, excluded.at)
+                """, [.text(Store.allCallsDeleted), .int(upTo)])
+        }
+    }
+
+    /// Aus der Anrufliste gelöscht (OwnCalls.deleted)? Einzeln bzw. mit der ganzen Liste, die bis [startedAt] reichte.
+    public func callDeleted(_ id: String, startedAt: Int64) -> Bool {
+        let rows = (try? db.query("SELECT id, at FROM call_deletions WHERE id IN (?, ?)", [.text(id), .text(Store.allCallsDeleted)])) ?? []
+        return rows.contains { r in r.text("id") == id || (r.text("id") == Store.allCallsDeleted && startedAt <= r.int("at")) }
+    }
+
+    /// Längste Anruf-ID (auch Netz-Anrufe), die [deleteCalls] annimmt.
+    static let maxCallId = 512
 
     static func callEntry(_ r: SQLiteDatabase.Row) -> CallLogEntry {
         CallLogEntry(id: r.text("id") ?? "", peerKey: r.text("peer") ?? "", outgoing: r.bool("outgoing"), startedAt: r.int("started_at"),

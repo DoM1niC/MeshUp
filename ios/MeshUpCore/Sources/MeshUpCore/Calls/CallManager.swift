@@ -1,18 +1,26 @@
 import Foundation
 import os
 
-/// Anrufe mit einer Person (call/CallManager.kt, 1:1): Signale (Frame 0x40), Klingeln, Annehmen, Ablehnen, Besetzt, Auflegen,
-/// Fristen, Wecken per Push, neue Wege nach einem Abriss (RESUME), Wechsel zu Video (VIDEO_REQUEST …) und die Anrufliste.
-/// Ton und Bild laufen über [media] am Actor vorbei. Plattform (CallKit, Mikrofon, Kamera) bleibt in der App – sie beobachtet
-/// den Stand ([setObserver]) und meldet Entscheidungen zurück.
+/// Anrufe (call/CallManager.kt): Signale (Frame 0x40), Klingeln, Annehmen, Ablehnen, Besetzt, Auflegen, Fristen, Wecken per
+/// Push, neue Wege nach einem Abriss (RESUME), Wechsel zu Video (VIDEO_REQUEST …) und die Anrufliste. Ton und Bild laufen über
+/// [media] am Actor vorbei. Plattform (CallKit, Mikrofon, Kamera) bleibt in der App – sie beobachtet den Stand ([setObserver])
+/// und meldet Entscheidungen zurück.
 ///
-/// Gruppenanrufe: Signale mit groupId (INVITE, JOIN, PRESENT, LEAVE) werden hier noch übergangen – wie bei einer älteren
-/// App-Version. Der Stand trägt [CallState.groupId], Medien und Anrufliste kennen die Gruppe schon.
+/// - **1:1:** Es klingelt auf jedem verbundenen Gerät des Kontos, das Mehrgeräte-Anrufe versteht (Hello.FEATURE_DEVICE_CALLS),
+///   und immer auf dem Konto selbst; das erste ACCEPT gewinnt, die anderen bekommen END „anderswo angenommen“. Signale von
+///   Zweitgeräten gelten für ihr Konto (Geräteliste).
+/// - **Gruppen** (CallManager+Group.swift): INVITE, JOIN, PRESENT, LEAVE mit groupId; jeder schickt Ton und Bild an jeden.
+/// - **Netz-Anrufe** über die eigene Bridge (FEATURE_NET_CALLS): Die Bridge ist das Gerät der Gegenseite, jedes Signal trägt
+///   den Netz-Chat (CallSignal.net). Den Verlauf schreibt nur die Bridge (NetCall-Ereignisse, Messenger+NetCalls).
+///
+/// Der iOS-Client ist immer das einzige Gerät seines Kontos: DEVICE_STATE (Abgleich eigener Geräte) gibt es hier nicht.
 public actor CallManager {
     // Fristen der App (CallManager.kt).
     static let ringTimeout: TimeInterval = 45
     static let incomingRingTimeout: TimeInterval = 47
     static let wakeTimeout: TimeInterval = 25
+    /// Netz-Anruf: so lange auf die Verbindung zur Bridge warten (NET_LINK_TIMEOUT_MS).
+    static let netLinkTimeout: TimeInterval = 10
     static let reconnectToneAfter: TimeInterval = 2
     static let reconnectToneInterval: TimeInterval = 2.5
     static let reconnectGrace: TimeInterval = 45
@@ -25,34 +33,40 @@ public actor CallManager {
     static let videoRequestTimeout: TimeInterval = 30
     static let videoReceivedSlack: TimeInterval = 5
     static let videoNoticeShown: TimeInterval = 4
+    /// Unbekannte Einzelheit eines gescheiterten Netz-Anrufs: höchstens so lang in der Anzeige.
+    static let maxErrorDetail = 40
+    /// Hello.FEATURE_DEVICE_CALLS.
+    static let featureDeviceCalls = 8
 
     public nonisolated let media: CallMedia
-    private let engine: MeshEngine
-    private let relay: RelayTransport
-    private let myKey: String
-    private weak var host: Messenger?
-    private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Call")
+    let engine: MeshEngine
+    let relay: RelayTransport
+    let myKey: String
+    weak var host: Messenger?
+    let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Call")
 
-    public private(set) var state: CallState?
+    public internal(set) var state: CallState?
     private var observer: (@Sendable (CallState?) -> Void)?
-    private var events: (@Sendable (CallEvent) -> Void)?
+    var events: (@Sendable (CallEvent) -> Void)?
     /// Läuft ein Anruf (auch klingelnd)? Für das Funkgerät (Messenger+Calls).
     private var activeHook: (@Sendable (Bool) -> Void)?
 
-    /// Gerät der Gegenseite, sobald feststeht, wer spricht (eingehend: der Anrufer; ausgehend: wer angenommen hat).
-    private var peerDevice: String?
+    /// Gerät der Gegenseite, sobald feststeht, wer spricht (eingehend: der Anrufer; ausgehend: wer angenommen hat; Netz: die Bridge).
+    var peerDevice: String?
     /// Ausgehend, bevor jemand angenommen hat: angeklingelte bzw. geweckte Geräte.
-    private var offered = Set<String>()
-    private var waking = Set<String>()
+    var offered = Set<String>()
+    var waking = Set<String>()
     /// Zuletzt beendete Anrufe (höchstens 16) – kommt danach noch etwas, legt die Gegenseite auch auf.
-    private var ended = [(String, CallStatus)]()
+    var ended = [(String, CallStatus)]()
+    /// Eben beendete Netz-Anrufe (höchstens 16): späte Signale an die Bridge tragen weiter den Netz-Chat.
+    var endedNet = [(String, NetCallInfo)]()
     /// Zuletzt gesehene Verbindung je Gerät (nil = keine) – „noch nie gesehen“ heißt: kein Eintrag.
-    private var linkIds = [String: ObjectIdentifier?]()
-    private var linked = Set<String>()
+    var linkIds = [String: ObjectIdentifier?]()
+    var linked = Set<String>()
     private var watchSince = Date()
 
-    private var timeoutTask: Task<Void, Never>?
-    private var reconnectTask: Task<Void, Never>?
+    var timeoutTask: Task<Void, Never>?
+    var reconnectTask: Task<Void, Never>?
     private var watchTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
     private var videoRequestTask: Task<Void, Never>?
@@ -61,10 +75,33 @@ public actor CallManager {
     private var videoAsked = false
     private var videoExpired = false
     private var videoAccepted = false
-    private var cameraAnnounced: Bool?
+    var cameraAnnounced: Bool?
     private var uiVisible = false
     private var cameraPermitted = true
     private var videoQuality = VideoProfile.medium
+
+    // Gruppenanruf (CallManager+Group.swift).
+    var roster: GroupRoster?
+    var groupMembers = Set<String>()
+    var invitesSent = Set<String>()
+    var woken = Set<String>()
+    /// Je Konto die Geräte, mit denen es im Anruf ist (ein Gerät je Konto tritt bei).
+    var groupDevices = [String: Set<String>]()
+    var myInvites = Set<String>()
+    var reinvites = Set<String>()
+    var groupTask: Task<Void, Never>?
+    var groupTicks = 0
+    var names = [String: String]()
+    var cameras = [String: Bool]()
+    var upgraders = Set<String>()
+    var heldPeers = Set<String>()
+    var audioAccounts = Set<String>()
+    /// Gruppenanrufe, die ich verlassen habe (höchstens 16) – lädt mich jemand ohne „again“ ein, antworte ich mit LEAVE.
+    var leftGroupCalls = [String]()
+    var ongoing = [String: OngoingGroupCall]()
+    var ongoingObserver: (@Sendable ([String: OngoingGroupCall]) -> Void)?
+    var ongoingTask: Task<Void, Never>?
+    var groupToneTask: Task<Void, Never>?
 
     init(engine: MeshEngine, relay: RelayTransport, myKey: String) {
         self.engine = engine
@@ -76,8 +113,8 @@ public actor CallManager {
     func attach(_ host: Messenger) {
         self.host = host
         let media = self.media
-        media.onVideoSignal = { [weak self] type in
-            Task { await self?.sendVideoSignal(type) }
+        media.onVideoSignal = { [weak self] key, type in
+            Task { await self?.sendVideoSignal(key, type) }
         }
     }
 
@@ -91,53 +128,135 @@ public actor CallManager {
 
     func setActiveHook(_ f: @escaping @Sendable (Bool) -> Void) { activeHook = f }
 
+    /// Die Bridge hat einen Anruf im Netz gemeldet (Messenger+NetCalls): Anrufliste neu, bei [notify] als verpasst melden (Name
+    /// des Chats), mit [cleared] ist ein verpasster doch angenommen worden.
+    nonisolated func netCallLogged(_ entry: CallLogEntry, notify: String?, cleared: Bool) {
+        Task { await self.emitNetCall(entry, notify: notify, cleared: cleared) }
+    }
+
+    private func emitNetCall(_ entry: CallLogEntry, notify: String?, cleared: Bool) {
+        events?(.logChanged)
+        if let notify { events?(.missed(entry, name: notify)) }
+        if cleared { events?(.missedCleared(chat: entry.groupId ?? entry.peerKey)) }
+    }
+
+    // ---------------------------------------------------------------- Mehrgeräte (Geräte anderer Konten)
+
+    /// Konto hinter [device] (Geräteliste); sonst das Gerät selbst.
+    func accountOf(_ device: String) async -> String {
+        await host?.callAccount(device) ?? device
+    }
+
+    /// Versteht [device] Mehrgeräte-Anrufe (Hello.FEATURE_DEVICE_CALLS)?
+    func supportsDeviceCalls(_ device: String) async -> Bool {
+        (await host?.peerFeatures(device) ?? 0) & CallManager.featureDeviceCalls != 0
+    }
+
+    /// Verbundene Geräte von [account], auf denen ein Anruf klingeln darf: das Konto selbst und Zweitgeräte, die es verstehen.
+    private func ringTargets(_ account: String) async -> [String] {
+        var out = [String]()
+        for d in await host?.callDevices(account) ?? [account] where await engine.hasLink(d) {
+            if d == account {
+                out.append(d)
+            } else if await supportsDeviceCalls(d) {
+                out.append(d)
+            }
+        }
+        return out
+    }
+
     // ---------------------------------------------------------------- Bedienung
 
     /// Anruf an [peer] beginnen (ohne Verbindung: wecken und bis zu 25 s warten). Liefert die Anruf-ID.
     public func startCall(_ peer: String, video: Bool = false) async throws -> String {
         guard state == nil else { throw CallStartError.alreadyInCall }
-        guard peer != myKey, peer.isMeshKey, let host else { throw CallStartError.notAllowed }
+        guard let host, peer != myKey else { throw CallStartError.notAllowed }
+        // Kontakte in einem anderen Netz ruft man über ihren Netz-Chat an (startNetCall).
+        if peer.isNetChat { return try await startNetCall(peer, video: video) }
+        guard peer.isMeshKey else { throw CallStartError.notAllowed }
+        // Die Bridge selbst ist kein Gesprächspartner – das Gateway lehnte ab, ohne dass es je klingelt.
+        if await host.isCallBridge(peer) { throw CallStartError.bridgeContact }
         guard await !host.callBlocked(peer) else { throw CallStartError.notAllowed }
-        let online = await engine.hasLink(peer)
+        let online = await ringTargets(peer)
         let push = await host.callPushEndpoint(peer)
         let relayUp = await !relay.connectedNodes.isEmpty
-        guard online || push != nil || relayUp else { throw CallStartError.unreachable }
+        guard !online.isEmpty || push != nil || relayUp else { throw CallStartError.unreachable }
         guard state == nil else { throw CallStartError.alreadyInCall }
         let callId = UUID().uuidString.lowercased()
-        media.reset()
-        peerDevice = nil
-        offered = []
-        waking = online ? [] : [peer]
-        videoAsked = false
-        videoExpired = false
-        videoAccepted = false
-        cameraAnnounced = nil
+        resetCall()
+        waking = online.contains(peer) ? [] : [peer]
         var s = CallState(callId: callId, peerKey: peer, name: await host.callName(peer), outgoing: true, phase: .calling, startedAt: Store.now())
-        s.transport = await engine.transport(to: peer)
+        s.transport = await engine.transport(to: online.first ?? peer)
         s.video = video
         s.cameraOn = video
         state = s
         startWatch()
         await changed()
-        log.info("Anruf \(callId.prefix(8), privacy: .public) an \(peer.prefix(8), privacy: .public)\(video ? " (Video)" : "", privacy: .public)")
-        if online { await offerTo(callId, peer) }
+        log.info("Anruf \(callId.prefix(8), privacy: .public) an \(peer.prefix(8), privacy: .public)\(video ? " (Video)" : "", privacy: .public)\(online.count > 1 ? " auf \(online.count) Geräten" : "", privacy: .public)")
+        for d in online { await offerTo(callId, d) }
         if offered.isEmpty {
             // Erst klingeln, sobald das geweckte Gerät verbunden ist (linksChanged).
             timeoutTask = after(CallManager.wakeTimeout) { m in await m.wakeExpired(callId) }
         }
-        if !online, let push { Task.detached { await CallWake.post(push) } }
+        if !online.contains(peer), let push { Task.detached { await CallWake.post(push) } }
+        return callId
+    }
+
+    /// Sprachanruf (bzw. Videoanruf, wo der Chat es anbietet) an den Kontakt des Netz-Chats [chat] über die eigene Bridge.
+    /// Steht die Verbindung zur Bridge noch nicht, wird sie angefragt; kommt sie nicht binnen 10 s, endet der Anruf.
+    public func startNetCall(_ chat: String, video: Bool = false) async throws -> String {
+        guard state == nil else { throw CallStartError.alreadyInCall }
+        guard let host else { throw CallStartError.notAllowed }
+        guard let target = await host.netCallTarget(chat) else { throw CallStartError.netNotCallable(label: await host.netCallLabel(chat)) }
+        guard state == nil else { throw CallStartError.alreadyInCall }
+        let callId = UUID().uuidString.lowercased()
+        resetCall()
+        let bridge = target.bridgeKey
+        var s = CallState(callId: callId, peerKey: target.peer, name: target.title, outgoing: true, phase: .calling, startedAt: Store.now())
+        s.transport = await engine.transport(to: bridge)
+        s.video = video && target.video
+        s.cameraOn = s.video
+        s.chatId = chat
+        s.net = NetCallInfo(bridgeKey: bridge, remoteChatId: target.remoteChatId, network: target.network, label: target.label,
+                            login: target.login, video: target.video)
+        state = s
+        startWatch()
+        await changed()
+        log.info("Anruf \(callId.prefix(8), privacy: .public) über die Bridge \(bridge.prefix(8), privacy: .public) (\(target.network ?? "?", privacy: .public))")
+        if await engine.hasLink(bridge) { await offerTo(callId, bridge) }
+        if offered.isEmpty {
+            // Erst die Verbindung zur Bridge (Tunnel über den Mesh-Node); das OFFER folgt, sobald sie steht.
+            waking.insert(bridge)
+            await refreshCallPeers()
+            timeoutTask = after(CallManager.netLinkTimeout) { m in
+                guard await m.state?.callId == callId, await m.offered.isEmpty else { return }
+                await m.finish(.failed, .bridgeUnreachable)
+            }
+        }
         return callId
     }
 
     public func accept() async {
-        guard let s = state, s.phase == .incoming, let device = peerDevice else { return }
+        guard let s = state, s.phase == .incoming else { return }
+        if s.group {
+            await acceptGroup(s)
+            return
+        }
+        guard let device = peerDevice else { return }
         await send(device, CallSignal(callId: s.callId, type: CallSignal.accept, video: s.video, upgrade: true))
         await connect()
     }
 
     public func decline() async {
         guard let s = state, s.phase == .incoming else { return }
-        await send(peerDevice ?? s.peerKey, CallSignal(callId: s.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined))
+        if s.group {
+            let reject = CallSignal(callId: s.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined, groupId: s.groupId)
+            var devices = Set<String>()
+            for account in [s.peerKey] + Array(roster?.audioTargets() ?? []) { devices.formUnion(devicesFor(account)) }
+            for d in devices { await send(d, reject) }
+        } else {
+            await send(peerDevice ?? s.peerKey, CallSignal(callId: s.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined))
+        }
         await finish(.declined, .declined)
     }
 
@@ -149,11 +268,15 @@ public actor CallManager {
         case .ended:
             break
         default:
-            let end = CallSignal(callId: s.callId, type: CallSignal.end)
-            if let peerDevice {
-                await send(peerDevice, end)
+            if s.group {
+                await sendToGroup(CallSignal(callId: s.callId, type: CallSignal.leave, groupId: s.groupId), everyone: true)
             } else {
-                for d in offered { await send(d, end) }
+                let end = CallSignal(callId: s.callId, type: CallSignal.end)
+                if let peerDevice {
+                    await send(peerDevice, end)
+                } else {
+                    for d in offered { await send(d, end) }
+                }
             }
             await finish(s.connectedAt != nil ? .completed : .missed, .ended, closeAfter: CallManager.ownHangUpClose)
         }
@@ -165,14 +288,15 @@ public actor CallManager {
         await update { $0.muted = muted }
     }
 
-    /// Gehalten (CallKit: ein anderes Gespräch läuft) bzw. fortgesetzt – die Gegenseite erfährt es per HOLD/UNHOLD.
+    /// Gehalten (CallKit: ein anderes Gespräch läuft) bzw. fortgesetzt – die anderen erfahren es per HOLD/UNHOLD (nicht die
+    /// Bridge: im Netz gibt es das nicht).
     public func setHeld(_ held: Bool) async {
         guard let s = state, s.held != held, s.phase != .ended else { return }
         log.info("Anruf \(s.callId.prefix(8), privacy: .public) \(held ? "gehalten" : "fortgesetzt", privacy: .public)")
         media.setHeld(held)
         await update { $0.held = held }
-        if s.connectedAt != nil, let device = peerDevice {
-            await send(device, CallSignal(callId: s.callId, type: held ? CallSignal.hold : CallSignal.unhold))
+        if s.connectedAt != nil, s.net == nil {
+            await sendToPeers(s, CallSignal(callId: s.callId, type: held ? CallSignal.hold : CallSignal.unhold, groupId: s.groupId))
         }
     }
 
@@ -205,19 +329,23 @@ public actor CallManager {
         if !permitted, state?.cameraOn == true { await update { $0.cameraOn = false } } else { await updateMedia() }
     }
 
-    /// Videoqualität (VideoProfile.low/medium/high).
+    /// Videoqualität (VideoProfile.low/medium/high) – 1:1, in Gruppen (dort kleiner) und über die Bridge.
     public func setVideoQuality(_ quality: Int) async {
-        videoQuality = quality
+        videoQuality = VideoProfile.index(quality)
         await updateMedia()
     }
 
     // ---------------------------------------------------------------- Wechsel zu Video (CallUpgrade)
 
-    /// „Video“ im Sprachanruf: Anfrage an das Gegenüber; fragt es selbst gerade, ist es eine Annahme. false = geht gerade nicht.
+    /// „Video“ im Sprachanruf: 1:1 die Anfrage an das Gegenüber (fragt es selbst gerade, ist es eine Annahme), im Gruppenanruf
+    /// die eigene Kamera an – das macht ohne Rückfrage einen Gruppen-Videoanruf daraus. false = geht gerade nicht.
     @discardableResult
     public func requestVideo() async -> Bool {
         guard let s = state else { return false }
         switch s.videoSwitch {
+        case .camera:
+            await switchGroupToVideo(camera: true)
+            return true
         case .request:
             guard let device = peerDevice, await send(device, CallSignal(callId: s.callId, type: CallSignal.videoRequest)) else { return false }
             videoAsked = true
@@ -378,8 +506,12 @@ public actor CallManager {
     }
 
     private func handleSignal(_ device: String, _ signal: CallSignal) async {
-        // Mehrgeräte und Gruppenanrufe kennt der iOS-Client noch nicht: übergehen wie eine ältere Version.
-        if signal.type == CallSignal.deviceState || signal.isGroup { return }
+        // Eigene weitere Geräte hat der iOS-Client nicht: DEVICE_STATE gilt nur zwischen eigenen Geräten.
+        if signal.type == CallSignal.deviceState { return }
+        if signal.isGroup {
+            await handleGroupSignal(device, signal)
+            return
+        }
         let s = state
         let matches = s?.callId == signal.callId
         switch signal.type {
@@ -398,8 +530,18 @@ public actor CallManager {
                 await onAccepted(remoteVideo: signal.video, upgrade: signal.upgrade)
             }
         case CallSignal.reject:
-            guard matches, fromPeer(device) else { return }
+            guard let s, matches, fromPeer(device) else { return }
+            // Netz-Anruf: Die Bridge (bzw. das Gateway) sagt, warum es nicht ging.
+            if let n = netEnd(s, signal) { return await finish(n.status, n.end, elsewhere: n.elsewhere) }
             let busy = signal.reason == CallSignal.reasonBusy
+            // Mehrgeräte: Ablehnen auf einem Gerät beendet den Anruf überall; besetzt ist dann das ganze Konto.
+            if s.outgoing && peerDevice == nil {
+                for d in offered where d != device {
+                    await send(d, CallSignal(callId: s.callId, type: CallSignal.end, reason: busy ? CallSignal.reasonBusy : CallSignal.reasonDeclinedElsewhere))
+                }
+                offered = []
+                waking = []
+            }
             await finish(.declined, busy ? .busy : .declined)
         case CallSignal.end:
             guard let s, matches, fromPeer(device) else { return }
@@ -413,7 +555,7 @@ public actor CallManager {
             }
         case CallSignal.videoOff:
             if let s, matches, s.video, fromPeer(device) {
-                media.remoteVideoStopped()
+                media.remoteVideoStopped(s.peerKey)
                 await update {
                     $0.remoteCameraOn = false
                     $0.remotePaused = signal.reason == CallSignal.reasonPaused
@@ -436,17 +578,26 @@ public actor CallManager {
         }
     }
 
-    private func fromPeer(_ device: String) -> Bool { device == peerDevice || (peerDevice == nil && offered.contains(device)) }
+    func fromPeer(_ device: String) -> Bool { device == peerDevice || (peerDevice == nil && offered.contains(device)) }
 
     private func onOffer(_ device: String, _ signal: CallSignal, _ s: CallState?) async {
         guard let host else { return }
-        // Netz-Anrufe gibt es nur von einer gekoppelten Bridge – „besetzt“ nimmt nur dieses Gerät heraus.
-        if signal.net != nil {
-            await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy, net: signal.net))
+        let bridge = await host.isCallBridge(device)
+        // Von einer Bridge kommt ein Anruf nur mit Bezug auf einen Netz-Chat …
+        if bridge && signal.net == nil {
+            await engine.sendFrame(to: device, CallFrame.signal,
+                                   CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined).encode())
             return
         }
-        // Blockiert: still übergehen.
-        if await host.callBlocked(device) { return }
+        // … und einen Netz-Anruf gibt es nur von einer gekoppelten Bridge – „besetzt“ nimmt nur dieses Gerät heraus.
+        if !bridge && signal.net != nil {
+            await engine.sendFrame(to: device, CallFrame.signal, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy,
+                                                                             net: signal.net).encode())
+            return
+        }
+        let account = bridge ? device : await accountOf(device)
+        // Blockiert: still übergehen (es klingelt beim Anrufer weiter, ohne dass er erfährt, ob wir erreichbar sind).
+        if !bridge, await host.callBlocked(account) { return }
         if endedStatus(signal.callId) != nil || (s?.callId == signal.callId && s?.phase == .ended) {
             await replyEnded(device, signal.callId)
             return
@@ -454,22 +605,25 @@ public actor CallManager {
         if let s {
             // Dasselbe Angebot noch einmal (neue Verbindung): nichts zu tun. Ein anderes: besetzt, und es zählt als verpasst.
             if s.callId != signal.callId {
-                await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy))
-                await logMissed(device, signal.callId, video: signal.video)
+                if bridge {
+                    await engine.sendFrame(to: device, CallFrame.signal, CallSignal(callId: signal.callId, type: CallSignal.reject,
+                                                                                     reason: CallSignal.reasonBusy, net: netReply(signal)).encode())
+                } else {
+                    await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy))
+                    await logMissed(account, signal.callId, video: signal.video)
+                }
             }
             return
         }
-        let name = await host.callName(device)
+        if bridge {
+            await onNetOffer(device, signal)
+            return
+        }
+        let name = await host.callName(account)
         guard state == nil else { return }
-        media.reset()
+        resetCall()
         peerDevice = device
-        offered = []
-        waking = []
-        videoAsked = false
-        videoExpired = false
-        videoAccepted = false
-        cameraAnnounced = nil
-        var n = CallState(callId: signal.callId, peerKey: device, name: name, outgoing: false, phase: .incoming, startedAt: Store.now())
+        var n = CallState(callId: signal.callId, peerKey: account, name: name, outgoing: false, phase: .incoming, startedAt: Store.now())
         n.transport = await engine.transport(to: device)
         n.video = signal.video
         n.cameraOn = signal.video
@@ -486,8 +640,62 @@ public actor CallManager {
         }
     }
 
+    /// Bezug für eine Antwort auf das Angebot [signal] der Bridge: derselbe Netz-Chat (fürs Routing im Gateway).
+    private func netReply(_ signal: CallSignal) -> NetCallRef? {
+        signal.net.map { NetCallRef(chatId: $0.chatId, callId: $0.callId) }
+    }
+
+    /// Eingehender Anruf aus einem Netz: Die Bridge [device] ruft im Namen eines Kontakts an ([CallSignal.net]). Ohne call.v2
+    /// der Bridge, für Gruppenanrufe und in Chats, die keine Einzelchats sind, klingelt es hier nicht: „besetzt“ nimmt nur
+    /// dieses Gerät heraus.
+    private func onNetOffer(_ device: String, _ signal: CallSignal) async {
+        guard let ref = signal.net, let host else { return }
+        let busy = CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy, net: netReply(signal)).encode()
+        if await !host.bridgeCallsMedia(device) || ref.group || ref.chatId.isEmpty {
+            await engine.sendFrame(to: device, CallFrame.signal, busy)
+            return
+        }
+        let chatId = NetIds.chat(device, ref.chatId)
+        let chat = await host.netChat(chatId)
+        if let chat, !chat.kind.isEmpty, !chat.isDirect {
+            await engine.sendFrame(to: device, CallFrame.signal, busy)
+            return
+        }
+        let network = chat?.network ?? ref.network
+        let label = await host.netNetworkLabel(device, network)
+        let peer = chat?.peer ?? ref.sender.map { NetIds.ghost(device, network ?? "net", $0) } ?? chatId
+        let name = chat?.title.nilIfEmpty ?? ref.name?.nilIfEmpty ?? label
+        let videoCallable = await host.netChatVideoCallable(chatId)
+        guard state == nil else {
+            if state?.callId != signal.callId { await engine.sendFrame(to: device, CallFrame.signal, busy) }
+            return
+        }
+        resetCall()
+        peerDevice = device
+        var n = CallState(callId: signal.callId, peerKey: peer, name: name, outgoing: false, phase: .incoming, startedAt: Store.now())
+        n.transport = await engine.transport(to: device)
+        n.video = signal.video
+        n.cameraOn = signal.video
+        n.remoteCameraOn = signal.video
+        n.peerUpgrade = signal.upgrade
+        n.chatId = chatId
+        n.net = NetCallInfo(bridgeKey: device, remoteChatId: ref.chatId, network: network, label: label, login: ref.login ?? chat?.login,
+                            video: videoCallable)
+        state = n
+        startWatch()
+        await changed()
+        await send(device, CallSignal(callId: signal.callId, type: CallSignal.ringing))
+        let callId = signal.callId
+        timeoutTask = after(CallManager.incomingRingTimeout) { m in
+            if await m.state?.callId == callId, await m.state?.phase == .incoming { await m.finish(.missed, .missed) }
+        }
+        log.info("Anruf \(signal.callId.prefix(8), privacy: .public) aus \(network ?? "?", privacy: .public) über die Bridge \(device.prefix(8), privacy: .public)")
+    }
+
     private func onEnd(_ device: String, _ signal: CallSignal, _ s: CallState) async {
+        if let n = netEnd(s, signal) { return await finish(n.status, n.end, elsewhere: n.elsewhere) }
         if s.outgoing && peerDevice == nil && offered.count > 1 {
+            // Mehrgeräte: Ein angeklingeltes Gerät ist raus – auf den anderen klingelt es weiter.
             offered.remove(device)
             await refreshCallPeers()
             return
@@ -501,6 +709,22 @@ public actor CallManager {
             }
         }
         await finish(s.connectedAt != nil ? .completed : .missed, .ended)
+    }
+
+    /// REJECT bzw. END der Bridge mit einem Grund, den es nur im Netz gibt; nil = wie bei jedem Anruf.
+    private func netEnd(_ s: CallState, _ signal: CallSignal) -> (status: CallStatus, end: CallEnd, elsewhere: Bool)? {
+        guard s.net != nil else { return nil }
+        let onPhone = signal.type == CallSignal.end && !s.outgoing && signal.net?.where == "phone"
+        switch signal.reason {
+        case CallSignal.reasonNetFailed:
+            let error = signal.net?.error.flatMap { $0.isEmpty || $0 == "failed" ? nil : String($0.prefix(CallManager.maxErrorDetail)) }
+            return (.failed, .netFailed(error), false)
+        case CallSignal.reasonNetUnavailable: return (.failed, .netUnavailable, false)
+        case CallSignal.reasonNoAnswer: return (.missed, .noAnswer, false)
+        case CallSignal.reasonElsewhere: return onPhone ? (.completed, .answeredOnPhone, true) : nil
+        case CallSignal.reasonDeclinedElsewhere: return onPhone ? (.declined, .declinedOnPhone, false) : nil
+        default: return nil
+        }
     }
 
     private func onResume(_ device: String, _ signal: CallSignal) async {
@@ -527,14 +751,20 @@ public actor CallManager {
         }
     }
 
-    private func replyEnded(_ device: String, _ callId: String) async {
+    func replyEnded(_ device: String, _ callId: String) async {
         let declined = endedStatus(callId) == .declined
         await send(device, declined
             ? CallSignal(callId: callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined)
             : CallSignal(callId: callId, type: CallSignal.end))
     }
 
-    private func endedStatus(_ callId: String) -> CallStatus? { ended.last { $0.0 == callId }?.1 }
+    func endedStatus(_ callId: String) -> CallStatus? { ended.last { $0.0 == callId }?.1 }
+
+    func setEnded(_ callId: String, _ status: CallStatus?) {
+        ended.removeAll { $0.0 == callId }
+        if let status { ended.append((callId, status)) }
+        if ended.count > 16 { ended.removeFirst(ended.count - 16) }
+    }
 
     private func answeredBy(_ device: String) async {
         peerDevice = device
@@ -543,6 +773,7 @@ public actor CallManager {
         waking = []
         if let s = state {
             for d in others { await send(d, CallSignal(callId: s.callId, type: CallSignal.end, reason: CallSignal.reasonElsewhere)) }
+            if !others.isEmpty { log.info("Anruf \(s.callId.prefix(8), privacy: .public) auf Gerät \(device.prefix(8), privacy: .public) angenommen – \(others.count) andere verstummen") }
         }
         let transport = await engine.transport(to: device)
         await update { $0.transport = transport }
@@ -552,12 +783,12 @@ public actor CallManager {
         guard let s = state else { return }
         if upgrade { await update { $0.peerUpgrade = true } }
         if s.video && !remoteVideo {
-            // Ältere Version ohne Video: als Sprachanruf weiter.
+            // Ältere Version ohne Video bzw. im Netz nur mit Ton angenommen: als Sprachanruf weiter.
             await update {
                 $0.video = false
                 $0.cameraOn = false
             }
-            events?(.videoUnsupported)
+            events?(s.net != nil ? .netVoiceOnly : .videoUnsupported)
         } else if s.video {
             await update { $0.remoteCameraOn = true }
         }
@@ -579,7 +810,7 @@ public actor CallManager {
             $0.connectedAt = Date()
             $0.transport = transport ?? $0.transport
         }
-        if s.held { await send(device, CallSignal(callId: s.callId, type: CallSignal.hold)) }
+        if s.held && s.net == nil { await send(device, CallSignal(callId: s.callId, type: CallSignal.hold)) }
         log.info("Anruf \(s.callId.prefix(8), privacy: .public) verbunden\(s.video ? " (Video)" : "", privacy: .public)")
     }
 
@@ -590,7 +821,7 @@ public actor CallManager {
 
     /// Ausgehend: Angebot an [device]; das erste setzt die Frist „Keine Antwort“.
     private func offerTo(_ callId: String, _ device: String) async {
-        guard let s = state, s.callId == callId, s.outgoing, peerDevice == nil, s.phase == .calling || s.phase == .ringing,
+        guard let s = state, s.callId == callId, s.outgoing, !s.group, peerDevice == nil, s.phase == .calling || s.phase == .ringing,
               !offered.contains(device) else { return }
         guard await send(device, CallSignal(callId: callId, type: CallSignal.offer, video: s.video, upgrade: true)) else { return }
         guard state?.callId == callId, !offered.contains(device) else { return }
@@ -617,11 +848,17 @@ public actor CallManager {
 
     /// Die Engine meldet neue bzw. weggefallene Verbindungen.
     func linksChanged(_ keys: Set<String>) async {
-        guard state != nil else { return }
+        guard let s = state, s.phase != .ended else { return }
+        // Ausgehend, noch nicht angenommen: Ein Zweitgerät des Angerufenen ist neu verbunden – dort klingelt es auch.
+        if s.outgoing, !s.group, s.net == nil, peerDevice == nil {
+            for key in keys where !offered.contains(key) && key != s.peerKey && key.isMeshKey {
+                if await accountOf(key) == s.peerKey, await supportsDeviceCalls(key) { await offerTo(s.callId, key) }
+            }
+        }
         await checkLinks(ping: false)
     }
 
-    private func startWatch() {
+    func startWatch() {
         watchTask?.cancel()
         linkIds = [:]
         linked = []
@@ -640,20 +877,26 @@ public actor CallManager {
         return true
     }
 
-    /// Wer zum Anruf gehört: das Gerät der Gegenseite bzw. alle angeklingelten und geweckten.
-    private var callPeers: Set<String> {
+    /// Wer zum Anruf gehört: das Gerät der Gegenseite bzw. alle angeklingelten und geweckten; im Gruppenanruf die Geräte aller,
+    /// mit denen etwas läuft.
+    func callPeers() async -> Set<String> {
         guard let s = state, s.phase != .ended else { return [] }
+        if s.group {
+            var out = Set<String>()
+            for account in roster?.watched() ?? [] { out.formUnion(devicesFor(account)) }
+            return out
+        }
         if let peerDevice { return [peerDevice] }
         return offered.union(waking)
     }
 
-    private func refreshCallPeers() async {
-        await relay.setCallPeers(callPeers)
+    func refreshCallPeers() async {
+        await relay.setCallPeers(await callPeers())
     }
 
     /// Verbindungen prüfen (jede Sekunde und bei jeder Änderung): neue, weggefallene und hängende (3 s ohne Lebenszeichen).
     private func checkLinks(ping: Bool) async {
-        for device in callPeers {
+        for device in await callPeers() {
             let best = await engine.bestLink(to: device)
             if best != nil, ping {
                 // Lebenszeichen jede Sekunde; kommt drei Sekunden lang nichts, hängt die Verbindung: schließen, neuer Weg.
@@ -677,15 +920,23 @@ public actor CallManager {
         let online = link != nil
         if online { linked.insert(device) } else { linked.remove(device) }
         if online { watchSince = Date() }
+        if let s = state, s.group {
+            if known { await onGroupLinkChanged(s, device, online: online) }
+            await refreshGroupTargets()
+            return
+        }
         if device == peerDevice { await refreshTarget(device) }
         // Zum ersten Mal gesehen: nur merken – Angebot bzw. Klingeln liefen schon über diese Verbindung (ein geweckter
-        // Angerufener bekommt sein Angebot jetzt).
+        // Angerufener bzw. die Bridge bekommt sein Angebot jetzt).
         if known || (online && waking.contains(device)) { await onPeerLinkChanged(device, online: online) }
     }
 
     private func refreshTarget(_ device: String) async {
+        guard let s = state else { return }
         let best = await engine.bestLink(to: device)
-        media.setTarget(peer: device, link: best?.link)
+        if media.setTarget(peer: device, account: s.peerKey, link: best?.link, kind: best?.kind) && s.connectedAt != nil {
+            media.newPath()
+        }
     }
 
     /// Verbindung zur Gegenseite neu da oder weg (onPeerLinkChanged).
@@ -726,7 +977,7 @@ public actor CallManager {
         }
     }
 
-    private func beep() { events?(.reconnectBeep) }
+    func beep() { events?(.reconnectBeep) }
 
     private func reconnectExpired(_ callId: String, _ device: String) async {
         guard let s = state, s.callId == callId, s.phase != .ended else { return }
@@ -741,7 +992,12 @@ public actor CallManager {
                     ? CallSignal(callId: s.callId, type: CallSignal.offer, video: s.video, upgrade: true)
                     : CallSignal(callId: s.callId, type: CallSignal.resume, reason: CallSignal.stateWaiting, video: s.video, upgrade: true)
                 await send(device, signal)
+            } else if let net = s.net {
+                // Netz-Anruf: Die Verbindung zur Bridge steht (endlich) – jetzt das OFFER.
+                if device == net.bridgeKey { await offerTo(s.callId, device) }
             } else if device == s.peerKey {
+                await offerTo(s.callId, device)
+            } else if await accountOf(device) == s.peerKey, await supportsDeviceCalls(device) {
                 await offerTo(s.callId, device)
             }
             if !offered.isDisjoint(with: linked) {
@@ -765,7 +1021,7 @@ public actor CallManager {
         guard let s = state, let device = peerDevice, s.phase != .ended else { return }
         let st = s.connectedAt != nil ? CallSignal.stateConnected : CallSignal.stateWaiting
         await send(device, CallSignal(callId: s.callId, type: CallSignal.resume, reason: st, video: s.video, upgrade: true))
-        if s.held && s.connectedAt != nil { await send(device, CallSignal(callId: s.callId, type: CallSignal.hold)) }
+        if s.held && s.connectedAt != nil && s.net == nil { await send(device, CallSignal(callId: s.callId, type: CallSignal.hold)) }
         if !s.video && s.videoRequest == .sent { await send(device, CallSignal(callId: s.callId, type: CallSignal.videoRequest)) }
         if s.connectedAt != nil {
             cameraAnnounced = nil
@@ -776,8 +1032,21 @@ public actor CallManager {
 
     // ---------------------------------------------------------------- Ende
 
+    /// Vor einem neuen Anruf: Gerät, Angebote, Video-Wechsel, Gruppenstand und Medien von vorn.
+    func resetCall() {
+        media.reset()
+        peerDevice = nil
+        offered = []
+        waking = []
+        videoAsked = false
+        videoExpired = false
+        videoAccepted = false
+        cameraAnnounced = nil
+        resetGroup()
+    }
+
     /// Anruf beenden: aufräumen, in die Anrufliste, die Anrufansicht zeigt den Grund noch [closeAfter] lang.
-    private func finish(_ status: CallStatus, _ end: CallEnd, elsewhere: Bool = false, closeAfter: TimeInterval = CallManager.endedShown) async {
+    func finish(_ status: CallStatus, _ end: CallEnd, elsewhere: Bool = false, closeAfter: TimeInterval = CallManager.endedShown) async {
         guard var s = state, s.phase != .ended else { return }
         timeoutTask?.cancel()
         timeoutTask = nil
@@ -787,27 +1056,50 @@ public actor CallManager {
         watchTask = nil
         videoRequestTask?.cancel()
         videoRequestTask = nil
+        groupTask?.cancel()
+        groupTask = nil
+        groupToneTask?.cancel()
+        groupToneTask = nil
         clearVideoNotice()
         offered = []
         waking = []
         media.setActive(false)
         media.setVideo(sending: false, receiving: false, profile: nil)
-        media.setTarget(peer: nil, link: nil)
+        media.setTargets([])
+        if s.group && s.phase != .incoming {
+            leftGroupCalls.append(s.callId)
+            if leftGroupCalls.count > 16 { leftGroupCalls.removeFirst(leftGroupCalls.count - 16) }
+        }
         let duration = elsewhere ? 0 : s.connectedAt.map { Int(Date().timeIntervalSince($0)) } ?? 0
         let finalStatus: CallStatus = elsewhere || s.connectedAt != nil ? .completed : status
-        ended.append((s.callId, finalStatus))
-        if ended.count > 16 { ended.removeFirst(ended.count - 16) }
+        setEnded(s.callId, finalStatus)
+        if let net = s.net {
+            endedNet.removeAll { $0.0 == s.callId }
+            endedNet.append((s.callId, net))
+            if endedNet.count > 16 { endedNet.removeFirst(endedNet.count - 16) }
+        }
         log.info("Anruf \(s.callId.prefix(8), privacy: .public) beendet (\(String(describing: end), privacy: .public))")
         s.phase = .ended
         s.end = end
         state = s
         peerDevice = nil
+        roster = nil
+        groupDevices = [:]
+        names = [:]
+        cameras = [:]
+        upgraders = []
+        heldPeers = []
+        audioAccounts = []
         await changed()
-        let entry = CallLogEntry(id: s.callId, peerKey: s.peerKey, outgoing: s.outgoing, startedAt: s.startedAt, durationSec: duration,
-                                 status: finalStatus, video: s.video, groupId: s.groupId)
-        await host?.logCall(entry)
-        events?(.logChanged)
-        if entry.unread { events?(.missed(entry, name: s.name)) }
+        // Netz-Anrufe trägt nur die Bridge in Anrufliste und Chat ein (NetCall mit „here“) – hier weder Eintrag noch Hinweis.
+        if s.net == nil && (s.group || s.peerKey.isMeshKey) {
+            let entry = CallLogEntry(id: s.callId, peerKey: s.peerKey, outgoing: s.outgoing, startedAt: s.startedAt, durationSec: duration,
+                                     status: finalStatus, video: s.video, groupId: s.groupId)
+            // Eingetragen wird, was mehr sagt: Ein Gruppenanruf, in dem ich schon war, wird durch erneutes Klingeln nicht „verpasst“.
+            let logged = await host?.logCall(entry) ?? entry
+            events?(.logChanged)
+            if logged.unread { events?(.missed(logged, name: s.name)) }
+        }
         let callId = s.callId
         closeTask?.cancel()
         closeTask = after(closeAfter) { m in await m.close(callId) }
@@ -820,16 +1112,16 @@ public actor CallManager {
     }
 
     /// Ein Anruf, den es hier nicht gibt (besetzt, später ein anderer): trotzdem als verpasst in die Liste.
-    private func logMissed(_ device: String, _ callId: String, video: Bool) async {
-        let entry = CallLogEntry(id: callId, peerKey: device, outgoing: false, startedAt: Store.now(), durationSec: 0, status: .missed, video: video)
-        await host?.logCall(entry)
+    private func logMissed(_ account: String, _ callId: String, video: Bool) async {
+        let entry = CallLogEntry(id: callId, peerKey: account, outgoing: false, startedAt: Store.now(), durationSec: 0, status: .missed, video: video)
+        let logged = await host?.logCall(entry) ?? entry
         events?(.logChanged)
-        events?(.missed(entry, name: await host?.callName(device) ?? ""))
+        if logged.unread { events?(.missed(logged, name: await host?.callName(account) ?? "")) }
     }
 
     // ---------------------------------------------------------------- Stand, Bild, Senden
 
-    private func update(_ f: (inout CallState) -> Void) async {
+    func update(_ f: (inout CallState) -> Void) async {
         guard var s = state else { return }
         f(&s)
         guard s != state else { return }
@@ -838,40 +1130,79 @@ public actor CallManager {
     }
 
     /// Nach jeder Änderung: App informieren, Anrufverbindungen und Bild anpassen.
-    private func changed() async {
+    func changed() async {
         observer?(state)
         activeHook?(state != nil)
         await refreshCallPeers()
         await updateMedia()
     }
 
-    /// Eigenes Bild an den Stand anpassen (updateVideo): Profil nach Weg, senden nur verbunden mit Kamera und sichtbarem
-    /// Anrufbildschirm; Änderungen erfährt die Gegenseite per VIDEO_ON/VIDEO_OFF.
-    private func updateMedia() async {
+    /// Eigenes Bild an den Stand anpassen (updateVideo): Profil nach Weg (Gruppe: der langsamste), senden nur verbunden mit
+    /// Kamera und sichtbarem Anrufbildschirm; Änderungen erfahren die anderen per VIDEO_ON/VIDEO_OFF.
+    func updateMedia() async {
         guard let s = state else { return }
         let connected = s.phase == .connected
-        let profile = s.video ? VideoProfile.forTransport(s.transport, quality: videoQuality) : nil
+        let profile: VideoProfile?
+        if !s.video {
+            profile = nil
+        } else if s.group {
+            var kinds = [TransportKind?]()
+            for account in audioAccounts {
+                for d in devicesFor(account) { kinds.append(await engine.transport(to: d)) }
+            }
+            profile = VideoProfile.forGroup(kinds, quality: videoQuality)
+        } else if s.net != nil {
+            profile = VideoProfile.forNetCall(s.transport, quality: videoQuality)
+        } else {
+            profile = VideoProfile.forTransport(s.transport, quality: videoQuality)
+        }
         let camera = s.cameraWanted && cameraPermitted
         let sending = connected && profile != nil && !s.held && camera && uiVisible
         media.setVideo(sending: sending, receiving: s.video && (connected || s.phase == .reconnecting), profile: profile)
-        if connected && s.video && cameraAnnounced != sending, let device = peerDevice {
+        if connected && s.video && cameraAnnounced != sending && (s.group || peerDevice != nil) {
             cameraAnnounced = sending
             let reason = s.cameraOn && cameraPermitted ? CallSignal.reasonPaused : CallSignal.reasonCameraOff
-            await send(device, CallSignal(callId: s.callId, type: sending ? CallSignal.videoOn : CallSignal.videoOff, reason: reason))
+            await sendToPeers(s, CallSignal(callId: s.callId, type: sending ? CallSignal.videoOn : CallSignal.videoOff, reason: reason, groupId: s.groupId))
         }
     }
 
-    private func sendVideoSignal(_ type: Int) async {
-        guard let s = state, s.phase == .connected, let device = peerDevice else { return }
-        await send(device, CallSignal(callId: s.callId, type: type))
+    /// VIDEO_ON/VIDEO_OFF, HOLD u. Ä.: im Gruppenanruf an alle, die drin sind, sonst an das Gerät der Gegenseite.
+    func sendToPeers(_ s: CallState, _ signal: CallSignal) async {
+        if s.group {
+            for account in audioAccounts {
+                for d in groupDevices[account] ?? [account] { await send(d, signal) }
+            }
+        } else if let device = peerDevice {
+            await send(device, signal)
+        }
     }
 
+    /// Schlüsselbild bzw. weniger Bitrate für das eigene Bild – an den Teilnehmer, dessen Bild hier ankam.
+    private func sendVideoSignal(_ account: String, _ type: Int) async {
+        guard let s = state, s.phase == .connected else { return }
+        if s.group {
+            await sendToAccount(account, CallSignal(callId: s.callId, type: type, groupId: s.groupId))
+        } else if let device = peerDevice {
+            await send(device, CallSignal(callId: s.callId, type: type))
+        }
+    }
+
+    /// Signal an [device]. In einem Netz-Anruf trägt jedes Signal an die Bridge den Bezug auf den Netz-Chat – auch RINGING,
+    /// ACCEPT, END und RESUME: Das Gateway wählt danach die richtige Bridge.
     @discardableResult
-    private func send(_ device: String, _ signal: CallSignal) async -> Bool {
-        await engine.sendFrame(to: device, CallFrame.signal, signal.encode())
+    func send(_ device: String, _ signal: CallSignal) async -> Bool {
+        var s = signal
+        if s.net == nil, s.groupId == nil, let info = netCallOf(device, s.callId) { s.net = info.ref() }
+        return await engine.sendFrame(to: device, CallFrame.signal, s.encode())
     }
 
-    private func after(_ seconds: TimeInterval, _ body: @escaping @Sendable (CallManager) async -> Void) -> Task<Void, Never> {
+    /// Netz-Anruf [callId] über die Bridge [device] – der laufende oder ein eben beendeter.
+    private func netCallOf(_ device: String, _ callId: String) -> NetCallInfo? {
+        let info = state?.callId == callId ? state?.net : endedNet.last { $0.0 == callId }?.1
+        return info?.bridgeKey == device ? info : nil
+    }
+
+    func after(_ seconds: TimeInterval, _ body: @escaping @Sendable (CallManager) async -> Void) -> Task<Void, Never> {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }

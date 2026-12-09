@@ -49,6 +49,14 @@ public struct VideoProfile: Equatable, Sendable {
         VideoProfile(width: 480, height: 360, fps: 20, bitrate: 400_000, maxPacket: 16 * 1024),
     ]
 
+    /// Anruf in einem anderen Netz über die eigene Bridge: Das Gegenüber sieht das Bild im Vollbild wie von einem Handy, deshalb
+    /// schärfer als im Internet. Der Weg führt über Mesh-Node und Gateway (kleine Fragmente).
+    static let net = [
+        VideoProfile(width: 640, height: 480, fps: 20, bitrate: 600_000, maxPacket: 16 * 1024),
+        VideoProfile(width: 960, height: 720, fps: 24, bitrate: 1_200_000, maxPacket: 16 * 1024),
+        VideoProfile(width: 1280, height: 960, fps: 30, bitrate: 2_000_000, maxPacket: 16 * 1024),
+    ]
+
     /// Eigene Kamera im 1:1-Anruf je Weg; nil = gerade keine Verbindung bzw. Bluetooth (darüber geht kein Bild).
     public static func forTransport(_ kind: TransportKind?, quality: Int = medium) -> VideoProfile? {
         switch kind {
@@ -56,6 +64,16 @@ public struct VideoProfile: Equatable, Sendable {
         case .relay: return internet[index(quality)]
         case .bluetooth, nil: return nil
         }
+    }
+
+    /// Netz-Anruf über eine Bridge: wie im Internet, aber schärfer; über Bluetooth kein Video.
+    public static func forNetCall(_ kind: TransportKind?, quality: Int = medium) -> VideoProfile? {
+        forTransport(kind).map { _ in net[index(quality)] }
+    }
+
+    /// 1:1-Anruf: in MeshUp nach dem Weg, über eine Bridge [forNetCall].
+    public static func forCall(_ kind: TransportKind?, net: Bool, quality: Int = medium) -> VideoProfile? {
+        net ? forNetCall(kind, quality: quality) : forTransport(kind, quality: quality)
     }
 
     /// Ein Encoder für alle Empfänger eines Gruppen-Videoanrufs: Der langsamste Weg bestimmt das Profil. Über Bluetooth geht

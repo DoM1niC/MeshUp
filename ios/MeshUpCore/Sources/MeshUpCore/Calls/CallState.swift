@@ -34,6 +34,17 @@ public enum CallEnd: Sendable, Equatable {
     case answeredElsewhere
     case declinedElsewhere
     case busyElsewhere
+    /// Gruppenanruf: „Niemand hat abgenommen“, „Alle haben aufgelegt“, „Der Gruppenanruf ist schon vorbei“.
+    case nobodyAnswered
+    case everyoneLeft
+    case groupOver
+    /// Netz-Anruf (über die eigene Bridge): fehlgeschlagen (mit Grund aus dem Netz, NetCallRef.error), Anrufe im Netz gerade nicht
+    /// verfügbar, die Bridge nicht erreichbar, am Handy angenommen bzw. abgelehnt.
+    case netFailed(String?)
+    case netUnavailable
+    case bridgeUnreachable
+    case answeredOnPhone
+    case declinedOnPhone
 }
 
 /// Offene Anfrage, zu Video zu wechseln (VideoRequest).
@@ -51,10 +62,72 @@ public enum VideoNotice: Sendable, Equatable {
 
 /// Was „Video“ im laufenden Sprachanruf gerade bedeutet (VideoSwitch, CallUpgrade.option).
 public enum VideoSwitch: Sendable, Equatable {
-    case none, request, waiting, answer, notConnected, oldPeer
+    /// Kein Knopf.
+    case none
+    /// 1:1: Anfrage an das Gegenüber schicken.
+    case request
+    /// Gruppenanruf: Kamera einschalten – macht ohne Rückfrage einen Gruppen-Videoanruf daraus.
+    case camera
+    /// Meine Anfrage läuft; das Gegenüber fragt.
+    case waiting, answer
+    // Gesperrt – der Knopf sagt beim Antippen, warum.
+    case notConnected, oldPeer, netNoVideo, bluetooth, groupTooMany, groupOldPeer
 }
 
-/// Ein Anruf, wie ihn die Oberfläche sieht (CallState der App, 1:1).
+/// Ein anderer Teilnehmer eines Gruppenanrufs (CallParticipant). [camera] = sein Bild kommt, [upgrade] = er versteht den
+/// Wechsel zu Video (JOIN/PRESENT), [held] = er hält den Anruf gerade.
+public struct CallParticipant: Equatable, Sendable, Identifiable {
+    public let key: String
+    public var name: String
+    public var state: PeerState
+    public var camera = false
+    public var upgrade = false
+    public var held = false
+
+    public var id: String { key }
+
+    public init(key: String, name: String, state: PeerState, camera: Bool = false, upgrade: Bool = false, held: Bool = false) {
+        self.key = key
+        self.name = name
+        self.state = state
+        self.camera = camera
+        self.upgrade = upgrade
+        self.held = held
+    }
+}
+
+/// Ein Mitglied der Gruppe eines laufenden Gruppenanrufs – zum (erneuten) Einladen (GroupCallMember).
+public struct GroupCallMember: Equatable, Sendable, Identifiable {
+    public let key: String
+    public let name: String
+    public var id: String { key }
+}
+
+/// Ein laufender Gruppenanruf in einer meiner Gruppen, an dem ich gerade nicht teilnehme – zum Beitreten (OngoingGroupCall).
+public struct OngoingGroupCall: Equatable, Sendable {
+    public let callId: String
+    public let groupId: String
+    public let participants: Set<String>
+    /// Zuletzt gehört (ms seit 1970); ohne Lebenszeichen fällt er nach 75 s heraus.
+    public let seenAt: Int64
+    public let video: Bool
+}
+
+/// Anruf über die eigene Bridge (NetCallInfo): [bridgeKey] ist die Gegenstelle, [remoteChatId] der Chat bei der Bridge,
+/// [label] der Name des Netzes („WhatsApp“), [video] = der Chat bietet Videoanrufe an (caps.call.video).
+public struct NetCallInfo: Equatable, Sendable {
+    public let bridgeKey: String
+    public let remoteChatId: String
+    public let network: String?
+    public let label: String
+    public var login: String?
+    public var video = false
+
+    func ref() -> NetCallRef { NetCallRef(chatId: remoteChatId, login: login, network: network) }
+}
+
+/// Ein Anruf, wie ihn die Oberfläche sieht (CallState der App): 1:1, Gruppe ([groupId], [participants]) oder über die eigene
+/// Bridge ([net]). Im Gruppenanruf ist [peerKey] der Einladende (eingehend) bzw. ich selbst, [name] der Gruppenname.
 public struct CallState: Equatable, Sendable {
     public let callId: String
     /// Gegenüber (Schlüssel).
@@ -85,8 +158,15 @@ public struct CallState: Equatable, Sendable {
     public var held = false
     /// Das Gegenüber hält den Anruf.
     public var remoteHeld = false
-    /// Gruppenanruf: die Gruppe (kommt mit den Gruppen; bis dahin immer nil).
+    /// Gruppenanruf: die Gruppe.
     public var groupId: String?
+    /// Gruppenanruf: die anderen Teilnehmer in der Reihenfolge, in der sie dazukamen.
+    public var participants: [CallParticipant] = []
+    /// Gruppenanruf, eingehend: wer anruft (Name).
+    public var inviter: String?
+    /// Netz-Anruf: Chat hier (x:…) und die Bridge.
+    public var chatId: String?
+    public var net: NetCallInfo?
 
     public init(callId: String, peerKey: String, name: String, outgoing: Bool, phase: CallPhase, startedAt: Int64) {
         self.callId = callId
@@ -97,31 +177,61 @@ public struct CallState: Equatable, Sendable {
         self.startedAt = startedAt
     }
 
-    /// Was „Video“ gerade bedeutet (CallUpgrade.option, 1:1).
+    public var group: Bool { groupId != nil }
+
+    /// Chat des Anrufs: Netz-Chat, Gruppe bzw. das Gegenüber.
+    public var conversationId: String { chatId ?? groupId ?? peerKey }
+
+    /// Kein Bild über Bluetooth – nur Ton.
+    public var videoBlocked: Bool { video && transport == .bluetooth }
+
+    /// Was „Video“ gerade bedeutet (CallUpgrade.option).
     public var videoSwitch: VideoSwitch {
         if video || phase == .incoming || phase == .ended { return .none }
+        if group {
+            // Gruppe: höchstens vier (mit allen, bei denen es noch klingelt), alle im Anruf verstehen den Wechsel.
+            let counted: Set<PeerState> = [.joined, .reconnecting, .connecting, .invited, .ringing]
+            let inCall: Set<PeerState> = [.joined, .reconnecting, .connecting]
+            if phase != .connected { return .notConnected }
+            if participants.filter({ counted.contains($0.state) }).count + 1 > CallLimits.maxGroupVideo { return .groupTooMany }
+            if participants.contains(where: { inCall.contains($0.state) && !$0.upgrade }) { return .groupOldPeer }
+            return .camera
+        }
         switch videoRequest {
         case .sent: return .waiting
         case .received: return .answer
         case nil: break
         }
         if phase != .connected { return .notConnected }
+        if let net, !peerUpgrade || !net.video { return .netNoVideo }
         if !peerUpgrade { return .oldPeer }
+        if transport == .bluetooth { return .bluetooth }
         return .request
     }
 
     /// Soll die eigene Kamera laufen (auch als Vorschau, solange ich frage)? Ob sie darf, weiß die App.
     public var cameraWanted: Bool {
-        (video || videoRequest == .sent) && cameraOn && phase != .ended && phase != .incoming && !held
+        (video || videoRequest == .sent) && cameraOn && phase != .ended && phase != .incoming && !held && !videoBlocked
     }
+}
+
+/// Höchstzahlen der Gruppenanrufe (CallManager.MAX_GROUP_CALL, MAX_GROUP_VIDEO): jeder schickt Ton und Bild an jeden.
+public enum CallLimits {
+    /// Teilnehmer mit mir.
+    public static let maxGroupCall = 8
+    public static let maxGroupVideo = 4
 }
 
 /// Ereignisse neben dem Stand: Hinweise, verpasste Anrufe, Töne.
 public enum CallEvent: Sendable, Equatable {
-    /// Verpasster eingehender Anruf (Benachrichtigung).
+    /// Verpasster eingehender Anruf (Benachrichtigung) – [CallLogEntry.groupId] = Gruppe bzw. Netz-Chat, [name] = Chat.
     case missed(CallLogEntry, name: String)
+    /// Ein verpasster Anruf ist doch noch geführt (beigetreten, im Netz angenommen): Benachrichtigung weg ([chat]).
+    case missedCleared(chat: String)
     /// Das Gegenüber kann (noch) kein Video – weiter als Sprachanruf.
     case videoUnsupported
+    /// Netz-Anruf: Das Gegenüber hat nur mit Ton angenommen.
+    case netVoiceOnly
     /// Das Gegenüber fragt, ob wir zu Video wechseln (auffällig machen).
     case videoRequestAlert
     /// Verbindung weg: kurzer Ton, solange ein neuer Weg gesucht wird.
@@ -138,4 +248,14 @@ public enum CallStartError: Error, Sendable, Equatable {
     case unreachable
     /// Blockierter Kontakt oder kein gültiger Schlüssel.
     case notAllowed
+    /// Gruppen: kein Mitglied, Gruppenanrufe aus, niemand zum Anrufen, zu viele, schon vorbei.
+    case groupNotMember
+    case groupCallsOff
+    case groupEmpty
+    case groupTooMany
+    case groupVideoTooMany
+    case groupOver
+    /// Netz-Chat lässt sich nicht anrufen ([label] = Netz); die Bridge selbst ist kein Gesprächspartner.
+    case netNotCallable(label: String)
+    case bridgeContact
 }

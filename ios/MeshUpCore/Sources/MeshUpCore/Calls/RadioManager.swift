@@ -39,17 +39,15 @@ public protocol RadioAudioDevice: AnyObject, Sendable {
     func busyTone()
 }
 
-/// Funkgerät (Push-to-Talk, radio/RadioManager.kt) in Einzelchats – über jede direkte Verbindung der Engine (WLAN, Tunnel über
-/// den Mesh-Node). Knopf halten → [press], loslassen → [release].
+/// Funkgerät (Push-to-Talk, radio/RadioManager.kt) in Einzelchats und Gruppen – über jede direkte Verbindung der Engine (WLAN,
+/// Bluetooth, Tunnel über den Mesh-Node). Knopf halten → [press], loslassen → [release].
 ///
 /// Ablauf: Wer drückt, belegt den Kanal des Chats ([RadioChannel], Halbduplex), schickt TALK (Frame 0x43) an das erreichbare
-/// Gegenüber und dann alle 20 ms ein Tonpaket (0x44, [RadioMedia]). Beim Loslassen kommt END, danach geht die Aufnahme als
+/// Gegenüber bzw. bis zu 16 erreichbare Mitglieder der Gruppe (ohne anonyme; TALK und END tragen die Gruppe) und dann alle
+/// 20 ms ein Tonpaket (0x44, [RadioMedia]). Beim Loslassen kommt END, danach geht die Aufnahme als
 /// Sprachnachricht mit Funk-Kennzeichen und der ID aus TALK – wer live zugehört hat, bekommt sie still als gehört ([heardLive]),
 /// alle anderen wie eine Sprachnachricht. Abgespielt wird nur bei offenem Chat im Vordergrund; während eines Anrufs weder
 /// Wiedergabe noch Senden.
-///
-/// Gruppen (groupId in den Signalen) kennt der iOS-Kern noch nicht: Solche Signale werden übergangen, die Sprachnachricht
-/// danach kommt trotzdem.
 public actor RadioManager {
     /// Kürzer gedrückt gilt als versehentlich: keine Sprachnachricht.
     public static let minTalkMs = 600
@@ -99,6 +97,7 @@ public actor RadioManager {
     private struct Outgoing {
         let txId: String
         let chat: String
+        let groupId: String?
         let messageId: String
         let since: Int64
         var targets: [String]
@@ -149,17 +148,18 @@ public actor RadioManager {
         }
         // Halbduplex fürs ganze Gerät: Was gerade läuft, verstummt.
         stopPlayback(interrupt: true)
-        let out = Outgoing(txId: txId, chat: chat, messageId: messageId, since: clock(), targets: targets)
+        let groupId = chat.isMeshKey ? nil : chat
+        let out = Outgoing(txId: txId, chat: chat, groupId: groupId, messageId: messageId, since: clock(), targets: targets)
         outgoing = out
         media.startSending(txId: txId, links: await links(targets))
-        let talk = RadioSignal(txId: txId, type: RadioSignal.talk, startedAt: startedAt, messageId: messageId)
+        let talk = RadioSignal(txId: txId, type: RadioSignal.talk, groupId: groupId, startedAt: startedAt, messageId: messageId)
         for key in targets { await engine.sendFrame(to: key, CallFrame.radioSignal, talk.encode()) }
         guard outgoing?.txId == txId else { return .busy }
         if !audio.startCapture() {
             outgoing = nil
             _ = media.stopSending()
             _ = channel(chat).release(txId: txId)
-            let end = RadioSignal(txId: txId, type: RadioSignal.end)
+            let end = RadioSignal(txId: txId, type: RadioSignal.end, groupId: groupId)
             for key in targets { await engine.sendFrame(to: key, CallFrame.radioSignal, end.encode()) }
             return .noMicrophone
         }
@@ -200,9 +200,14 @@ public actor RadioManager {
 
     // ---------------------------------------------------------------- Senden
 
-    /// An wen der Ton live geht: das erreichbare Gegenüber.
+    /// An wen der Ton live geht: das erreichbare Gegenüber bzw. bis zu 16 erreichbare Mitglieder der Gruppe.
     private func targetsOf(_ chat: String) async -> [String] {
-        await engine.bestLink(to: chat) != nil ? [chat] : []
+        if chat.isMeshKey { return await engine.bestLink(to: chat) != nil ? [chat] : [] }
+        var out = [String]()
+        for key in await host?.radioMembers(chat) ?? [] where out.count < RadioManager.maxTargets {
+            if await engine.bestLink(to: key) != nil { out.append(key) }
+        }
+        return out
     }
 
     private func links(_ keys: [String]) async -> [SecureLink] {
@@ -223,7 +228,7 @@ public actor RadioManager {
         _ = channel(out.chat).release(txId: out.txId)
         let duration = pcm.count * 1000 / CallAudioFormat.rate
         let send = keep && duration >= RadioManager.minTalkMs
-        let end = RadioSignal(txId: out.txId, type: RadioSignal.end, durationMs: send ? duration : 0)
+        let end = RadioSignal(txId: out.txId, type: RadioSignal.end, groupId: out.groupId, durationMs: send ? duration : 0)
         for key in targets { await engine.sendFrame(to: key, CallFrame.radioSignal, end.encode()) }
         setState(out.chat) {
             $0.talkingSince = 0
@@ -245,7 +250,7 @@ public actor RadioManager {
         outgoing = nil
         audio?.stopCapture()
         _ = media.stopSending()
-        let end = RadioSignal(txId: out.txId, type: RadioSignal.end)
+        let end = RadioSignal(txId: out.txId, type: RadioSignal.end, groupId: out.groupId)
         for key in out.targets { await engine.sendFrame(to: key, CallFrame.radioSignal, end.encode()) }
         setState(chat) {
             $0.talkingSince = 0
@@ -272,9 +277,8 @@ public actor RadioManager {
     }
 
     private func handleSignal(_ peer: String, _ signal: RadioSignal) async {
-        // Ausgeschaltet: nicht live hören – die Aufnahme kommt danach als Sprachnachricht.
-        guard RadioPackets.isTxId(signal.txId), signal.groupId == nil, let host, await host.radioAvailable(peer) else { return }
-        let chat = peer
+        // Ausgeschaltet bzw. kein Mitglied: nicht live hören – die Aufnahme kommt danach als Sprachnachricht.
+        guard RadioPackets.isTxId(signal.txId), let host, let chat = await host.radioChat(peer, groupId: signal.groupId) else { return }
         switch signal.type {
         case RadioSignal.talk: await onTalk(peer, chat, signal)
         case RadioSignal.end: onEnd(peer, chat, signal)
@@ -308,7 +312,7 @@ public actor RadioManager {
             audio?.startPlayback()
             audio?.chirp(start: true)
         }
-        let name = await host?.callName(peer)
+        let name = await host?.radioSpeakerName(peer, chat: chat)
         setState(chat) {
             $0.speaker = peer
             $0.speakerName = name
@@ -414,15 +418,16 @@ public actor RadioManager {
         await release()
     }
 
-    /// Verbindungen haben sich geändert: Neu verbunden, während ich spreche → auch dorthin; weg → Kanal frei.
+    /// Verbindungen haben sich geändert: Neu verbunden, während ich spreche → auch dorthin (Gegenüber bzw. Mitglied); weg → Kanal frei.
     func linksChanged(_ keys: Set<String>) async {
         let added = keys.subtracting(linked)
         let removed = linked.subtracting(keys)
         linked = keys
         if var out = outgoing {
-            for key in added where key == out.chat && !out.targets.contains(key) && out.targets.count < RadioManager.maxTargets {
+            let members = out.groupId == nil ? [out.chat] : await host?.radioMembers(out.chat) ?? []
+            for key in added where members.contains(key) && !out.targets.contains(key) && out.targets.count < RadioManager.maxTargets {
                 out.targets.append(key)
-                let talk = RadioSignal(txId: out.txId, type: RadioSignal.talk, startedAt: Store.now(), messageId: out.messageId)
+                let talk = RadioSignal(txId: out.txId, type: RadioSignal.talk, groupId: out.groupId, startedAt: Store.now(), messageId: out.messageId)
                 await engine.sendFrame(to: key, CallFrame.radioSignal, talk.encode())
             }
             out.targets.removeAll { removed.contains($0) }
