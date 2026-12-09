@@ -77,6 +77,16 @@
         }
       }
     },
+    "%@ anrufen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call %1$@?"
+          }
+        }
+      }
+    },
     "%@ aus „%@“ entfernen?" : {
       "localizations" : {
         "de" : {
@@ -89,6 +99,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove %1$@ from “%2$@”?"
+          }
+        }
+      }
+    },
+    "%@ bietet in diesem Anruf kein Video an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ doesn't offer video in this call"
           }
         }
       }
@@ -683,12 +703,144 @@
         }
       }
     },
+    "%@ · am Handy abgelehnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · declined on phone"
+          }
+        }
+      }
+    },
+    "%@ · am Handy angenommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · answered on phone"
+          }
+        }
+      }
+    },
+    "%@ · in MeshUp abgelehnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · declined in MeshUp"
+          }
+        }
+      }
+    },
+    "%@ · in MeshUp angenommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · answered in MeshUp"
+          }
+        }
+      }
+    },
+    "%@ · in MeshUp geführt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · made in MeshUp"
+          }
+        }
+      }
+    },
     "%@ · wartet auf den Absender" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · waiting for the sender"
+          }
+        }
+      }
+    },
+    "%@ – auch in Gruppen (dort kleiner); passt sich bei schwacher Verbindung selbst an; über Bluetooth nur Ton" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ – also in groups (smaller there); adapts on weak connections by itself; audio only over Bluetooth"
+          }
+        }
+      }
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@-Anruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ call"
+          }
+        }
+      }
+    },
+    "%@-Anruf fehlgeschlagen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ call failed"
+          }
+        }
+      }
+    },
+    "%@-Anruf fehlgeschlagen (%@)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@-Anruf fehlgeschlagen (%2$@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ call failed (%2$@)"
+          }
+        }
+      }
+    },
+    "%@-Anrufe gerade nicht verfügbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ calls aren’t available right now"
+          }
+        }
+      }
+    },
+    "%@-Bridge nicht erreichbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bridge not reachable"
           }
         }
       }
@@ -709,6 +861,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ account removed"
+          }
+        }
+      }
+    },
+    "%@-Videoanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ video call"
           }
         }
       }
@@ -894,6 +1056,16 @@
         }
       }
     },
+    "%lld Personen im Anruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld people in the call"
+          }
+        }
+      }
+    },
     "%lld Sticker" : {
       "localizations" : {
         "en" : {
@@ -946,6 +1118,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld participants · %@"
+          }
+        }
+      }
+    },
+    "%lld ausgewählt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld selected"
           }
         }
       }
@@ -1398,12 +1580,12 @@
         }
       }
     },
-    "Alle MeshUp-Geräte in WLAN-Reichweite – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter." : {
+    "Alle MeshUp-Geräte in der Nähe (WLAN und Bluetooth) – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All MeshUp devices within Wi-Fi range – including strangers – see your name, location and text and pass the SOS alert on."
+            "value" : "All nearby MeshUp devices (Wi-Fi and Bluetooth) – including strangers – see your name, location and text and pass the SOS alert on."
           }
         }
       }
@@ -1428,6 +1610,16 @@
         }
       }
     },
+    "Alle anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call everyone"
+          }
+        }
+      }
+    },
     "Alle ansehen" : {
       "localizations" : {
         "en" : {
@@ -1444,6 +1636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Select all"
+          }
+        }
+      }
+    },
+    "Alle haben aufgelegt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone has left"
           }
         }
       }
@@ -1484,6 +1686,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mark as verified"
+          }
+        }
+      }
+    },
+    "Am Handy abgelehnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Declined on phone"
+          }
+        }
+      }
+    },
+    "Am Handy angenommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered on phone"
           }
         }
       }
@@ -1788,6 +2010,16 @@
         }
       }
     },
+    "Anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call"
+          }
+        }
+      }
+    },
     "Anrufliste löschen" : {
       "localizations" : {
         "en" : {
@@ -2088,6 +2320,16 @@
         }
       }
     },
+    "Aufgelegt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left"
+          }
+        }
+      }
+    },
     "Auflegen" : {
       "localizations" : {
         "en" : {
@@ -2204,6 +2446,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear selection"
+          }
+        }
+      }
+    },
+    "Auswählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select"
           }
         }
       }
@@ -3546,6 +3798,16 @@
         }
       }
     },
+    "Der Gruppenanruf ist schon vorbei" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The group call has ended"
+          }
+        }
+      }
+    },
     "Der Name steht in deiner Kontaktkarte. Deine Identität ist ein Schlüssel, der nur auf diesem Gerät liegt." : {
       "localizations" : {
         "en" : {
@@ -3648,6 +3910,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The bridge will stop accepting anything from you. Its chats disappear from this device; nothing changes in the network itself. If it is a slot on an operator’s bridge (e.g. from meshup.3xd.eu/bridge), the slot is deleted and logged out of the network."
+          }
+        }
+      }
+    },
+    "Die Bridge selbst lässt sich nicht anrufen – ruf einen Kontakt im Netz an." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The bridge itself can’t be called – call a contact in the network instead."
           }
         }
       }
@@ -3982,6 +4254,16 @@
         }
       }
     },
+    "Dieser Chat lässt sich nicht über %@ anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat can’t be called via %1$@"
+          }
+        }
+      }
+    },
     "Dieses Status-Update bei allen löschen, die es bekommen haben?" : {
       "localizations" : {
         "en" : {
@@ -4078,6 +4360,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You joined the group “%1$@”"
+          }
+        }
+      }
+    },
+    "Du bist kein Mitglied dieser Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're not a member of this group"
           }
         }
       }
@@ -4602,6 +4894,16 @@
         }
       }
     },
+    "Eingehender Gruppenanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incoming group call"
+          }
+        }
+      }
+    },
     "Eingehender Sprachanruf" : {
       "localizations" : {
         "en" : {
@@ -4898,6 +5200,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Draft: %@"
+          }
+        }
+      }
+    },
+    "Erneut anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call again"
           }
         }
       }
@@ -5468,12 +5780,12 @@
         }
       }
     },
-    "Gedrückt halten und sprechen – die anderen hören live mit. Aus: kein Funk-Knopf im Chat, Funksprüche anderer kommen nur als Sprachnachricht an." : {
+    "Gedrückt halten und sprechen – die anderen hören live mit, in Gruppen alle erreichbaren Mitglieder. Aus: kein Funk-Knopf im Chat, Funksprüche anderer kommen nur als Sprachnachricht an." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hold and talk – the others hear you live. When off, there’s no walkie-talkie button and other people’s messages only arrive as voice messages."
+            "value" : "Hold and talk – the others listen live; in groups, all reachable members. Off: no push-to-talk button in the chat, and push-to-talk messages from others only arrive as voice messages."
           }
         }
       }
@@ -5978,6 +6290,126 @@
         }
       }
     },
+    "Gruppen-Videoanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group video call"
+          }
+        }
+      }
+    },
+    "Gruppen-Videoanruf läuft · %lld Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group video call in progress · %lld people"
+          }
+        }
+      }
+    },
+    "Gruppen-Videoanruf · %@ ruft an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group video call · %1$@ is calling"
+          }
+        }
+      }
+    },
+    "Gruppen-Videoanrufe gehen mit höchstens %lld Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group video calls work with up to %1$lld people"
+          }
+        }
+      }
+    },
+    "Gruppen-Videoanrufe gehen mit höchstens %lld Teilnehmern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group video calls are limited to %1$lld participants"
+          }
+        }
+      }
+    },
+    "Gruppenanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group call"
+          }
+        }
+      }
+    },
+    "Gruppenanruf abgelehnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group call declined"
+          }
+        }
+      }
+    },
+    "Gruppenanruf läuft · %lld Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group call in progress · %lld people"
+          }
+        }
+      }
+    },
+    "Gruppenanruf starten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start group call"
+          }
+        }
+      }
+    },
+    "Gruppenanruf · %@ ruft an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group call · %1$@ is calling"
+          }
+        }
+      }
+    },
+    "Gruppenanrufe sind auf %lld Teilnehmer begrenzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group calls are limited to %1$lld participants"
+          }
+        }
+      }
+    },
+    "Gruppenanrufe sind in dieser Gruppe ausgeschaltet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group calls are turned off in this group"
+          }
+        }
+      }
+    },
     "Gruppenbeschreibung hinzufügen" : {
       "localizations" : {
         "en" : {
@@ -6248,6 +6680,16 @@
         }
       }
     },
+    "Hoch – am schärfsten: WLAN 1280×960, Internet 960×720; braucht mehr Daten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High – sharpest: Wi-Fi 1280×960, internet 960×720; uses more data"
+          }
+        }
+      }
+    },
     "Ich komme" : {
       "localizations" : {
         "en" : {
@@ -6270,6 +6712,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "I’m inviting you to my MeshUp community “%1$@”. Open the link to join:\n%2$@"
+          }
+        }
+      }
+    },
+    "Im Anruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a call"
+          }
+        }
+      }
+    },
+    "Im Anruf · Kamera an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a call · camera on"
           }
         }
       }
@@ -6440,6 +6902,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inside this community"
+          }
+        }
+      }
+    },
+    "In dieser Gruppe ist niemand zum Anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's nobody to call in this group"
           }
         }
       }
@@ -6664,6 +7136,16 @@
         }
       }
     },
+    "Kein Video über Bluetooth – nur Ton" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No video over Bluetooth – audio only"
+          }
+        }
+      }
+    },
     "Kein Zugriff auf die Kamera – in den Einstellungen erlauben oder den Link einfügen." : {
       "localizations" : {
         "en" : {
@@ -6860,6 +7342,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "None of your contacts is known to use several devices."
+          }
+        }
+      }
+    },
+    "Klingelt …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringing…"
           }
         }
       }
@@ -7640,12 +8132,12 @@
         }
       }
     },
-    "MeshUp für iOS – erste Fassung: Einzelchats mit Text. Gruppen, Anrufe, Medien und Push folgen." : {
+    "MeshUp für iOS: Chats und Gruppen, Medien, Anrufe und Gruppenanrufe, Funkgerät, Notruf und verbundene Netze – auch ohne Internet über WLAN, Bluetooth und Mesh-Nodes." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp for iOS – first version: one-to-one text chats. Groups, calls, media and push will follow."
+            "value" : "MeshUp for iOS: chats and groups, media, calls and group calls, push-to-talk, SOS and connected networks – even without internet via Wi-Fi, Bluetooth and mesh nodes."
           }
         }
       }
@@ -7896,6 +8388,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search members"
+          }
+        }
+      }
+    },
+    "Mittel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
+    },
+    "Mittel (empfohlen) – WLAN 960×720, Internet 640×480" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium (recommended) – Wi-Fi 960×720, internet 640×480"
           }
         }
       }
@@ -8240,6 +8752,16 @@
         }
       }
     },
+    "Nicht alle in diesem Anruf können schon zu Video wechseln – dort braucht es ein neueres MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not everyone in this call can switch to video yet – they need a newer version of MeshUp"
+          }
+        }
+      }
+    },
     "Nicht beigetreten" : {
       "localizations" : {
         "en" : {
@@ -8310,12 +8832,32 @@
         }
       }
     },
+    "Niedrig – spart Daten: WLAN 480×360, Internet 320×240" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low – saves data: Wi-Fi 480×360, internet 320×240"
+          }
+        }
+      }
+    },
     "Niemand" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nobody"
+          }
+        }
+      }
+    },
+    "Niemand hat abgenommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nobody answered"
           }
         }
       }
@@ -8776,6 +9318,16 @@
         }
       }
     },
+    "Ohne Video angenommen – weiter als Sprachanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered without video – continuing as a voice call"
+          }
+        }
+      }
+    },
     "Ohne deine Zustimmung geht ein Notruf nur an deine Notfallkontakte. Geräte in der Nähe alarmierst du nur, wenn du es beim Auslösen erlaubst; Fremde sehen dann deinen Namen, Standort und Text." : {
       "localizations" : {
         "en" : {
@@ -8942,6 +9494,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mailbox"
+          }
+        }
+      }
+    },
+    "Privatsphäre-Einstellung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "privacy settings"
           }
         }
       }
@@ -9142,6 +9704,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SOS"
+          }
+        }
+      }
+    },
+    "SOS auslösen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send SOS"
           }
         }
       }
@@ -9498,6 +10070,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voice call declined"
+          }
+        }
+      }
+    },
+    "Sprachanruf starten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a voice call."
           }
         }
       }
@@ -10022,6 +10604,16 @@
         }
       }
     },
+    "Ton über deine Bridge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio via your bridge"
+          }
+        }
+      }
+    },
     "Trete bei …" : {
       "localizations" : {
         "en" : {
@@ -10224,6 +10816,16 @@
         }
       }
     },
+    "Verbindung unterbrochen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection interrupted…"
+          }
+        }
+      }
+    },
     "Verbindung verloren" : {
       "localizations" : {
         "en" : {
@@ -10326,6 +10928,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Missed"
+          }
+        }
+      }
+    },
+    "Verpasster Gruppenanruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missed group call"
           }
         }
       }
@@ -10542,6 +11154,36 @@
         }
       }
     },
+    "Videoanruf starten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a video call."
+          }
+        }
+      }
+    },
+    "Videoanruf über %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video call via %1$@"
+          }
+        }
+      }
+    },
+    "Videoanrufe mit höchstens %lld Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video calls with up to %1$lld people"
+          }
+        }
+      }
+    },
     "Videonotiz" : {
       "localizations" : {
         "en" : {
@@ -10558,6 +11200,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video notes are at most one minute long"
+          }
+        }
+      }
+    },
+    "Videoqualität" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video quality"
           }
         }
       }
@@ -10856,6 +11508,16 @@
         }
       }
     },
+    "Wer soll angerufen werden? Höchstens %lld Personen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who should be called? Up to %1$lld people."
+          }
+        }
+      }
+    },
     "WhatsApp/Meta" : {
       "localizations" : {
         "en" : {
@@ -10938,6 +11600,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Welcome to MeshUp"
+          }
+        }
+      }
+    },
+    "Wird angerufen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calling…"
           }
         }
       }
@@ -11072,6 +11744,16 @@
         }
       }
     },
+    "Zeitüberschreitung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "timed out"
+          }
+        }
+      }
+    },
     "Zu Video wechseln" : {
       "localizations" : {
         "en" : {
@@ -11158,6 +11840,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tap to listen"
+          }
+        }
+      }
+    },
+    "Zum Anruf einladen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invite to call"
           }
         }
       }
@@ -11258,6 +11950,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unarchive"
+          }
+        }
+      }
+    },
+    "Zurückrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call back"
           }
         }
       }
@@ -11378,6 +12080,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "you"
+          }
+        }
+      }
+    },
+    "die Bridge führt schon einen Anruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the bridge is already in a call"
           }
         }
       }
@@ -11515,6 +12227,16 @@
         }
       }
     },
+    "keine Tonverbindung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no audio connection"
+          }
+        }
+      }
+    },
     "kommt" : {
       "localizations" : {
         "en" : {
@@ -11594,6 +12316,16 @@
         }
       }
     },
+    "nicht bei %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not on %1$@"
+          }
+        }
+      }
+    },
     "nicht eingerichtet" : {
       "localizations" : {
         "en" : {
@@ -11630,6 +12362,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "not logged in to the network"
+          }
+        }
+      }
+    },
+    "nicht unterstützt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not supported"
           }
         }
       }
@@ -11844,6 +12586,16 @@
         }
       }
     },
+    "zu viele Anrufe, kurz warten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "too many calls, wait a moment"
+          }
+        }
+      }
+    },
     "zugestellt" : {
       "localizations" : {
         "en" : {
@@ -12006,6 +12758,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens a chat in MeshUp."
+          }
+        }
+      }
+    },
+    "Über %@ anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call via %1$@"
           }
         }
       }
