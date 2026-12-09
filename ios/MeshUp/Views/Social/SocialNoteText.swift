@@ -18,7 +18,10 @@ enum SocialNoteText {
         case .communityGroupRemoved: return String(localized: "Gruppe „\(t)“ aus der Community entfernt")
         case .communityJoinedVia: return String(localized: "\(note.by ?? "") ist über die Community beigetreten")
         case .communityJoinPending: return String(localized: "Beitritt zur Community „\(t)“ – wartet auf einen Admin.")
-        case .communityDissolved: return String(localized: "Die Community „\(t)“ wurde aufgelöst")
+        case .communityDissolved:
+            if note.by == GroupNote.me { return String(localized: "Du hast die Community „\(t)“ aufgelöst") }
+            if let by = note.by, !by.isEmpty { return String(localized: "\(by) hat die Community „\(t)“ aufgelöst") }
+            return String(localized: "Die Community „\(t)“ wurde aufgelöst")
         case .groupLinked: return String(localized: "Diese Gruppe gehört jetzt zur Community „\(t)“")
         case .groupUnlinked: return String(localized: "Diese Gruppe gehört nicht mehr zur Community „\(t)“")
         }
