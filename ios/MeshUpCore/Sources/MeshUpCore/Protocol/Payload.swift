@@ -29,6 +29,9 @@ public enum Payload: Equatable, Sendable {
     case group(GroupPayload)
     case media(MediaPayload)
     case status(StatusPayload)
+    case call(CallPayload)
+    case device(DevicePayload)
+    case community(CommunityPayload)
 
     public var typeName: String {
         switch self {
@@ -51,6 +54,9 @@ public enum Payload: Equatable, Sendable {
         case .group(let p): return p.serialName
         case .media(let p): return p.serialName
         case .status(let p): return p.serialName
+        case .call(let p): return p.serialName
+        case .device(let p): return p.serialName
+        case .community(let p): return p.serialName
         }
     }
 
@@ -152,6 +158,9 @@ public enum Payload: Equatable, Sendable {
         case .group(let p): try p.write(&w)
         case .media(let p): try p.write(&w)
         case .status(let p): try p.write(&w)
+        case .call(let p): try p.write(&w)
+        case .device(let p): try p.write(&w)
+        case .community(let p): try p.write(&w)
         }
         w.end()
         w.end()
@@ -202,6 +211,9 @@ public enum Payload: Equatable, Sendable {
             if let p = try GroupPayload.decode(type, o) { return .group(p) }
             if let p = try MediaPayload.decode(type, o) { return .media(p) }
             if let p = try StatusPayload.decode(type, o) { return .status(p) }
+            if let p = try CallPayload.decode(type, o) { return .call(p) }
+            if let p = try DevicePayload.decode(type, o) { return .device(p) }
+            if let p = try CommunityPayload.decode(type, o) { return .community(p) }
             return .unknown(type: type)
         }
     }

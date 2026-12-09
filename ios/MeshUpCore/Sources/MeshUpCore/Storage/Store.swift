@@ -20,7 +20,7 @@ public final class Store: @unchecked Sendable {
     /// Transaktion; die Reihenfolge der Liste gilt. Jede Funktion legt ihre Schritte in ihrer eigenen Datei ab
     /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
     static var featureMigrations: [(name: String, statements: [String])] {
-        groupMigrations + mediaMigrations + statusMigrations
+        groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations
     }
 
     func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {
