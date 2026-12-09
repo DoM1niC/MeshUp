@@ -281,6 +281,8 @@ public final class Store: @unchecked Sendable {
         m.hasImage = r.bool("has_image")
         m.imageWidth = Int(r.int("image_width"))
         m.imageHeight = Int(r.int("image_height"))
+        m.storyId = r.text("story_id")
+        m.sharedStory = r.bool("shared_story")
         return m
     }
 
@@ -454,18 +456,18 @@ public final class Store: @unchecked Sendable {
 
     /// Empfänger, für die noch etwas wartet (ohne reine Bestätigungen) – zu ihnen fragt der Mesh-Node einen Tunnel an.
     func pendingRecipients(now: Int64) -> Set<String> {
-        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ?", [.int(now)])) ?? []).compactMap { $0.text("recipient") })
+        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND \(Store.notStory)", [.int(now)])) ?? []).compactMap { $0.text("recipient") })
     }
 
     /// Kandidaten fürs Postfach: eigene, noch nicht abgelegte Umschläge an [recipient].
     func mailboxCandidates(recipient: String, now: Int64) -> [StoredEnvelope] {
-        ((try? db.query("SELECT * FROM envelopes WHERE recipient = ? AND mailbox = ? AND expires_at > ? ORDER BY stored_at",
+        ((try? db.query("SELECT * FROM envelopes WHERE recipient = ? AND mailbox = ? AND expires_at > ? AND \(Store.notStory) ORDER BY stored_at",
                         [.text(recipient), .int(Int64(MailboxState.open)), .int(now)])) ?? []).map(Store.envelope)
     }
 
     /// Empfänger eigener Umschläge, die weder übertragen noch im Postfach abgelegt sind.
     func unsentRecipients(now: Int64) -> Set<String> {
-        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND transmitted = 0 AND mailbox = ?",
+        Set(((try? db.query("SELECT DISTINCT recipient FROM envelopes WHERE expires_at > ? AND transmitted = 0 AND mailbox = ? AND \(Store.notStory)",
                             [.int(now), .int(Int64(MailboxState.open))])) ?? []).compactMap { $0.text("recipient") })
     }
 

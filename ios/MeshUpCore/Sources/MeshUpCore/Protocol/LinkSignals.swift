@@ -89,15 +89,22 @@ public struct Hello: Equatable, Sendable {
     }
 }
 
-/// Profil über eine direkte Verbindung (LinkProfile, Frame PROFILE) – Bilder schickt der MVP keine.
+/// Profil über eine direkte Verbindung (LinkProfile, Frame PROFILE): immer vollständig und schon nach Datenschutz gefiltert –
+/// fehlt ein Bild, darf man es (nicht mehr) sehen. [avatar] und [banner] sind JPEGs (Medienfelder: als Zahlenliste geschrieben,
+/// beides gelesen).
 public struct LinkProfile: Equatable, Sendable {
     public var name: String
     public var about = ""
+    public var avatar: Data?
+    public var banner: Data?
     public var pushEndpoint: String?
 
-    public init(name: String, about: String = "") {
+    public init(name: String, about: String = "", avatar: Data? = nil, banner: Data? = nil, pushEndpoint: String? = nil) {
         self.name = name
         self.about = about
+        self.avatar = avatar
+        self.banner = banner
+        self.pushEndpoint = pushEndpoint
     }
 
     public func encode() -> Data {
@@ -109,6 +116,14 @@ public struct LinkProfile: Equatable, Sendable {
             w.text("about")
             w.text(about)
         }
+        if let avatar {
+            w.text("avatar")
+            w.intBytes(avatar)
+        }
+        if let banner {
+            w.text("banner")
+            w.intBytes(banner)
+        }
         if let pushEndpoint {
             w.text("pushEndpoint")
             w.text(pushEndpoint)
@@ -119,9 +134,8 @@ public struct LinkProfile: Equatable, Sendable {
 
     public static func decode(_ data: Data) throws -> LinkProfile {
         let o = try KotlinxObject(data: data, context: "LinkProfile")
-        var p = LinkProfile(name: try o.requiredString("name"), about: try o.string("about") ?? "")
-        p.pushEndpoint = try o.string("pushEndpoint")
-        return p
+        return LinkProfile(name: try o.requiredString("name"), about: try o.string("about") ?? "", avatar: try o.bytes("avatar"),
+                           banner: try o.bytes("banner"), pushEndpoint: try o.string("pushEndpoint"))
     }
 }
 

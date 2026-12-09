@@ -226,6 +226,7 @@ public actor Messenger: MeshEngineDelegate {
     func profilePayload(for recipient: String, intro: Bool) async -> ProfilePayload {
         var p = ProfilePayload(name: profileName, version: profileVersion, intro: intro, nodes: advertisedNodes(), mailboxes: await mailbox.hints(for: recipient))
         p.pushEndpoint = store.contact(recipient)?.blocked == true ? nil : pushEndpoint
+        fillProfile(&p, for: recipient)
         return p
     }
 
@@ -268,6 +269,11 @@ public actor Messenger: MeshEngineDelegate {
         c.blocked = blocked
         if blocked { c.saved = false }
         store.upsert(c)
+        if blocked {
+            // Laufende Status zurückziehen (Messenger+Status), Profil und Online-Status zurücknehmen und trennen (Messenger+Profile).
+            await withdrawStories(from: key)
+            await shutOut(key)
+        }
         await contactsChanged()
         if blocked { await engine.disconnect(key) }
         emit(.changed(chat: nil))
@@ -301,6 +307,8 @@ public actor Messenger: MeshEngineDelegate {
         await relay.setRefused(blocked)
         await relay.setWatch(watchKeys())
         await mailbox.setBlocked(blocked)
+        // Neu gespeicherte bzw. entsperrte Kontakte bekommen die laufenden Status nachgeliefert (Messenger+Status).
+        await statusContactsChanged()
     }
 
     @discardableResult
@@ -353,6 +361,7 @@ public actor Messenger: MeshEngineDelegate {
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: now, status: .pending,
                                  read: true, replyTo: draft.replyTo, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
         store.setExtras(chat: chat, id: id, poll: draft.poll, link: draft.link, thread: draft.thread, forwarded: draft.forwarded)
+        if let story = draft.sharedStory ?? draft.storyId { store.setStoryRef(chat: chat, id: id, storyId: story, shared: draft.sharedStory != nil) }
         store.updateChatSettings(chat) { $0.draft = "" }
         emit(.changed(chat: chat))
         if let image = draft.image { store.setImage(chat: chat, id: id, data: image, width: draft.imageWidth, height: draft.imageHeight) }
@@ -365,6 +374,8 @@ public actor Messenger: MeshEngineDelegate {
         payload.poll = draft.poll
         payload.thread = draft.thread
         payload.replyFallback = draft.thread != nil && draft.replyTo == draft.thread
+        payload.storyId = draft.storyId
+        payload.sharedStory = draft.sharedStory
         var ids = try await profileIfNeeded(chat)
         ids.append(try seal(.message(payload), to: chat, messageId: id))
         await engine.announce(ids)
@@ -590,19 +601,22 @@ public actor Messenger: MeshEngineDelegate {
         // Die App behandelt ihn damit wie eine ältere Version: genau ein Umschlag an seinen Schlüssel, ohne Mehrgeräte-Hülle
         // (DeviceEnvelopes.plan), keine Net*-Inhalte, keine signierten Gruppenstände – für Einzelchats mit Text reicht das, und
         // nichts davon setzt ein Merkmal voraus (aus MeshEngine, IncomingHandler und Outbox gelesen, nicht an einem Gerät geprüft).
-        Hello(name: profileName, relay: false)
+        // Info und Prüfsummen der Bilder nach Datenschutz (Messenger+Profile).
+        profileHello()
     }
 
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
         guard let c = store.contact(key) else { return true }
         if c.blocked { return false }
         let name = String(hello.name.prefix(Messenger.maxName))
+        var changed = applyHelloProfile(key, hello)
         if !name.isEmpty && name != c.name {
             var u = c
             u.name = name
             store.upsert(u)
-            emit(.changed(chat: key))
+            changed = true
         }
+        if changed { emit(.changed(chat: key)) }
         return true
     }
 
@@ -655,14 +669,17 @@ public actor Messenger: MeshEngineDelegate {
     public func isTyping(_ key: String) -> Bool { (typingUntil[key] ?? .distantPast) > Date() }
 
     func peerProfile(_ key: String, _ profile: LinkProfile) async {
-        guard var c = store.contact(key), !profile.name.isEmpty else { return }
-        c.name = String(profile.name.prefix(Messenger.maxName))
-        store.upsert(c)
+        guard var c = store.contact(key) else { return }
+        if !profile.name.isEmpty {
+            c.name = String(profile.name.prefix(Messenger.maxName))
+            store.upsert(c)
+        }
+        _ = applyLinkProfile(key, profile)
         emit(.changed(chat: key))
     }
 
     func linkProfile(for key: String) async -> LinkProfile {
-        LinkProfile(name: profileName)
+        ownLinkProfile(for: key)
     }
 
     func envelopeOpened(sender: String, payload: Data, arrival: EnvelopeArrival) async throws {
@@ -759,6 +776,8 @@ public actor Messenger: MeshEngineDelegate {
         if poll != nil || link != nil || m.thread != nil || m.forwarded {
             store.setExtras(chat: sender, id: m.id, poll: poll, link: link, thread: m.thread, forwarded: m.forwarded)
         }
+        // Antwort auf einen eigenen Status bzw. geteilter Status (Messenger+Status).
+        noteStoryRef(sender, m)
         // Foto: höchstens so groß wie ein Umschlag es zulässt (die App schickt bis 400 KiB).
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: sender, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
@@ -781,7 +800,10 @@ public actor Messenger: MeshEngineDelegate {
         if p.version > c.profileVersion || c.name.isEmpty {
             c.name = String(p.name.prefix(Messenger.maxName))
             c.profileVersion = p.version
+            applyProfilePayload(sender, p)
         }
+        // Hat uns gerade hinzugefügt und steht schon bei uns: jetzt darf er die laufenden Status sehen (Messenger+Status).
+        if p.intro && c.saved && !c.blocked { Task { await self.shareActiveStories(with: sender) } }
         if let nodes = p.nodes { c.nodes = NodeAddress.clean(nodes, allowLocal: configuration.allowLocalNodes) }
         if let hints = p.mailboxes { c.mailboxes = cleanHints(hints) }
         store.upsert(c)
@@ -951,6 +973,9 @@ public struct OutgoingMessage: Sendable {
     public var image: Data?
     public var imageWidth = 0
     public var imageHeight = 0
+    /// Antwort auf einen Status des Empfängers (dessen ID) bzw. geteilter Status (Messenger+Status).
+    public var storyId: String?
+    public var sharedStory: String?
 
     public init(text: String, replyTo: String? = nil, thread: String? = nil, link: LinkPreview? = nil, poll: PollInfo? = nil) {
         self.text = text

@@ -226,8 +226,12 @@ public struct MessagePayload: Equatable, Sendable {
     public var expiresInMs: Int64 = 0
     /// Umfrage; die Frage steht in [text].
     public var poll: PollInfo?
+    /// Antwort auf einen Status des Empfängers (Message.storyId): ID des Status, nur im Einzelchat.
+    public var storyId: String?
     /// Erwähnungen „@Name“ in [text] (Gruppen); leer = keine (wird dann nicht kodiert).
     public var mentions: [Mention] = []
+    /// Geteilter Status (Message.sharedStory): nur seine ID – die Vorschau baut jedes Gerät aus dem Status, der bei ihm liegt.
+    public var sharedStory: String?
     /// Thread: ID der Wurzel-Nachricht; [replyFallback] = [replyTo] ist nur der Rückfall für Geräte ohne Threads.
     public var thread: String?
     public var replyFallback = false
@@ -244,7 +248,7 @@ public struct MessagePayload: Equatable, Sendable {
     }
 
     /// Felder einer Nachricht, die Inhalte jenseits von Text tragen – in der Reihenfolge von Payload.kt.
-    static let supportedFields: Set<String> = ["link", "poll", "image", "album"]
+    static let supportedFields: Set<String> = ["link", "poll", "image", "album", "sharedStory"]
 
     static let mediaFields = [
         "image", "audio", "file", "link", "location", "poll", "album", "viewOnce", "locationRequest",
@@ -264,7 +268,9 @@ public struct MessagePayload: Equatable, Sendable {
         link = try o.object("link").map(LinkPreview.init)
         expiresInMs = try o.int64("expiresInMs") ?? 0
         poll = try o.object("poll").map(PollInfo.init)
+        storyId = try o.string("storyId")
         mentions = try Mention.readList(o.list("mentions"))
+        sharedStory = try o.string("sharedStory")
         thread = try o.string("thread")
         replyFallback = try o.bool("replyFallback") ?? false
         unsupported = MessagePayload.mediaFields.filter { !MessagePayload.supportedFields.contains($0) && o.has($0) }
@@ -315,7 +321,9 @@ public struct MessagePayload: Equatable, Sendable {
             w.text("poll")
             poll.write(&w)
         }
+        w.optionalText("storyId", storyId)
         Mention.writeField(mentions, &w)
+        w.optionalText("sharedStory", sharedStory)
         w.optionalText("thread", thread)
         if replyFallback {
             w.text("replyFallback")
@@ -372,11 +380,14 @@ public struct MailboxHint: Equatable, Sendable, Codable {
     }
 }
 
-/// Profil (Payload.Profile) – der MVP schickt nur Name, Version, Vorstellung, Nodes und Postfächer (keine Bilder, keine Info).
+/// Profil (Payload.Profile): Name, Info, Profilbild und Banner (JPEG, Medienfelder; nach Datenschutz gefiltert), Version,
+/// Vorstellung, Push-Adresse, Nodes und Postfächer.
 public struct ProfilePayload: Equatable, Sendable {
     public var name: String
     public var about = ""
-    public var hasAvatar = false
+    public var avatar: Data?
+    public var banner: Data?
+    public var hasAvatar: Bool { avatar != nil }
     public var version: Int64
     /// Absender hat uns gerade als Kontakt hinzugefügt (QR, Einladung).
     public var intro = false
@@ -399,7 +410,8 @@ public struct ProfilePayload: Equatable, Sendable {
     init(_ o: KotlinxObject) throws {
         name = try o.requiredString("name")
         about = try o.string("about") ?? ""
-        hasAvatar = o.has("avatar")
+        avatar = try o.bytes("avatar")
+        banner = try o.bytes("banner")
         version = try o.requiredInt64("version")
         intro = try o.bool("intro") ?? false
         pushEndpoint = try o.string("pushEndpoint")
@@ -415,6 +427,14 @@ public struct ProfilePayload: Equatable, Sendable {
         if !about.isEmpty {
             w.text("about")
             w.text(about)
+        }
+        if let avatar {
+            w.text("avatar")
+            w.intBytes(avatar)
+        }
+        if let banner {
+            w.text("banner")
+            w.intBytes(banner)
         }
         w.text("version")
         w.int(version)
