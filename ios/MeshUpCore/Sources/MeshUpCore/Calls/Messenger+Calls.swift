@@ -15,10 +15,11 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Ablauf
 
-    /// Beim Start: Frames 0x40–0x44 und 0x60 anbinden.
+    /// Beim Start: Frames 0x40–0x44 und 0x60 anbinden, VoIP-Token an die Postfächer.
     func startCalls() async {
         let manager = callRuntime.manager
         await manager.attach(self)
+        await mailbox.setVoip(store.setting(Messenger.voipSetting))
         await engine.setCallFrames { [weak self] peer, kind, type, body in
             switch type {
             case CallFrame.signal, CallFrame.audio, CallFrame.video:
@@ -27,6 +28,16 @@ extension Messenger {
                 await self?.otherCallFrame(from: peer, kind: kind, type: type, body: body)
             }
         }
+    }
+
+    private static let voipSetting = "voip.token"
+
+    /// VoIP-Token von PushKit (nil = abgemeldet): geht beim Einrichten des Postfachs an Nodes mit APNs-Gateway, die damit bei
+    /// einem Anruf wecken (relay/src/callwake.js).
+    public func setVoipToken(_ token: Data?) async {
+        let hex = token.map(\.hex)
+        store.setSetting(Messenger.voipSetting, hex)
+        await mailbox.setVoip(hex)
     }
 
     func stopCalls() async {

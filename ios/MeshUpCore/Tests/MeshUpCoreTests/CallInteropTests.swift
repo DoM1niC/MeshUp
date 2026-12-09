@@ -214,6 +214,52 @@ final class CallInteropTests: XCTestCase {
         XCTAssertEqual(entry?.status, .completed)
     }
 
+    /// VoIP: Das iPhone nennt dem Node (mit APNs, Apple durch einen lokalen Server ersetzt) sein VoIP-Token. Ist es weg und
+    /// ruft jemand an, fragt der Anrufer alle 5 s einen Tunnel an – der Node erkennt den Anruf und schickt einen VoIP-Push
+    /// (relay/src/callwake.js). Kommt das iPhone daraufhin, klingelt es.
+    func testVoipPushWakesAbsentIphoneForCall() async throws {
+        let node = try JSPeer.start(environment: ["MESHUP_FAKE_APNS": "1"])
+        defer { node.stop() }
+        let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
+        let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
+        let phoneKeys = KeyPair.generate()
+        let phoneSecret = Crypto.randomBytes(32)
+        let phone = try Messenger(identity: phoneKeys, mailboxSecret: phoneSecret, configuration: config)
+        await phone.setProfileName("iPhone")
+        await phone.start()
+        let voip = Data(repeating: 0xcd, count: 32)
+        await phone.setVoipToken(voip)
+        let ada = try await client("Ada", port: port)
+        defer { Task { await ada.stop() } }
+        try await ada.addContact(await phone.contactCard())
+        try await phone.addContact(await ada.contactCard())
+        try await eventually("Tunnel") { await ada.connectionStatus().linked.contains(phone.myKey) }
+        try await eventually("Postfach mit VoIP-Token") { await !phone.ownMailboxes().isEmpty }
+
+        // Das iPhone ist weg (iOS hat die App beendet); Ada ruft an.
+        await phone.stop()
+        try await eventually("weg") { await !ada.connectionStatus().linked.contains(phone.myKey) }
+        _ = try await ada.callManager.startCall(phone.myKey)
+        try await eventually("VoIP-Push bei Apple", timeout: 15) {
+            let r = try await node.command(["cmd": "appleRequests"])
+            return (r["requests"] as? [[String: Any]])?.contains {
+                $0["path"] as? String == "/3/device/\(voip.hex)" && $0["topic"] as? String == "eu.threedns.meshup.ios.voip"
+            } == true
+        }
+        // Geweckt: Die App startet, verbindet sich – Adas Anruf klingelt.
+        let woken = try Messenger(identity: phoneKeys, mailboxSecret: phoneSecret, configuration: config)
+        defer { Task { await woken.stop() } }
+        try await woken.addContact(await ada.contactCard())
+        await woken.start()
+        try await eventually("klingelt", timeout: 15) { await woken.callManager.state?.phase == .incoming }
+        let caller = await woken.callManager.state?.peerKey
+        XCTAssertEqual(caller, ada.myKey)
+        await woken.callManager.accept()
+        try await eventually("verbunden") { await ada.callManager.state?.phase == .connected }
+        await ada.callManager.hangUp()
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
     private func client(_ name: String, port: Int64) async throws -> Messenger {

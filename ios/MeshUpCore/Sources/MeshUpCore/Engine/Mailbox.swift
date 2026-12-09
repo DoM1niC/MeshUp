@@ -66,6 +66,16 @@ actor Mailbox {
         await nodesChanged(await relay.connectedNodes)
     }
 
+    /// VoIP-Token (PushKit, Hex) für Anrufe – nur an Nodes mit eigenem APNs-Gateway (relay/src/callwake.js).
+    private var voip: String?
+
+    func setVoip(_ token: String?) async {
+        guard token != voip else { return }
+        voip = token
+        openedWith.removeAll()
+        await nodesChanged(await relay.connectedNodes)
+    }
+
     private static let openedSetting = "mailbox.opened"
 
     init(master: Data, relay: RelayTransport, engine: MeshEngine, store: Store, policy: MailboxPolicy, allowLocalNodes: Bool) {
@@ -123,12 +133,14 @@ actor Mailbox {
             let key = MailboxKeys.boxKey(master: master, nodeKey: info.nodeKey)
             let revoked = blocked.compactMap { Data(hex: $0) }.map { MailboxKeys.label(master: master, nodeKey: info.nodeKey, contact: $0).hex }.sorted()
             let wakePush = push.flatMap { p in Mailbox.pushAllowed(p, hosts: info.wakeHosts) ? p : nil }
-            let signature = id.hex + revoked.joined() + (wakePush ?? "")
+            let voipToken = info.apnsHosts.isEmpty ? nil : voip
+            let signature = id.hex + revoked.joined() + (wakePush ?? "") + (voipToken ?? "")
             if openedWith[node] == signature { continue }
             // Mit Push-Adresse (APNs über den Node, relay/src/apns.js) weckt der Node uns nach einer Ablage; ohne – kein APNs am
             // Node – antwortet er Absendern wake: false, und abgeholt wird beim nächsten Öffnen der App.
             var open: [String: Any] = ["t": "mbox-open", "id": id.hex, "key": key.hex, "revoked": revoked]
             if let wakePush { open["push"] = wakePush }
+            if let voipToken { open["voip"] = voipToken }
             guard let reply = await relay.mailboxCall(node, RelayMessage(open), last: "mbox-opened")?.last else { continue }
             openedWith[node] = signature
             guard reply.bool("ok") == true else {
