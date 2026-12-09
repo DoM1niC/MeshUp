@@ -32,6 +32,11 @@ enum Repo {
     static var mediaVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-media.json") }
     }
+
+    /// Anrufe, Funkgerät und Notruf (IosCallVectorsTest.kt): Signale, ADPCM, Videopakete, Funk, Notruf samt Signatur.
+    static var callVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-calls.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {
