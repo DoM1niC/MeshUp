@@ -27,7 +27,8 @@ struct KotlinxObject {
         return false
     }
 
-    private func raw(_ name: String) -> CBOR? {
+    /// Rohwert eines Felds (null = fehlt) – für Felder, die unverändert weitergeschrieben werden (etwa ein Datei-Angebot).
+    func raw(_ name: String) -> CBOR? {
         guard let v = fields[name], v != .null else { return nil }
         return v
     }

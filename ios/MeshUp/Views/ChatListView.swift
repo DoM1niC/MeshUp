@@ -134,7 +134,7 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Avatar(name: chat.contact.displayName, key: chat.contact.key, online: online)
+            AvatarView(key: chat.contact.key, name: chat.contact.displayName, online: online, ring: StatusModel.shared.ring(for: chat.contact.key))
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(chat.contact.displayName)
@@ -255,6 +255,7 @@ enum MessageText {
 
     static func preview(_ m: ChatMessage) -> String {
         if m.deleted { return String(localized: "Diese Nachricht wurde gelöscht.") }
+        if m.sharedStory { return String(localized: "Hat einen Status geteilt") }
         if m.poll != nil { return "📊 " + m.text }
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {

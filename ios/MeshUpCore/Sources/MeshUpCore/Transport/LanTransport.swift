@@ -63,9 +63,11 @@ actor LanTransport {
         }
         let engine = self.engine
         l.newConnectionHandler = { connection in
+            // Adresse der Gegenseite: Eingehende Handshakes sind je Adresse begrenzt (HandshakeGate).
+            let host: String? = if case .hostPort(let h, _) = connection.endpoint { "\(h)" } else { nil }
             Task {
                 guard let stream = try? await TCPStream.accept(connection) else { return }
-                await engine.accept(stream: stream, kind: .lan, initiator: false)
+                await engine.accept(stream: stream, kind: .lan, initiator: false, gateHost: host)
             }
         }
         l.stateUpdateHandler = { [weak self, weak l] state in

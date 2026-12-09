@@ -53,6 +53,12 @@ protocol MeshEngineDelegate: AnyObject, Sendable {
     func peerTyping(_ key: String, _ signal: TypingSignal) async
     func peerProfile(_ key: String, _ profile: LinkProfile) async
     func linkProfile(for key: String) async -> LinkProfile
+    /// Info für die Gegenseite, als Antwortender nach dem Handshake (FrameType.ABOUT) – je nach Datenschutz.
+    func aboutFor(_ key: String) async -> AboutSignal
+    /// Info der Gegenseite (FrameType.ABOUT).
+    func peerAbout(_ key: String, _ signal: AboutSignal) async
+    /// Profil samt Bildern anfragen (PROFILE_REQUEST), weil die Prüfsummen im Hello andere sind?
+    func needsProfileMedia(_ key: String, avatarHash: Data?, bannerHash: Data?) async -> Bool
 }
 
 /// Verbindungen und Umschläge (mesh/MeshEngine.kt, im Umfang des MVP): Handshake, Doppelverbindungen auflösen, beim Verbinden
@@ -77,6 +83,8 @@ actor MeshEngine {
         var lastSent = Date()
         var lastPing = Date.distantPast
         var probeAt: Date?
+        /// Wann zuletzt ein PROFILE auf PROFILE_REQUEST ging (höchstens alle 30 s, wie die App).
+        var lastProfileServed = Date.distantPast
         var known = Set<String>()
         var closed = false
         var tasks = [Task<Void, Never>]()
@@ -99,13 +107,21 @@ actor MeshEngine {
     private var inFlight = Set<String>()
     /// Bis wann eine Gegenstelle die Quittungen schon hat (nur für diesen Prozess).
     private var doneSyncedUntil = [String: Int64]()
+    /// Eingehende Handshakes begrenzen (HandshakeGate der App): insgesamt und je Adresse im WLAN.
+    private var inboundHandshakes = HandshakeGate()
 
     static let handshakeTimeout: TimeInterval = 20
+    /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
+    static let replyWindow: TimeInterval = 5
     static let maxClockSkewMs: Int64 = 24 * 3600 * 1000
     static let maxTtlMs: Int64 = 31 * 24 * 3600 * 1000
     static let maxWant = 1000
     static let directPushLimit = 500
     static let doneSyncLimit = 1000
+    /// PROFILE_INTERVAL_MS: so oft beantwortet eine Sitzung PROFILE_REQUEST höchstens.
+    static let profileInterval: TimeInterval = 30
+    /// So lange haben Profil und Online-Status vor dem Trennen eines eben Blockierten (die App: bis zu SHUT_OUT_FLUSH_MS = 3 s).
+    static let shutOutFlush: TimeInterval = 0.5
 
     init(identity: KeyPair, store: Store) {
         self.identity = identity
@@ -145,12 +161,25 @@ actor MeshEngine {
     // ---------------------------------------------------------------- Verbindungen
 
     /// Handshake über [stream] und Sitzung starten; liefert den Schlüssel der Gegenseite, nil = gescheitert bzw. abgewiesen.
+    /// [gateHost]: Adresse der Gegenseite im WLAN (eingehend je Adresse begrenzt), nil = unbekannt bzw. über den Mesh-Node.
     @discardableResult
-    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool) async -> String? {
+    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool, gateHost: String? = nil) async -> String? {
         guard running, let delegate else {
             stream.close()
             return nil
         }
+        // Eingehend: nur begrenzt viele Handshakes zugleich, im WLAN auch je Adresse – der Rest wird gleich geschlossen (die
+        // Gegenseite versucht es wieder). Über einen Mesh-Node kommen alle Tunnel von dessen Adresse: dort nur die Gesamtzahl.
+        let host = kind == .lan ? gateHost : nil
+        if !initiator {
+            guard inboundHandshakes.enter(host) else {
+                log.debug("Zu viele eingehende Handshakes – \(stream.description, privacy: .public) abgewiesen")
+                stream.close()
+                return nil
+            }
+        }
+        var gateHeld = !initiator
+        defer { if gateHeld { inboundHandshakes.leave(host) } }
         var hello = await delegate.currentHello()
         // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info.
         if !initiator {
@@ -165,6 +194,10 @@ actor MeshEngine {
             log.debug("Handshake mit \(stream.description, privacy: .public) fehlgeschlagen: \(String(describing: error), privacy: .public)")
             stream.close()
             return nil
+        }
+        if gateHeld {
+            inboundHandshakes.leave(host)
+            gateHeld = false
         }
         let key = link.remoteKey.hex
         guard running, key != myKey, !refused.contains(key) else {
@@ -256,22 +289,33 @@ actor MeshEngine {
         let now = Date()
         let pingAfter: TimeInterval = (s.kind == .lan ? 30 : 60) * (s.link.initiator ? 1 : 1.5)
         let deadAfter: TimeInterval = s.kind == .lan ? 75 : 150
-        if let probe = s.probeAt, probe > s.lastReceived {
-            if now.timeIntervalSince(probe) >= 5 {
+        // Ein Stück eines großen Frames zählt wie ein empfangener Frame (SecureLink.onChunkReceived der App).
+        let heard = max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast)
+        if let probe = s.probeAt, probe > heard {
+            if now.timeIntervalSince(probe) >= MeshEngine.replyWindow {
+                // Die Nachfrage wartet noch hinter einem großen Frame, der gerade hinausgeht: nicht trennen, solange er
+                // vorankommt (LinkTiming.writing).
+                if MeshEngine.writing(now, s.link.lastChunkSent) { return true }
                 log.info("\(String(s.key.prefix(8)), privacy: .public) antwortet nicht – Verbindung getrennt")
                 await unregister(id)
                 return false
             }
             return true
         }
-        if now.timeIntervalSince(s.lastReceived) >= deadAfter {
+        if now.timeIntervalSince(heard) >= deadAfter {
             s.probeAt = now
             send(s, FrameType.ping)
-        } else if now.timeIntervalSince(max(s.lastPing, min(s.lastSent, s.lastReceived))) >= pingAfter {
+        } else if now.timeIntervalSince(max(s.lastPing, min(s.lastSent, heard))) >= pingAfter {
             s.lastPing = now
             send(s, FrameType.ping)
         }
         return true
+    }
+
+    /// Geht gerade ein großer Frame hinaus? (LinkTiming.writing) [lastChunkSent] = wann zuletzt ein Stück davon beim System war.
+    static func writing(_ now: Date, _ lastChunkSent: Date?) -> Bool {
+        guard let lastChunkSent else { return false }
+        return now.timeIntervalSince(lastChunkSent) < replyWindow
     }
 
     private func send(_ s: Session, _ type: UInt8, _ body: Data = Data()) {
@@ -289,7 +333,10 @@ actor MeshEngine {
     private func onLinkUp(_ s: Session) async {
         // 0. Eigener Online-Status, als Antwortender die Info (verborgen – der MVP hat keine).
         if let p = await delegate?.presence(for: s.key) { send(s, FrameType.presence, p.encode()) }
-        if !s.link.initiator { send(s, FrameType.about, AboutSignal(hidden: true).encode()) }
+        if !s.link.initiator {
+            let about = await delegate?.aboutFor(s.key) ?? AboutSignal(hidden: true)
+            send(s, FrameType.about, about.encode())
+        }
         // 1. Was direkt an die Gegenseite adressiert ist.
         let now = Store.now()
         for id in store.envelopeIds(tag: s.tag, now: now).prefix(MeshEngine.directPushLimit) { await sendEnvelope(s, id) }
@@ -299,6 +346,11 @@ actor MeshEngine {
         let done = store.tombstones(since: since, limit: MeshEngine.doneSyncLimit)
         if !done.isEmpty { send(s, FrameType.done, MeshEngine.packDone(done)) }
         doneSyncedUntil[s.key] = now
+        // 4. Profil- und Bannerbild nachladen, wenn sie sich geändert haben.
+        let hello = s.link.remoteHello
+        if await delegate?.needsProfileMedia(s.key, avatarHash: hello.avatarHash, bannerHash: hello.bannerHash) == true {
+            send(s, FrameType.profileRequest)
+        }
     }
 
     // ---------------------------------------------------------------- Frames
@@ -317,6 +369,8 @@ actor MeshEngine {
             }
         case FrameType.done: await handleDone(s, body)
         case FrameType.profileRequest:
+            guard Date().timeIntervalSince(s.lastProfileServed) >= MeshEngine.profileInterval else { break }
+            s.lastProfileServed = Date()
             if let profile = await delegate?.linkProfile(for: s.key) { send(s, FrameType.profile, profile.encode()) }
         case FrameType.profile:
             if let p = try? LinkProfile.decode(body) { await delegate?.peerProfile(s.key, p) }
@@ -324,8 +378,10 @@ actor MeshEngine {
             if let p = try? PresenceSignal.decode(body) { await delegate?.peerPresence(s.key, p) }
         case FrameType.typing:
             if let t = try? TypingSignal.decode(body) { await delegate?.peerTyping(s.key, t) }
+        case FrameType.about:
+            if let a = try? AboutSignal.decode(body) { await delegate?.peerAbout(s.key, a) }
         default:
-            // ABOUT, Anrufe, Dateien, Gerätelisten … kennt der MVP nicht – ignorieren, ohne zu trennen.
+            // Anrufe, Dateien, Gerätelisten … kennt der MVP nicht – ignorieren, ohne zu trennen.
             break
         }
     }
@@ -456,6 +512,27 @@ actor MeshEngine {
     func sendTyping(to key: String, typing: Bool) {
         let body = TypingSignal(typing: typing).encode()
         for s in sessions.values where s.key == key && !s.closed { send(s, FrameType.typing, body) }
+    }
+
+    /// Profiländerung an alle direkt verbundenen Geräte (broadcastProfile) – je Gegenstelle nach Datenschutz gefiltert.
+    func broadcastProfile() async {
+        for s in sessions.values where !s.closed {
+            if let p = await delegate?.linkProfile(for: s.key) { send(s, FrameType.profile, p.encode()) }
+        }
+    }
+
+    /// Eben blockiert (shutOut): Profil, wie er es jetzt sehen darf, und „offline“ ohne „zuletzt online“ – seine App löscht
+    /// damit, was sie bisher zeigte –, dann die Verbindungen schließen.
+    func shutOut(_ key: String, profile: LinkProfile) async {
+        let targets = sessions.values.filter { $0.key == key && !$0.closed }
+        guard !targets.isEmpty else { return }
+        for s in targets {
+            send(s, FrameType.profile, profile.encode())
+            send(s, FrameType.presence, PresenceSignal(active: false).encode())
+        }
+        // Kurz hinausschreiben lassen (die App wartet bis zu drei Sekunden auf den letzten Frame), dann schließen.
+        try? await Task.sleep(nanoseconds: UInt64(MeshEngine.shutOutFlush * 1_000_000_000))
+        for s in targets { close(s) }
     }
 
     func broadcastPresence() async {

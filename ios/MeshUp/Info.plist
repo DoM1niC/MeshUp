@@ -56,6 +56,8 @@
 	<string>MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MeshUp speichert Fotos aus Status in deiner Mediathek, wenn du es möchtest.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

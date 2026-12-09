@@ -101,6 +101,9 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public var hasImage = false
     public var imageWidth = 0
     public var imageHeight = 0
+    /// Status dazu (Messenger+Status): [sharedStory] = in den Chat geteilt, sonst eine Antwort auf diesen Status.
+    public var storyId: String?
+    public var sharedStory = false
 
     public struct Reaction: Codable, Equatable, Sendable {
         public var emoji: String

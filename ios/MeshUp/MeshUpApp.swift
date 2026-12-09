@@ -32,6 +32,7 @@ struct MeshUpApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @State private var status = StatusModel.shared
 
     var body: some View {
         switch model.phase {
@@ -40,19 +41,37 @@ struct RootView: View {
         case .onboarding:
             OnboardingView()
         case .ready:
-            ChatListView()
-                .overlay {
-                    if model.locked {
-                        ZStack {
-                            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-                            VStack(spacing: 16) {
-                                Image(systemName: "lock.fill").font(.system(size: 44))
-                                Text("MeshUp ist gesperrt").font(.headline)
-                                Button("Entsperren") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
-                            }
+            // Unten zwei Reiter wie in der App: Chats und Status. Der Statusbetrachter liegt darüber (aus Liste, Chat, Kontaktinfo).
+            TabView(selection: $status.tab) {
+                ChatListView()
+                    .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
+                    .tag(StatusModel.AppTab.chats)
+                StatusListView()
+                    .tabItem { Label("Status", systemImage: "circle.dashed") }
+                    .tag(StatusModel.AppTab.status)
+            }
+            .fullScreenCover(item: $status.viewer) { target in
+                StoryViewerView(target: target)
+                    .environment(model)
+            }
+            .onChange(of: model.pendingChat) { _, chat in
+                if chat != nil { status.tab = .chats }
+            }
+            .onChange(of: model.locked) { _, locked in
+                if locked { status.viewer = nil }
+            }
+            .overlay {
+                if model.locked {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+                        VStack(spacing: 16) {
+                            Image(systemName: "lock.fill").font(.system(size: 44))
+                            Text("MeshUp ist gesperrt").font(.headline)
+                            Button("Entsperren") { Task { await model.unlock() } }.buttonStyle(.borderedProminent)
                         }
                     }
                 }
+            }
         case .failed(let message):
             ContentUnavailableView {
                 Label("MeshUp konnte nicht starten", systemImage: "exclamationmark.triangle")

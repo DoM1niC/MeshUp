@@ -14,6 +14,7 @@ struct ChatView: View {
     @State private var editing: ChatMessage?
     @State private var forwarding: ChatMessage?
     @State private var showSafety = false
+    @State private var showInfo = false
     @State private var showPoll = false
     @State private var showSchedule = false
     @State private var confirmBlock = false
@@ -56,18 +57,27 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(title).font(.headline).lineLimit(1)
-                    if model.typing.contains(chat) {
-                        Text("schreibt …").font(.caption).foregroundStyle(.tint)
-                    } else if model.isOnline(chat) {
-                        Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                // Profilbild und Name: antippen öffnet die Kontaktinfo.
+                Button { showInfo = true } label: {
+                    HStack(spacing: 8) {
+                        AvatarView(key: chat, name: title, size: 32, ring: StatusModel.shared.ring(for: chat))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(title).font(.headline).lineLimit(1)
+                            if model.typing.contains(chat) {
+                                Text("schreibt …").font(.caption).foregroundStyle(.tint)
+                            } else if model.isOnline(chat) {
+                                Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.info")
             }
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
+        .sheet(isPresented: $showInfo) { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
         .sheet(isPresented: $showPoll) { PollComposer() }
         .sheet(isPresented: $showSchedule) { ScheduleSheet(text: draft) { date in
             let text = draft
@@ -414,7 +424,12 @@ struct MessageRow: View {
             Label("Diese Nachricht wurde gelöscht.", systemImage: "nosign").italic().foregroundStyle(.secondary)
         } else if let poll = message.poll {
             PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollClosed, vote: vote)
+        } else if message.sharedStory, let story = message.storyId {
+            // Geteilter Status: nur die Karte – der Text ist bloß der Hinweis für ältere Versionen.
+            SharedStoryCard(storyId: story)
         } else {
+            // Antwort auf einen Status: Verfasser ist bei eigener Antwort der Kontakt, sonst man selbst.
+            if let story = message.storyId { StoryQuote(storyId: story, author: message.outgoing ? message.chat : myKey, outgoing: message.outgoing) }
             if message.hasImage { MessageImage(message: message) }
             if message.kind == .unsupported {
                 Label("Medien – in dieser Version noch nicht unterstützt", systemImage: "photo.badge.exclamationmark")

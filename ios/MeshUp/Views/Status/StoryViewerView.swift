@@ -1,0 +1,389 @@
+import MeshUpCore
+import SwiftUI
+
+/// Betrachter für die Status eines Verfassers (StoryViewerScreen der App): Fortschrittsbalken, Fotos und Texte je 6 s, tippen
+/// links/rechts blättert. Fremde: ansehen (gesehen), liken, antworten – auch mit schnellen Reaktionen, die als Text gehen –,
+/// teilen, speichern (wenn erlaubt), stummschalten. Eigene: wer angesehen bzw. geliket hat, teilen, löschen.
+struct StoryViewerView: View {
+    let target: StatusModel.ViewerTarget
+    @Environment(\.dismiss) private var dismiss
+    @State private var index = 0
+    @State private var progress: Double = 0
+    @State private var image: UIImage?
+    @State private var liked = false
+    @State private var reply = ""
+    @State private var note: String?
+    @State private var showViewers = false
+    @State private var showShare = false
+    @State private var confirmDelete = false
+    @State private var confirmMute = false
+    @State private var showMenu = false
+    @FocusState private var replyFocused: Bool
+
+    init(target: StatusModel.ViewerTarget) {
+        self.target = target
+        _index = State(initialValue: Self.startIndex(target))
+    }
+
+    private var status: StatusModel { StatusModel.shared }
+    private var stories: [Story] { status.stories(of: target.author) }
+    private var current: Story? { stories.indices.contains(index) ? stories[index] : nil }
+    private var mine: Bool { target.author == AppModel.shared.myKey }
+    private var paused: Bool { replyFocused || showViewers || showShare || confirmDelete || confirmMute || showMenu }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let story = current {
+                GeometryReader { geo in
+                    page(story)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .contentShape(Rectangle())
+                        .gesture(SpatialTapGesture().onEnded { tap in
+                            if replyFocused {
+                                replyFocused = false
+                            } else if tap.location.x < geo.size.width / 3 {
+                                previous()
+                            } else {
+                                next()
+                            }
+                        })
+                }
+                VStack(spacing: 0) {
+                    header(story)
+                    Spacer()
+                    if let note { Text(note).font(.footnote).padding(8).background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 8) }
+                    footer(story)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: stories.map(\.id)) { _, ids in
+            // Gelöscht bzw. abgelaufen: weiter mit dem nächsten, ohne Status zu.
+            if ids.isEmpty { dismiss() } else if index >= ids.count { index = ids.count - 1 }
+        }
+        .task(id: current?.id) { await show() }
+        .sheet(isPresented: $showViewers) { if let story = current { StoryViewersSheet(storyId: story.id) } }
+        .sheet(isPresented: $showShare) { if let story = current { StoryShareSheet(storyId: story.id, own: mine) } }
+        .confirmationDialog("Dieses Status-Update bei allen löschen, die es bekommen haben?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                if let story = current { Task { await status.delete(story.id) } }
+            }
+        }
+        .confirmationDialog(status.muted.contains(target.author) ? "Stummschaltung für \(AppModel.shared.name(of: target.author)) aufheben?" : "Status von \(AppModel.shared.name(of: target.author)) stummschalten?",
+                            isPresented: $confirmMute, titleVisibility: .visible) {
+            Button(status.muted.contains(target.author) ? "Stummschaltung aufheben" : "Stummschalten") {
+                let author = target.author
+                let muted = status.muted.contains(author)
+                Task { await status.setMuted(author, !muted) }
+            }
+        } message: {
+            Text(status.muted.contains(target.author)
+                 ? "Neue Status von \(AppModel.shared.name(of: target.author)) erscheinen wieder oben in der Liste."
+                 : "Neue Status von \(AppModel.shared.name(of: target.author)) erscheinen nicht mehr oben in der Liste. Ansehen kannst du sie weiterhin.")
+        }
+    }
+
+    // ---------------------------------------------------------------- Seite
+
+    @ViewBuilder
+    private func page(_ story: Story) -> some View {
+        switch story.kind {
+        case StoryKind.text:
+            VStack(spacing: 12) {
+                TextStoryView(text: story.text ?? "", background: story.background, font: story.font, textScale: story.textScale)
+                    .overlay(alignment: .bottom) {
+                        if let link = story.link { LinkCard(link: link).padding(.horizontal, 24).padding(.bottom, 110) }
+                    }
+            }
+            .ignoresSafeArea()
+        default:
+            ZStack {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else if story.hasImage {
+                    ProgressView()
+                }
+                if story.kind == StoryKind.video { videoPlaceholder(story) }
+                VStack {
+                    Spacer()
+                    if let link = story.link { LinkCard(link: link).padding(.horizontal, 24) }
+                    if let caption = story.text, !caption.isEmpty {
+                        Text(caption)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(10)
+                            .frame(maxWidth: .infinity)
+                            .background(.black.opacity(0.45))
+                    }
+                }
+                .padding(.bottom, 110)
+            }
+        }
+    }
+
+    /// Videostatus: Vorschaubild mit Hinweis. Anschluss für die Wiedergabe: [Story.file] trägt das unveränderte Datei-Angebot
+    /// (StoryFile.raw = FileOffer), mit dem die Dateiübertragung (Bereich Medien) die Blöcke holt – dann hier abspielen.
+    private func videoPlaceholder(_ story: Story) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "play.circle.fill").font(.system(size: 56))
+            Text("Video").font(.headline)
+            Text("Videostatus kann diese Version noch nicht abspielen.").font(.footnote).multilineTextAlignment(.center)
+            if story.durationMs > 0 {
+                Text(Duration.milliseconds(story.durationMs), format: .time(pattern: .minuteSecond)).font(.caption).monospacedDigit()
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(16)
+        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityIdentifier("story.video")
+    }
+
+    private func header(_ story: Story) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 3) {
+                ForEach(Array(stories.enumerated()), id: \.element.id) { i, _ in
+                    GeometryReader { geo in
+                        Capsule().fill(.white.opacity(0.35))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(.white).frame(width: geo.size.width * (i < index ? 1 : i == index ? progress : 0))
+                            }
+                    }
+                    .frame(height: 3)
+                }
+            }
+            HStack(spacing: 10) {
+                AvatarView(key: target.author, name: AppModel.shared.name(of: target.author), size: 36)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(mine ? String(localized: "Mein Status") : AppModel.shared.name(of: target.author)).font(.subheadline.bold())
+                    Text(Date(timeIntervalSince1970: Double(story.createdAt) / 1000), format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                menu(story)
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.title3) }
+                    .accessibilityLabel("Schließen")
+                    .accessibilityIdentifier("story.close")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+    }
+
+    /// Menü als Dialog – solange er offen ist, steht der Status.
+    private func menu(_ story: Story) -> some View {
+        Button { showMenu = true } label: {
+            Image(systemName: "ellipsis").font(.title3).frame(width: 32, height: 32)
+        }
+        .accessibilityLabel("Menü")
+        .accessibilityIdentifier("story.menu")
+        .confirmationDialog("Status", isPresented: $showMenu) {
+            Button("In Chat teilen") { showShare = true }
+            // Speichern nur, wenn der Verfasser es erlaubt (noSave) – eigene immer.
+            if story.kind == StoryKind.image && (mine || !story.noSave), let image {
+                Button("Speichern") {
+                    UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                    flash(String(localized: "Gespeichert"))
+                }
+            }
+            if mine {
+                Button("Löschen", role: .destructive) { confirmDelete = true }
+            } else {
+                Button("Chat öffnen") {
+                    AppModel.shared.pendingChat = target.author
+                    StatusModel.shared.tab = .chats
+                    dismiss()
+                }
+                Button(status.muted.contains(target.author) ? "Stummschaltung aufheben" : "Stummschalten") { confirmMute = true }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func footer(_ story: Story) -> some View {
+        if mine {
+            Button { showViewers = true } label: {
+                Label("Angesehen von", systemImage: "eye").font(.subheadline.bold())
+            }
+            .padding(.bottom, 24)
+            .foregroundStyle(.white)
+            .accessibilityIdentifier("story.viewers")
+        } else {
+            VStack(spacing: 10) {
+                HStack(spacing: 14) {
+                    ForEach(StoryRules.quickReactions, id: \.self) { e in
+                        Button(e) { send(e, story) }.font(.title2)
+                    }
+                }
+                HStack(spacing: 10) {
+                    TextField("Antworten", text: $reply, axis: .vertical)
+                        .lineLimit(1...4)
+                        .focused($replyFocused)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
+                        .accessibilityIdentifier("story.reply")
+                    if reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            let now = !liked
+                            liked = now
+                            Task { await status.setLiked(story.id, now) }
+                        } label: {
+                            Image(systemName: liked ? "heart.fill" : "heart").font(.title2).foregroundStyle(liked ? .red : .white)
+                        }
+                        .accessibilityLabel(liked ? "Geliket" : "Gefällt mir")
+                        .accessibilityIdentifier("story.like")
+                    } else {
+                        Button { send(reply, story) } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                            .accessibilityLabel("Senden")
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+    }
+
+    // ---------------------------------------------------------------- Ablauf
+
+    /// Erste Seite: der gewünschte Status, sonst bei Fremden der erste noch nicht angesehene.
+    private static func startIndex(_ target: StatusModel.ViewerTarget) -> Int {
+        let stories = StatusModel.shared.stories(of: target.author)
+        if let start = target.start, let i = stories.firstIndex(where: { $0.id == start }) { return i }
+        if target.author != AppModel.shared.myKey, let i = stories.firstIndex(where: { !$0.viewed }) { return i }
+        return 0
+    }
+
+    /// Seite zeigen: Bild laden, als angesehen melden, dann 6 s laufen lassen (angehalten, solange man antwortet oder ein Menü
+    /// offen ist) und weiterblättern.
+    private func show() async {
+        guard let story = current else { return }
+        progress = 0
+        image = nil
+        if story.hasImage { image = await status.image(story.id) }
+        if Task.isCancelled { return }
+        if !mine {
+            liked = await status.liked(story.id)
+            await status.markViewed(story.id)
+        }
+        let step = 0.05
+        while progress < 1 {
+            try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
+            if Task.isCancelled { return }
+            if !paused { progress = min(1, progress + step * 1000 / Double(StoryRules.imageShowMs)) }
+        }
+        next()
+    }
+
+    private func next() {
+        if index + 1 < stories.count { index += 1 } else { dismiss() }
+    }
+
+    private func previous() {
+        if index > 0 { index -= 1 } else { progress = 0 }
+    }
+
+    private func send(_ text: String, _ story: Story) {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        reply = ""
+        replyFocused = false
+        Task {
+            let ok = await status.reply(story.id, text: body)
+            flash(ok ? String(localized: "Antwort gesendet") : String(localized: "Antwort nicht gesendet"))
+        }
+    }
+
+    private func flash(_ text: String) {
+        note = text
+        Task {
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            note = nil
+        }
+    }
+}
+
+/// Wer einen eigenen Status angesehen bzw. geliket hat.
+struct StoryViewersSheet: View {
+    let storyId: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var viewers: [StoryViewer] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if viewers.isEmpty {
+                    Text("Noch keine Aufrufe").foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        ForEach(viewers) { v in
+                            HStack(spacing: 12) {
+                                AvatarView(key: v.viewer, name: AppModel.shared.name(of: v.viewer), size: 36)
+                                VStack(alignment: .leading) {
+                                    Text(AppModel.shared.name(of: v.viewer))
+                                    Text(Date(timeIntervalSince1970: Double(v.viewedAt) / 1000), format: .dateTime.hour().minute())
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if v.liked { Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Gefällt mir") }
+                            }
+                        }
+                    } footer: {
+                        let likes = viewers.filter(\.liked).count
+                        Text("\(viewers.count) Aufrufe · \(likes) Likes")
+                    }
+                }
+            }
+            .navigationTitle("Angesehen von")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+            .task { viewers = await StatusModel.shared.viewers(storyId) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Status in Chats teilen (SharedStories): Die Nachricht trägt nur die ID – die Vorschau sieht nur, wer den Status selbst hat.
+struct StoryShareSheet: View {
+    let storyId: String
+    let own: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected = Set<String>()
+
+    var body: some View {
+        NavigationStack {
+            List(selection: $selected) {
+                Section {
+                    ForEach(AppModel.shared.chats.filter { !$0.contact.blocked }) { chat in
+                        HStack(spacing: 10) {
+                            AvatarView(key: chat.contact.key, name: chat.contact.displayName, size: 32)
+                            Text(chat.contact.displayName)
+                        }
+                        .tag(chat.contact.key)
+                    }
+                } footer: {
+                    Text(own
+                         ? "Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar."
+                         : "Die Vorschau im Chat sieht nur, wer diesen Status sehen darf – für alle anderen ist er nicht verfügbar. Der Status selbst wird nicht mitgeschickt.")
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("Status teilen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Senden") {
+                        let targets = Array(selected)
+                        Task {
+                            await StatusModel.shared.share(storyId, to: targets)
+                            dismiss()
+                        }
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
+    }
+}

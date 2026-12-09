@@ -22,6 +22,11 @@ enum Repo {
     static var extraVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-extra.json") }
     }
+
+    /// Status, Profilbilder und Info (IosStatusVectorsTest.kt).
+    static var statusVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-status.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {

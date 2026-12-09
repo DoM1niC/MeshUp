@@ -58,13 +58,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let chat = response.notification.request.content.userInfo["chat"] as? String
+        let story = response.notification.request.content.userInfo["story"] as? String
         let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
         Task { @MainActor in
             if let chat, let reply {
                 await AppModel.shared.reply(reply, to: chat)
             } else {
                 await AppModel.shared.fetchNow()
-                if let chat { AppModel.shared.pendingChat = chat }
+                if let chat, let story {
+                    await StatusModel.shared.refresh()
+                    StatusModel.shared.tab = .status
+                    StatusModel.shared.open(author: chat, start: story)
+                } else if let chat {
+                    AppModel.shared.pendingChat = chat
+                }
             }
             completionHandler()
         }
