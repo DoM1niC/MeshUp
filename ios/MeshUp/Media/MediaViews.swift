@@ -80,6 +80,12 @@ enum AlbumLayout {
         guard m.media?.album != nil, !m.deleted else { return false }
         return parts(of: m, in: all).first?.id != m.id
     }
+
+    /// Zeile, in der [id] zu sehen ist (bei Albumteilen der erste Teil) – Ziel fürs Rollen.
+    static func visibleId(of id: String, in all: [ChatMessage]) -> String {
+        guard let m = all.last(where: { $0.id == id }), hidden(m, in: all) else { return id }
+        return parts(of: m, in: all).first?.id ?? id
+    }
 }
 
 struct AlbumGrid: View {
@@ -741,7 +747,7 @@ struct LocationView: View {
                     Text(location.isLive ? (active ? String(localized: "Live-Standort") : String(localized: "Live-Standort beendet")) : String(localized: "Standort"))
                         .font(.subheadline.bold())
                     if location.isLive && active {
-                        Text("noch \(MessageMedia.duration(location.liveUntil - Int64(now.timeIntervalSince1970 * 1000))) · aktualisiert \(Date(timeIntervalSince1970: Double(location.updatedAt) / 1000), format: .dateTime.hour().minute())")
+                        Text("Live bis \(Date(timeIntervalSince1970: Double(location.liveUntil) / 1000), format: .dateTime.hour().minute()) · aktualisiert \(Date(timeIntervalSince1970: Double(location.updatedAt) / 1000), format: .dateTime.hour().minute())")
                             .font(.caption).foregroundStyle(.secondary)
                     } else if let address = location.address ?? location.name {
                         Text(address).font(.caption).foregroundStyle(.secondary)
@@ -930,6 +936,24 @@ struct EventEditScreen: UIViewControllerRepresentable {
 }
 
 // ---------------------------------------------------------------- Sticker
+
+/// Sticker im Umschlag (WebP/PNG): klein, ohne Vollbild.
+struct StickerImage: View {
+    @Environment(AppModel.self) private var model
+    let message: ChatMessage
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit() } else { Text(message.media?.sticker?.emoji ?? "🙂").font(.system(size: 64)) }
+        }
+        .frame(width: 160, height: 160)
+        .accessibilityLabel(MessageMedia.stickerLabel(message.media?.sticker))
+        .task(id: message.id) {
+            if let data = await model.imageData(message) { image = UIImage(data: data) }
+        }
+    }
+}
 
 /// Sticker als Datei (großes WebP/PNG bzw. Lottie aus Netzen): nach dem Laden das Bild, Lottie als Platzhalter mit Emoji.
 struct StickerFileView: View {

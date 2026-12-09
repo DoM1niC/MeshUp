@@ -47,7 +47,7 @@ struct ChatView: View {
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.messages.last?.id) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                    if let id { withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: model.messages), anchor: .bottom) } }
                 }
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
@@ -425,7 +425,9 @@ struct MessageRow: View {
             if album.count > 1 {
                 AlbumGrid(parts: album)
             } else {
-                if message.hasImage { MessageImage(message: message) }
+                if message.hasImage {
+                    if message.media?.sticker != nil { StickerImage(message: message) } else { MessageImage(message: message) }
+                }
                 if let media = message.media { MediaContent(message: message, media: media) }
             }
             if message.kind == .unsupported {
