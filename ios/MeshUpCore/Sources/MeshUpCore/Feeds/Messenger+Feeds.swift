@@ -749,11 +749,13 @@ extension Messenger {
         await refreshWanted()
     }
 
-    /// Regelmäßig (Housekeeping): automatisch folgen, fällige Stände, alte fremde Beiträge vergessen.
+    /// Regelmäßig (Housekeeping): automatisch folgen, fällige Stände, alte fremde Beiträge vergessen, geplante Beiträge posten.
     func feedHousekeeping(tick: Int) async {
         await autoFollowContacts()
         await flushDueFeedStats()
         if tick % 360 == 0 { store.cleanupFeed(before: Store.now() - Messenger.feedKeepMs, me: myKey) }
         if tick % 60 == 30 { await sweepFeedFiles() }
+        await postDueScheduledFeed()
+        if tick % 360 == 0 { sweepFeedScheduledFiles() }
     }
 }

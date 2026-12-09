@@ -42,6 +42,14 @@ extension Store {
             "ALTER TABLE fd_posts ADD COLUMN fd_file TEXT",
             "ALTER TABLE fd_posts ADD COLUMN fd_photo_files TEXT",
         ]),
+        // Geplante Beiträge (FeedScheduledEntity der App): Text, Zeitpunkt, content als JSON (FeedSchedule.Content), Versuche.
+        (name: "feed-3", statements: [
+            """
+            CREATE TABLE IF NOT EXISTS fd_scheduled(
+              id TEXT PRIMARY KEY, send_at INTEGER NOT NULL, created_at INTEGER NOT NULL, text TEXT NOT NULL, content TEXT,
+              attempts INTEGER NOT NULL DEFAULT 0)
+            """,
+        ]),
     ]
 
     // ---------------------------------------------------------------- Personen

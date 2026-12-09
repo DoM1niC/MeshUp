@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 /// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF und auf Wunsch eine Umfrage (die
-/// Frage ist der Text).
+/// Frage ist der Text) – sofort oder „Später posten“ (Schnellwahl bzw. Datum und Uhrzeit).
 struct FeedComposerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -19,6 +19,8 @@ struct FeedComposerView: View {
     @State private var multi = false
     @State private var sending = false
     @State private var failed = false
+    @State private var scheduleFailed = false
+    @State private var pickingTime = false
 
     private struct Photo: Identifiable {
         let id = UUID()
@@ -126,7 +128,12 @@ struct FeedComposerView: View {
                         Button("Posten") { post() }.disabled(!canPost).accessibilityIdentifier("feed.compose.post")
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) { scheduleMenu }
             }
+            .sheet(isPresented: $pickingTime) {
+                FeedScheduleTimeSheet { date in schedule(at: date) }
+            }
+            .alert("Der Beitrag konnte nicht geplant werden.", isPresented: $scheduleFailed) { Button("OK") {} }
             .onChange(of: picked) { _, items in
                 guard !items.isEmpty else { return }
                 picked = []
@@ -198,6 +205,46 @@ struct FeedComposerView: View {
         }
     }
 
+    /// Später posten: Schnellwahl wie Android („Heute um 20 Uhr“ nur, solange es mehr als zehn Minuten hin ist) oder Datum und
+    /// Uhrzeit.
+    private var scheduleMenu: some View {
+        Menu {
+            let now = Date()
+            let calendar = Calendar.current
+            let tonight = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now) ?? now
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: now).flatMap { calendar.date(bySettingHour: 8, minute: 0, second: 0, of: $0) } ?? now
+            Button("In 1 Stunde") { schedule(at: now.addingTimeInterval(3600)) }
+            if tonight.timeIntervalSince(now) > 600 { Button("Heute um 20 Uhr") { schedule(at: tonight) } }
+            Button("Morgen um 8 Uhr") { schedule(at: tomorrow) }
+            Button("In 24 Stunden") { schedule(at: now.addingTimeInterval(24 * 3600)) }
+            Button("Datum und Uhrzeit wählen …") { pickingTime = true }
+        } label: {
+            Image(systemName: "clock")
+        }
+        .disabled(!canPost)
+        .accessibilityLabel("Später posten")
+        .accessibilityIdentifier("feed.compose.schedule")
+    }
+
+    private func schedule(at date: Date) {
+        sending = true
+        let text = body_
+        let data = photos.map(\.data)
+        let video = video
+        let options = pollOn ? options : []
+        let days = days
+        let multi = multi && pollOn
+        Task {
+            if await FeedModel.shared.schedule(text: text, photos: data, video: video, pollOptions: options, pollDays: days, pollMulti: multi, at: date) {
+                posted = true
+                dismiss()
+            } else {
+                scheduleFailed = true
+            }
+            sending = false
+        }
+    }
+
     private func post() {
         sending = true
         let text = body_
@@ -218,6 +265,36 @@ struct FeedComposerView: View {
             }
             sending = false
         }
+    }
+}
+
+/// „Datum und Uhrzeit wählen …“ für einen geplanten Beitrag: ab jetzt bis ein Jahr hin (FeedSchedule.maxAheadMs).
+struct FeedScheduleTimeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let pick: (Date) -> Void
+    @State private var date = Date().addingTimeInterval(3600)
+
+    var body: some View {
+        let now = Date()
+        NavigationStack {
+            Form {
+                DatePicker("", selection: $date, in: now.addingTimeInterval(60)...now.addingTimeInterval(Double(FeedSchedule.maxAheadMs) / 1000 - 60))
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+            }
+            .navigationTitle("Später posten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Planen") {
+                        dismiss()
+                        pick(date)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.large])
     }
 }
 

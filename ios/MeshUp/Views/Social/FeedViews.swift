@@ -39,6 +39,7 @@ struct FeedView: View {
         NavigationStack(path: $feed.path) {
             List {
                 if query.isEmpty {
+                    if !feed.scheduled.isEmpty { scheduledRow }
                     if !feed.tags.isEmpty { tagRow }
                     ForEach(feed.items) { FeedCard(item: $0) }
                 } else {
@@ -47,7 +48,7 @@ struct FeedView: View {
             }
             .listStyle(.plain)
             .overlay {
-                if query.isEmpty && feed.items.isEmpty {
+                if query.isEmpty && feed.items.isEmpty && feed.scheduled.isEmpty {
                     ContentUnavailableView {
                         Label("Noch nichts hier", systemImage: "newspaper")
                     } description: {
@@ -91,6 +92,7 @@ struct FeedView: View {
                 case .people: FeedPeopleView()
                 case .tag(let tag): FeedTagView(tag: tag)
                 case .settings: FeedSettingsView()
+                case .scheduled: FeedScheduledView()
                 }
             }
             .sheet(isPresented: $composing) { FeedComposerView() }
@@ -104,6 +106,19 @@ struct FeedView: View {
                 if visible && count > 0 { Task { await feed.markSeen() } }
             }
         }
+    }
+
+    /// Geplante Beiträge: Hinweis oben im Feed, öffnet die Liste „Geplant“.
+    private var scheduledRow: some View {
+        Button { feed.path.append(.scheduled) } label: {
+            HStack {
+                Label("Geplant", systemImage: "clock")
+                Spacer()
+                Text("\(feed.scheduled.count)").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }
+        }
+        .accessibilityIdentifier("feed.scheduled")
     }
 
     private var tagRow: some View {
@@ -632,6 +647,11 @@ struct FeedProfileView: View {
                             Task { await feed.setMuted(key, !(person?.muted ?? false)) }
                         }
                     }
+                }
+            }
+            if key == feed.myKey && !feed.scheduled.isEmpty {
+                Section("Geplant") {
+                    ForEach(feed.scheduled) { FeedScheduledRow(post: $0) }
                 }
             }
             Section("Beiträge") {

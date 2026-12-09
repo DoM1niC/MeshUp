@@ -18,6 +18,8 @@ final class FeedModel {
     /// Medien: Fotos in hoher Qualität, Videos automatisch abspielen (Feed-Einstellungen).
     private(set) var media = FeedMediaSettings()
     private(set) var newCount = 0
+    /// Geplante Beiträge, der nächste zuerst (Liste „Geplant“).
+    private(set) var scheduled: [FeedScheduledPost] = []
     private(set) var tags: [String] = []
     /// Anzeigenamen der Leute im Feed (Kontakt bzw. mitgeschickter Name).
     private(set) var names: [String: String] = [:]
@@ -50,6 +52,7 @@ final class FeedModel {
         notify = await m.feedNotifySettings
         media = await m.feedMediaSettings
         newCount = await m.newFeedCount()
+        scheduled = await m.scheduledFeedPosts()
         tags = await m.feedTopTags()
         revision += 1
         let alive = Set(items.map(\.id))
@@ -122,22 +125,28 @@ final class FeedModel {
     func post(text: String, photos: [Data] = [], poll: FeedPoll? = nil, reply: FeedRef? = nil, quote: FeedRef? = nil) async -> Bool {
         guard let m = messenger else { return false }
         let picked = Array(photos.prefix(FeedRules.maxImages))
-        let hq = media.hqPhotos && !picked.isEmpty
-        let limit = hq ? FeedRules.previewLimit : FeedRules.imageLimit(picked.count)
-        let encoded = await Task.detached { picked.compactMap { FeedPhotos.encode($0, maxBytes: limit) } }.value
-        guard encoded.count == picked.count else { return false }
-        let images = encoded.map { (data: $0.jpeg, width: $0.width, height: $0.height) }
-        let files = hq ? await Task.detached { FeedMedia.highQuality(picked) }.value : []
-        guard !hq || files.count == picked.count else { return false }
-        defer { FeedMedia.remove(files.map(\.url)) }
+        guard let prepared = await preparePhotos(picked) else { return false }
+        defer { FeedMedia.remove(prepared.files.map(\.url)) }
         // Linkvorschau wie im Chat (LinkPreviews), nur an Beiträgen ohne Fotos.
         let link = picked.isEmpty && reply == nil ? await LinkPreviews.fetch(for: text) : nil
         do {
-            try await m.postToFeed(text: text, images: images, link: link, reply: reply, quote: quote, poll: poll, photos: files)
+            try await m.postToFeed(text: text, images: prepared.images, link: link, reply: reply, quote: quote, poll: poll, photos: prepared.files)
             return true
         } catch {
             return false
         }
+    }
+
+    /// Fotos für einen Beitrag: verkleinert für den Umschlag, mit „Fotos in hoher Qualität“ nur als Vorschau und dazu je Foto die
+    /// Datei (temporär – wer sie bekommt, räumt sie weg). nil, wenn eins nicht taugt.
+    private func preparePhotos(_ picked: [Data]) async -> (images: [(data: Data, width: Int, height: Int)], files: [FileDraft])? {
+        let hq = media.hqPhotos && !picked.isEmpty
+        let limit = hq ? FeedRules.previewLimit : FeedRules.imageLimit(picked.count)
+        let encoded = await Task.detached { picked.compactMap { FeedPhotos.encode($0, maxBytes: limit) } }.value
+        guard encoded.count == picked.count else { return nil }
+        let files = hq ? await Task.detached { FeedMedia.highQuality(picked) }.value : []
+        guard !hq || files.count == picked.count else { return nil }
+        return (encoded.map { (data: $0.jpeg, width: $0.width, height: $0.height) }, files)
     }
 
     /// Neuer Beitrag mit einem Video bzw. GIF (FeedMedia.video bzw. .gif hat es vorbereitet); gepostet geht die Kopie weg (der
@@ -147,6 +156,29 @@ final class FeedModel {
         FeedMedia.remove([video.url])
         return true
     }
+
+    // ---------------------------------------------------------------- Geplante Beiträge
+
+    /// Beitrag für [date] planen. Anders als Android werden Fotos schon jetzt vorbereitet wie beim Posten (Vorschau, Datei in
+    /// voller Qualität), ein Video ist es schon; der Kern legt Kopien ab und postet zum Zeitpunkt. Die Umfrage geht als
+    /// Antworten und Laufzeit mit – sie zählt ab dem Posten.
+    func schedule(text: String, photos: [Data] = [], video: FileDraft? = nil, pollOptions: [String] = [], pollDays: Int = 0,
+                  pollMulti: Bool = false, at date: Date) async -> Bool {
+        guard let m = messenger else { return false }
+        let picked = video != nil ? [] : Array(photos.prefix(FeedRules.maxImages))
+        guard let prepared = await preparePhotos(picked) else { return false }
+        defer { FeedMedia.remove(prepared.files.map(\.url)) }
+        let at = Int64(date.timeIntervalSince1970 * 1000)
+        guard (try? await m.scheduleFeedPost(text: text, at: at, images: prepared.images, photos: prepared.files, video: video,
+                                             pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti)) != nil else { return false }
+        if let video { FeedMedia.remove([video.url]) }
+        return true
+    }
+
+    func cancelScheduled(_ id: String) async { await messenger?.cancelScheduledFeedPost(id) }
+
+    /// „Jetzt posten“; false = ging nicht (er bleibt in der Liste).
+    func postScheduledNow(_ id: String) async -> Bool { await messenger?.postScheduledFeedNow(id) ?? false }
 
     // ---------------------------------------------------------------- Dateien (Video, GIF, Fotos in hoher Qualität)
 
@@ -181,6 +213,7 @@ enum FeedRoute: Hashable {
     case people
     case tag(String)
     case settings
+    case scheduled
 }
 
 /// Fotos für Feed-Beiträge: wie im Chat (PhotoEncoder), dann so lange kleiner, bis es in den Anteil des Beitrags passt
