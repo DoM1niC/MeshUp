@@ -5,12 +5,23 @@ import os
 /// dieselbe Priorität geben, sonst schließt bei Doppelverbindungen jede Seite eine andere.
 public enum TransportKind: Int, Sendable {
     case relay = 0
+    /// Bluetooth LE (L2CAP, Transport/BleTransport.swift).
+    case bluetooth = 1
     case lan = 2
 
     var medium: Int { rawValue }
 
     /// Zustellweg für den Absender (delivery.DeliveryPath).
-    var deliveryPath: Int { self == .lan ? RouteInfo.Via.wifi : RouteInfo.Via.meshNode }
+    var deliveryPath: Int {
+        switch self {
+        case .lan: return RouteInfo.Via.wifi
+        case .bluetooth: return RouteInfo.Via.bluetooth
+        case .relay: return RouteInfo.Via.meshNode
+        }
+    }
+
+    /// Gerät in der Nähe (WLAN, Bluetooth): kürzere Lebenszeichen (LinkTiming.NEARBY).
+    var nearby: Bool { self != .relay }
 }
 
 /// Wie ein Umschlag ankam (EnvelopeArrival in der App): über [via] vom Absender selbst ([fromSender]) oder weitergereicht;
@@ -232,7 +243,7 @@ actor MeshEngine {
             session.link.close()
             return key
         }
-        log.info("Verbunden mit \(String(key.prefix(8)), privacy: .public) über \(kind == .lan ? "WLAN" : "Mesh-Node", privacy: .public)")
+        log.info("Verbunden mit \(String(key.prefix(8)), privacy: .public) über \(kind == .lan ? "WLAN" : kind == .bluetooth ? "Bluetooth" : "Mesh-Node", privacy: .public)")
         let sid = session.id
         session.tasks.append(Task { [weak self, link] in
             while true {
@@ -303,8 +314,8 @@ actor MeshEngine {
     private func keepalive(_ id: Int) async -> Bool {
         guard let s = sessions[id], !s.closed else { return false }
         let now = Date()
-        let pingAfter: TimeInterval = (s.kind == .lan ? 30 : 60) * (s.link.initiator ? 1 : 1.5)
-        let deadAfter: TimeInterval = s.kind == .lan ? 75 : 150
+        let pingAfter: TimeInterval = (s.kind.nearby ? 30 : 60) * (s.link.initiator ? 1 : 1.5)
+        let deadAfter: TimeInterval = s.kind.nearby ? 75 : 150
         // Ein Stück eines großen Frames zählt wie ein empfangener Frame (SecureLink.onChunkReceived der App).
         let heard = max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast)
         if let probe = s.probeAt, probe > heard {

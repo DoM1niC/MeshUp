@@ -50,6 +50,7 @@ struct SettingsView: View {
                 }
                 MediaSettingsSection()
                 IntegrationSettingsSection()
+                BluetoothSettingsSection()
                 NetworksSettingsSection()
                 Section("Verbindung") {
                     LabeledContent("Mesh-Node", value: model.status.nodes.isEmpty ? String(localized: "nicht verbunden") : model.status.nodes.joined(separator: ", "))

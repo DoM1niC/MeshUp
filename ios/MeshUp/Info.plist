@@ -46,6 +46,8 @@
 	<true/>
 	<key>MeshUpKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)eu.threedns.meshup.ios.shared</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_meshup._tcp</string>

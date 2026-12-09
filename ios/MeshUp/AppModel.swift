@@ -93,6 +93,8 @@ final class AppModel {
             allowLocalNodes: allowLocalNodes,
             lanEnabled: defaults.object(forKey: "lanEnabled") as? Bool ?? true
         )
+        // Bluetooth zu Geräten in der Nähe (Bluetooth/BluetoothSettings.swift).
+        config.bluetoothEnabled = BluetoothSetting.enabled
         #if DEBUG
         // Tests mit dem Android-Emulator: `-MeshUpNodeAlias 10.0.2.2:47620=127.0.0.1:47620` – der Node heißt wie im Emulator,
         // gewählt wird der Rechner selbst.

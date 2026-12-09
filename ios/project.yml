@@ -74,6 +74,8 @@ targets:
         NSContactsUsageDescription: MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest.
         NSCalendarsWriteOnlyAccessUsageDescription: MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.
         NSLocalNetworkUsageDescription: MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.
+        # Bluetooth LE zu Geräten in der Nähe (MeshUpCore/Transport/BleTransport.swift) – nur im Vordergrund, ohne Hintergrundmodus
+        NSBluetoothAlwaysUsageDescription: MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN.
         NSBonjourServices: [_meshup._tcp]
         NSFaceIDUsageDescription: MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.
         # audio: Sprachnachrichten spielen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund.

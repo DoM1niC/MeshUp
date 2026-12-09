@@ -13,6 +13,8 @@ public struct MessengerConfiguration: Sendable {
     /// Port im WLAN (0 = ein freier) und ob per Bonjour angemeldet und gesucht wird (aus: nur für Tests).
     public var lanPort: UInt16 = 47474
     public var lanBonjour = true
+    /// Bluetooth LE zu Geräten in der Nähe (Transport/BleTransport.swift) – braucht die Bluetooth-Erlaubnis, nur im Vordergrund.
+    public var bluetoothEnabled = false
     /// Nur Tests und Debug: Node-Name → Adresse zum Wählen, wie ein Eintrag in /etc/hosts. Der Name (etwa „10.0.2.2:47610“,
     /// wie ihn der Android-Emulator nennt) steht in Profil und Postfach-Hinweisen, gewählt wird die Adresse (etwa 127.0.0.1).
     public var nodeAliases: [String: String] = [:]
@@ -71,9 +73,11 @@ public actor Messenger: MeshEngineDelegate {
     /// Verbundene Netze (Networks/Messenger+Networks.swift).
     let net = NetRuntime()
     private var lan: LanTransport?
+    /// Bluetooth (Transport/Messenger+Bluetooth.swift).
+    var ble: BleTransport?
     let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
 
-    private var running = false
+    private(set) var running = false
     var foreground = true
     var openChat: String?
     private var presence = [String: PresenceSignal]()
@@ -137,6 +141,7 @@ public actor Messenger: MeshEngineDelegate {
             self.lan = lan
             await lan.start()
         }
+        if configuration.bluetoothEnabled { startBluetooth() }
         await refreshWanted()
         housekeeping = Task { [weak self] in
             var ticks = 0
@@ -157,6 +162,7 @@ public actor Messenger: MeshEngineDelegate {
         await relay.stop()
         await lan?.stop()
         lan = nil
+        stopBluetooth()
         await engine.stop()
     }
 
