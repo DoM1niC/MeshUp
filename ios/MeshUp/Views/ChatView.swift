@@ -90,7 +90,7 @@ struct ChatView: View {
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .mediaErrors()
-        .chatLockGate(chat)
+        .accountChat(chat)
         .confirmationDialog("Kontakt blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Blockieren", role: .destructive) {
                 Task {
@@ -170,7 +170,7 @@ struct ChatView: View {
                 Label(model.openSettings.muted ? "Stumm aus" : "Stummschalten", systemImage: "bell.slash")
             }
             Button { showSafety = true } label: { Label("Sicherheitsnummer", systemImage: "lock.shield") }
-            ChatLockMenuItem(chat: chat)
+            AccountChatMenuItems(chat: chat)
             Button(role: .destructive) { confirmBlock = true } label: { Label("Blockieren", systemImage: "hand.raised") }
         } label: {
             Image(systemName: "ellipsis.circle")

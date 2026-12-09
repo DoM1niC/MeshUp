@@ -80,8 +80,8 @@ struct LockedPlaceholder: View {
     }
 }
 
-/// Im Chat: Menüpunkt „Chat sperren“ bzw. „Chat entsperren“.
-struct ChatLockMenuItem: View {
+/// Im Chat-Menü: „Chat sperren“ bzw. „Chat entsperren“ und „Chat exportieren“.
+struct AccountChatMenuItems: View {
     let chat: String
     @State private var account = AccountModel.shared
 
@@ -90,13 +90,19 @@ struct ChatLockMenuItem: View {
         Button { Task { await account.setLocked(chat, !locked) } } label: {
             Label(locked ? "Chat entsperren" : "Chat sperren", systemImage: locked ? "lock.open" : "lock")
         }
+        Button { account.exporting = chat } label: {
+            Label("Chat exportieren", systemImage: "square.and.arrow.up")
+        }
     }
 }
 
 extension View {
-    /// Gesperrter Chat: zu, bis entsperrt (gilt dann für alle gesperrten Chats bis zum Verlassen der App).
-    func chatLockGate(_ chat: String) -> some View {
+    /// Im Chat: gesperrt bis entsperrt (gilt dann für alle gesperrten Chats bis zum Verlassen der App), „Chat exportieren“.
+    func accountChat(_ chat: String) -> some View {
         modifier(ChatLockGate(chat: chat))
+            .sheet(isPresented: Binding(get: { AccountModel.shared.exporting == chat }, set: { if !$0 { AccountModel.shared.exporting = nil } })) {
+                ChatExportSheet(chat: chat)
+            }
     }
 
     func noDeviceLockAlert() -> some View {

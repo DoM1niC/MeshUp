@@ -21,6 +21,8 @@ final class AccountModel {
     private(set) var revealed = false
     /// Aus der Suche heraus die gesperrten Chats öffnen.
     var openLocked = false
+    /// „Chat exportieren“ für diesen Chat offen.
+    var exporting: String?
     /// Hinweis, wenn das Gerät keine Sperre hat (ohne Face ID bzw. Gerätecode lässt sich nichts sperren).
     var noDeviceLock = false
 
