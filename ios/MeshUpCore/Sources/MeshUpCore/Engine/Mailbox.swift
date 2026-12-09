@@ -44,6 +44,8 @@ actor Mailbox {
     /// Je Node: womit er in dieser Verbindung schon eingerichtet ist (Kennung, Sperren) – nicht doppelt.
     private var openedWith = [String: String]()
     private var fetching = Set<String>()
+    /// Nodes, auf denen gerade eingerichtet wird (zwischen mbox-open und dem ersten Abholen).
+    private var opening = Set<String>()
     private var retryAt = [String: Date]()
     private var pausedUntil = [String: Date]()
     private var courier: Task<Void, Never>?
@@ -115,6 +117,8 @@ actor Mailbox {
     func nodesChanged(_ nodes: [String: NodeInfo]) async {
         for node in openedWith.keys where nodes[node] == nil { openedWith[node] = nil }
         for (node, info) in nodes where info.hasMailbox && info.nodeKey.count == 32 {
+            opening.insert(node)
+            defer { opening.remove(node) }
             let id = MailboxKeys.boxId(master: master, nodeKey: info.nodeKey)
             let key = MailboxKeys.boxKey(master: master, nodeKey: info.nodeKey)
             let revoked = blocked.compactMap { Data(hex: $0) }.map { MailboxKeys.label(master: master, nodeKey: info.nodeKey, contact: $0).hex }.sorted()
@@ -142,6 +146,13 @@ actor Mailbox {
             }
             if (reply.int("count") ?? 0) > 0 { await fetch(node) }
         }
+    }
+
+    /// Für einen kurzen Abruf (Notification Service Extension): auf jedem verbundenen Node mit Postfach eingerichtet, und nichts
+    /// wird gerade eingerichtet oder abgeholt.
+    func settled(_ nodes: [String: NodeInfo]) -> Bool {
+        let boxes = nodes.filter { $0.value.hasMailbox && $0.value.nodeKey.count == 32 }.keys
+        return !boxes.isEmpty && boxes.allSatisfy { openedWith[$0] != nil } && opening.isEmpty && fetching.isEmpty
     }
 
     /// Darf der Node an diese Push-Adresse wecken? (MailboxRules.pushAllowed in der App)

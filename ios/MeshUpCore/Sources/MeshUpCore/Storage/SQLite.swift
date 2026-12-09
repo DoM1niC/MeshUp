@@ -51,6 +51,8 @@ final class SQLiteDatabase: @unchecked Sendable {
             sqlite3_close(db)
             throw SQLiteError(description: "Datenbank lässt sich nicht öffnen: \(message)")
         }
+        // App und Notification Service Extension teilen sich die Datenbank (App Group): kurz warten statt SQLITE_BUSY.
+        sqlite3_busy_timeout(db, 5000)
         try execute("PRAGMA journal_mode = WAL")
         try execute("PRAGMA foreign_keys = ON")
     }

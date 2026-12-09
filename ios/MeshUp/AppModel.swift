@@ -57,13 +57,16 @@ final class AppModel {
     private var eventTask: Task<Void, Never>?
     private let secrets = AppGroup.secretStore()
     private let defaults = UserDefaults.standard
+    /// Mit den Erweiterungen geteilt: eigene Nodes (die Notification Service Extension holt dort ab).
+    private let shared = AppGroup.defaults
+    private var heartbeat: Task<Void, Never>?
 
     /// Eigene Mesh-Nodes; in Debug-Builds hat das Startargument `-MeshUpNode host:port` Vorrang (lokaler Node zum Testen).
     private var configuredNodes: [String] {
         #if DEBUG
         if let override = defaults.string(forKey: "MeshUpNode"), !override.isEmpty { return [override] }
         #endif
-        return defaults.stringArray(forKey: "nodes") ?? [MessengerConfiguration.defaultNode]
+        return shared.stringArray(forKey: "nodes") ?? defaults.stringArray(forKey: "nodes") ?? [MessengerConfiguration.defaultNode]
     }
 
     /// Nur Debug-Builds: Adressen auf diesem Rechner zulassen (`-MeshUpAllowLocalNodes YES`, Node aus ios/tools/demo-peer.js).
@@ -252,12 +255,24 @@ final class AppModel {
         if active && locked { await unlock() }
         guard let m = messenger else { return }
         if active {
+            // Lebenszeichen für die Notification Service Extension: solange die App vorn ist, holt sie selbst ab.
+            AppGroup.setAppActive(true)
+            heartbeat?.cancel()
+            heartbeat = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    if !Task.isCancelled { AppGroup.setAppActive(true) }
+                }
+            }
             await m.didWake()
             await m.fetchMailboxes()
             await refresh()
         } else {
+            heartbeat?.cancel()
+            heartbeat = nil
             let task = BackgroundTask(name: "Postfach")
             _ = await m.willSleep()
+            AppGroup.setAppActive(false)
             task.end()
         }
     }
@@ -409,7 +424,7 @@ final class AppModel {
 
     func setNodes(_ list: [String]) async {
         let clean = list.compactMap { NodeAddress.normalizeOwn($0) }
-        defaults.set(clean, forKey: "nodes")
+        shared.set(clean, forKey: "nodes")
         await messenger?.setNodes(clean)
         nodes = clean
         await refresh()

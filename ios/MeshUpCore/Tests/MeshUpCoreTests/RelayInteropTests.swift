@@ -161,8 +161,29 @@ extension RelayInteropTests {
         await b.start()
         try await eventually("nach dem Neustart bei Bob") { await b.messages(chat: a.myKey).contains { $0.id == later } }
         try await eventually("✓✓ nach dem Abholen") { await a.status(later, chat: b.myKey) == .delivered }
-        await a.stop()
+
+        // Notification Service Extension: Bob ist weg, ein Weckruf startet einen kurzen Abruf im Hintergrund (fetchOnce) – die
+        // Nachricht landet in derselben Datenbank, kommt als Ereignis für die Benachrichtigung, und Ada bekommt ✓✓.
         await b.stop()
+        try await eventually("Bob wieder getrennt") { await !a.connectionStatus().linked.contains(b.myKey) }
+        let woken = try await a.sendText("Zum Aufwecken", to: b.myKey)
+        try await eventually("wieder abgelegt") { await a.status(woken, chat: b.myKey) == .sent }
+        var background = config(bPath)
+        background.background = true
+        let nse = try Messenger(identity: bKeys, mailboxSecret: bSecret, configuration: background)
+        let nseSeen = EventLog()
+        let nseEvents = nse.events
+        let nseListener = Task { for await e in nseEvents { await nseSeen.add(e) } }
+        defer { nseListener.cancel() }
+        let reached = await nse.fetchOnce(timeout: 8)
+        XCTAssertTrue(reached)
+        try await eventually("Ereignis aus dem Abruf") {
+            await nseSeen.events.contains(.incoming(chat: a.myKey, messageId: woken, sender: "Ada", preview: "Zum Aufwecken"))
+        }
+        let stored = try Store(path: bPath)
+        XCTAssertTrue(stored.messages(chat: a.myKey).contains { $0.id == woken })
+        try await eventually("✓✓ nach dem Abruf der Erweiterung") { await a.status(woken, chat: b.myKey) == .delivered }
+        await a.stop()
     }
 }
 

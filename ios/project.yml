@@ -30,6 +30,8 @@ targets:
       - path: MeshUp
     dependencies:
       - package: MeshUpCore
+      # Holt nach einem Weckruf selbst ab und zeigt Absender und Text (NotificationService/)
+      - target: MeshUpNotificationService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios
@@ -67,6 +69,32 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
         ITSAppUsesNonExemptEncryption: false
+  MeshUpNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NotificationService
+    dependencies:
+      - package: MeshUpCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios.notify
+        PRODUCT_NAME: MeshUpNotificationService
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: MeshUp
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
   MeshUpUITests:
     type: bundle.ui-testing
     platform: iOS

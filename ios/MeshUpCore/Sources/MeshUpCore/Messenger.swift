@@ -16,6 +16,8 @@ public struct MessengerConfiguration: Sendable {
     /// Nur Tests und Debug: Node-Name → Adresse zum Wählen, wie ein Eintrag in /etc/hosts. Der Name (etwa „10.0.2.2:47610“,
     /// wie ihn der Android-Emulator nennt) steht in Profil und Postfach-Hinweisen, gewählt wird die Adresse (etwa 127.0.0.1).
     public var nodeAliases: [String: String] = [:]
+    /// Im Hintergrund starten (Notification Service Extension): Kontakte sehen die App nicht als „offen“.
+    public var background = false
 
     public static let defaultNode = "mesh-node1.3xd.eu:47480"
 
@@ -105,6 +107,7 @@ public actor Messenger: MeshEngineDelegate {
     public func start() async {
         guard !running else { return }
         running = true
+        if configuration.background { foreground = false }
         await engine.setDelegate(self)
         await engine.start()
         let blocked = blockedKeys()
@@ -854,6 +857,29 @@ public actor Messenger: MeshEngineDelegate {
 
     private func mailboxNews(_ node: String) async {
         await mailbox.fetch(node)
+    }
+
+    /// Notification Service Extension: verbinden, das eigene Postfach leeren (das Einrichten holt ab, was liegt), Zustellwege
+    /// melden, Wartendes ablegen und wieder trennen – höchstens [timeout] Sekunden. Liefert, ob ein Node mit Postfach erreicht
+    /// wurde. Neue Nachrichten kommen wie sonst als [MessengerEvent.incoming].
+    @discardableResult
+    public func fetchOnce(timeout: TimeInterval) async -> Bool {
+        await start()
+        let deadline = Date().addingTimeInterval(timeout)
+        var reached = false
+        while Date() < deadline {
+            if await mailbox.settled(await relay.connectedNodes) {
+                reached = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        // Wer gerade online ist, stellt vielleicht direkt per Tunnel zu – kurz zuhören.
+        if reached { try? await Task.sleep(nanoseconds: UInt64(min(1.5, max(0, deadline.timeIntervalSinceNow)) * 1_000_000_000)) }
+        for sender in Array(pendingRoutes.keys) { await flushRoutes(sender) }
+        _ = await mailbox.deposit(beforeSleep: true)
+        await stop()
+        return reached
     }
 
     /// Nach einem Weckruf bzw. beim Öffnen: eigenes Postfach auf allen verbundenen Nodes leeren.
