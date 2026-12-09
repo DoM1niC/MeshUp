@@ -12,6 +12,20 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Profil") {
+                    NavigationLink {
+                        ProfileEditView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            AvatarView(key: model.myKey, name: model.myName, size: 52)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.myName).font(.headline)
+                                let about = ProfileModel.shared.about
+                                Text(about.isEmpty ? String(localized: "Profilbild und Info") : about)
+                                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("settings.profile")
                     TextField("Dein Name", text: $name)
                         .onSubmit { Task { await model.rename(name) } }
                 }
@@ -67,6 +81,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .onChange(of: model.myName) { _, n in name = n }
             .onAppear {
                 name = model.myName
                 nodesText = model.nodes.joined(separator: "\n")

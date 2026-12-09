@@ -53,7 +53,8 @@ final class AppModel {
     private(set) var locked = UserDefaults.standard.bool(forKey: "appLock")
     private(set) var pushEndpoint: String?
 
-    private var messenger: Messenger?
+    /// Für Profil- und Statusmodell lesbar (ProfileModel, StatusModel).
+    private(set) var messenger: Messenger?
     private var eventTask: Task<Void, Never>?
     private let secrets = AppGroup.secretStore()
     private let defaults = UserDefaults.standard
@@ -158,6 +159,8 @@ final class AppModel {
         case .changed(let chat):
             await refreshChats()
             if chat == nil || chat == openChat { await refreshOpenChat() }
+            await ProfileModel.shared.refresh()
+            await StatusModel.shared.refresh()
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
@@ -180,6 +183,8 @@ final class AppModel {
         status = await m.connectionStatus()
         await refreshChats()
         await refreshOpenChat()
+        await ProfileModel.shared.refresh()
+        await StatusModel.shared.refresh()
     }
 
     private func refreshChats() async {
@@ -212,14 +217,21 @@ final class AppModel {
     /// Lokale Benachrichtigung für eine neue Nachricht (Chat nicht offen oder App im Hintergrund), mit „Antworten“.
     private func notify(chat: String, messageId: String, sender: String, preview: String) async {
         let active = UIApplication.shared.applicationState == .active
-        if active && openChat == chat { return }
+        if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let content = UNMutableNotificationContent()
-        content.title = sender
-        content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
         content.sound = .default
         content.threadIdentifier = chat
-        content.categoryIdentifier = AppDelegate.messageCategory
-        content.userInfo = ["chat": chat]
+        if messageId.hasPrefix("story:") {
+            // Im Status erwähnt (StoryRepository): Tippen öffnet den Status, keine Direktantwort.
+            content.title = String(localized: "\(sender) hat dich in einem Status erwähnt")
+            content.body = String(localized: "Tippe, um den Status anzusehen")
+            content.userInfo = ["chat": chat, "story": String(messageId.dropFirst(6))]
+        } else {
+            content.title = sender
+            content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
+            content.categoryIdentifier = AppDelegate.messageCategory
+            content.userInfo = ["chat": chat]
+        }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: content, trigger: nil))
     }
 

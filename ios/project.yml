@@ -67,6 +67,7 @@ targets:
         NSLocalNetworkUsageDescription: MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.
         NSBonjourServices: [_meshup._tcp]
         NSFaceIDUsageDescription: MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.
+        NSPhotoLibraryAddUsageDescription: MeshUp speichert Fotos aus Status in deiner Mediathek, wenn du es möchtest.
         UIBackgroundModes: [fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared

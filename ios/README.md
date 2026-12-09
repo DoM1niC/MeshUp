@@ -27,7 +27,9 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
-| Status, Anrufe, Funkgerät, Notruf, Standort | offen | – |
+| Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
+| Status (Text, Foto; Video nur Vorschaubild): Angesehen von, Likes, Antworten, Teilen in Chats, Stumm, Status-Datenschutz, Erwähnungen | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
+| Anrufe, Funkgerät, Notruf, Standort | offen | – |
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
 | Kontakte finden (Argon2id), Sichtbarkeit, Chat-Sperre, NFC | offen | – |
 | Mehrere Geräte, Bluetooth, Netze/Bridges, Backup, Export, Speicher, Widgets, Desktop-Kopplung | offen | – |
@@ -68,9 +70,9 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 | Schicht | Was der iOS-Client tut |
 |---|---|
 | Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false}` ohne Merkmale (`features` 0) – die App behandelt ihn wie eine ältere Version und schickt nur, was jede versteht |
-| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE, PRESENCE, TYPING; ABOUT als Antwortender (verborgen). Unbekannte Frames ignoriert er, ohne zu trennen |
+| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING; ABOUT als Antwortender (je nach Sichtbarkeit). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
-| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit `nodes`, `mailboxes`, `pushEndpoint`), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken); CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken); CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
 | Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node) |
 
@@ -142,7 +144,9 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   Argumente); ohne `MESHUP_WRITE_VECTORS` vergleichen sie nur, so schlägt die Android-CI an, wenn sich ein Format ändert.
   Neu erzeugen mit `tools/vectors/gen.sh`, danach `swift test`. `kotlin-extra.json`: Profil mit Nodes und Postfach,
   Node-Hinweis, Zustellweg, „zuletzt online“, Info, das Hello dieses Clients, Sicherheitsnummern und Kontaktkarten (auch
-  „Folge mir“, f=1). Neue Bereiche bekommen eine eigene Datei samt eigenem Test (`IosVectors.check`).
+  „Folge mir“, f=1). Neue Bereiche bekommen eine eigene Datei samt eigenem Test (`IosVectors.check`), etwa `kotlin-status.json`
+  (`IosStatusVectorsTest`: Status als Text, Foto und Video, Angesehen/Like, Löschen, Antwort und geteilter Status, Profil,
+  Hello und LinkProfile mit Bildern, ABOUT).
 - **Ende-zu-Ende** (`RelayInteropTests`): startet per Node.js einen Mesh-Node aus `relay/src` mit Postfach auf einem freien
   lokalen Port und eine Gegenstelle mit dem JavaScript-Protokoll (`Tests/Interop/peer.js`). Geprüft: Kontakt per Karte mit
   Vorstellung durch den Tunnel, Nachrichten in beide Richtungen mit DONE, ✓✓ und gelesen, Postfach der Gegenstelle (Swift
