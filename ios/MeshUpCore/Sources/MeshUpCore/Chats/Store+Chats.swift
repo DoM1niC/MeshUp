@@ -70,7 +70,7 @@ extension Store {
             "CREATE TABLE IF NOT EXISTS chat_list_items(list TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY(list, chat))",
             "CREATE INDEX IF NOT EXISTS messages_thread ON messages(chat, thread)",
         ]),
-    ]
+    ] + stickerMigrations
 
     // ---------------------------------------------------------------- Markierte Nachrichten
 

@@ -153,8 +153,18 @@ final class MediaMessengerTests: XCTestCase {
         try await eventually("neue Position bei Ada") { await at(a, b.myKey, liveId)?.media?.location?.lat == 52.53 }
         let active = await b.activeLiveLocations()
         XCTAssertEqual(active.map(\.messageId), [liveId])
+        // Live-Karte: Bob sieht seine eigene Freigabe, Ada die von Bob mit der neuesten Position.
+        let mine = await b.liveLocations()
+        XCTAssertEqual(mine.map(\.messageId), [liveId])
+        XCTAssertEqual(mine.first?.who, b.myKey)
+        XCTAssertEqual(mine.first?.outgoing, true)
+        let theirs = await a.liveLocations()
+        XCTAssertEqual(theirs.map(\.who), [b.myKey])
+        XCTAssertEqual(theirs.first?.location.lat, 52.53)
         await b.stopLiveLocation(liveId, in: a.myKey)
         try await eventually("beendet bei Ada") { await at(a, b.myKey, liveId)?.media?.location?.isActive(now: Store.now()) == false }
+        let ended = await a.liveLocations()
+        XCTAssertTrue(ended.isEmpty)
     }
     /// Dateien mit der Gegenstelle aus relay/ (Tests/Interop/peer.js: Manifest mit dem Codec wie kotlinx, Blöcke mit
     /// relay/src/gateway/media.js) in beide Richtungen – unabhängig von der Swift-Seite gebaut.

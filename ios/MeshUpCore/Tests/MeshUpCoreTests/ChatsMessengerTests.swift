@@ -10,6 +10,50 @@ final class ChatsMessengerTests: XCTestCase {
                     status: outgoing ? .sent : .read, read: outgoing, replyTo: nil, expiresAt: 0, edited: false, deleted: false)
     }
 
+    /// Umfrage mit Laufzeit: nach dem Ende zählt keine Stimme mehr, der Ersteller schickt den Endstand.
+    func testPollEndsAtStopsVotesAndClosesOwnPoll() async throws {
+        let m = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32),
+                              configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        let peer = String(repeating: "b", count: 64)
+        m.store.upsert(Contact(key: peer, name: "Bea", saved: true, createdAt: 1))
+        let now = Store.now()
+        let open = try await m.send(OutgoingMessage(text: "Pizza?", poll: PollInfo(options: ["Ja", "Nein"], multiple: false, endsAt: now + 3_600_000)), to: peer)
+        let due = try await m.send(OutgoingMessage(text: "Kino?", poll: PollInfo(options: ["Ja", "Nein"], multiple: false, endsAt: now - 1_000)), to: peer)
+        XCTAssertTrue(m.store.setVote(chat: peer, pollId: open, voter: peer, choices: [0], at: now))
+        XCTAssertFalse(m.store.setVote(chat: peer, pollId: due, voter: peer, choices: [1], at: now), "nach dem Ende")
+        XCTAssertTrue(m.store.setVote(chat: peer, pollId: due, voter: peer, choices: [1], at: now - 2_000), "vor dem Ende abgegeben")
+        try await m.vote([0], poll: due, in: peer)
+        XCTAssertNil(m.store.message(due, chat: peer)?.votes[m.myKey], "eigene Stimme nach dem Ende")
+        XCTAssertEqual(m.store.message(due, chat: peer)?.pollEnded(), true)
+        XCTAssertEqual(m.store.message(open, chat: peer)?.pollEnded(), false)
+        let closed = await m.closeDuePolls()
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(m.store.message(due, chat: peer)?.pollClosed, true)
+        XCTAssertEqual(m.store.message(due, chat: peer)?.votes[peer]?.choices, [1])
+        XCTAssertEqual(m.store.message(open, chat: peer)?.pollClosed, false)
+        let again = await m.closeDuePolls()
+        XCTAssertEqual(again, 0)
+    }
+
+    func testScheduledEditAndSendNow() async throws {
+        let m = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32),
+                              configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        let peer = String(repeating: "b", count: 64)
+        m.store.upsert(Contact(key: peer, name: "Bea", saved: true, createdAt: 1))
+        let later = Store.now() + 86_400_000
+        await m.schedule("Hallo", to: peer, at: later)
+        let planned = await m.scheduled(chat: peer)
+        let id = try XCTUnwrap(planned.first?.id)
+        await m.updateScheduled(id, text: "Hallo Bea", at: later + 60_000)
+        let edited = await m.scheduled(chat: peer)
+        XCTAssertEqual(edited.map(\.text), ["Hallo Bea"])
+        XCTAssertEqual(edited.first?.sendAt, later + 60_000)
+        let sent = await m.sendScheduledNow(id)
+        let left = await m.scheduled(chat: peer)
+        XCTAssertTrue(left.isEmpty)
+        XCTAssertEqual(m.store.message(try XCTUnwrap(sent), chat: peer)?.text, "Hallo Bea")
+    }
+
     func testStoreStarredFlagsListsThreads() throws {
         let store = try Store(path: nil)
         let chat = String(repeating: "a", count: 64)

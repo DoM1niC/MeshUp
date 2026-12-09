@@ -327,6 +327,8 @@ public final class Store: @unchecked Sendable {
     public func setVote(chat: String, pollId: String, voter: String, choices: [Int], at: Int64) -> Bool {
         (try? db.transaction {
             guard var m = message(pollId, chat: chat), let poll = m.poll, !m.pollClosed else { return false }
+            // Abgelaufene Umfrage (PollInfo.endsAt): Stimmen nach dem Ende zählen nicht mehr (Chats/Messenger+Polls.swift).
+            if let end = poll.endsAt, end > 0, at > end { return false }
             if let old = m.votes[voter], old.at > at { return true }
             let valid = Array(Set(choices.filter { $0 >= 0 && $0 < poll.options.count })).sorted()
             let clean = poll.multiple ? valid : Array(valid.prefix(1))
