@@ -1,7 +1,7 @@
 import MeshUpCore
 import SwiftUI
 
-/// In den Einstellungen: Konto und Daten – Datenschutz, Speicher, Backup, Kontakte finden, Geräte.
+/// In den Einstellungen: Konto und Daten – Datenschutz, Speicher, Backup, Konto übertragen, Kontakte finden, Geräte.
 struct AccountSettingsSection: View {
     var body: some View {
         Section("Konto und Daten") {
@@ -23,6 +23,12 @@ struct AccountSettingsSection: View {
                 Label("Chat-Backup", systemImage: "externaldrive.badge.icloud")
             }
             .accessibilityIdentifier("settings.backup")
+            NavigationLink {
+                AccountTransferView()
+            } label: {
+                Label("Konto übertragen", systemImage: "arrow.right.arrow.left.circle")
+            }
+            .accessibilityIdentifier("settings.transfer")
             NavigationLink {
                 FindContactsView()
             } label: {

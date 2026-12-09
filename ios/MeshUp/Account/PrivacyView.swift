@@ -40,6 +40,24 @@ struct PrivacyView: View {
                 Text("Andere sehen „schreibt …“, während du tippst.")
             }
             Section {
+                Picker("Gruppen", selection: Binding(get: { account.privacy.groupsAdd }, set: { v in Task { await account.setPrivacy { $0.groupsAdd = v } } })) {
+                    Text("Alle").tag(ProfileVisibility.everyone)
+                    Text("Meine Kontakte").tag(ProfileVisibility.contacts)
+                }
+            } footer: {
+                Text("Wer dich zu Gruppen hinzufügen darf. Über einen Einladungslink trittst du weiter selbst bei.")
+            }
+            Section {
+                Toggle("Unbekannte Anrufer stummschalten", isOn: Binding(get: { account.privacy.silenceUnknownCallers }, set: { v in Task { await account.setPrivacy { $0.silenceUnknownCallers = v } } }))
+            } footer: {
+                Text("Anrufe von Nummern, die du nicht gespeichert hast, klingeln nicht – sie stehen nur in der Anrufliste.")
+            }
+            Section {
+                NavigationLink {
+                    LiveLocationsView()
+                } label: {
+                    Text("Live-Standort")
+                }
                 NavigationLink {
                     BlockedContactsView()
                 } label: {
@@ -56,10 +74,11 @@ struct PrivacyView: View {
             }
             Section {
                 Toggle("Linkvorschauen erstellen", isOn: Binding(get: { account.linkPreviews }, set: { account.linkPreviews = $0 }))
+                Toggle("Kartenausschnitte laden", isOn: Binding(get: { account.privacy.mapPreviews }, set: { v in Task { await account.setPrivacy { $0.mapPreviews = v } } }))
             } header: {
                 Text("Erweitert")
             } footer: {
-                Text("Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab.")
+                Text("Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab. Kartenausschnitte bei Standorten lädt Apple Karten – aus, dann öffnet erst Antippen die Karte.")
             }
             Section {
             } footer: {
@@ -111,4 +130,54 @@ struct BlockedContactsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await account.refresh() }
     }
+}
+
+/// Datenschutz → Live-Standort: in welchen Chats gerade der eigene Standort live geteilt wird, mit „Teilen beenden“.
+struct LiveLocationsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var active: [(chat: String, messageId: String, until: Int64)] = []
+
+    var body: some View {
+        List {
+            if active.isEmpty {
+                Text("Du teilst deinen Live-Standort in keinem Chat.").foregroundStyle(.secondary)
+            }
+            ForEach(active, id: \.messageId) { item in
+                HStack(spacing: 12) {
+                    if hidden(item.chat) {
+                        Image(systemName: "lock.fill").frame(width: 32, height: 32)
+                    } else {
+                        AvatarView(key: item.chat, name: name(item.chat), size: 32)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name(item.chat))
+                        Text("Bis \(Date(timeIntervalSince1970: Double(item.until) / 1000), format: .dateTime.hour().minute())")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Beenden", role: .destructive) {
+                        Task {
+                            if let m = model.messenger, let message = m.store.message(item.messageId, chat: item.chat) {
+                                await model.stopLiveLocation(message)
+                            }
+                            await reload()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .navigationTitle("Live-Standort")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await reload() }
+    }
+
+    /// Gesperrte Chats verraten sich nicht: neutral, bis sie entsperrt sind – beenden lässt sich das Teilen trotzdem.
+    private func hidden(_ chat: String) -> Bool { AccountModel.shared.isLocked(chat) && !AccountModel.shared.chatsUnlocked }
+
+    private func name(_ chat: String) -> String {
+        hidden(chat) ? String(localized: "Gesperrter Chat") : model.name(of: chat)
+    }
+
+    private func reload() async { active = await model.activeLiveLocations() }
 }

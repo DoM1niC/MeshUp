@@ -43,7 +43,9 @@ public enum AccountBackup {
 
     /// Schreibt das Konto verschlüsselt für [recipient] nach [sink]. Liefert die Größe der Datei. Ohne Erfolg fehlt das letzte
     /// Stück – die Datei ist als unvollständig erkennbar.
-    public static func write(messenger: Messenger, secrets: SecretStore, recipient: BackupRecipient, includeMedia: Bool,
+    /// [includeVideos] = false: mit Medien, aber ohne empfangene Videos (Optionen „Videos“ der App) – sie gelten nach dem
+    /// Wiederherstellen als nicht geladen und kommen per P2P wieder; eigene bleiben drin (sie sind die Quelle für andere).
+    public static func write(messenger: Messenger, secrets: SecretStore, recipient: BackupRecipient, includeMedia: Bool, includeVideos: Bool = true,
                              sink: @escaping (Data) throws -> Void, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Int64 {
         let identities = IdentityStore(secrets: secrets)
         guard let keys = try identities.load() else { throw BackupError(.incomplete, "Keine Identität") }
@@ -52,13 +54,15 @@ public enum AccountBackup {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let snapshot = work.appendingPathComponent("meshup.sqlite")
-        try await messenger.backupSnapshot(to: snapshot, includeMedia: includeMedia)
+        let videos = includeMedia && includeVideos
+        try await messenger.backupSnapshot(to: snapshot, includeMedia: includeMedia, includeVideos: videos)
         let filesDir = await messenger.mediaDirectoryURL
-        let mediaFiles = includeMedia ? listFiles(filesDir) : []
+        let skipped = includeMedia && !videos ? await messenger.receivedVideoDirs() : []
+        let mediaFiles = includeMedia ? listFiles(filesDir).filter { !skipped.contains(String($0.relative.prefix { $0 != "/" })) } : []
         let dbSize = fileSize(snapshot)
         let total = mediaFiles.reduce(dbSize) { $0 + $1.size }
         let manifest = BackupManifest(format: format, createdAt: Store.now(), publicKey: keys.publicKey.hex, name: await messenger.profileName,
-                                      filesDir: "", media: includeMedia, dbVersion: 0, videos: includeMedia, bytes: total,
+                                      filesDir: "", media: includeMedia, dbVersion: 0, videos: videos, bytes: total,
                                       appVersion: "ios-" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"),
                                       secondary: nil, device: nil, mode: nil, platform: "ios")
         let writer = try BackupWriter(recipient: recipient, sink: sink)
@@ -209,6 +213,12 @@ public enum AccountBackup {
             result.skipped = counts.skipped
             store.setSetting("profile.name", m.name)
         }
+        if let databasePath, let store = try? Store(path: databasePath) {
+            // Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme, DeviceListRules.takeoverVersion) – ein
+            // früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups bekommen eine eigene Kennung.
+            store.setSetting("devices.takeover", "1")
+            store.setSetting("backup.restored", "1")
+        }
         try secrets.write(IdentityStore.identityName, k)
         if let mailbox, mailbox.count == 32 {
             try secrets.write(IdentityStore.mailboxSecretName, mailbox)
@@ -253,7 +263,7 @@ extension Messenger {
     var mediaDirectoryURL: URL { files.dir }
 
     /// Schnappschuss der Datenbank (VACUUM INTO): ohne Einstellungen nur dieses Geräts, ohne Medien auf Wunsch.
-    func backupSnapshot(to url: URL, includeMedia: Bool) throws {
+    func backupSnapshot(to url: URL, includeMedia: Bool, includeVideos: Bool = true) throws {
         try? FileManager.default.removeItem(at: url)
         try store.db.execute("VACUUM INTO ?", [.text(url.path)])
         let copy = try Store(path: url.path)
@@ -263,7 +273,14 @@ extension Messenger {
             try copy.db.execute("DELETE FROM attachments WHERE kind IN ('audio', 'once')")
             try copy.db.execute("UPDATE files SET have = NULL, have_count = 0, complete = 0, wanted = 0 WHERE own = 0")
             try copy.db.execute("VACUUM")
+        } else if !includeVideos {
+            try copy.db.execute("UPDATE files SET have = NULL, have_count = 0, complete = 0, wanted = 0 WHERE own = 0 AND mime LIKE 'video/%'")
         }
+    }
+
+    /// Ordner (= Datei-ID) empfangener Videos unter files/ – ohne sie, wenn das Backup keine Videos mitnimmt.
+    func receivedVideoDirs() -> Set<String> {
+        Set(((try? store.db.query("SELECT file_id FROM files WHERE own = 0 AND mime LIKE 'video/%'")) ?? []).compactMap { $0.text("file_id") })
     }
 
     /// Nicht ins Backup: Push-Anmeldung dieses Geräts.

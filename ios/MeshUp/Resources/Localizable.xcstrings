@@ -2010,6 +2010,16 @@
         }
       }
     },
+    "Anrufe von Nummern, die du nicht gespeichert hast, klingeln nicht – sie stehen nur in der Anrufliste." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calls from people you haven't saved don't ring – they only appear in the call list."
+          }
+        }
+      }
+    },
     "Anrufen" : {
       "localizations" : {
         "en" : {
@@ -2310,6 +2320,26 @@
         }
       }
     },
+    "Auf ein neues Gerät umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to a new device"
+          }
+        }
+      }
+    },
+    "Aufbewahren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep"
+          }
+        }
+      }
+    },
     "Auffindbar sein" : {
       "localizations" : {
         "en" : {
@@ -2470,6 +2500,36 @@
         }
       }
     },
+    "Automatisch sichern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back up automatically"
+          }
+        }
+      }
+    },
+    "Automatisches Backup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic backup"
+          }
+        }
+      }
+    },
+    "Automatisches Backup fehlgeschlagen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic backup failed"
+          }
+        }
+      }
+    },
     "Backup" : {
       "localizations" : {
         "en" : {
@@ -2486,6 +2546,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Backup cancelled"
+          }
+        }
+      }
+    },
+    "Backup auswählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose backup"
+          }
+        }
+      }
+    },
+    "Backup auswählen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose backup …"
           }
         }
       }
@@ -2520,6 +2600,16 @@
         }
       }
     },
+    "Backup ließ sich nicht schreiben: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't write the backup: %1$@"
+          }
+        }
+      }
+    },
     "Backup läuft … %lld %%" : {
       "localizations" : {
         "en" : {
@@ -2546,6 +2636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restore backup"
+          }
+        }
+      }
+    },
+    "Backup wiederherstellen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore backup?"
           }
         }
       }
@@ -2686,12 +2786,12 @@
         }
       }
     },
-    "Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab." : {
+    "Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab. Kartenausschnitte bei Standorten lädt Apple Karten – aus, dann öffnet erst Antippen die Karte." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When you send a link, your device loads the page's title and image. Recipients never fetch the page themselves."
+            "value" : "When you send a link, your device loads the page's title and image. Recipients never fetch the page themselves. Map previews for locations are loaded by Apple Maps – when off, the map only opens when you tap it."
           }
         }
       }
@@ -2968,6 +3068,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add a caption…"
+          }
+        }
+      }
+    },
+    "Bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until %1$@"
           }
         }
       }
@@ -3638,6 +3748,16 @@
         }
       }
     },
+    "Datei wählen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose file…"
+          }
+        }
+      }
+    },
     "Dateien lassen sich erst teilen, wenn sie ganz geladen sind." : {
       "localizations" : {
         "en" : {
@@ -3668,12 +3788,22 @@
         }
       }
     },
-    "Dein Konto läuft nur auf diesem iPhone. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht." : {
+    "Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your account only runs on this iPhone. Linking other phones, tablets or a computer to this account isn't possible in the iOS app yet."
+            "value" : "Your account is your key – it exists only on this device. For the move, MeshUp packs your key, contacts, groups, chats and, if you like, media into one file, encrypted with your password."
+          }
+        }
+      }
+    },
+    "Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht; ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account only runs on this iPhone – it's your account's primary device. Linking other phones, tablets or a computer to this account isn't possible in the iOS app yet; to move to another device, use “Transfer account”."
           }
         }
       }
@@ -3964,6 +4094,16 @@
         }
       }
     },
+    "Die Datei ist gespeichert. Auf dem neuen Gerät: MeshUp installieren, bei der Einrichtung „Backup wiederherstellen“ wählen, Datei öffnen und das Passwort eingeben.\n\nNutze MeshUp danach nicht mehr auf diesem Gerät – sonst kommen Nachrichten nur auf einem der beiden an." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is saved. On the new device: install MeshUp, choose “Restore backup” during setup, open the file and enter the password.\n\nDon't use MeshUp on this device afterwards – otherwise messages only arrive on one of the two."
+          }
+        }
+      }
+    },
     "Die Datei ließ sich nicht lesen." : {
       "localizations" : {
         "en" : {
@@ -4110,6 +4250,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The two entries don’t match"
+          }
+        }
+      }
+    },
+    "Die neuesten %lld Backups" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The newest %lld backups"
           }
         }
       }
@@ -4754,6 +4904,16 @@
         }
       }
     },
+    "Du teilst deinen Live-Standort in keinem Chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're not sharing your live location in any chat."
+          }
+        }
+      }
+    },
     "Du trittst anonym als „%@“ bei. Beitrittsanfrage gesendet — du wirst aufgenommen, sobald ein Admin erreichbar ist." : {
       "localizations" : {
         "en" : {
@@ -5254,6 +5414,26 @@
         }
       }
     },
+    "Ersetzt Schlüssel, Kontakte und alle Chats auf diesem Gerät durch die aus einem Backup oder einer Kontodatei." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaces the key, contacts and all chats on this device with those from a backup or an account file."
+          }
+        }
+      }
+    },
+    "Ersetzt das Konto auf diesem Gerät durch das aus der Datei – mit allen Chats." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaces the account on this device with the one from the file – including all chats."
+          }
+        }
+      }
+    },
     "Erstellen" : {
       "localizations" : {
         "en" : {
@@ -5354,12 +5534,32 @@
         }
       }
     },
+    "Export fehlgeschlagen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export failed: %1$@"
+          }
+        }
+      }
+    },
     "Export fertig" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export ready"
+          }
+        }
+      }
+    },
+    "Exportieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export"
           }
         }
       }
@@ -5630,6 +5830,16 @@
         }
       }
     },
+    "Fotos, Videos und Dateien mitnehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include photos, videos and files"
+          }
+        }
+      }
+    },
     "Fotostatus" : {
       "localizations" : {
         "en" : {
@@ -5726,6 +5936,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete for everyone"
+          }
+        }
+      }
+    },
+    "Für automatische Backups merkt sich MeshUp nicht dein Passwort, sondern nur einen daraus abgeleiteten öffentlichen Schlüssel. Damit lassen sich Backups verschlüsseln, aber nicht öffnen. Wann iOS sichert, entscheidet das System – meist nachts am Ladegerät; kam es nicht dazu, holt MeshUp das Backup beim nächsten Öffnen nach." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For automatic backups, MeshUp doesn't store your password, only a public key derived from it. It can encrypt backups but not open them. iOS decides when to back up – usually at night on the charger; if that didn't happen, MeshUp catches up the next time you open it."
           }
         }
       }
@@ -6050,6 +6270,16 @@
         }
       }
     },
+    "Gesperrte Chats zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show locked chats"
+          }
+        }
+      }
+    },
     "Gesperrte Chats öffnen" : {
       "localizations" : {
         "en" : {
@@ -6266,6 +6496,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Group “%@” added to the community"
+          }
+        }
+      }
+    },
+    "Gruppen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groups"
           }
         }
       }
@@ -6866,6 +7106,16 @@
         }
       }
     },
+    "In den gewählten Ordner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Into the chosen folder"
+          }
+        }
+      }
+    },
     "In der Discord-App auf dem Handy: Profil → Einstellungen → QR-Code scannen und diesen Code scannen." : {
       "localizations" : {
         "en" : {
@@ -6966,6 +7216,16 @@
         }
       }
     },
+    "Jetzt sichern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back up now"
+          }
+        }
+      }
+    },
     "Kamera aus" : {
       "localizations" : {
         "en" : {
@@ -7032,6 +7292,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Channel – read only"
+          }
+        }
+      }
+    },
+    "Kartenausschnitte laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load map previews"
+          }
+        }
+      }
+    },
+    "Kein Backup-Passwort festgelegt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No backup password set"
           }
         }
       }
@@ -7142,6 +7422,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No video over Bluetooth – audio only"
+          }
+        }
+      }
+    },
+    "Kein Zugriff auf den Backup-Ordner – bitte neu wählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No access to the backup folder – please choose it again"
           }
         }
       }
@@ -7536,12 +7826,42 @@
         }
       }
     },
+    "Konto exportieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export account"
+          }
+        }
+      }
+    },
+    "Konto exportiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account exported"
+          }
+        }
+      }
+    },
     "Konto und Daten" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Account and data"
+          }
+        }
+      }
+    },
+    "Konto übertragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer account"
           }
         }
       }
@@ -7696,6 +8016,16 @@
         }
       }
     },
+    "Lege für automatische Backups ein Backup-Passwort fest." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a backup password for automatic backups."
+          }
+        }
+      }
+    },
     "Lege zuerst ein Passwort fest. MeshUp speichert es nicht – ohne Passwort lässt sich kein Backup öffnen, auch nicht von uns." : {
       "localizations" : {
         "en" : {
@@ -7712,6 +8042,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read receipts"
+          }
+        }
+      }
+    },
+    "Letzter Versuch fehlgeschlagen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last attempt failed: %1$@"
           }
         }
       }
@@ -8492,12 +8832,12 @@
         }
       }
     },
-    "Nachrichten an sie kommen auf allen ihren Geräten an; Zweitgeräte schreiben dir über ihr Hauptgerät. Die Gerätelisten sind vom Konto signiert und hier geprüft." : {
+    "Nachrichten an sie gehen an jedes ihrer Geräte einzeln; ihre Zweitgeräte schreiben dir direkt. Die Gerätelisten sind vom Konto signiert und hier geprüft – ein entferntes Gerät schreibt nicht mehr in ihrem Namen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Messages to them arrive on all their devices; secondary devices write to you through their primary device. The device lists are signed by the account and verified here."
+            "value" : "Messages to them go to each of their devices individually; their secondary devices write to you directly. The device lists are signed by the account and verified here – a removed device can no longer write on their behalf."
           }
         }
       }
@@ -9002,6 +9342,16 @@
         }
       }
     },
+    "Noch nicht gewählt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not chosen yet"
+          }
+        }
+      }
+    },
     "Noch nichts hier" : {
       "localizations" : {
         "en" : {
@@ -9212,6 +9562,16 @@
         }
       }
     },
+    "Nur das neueste Backup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the newest backup"
+          }
+        }
+      }
+    },
     "Nur meine Kontakte" : {
       "localizations" : {
         "en" : {
@@ -9328,6 +9688,16 @@
         }
       }
     },
+    "Ohne das Passwort lässt sich die Datei nicht öffnen – auch nicht von uns. Gut merken!" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without the password the file can't be opened – not even by us. Don't forget it!"
+          }
+        }
+      }
+    },
     "Ohne deine Zustimmung geht ein Notruf nur an deine Notfallkontakte. Geräte in der Nähe alarmierst du nur, wenn du es beim Auslösen erlaubst; Fremde sehen dann deinen Namen, Standort und Text." : {
       "localizations" : {
         "en" : {
@@ -9354,6 +9724,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Online means MeshUp is currently open on your iPhone. Others only see this while you're directly connected. If you don't share your last seen or online status, you won't see it for others either."
+          }
+        }
+      }
+    },
+    "Ordner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder"
           }
         }
       }
@@ -9764,6 +10144,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close"
+          }
+        }
+      }
+    },
+    "Schlüssel, Kontakte und alle Chats auf diesem Gerät werden durch die aus dem Backup ersetzt. Was seitdem dazugekommen ist, geht verloren – erstelle am besten vorher ein Backup." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The key, contacts and all chats on this device will be replaced by those from the backup. Anything added since then will be lost – it's best to create a backup first."
           }
         }
       }
@@ -10464,6 +10854,16 @@
         }
       }
     },
+    "Teilen (AirDrop …)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share (AirDrop …)"
+          }
+        }
+      }
+    },
     "Teilen beenden" : {
       "localizations" : {
         "en" : {
@@ -10656,6 +11056,16 @@
         }
       }
     },
+    "Täglich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily"
+          }
+        }
+      }
+    },
     "Um Live-Standort bitten" : {
       "localizations" : {
         "en" : {
@@ -10722,6 +11132,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unknown"
+          }
+        }
+      }
+    },
+    "Unbekannte Anrufer stummschalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silence unknown callers"
           }
         }
       }
@@ -10962,12 +11382,12 @@
         }
       }
     },
-    "Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst. Wiederherstellen lässt es sich bei der Einrichtung von MeshUp – auf einem iPhone vollständig, auf Android das Konto samt Schlüssel." : {
+    "Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig, auf Android das Konto samt Schlüssel." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encrypted on this device with Argon2id and ChaCha20-Poly1305. The backup only ends up where you put it. It can be restored when setting up MeshUp – fully on an iPhone, and the account with its key on Android."
+            "value" : "Encrypted on this device with Argon2id and ChaCha20-Poly1305. The backup only ends up where you put it – there is no MeshUp server. It can be restored fully on an iPhone, and the account with its key on Android."
           }
         }
       }
@@ -11010,6 +11430,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Encrypted up to your bridge. From there on, %1$@’s encryption applies. Your bridge sees content, %2$@ sees metadata."
+          }
+        }
+      }
+    },
+    "Verschlüsselt mit Argon2id und ChaCha20-Poly1305. Die Datei verlässt dein Gerät nur, wenn du sie selbst kopierst – per Kabel, Cloud oder AirDrop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypted with Argon2id and ChaCha20-Poly1305. The file only leaves your device if you copy it yourself – by cable, cloud or AirDrop."
           }
         }
       }
@@ -11220,6 +11650,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp for iOS can't play feed videos yet."
+          }
+        }
+      }
+    },
+    "Videos belegen etwa %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos take up about %@"
+          }
+        }
+      }
+    },
+    "Videos mitnehmen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include videos"
           }
         }
       }
@@ -11458,6 +11908,16 @@
         }
       }
     },
+    "Wer dich zu Gruppen hinzufügen darf. Über einen Einladungslink trittst du weiter selbst bei." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who may add you to groups. You can still join yourself via an invite link."
+          }
+        }
+      }
+    },
     "Wer diesen Code scannt oder den Link öffnet, fügt dich in MeshUp hinzu und folgt deinem Feed." : {
       "localizations" : {
         "en" : {
@@ -11644,6 +12104,16 @@
         }
       }
     },
+    "Wird verschlüsselt … %lld %%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encrypting… %1$lld%%"
+          }
+        }
+      }
+    },
     "Wird wiederhergestellt …" : {
       "localizations" : {
         "en" : {
@@ -11684,6 +12154,16 @@
         }
       }
     },
+    "Wähle einen Ordner für die automatischen Backups." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a folder for automatic backups."
+          }
+        }
+      }
+    },
     "Wähle im Menü eines Chats „Chat sperren“." : {
       "localizations" : {
         "en" : {
@@ -11710,6 +12190,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not possible during a call"
+          }
+        }
+      }
+    },
+    "Wöchentlich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly"
           }
         }
       }

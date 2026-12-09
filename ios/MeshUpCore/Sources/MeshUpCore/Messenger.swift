@@ -74,6 +74,8 @@ public actor Messenger: MeshEngineDelegate {
     let callRuntime: CallRuntime
     /// Verbundene Netze (Networks/Messenger+Networks.swift).
     let net = NetRuntime()
+    /// Eigene Geräte und Gerätelisten (Devices/Messenger+OwnDevices.swift).
+    let devices = DeviceRuntime()
     private var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
@@ -124,6 +126,7 @@ public actor Messenger: MeshEngineDelegate {
         await startMedia()
         await startCalls()
         await startNetworks()
+        await startDevices()
         await engine.start()
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
@@ -588,16 +591,8 @@ public actor Messenger: MeshEngineDelegate {
     func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
         // Lesebestätigungen aus: Bestätigungen gar nicht erst versiegeln (Privacy/Messenger+Privacy.swift).
         try checkPrivacy(payload)
-        guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
-        let now = Store.now()
-        let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
-        // Zufälliger Start-Hop: ein Umschlag mit 0 Hops verriete sonst, wer ihn geschrieben hat (Outbox.INITIAL_HOPS).
-        let e = sealed.envelope.withHops(Int.random(in: 0..<4))
-        try store.insert(StoredEnvelope(
-            id: e.idHex, tag: e.tag.hex, ackHash: e.ackHash.hex, createdAt: e.createdAt, expiresAt: e.expiresAt, hops: e.hops,
-            data: e.encode(), recipient: recipient, messageId: messageId, storedAt: now, transmitted: false, mailbox: MailboxState.open
-        ))
-        return e.idHex
+        // Je Gerät des Empfängers, über das Hauptgerät bzw. gespiegelt an die eigenen Geräte (Devices/Messenger+DeviceRouting.swift).
+        return try sealRouted(payload, to: recipient, messageId: messageId, ttlMs: ttlMs)
     }
 
     /// Eigenes Profil, falls [recipient] es in dieser Version noch nicht hat (Outbox.profileIfNeeded).
@@ -645,10 +640,13 @@ public actor Messenger: MeshEngineDelegate {
         // andere weiter (relay: false). Die App behandelt ihn sonst wie eine ältere Version: genau ein Umschlag an seinen Schlüssel,
         // ohne Mehrgeräte-Hülle (DeviceEnvelopes.plan), keine Net*-Inhalte (aus MeshEngine, IncomingHandler und Outbox gelesen,
         // nicht an einem Gerät geprüft). Info und Prüfsummen der Bilder nach Datenschutz (Messenger+Profile).
-        profileHello()
+        var hello = profileHello()
+        applyDeviceHello(&hello)
+        return hello
     }
 
     func peerConnected(_ key: String, hello: Hello) async -> Bool {
+        noteDeviceHello(key, hello)
         notePeerFeatures(key, hello.features)
         guard let c = store.contact(key) else { return true }
         if c.blocked { return false }
@@ -668,18 +666,22 @@ public actor Messenger: MeshEngineDelegate {
         presence = presence.filter { keys.contains($0.key) }
         await files.peersChanged(keys)
         await callsPeersChanged(keys)
+        await devicesPeersChanged(keys)
         await refreshWanted()
         emit(.connectivity(await connectionStatus()))
     }
 
     func envelopeSent(_ id: String) async {
-        guard let e = store.envelope(id), let messageId = e.messageId, messageId != receiptTag else { return }
+        // Je Gerät versiegelt: Status gilt dem Konto (Devices/Messenger+DeviceRouting.swift).
+        guard let e = store.envelope(id).map({ accountEnvelope($0) }), let messageId = e.messageId, messageId != receiptTag else { return }
         if groupEnvelopeStatus(e, .sent) { return }
         store.raiseStatus(chat: e.recipient, ids: [messageId], to: .sent)
         emit(.changed(chat: e.recipient))
     }
 
-    func envelopeDelivered(_ e: StoredEnvelope) async {
+    func envelopeDelivered(_ raw: StoredEnvelope) async {
+        deviceEnvelopeDelivered(raw)
+        let e = accountEnvelope(raw)
         if let messageId = e.messageId, messageId != receiptTag, !groupEnvelopeStatus(e, .delivered) {
             store.raiseStatus(chat: e.recipient, ids: [messageId], to: .delivered)
             emit(.changed(chat: e.recipient))
@@ -738,10 +740,14 @@ public actor Messenger: MeshEngineDelegate {
             return
         }
         // Mehrgeräte-Hülle: der Inhalt steckt darin (verschachtelt nie).
-        if case .multiDevice(_, let inner, _) = content {
+        if case .multiDevice(let listVersion, let inner, let features) = content {
             guard let unwrapped = try? Payload.decode(inner) else { return }
             if case .multiDevice = unwrapped { return }
             content = unwrapped
+            // Fähigkeiten, eigene Geräte, Weitergabe an Zweitgeräte (Devices/Messenger+OwnSync.swift).
+            if try await multiDeviceOpened(sender, content, inner: inner, listVersion: listVersion, features: features, arrival: arrival) { return }
+        } else if try await plainOpened(sender, content, raw: payload, arrival: arrival) {
+            return
         }
         if sender == myKey { return }
         if let c = store.contact(sender), c.blocked {
@@ -1008,7 +1014,8 @@ public actor Messenger: MeshEngineDelegate {
 
     private func cleanup() async {
         let now = Store.now()
-        for e in store.removeExpiredEnvelopes(now: now) {
+        for raw in store.removeExpiredEnvelopes(now: now) {
+            let e = accountEnvelope(raw)
             if let m = e.messageId, m != receiptTag, !groupEnvelopeStatus(e, .failed) { store.raiseStatus(chat: e.recipient, ids: [m], to: .failed) }
         }
         await groupHousekeeping()

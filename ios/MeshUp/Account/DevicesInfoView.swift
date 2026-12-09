@@ -2,7 +2,8 @@ import MeshUpCore
 import SwiftUI
 
 /// Einstellungen → Verknüpfte Geräte: was die iOS-App bei mehreren Geräten kann. Dieses iPhone ist immer das einzige Gerät
-/// seines Kontos (Hauptgerät); Kontakte mit mehreren Geräten erreicht es – ihre Zweitgeräte über deren Hauptgerät.
+/// seines Kontos (Hauptgerät, mit eigener signierter Geräteliste); Kontakte mit mehreren Geräten erreicht es auf jedem Gerät
+/// direkt, und ihre Zweitgeräte schreiben ihm direkt.
 struct DevicesInfoView: View {
     @Environment(AppModel.self) private var model
     @State private var lists: [String: [ListedDevice]] = [:]
@@ -11,7 +12,7 @@ struct DevicesInfoView: View {
         Form {
             Section {
                 Label("Dieses iPhone", systemImage: "iphone")
-                Text("Dein Konto läuft nur auf diesem iPhone. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht.")
+                Text("Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht; ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“.")
                     .foregroundStyle(.secondary)
             } header: {
                 Text("Handys und Tablets")
@@ -38,7 +39,7 @@ struct DevicesInfoView: View {
             } header: {
                 Text("Kontakte mit mehreren Geräten")
             } footer: {
-                Text("Nachrichten an sie kommen auf allen ihren Geräten an; Zweitgeräte schreiben dir über ihr Hauptgerät. Die Gerätelisten sind vom Konto signiert und hier geprüft.")
+                Text("Nachrichten an sie gehen an jedes ihrer Geräte einzeln; ihre Zweitgeräte schreiben dir direkt. Die Gerätelisten sind vom Konto signiert und hier geprüft – ein entferntes Gerät schreibt nicht mehr in ihrem Namen.")
             }
         }
         .navigationTitle("Verknüpfte Geräte")

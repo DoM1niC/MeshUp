@@ -143,7 +143,7 @@ public enum CommunityAuth {
         if a.certs.count > GroupAuth.maxCerts || a.lists.count > GroupAuth.maxLists { return .invalid("zu viele Ernennungen") }
         if let problem = structureProblem(c) { return .invalid(problem) }
         guard c.admins.contains(where: { $0.key == by }) else { return .invalid("kein Admin im eigenen Stand") }
-        let verifier = GroupAuth.Verifier(groupId: c.communityId, certs: a.certs, budget: GroupAuth.maxChecks, label: CommunityCodec.adminLabel)
+        let verifier = GroupAuth.Verifier(groupId: c.communityId, certs: a.certs, budget: GroupAuth.maxChecks, label: CommunityCodec.adminLabel, lists: a.lists)
         let signer = a.signer.flatMap { $0 == by ? nil : $0 }
         if let signer, !verifier.deviceOf(account: by, device: signer) { return .invalid("Gerät gehört nicht zum Admin") }
         var required: [(Data?, Int)] = [(a.sig, 1)]

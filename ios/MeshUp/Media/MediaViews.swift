@@ -734,14 +734,17 @@ struct LocationView: View {
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
         let active = location.isActive(now: Int64(now.timeIntervalSince1970 * 1000))
         VStack(alignment: .leading, spacing: 6) {
-            Map(position: .constant(.region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 600, longitudinalMeters: 600)))) {
-                Marker(location.name ?? "", coordinate: coordinate)
+            // Datenschutz → „Kartenausschnitte laden“ aus: keine Karte (sie käme von Apple Karten), nur Antippen öffnet sie.
+            if AccountModel.shared.privacy.mapPreviews {
+                Map(position: .constant(.region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 600, longitudinalMeters: 600)))) {
+                    Marker(location.name ?? "", coordinate: coordinate)
+                }
+                .id("\(location.lat),\(location.lon)")
+                .frame(width: 240, height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .allowsHitTesting(false)
+                .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { openInMaps(coordinate) } }
             }
-            .id("\(location.lat),\(location.lon)")
-            .frame(width: 240, height: 140)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .allowsHitTesting(false)
-            .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { openInMaps(coordinate) } }
             HStack {
                 Image(systemName: location.isLive ? "location.fill.viewfinder" : "mappin.and.ellipse").foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 1) {

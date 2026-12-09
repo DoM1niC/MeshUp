@@ -146,6 +146,16 @@ final class AppModel {
     /// Konto und Daten (Account/BackupViews.swift): wo Datenbank und Schlüssel liegen – für Backup und Wiederherstellen.
     var accountStorage: (databasePath: String, secrets: SecretStore) { (databaseURL.path, secrets) }
 
+    /// Wiederherstellen bzw. Konto übernehmen bei laufendem Konto (Account/BackupViews.swift): Messenger anhalten und loslassen,
+    /// damit Datenbank und Schlüssel ersetzt werden können; danach reloadAfterRestore().
+    func detachForRestore() async {
+        guard let m = messenger else { return }
+        eventTask?.cancel()
+        eventTask = nil
+        await m.stop()
+        messenger = nil
+    }
+
     /// Nach dem Wiederherstellen eines Backups in der Einrichtung: neu laden.
     func reloadAfterRestore() async {
         guard messenger == nil else { return }
@@ -259,7 +269,9 @@ final class AppModel {
             // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift).
             AccountModel.shared.protect(content, chat: chat)
         }
-        let final = messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
+        // Gesperrter Chat: keine Unterhaltung mit Absender und Bild (wie die Erweiterung, person: nil).
+        let final = AccountModel.shared.isLocked(chat) ? content
+            : messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: final, trigger: nil))
     }
 
@@ -308,6 +320,8 @@ final class AppModel {
             await m.didWake()
             await m.fetchMailboxes()
             await refresh()
+            // Fälliges automatisches Backup nachholen (Account/AutoBackup.swift).
+            AutoBackup.shared.appBecameActive()
         } else {
             heartbeat?.cancel()
             heartbeat = nil

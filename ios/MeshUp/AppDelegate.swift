@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             task.expirationHandler = { work.cancel() }
         }
+        // Automatisches Backup (Account/AutoBackup.swift).
+        AutoBackup.register()
         return true
     }
 

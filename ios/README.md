@@ -40,11 +40,11 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Anrufe in verbundenen Netzen über die eigene Bridge (`FEATURE_NET_CALLS` 64): Sprache und Video, ein- und ausgehend, Anrufliste und Hinweis im Chat aus den Ereignissen der Bridge | fertig | Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
 | Videoqualität der Anrufe (Niedrig, Mittel, Hoch) | fertig | Kerntests (Profile) |
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
-| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, Blockierte), Chat-Sperre (Face ID, Geheimcode), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Oberfläche nur gebaut |
+| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Simulator (Einstellungsseiten) |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
-| Backup im Format der App (Dateien, iCloud Drive, Teilen), Wiederherstellen in der Einrichtung – auch aus Android-Backups | fertig | Vektoren in beide Richtungen, Room-Schema 59, Oberfläche nur gebaut |
+| Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: Gerätelisten von Kontakten prüfen, deren Zweitgeräte (über ihr Hauptgerät) | teilweise – eigene Geräte koppeln offen | Vektoren (Listen, `md`, `mdd`, `devices`) |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten | teilweise – eigene Geräte koppeln, Übergabe und Abgleich offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, Gruppen), Kerntests |
 | NFC | offen | – |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, Mitteilungen als Unterhaltung (Communication Notifications) | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -78,10 +78,18 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 - **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
   Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
   Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
-- **Mehrere Geräte:** Das iPhone ist immer das einzige Gerät seines Kontos und nennt im Hello kein `FEATURE_MULTI_DEVICE`;
-  die App erreicht es darum wie eine ältere Version, Zweitgeräte von Kontakten schreiben über ihr Hauptgerät. Gerätelisten
-  von Kontakten prüft und speichert der Kern (`Devices/`). Offen: eigene Geräte koppeln (PAIR, Schnappschuss), Listen
-  signieren, die Hülle je Gerät (`md`) und der Abgleich der eigenen Geräte.
+- **Mehrere Geräte:** Das iPhone ist immer das einzige Gerät und Hauptgerät seines Kontos. Es signiert eine eigene
+  Geräteliste (Version 1 beim ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`,
+  Umschlag `devices`) und nennt im Hello `FEATURE_DEVICE_LISTS` und `FEATURE_MULTI_DEVICE`: Kontakte mit mehreren Geräten
+  bekommen jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
+  Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Nicht genannt: `FEATURE_DEVICE_SYNC`, `FEATURE_DEVICE_CALLS`,
+  `FEATURE_DEVICE_GROUPS`. Offen: eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss), ein Zweitgerät sein (eigener
+  Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts, „Mit anderem Konto verknüpfen“ und der Abgleich eigener Geräte
+  (`own`, `bridged`, GAP – Runden beantwortet iOS mit BUSY).
+- **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
+  nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
+  Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
+  (sie kommen nach dem Wiederherstellen per P2P wieder); eigene bleiben drin, weil sie die Quelle für andere sind.
 - **Anrufe** klingeln bei geschlossener App nur per VoIP-Push des eigenen Nodes (`relay/src/callwake.js`) – und nur, wenn der
   Anrufer über denselben Node geht. Der Weckruf des Anrufers an die Push-Adresse erscheint zusätzlich als „Neue Nachricht“.
 - **Funkgerät** spielt nur bei offenem Chat im Vordergrund; „Im Hintergrund hören“ der App gibt es nicht (iOS hält die
@@ -259,11 +267,11 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - „Zuletzt online“ teilt der Client nicht (Presence ohne `lastActiveAgoMs`), Lesebestätigungen schickt er immer.
 - Gruppennachrichten von Nicht-Mitgliedern werden verworfen und quittiert; kommt eine Nachricht vor dem Gruppenstand, wartet sie
   (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
-- Gruppen: Stände, die das Zweitgerät eines Admins signiert hat, nimmt iOS nicht an (es kennt keine Gerätelisten); ohne
-  Admin-Signatur gilt dann der bisherige Stand, bis ein Admin selbst einen schickt.
+- Gruppen: Stände und Moderationen, die das Zweitgerät eines Admins signiert hat, gelten mit einer mitgeschickten, vom Konto
+  signierten Geräteliste, die das Gerät nennt (wie `GroupAuth.Verifier.deviceOf` der App).
 - Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
   `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute, Likes, Stimmen), `community-1` (`cm_communities`,
-  `cm_admins`, `cm_groups`, `cm_invites`).
+  `cm_admins`, `cm_groups`, `cm_invites`), `account-devices-2` (`device_revocations`, `device_list_shares`, `device_hints`).
 - Communitys: Reaktionen und Stimmen in Ankündigungsgruppen schickt iOS wie ältere App-Versionen an alle; den Zählstand
   (`tally`, `FEATURE_ANNOUNCE_TALLY`) verwirft es und nennt das Merkmal nicht. Bei Nachrichten, die ein Admin der App dafür
   markiert, sieht ein iOS-Mitglied deshalb nur die Reaktionen, die an alle gingen. Einladungen erscheinen nur im Reiter

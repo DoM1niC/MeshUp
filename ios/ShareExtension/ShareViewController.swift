@@ -77,7 +77,9 @@ final class ShareModel {
             return
         }
         messenger = m
-        chats = await m.chats().filter { !$0.contact.blocked && !$0.settings.archived }
+        // Gesperrte Chats verraten sich nicht – hier gar nicht (zum Entsperren braucht es die App, Account/ChatLockViews.swift).
+        let locked = await m.lockedChats()
+        chats = await m.chats().filter { !$0.contact.blocked && !$0.settings.archived && !locked.contains($0.contact.key) }
         // Vorschlag aus dem Teilen-Menü: dieser Chat ist schon ausgewählt.
         if let chat = ShareAdditions.suggestedChat(context), chats.contains(where: { $0.contact.key == chat }) { selected.insert(chat) }
         phase = .ready

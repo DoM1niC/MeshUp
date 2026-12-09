@@ -80,8 +80,9 @@ targets:
         NSFaceIDUsageDescription: MeshUp entsperrt sich und gesperrte Chats mit Face ID.
         # audio: Sprachnachrichten und Anrufe laufen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund;
         # voip: VoIP-Push (PushKit) des eigenen Mesh-Nodes weckt die App für einen Anruf (Calls/CallController.swift).
-        UIBackgroundModes: [fetch, remote-notification, audio, location, voip]
-        BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
+        # processing: automatisches Backup als BGProcessingTask (Account/AutoBackup.swift).
+        UIBackgroundModes: [fetch, remote-notification, audio, location, voip, processing]
+        BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh, eu.threedns.meshup.ios.backup]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
         ITSAppUsesNonExemptEncryption: false
         # Vorschläge im Teilen-Menü, Siri und Mitteilungen von Unterhaltungen (Intents/)

@@ -718,14 +718,22 @@ struct ForwardSheet: View {
     @State private var selected = Set<String>()
 
     var body: some View {
+        // Gesperrte Chats erst nach „Gesperrte Chats zeigen“ (Account/ChatLockViews.swift).
+        let account = AccountModel.shared
+        let hidden = account.chatsUnlocked ? [] : Set(model.chats.map(\.contact.key).filter { account.isLocked($0) })
         NavigationStack {
-            List(model.chats, selection: $selected) { chat in
+            List(model.chats.filter { !hidden.contains($0.contact.key) }, selection: $selected) { chat in
                 Text(chat.contact.displayName).tag(chat.contact.key)
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Weiterleiten")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if !hidden.isEmpty {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Gesperrte Chats zeigen") { Task { _ = await account.unlockChats() } }
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Senden") {

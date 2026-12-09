@@ -16,5 +16,15 @@ extension Store {
             // Dauerhaft gesperrte Geräteschlüssel (auch wenn sie aus den letzten 32 Widerrufen fallen).
             "CREATE TABLE IF NOT EXISTS revoked_devices(key TEXT PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL)",
         ]),
+        ("account-devices-2", [
+            // Widerrufe je Konto und Schlüssel wie revoked_devices der App; was_device = war ein Gerät dieses Kontos (nur dann
+            // gehört der Schlüssel ihm – ein bloß genannter Widerruf macht ihn nicht zum Gerät des Kontos).
+            "CREATE TABLE IF NOT EXISTS device_revocations(account TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, was_device INTEGER NOT NULL, PRIMARY KEY(account, key))",
+            "INSERT OR IGNORE INTO device_revocations(account, key, at, was_device) SELECT account, key, at, 1 FROM revoked_devices",
+            // Welche Version der eigenen Liste ein Kontakt hat (device_list_shares): verschickt mit Umschlag, bestätigt.
+            "CREATE TABLE IF NOT EXISTS device_list_shares(account TEXT PRIMARY KEY, sent_version INTEGER NOT NULL, envelope_id TEXT, acked_version INTEGER NOT NULL)",
+            // Je Gerät eines Kontakts (bzw. eigenes Gerät): Nodes, Postfächer, Push-Adresse und Fähigkeiten aus seiner Hülle.
+            "CREATE TABLE IF NOT EXISTS device_hints(key TEXT PRIMARY KEY, account TEXT NOT NULL, nodes TEXT NOT NULL DEFAULT '', mailboxes BLOB, push TEXT, features INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
+        ]),
     ]
 }

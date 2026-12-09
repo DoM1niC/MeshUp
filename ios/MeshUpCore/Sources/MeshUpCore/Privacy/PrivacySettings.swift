@@ -16,6 +16,12 @@ public struct PrivacySettings: Sendable, Equatable {
     public var readReceipts = true
     /// Aus: andere sehen kein „schreibt …“ bzw. „nimmt auf …“.
     public var typingIndicators = true
+    /// Wer mich neu in Gruppen aufnehmen darf: alle oder nur gespeicherte Kontakte (groupsAddPolicy, Visibility 0/1).
+    public var groupsAdd: ProfileVisibility = .everyone
+    /// Anrufe von Unbekannten (nicht gespeichert) klingeln nicht, sie stehen nur in der Anrufliste (silenceUnknownCallers).
+    public var silenceUnknownCallers = false
+    /// Kartenausschnitte (OpenStreetMap) bei Standorten laden (mapPreviews).
+    public var mapPreviews = true
 
     public init() {}
 

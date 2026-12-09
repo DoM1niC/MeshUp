@@ -598,6 +598,12 @@ public actor CallManager {
         let account = bridge ? device : await accountOf(device)
         // Blockiert: still übergehen (es klingelt beim Anrufer weiter, ohne dass er erfährt, ob wir erreichbar sind).
         if !bridge, await host.callBlocked(account) { return }
+        // Datenschutz → „Unbekannte Anrufer stummschalten“: kein Klingeln, nur ein Eintrag in der Anrufliste (Privacy/).
+        if !bridge, await host.callSilenced(account) {
+            _ = await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined))
+            await logMissed(account, signal.callId, video: signal.video)
+            return
+        }
         if endedStatus(signal.callId) != nil || (s?.callId == signal.callId && s?.phase == .ended) {
             await replyEnded(device, signal.callId)
             return

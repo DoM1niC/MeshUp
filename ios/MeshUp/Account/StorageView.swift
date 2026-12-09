@@ -33,13 +33,28 @@ struct StorageView: View {
                     if report.chats.isEmpty {
                         Text("Keine Medien auf diesem Gerät").foregroundStyle(.secondary)
                     }
-                    ForEach(report.chats) { c in
+                    // Gesperrte Chats verraten sich nicht: eine Zeile „Gesperrte Chats“, einzeln erst nach dem Entsperren.
+                    let hidden = AccountModel.shared.chatsUnlocked ? [] : report.chats.filter { AccountModel.shared.isLocked($0.chat) }
+                    if !hidden.isEmpty {
+                        Button {
+                            Task { await AccountModel.shared.unlockChats() }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "lock.fill").frame(width: 32, height: 32)
+                                Text("Gesperrte Chats")
+                                Spacer()
+                                Text(storageBytes(hidden.reduce(0) { $0 + $1.bytes })).foregroundStyle(.secondary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                    ForEach(report.chats.filter { c in !hidden.contains { $0.chat == c.chat } }) { c in
                         NavigationLink {
                             StorageItemsView(title: model.name(of: c.chat), filter: .chat(c.chat)) { await reload() }
                         } label: {
                             HStack(spacing: 12) {
                                 AvatarView(key: c.chat, name: model.name(of: c.chat), size: 32)
-                                Text(AccountModel.shared.isLocked(c.chat) ? String(localized: "Gesperrter Chat") : model.name(of: c.chat))
+                                Text(model.name(of: c.chat))
                                 Spacer()
                                 Text(storageBytes(c.bytes)).foregroundStyle(.secondary)
                             }

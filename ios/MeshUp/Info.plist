@@ -5,6 +5,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>eu.threedns.meshup.ios.refresh</string>
+		<string>eu.threedns.meshup.ios.backup</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>de</string>
@@ -84,6 +85,7 @@
 		<string>audio</string>
 		<string>location</string>
 		<string>voip</string>
+		<string>processing</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

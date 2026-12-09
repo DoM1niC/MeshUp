@@ -6,19 +6,14 @@ extension Messenger {
         switch payload {
         case .deviceList(let body, let sig):
             receiveDeviceList(from: sender, body: body, sig: sig)
-        case .fromDevice(_, let inner, _, let listBody, let listSig, _, _):
-            // Ein Zweitgerät schreibt im Namen seines Kontos. Dieser Client nennt kein FEATURE_MULTI_DEVICE – die App leitet
-            // dann über das Hauptgerät; kommt die Hülle trotzdem, gilt sie nur mit einer geprüften Liste, die das Gerät nennt.
-            if let listBody, let listSig { receiveDeviceList(from: sender, body: listBody, sig: listSig) }
-            guard let account = store.deviceOwner(sender), account != sender, account != myKey,
-                  store.listedDevices(account).contains(where: { $0.key == sender }) else { return }
-            guard let decoded = try? Payload.decode(inner) else { return }
-            switch decoded {
-            case .multiDevice, .device: return // nie verschachtelt
-            default: try await envelopeOpened(sender: account, payload: inner, arrival: arrival)
-            }
+        case .fromDevice(_, let inner, _, let listBody, let listSig, let push, let features):
+            // Ein Zweitgerät schreibt im Namen seines Kontos (Devices/Messenger+OwnSync.swift).
+            try await fromDeviceOpened(sender, inner: inner, listBody: listBody, listSig: listSig, push: push, features: features, arrival: arrival)
         case .deviceLeave:
-            // Abmeldung eines eigenen Zweitgeräts beim Hauptgerät – dieser Client koppelt keine Geräte.
+            // Abmeldung eines eigenen Zweitgeräts kommt nur in dessen Hülle (ownDeviceOpened).
+            return
+        case .own, .bridged, .deleteMe, .ownReceipt, .ownReceipts, .ownContact, .ownChat, .ownSettings, .ownCall, .ownCallDelete:
+            // Abgleich eigener Geräte nur in einer Hülle eines eigenen Geräts.
             return
         }
     }
@@ -44,7 +39,8 @@ extension Messenger {
             return store.contact(key) != nil ? key : nil
         }
         guard case .accept(let devices, let newlyRevoked, _) = decision else { return false }
-        store.applyDeviceList(list, devices: devices, newlyRevoked: newlyRevoked)
+        let previous = Set(store.listedDevices(account).map(\.key))
+        store.applyDeviceList(list, devices: devices, newlyRevoked: newlyRevoked, wasDevice: newlyRevoked.intersection(previous))
         emit(.changed(chat: account))
         return true
     }
