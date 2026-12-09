@@ -24,6 +24,11 @@ public enum Payload: Equatable, Sendable {
     case addLinkPreview(id: String, link: LinkPreview)
     case multiDevice(listVersion: Int64, inner: Data, features: Int)
     case unknown(type: String)
+    /// Inhalte der Ausbaustufen, je Bereich ein eigenes enum in seiner Datei (Groups/, Media/, Status/) – damit sich die
+    /// Bereiche hier nicht ins Gehege kommen.
+    case group(GroupPayload)
+    case media(MediaPayload)
+    case status(StatusPayload)
 
     public var typeName: String {
         switch self {
@@ -43,6 +48,9 @@ public enum Payload: Equatable, Sendable {
         case .addLinkPreview: return "link"
         case .multiDevice: return "md"
         case .unknown(let type): return type
+        case .group(let p): return p.serialName
+        case .media(let p): return p.serialName
+        case .status(let p): return p.serialName
         }
     }
 
@@ -141,6 +149,9 @@ public enum Payload: Equatable, Sendable {
             }
         case .unknown(let type):
             throw CBORError("Unbekannter Payload-Typ \(type) lässt sich nicht schreiben")
+        case .group(let p): try p.write(&w)
+        case .media(let p): try p.write(&w)
+        case .status(let p): try p.write(&w)
         }
         w.end()
         w.end()
@@ -187,7 +198,11 @@ public enum Payload: Equatable, Sendable {
         case "md":
             guard let inner = try o.bytes("inner") else { throw CBORError("md.inner fehlt") }
             return .multiDevice(listVersion: try o.requiredInt64("listVersion"), inner: inner, features: try o.int("features") ?? 0)
-        default: return .unknown(type: type)
+        default:
+            if let p = try GroupPayload.decode(type, o) { return .group(p) }
+            if let p = try MediaPayload.decode(type, o) { return .media(p) }
+            if let p = try StatusPayload.decode(type, o) { return .status(p) }
+            return .unknown(type: type)
         }
     }
 }

@@ -18,8 +18,10 @@ public final class Store: @unchecked Sendable {
     /// Tabellen und Spalten weiterer Funktionen (Gruppen, Medien, Status …) als benannte Schritte statt einer fortlaufenden
     /// Nummer: unabhängig entwickelte Funktionen kommen sich so nicht in die Quere. Jeder Schritt läuft genau einmal, in einer
     /// Transaktion; die Reihenfolge der Liste gilt. Jede Funktion legt ihre Schritte in ihrer eigenen Datei ab
-    /// (extension Store { static let …Migrations }) und trägt sie hier ein.
-    static let featureMigrations: [(name: String, statements: [String])] = []
+    /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
+    static var featureMigrations: [(name: String, statements: [String])] {
+        groupMigrations + mediaMigrations + statusMigrations
+    }
 
     func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {
         try db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, at INTEGER NOT NULL)")

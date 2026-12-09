@@ -726,6 +726,9 @@ public actor Messenger: MeshEngineDelegate {
             guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
             store.addLinkPreview(chat: sender, id: id, link: link)
             emit(.changed(chat: sender))
+        case .group(let p): try await onGroupPayload(sender, p, arrival: arrival)
+        case .media(let p): try await onMediaPayload(sender, p, arrival: arrival)
+        case .status(let p): try await onStatusPayload(sender, p, arrival: arrival)
         case .multiDevice, .unknown:
             // Wie ältere Versionen der App: unbekannte Inhalte still verwerfen – der Umschlag wird trotzdem quittiert.
             break
