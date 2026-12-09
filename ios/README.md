@@ -31,8 +31,14 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Status (Text, Foto; Video nur Vorschaubild): Angesehen von, Likes, Antworten, Teilen in Chats, Stumm, Status-Datenschutz, Erwähnungen | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
 | Anrufe, Funkgerät, Notruf, Standort | offen | – |
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
-| Kontakte finden (Argon2id), Sichtbarkeit, Chat-Sperre, NFC | offen | – |
-| Mehrere Geräte, Bluetooth, Netze/Bridges, Backup, Export, Speicher, Widgets, Desktop-Kopplung | offen | – |
+| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, Blockierte), Chat-Sperre (Face ID, Geheimcode), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Oberfläche nur gebaut |
+| Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
+| Backup im Format der App (Dateien, iCloud Drive, Teilen), Wiederherstellen in der Einrichtung – auch aus Android-Backups | fertig | Vektoren in beide Richtungen, Room-Schema 59, Oberfläche nur gebaut |
+| Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
+| Mehrere Geräte: Gerätelisten von Kontakten prüfen, deren Zweitgeräte (über ihr Hauptgerät) | teilweise – eigene Geräte koppeln offen | Vektoren (Listen, `md`, `mdd`, `devices`) |
+| NFC | offen | – |
+| Bluetooth, Netze/Bridges, Widgets | offen | – |
+| Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
 
 Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort, Gruppen …), zeigt es als Hinweis „in dieser Version noch
@@ -51,6 +57,13 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   freies Advertising – ein Mesh wie auf Android geht damit nicht.
 - **WLAN** braucht die Freigabe für das lokale Netz (`NSLocalNetworkUsageDescription`, `NSBonjourServices`) und läuft nur im
   Vordergrund.
+- **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
+  Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
+  Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
+- **Mehrere Geräte:** Das iPhone ist immer das einzige Gerät seines Kontos und nennt im Hello kein `FEATURE_MULTI_DEVICE`;
+  die App erreicht es darum wie eine ältere Version, Zweitgeräte von Kontakten schreiben über ihr Hauptgerät. Gerätelisten
+  von Kontakten prüft und speichert der Kern (`Devices/`). Offen: eigene Geräte koppeln (PAIR, Schnappschuss), Listen
+  signieren, die Hülle je Gerät (`md`) und der Abgleich der eigenen Geräte.
 - **Schlüsselbund:** Die Identität überlebt das Löschen der App (so verhält sich iOS). Nach dem Neuinstallieren gilt derselbe
   Schlüssel – Chats und Kontakte sind weg, die App fragt erneut nach dem Namen.
 

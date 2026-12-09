@@ -55,9 +55,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest.</string>
+	<string>MeshUp legt geteilte Kontakte in deinen Kontakten an und findet auf Wunsch Kontakte, die MeshUp nutzen – dafür verlassen nur Prüfsummen von Nummern und Adressen das Gerät.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.</string>
+	<string>MeshUp entsperrt sich und gesperrte Chats mit Face ID.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

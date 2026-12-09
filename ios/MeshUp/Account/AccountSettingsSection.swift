@@ -1,7 +1,7 @@
 import MeshUpCore
 import SwiftUI
 
-/// In den Einstellungen: Konto und Daten – Datenschutz, Speicher.
+/// In den Einstellungen: Konto und Daten – Datenschutz, Speicher, Backup, Kontakte finden, Geräte.
 struct AccountSettingsSection: View {
     var body: some View {
         Section("Konto und Daten") {
@@ -17,6 +17,24 @@ struct AccountSettingsSection: View {
                 Label("Speicher verwalten", systemImage: "internaldrive")
             }
             .accessibilityIdentifier("settings.storage")
+            NavigationLink {
+                BackupView()
+            } label: {
+                Label("Chat-Backup", systemImage: "externaldrive.badge.icloud")
+            }
+            .accessibilityIdentifier("settings.backup")
+            NavigationLink {
+                FindContactsView()
+            } label: {
+                Label("Kontakte finden", systemImage: "person.crop.circle.badge.questionmark")
+            }
+            .accessibilityIdentifier("settings.discovery")
+            NavigationLink {
+                DevicesInfoView()
+            } label: {
+                Label("Verknüpfte Geräte", systemImage: "laptopcomputer.and.iphone")
+            }
+            .accessibilityIdentifier("settings.devices")
         }
     }
 }

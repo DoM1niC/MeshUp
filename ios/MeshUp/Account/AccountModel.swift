@@ -39,8 +39,15 @@ final class AccountModel {
 
     private var messenger: Messenger? { AppModel.shared.messenger }
 
+    /// Verzeichnis-Eintrag erneuern (alle 12 Stunden fällig, Discovery/Messenger+Discovery.swift) – höchstens alle 10 Minuten nachsehen.
+    private var directoryCheckedAt = Date.distantPast
+
     func refresh() async {
         guard let m = messenger else { return }
+        if Date().timeIntervalSince(directoryCheckedAt) > 600 {
+            directoryCheckedAt = Date()
+            Task { await m.reconcileDirectory() }
+        }
         privacy = await m.privacy
         blocked = await m.blockedContacts()
         locked = await m.lockedChats()
