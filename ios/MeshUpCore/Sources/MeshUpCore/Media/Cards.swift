@@ -32,6 +32,18 @@ public enum Cards {
         public var location: String?
         public var description: String?
         public var rrule: String?
+
+        public init(title: String, start: Date? = nil, end: Date? = nil, allDay: Bool = false, timeZone: TimeZone? = nil, location: String? = nil,
+                    description: String? = nil, rrule: String? = nil) {
+            self.title = title
+            self.start = start
+            self.end = end
+            self.allDay = allDay
+            self.timeZone = timeZone
+            self.location = location
+            self.description = description
+            self.rrule = rrule
+        }
     }
 
     // ---------------------------------------------------------------- Empfangen

@@ -93,6 +93,25 @@ final class MediaMessengerTests: XCTestCase {
         XCTAssertNil(parts.last?.replyTo)
         XCTAssertTrue(parts.allSatisfy(\.hasImage))
 
+        // Foto ohne weitere Medien weiterleiten (das Weiterleiten des Kerns nimmt nur Text); leere Medien bleiben NULL.
+        var photo = OutgoingMessage(text: "")
+        photo.image = jpeg
+        photo.imageWidth = 10
+        photo.imageHeight = 20
+        let photoId = try await a.send(photo, to: b.myKey)
+        try await eventually("Foto bei Bob") { await at(b, a.myKey, photoId)?.hasImage == true }
+        let photoFound = await at(b, a.myKey, photoId)
+        let photoAtB = try XCTUnwrap(photoFound)
+        XCTAssertNil(photoAtB.media)
+        let forwarded = try await b.forwardMedia(photoAtB, to: a.myKey)
+        let forwardedId = try XCTUnwrap(forwarded)
+        try await eventually("weitergeleitetes Foto bei Ada") { await at(a, b.myKey, forwardedId)?.hasImage == true }
+        let forwardedAtA = await at(a, b.myKey, forwardedId)
+        XCTAssertEqual(forwardedAtA?.forwarded, true)
+        XCTAssertNil(forwardedAtA?.media)
+        let forwardedAtB = await at(b, a.myKey, forwardedId)
+        XCTAssertNil(forwardedAtB?.media)
+
         // Einmal-Foto: Bob öffnet, Inhalt weg, Ada sieht „geöffnet“.
         let onceId = try await a.sendViewOncePhoto(jpeg: jpeg, width: 10, height: 20, to: b.myKey)
         try await eventually("Einmal-Foto bei Bob") { await at(b, a.myKey, onceId)?.media?.viewOnce?.kind == .photo }

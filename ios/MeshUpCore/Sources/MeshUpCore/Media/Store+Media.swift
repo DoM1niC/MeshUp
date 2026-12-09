@@ -49,7 +49,7 @@ extension Store {
     }
 
     static func mediaText(_ media: MessageMedia?) -> V {
-        guard let media, let data = try? JSONEncoder().encode(media) else { return .null }
+        guard let media, media != MessageMedia(), let data = try? JSONEncoder().encode(media) else { return .null }
         return .text(String(decoding: data, as: UTF8.self))
     }
 

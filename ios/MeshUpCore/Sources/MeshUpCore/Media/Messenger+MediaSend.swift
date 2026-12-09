@@ -249,7 +249,8 @@ extension Messenger {
     /// wie bisher. Liefert die neue ID, nil = lässt sich nicht weiterleiten (Einmal-Medium, Datei noch nicht da).
     @discardableResult
     public func forwardMedia(_ message: ChatMessage, to target: String) async throws -> String? {
-        guard let m = message.media, m.viewOnce == nil, !message.deleted else { return nil }
+        // Fotos ohne weitere Medien gehen mit, wie sie sind (das Weiterleiten des Kerns nimmt nur Text).
+        guard let m = message.media ?? (message.hasImage ? MessageMedia() : nil), m.viewOnce == nil, !message.deleted else { return nil }
         var media = MessageMedia()
         media.voice = m.voice
         media.sticker = m.sticker
