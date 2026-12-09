@@ -113,6 +113,7 @@ final class CallController: NSObject {
         eventsTask = Task { @MainActor in for await e in events { await CallController.shared.handle(e) } }
         if let token = registry?.pushToken(for: .voIP) { await m.setVoipToken(token) }
         await refreshLog()
+        await RadioController.shared.attach(m)
     }
 
     // ---------------------------------------------------------------- Bedienung
@@ -234,6 +235,8 @@ final class CallController: NSObject {
     private func setBackground(_ background: Bool) {
         inBackground = background
         visibilityChanged()
+        // Funk gibt es nur bei offenem Chat im Vordergrund: Senden endet, Wiedergabe verstummt.
+        if background, let m = messenger { Task { await m.radio.chatClosed() } }
     }
 
     private func visibilityChanged() {

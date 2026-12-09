@@ -52,6 +52,7 @@ struct ChatView: View {
                 }
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
+            RadioPanel(chat: chat)
             composerContext
             inputBar
         }
@@ -77,11 +78,12 @@ struct ChatView: View {
                 .accessibilityIdentifier("chat.info")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                // Anrufe (Calls/): Video und Sprache.
+                // Anrufe und Funkgerät (Calls/): Video, Sprache, Push-to-Talk.
                 Button { Task { await CallController.shared.start(chat, video: true) } } label: { Image(systemName: "video") }
                     .accessibilityLabel("Videoanruf")
                 Button { Task { await CallController.shared.start(chat, video: false) } } label: { Image(systemName: "phone") }
                     .accessibilityLabel("Sprachanruf")
+                RadioToolbarButton(chat: chat)
                 chatMenu
             }
         }
