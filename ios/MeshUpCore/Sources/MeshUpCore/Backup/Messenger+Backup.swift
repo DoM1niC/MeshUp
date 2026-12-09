@@ -51,11 +51,30 @@ extension Messenger {
         return db + (includeMedia ? AccountBackup.listFiles(files.dir).reduce(0) { $0 + $1.size } : 0)
     }
 
+    /// Was davon empfangene Videos belegen (Größenhinweis bei „Videos mitnehmen“).
+    public func backupVideoBytes() -> Int64 {
+        let videos = receivedVideoDirs()
+        return AccountBackup.listFiles(files.dir).filter { videos.contains(String($0.relative.prefix { $0 != "/" })) }.reduce(0) { $0 + $1.size }
+    }
+
     /// Dateiname beim Speichern von Hand (BackupNames.manual der App): „MeshUp-Backup-2026-10-03.meshup“.
     public static func backupFileName(at date: Date = Date()) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         return "MeshUp-Backup-\(f.string(from: date)).meshup"
+    }
+}
+
+extension Messenger {
+    /// Kennung dieses Geräts in den Namen automatischer Backups (BackupNames.initialTag): einmal festgelegt; direkt nach dem
+    /// Wiederherstellen zufällig neu, damit sich zwei Geräte mit demselben Schlüssel nicht ihre Backups löschen.
+    public func backupTag() -> String {
+        let restored = store.setting("backup.restored") == "1"
+        if !restored, let tag = store.setting("backup.tag"), BackupNames.validTag(tag) { return tag }
+        let tag = BackupNames.initialTag(publicKey: identity.publicKey, restored: restored)
+        store.setSetting("backup.tag", tag)
+        store.setSetting("backup.restored", nil)
+        return tag
     }
 }

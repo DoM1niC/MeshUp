@@ -17,6 +17,11 @@ struct BackupView: View {
     @State private var share = false
     @State private var save = false
     @State private var message: String?
+    @State private var auto = AutoBackup.shared
+    @State private var videoBytes: Int64?
+    @State private var pickFolder = false
+    @State private var restoreWarning = false
+    @State private var restoring = false
 
     var body: some View {
         Form {
@@ -68,14 +73,37 @@ struct BackupView: View {
             if let message {
                 Text(message).foregroundStyle(.secondary)
             }
+            autoSection
             Section {
-                Text("Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst. Wiederherstellen lässt es sich bei der Einrichtung von MeshUp – auf einem iPhone vollständig, auf Android das Konto samt Schlüssel.")
+                Button("Backup auswählen …") { restoreWarning = true }
+                    .disabled(progress != nil || auto.progress != nil)
+                    .accessibilityIdentifier("backup.restore")
+            } header: {
+                Text("Wiederherstellen")
+            } footer: {
+                Text("Ersetzt Schlüssel, Kontakte und alle Chats auf diesem Gerät durch die aus einem Backup oder einer Kontodatei.")
+            }
+            Section {
+                Text("Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig, auf Android das Konto samt Schlüssel.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Chat-Backup")
-        .task { await reload() }
+        .task {
+            auto.reload()
+            await reload()
+        }
+        .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { auto.setFolder(url) }
+        }
+        .alert("Backup wiederherstellen?", isPresented: $restoreWarning) {
+            Button("Backup auswählen") { restoring = true }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Schlüssel, Kontakte und alle Chats auf diesem Gerät werden durch die aus dem Backup ersetzt. Was seitdem dazugekommen ist, geht verloren – erstelle am besten vorher ein Backup.")
+        }
+        .sheet(isPresented: $restoring) { RestoreBackupView() }
         .sheet(isPresented: $setPassword, onDismiss: { Task { await reload() } }) {
             BackupPasswordSheet(changing: status.recipient != nil)
         }
@@ -90,6 +118,69 @@ struct BackupView: View {
             }
         }
         .onDisappear { task?.cancel() }
+    }
+
+    /// Automatisches Backup (BackupScreen der App): Zeitraum, Ordner, wie viele bleiben, jetzt sichern.
+    @ViewBuilder
+    private var autoSection: some View {
+        Section {
+            Picker("Automatisch sichern", selection: Binding(get: { auto.frequency }, set: { f in
+                auto.setFrequency(f)
+                if f != .off && auto.folderName == nil { pickFolder = true }
+            })) {
+                Text("Aus").tag(BackupFrequency.off)
+                Text("Täglich").tag(BackupFrequency.daily)
+                Text("Wöchentlich").tag(BackupFrequency.weekly)
+            }
+            .accessibilityIdentifier("backup.auto.frequency")
+            Button { pickFolder = true } label: {
+                LabeledContent("Ordner") {
+                    if auto.folderLost {
+                        Text("Kein Zugriff auf den Backup-Ordner – bitte neu wählen").foregroundStyle(.red)
+                    } else {
+                        Text(auto.folderName ?? String(localized: "Noch nicht gewählt"))
+                    }
+                }
+            }
+            // Videos auf Wunsch nicht (Optionen der App), mit Größenhinweis.
+            Toggle(isOn: Binding(get: { auto.includeVideos }, set: { auto.setIncludeVideos($0) })) {
+                Text("Videos mitnehmen")
+                if let videoBytes, videoBytes > 0 { Text("Videos belegen etwa \(storageBytes(videoBytes))") }
+            }
+            Picker("Aufbewahren", selection: Binding(get: { auto.keep }, set: { auto.setKeep($0) })) {
+                ForEach(AutoBackup.keepChoices, id: \.self) { n in
+                    Text(n == 1 ? String(localized: "Nur das neueste Backup") : String(localized: "Die neuesten \(n) Backups")).tag(n)
+                }
+            }
+            if let p = auto.progress {
+                ProgressView(value: p) { Text("Backup läuft … \(Int(p * 100)) %") }
+                Button("Abbrechen", role: .destructive) { auto.cancel() }
+            } else {
+                Button {
+                    Task {
+                        if await auto.run(automatic: false) {
+                            message = String(localized: "Backup gespeichert")
+                        }
+                        await reload()
+                    }
+                } label: {
+                    LabeledContent("Jetzt sichern", value: String(localized: "In den gewählten Ordner"))
+                }
+                .disabled(status.recipient == nil || auto.folderName == nil || auto.folderLost || progress != nil)
+            }
+            if auto.frequency != .off && status.recipient == nil {
+                Text("Lege für automatische Backups ein Backup-Passwort fest.").foregroundStyle(.red)
+            } else if auto.frequency != .off && auto.folderName == nil {
+                Text("Wähle einen Ordner für die automatischen Backups.").foregroundStyle(.red)
+            }
+            if auto.lastFailure > auto.lastSuccess, let error = auto.lastError {
+                Text("Letzter Versuch fehlgeschlagen: \(error)").foregroundStyle(.red)
+            }
+        } header: {
+            Text("Automatisches Backup")
+        } footer: {
+            Text("Für automatische Backups merkt sich MeshUp nicht dein Passwort, sondern nur einen daraus abgeleiteten öffentlichen Schlüssel. Damit lassen sich Backups verschlüsseln, aber nicht öffnen. Wann iOS sichert, entscheidet das System – meist nachts am Ladegerät; kam es nicht dazu, holt MeshUp das Backup beim nächsten Öffnen nach.")
+        }
     }
 
     private var lastText: String {
@@ -107,6 +198,7 @@ struct BackupView: View {
     private func loadEstimate() async {
         estimate = nil
         estimate = await model.messenger?.backupEstimate(includeMedia: includeMedia)
+        videoBytes = await model.messenger?.backupVideoBytes()
     }
 
     private func create() {
@@ -417,6 +509,9 @@ struct RestoreBackupView: View {
         let pw = password
         let storage = model.accountStorage
         Task {
+            // Läuft schon ein Konto (Einstellungen → Chat-Backup bzw. Konto übertragen): erst anhalten, dann ersetzen.
+            let replacing = model.messenger != nil
+            await model.detachForRestore()
             do {
                 let result = try await Task.detached(priority: .userInitiated) {
                     try Self.reading(file) { source in
@@ -430,6 +525,8 @@ struct RestoreBackupView: View {
             } catch {
                 self.error = Self.describe(error)
                 busy = false
+                // Nichts ersetzt (geprüft wird vorher): das bisherige Konto wieder starten.
+                if replacing { await model.reloadAfterRestore() }
             }
         }
     }

@@ -40,7 +40,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
 | Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, Blockierte), Chat-Sperre (Face ID, Geheimcode), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Oberfläche nur gebaut |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
-| Backup im Format der App (Dateien, iCloud Drive, Teilen), Wiederherstellen in der Einrichtung – auch aus Android-Backups | fertig | Vektoren in beide Richtungen, Room-Schema 59, Oberfläche nur gebaut |
+| Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
 | Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten | teilweise – eigene Geräte koppeln, Übergabe und Abgleich offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, Gruppen), Kerntests |
 | NFC | offen | – |
@@ -84,6 +84,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   `FEATURE_DEVICE_GROUPS`. Offen: eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss), ein Zweitgerät sein (eigener
   Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts, „Mit anderem Konto verknüpfen“ und der Abgleich eigener Geräte
   (`own`, `bridged`, GAP – Runden beantwortet iOS mit BUSY).
+- **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
+  nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
+  Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
+  (sie kommen nach dem Wiederherstellen per P2P wieder); eigene bleiben drin, weil sie die Quelle für andere sind.
 - **Anrufe** klingeln bei geschlossener App nur per VoIP-Push des eigenen Nodes (`relay/src/callwake.js`) – und nur, wenn der
   Anrufer über denselben Node geht. Der Weckruf des Anrufers an die Push-Adresse erscheint zusätzlich als „Neue Nachricht“.
 - **Funkgerät** spielt nur bei offenem Chat im Vordergrund; „Im Hintergrund hören“ der App gibt es nicht (iOS hält die

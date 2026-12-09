@@ -89,17 +89,27 @@ final class MeshUpUITests: XCTestCase {
         screenshot("backup-wiederherstellen")
         app.navigationBars["Backup wiederherstellen"].buttons["Abbrechen"].tap()
         onboard(app, name: "Dominic")
-        // Im iOS-27-Simulator meldet XCUITest das Zahnrad links in der Glas-Leiste ohne Trefferpunkt, und ein Tippen an seine
-        // Stelle kommt nicht an (auch ohne die Änderungen dieses Zweigs; rechts „Kontakt hinzufügen“ geht). Dann endet der Test
-        // nach dem Wiederherstellen-Bildschirm.
+        // Im iOS-27-Simulator kommt ein einfaches Tippen auf das Zahnrad links in der Glas-Leiste oft nicht an (rechts „Kontakt
+        // hinzufügen“ geht); kurzes Drücken öffnet die Einstellungen. Nacheinander: tippen, drücken, an die Bildschirmstelle tippen.
         let gear = app.buttons["chats.settings"]
         XCTAssertTrue(gear.waitForExistence(timeout: 5))
-        if gear.isHittable { gear.tap() } else { gear.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-        guard app.navigationBars["Einstellungen"].waitForExistence(timeout: 5) else {
+        let settings = app.navigationBars["Einstellungen"]
+        let frame = gear.frame
+        let attempts: [() -> Void] = [
+            { gear.tap() },
+            { gear.press(forDuration: 0.2) },
+            { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap() },
+        ]
+        for attempt in attempts where !settings.exists {
+            attempt()
+            if settings.waitForExistence(timeout: 4) { break }
+        }
+        guard settings.exists else {
             throw XCTSkip("Einstellungen lassen sich in diesem Simulator nicht über das Zahnrad öffnen")
         }
         let screens: [(String, String, String)] = [
             ("settings.backup", "Chat-Backup", "backup.setPassword"),
+            ("settings.transfer", "Konto übertragen", "transfer.export"),
             ("settings.discovery", "Kontakte finden", "discovery.discoverable"),
             ("settings.devices", "Verknüpfte Geräte", ""),
             ("settings.privacy", "Datenschutz", ""),

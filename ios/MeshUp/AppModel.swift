@@ -146,6 +146,16 @@ final class AppModel {
     /// Konto und Daten (Account/BackupViews.swift): wo Datenbank und Schlüssel liegen – für Backup und Wiederherstellen.
     var accountStorage: (databasePath: String, secrets: SecretStore) { (databaseURL.path, secrets) }
 
+    /// Wiederherstellen bzw. Konto übernehmen bei laufendem Konto (Account/BackupViews.swift): Messenger anhalten und loslassen,
+    /// damit Datenbank und Schlüssel ersetzt werden können; danach reloadAfterRestore().
+    func detachForRestore() async {
+        guard let m = messenger else { return }
+        eventTask?.cancel()
+        eventTask = nil
+        await m.stop()
+        messenger = nil
+    }
+
     /// Nach dem Wiederherstellen eines Backups in der Einrichtung: neu laden.
     func reloadAfterRestore() async {
         guard messenger == nil else { return }
@@ -308,6 +318,8 @@ final class AppModel {
             await m.didWake()
             await m.fetchMailboxes()
             await refresh()
+            // Fälliges automatisches Backup nachholen (Account/AutoBackup.swift).
+            AutoBackup.shared.appBecameActive()
         } else {
             heartbeat?.cancel()
             heartbeat = nil
