@@ -159,7 +159,10 @@ struct FindContactsView: View {
             _ = try? await store.requestAccess(for: .contacts)
         }
         guard Self.canRead(CNContactStore.authorizationStatus(for: .contacts)) else {
+            // Ohne Zugriff kein Abgleich – die Einwilligung gilt dann nicht.
             denied = true
+            await m.setContactSync(false)
+            contactSync = false
             return
         }
         syncing = (0, 0)

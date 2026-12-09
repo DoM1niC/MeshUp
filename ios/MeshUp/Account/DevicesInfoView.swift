@@ -42,7 +42,7 @@ struct DevicesInfoView: View {
             }
         }
         .navigationTitle("Verknüpfte Geräte")
-        .task { lists = await model.messenger?.contactDeviceLists() ?? [:] }
+        .task { lists = (await model.messenger?.contactDeviceLists() ?? [:]).filter { $0.value.count > 1 } }
     }
 
     private func devicesText(_ devices: [ListedDevice]) -> String {

@@ -77,6 +77,45 @@ final class MeshUpUITests: XCTestCase {
         screenshot("kontaktkarte")
     }
 
+    /// Konto und Daten: „Backup wiederherstellen“ in der Einrichtung, dann Chat-Backup, Kontakte finden, Verknüpfte Geräte,
+    /// Datenschutz und Speicher in den Einstellungen.
+    func testAccountAndDataScreens() throws {
+        continueAfterFailure = false
+        let app = launch()
+        XCTAssertTrue(app.buttons["onboarding.restore"].waitForExistence(timeout: 10))
+        app.buttons["onboarding.restore"].tap()
+        XCTAssertTrue(app.navigationBars["Backup wiederherstellen"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["restore.pick"].exists)
+        screenshot("backup-wiederherstellen")
+        app.navigationBars["Backup wiederherstellen"].buttons["Abbrechen"].tap()
+        onboard(app, name: "Dominic")
+        // Im iOS-27-Simulator meldet XCUITest das Zahnrad links in der Glas-Leiste ohne Trefferpunkt, und ein Tippen an seine
+        // Stelle kommt nicht an (auch ohne die Änderungen dieses Zweigs; rechts „Kontakt hinzufügen“ geht). Dann endet der Test
+        // nach dem Wiederherstellen-Bildschirm.
+        let gear = app.buttons["chats.settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 5))
+        if gear.isHittable { gear.tap() } else { gear.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        guard app.navigationBars["Einstellungen"].waitForExistence(timeout: 5) else {
+            throw XCTSkip("Einstellungen lassen sich in diesem Simulator nicht über das Zahnrad öffnen")
+        }
+        let screens: [(String, String, String)] = [
+            ("settings.backup", "Chat-Backup", "backup.setPassword"),
+            ("settings.discovery", "Kontakte finden", "discovery.discoverable"),
+            ("settings.devices", "Verknüpfte Geräte", ""),
+            ("settings.privacy", "Datenschutz", ""),
+            ("settings.storage", "Speicher verwalten", ""),
+        ]
+        for (row, title, element) in screens {
+            let link = app.buttons[row]
+            for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+            link.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), title)
+            if !element.isEmpty { XCTAssertTrue(app.descendants(matching: .any)[element].waitForExistence(timeout: 5), element) }
+            screenshot(title)
+            app.navigationBars[title].buttons.element(boundBy: 0).tap()
+        }
+    }
+
     /// Gegen die echte Android-App im Emulator (gesteuert von ios/tools/android-ui-interop.js): eigenen Schlüssel für die
     /// Gegenseite ablegen, Android per Einladungslink hinzufügen, Begrüßung empfangen, antworten, warten bis „gelesen“.
     func testChatWithAndroid() throws {

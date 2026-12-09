@@ -374,19 +374,23 @@ struct RestoreBackupView: View {
         .interactiveDismissDisabled(busy)
     }
 
-    /// Lesen über eine Freigabe für die gewählte Datei (Dateien, iCloud Drive).
-    nonisolated private static func open(_ url: URL) throws -> (source: (Int) throws -> Data, close: () -> Void) {
+    /// Liest die gewählte Datei über ihre Freigabe; der Dateikoordinator lädt sie aus iCloud Drive bzw. vom Anbieter, falls
+    /// sie noch nicht auf dem Gerät liegt.
+    nonisolated private static func reading<T>(_ url: URL, _ body: (@escaping (Int) throws -> Data) throws -> T) throws -> T {
         let scoped = url.startAccessingSecurityScopedResource()
-        do {
-            let handle = try FileHandle(forReadingFrom: url)
-            return ({ n in try handle.read(upToCount: n) ?? Data() }, {
-                try? handle.close()
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            })
-        } catch {
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            throw error
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var result: Result<T, Error>?
+        var coordination: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordination) { local in
+            result = Result {
+                let handle = try FileHandle(forReadingFrom: local)
+                defer { try? handle.close() }
+                return try body { n in try handle.read(upToCount: n) ?? Data() }
+            }
         }
+        if let coordination { throw coordination }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
     }
 
     private func check() {
@@ -397,9 +401,7 @@ struct RestoreBackupView: View {
         Task {
             do {
                 manifest = try await Task.detached(priority: .userInitiated) {
-                    let input = try Self.open(file)
-                    defer { input.close() }
-                    return try AccountBackup.readManifest(source: input.source, password: pw)
+                    try Self.reading(file) { source in try AccountBackup.readManifest(source: source, password: pw) }
                 }.value
             } catch {
                 self.error = Self.describe(error)
@@ -417,9 +419,9 @@ struct RestoreBackupView: View {
         Task {
             do {
                 let result = try await Task.detached(priority: .userInitiated) {
-                    let input = try Self.open(file)
-                    defer { input.close() }
-                    return try AccountBackup.restore(source: input.source, password: pw, databasePath: storage.databasePath, secrets: storage.secrets)
+                    try Self.reading(file) { source in
+                        try AccountBackup.restore(source: source, password: pw, databasePath: storage.databasePath, secrets: storage.secrets)
+                    }
                 }.value
                 restored = result
                 busy = false
