@@ -13,7 +13,8 @@ enum LinkPreviews {
 
     @MainActor
     static func fetch(for text: String) async -> LinkPreview? {
-        guard let url = firstURL(in: text) else { return nil }
+        // Abschaltbar unter Datenschutz → Erweitert (Account/AccountModel.swift, Schlüssel „linkPreviews“).
+        guard UserDefaults.standard.object(forKey: "linkPreviews") as? Bool ?? true, let url = firstURL(in: text) else { return nil }
         let provider = LPMetadataProvider()
         provider.timeout = 4
         guard let meta = try? await provider.startFetchingMetadata(for: url) else { return nil }

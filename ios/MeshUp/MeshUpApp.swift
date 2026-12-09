@@ -12,6 +12,7 @@ struct MeshUpApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .privacyCover()
                 .environment(model)
                 .task { await model.load() }
                 .onOpenURL { url in

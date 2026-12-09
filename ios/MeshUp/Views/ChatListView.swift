@@ -16,7 +16,8 @@ struct ChatListView: View {
         NavigationStack(path: $path) {
             List {
                 if !query.isEmpty {
-                    ForEach(hits) { m in
+                    // Gesperrte Chats nur, solange entsperrt (Account/ChatLockViews.swift).
+                    ForEach(hits.filter { !AccountModel.shared.isLocked($0.chat) || AccountModel.shared.chatsUnlocked }) { m in
                         NavigationLink(value: m.chat) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(model.name(of: m.chat)).font(.headline)
@@ -27,13 +28,14 @@ struct ChatListView: View {
                 } else if model.chats.isEmpty {
                     emptyState
                 } else {
+                    LockedChatsRow()
                     let archived = model.chats.filter(\.settings.archived)
                     if !archived.isEmpty {
                         Button { showArchive.toggle() } label: {
                             Label(showArchive ? "Archiv ausblenden" : "Archiviert (\(archived.count))", systemImage: "archivebox")
                         }
                     }
-                    ForEach(model.chats.filter { $0.settings.archived == showArchive }) { chat in
+                    ForEach(model.chats.filter { $0.settings.archived == showArchive && !AccountModel.shared.isLocked($0.contact.key) }) { chat in
                         NavigationLink(value: chat.contact.key) {
                             ChatRow(chat: chat, online: model.isOnline(chat.contact.key), typing: model.typing.contains(chat.contact.key))
                                 .accessibilityIdentifier("chats.row")
@@ -59,11 +61,18 @@ struct ChatListView: View {
             }
             .listStyle(.plain)
             .searchable(text: $query, prompt: "Nachrichten suchen")
-            .onChange(of: query) { _, q in Task { hits = await model.search(q) } }
+            .onChange(of: query) { _, q in
+                Task {
+                    hits = await model.search(q)
+                    // Geheimcode in der Suche öffnet die gesperrten Chats.
+                    if await AccountModel.shared.checkSecret(q) { query = "" }
+                }
+            }
             .navigationTitle("Chats")
             .navigationDestination(for: String.self) { key in
                 ChatView(chat: key)
             }
+            .lockedChatsDestination()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: {
