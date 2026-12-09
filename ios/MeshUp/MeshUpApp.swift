@@ -16,6 +16,7 @@ struct MeshUpApp: App {
                 .task { await model.load() }
                 .onOpenURL { url in
                     if let card = model.card(from: url.absoluteString) { model.incomingCard = card }
+                    else if let invite = model.groupInvite(from: url.absoluteString) { model.groups.incomingInvite = invite }
                 }
         }
         .onChange(of: scenePhase) { _, phase in

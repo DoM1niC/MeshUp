@@ -18,10 +18,14 @@ struct ChatView: View {
     @State private var showSchedule = false
     @State private var confirmBlock = false
     @State private var photoItem: PhotosPickerItem?
+    @State private var showGroupInfo = false
+    @State private var confirmLeaveGroup = false
     @FocusState private var inputFocused: Bool
 
     private var contact: Contact? { model.openContact }
-    private var title: String { contact?.displayName ?? String(chat.prefix(8)) }
+    /// Gruppen-Chat (GroupInfoView, AppModel+Groups.swift).
+    private var group: GroupInfo? { model.openGroup(chat) }
+    private var title: String { group?.name ?? contact?.displayName ?? String(chat.prefix(8)) }
     private var pinned: ChatMessage? { model.messages.last { $0.pinnedUntil > Store.now() && !$0.deleted } }
 
     var body: some View {
@@ -32,7 +36,10 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(model.messages) { m in
-                            MessageRow(message: m, quoted: m.replyTo.flatMap { id in model.messages.first { $0.id == id } }, myKey: model.myKey) { choices in
+                            let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
+                            MessageRow(message: m, quoted: quoted, myKey: model.myKey,
+                                       sender: group != nil && !m.outgoing ? model.senderName(m) : nil,
+                                       quotedSender: group != nil ? quoted.map(model.senderName) : nil) { choices in
                                 Task { await model.vote(m, choices: choices) }
                             }
                             .id(m.id)
@@ -50,18 +57,39 @@ struct ChatView: View {
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
             composerContext
-            inputBar
+            if let notice = model.groupComposerNotice(chat) {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(14)
+                    .background(.bar)
+            } else {
+                inputBar
+            }
         }
         .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(title).font(.headline).lineLimit(1)
-                    if model.typing.contains(chat) {
-                        Text("schreibt …").font(.caption).foregroundStyle(.tint)
-                    } else if model.isOnline(chat) {
-                        Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                if group != nil {
+                    Button { showGroupInfo = true } label: {
+                        VStack(spacing: 0) {
+                            Text(title).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                            Text(model.groupSubtitle(chat)).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityHint("Gruppeninfo")
+                    .accessibilityIdentifier("chat.groupInfo")
+                } else {
+                    VStack(spacing: 0) {
+                        Text(title).font(.headline).lineLimit(1)
+                        if model.typing.contains(chat) {
+                            Text("schreibt …").font(.caption).foregroundStyle(.tint)
+                        } else if model.isOnline(chat) {
+                            Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -75,6 +103,10 @@ struct ChatView: View {
             Task { await model.schedule(text, at: date) }
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+        .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
+        .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
+            Button("Verlassen", role: .destructive) { Task { await model.leaveGroup(chat) } }
+        }
         .confirmationDialog("Kontakt blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Blockieren", role: .destructive) {
                 Task {
@@ -115,8 +147,10 @@ struct ChatView: View {
             } label: { Label("Im Thread antworten", systemImage: "bubble.left.and.text.bubble.right") }
             Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
             Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
-            Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
-                Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
+            if group == nil || model.groups.mayPin {
+                Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
+                    Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
+                }
             }
             if m.outgoing && m.poll == nil && m.kind == .text {
                 Button {
@@ -131,6 +165,8 @@ struct ChatView: View {
             }
             if m.outgoing {
                 Button(role: .destructive) { Task { await model.deleteForAll(m) } } label: { Label("Für alle löschen", systemImage: "trash") }
+            } else if model.mayModerateDelete(m) {
+                Button(role: .destructive) { Task { await model.moderateDelete(m) } } label: { Label("Für alle löschen", systemImage: "trash") }
             }
         }
         Button(role: .destructive) { Task { await model.deleteForMe(m) } } label: { Label("Für mich löschen", systemImage: "trash.slash") }
@@ -138,21 +174,34 @@ struct ChatView: View {
 
     private var chatMenu: some View {
         Menu {
-            Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") }
-            Menu {
-                ForEach(TimerChoice.all, id: \.ms) { choice in
-                    Button {
-                        Task { await model.setTimer(choice.ms) }
-                    } label: {
-                        if model.openSettings.disappearingMs == choice.ms { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+            if group != nil {
+                Button { showGroupInfo = true } label: { Label("Gruppeninfo", systemImage: "info.circle") }
+            }
+            if model.groupComposerNotice(chat) == nil {
+                Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") }
+            }
+            if group == nil || model.groups.isAdmin {
+                Menu {
+                    ForEach(TimerChoice.all, id: \.ms) { choice in
+                        Button {
+                            Task { await model.setTimer(choice.ms) }
+                        } label: {
+                            if model.openSettings.disappearingMs == choice.ms { Label(choice.title, systemImage: "checkmark") } else { Text(choice.title) }
+                        }
                     }
-                }
-            } label: { Label("Selbstlöschende Nachrichten", systemImage: "timer") }
+                } label: { Label("Selbstlöschende Nachrichten", systemImage: "timer") }
+            }
             Button { Task { await model.updateChat(chat) { $0.mutedUntil = $0.muted ? 0 : Int64.max / 2 } } } label: {
                 Label(model.openSettings.muted ? "Stumm aus" : "Stummschalten", systemImage: "bell.slash")
             }
-            Button { showSafety = true } label: { Label("Sicherheitsnummer", systemImage: "lock.shield") }
-            Button(role: .destructive) { confirmBlock = true } label: { Label("Blockieren", systemImage: "hand.raised") }
+            if let g = group {
+                if g.active {
+                    Button(role: .destructive) { confirmLeaveGroup = true } label: { Label("Gruppe verlassen", systemImage: "rectangle.portrait.and.arrow.right") }
+                }
+            } else {
+                Button { showSafety = true } label: { Label("Sicherheitsnummer", systemImage: "lock.shield") }
+                Button(role: .destructive) { confirmBlock = true } label: { Label("Blockieren", systemImage: "hand.raised") }
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -220,7 +269,7 @@ struct ChatView: View {
             HStack {
                 Rectangle().fill(.tint).frame(width: 3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(editing != nil ? "Bearbeiten" : (thread != nil ? "Im Thread antworten" : "Antwort an \(model.name(of: m.outgoing ? model.myKey : m.chat))"))
+                    Text(editing != nil ? "Bearbeiten" : (thread != nil ? "Im Thread antworten" : "Antwort an \(model.name(of: m.outgoing ? model.myKey : (m.sender ?? m.chat)))"))
                         .font(.caption.bold()).foregroundStyle(.tint)
                     Text(m.text).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                 }
@@ -321,6 +370,9 @@ struct MessageRow: View {
     let message: ChatMessage
     let quoted: ChatMessage?
     let myKey: String
+    /// Gruppen: Name des Absenders über der Blase und des Zitierten (GroupNoteText.swift).
+    var sender: String?
+    var quotedSender: String?
     let vote: ([Int]) -> Void
 
     var body: some View {
@@ -346,6 +398,7 @@ struct MessageRow: View {
     }
 
     private var systemText: String {
+        if let note = GroupNoteText.text(message.text) { return note }
         if message.text.hasPrefix("timer:") { return TimerChoice.text(Int64(message.text.dropFirst(6)) ?? 0) }
         return String(localized: "hat dich als Kontakt hinzugefügt")
     }
@@ -369,6 +422,9 @@ struct MessageRow: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let sender {
+                Text(sender).font(.caption.bold()).foregroundStyle(SenderColor.color(for: message.sender ?? message.chat)).lineLimit(1)
+            }
             if message.forwarded {
                 Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right").font(.caption).foregroundStyle(.secondary)
             }
@@ -379,7 +435,7 @@ struct MessageRow: View {
                 HStack(spacing: 6) {
                     Rectangle().fill(.tint).frame(width: 3)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(q.outgoing ? String(localized: "Du") : String(localized: "Antwort")).font(.caption.bold()).foregroundStyle(.tint)
+                        Text(q.outgoing ? String(localized: "Du") : (quotedSender ?? String(localized: "Antwort"))).font(.caption.bold()).foregroundStyle(.tint)
                         Text(q.deleted ? String(localized: "Diese Nachricht wurde gelöscht.") : q.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
                     }
                 }
@@ -421,7 +477,7 @@ struct MessageRow: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if let link = message.link { LinkCard(link: link) }
-            if !message.text.isEmpty { Text(message.text) }
+            if !message.text.isEmpty { Text(message.mentions.isEmpty ? AttributedString(message.text) : MentionText.attributed(message, myKey: myKey)) }
         }
     }
 }
