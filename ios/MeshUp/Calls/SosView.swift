@@ -79,7 +79,7 @@ struct SosView: View {
                         if on { askConsent = true } else { nearby = false }
                     }))
                 } footer: {
-                    Text("Alle MeshUp-Geräte in WLAN-Reichweite – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter.")
+                    Text("Alle MeshUp-Geräte in der Nähe (WLAN und Bluetooth) – auch Fremde – sehen deinen Namen, Standort und Text und reichen den Notruf weiter.")
                 }
                 Section {
                     holdButton

@@ -649,7 +649,9 @@ extension Messenger {
         guard let g else { return false }
         let now = Store.now()
         let text = String((m.text ?? "").prefix(Messenger.maxText))
-        let read = openChat == groupId && foreground
+        // Live gehörter Funkspruch (Calls/Messenger+GroupRadio): still und als gehört.
+        let heardLive = groupVoiceHeardLive(m)
+        let read = (openChat == groupId && foreground) || heardLive
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: now, status: .delivered, read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
@@ -673,11 +675,13 @@ extension Messenger {
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: groupId, id: message.id, data: image, width: m.imageWidth, height: m.imageHeight)
         }
+        // Sprachnachricht im Umschlag (Funkspruch u. a., Calls/Messenger+GroupRadio).
+        let voice = await applyGroupVoice(groupId, message.id, m, heard: heardLive)
         emit(.changed(chat: groupId))
         let notifies = !read && !quiet
         if notifies && notify && !store.chatSettings(groupId).muted {
             let name = member.map { $0.anonymous ? GroupNote.anonymous($0.name.nilIfEmpty) : displayName(sender, fallback: $0.name) } ?? displayName(sender)
-            let body = m.poll != nil ? "📊 " + text : (m.image != nil ? "📷 " + text : text)
+            let body = m.poll != nil ? "📊 " + text : (m.image != nil ? "📷 " + text : voice ?? text)
             emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(body)"))
         }
         if read { await sendGroupReadReceipts(groupId, ids: [message.id]) }

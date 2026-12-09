@@ -9,7 +9,8 @@ import UserNotifications
 
 /// Anrufe in der App: beobachtet den CallManager des Kerns und verbindet ihn mit iOS – CallKit (Klingeln, Annehmen, Auflegen,
 /// Stumm, Halten, Sperrbildschirm), PushKit (VoIP-Push des eigenen Mesh-Nodes weckt die App für einen Anruf), Ton
-/// ([CallAudio]) und Bild ([CallVideo]). Die Ansichten (CallView, Leiste, Anrufliste) lesen den Stand hier.
+/// ([CallAudio]) und Bild ([CallVideo]). Die Ansichten (CallView, Leiste, Anrufliste) lesen den Stand hier. 1:1-Anrufe,
+/// Gruppenanrufe (bis 8, Video bis 4) und Anrufe in verbundene Netze über die eigene Bridge.
 @MainActor
 @Observable
 final class CallController: NSObject {
@@ -23,9 +24,17 @@ final class CallController: NSObject {
     private(set) var bluetooth: String?
     /// Kurzer Hinweis (Fehler beim Anrufen, „weiter als Sprachanruf“ …).
     var notice: String?
-    /// Größe (wie gesendet) und Drehung des Bildes der Gegenseite.
-    private(set) var remoteSize: CGSize?
-    private(set) var remoteRotation = 0
+    /// Größe (wie gesendet) und Drehung der Bilder der anderen je Platz in [CallVideo.remotes] (1:1: Platz 0).
+    private(set) var tileSizes: [Int: CGSize] = [:]
+    private(set) var tileRotations: [Int: Int] = [:]
+    var remoteSize: CGSize? { tileSizes[0] }
+    var remoteRotation: Int { tileRotations[0] ?? 0 }
+    /// Gruppenanruf: wer gerade spricht (Teilnehmer; CallMedia.selfKey = ich).
+    private(set) var speaking: Set<String> = []
+    /// Laufende Gruppenanrufe in meinen Gruppen, an denen ich nicht teilnehme (Gruppe → Anruf) – „Gruppenanruf läuft · Beitreten“.
+    private(set) var ongoing: [String: OngoingGroupCall] = [:]
+    /// „Gruppenanruf starten“ für diese Gruppe zeigen (Rückruf aus Benachrichtigung oder Anrufliste).
+    var groupStart: String?
     /// Anrufliste und ungesehene verpasste Anrufe (Abzeichen am Reiter).
     private(set) var log: [CallLogEntry] = []
     private(set) var unseenMissed = 0
@@ -52,6 +61,7 @@ final class CallController: NSObject {
     @ObservationIgnored private var inBackground = false
     @ObservationIgnored private var lifecycle: [NSObjectProtocol] = []
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    @ObservationIgnored private var speakingTask: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "eu.threedns.meshup.ios", category: "Calls")
 
     /// So lange wartet der Platzhalter eines VoIP-Pushs auf das Angebot des Anrufers.
@@ -96,12 +106,16 @@ final class CallController: NSObject {
         let manager = m.callManager
         video.attach(manager.media)
         audio = CallAudio(media: manager.media)
-        video.remote.onGeometry = { size, rotation in
-            Task { @MainActor in
-                CallController.shared.remoteSize = size
-                CallController.shared.remoteRotation = rotation
+        for (i, remote) in video.remotes.enumerated() {
+            remote.onGeometry = { size, rotation in
+                Task { @MainActor in
+                    CallController.shared.tileSizes[i] = size
+                    CallController.shared.tileRotations[i] = rotation
+                }
             }
         }
+        await manager.setVideoQuality(m.callVideoQuality())
+        await manager.setOngoingObserver { calls in Task { @MainActor in CallController.shared.ongoing = calls } }
         // Reihenfolge erhalten: Stände über einen Strom, abgearbeitet auf dem Main Actor.
         let (states, stateInput) = AsyncStream<CallState?>.makeStream()
         let (events, eventInput) = AsyncStream<CallEvent>.makeStream()
@@ -131,12 +145,61 @@ final class CallController: NSObject {
             return
         }
         if video { await requestCamera() }
+        await begin(peer, video: video) { try await m.callManager.startCall(peer, video: video) }
+    }
+
+    /// Gruppenanruf in [groupId] beginnen ([members] = nil: alle, die man anrufen kann).
+    func startGroup(_ groupId: String, members: [String]? = nil, video: Bool) async {
+        guard let m = messenger else { return }
+        if state != nil {
+            presented = true
+            return
+        }
+        guard await AVAudioApplication.requestRecordPermission() else {
+            notice = String(localized: "Kein Mikrofonzugriff – erlaube ihn in den Einstellungen, um zu telefonieren.")
+            return
+        }
+        if video { await requestCamera() }
+        await begin(groupId, video: video) { try await m.callManager.startGroupCall(groupId, members: members, video: video) }
+    }
+
+    /// Einem laufenden Gruppenanruf beitreten („Gruppenanruf läuft · Beitreten“).
+    func join(_ groupId: String) async {
+        guard let m = messenger else { return }
+        if state != nil {
+            presented = true
+            return
+        }
+        guard await AVAudioApplication.requestRecordPermission() else {
+            notice = String(localized: "Kein Mikrofonzugriff – erlaube ihn in den Einstellungen, um zu telefonieren.")
+            return
+        }
+        let video = ongoing[groupId]?.video ?? false
+        if video { await requestCamera() }
+        await begin(groupId, video: video) { try await m.callManager.joinGroupCall(groupId) }
+    }
+
+    /// Im laufenden Gruppenanruf weitere Mitglieder (erneut) anrufen.
+    func invite(_ keys: [String]) async {
         do {
-            let callId = try await m.callManager.startCall(peer, video: video)
+            try await messenger?.callManager.inviteToGroupCall(keys)
+        } catch let e as CallStartError {
+            notice = CallText.startError(e)
+        } catch {}
+    }
+
+    func groupMembers() async -> [GroupCallMember] {
+        await messenger?.callManager.groupCallMembers() ?? []
+    }
+
+    /// Anruf im Kern beginnen und CallKit melden (ausgehend; beim Beitreten wie ausgehend, sofort verbunden).
+    private func begin(_ handle: String, video: Bool, _ start: () async throws -> String) async {
+        do {
+            let callId = try await start()
             let uuid = UUID(uuidString: callId) ?? UUID()
             uuids[callId] = uuid
             presented = true
-            let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: peer))
+            let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: handle))
             action.isVideo = video
             action.contactIdentifier = state?.name
             do {
@@ -149,14 +212,15 @@ final class CallController: NSObject {
                 audio?.start()
             }
         } catch let e as CallStartError {
-            notice = switch e {
-            case .alreadyInCall: String(localized: "Es läuft bereits ein Anruf")
-            case .unreachable: String(localized: "Gerade nicht erreichbar: keine Verbindung und kein Push eingerichtet")
-            case .notAllowed: String(localized: "Du hast diesen Kontakt blockiert. Gib ihn frei, um ihn anzurufen.")
-            }
+            notice = CallText.startError(e)
         } catch {
             notice = String(localized: "Nicht erreichbar")
         }
+    }
+
+    /// Videoqualität (Einstellungen) – gilt sofort, auch im laufenden Anruf.
+    func setVideoQuality(_ quality: Int) async {
+        await messenger?.setCallVideoQuality(quality)
     }
 
     func accept() {
@@ -200,18 +264,16 @@ final class CallController: NSObject {
             return
         }
         switch s.videoSwitch {
-        case .request, .answer:
+        case .request, .answer, .camera:
             await requestCamera()
             if !(await manager.requestVideo()) { notice = String(localized: "Video geht, sobald der Anruf verbunden ist") }
             if !speaker && CallAudio.bluetoothRoute == nil { setSpeaker(true) }
         case .waiting:
             await manager.cancelVideoRequest()
-        case .notConnected:
-            notice = String(localized: "Video geht, sobald der Anruf verbunden ist")
-        case .oldPeer:
-            notice = String(localized: "Mit diesem Kontakt geht der Wechsel zu Video noch nicht – dort braucht es ein neueres MeshUp")
         case .none:
             break
+        default:
+            notice = CallText.videoSwitchBlocked(s)
         }
     }
 
@@ -293,6 +355,13 @@ final class CallController: NSObject {
     private func routeChanged() {
         speaker = CallAudio.speakerActive
         bluetooth = CallAudio.bluetoothRoute
+        updateProximity()
+    }
+
+    /// Näherungssensor: Im Sprachanruf über die Hörmuschel schaltet das Ohr den Bildschirm aus (wie beim Telefonieren).
+    private func updateProximity() {
+        let ear = state.map { $0.phase != .incoming && $0.phase != .ended && !$0.video } == true && !speaker && bluetooth == nil
+        if UIDevice.current.isProximityMonitoringEnabled != ear { UIDevice.current.isProximityMonitoringEnabled = ear }
     }
 
     // ---------------------------------------------------------------- Stand des Kerns
@@ -303,26 +372,39 @@ final class CallController: NSObject {
         guard let s else {
             presented = false
             video.reset()
-            remoteSize = nil
+            tileSizes = [:]
+            tileRotations = [:]
+            speaking = []
+            speakingTask?.cancel()
+            speakingTask = nil
             audio?.setTone(.none)
             if let old, let uuid = uuids.removeValue(forKey: old.callId) { started.remove(uuid) }
+            updateProximity()
             return
         }
         let isNew = old?.callId != s.callId
         if isNew {
-            remoteSize = nil
-            if !s.outgoing { incoming(s) }
+            video.reset()
+            tileSizes = [:]
+            tileRotations = [:]
+            if !s.outgoing && s.phase == .incoming { incoming(s) }
             presented = true
         }
+        if s.group {
+            // Wer nicht mehr im Anruf ist, gibt seinen Bildplatz frei.
+            video.keep(Set(s.participants.filter { $0.state == .joined || $0.state == .reconnecting }.map(\.key)))
+        }
+        watchSpeaking(s)
         if let uuid = uuids[s.callId] {
-            if s.outgoing, started.contains(uuid), s.connectedAt != nil, old?.connectedAt == nil || isNew {
+            if started.contains(uuid), s.connectedAt != nil, old?.connectedAt == nil || isNew {
                 provider.reportOutgoingCall(with: uuid, connectedAt: s.connectedAt)
             }
-            if !isNew, old?.name != s.name || old?.video != s.video { provider.reportCall(with: uuid, updated: update(s)) }
+            if !isNew, old?.name != s.name || old?.video != s.video || old?.inviter != s.inviter { provider.reportCall(with: uuid, updated: update(s)) }
             if s.phase == .ended, old?.phase != .ended || isNew { ended(s, uuid) }
         }
         audio?.setTone(s.outgoing && s.phase == .ringing ? .ringback : .none)
         updateCamera()
+        updateProximity()
     }
 
     /// Eingehend: an den Platzhalter des VoIP-Pushs binden bzw. CallKit neu melden.
@@ -352,8 +434,8 @@ final class CallController: NSObject {
 
     private func update(_ s: CallState) -> CXCallUpdate {
         let u = CXCallUpdate()
-        u.remoteHandle = CXHandle(type: .generic, value: s.peerKey)
-        u.localizedCallerName = s.name
+        u.remoteHandle = CXHandle(type: .generic, value: s.conversationId)
+        u.localizedCallerName = CallText.callKitName(s)
         u.hasVideo = s.video
         u.supportsHolding = true
         u.supportsGrouping = false
@@ -364,11 +446,11 @@ final class CallController: NSObject {
 
     private func ended(_ s: CallState, _ uuid: UUID) {
         let reason: CXCallEndedReason? = switch s.end {
-        case .ended, .declined, .busy: .remoteEnded
-        case .noAnswer, .missed: .unanswered
-        case .connectionLost, .unreachable: .failed
-        case .answeredElsewhere: .answeredElsewhere
-        case .declinedElsewhere, .busyElsewhere: .declinedElsewhere
+        case .ended, .declined, .busy, .everyoneLeft, .groupOver: .remoteEnded
+        case .noAnswer, .missed, .nobodyAnswered: .unanswered
+        case .connectionLost, .unreachable, .netFailed, .netUnavailable, .bridgeUnreachable: .failed
+        case .answeredElsewhere, .answeredOnPhone: .answeredElsewhere
+        case .declinedElsewhere, .busyElsewhere, .declinedOnPhone: .declinedElsewhere
         case nil: nil
         }
         // Selbst beendet (über CallKit): CallKit weiß es schon.
@@ -385,15 +467,41 @@ final class CallController: NSObject {
         video.setCamera(on: on, front: s.frontCamera)
     }
 
+    /// Gruppenanruf verbunden: alle 250 ms nachsehen, wer spricht (Ring um die Kachel).
+    private func watchSpeaking(_ s: CallState) {
+        let active = s.group && (s.phase == .connected || s.phase == .reconnecting)
+        guard active else {
+            speakingTask?.cancel()
+            speakingTask = nil
+            if !speaking.isEmpty { speaking = [] }
+            return
+        }
+        guard speakingTask == nil, let media = messenger?.callManager.media else { return }
+        speakingTask = Task { @MainActor in
+            while !Task.isCancelled {
+                let now = media.speaking()
+                if now != CallController.shared.speaking { CallController.shared.speaking = now }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
     private func handle(_ e: CallEvent) async {
         switch e {
         case .missed(let entry, let name):
             await notifyMissed(entry, name: name)
             await refreshLog()
+        case .missedCleared(let chat):
+            await clearMissed(chat)
+            await refreshLog()
+        case .netVoiceOnly:
+            notice = String(localized: "Ohne Video angenommen – weiter als Sprachanruf")
         case .videoUnsupported:
             notice = String(localized: "Das andere Gerät kann noch keine Videoanrufe – weiter als Sprachanruf")
         case .videoRequestAlert:
+            // Anklopfen: kurzer Ton und Vibrieren.
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            audio?.beep()
         case .reconnectBeep:
             audio?.beep()
         case .logChanged:
@@ -421,14 +529,65 @@ final class CallController: NSObject {
         await refreshLog()
     }
 
+    /// „Anrufliste löschen“.
+    func clearLog() async {
+        await messenger?.clearCallLog()
+        await refreshLog()
+    }
+
+    /// Verpasster Anruf: Benachrichtigung am Chat (Kontakt, Gruppe bzw. Netz-Chat) mit „Zurückrufen“ und „Nachricht“.
     private func notifyMissed(_ entry: CallLogEntry, name: String) async {
+        let chat = entry.groupId ?? entry.peerKey
         let content = UNMutableNotificationContent()
         content.title = name
-        content.body = entry.video ? String(localized: "Verpasster Videoanruf") : String(localized: "Verpasster Sprachanruf")
+        content.body = CallText.missedBody(entry)
         content.sound = .default
-        content.threadIdentifier = entry.peerKey
-        content.userInfo = ["chat": entry.peerKey]
+        content.threadIdentifier = chat
+        // Anrufe über ein Netz: nur „Nachricht“ (zurückrufen geht über den Chat, wenn die Bridge es kann).
+        content.categoryIdentifier = entry.groupId?.isNetChat == true ? CallController.missedNetCategory : CallController.missedCategory
+        content.userInfo = ["chat": chat, "missedCall": entry.id, "video": entry.video]
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "call-\(entry.id)", content: content, trigger: nil))
+    }
+
+    /// Ein verpasster Anruf hat sich erledigt (beigetreten, im Netz doch angenommen, zurückgerufen): Benachrichtigung weg.
+    private func clearMissed(_ chat: String) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications()
+            .filter { $0.request.identifier.hasPrefix("call-") && $0.request.content.userInfo["chat"] as? String == chat }
+            .map(\.request.identifier)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    /// Kategorie der Benachrichtigung verpasster Anrufe (Aktionen „Zurückrufen“ und „Nachricht“, wie in der App).
+    nonisolated static let missedCategory = "missed-call"
+    nonisolated static let missedNetCategory = "missed-net-call"
+    nonisolated static let callBackAction = "call-back"
+    nonisolated static let messageAction = "call-message"
+
+    /// Für AppDelegate (Kategorien beim Start).
+    nonisolated static func missedCallCategories() -> [UNNotificationCategory] {
+        let callBack = UNNotificationAction(identifier: callBackAction, title: String(localized: "Zurückrufen"), options: [.foreground])
+        let message = UNNotificationAction(identifier: messageAction, title: String(localized: "Nachricht"), options: [.foreground])
+        return [UNNotificationCategory(identifier: missedCategory, actions: [callBack, message], intentIdentifiers: []),
+                UNNotificationCategory(identifier: missedNetCategory, actions: [message], intentIdentifiers: [])]
+    }
+
+    /// „Zurückrufen“ aus der Benachrichtigung bzw. der Anrufliste: Kontakt bzw. Netz-Chat wie angerufen wurde; in einer Gruppe
+    /// dem noch laufenden Anruf beitreten, sonst „Gruppenanruf starten“ (wen anrufen).
+    /// Mit App-Sperre erst nach dem Entsperren – und nur innerhalb einer Minute nach dem Antippen.
+    func callBack(_ chat: String, video: Bool) async {
+        let tapped = Date()
+        // Bei geschlossener App: kurz warten, bis sie geladen ist.
+        for _ in 0..<50 where messenger == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        while AppModel.shared.locked {
+            guard Date().timeIntervalSince(tapped) < 60 else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        if messenger?.isGroupChat(chat) == true {
+            if ongoing[chat] != nil { await join(chat) } else { groupStart = chat }
+        } else {
+            await start(chat, video: video)
+        }
     }
 
     // ---------------------------------------------------------------- VoIP-Push
@@ -498,6 +657,8 @@ final class CallController: NSObject {
             CallAudio.configureSession(video: a.isVideo)
             started.insert(a.callUUID)
             provider.reportOutgoingCall(with: a.callUUID, startedConnectingAt: nil)
+            // Einem laufenden Gruppenanruf beigetreten: schon verbunden.
+            if let s = state, uuids[s.callId] == a.callUUID, let at = s.connectedAt { provider.reportOutgoingCall(with: a.callUUID, connectedAt: at) }
             a.fulfill()
         case let a as CXAnswerCallAction:
             CallAudio.configureSession(video: state?.video ?? false)

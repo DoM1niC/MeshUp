@@ -5,11 +5,13 @@ import SwiftUI
 
 /// Anrufbildschirm (CallUi der App): Name, Zustand, im Videoanruf das Bild der Gegenseite und das eigene als verschiebbares
 /// kleines Fenster; unten Stumm, Lautsprecher bzw. Audioausgabe, Video, Kamera wechseln, Auflegen – eingehend Annehmen und
-/// Ablehnen. Dazu die Hinweise beim Wechsel zu Video.
+/// Ablehnen. Dazu die Hinweise beim Wechsel zu Video. Im Gruppenanruf Kacheln aller Teilnehmer ([GroupCallGrid]) und
+/// „Einladen“; im Netz-Anruf „Ton über deine Bridge“.
 struct CallView: View {
     @State private var calls = CallController.shared
     @State private var selfOffset = CGSize.zero
     @State private var dragStart = CGSize.zero
+    @State private var inviting = false
 
     var body: some View {
         if let s = calls.state {
@@ -29,22 +31,35 @@ struct CallView: View {
             background(s)
             VStack(spacing: 0) {
                 header(s, now: now)
-                Spacer()
+                if showsGrid(s) {
+                    ScrollView {
+                        GroupCallGrid(state: s, myKey: AppModel.shared.myKey, myName: AppModel.shared.myName)
+                            .padding(.top, 12)
+                    }
+                } else {
+                    Spacer()
+                }
                 prompts(s)
                 controls(s)
             }
             .padding(.bottom, 24)
-            if s.cameraWanted {
+            if s.cameraWanted && !showsGrid(s) {
                 selfView(s)
             }
         }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .statusBarHidden(remoteVisible(s))
+        .sheet(isPresented: $inviting) { GroupInviteSheet(state: s).preferredColorScheme(nil) }
+    }
+
+    /// Gruppenanruf, in dem ich bin: Kacheln statt eines großen Bildes.
+    private func showsGrid(_ s: CallState) -> Bool {
+        s.group && s.phase != .incoming && s.phase != .ended
     }
 
     private func remoteVisible(_ s: CallState) -> Bool {
-        s.video && s.remoteCameraOn && calls.remoteSize != nil && (s.phase == .connected || s.phase == .reconnecting)
+        !s.group && s.video && s.remoteCameraOn && calls.remoteSize != nil && (s.phase == .connected || s.phase == .reconnecting)
     }
 
     @ViewBuilder
@@ -56,7 +71,7 @@ struct CallView: View {
             LinearGradient(colors: [Color(white: 0.16), Color(white: 0.05)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
                 .overlay {
-                    if s.video && s.phase == .connected {
+                    if s.video && s.phase == .connected && !s.group {
                         Text(s.remotePaused ? "Video pausiert" : "Kamera aus")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.7))
@@ -81,8 +96,8 @@ struct CallView: View {
                 Color.clear.frame(width: 44, height: 44)
             }
             if !remoteVisible(s) {
-                AvatarView(key: s.peerKey, name: s.name, size: 110)
-                    .padding(.top, 24)
+                AvatarView(key: s.conversationId, name: s.name, size: showsGrid(s) ? 56 : 110)
+                    .padding(.top, showsGrid(s) ? 0 : 24)
             }
             Text(s.name).font(.title.weight(.semibold)).lineLimit(1).shadow(radius: remoteVisible(s) ? 4 : 0)
             Text(CallText.status(s, now: now))
@@ -90,7 +105,7 @@ struct CallView: View {
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.8))
                 .shadow(radius: remoteVisible(s) ? 4 : 0)
-            if s.phase == .connected, let via = CallText.transport(s.transport) {
+            if s.phase == .connected || s.net != nil, let via = CallText.detail(s) {
                 Text(via).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
             if calls.waitingForOffer && s.phase != .connected {
@@ -165,7 +180,7 @@ struct CallView: View {
                 round(s.video ? "video.fill" : "phone.fill", label: "Annehmen", tint: .green) { calls.accept() }
             }
         } else if s.phase == .ended {
-            Text(CallText.end(s.end)).font(.headline).padding(.bottom, 40)
+            Text(CallText.end(s.end, net: s.net)).font(.headline).multilineTextAlignment(.center).padding(.bottom, 40)
         } else {
             VStack(spacing: 22) {
                 HStack(spacing: 22) {
@@ -186,6 +201,9 @@ struct CallView: View {
                         toggle("arrow.triangle.2.circlepath.camera.fill", label: "Kamera wechseln", on: false) {
                             Task { await calls.switchCamera() }
                         }
+                    }
+                    if showsGrid(s) {
+                        toggle("person.badge.plus", label: "Zum Anruf einladen", on: false) { inviting = true }
                     }
                 }
                 round("phone.down.fill", label: "Auflegen", tint: .red) { calls.hangUp() }
@@ -365,6 +383,13 @@ struct OngoingCallBar: View {
                     Text(s.name).fontWeight(.semibold).lineLimit(1)
                     Text(CallText.banner(s, now: context.date)).monospacedDigit().lineLimit(1)
                     Spacer()
+                    // Anfrage, zu Video zu wechseln, auch in der verkleinerten Leiste beantworten.
+                    if !s.video, s.videoRequest == .received, s.phase != .ended {
+                        Button("Ablehnen") { Task { await calls.answerVideo(false) } }
+                            .buttonStyle(.bordered).tint(.white).controlSize(.small)
+                        Button("Wechseln") { Task { await calls.answerVideo(true) } }
+                            .buttonStyle(.borderedProminent).tint(.white.opacity(0.3)).controlSize(.small)
+                    }
                     if s.phase != .ended {
                         Button { calls.hangUp() } label: {
                             Image(systemName: "phone.down.fill").padding(6).background(Circle().fill(.red))
@@ -406,6 +431,9 @@ private struct CallScreenModifier: ViewModifier {
             }
             .safeAreaInset(edge: .top, spacing: 0) { OngoingCallBar() }
             .fullScreenCover(isPresented: $calls.presented) { CallView() }
+            .sheet(isPresented: Binding(get: { calls.groupStart != nil }, set: { if !$0 { calls.groupStart = nil } })) {
+                if let groupId = calls.groupStart { GroupCallStartSheet(groupId: groupId) }
+            }
             .alert("Anruf", isPresented: Binding(get: { calls.notice != nil && !calls.presented }, set: { if !$0 { calls.notice = nil } })) {
                 Button("OK", role: .cancel) { calls.notice = nil }
             } message: {

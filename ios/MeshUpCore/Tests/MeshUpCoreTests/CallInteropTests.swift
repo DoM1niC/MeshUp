@@ -61,7 +61,7 @@ final class CallInteropTests: XCTestCase {
 
         // Bild: Ada schickt ein Schlüsselbild (größer als ein Paket über den Node), Bob setzt es zusammen.
         let frames = FrameLog()
-        b.callManager.media.setVideoSink { f in frames.add(f) }
+        b.callManager.media.setVideoSink { _, f in frames.add(f) }
         await a.callManager.setUiVisible(true)
         await b.callManager.setUiVisible(true)
         try await eventually("Bob sieht Adas Kamera") { await b.callManager.state?.remoteCameraOn == true }

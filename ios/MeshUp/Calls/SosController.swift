@@ -36,6 +36,7 @@ final class SosController: NSObject, CLLocationManagerDelegate {
     func attach(_ m: Messenger) async {
         messenger = m
         settings = await m.sosSettings()
+        SosQuickAction.update(enabled: settings.enabled)
         await m.setSosObserver { e in
             Task { @MainActor in await SosController.shared.handle(e) }
         }
@@ -56,6 +57,7 @@ final class SosController: NSObject, CLLocationManagerDelegate {
         settings = s
         await messenger?.setSosSettings(s)
         settings = await messenger?.sosSettings() ?? s
+        SosQuickAction.update(enabled: settings.enabled)
     }
 
     func contacts() async -> [Contact] {
@@ -83,6 +85,8 @@ final class SosController: NSObject, CLLocationManagerDelegate {
     // ---------------------------------------------------------------- Empfangene
 
     func respond(_ id: String, kind: Int) async {
+        // Aus der Benachrichtigung bei geschlossener App: kurz warten, bis die App geladen ist.
+        for _ in 0..<50 where messenger == nil { try? await Task.sleep(for: .milliseconds(200)) }
         await messenger?.respondSos(id, kind: kind)
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["sos-\(id)"])
         await refresh()
@@ -114,7 +118,8 @@ final class SosController: NSObject, CLLocationManagerDelegate {
         switch e {
         case .alarm(let r, let update):
             if !update {
-                notify(id: "sos-\(r.id)", title: String(localized: "🆘 Notruf von \(r.name)"), body: r.text ?? String(localized: "Braucht Hilfe"), chat: r.senderKey)
+                notify(id: "sos-\(r.id)", title: String(localized: "🆘 Notruf von \(r.name)"), body: r.text ?? String(localized: "Braucht Hilfe"), chat: r.senderKey,
+                       alarm: r.id)
             }
             await refresh()
             if alertId == nil { alertId = r.id }
@@ -131,17 +136,44 @@ final class SosController: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    private func notify(id: String, title: String, body: String, chat: String?) {
+    private func notify(id: String, title: String, body: String, chat: String?, alarm: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         // Kritische Hinweise (Ton trotz Stummschaltung) bräuchten eine eigene Berechtigung von Apple.
         content.sound = .default
+        var info = [String: String]()
         if let chat {
             content.threadIdentifier = chat
-            content.userInfo = ["chat": chat]
+            info["chat"] = chat
         }
+        // Empfangener Notruf: „Gesehen“ und „Ich komme“ gleich aus der Benachrichtigung.
+        if let alarm {
+            content.categoryIdentifier = SosController.alarmCategory
+            info["sos"] = alarm
+        }
+        content.userInfo = info
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    nonisolated static let alarmCategory = "sos-alarm"
+    nonisolated static let seenAction = "sos-seen"
+    nonisolated static let comingAction = "sos-coming"
+
+    /// Für AppDelegate (Kategorien beim Start).
+    nonisolated static func alarmNotificationCategory() -> UNNotificationCategory {
+        let coming = UNNotificationAction(identifier: comingAction, title: String(localized: "Ich komme"), options: [.foreground])
+        let seen = UNNotificationAction(identifier: seenAction, title: String(localized: "Gesehen"), options: [.foreground])
+        return UNNotificationCategory(identifier: alarmCategory, actions: [coming, seen], intentIdentifiers: [])
+    }
+
+    /// Antwort aus einer Aktion der Benachrichtigung (nil = keine Notruf-Aktion).
+    nonisolated static func reply(forAction action: String) -> Int? {
+        switch action {
+        case seenAction: SosReply.seen
+        case comingAction: SosReply.coming
+        default: nil
+        }
     }
 
     // ---------------------------------------------------------------- Standort
