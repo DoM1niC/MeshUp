@@ -504,6 +504,10 @@ struct MessageRow: View {
             HStack(spacing: 3) {
                 Spacer(minLength: 0)
                 if message.expiresAt > 0 { Image(systemName: "timer") }
+                // Kopie einer eigenen Rundnachricht: kleines Megafon (wie die App).
+                if message.isBroadcastCopy && !message.deleted {
+                    Image(systemName: "megaphone").accessibilityLabel("Über eine Broadcast-Liste gesendet")
+                }
                 if message.edited { Text("bearbeitet") }
                 Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
                 if message.outgoing { StatusTicks(status: message.status) }
