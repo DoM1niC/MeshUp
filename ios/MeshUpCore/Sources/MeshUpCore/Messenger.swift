@@ -766,6 +766,8 @@ public actor Messenger: MeshEngineDelegate {
         case .call(let p): try await onCallPayload(sender, p, arrival: arrival)
         case .device(let p): try await onDevicePayload(sender, p, arrival: arrival)
         case .community(let p): try await onCommunityPayload(sender, p, arrival: arrival)
+        case .feed(let p): try await onFeedPayload(sender, p, arrival: arrival)
+        case .net(let p): try await onNetPayload(sender, p, arrival: arrival)
         case .multiDevice, .unknown:
             // Wie ältere Versionen der App: unbekannte Inhalte still verwerfen – der Umschlag wird trotzdem quittiert.
             break

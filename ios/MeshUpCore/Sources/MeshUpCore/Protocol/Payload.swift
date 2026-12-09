@@ -32,6 +32,8 @@ public enum Payload: Equatable, Sendable {
     case call(CallPayload)
     case device(DevicePayload)
     case community(CommunityPayload)
+    case feed(FeedPayload)
+    case net(NetPayload)
 
     public var typeName: String {
         switch self {
@@ -57,6 +59,8 @@ public enum Payload: Equatable, Sendable {
         case .call(let p): return p.serialName
         case .device(let p): return p.serialName
         case .community(let p): return p.serialName
+        case .feed(let p): return p.serialName
+        case .net(let p): return p.serialName
         }
     }
 
@@ -161,6 +165,8 @@ public enum Payload: Equatable, Sendable {
         case .call(let p): try p.write(&w)
         case .device(let p): try p.write(&w)
         case .community(let p): try p.write(&w)
+        case .feed(let p): try p.write(&w)
+        case .net(let p): try p.write(&w)
         }
         w.end()
         w.end()
@@ -214,6 +220,8 @@ public enum Payload: Equatable, Sendable {
             if let p = try CallPayload.decode(type, o) { return .call(p) }
             if let p = try DevicePayload.decode(type, o) { return .device(p) }
             if let p = try CommunityPayload.decode(type, o) { return .community(p) }
+            if let p = try FeedPayload.decode(type, o) { return .feed(p) }
+            if let p = try NetPayload.decode(type, o) { return .net(p) }
             return .unknown(type: type)
         }
     }
