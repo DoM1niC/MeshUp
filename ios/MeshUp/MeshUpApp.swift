@@ -15,6 +15,7 @@ struct MeshUpApp: App {
                 .privacyCover()
                 .environment(model)
                 .integrationRoot()
+                .appearanceRoot()
                 .task { await model.load() }
                 .onOpenURL { url in
                     if AppLinks.handle(url) { return }

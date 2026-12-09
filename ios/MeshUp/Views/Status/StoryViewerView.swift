@@ -18,6 +18,10 @@ struct StoryViewerView: View {
     @State private var confirmDelete = false
     @State private var confirmMute = false
     @State private var showMenu = false
+    /// Gedrückt halten hält an; Loslassen läuft weiter, ohne zu blättern (StoryTaps.kt).
+    @State private var holding = false
+    @State private var heldAt: Date?
+    @State private var showForward = false
     @FocusState private var replyFocused: Bool
 
     init(target: StatusModel.ViewerTarget) {
@@ -29,7 +33,7 @@ struct StoryViewerView: View {
     private var stories: [Story] { status.stories(of: target.author) }
     private var current: Story? { stories.indices.contains(index) ? stories[index] : nil }
     private var mine: Bool { target.author == AppModel.shared.myKey }
-    private var paused: Bool { replyFocused || showViewers || showShare || confirmDelete || confirmMute || showMenu }
+    private var paused: Bool { replyFocused || showViewers || showShare || confirmDelete || confirmMute || showMenu || holding || showForward }
 
     var body: some View {
         ZStack {
@@ -40,7 +44,10 @@ struct StoryViewerView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .contentShape(Rectangle())
                         .gesture(SpatialTapGesture().onEnded { tap in
-                            if replyFocused {
+                            if holding || heldAt.map({ Date().timeIntervalSince($0) < 0.5 }) == true {
+                                // Loslassen nach dem Halten blättert nicht.
+                                holding = false
+                            } else if replyFocused {
                                 replyFocused = false
                             } else if tap.location.x < geo.size.width / 3 {
                                 previous()
@@ -48,6 +55,13 @@ struct StoryViewerView: View {
                                 next()
                             }
                         })
+                        .simultaneousGesture(LongPressGesture(minimumDuration: 0.25, maximumDistance: 40)
+                            .sequenced(before: DragGesture(minimumDistance: 0))
+                            .onChanged { value in if case .second(true, _) = value { holding = true } }
+                            .onEnded { _ in
+                                if holding { heldAt = Date() }
+                                holding = false
+                            })
                 }
                 VStack(spacing: 0) {
                     header(story)
@@ -63,8 +77,25 @@ struct StoryViewerView: View {
             if ids.isEmpty { dismiss() } else if index >= ids.count { index = ids.count - 1 }
         }
         .task(id: current?.id) { await show() }
-        .sheet(isPresented: $showViewers) { if let story = current { StoryViewersSheet(storyId: story.id) } }
+        .sheet(isPresented: $showViewers) {
+            if let story = current {
+                // Antippen eines Betrachters öffnet den Chat mit ihm (wie WhatsApp).
+                StoryViewersSheet(storyId: story.id) { key in
+                    showViewers = false
+                    AppModel.shared.pendingChat = key
+                    StatusModel.shared.tab = .chats
+                    dismiss()
+                }
+            }
+        }
         .sheet(isPresented: $showShare) { if let story = current { StoryShareSheet(storyId: story.id, own: mine) } }
+        .sheet(isPresented: $showForward) {
+            if let story = current {
+                StoryForwardSheet(story: story, shown: image) { ok in
+                    flash(ok ? String(localized: "Weitergeleitet") : String(localized: "Weiterleiten nicht möglich – ist das Video schon geladen?"))
+                }
+            }
+        }
         .confirmationDialog("Dieses Status-Update bei allen löschen, die es bekommen haben?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
                 if let story = current { Task { await status.delete(story.id) } }
@@ -104,7 +135,8 @@ struct StoryViewerView: View {
                 } else if story.hasImage {
                     ProgressView()
                 }
-                if story.kind == StoryKind.video { videoPlaceholder(story) }
+                // Video: abspielen, sobald die Datei da ist (Status/StoryVideo.swift).
+                if story.kind == StoryKind.video { StoryVideoView(story: story, paused: paused, progress: $progress) { next() } }
                 VStack {
                     Spacer()
                     if let link = story.link { LinkCard(link: link).padding(.horizontal, 24) }
@@ -120,23 +152,6 @@ struct StoryViewerView: View {
                 .padding(.bottom, 110)
             }
         }
-    }
-
-    /// Videostatus: Vorschaubild mit Hinweis. Anschluss für die Wiedergabe: [Story.file] trägt das unveränderte Datei-Angebot
-    /// (StoryFile.raw = FileOffer), mit dem die Dateiübertragung (Bereich Medien) die Blöcke holt – dann hier abspielen.
-    private func videoPlaceholder(_ story: Story) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: "play.circle.fill").font(.system(size: 56))
-            Text("Video").font(.headline)
-            Text("Videostatus kann diese Version noch nicht abspielen.").font(.footnote).multilineTextAlignment(.center)
-            if story.durationMs > 0 {
-                Text(Duration.milliseconds(story.durationMs), format: .time(pattern: .minuteSecond)).font(.caption).monospacedDigit()
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(16)
-        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
-        .accessibilityIdentifier("story.video")
     }
 
     private func header(_ story: Story) -> some View {
@@ -188,11 +203,23 @@ struct StoryViewerView: View {
             if !target.author.isNetChat && NetworksModel.shared.storyLinks[story.id] == nil {
                 Button("In Chat teilen") { showShare = true }
             }
+            // Als normales Foto bzw. Video in Chats (Status/StoryForward.swift); wie Speichern nur, wenn erlaubt.
+            if mine || !story.noSave {
+                Button("Weiterleiten") { showForward = true }
+            }
+            if story.kind == StoryKind.text && (mine || !story.noSave) {
+                Button("Speichern") { flash(StoryForward.saveText(story) ? String(localized: "Gespeichert") : String(localized: "Speichern nicht möglich")) }
+            }
             // Speichern nur, wenn der Verfasser es erlaubt (noSave) – eigene immer.
             if story.kind == StoryKind.image && (mine || !story.noSave), let image {
                 Button("Speichern") {
                     UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
                     flash(String(localized: "Gespeichert"))
+                }
+            }
+            if story.kind == StoryKind.video && (mine || !story.noSave) {
+                Button("Speichern") {
+                    Task { flash(await StoryVideoView.save(story) ? String(localized: "Gespeichert") : String(localized: "Speichern nicht möglich")) }
                 }
             }
             if mine {
@@ -292,6 +319,8 @@ struct StoryViewerView: View {
             liked = await status.liked(story.id)
             await status.markViewed(story.id)
         }
+        // Videos treiben den Balken selbst und blättern am Ende weiter.
+        if story.kind == StoryKind.video { return }
         let step = 0.05
         while progress < 1 {
             try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000))
@@ -332,6 +361,7 @@ struct StoryViewerView: View {
 /// Wer einen eigenen Status angesehen bzw. geliket hat.
 struct StoryViewersSheet: View {
     let storyId: String
+    var openChat: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var viewers: [StoryViewer] = []
 
@@ -343,6 +373,7 @@ struct StoryViewersSheet: View {
                 } else {
                     Section {
                         ForEach(viewers) { v in
+                            Button { openChat(v.viewer) } label: {
                             HStack(spacing: 12) {
                                 AvatarView(key: v.viewer, name: AppModel.shared.name(of: v.viewer), size: 36)
                                 VStack(alignment: .leading) {
@@ -353,6 +384,10 @@ struct StoryViewersSheet: View {
                                 Spacer()
                                 if v.liked { Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Gefällt mir") }
                             }
+                            .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Chat öffnen")
                         }
                     } footer: {
                         let likes = viewers.filter(\.liked).count

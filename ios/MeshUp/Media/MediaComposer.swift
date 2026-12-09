@@ -27,6 +27,10 @@ struct AttachmentButton: View {
     @State private var showLocation = false
     @State private var showContacts = false
     @State private var showEvent = false
+    /// Auswahl im Sendedialog (Chats/MediaSendView.swift).
+    @State private var pick: AttachmentPick?
+    /// Sticker-Fach (Chats/Stickers.swift).
+    @State private var showStickers = false
 
     var body: some View {
         Menu {
@@ -39,6 +43,7 @@ struct AttachmentButton: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { showNoteLibrary = true }
             } label: { Label("Videonotiz", systemImage: "video.circle") }
             Button { showOnce = true } label: { Label("Einmal ansehen", systemImage: "1.circle") }
+            Button { showStickers = true } label: { Label("Sticker", systemImage: "face.smiling") }
         } label: {
             Group {
                 if MediaModel.shared.preparing > 0 {
@@ -51,13 +56,21 @@ struct AttachmentButton: View {
         }
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
+        .modifier(StickerPanelPresenter(isPresented: $showStickers))
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
-            let (caption, reply) = take()
-            Task { await sendPicked(items, caption: caption, replyTo: reply) }
+            // Erst der Sendedialog (Bildunterschriften, Zuschneiden, Zeichnen, Video schneiden); der Entwurf wird zur ersten.
+            let caption = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            pick = AttachmentPick(items: items.enumerated().map { MediaSendItem($1, caption: $0 == 0 ? caption : "") }, replyTo: replyTo?.id)
+        }
+        .fullScreenCover(item: $pick) { p in
+            MediaSendView(items: p.items) { items, level in
+                _ = take()
+                Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
+            }
         }
         .photosPicker(isPresented: $showOnce, selection: $onceItem, matching: .any(of: [.images, .videos]))
         .onChange(of: onceItem) { _, item in
@@ -102,25 +115,6 @@ struct AttachmentButton: View {
         MediaModel.shared.preparing += 1
         defer { MediaModel.shared.preparing -= 1 }
         return try await body()
-    }
-
-    private func sendPicked(_ items: [PhotosPickerItem], caption: String, replyTo: String?) async {
-        let level = MediaModel.shared.quality
-        var parts = [AlbumItem]()
-        await preparing {
-            for (i, item) in items.enumerated() {
-                do {
-                    if let part = try await PickedMedia.prepare(item, level: level, caption: i == 0 ? caption : "") { parts.append(part) }
-                } catch {
-                    MediaModel.shared.error = error.localizedDescription
-                }
-            }
-        }
-        guard !parts.isEmpty else {
-            if MediaModel.shared.error == nil { MediaModel.shared.error = String(localized: "Fotos bzw. Videos ließen sich nicht laden") }
-            return
-        }
-        await model.sendAlbum(parts, replyTo: replyTo)
     }
 
     /// „Einmal ansehen“: Foto immer inline in hoher Qualität, Video als Datei ohne Vorschaubild; ohne Bildunterschrift.

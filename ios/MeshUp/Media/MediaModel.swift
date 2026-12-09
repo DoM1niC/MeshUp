@@ -39,7 +39,8 @@ final class MediaModel {
 @Observable
 final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     private(set) var current: String?
-    private(set) var playing = false
+    /// Display an, Ohrhörer-Modus, Sperrbildschirm (Chats/VoiceSession.swift).
+    private(set) var playing = false { didSet { if playing != oldValue { VoiceSession.shared.changed(self) } } }
     private(set) var position: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     var rate: Float = 1 {
@@ -118,8 +119,11 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         MainActor.assumeIsolated {
+            let id = current
             stop()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            // Automatisch weiter mit der nächsten ungehörten (Chats/VoiceSession.swift).
+            if let id { VoiceSession.shared.finished(id) }
         }
     }
 }
@@ -136,7 +140,8 @@ final class VoiceRecorder {
         case recording(locked: Bool)
     }
 
-    private(set) var state = State.idle
+    /// Während der Aufnahme bleibt das Display an (bricht nicht durch Standby ab).
+    private(set) var state = State.idle { didSet { UIApplication.shared.isIdleTimerDisabled = state != .idle || MediaModel.shared.player.playing } }
     private(set) var elapsed: TimeInterval = 0
     /// Pegel der letzten Momente (0…1) für die Live-Wellenform.
     private(set) var levels: [Float] = []

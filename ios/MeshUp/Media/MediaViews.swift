@@ -729,6 +729,8 @@ struct LocationView: View {
     let message: ChatMessage
     let location: MessageMedia.Location
     @State private var now = Date()
+    /// Live-Karte mit diesem Standort (Chats/LiveMap.swift).
+    @State private var showMap = false
 
     var body: some View {
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
@@ -743,7 +745,7 @@ struct LocationView: View {
                 .frame(width: 240, height: 140)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .allowsHitTesting(false)
-                .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { openInMaps(coordinate) } }
+                .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { showMap = true } }
             }
             HStack {
                 Image(systemName: location.isLive ? "location.fill.viewfinder" : "mappin.and.ellipse").foregroundStyle(.tint)
@@ -765,6 +767,7 @@ struct LocationView: View {
                     .buttonStyle(.bordered).controlSize(.small)
             }
         }
+        .sheet(isPresented: $showMap) { LiveMapView(focus: message) }
         .task {
             while !Task.isCancelled && location.isLive {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
@@ -946,13 +949,19 @@ struct StickerImage: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var image: UIImage?
+    /// Antippen: Sticker groß mit Favorit und Paket (Chats/Stickers.swift).
+    @State private var detail = false
 
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFit() } else { Text(message.media?.sticker?.emoji ?? "🙂").font(.system(size: 64)) }
         }
         .frame(width: 160, height: 160)
+        .contentShape(Rectangle())
+        .onTapGesture { detail = true }
+        .sheet(isPresented: $detail) { StickerDetailSheet(message: message) }
         .accessibilityLabel(MessageMedia.stickerLabel(message.media?.sticker))
+        .accessibilityAddTraits(.isButton)
         .task(id: message.id) {
             if let data = await model.imageData(message) { image = UIImage(data: data) }
         }
@@ -1001,7 +1010,8 @@ struct StickerPackView: View {
                     }
                 }
             }
-            Text("Sticker-Pakete kann diese Version noch nicht speichern.").font(.caption2).foregroundStyle(.secondary)
+            // „Hinzufügen“ legt das Paket bei den eigenen Stickern an (Chats/Stickers.swift).
+            StickerPackAddButton(message: message)
         }
         .frame(minWidth: 220, alignment: .leading)
         .task(id: message.id) {

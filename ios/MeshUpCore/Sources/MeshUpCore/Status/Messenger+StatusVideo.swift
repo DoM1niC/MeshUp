@@ -1,0 +1,72 @@
+import Foundation
+
+/// Videostatus wie StoryRepository.postVideo/receive der App: Die Datei geht P2P über die Dateiübertragung (FileTransfers),
+/// der Status trägt nur ihr Manifest (FileOffer) samt Vorschaubild. Empfangene bis 30 MB lädt der Client gleich, größere auf
+/// Antippen.
+extension StoryDraft {
+    /// Fertig umgewandeltes Video (höchstens [StoryRules.maxVideoMs]) mit Vorschaubild und Maßen.
+    public static func video(_ url: URL, mime: String = "video/mp4", width: Int, height: Int, durationMs: Int, thumbnail: Data?,
+                             caption: String?) -> StoryDraft {
+        var d = StoryDraft(kind: StoryKind.video, text: caption)
+        d.video = url
+        d.videoMime = mime
+        d.width = width
+        d.height = height
+        d.durationMs = durationMs
+        d.thumbnail = thumbnail
+        return d
+    }
+}
+
+extension Messenger {
+    /// Eigenes Video vorbereiten und anmelden (ab jetzt liefern wir es); setzt Manifest, Maße und Länge am Status. Liefert das
+    /// Vorschaubild, das wie beim Empfänger als Bild des Status liegt.
+    func attachStoryVideo(_ draft: StoryDraft, to s: inout Story) async throws -> Data? {
+        guard let url = draft.video else { throw ProtocolError("Kein Video") }
+        let files = self.files
+        let name = "status.\(url.pathExtension.isEmpty ? "mp4" : url.pathExtension.lowercased())"
+        let mime = draft.videoMime
+        let prepared = try await Task.detached { try files.prepareOutgoing(source: url, name: name, mime: mime) }.value
+        var offer = prepared.offer
+        offer.thumbnail = draft.thumbnail.flatMap { $0.count <= StoryRules.maxThumbnail ? $0 : nil }
+        offer.width = max(0, draft.width)
+        offer.height = max(0, draft.height)
+        offer.durationMs = max(0, draft.durationMs)
+        var w = CBORWriter()
+        offer.write(&w)
+        s.file = try StoryFile(encoded: w.data)
+        s.width = offer.width
+        s.height = offer.height
+        s.durationMs = offer.durationMs
+        await files.registerOwn(prepared.row, chat: "", messageId: StoryRules.envelopeTag(s.id))
+        return offer.thumbnail
+    }
+
+    /// Manifest eines empfangenen Videostatus bei der Dateiübertragung anmelden (registerIncoming).
+    func registerStoryVideo(_ file: StoryFile, author: String, id: String) {
+        guard let o = try? KotlinxObject(file.raw, context: "story.file"), let offer = try? FileOffer(o) else { return }
+        let files = self.files
+        Task {
+            _ = await files.registerIncoming(offer, chat: author, messageId: StoryRules.envelopeTag(id), autoDownload: offer.size <= StoryRules.autoDownloadBytes)
+            await self.refreshWanted()
+        }
+    }
+
+    /// Lokale Datei eines Videostatus, sobald sie ganz da ist (eigene sofort).
+    public func storyVideoURL(_ id: String) async -> URL? {
+        guard let f = store.story(id)?.file else { return nil }
+        return await files.localURL(f.fileId.hex)
+    }
+
+    public func storyVideoProgress(_ id: String) async -> FileProgress? {
+        guard let f = store.story(id)?.file else { return nil }
+        return await files.progress(f.fileId.hex)
+    }
+
+    /// Größeren Videostatus auf Antippen laden.
+    public func startStoryVideoDownload(_ id: String) async {
+        guard let f = store.story(id)?.file else { return }
+        await files.startDownload(f.fileId.hex)
+        await refreshWanted()
+    }
+}

@@ -64,7 +64,7 @@ final class GroupUITests: XCTestCase {
         let header = app.buttons["chat.groupInfo"]
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Du hast die Gruppe „Wandergruppe“ erstellt"].waitForExistence(timeout: 5))
-        let input = app.textFields["chat.input"]
+        let input = app.textViews["chat.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         input.typeText("Samstag um 9 am Parkplatz?")

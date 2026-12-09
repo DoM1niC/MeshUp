@@ -21,7 +21,7 @@ public final class Store: @unchecked Sendable {
     /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
     static var featureMigrations: [(name: String, statements: [String])] {
         groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations
-            + feedMigrations + netMigrations
+            + feedMigrations + netMigrations + chatMigrations
     }
 
     func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {
@@ -218,9 +218,11 @@ public final class Store: @unchecked Sendable {
     /// Ungelesene eingehende Nachrichten eines Chats als gelesen markieren; liefert ihre IDs (für die Lesebestätigung).
     public func markRead(chat: String) -> [String] {
         (try? db.transaction {
-            let ids = try db.query("SELECT id FROM messages WHERE chat = ? AND outgoing = 0 AND read = 0 AND kind = 0", [.text(chat)])
+            // Thread-Antworten bleiben ungelesen, bis ihr Thread offen ist (Chats/Store+Chats.swift markThreadRead).
+            let main = "(thread IS NULL OR thread = id)"
+            let ids = try db.query("SELECT id FROM messages WHERE chat = ? AND outgoing = 0 AND read = 0 AND kind = 0 AND \(main)", [.text(chat)])
                 .compactMap { $0.text("id") }
-            try db.execute("UPDATE messages SET read = 1 WHERE chat = ? AND outgoing = 0 AND read = 0", [.text(chat)])
+            try db.execute("UPDATE messages SET read = 1 WHERE chat = ? AND outgoing = 0 AND read = 0 AND \(main)", [.text(chat)])
             return ids
         }) ?? []
     }
@@ -325,6 +327,8 @@ public final class Store: @unchecked Sendable {
     public func setVote(chat: String, pollId: String, voter: String, choices: [Int], at: Int64) -> Bool {
         (try? db.transaction {
             guard var m = message(pollId, chat: chat), let poll = m.poll, !m.pollClosed else { return false }
+            // Abgelaufene Umfrage (PollInfo.endsAt): Stimmen nach dem Ende zählen nicht mehr (Chats/Messenger+Polls.swift).
+            if let end = poll.endsAt, end > 0, at > end { return false }
             if let old = m.votes[voter], old.at > at { return true }
             let valid = Array(Set(choices.filter { $0 >= 0 && $0 < poll.options.count })).sorted()
             let clean = poll.multiple ? valid : Array(valid.prefix(1))

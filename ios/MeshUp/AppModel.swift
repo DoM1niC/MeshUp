@@ -169,7 +169,8 @@ final class AppModel {
         nodes = await m.nodes
         await m.start()
         phase = .ready
-        await requestNotifications()
+        // Nicht warten: Bis die Erlaubnis-Abfrage beantwortet ist, kämen sonst keine Ereignisse an (Verlauf stünde still).
+        Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
         await startMedia()
         // Anrufe: Stand beobachten, CallKit und Ton (Calls/CallController.swift).
@@ -192,6 +193,7 @@ final class AppModel {
             await AccountModel.shared.refresh()
             await FeedModel.shared.changed(chat)
             await CommunityModel.shared.changed(chat)
+            await ChatsModel.shared.changed(chat)
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):
@@ -219,6 +221,7 @@ final class AppModel {
         await AccountModel.shared.refresh()
         await FeedModel.shared.refresh()
         await CommunityModel.shared.refresh()
+        await ChatsModel.shared.changed(nil)
     }
 
     private func refreshChats() async {
@@ -368,6 +371,7 @@ final class AppModel {
         openContact = nil
         await messenger?.setOpenChat(chat)
         await refreshOpenChat()
+        await ChatsModel.shared.open(chat)
     }
 
     /// Senden mit Antwort bzw. Thread; enthält der Text einen Link, holt die App vorher eine Vorschau (wie die Android-App: vom

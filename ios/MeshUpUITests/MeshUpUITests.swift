@@ -170,7 +170,7 @@ final class MeshUpUITests: XCTestCase {
 
         let greeting = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Hallo vom Android-Emulator")).firstMatch
         XCTAssertTrue(greeting.waitForExistence(timeout: 90), "Begrüßung von Android kam nicht")
-        let input = app.textFields["chat.input"]
+        let input = app.textViews["chat.input"]
         input.tap()
         input.typeText("Hallo Android, hier ist das iPhone!")
         app.buttons["chat.send"].tap()
@@ -212,7 +212,7 @@ final class MeshUpUITests: XCTestCase {
         // Die Gegenstelle begrüßt jeden neuen Kontakt, sobald der Tunnel über den Node steht.
         let greeting = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Hallo Dominic")).firstMatch
         XCTAssertTrue(greeting.waitForExistence(timeout: 30), "Begrüßung kam nicht")
-        let input = app.textFields["chat.input"]
+        let input = app.textViews["chat.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         input.typeText("Hallo Anna, hier schreibt MeshUp auf dem iPhone!")
