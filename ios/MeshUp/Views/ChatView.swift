@@ -18,7 +18,6 @@ struct ChatView: View {
     @State private var showPoll = false
     @State private var showSchedule = false
     @State private var confirmBlock = false
-    @State private var photoItem: PhotosPickerItem?
     @FocusState private var inputFocused: Bool
 
     private var contact: Contact? { model.openContact }
@@ -33,11 +32,14 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(model.messages) { m in
-                            MessageRow(message: m, quoted: m.replyTo.flatMap { id in model.messages.first { $0.id == id } }, myKey: model.myKey) { choices in
-                                Task { await model.vote(m, choices: choices) }
+                            if !AlbumLayout.hidden(m, in: model.messages) {
+                                MessageRow(message: m, quoted: m.replyTo.flatMap { id in model.messages.first { $0.id == id } }, myKey: model.myKey,
+                                           album: AlbumLayout.parts(of: m, in: model.messages)) { choices in
+                                    Task { await model.vote(m, choices: choices) }
+                                }
+                                .id(m.id)
+                                .contextMenu { menu(for: m) }
                             }
-                            .id(m.id)
-                            .contextMenu { menu(for: m) }
                         }
                     }
                     .padding(.horizontal, 10)
@@ -46,7 +48,7 @@ struct ChatView: View {
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.messages.last?.id) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                    if let id { withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: model.messages), anchor: .bottom) } }
                 }
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
@@ -64,7 +66,7 @@ struct ChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(title).font(.headline).lineLimit(1)
                             if model.typing.contains(chat) {
-                                Text("schreibt …").font(.caption).foregroundStyle(.tint)
+                                TypingLabel(chat: chat)
                             } else if model.isOnline(chat) {
                                 Text("verbunden").font(.caption).foregroundStyle(.secondary)
                             }
@@ -85,6 +87,7 @@ struct ChatView: View {
             Task { await model.schedule(text, at: date) }
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+        .mediaErrors()
         .confirmationDialog("Kontakt blockieren?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Blockieren", role: .destructive) {
                 Task {
@@ -124,11 +127,13 @@ struct ChatView: View {
                 startReply(m)
             } label: { Label("Im Thread antworten", systemImage: "bubble.left.and.text.bubble.right") }
             Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
-            Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
+            if m.media?.viewOnce == nil {
+                Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
+            }
             Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
                 Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
             }
-            if m.outgoing && m.poll == nil && m.kind == .text {
+            if m.outgoing && m.poll == nil && m.kind == .text && MediaContent.editable(m) {
                 Button {
                     editing = m
                     replyTo = nil
@@ -199,7 +204,7 @@ struct ChatView: View {
             Image(systemName: "pin.fill").foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Angepinnte Nachricht").font(.caption.bold()).foregroundStyle(.tint)
-                Text(m.text).font(.subheadline).lineLimit(1)
+                Text(m.summaryText).font(.subheadline).lineLimit(1)
             }
             Spacer()
         }
@@ -232,7 +237,7 @@ struct ChatView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(editing != nil ? "Bearbeiten" : (thread != nil ? "Im Thread antworten" : "Antwort an \(model.name(of: m.outgoing ? model.myKey : m.chat))"))
                         .font(.caption.bold()).foregroundStyle(.tint)
-                    Text(m.text).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                    Text(m.summaryText).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button {
@@ -251,40 +256,40 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                Image(systemName: "photo.on.rectangle").font(.system(size: 22)).padding(.bottom, 6)
+            if MediaModel.shared.recorder.active {
+                RecordingBar()
+            } else {
+                AttachmentButton(draft: $draft, replyTo: $replyTo)
+                TextField("Nachricht", text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($inputFocused)
+                    .accessibilityIdentifier("chat.input")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
             }
-            .accessibilityLabel("Foto senden")
-            .onChange(of: photoItem) { _, item in
-                guard let item else { return }
-                photoItem = nil
-                let caption = draft
-                draft = ""
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) { await model.sendPhoto(data, caption: caption) }
-                }
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
+                VoiceRecordButton(replyTo: $replyTo)
+            } else {
+                sendButton
             }
-            TextField("Nachricht", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-                .focused($inputFocused)
-                .accessibilityIdentifier("chat.input")
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-            Button(action: send) {
-                Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
-                    .font(.system(size: 34))
-            }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .contextMenu {
-                Button { showSchedule = true } label: { Label("Senden planen", systemImage: "clock") }
-            }
-            .accessibilityLabel("Senden")
-            .accessibilityIdentifier("chat.send")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill")
+                .font(.system(size: 34))
+        }
+        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .contextMenu {
+            Button { showSchedule = true } label: { Label("Senden planen", systemImage: "clock") }
+        }
+        .accessibilityLabel("Senden")
+        .accessibilityIdentifier("chat.send")
     }
 
     private func send() {
@@ -331,6 +336,8 @@ struct MessageRow: View {
     let message: ChatMessage
     let quoted: ChatMessage?
     let myKey: String
+    /// Teile eines Albums (am ersten Teil; sonst leer).
+    var album: [ChatMessage] = []
     let vote: ([Int]) -> Void
 
     var body: some View {
@@ -390,7 +397,7 @@ struct MessageRow: View {
                     Rectangle().fill(.tint).frame(width: 3)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(q.outgoing ? String(localized: "Du") : String(localized: "Antwort")).font(.caption.bold()).foregroundStyle(.tint)
-                        Text(q.deleted ? String(localized: "Diese Nachricht wurde gelöscht.") : q.text).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                        Text(q.deleted ? String(localized: "Diese Nachricht wurde gelöscht.") : q.summaryText).font(.caption).lineLimit(2).foregroundStyle(.secondary)
                     }
                 }
                 .padding(6)
@@ -430,13 +437,20 @@ struct MessageRow: View {
         } else {
             // Antwort auf einen Status: Verfasser ist bei eigener Antwort der Kontakt, sonst man selbst.
             if let story = message.storyId { StoryQuote(storyId: story, author: message.outgoing ? message.chat : myKey, outgoing: message.outgoing) }
-            if message.hasImage { MessageImage(message: message) }
+            if album.count > 1 {
+                AlbumGrid(parts: album)
+            } else {
+                if message.hasImage {
+                    if message.media?.sticker != nil { StickerImage(message: message) } else { MessageImage(message: message) }
+                }
+                if let media = message.media { MediaContent(message: message, media: media) }
+            }
             if message.kind == .unsupported {
                 Label("Medien – in dieser Version noch nicht unterstützt", systemImage: "photo.badge.exclamationmark")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if let link = message.link { LinkCard(link: link) }
-            if !message.text.isEmpty { Text(message.text) }
+            if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) { Text(message.text) }
         }
     }
 }
@@ -631,7 +645,7 @@ struct ForwardSheet: View {
                     Button("Senden") {
                         let targets = Array(selected)
                         Task {
-                            await model.forward(message, to: targets)
+                            await model.forwardWithMedia(message, to: targets)
                             dismiss()
                         }
                     }

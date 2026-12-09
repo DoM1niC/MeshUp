@@ -66,6 +66,8 @@ public actor Messenger: MeshEngineDelegate {
     let engine: MeshEngine
     let relay: RelayTransport
     let mailbox: Mailbox
+    /// Medien (Media/Messenger+Media.swift): Dateiübertragungen, Aufnahme-Signale.
+    let media: MediaRuntime
     private var lan: LanTransport?
     let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
 
@@ -93,6 +95,7 @@ public actor Messenger: MeshEngineDelegate {
         relay = RelayTransport(identity: identity, engine: engine, allowLocalNodes: configuration.allowLocalNodes, aliases: configuration.nodeAliases)
         mailbox = Mailbox(master: mailboxSecret, relay: relay, engine: engine, store: store, policy: configuration.mailbox,
                           allowLocalNodes: configuration.allowLocalNodes)
+        media = MediaRuntime(files: FileTransfers(store: store, engine: engine, dir: Messenger.mediaDirectory(configuration.databasePath)))
     }
 
     /// Kern mit Identität aus [secrets] – nil, wenn es noch keine gibt (Einrichtung).
@@ -109,6 +112,7 @@ public actor Messenger: MeshEngineDelegate {
         running = true
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
+        await startMedia()
         await engine.start()
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
@@ -145,6 +149,7 @@ public actor Messenger: MeshEngineDelegate {
     public func stop() async {
         running = false
         housekeeping?.cancel()
+        await stopMedia()
         await mailbox.stop()
         await relay.stop()
         await lan?.stop()
@@ -591,7 +596,8 @@ public actor Messenger: MeshEngineDelegate {
     /// Wer etwas Wartendes hat und nicht verbunden ist: zu ihm fragt der Node einen Tunnel an.
     func refreshWanted() async {
         let linked = await engine.linkedKeys
-        await relay.setWanted(store.pendingRecipients(now: Store.now()).subtracting(linked))
+        // Auch zu Kontakten, von denen eine Datei geladen wird (Media/FileTransfers).
+        await relay.setWanted(store.pendingRecipients(now: Store.now()).union(await fileSources()).subtracting(linked))
     }
 
     // ---------------------------------------------------------------- MeshEngineDelegate
@@ -622,6 +628,7 @@ public actor Messenger: MeshEngineDelegate {
 
     func peersChanged(_ keys: Set<String>) async {
         presence = presence.filter { keys.contains($0.key) }
+        await files.peersChanged(keys)
         await refreshWanted()
         emit(.connectivity(await connectionStatus()))
     }
@@ -663,6 +670,7 @@ public actor Messenger: MeshEngineDelegate {
     func peerTyping(_ key: String, _ signal: TypingSignal) async {
         guard signal.groupId == nil else { return }
         typingUntil[key] = signal.typing ? Date().addingTimeInterval(6) : nil
+        peerRecording(key, signal)
         emit(.typing(chat: key, typing: signal.typing))
     }
 
@@ -759,11 +767,13 @@ public actor Messenger: MeshEngineDelegate {
         // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
         // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
         guard m.groupId == nil else { return }
-        let contact = ensureContact(sender)
         let now = Store.now()
+        // Medien (Media/Messenger+Media.swift): prüfen, Einmal-Medium auspacken, Datei-Angebot übernehmen; nil = verwerfen.
+        guard let incoming = await incomingMedia(sender, m, now: now) else { return }
+        let contact = ensureContact(sender)
         let kind: MessageKind
-        // Foto, Sprachnachricht & Co. zeigt der MVP als Hinweis – eine Bildunterschrift bleibt als Text dabei.
-        let text = String((m.text ?? "").prefix(Messenger.maxText))
+        // Was der Kern noch nicht kennt, zeigt er als Hinweis – eine Bildunterschrift bleibt als Text dabei.
+        let text = String((incoming.text ?? m.text ?? "").prefix(Messenger.maxText))
         kind = m.unsupported.isEmpty ? .text : .unsupported
         let read = openChat == sender && foreground
         let inserted = store.insert(ChatMessage(
@@ -782,9 +792,10 @@ public actor Messenger: MeshEngineDelegate {
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: sender, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
         }
+        await applyIncomingMedia(sender, m.id, incoming, now: now)
         emit(.changed(chat: sender))
         if !read && !store.chatSettings(sender).muted {
-            let preview = m.poll != nil ? "📊 " + text : (m.image != nil ? "📷 " + text : text)
+            let preview = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
             emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: preview))
         }
         // Weitergereicht bzw. aus dem Postfach angekommen: dem Absender den Weg melden (mit Quittung, wenn aus dem Postfach).
@@ -950,6 +961,7 @@ public actor Messenger: MeshEngineDelegate {
         }
         store.deleteExpiredMessages(now: now)
         typingUntil = typingUntil.filter { $0.value > Date() }
+        await cleanupMedia()
     }
 
     func emit(_ e: MessengerEvent) {

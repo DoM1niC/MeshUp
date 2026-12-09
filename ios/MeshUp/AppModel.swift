@@ -53,7 +53,7 @@ final class AppModel {
     private(set) var locked = UserDefaults.standard.bool(forKey: "appLock")
     private(set) var pushEndpoint: String?
 
-    /// Für Profil- und Statusmodell lesbar (ProfileModel, StatusModel).
+    /// Lesbar für die Erweiterungen (ProfileModel, StatusModel, Media/AppModel+Media.swift).
     private(set) var messenger: Messenger?
     private var eventTask: Task<Void, Never>?
     private let secrets = AppGroup.secretStore()
@@ -146,6 +146,8 @@ final class AppModel {
         await m.start()
         phase = .ready
         await requestNotifications()
+        // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
+        await startMedia()
         eventTask = Task { [weak self] in
             for await event in m.events {
                 await self?.handle(event)

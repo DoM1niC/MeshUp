@@ -27,6 +27,11 @@ enum Repo {
     static var statusVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-status.json") }
     }
+
+    /// Medien (IosMediaVectorsTest.kt): Sprachnachrichten, Dateien, Alben, „Einmal ansehen“, Standort, Karten, Sticker, Blöcke.
+    static var mediaVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-media.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {

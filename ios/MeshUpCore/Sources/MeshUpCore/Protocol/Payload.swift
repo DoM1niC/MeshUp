@@ -235,6 +235,8 @@ public struct MessagePayload: Equatable, Sendable {
     /// Thread: ID der Wurzel-Nachricht; [replyFallback] = [replyTo] ist nur der Rückfall für Geräte ohne Threads.
     public var thread: String?
     public var replyFallback = false
+    /// Medienfelder (Sprachnachricht, Datei, Standort, Album, „Einmal ansehen“, Karten, Sticker …) – Media/MessageMediaFields.swift.
+    public var media = MediaFields()
     /// Nur beim Lesen: Was außer Text drinsteckt (Feldnamen wie in Payload.kt), das noch nicht dargestellt wird.
     public var unsupported: [String] = []
 
@@ -248,7 +250,13 @@ public struct MessagePayload: Equatable, Sendable {
     }
 
     /// Felder einer Nachricht, die Inhalte jenseits von Text tragen – in der Reihenfolge von Payload.kt.
-    static let supportedFields: Set<String> = ["link", "poll", "image", "album", "sharedStory"]
+    static let supportedFields: Set<String> = [
+        "link", "poll", "image", "album",
+        // Status (Status/)
+        "sharedStory",
+        // Medien (Media/)
+        "audio", "file", "location", "viewOnce", "locationRequest", "vcard", "ics", "sticker", "stickerPack",
+    ]
 
     static let mediaFields = [
         "image", "audio", "file", "link", "location", "poll", "album", "viewOnce", "locationRequest",
@@ -273,6 +281,7 @@ public struct MessagePayload: Equatable, Sendable {
         sharedStory = try o.string("sharedStory")
         thread = try o.string("thread")
         replyFallback = try o.bool("replyFallback") ?? false
+        media = try MediaFields(o)
         unsupported = MessagePayload.mediaFields.filter { !MessagePayload.supportedFields.contains($0) && o.has($0) }
     }
 
@@ -305,6 +314,7 @@ public struct MessagePayload: Equatable, Sendable {
             w.text("replyTo")
             w.text(replyTo)
         }
+        media.writeAudioAndFile(&w)
         if forwarded {
             w.text("forwarded")
             w.bool(true)
@@ -313,6 +323,7 @@ public struct MessagePayload: Equatable, Sendable {
             w.text("link")
             link.write(&w)
         }
+        media.writeLocation(&w)
         if expiresInMs != 0 {
             w.text("expiresInMs")
             w.int(expiresInMs)
@@ -322,13 +333,16 @@ public struct MessagePayload: Equatable, Sendable {
             poll.write(&w)
         }
         w.optionalText("storyId", storyId)
+        media.writeAlbumToIcs(&w)
         Mention.writeField(mentions, &w)
         w.optionalText("sharedStory", sharedStory)
+        media.writeSticker(&w)
         w.optionalText("thread", thread)
         if replyFallback {
             w.text("replyFallback")
             w.bool(true)
         }
+        media.writeStickerPackAndEmojis(&w)
     }
 }
 

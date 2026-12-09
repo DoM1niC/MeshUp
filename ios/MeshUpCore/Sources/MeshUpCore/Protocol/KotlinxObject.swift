@@ -27,7 +27,8 @@ struct KotlinxObject {
         return false
     }
 
-    /// Rohwert eines Felds (null = fehlt) – für Felder, die unverändert weitergeschrieben werden (etwa ein Datei-Angebot).
+    /// Rohwert eines Felds (null = fehlt) – für Felder, die unverändert weitergeschrieben werden (etwa ein Datei-Angebot),
+    /// und Leser in anderen Dateien (Gleitkomma in Media/KotlinxObject+Media.swift).
     func raw(_ name: String) -> CBOR? {
         guard let v = fields[name], v != .null else { return nil }
         return v

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Teilen aus anderen Apps an MeshUp-Chats (Text, Links, Fotos): Chats auswählen, optional ein Kommentar, senden. Gesendet wird
+/// Teilen aus anderen Apps an MeshUp-Chats (Text, Links, Fotos, Videos, Dateien): Chats auswählen, optional ein Kommentar, senden. Gesendet wird
 /// mit Kern, Datenbank und Identität aus dem gemeinsamen Bereich (App Group, Schlüsselbund-Gruppe) – die Erweiterung verbindet
 /// sich kurz, stellt zu bzw. legt ins Postfach und trennt wieder.
 final class ShareViewController: UIViewController {
@@ -33,6 +33,8 @@ final class ShareModel {
     private(set) var phase = Phase.loading
     private(set) var chats: [ChatSummary] = []
     private(set) var images: [Data] = []
+    /// Videos und Dateien (eigene Kopien; Media/SharedFiles.swift).
+    private(set) var files: [URL] = []
     private(set) var sharedText = ""
     var selected = Set<String>()
     var comment = ""
@@ -51,7 +53,7 @@ final class ShareModel {
         return chats.filter { $0.contact.displayName.localizedCaseInsensitiveContains(q) }
     }
 
-    var canSend: Bool { phase == .ready && !selected.isEmpty && (!images.isEmpty || !messageText.isEmpty) }
+    var canSend: Bool { phase == .ready && !selected.isEmpty && (!images.isEmpty || !files.isEmpty || !messageText.isEmpty) }
 
     /// Kommentar und geteilter Text bzw. Link in einer Nachricht (der Link zuletzt, damit die Vorschau passt).
     var messageText: String {
@@ -85,9 +87,16 @@ final class ShareModel {
         let text = messageText
         let link = LinkPreviews.firstURL(in: text) != nil ? await LinkPreviews.fetch(for: text) : nil
         let photos = await Task.detached { [images] in images.compactMap { PhotoEncoder.encode($0) } }.value
+        var drafts = [FileDraft]()
+        for url in files { if let draft = await SharedFiles.prepare(url) { drafts.append(draft) } }
         for chat in selected {
             // Fotos einzeln, die Bildunterschrift am ersten; Text ohne Foto als eigene Nachricht mit Linkvorschau.
-            if photos.isEmpty {
+            // Dateien danach (die Bildunterschrift am ersten, wenn es keine Fotos gibt); liefern kann sie später auch die App.
+            for (i, var draft) in drafts.enumerated() {
+                draft.caption = photos.isEmpty && i == 0 ? text : ""
+                _ = try? await m.sendFile(draft, to: chat)
+            }
+            if photos.isEmpty && drafts.isEmpty {
                 var draft = OutgoingMessage(text: text)
                 draft.link = link
                 _ = try? await m.send(draft, to: chat)
@@ -115,7 +124,9 @@ final class ShareModel {
         var texts = [String]()
         let providers = (context?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         for provider in providers.prefix(10) {
-            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            if let type = SharedFiles.fileType(provider) {
+                if let url = await SharedFiles.load(provider, type: type) { files.append(url) }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 if let data = await Self.data(provider, .image) { images.append(data) }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 if let url = await Self.url(provider) { texts.append(url.absoluteString) }
@@ -160,7 +171,7 @@ struct ShareView: View {
                                            description: Text("Öffne MeshUp einmal und richte dein Profil ein."))
                 case .ready, .sending:
                     List {
-                        if !model.images.isEmpty || !model.sharedText.isEmpty {
+                        if !model.images.isEmpty || !model.files.isEmpty || !model.sharedText.isEmpty {
                             Section {
                                 if !model.images.isEmpty {
                                     ScrollView(.horizontal, showsIndicators: false) {
@@ -172,6 +183,9 @@ struct ShareView: View {
                                             }
                                         }
                                     }
+                                }
+                                ForEach(model.files, id: \.self) { url in
+                                    Label(url.lastPathComponent, systemImage: "doc").lineLimit(1)
                                 }
                                 if !model.sharedText.isEmpty {
                                     Text(model.sharedText).font(.callout).foregroundStyle(.secondary).lineLimit(4)

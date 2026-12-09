@@ -283,6 +283,7 @@ public final class Store: @unchecked Sendable {
         m.imageHeight = Int(r.int("image_height"))
         m.storyId = r.text("story_id")
         m.sharedStory = r.bool("shared_story")
+        m.media = Store.decodeMedia(r.text("media"))
         return m
     }
 

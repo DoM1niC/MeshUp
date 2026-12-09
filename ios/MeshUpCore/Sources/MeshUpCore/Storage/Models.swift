@@ -104,6 +104,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     /// Status dazu (Messenger+Status): [sharedStory] = in den Chat geteilt, sonst eine Antwort auf diesen Status.
     public var storyId: String?
     public var sharedStory = false
+    /// Sprachnachricht, Datei, Standort, Album, Karte, Sticker … (Media/MessageMedia.swift); nil = keine.
+    public var media: MessageMedia?
 
     public struct Reaction: Codable, Equatable, Sendable {
         public var emoji: String

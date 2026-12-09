@@ -257,6 +257,7 @@ enum MessageText {
         if m.deleted { return String(localized: "Diese Nachricht wurde gelöscht.") }
         if m.sharedStory { return String(localized: "Hat einen Status geteilt") }
         if m.poll != nil { return "📊 " + m.text }
+        if let media = m.media?.preview(text: m.text, outgoing: m.outgoing) { return media }
         if m.hasImage { return "📷 " + (m.text.isEmpty ? String(localized: "Foto") : m.text) }
         switch m.kind {
         case .system: return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
