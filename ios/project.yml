@@ -111,6 +111,9 @@ targets:
       # Fotos und Linkvorschauen wie beim Senden in der App
       - path: MeshUp/PhotoEncoder.swift
       - path: MeshUp/LinkPreviews.swift
+      # Videos und Dateien wie beim Senden in der App
+      - path: MeshUp/Media/MediaEncoders.swift
+      - path: MeshUp/Media/SharedFiles.swift
     dependencies:
       - package: MeshUpCore
     settings:
@@ -137,6 +140,8 @@ targets:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
   MeshUpUITests:
     type: bundle.ui-testing
     platform: iOS
