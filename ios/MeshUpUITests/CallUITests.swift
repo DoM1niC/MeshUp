@@ -46,6 +46,52 @@ final class CallUITests: XCTestCase {
         screenshot("notruf")
     }
 
+    /// Videoqualität in den Einstellungen; Links öffnen weiter die App (eigener Szenen-Delegat für die Schnellaktion), und die
+    /// Schnellaktion „Notruf“ am App-Symbol gibt es, sobald die Notruf-Funktion an ist.
+    func testVideoQualityDeepLinkAndSosQuickAction() {
+        continueAfterFailure = false
+        let app = launchAndOnboard()
+
+        // Über das System öffnen (XCUIApplication.open startete die App neu) und die Rückfrage bestätigen.
+        XCUIDevice.shared.system.open(URL(string: "meshup://new-chat")!)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Öffnen", "Open"] where springboard.buttons[label].waitForExistence(timeout: 3) { springboard.buttons[label].tap() }
+        XCTAssertTrue(app.navigationBars["Kontakt hinzufügen"].waitForExistence(timeout: 5))
+        app.navigationBars["Kontakt hinzufügen"].buttons["Schließen"].tap()
+        XCTAssertTrue(app.buttons["chats.settings"].waitForExistence(timeout: 5))
+
+        app.buttons["chats.settings"].tap()
+        XCTAssertTrue(app.buttons["settings.profile"].waitForExistence(timeout: 5))
+        let quality = app.buttons["settings.videoQuality"]
+        for _ in 0..<6 where !quality.exists || !quality.isHittable { app.swipeUp() }
+        XCTAssertTrue(quality.waitForExistence(timeout: 5))
+        quality.tap()
+        let high = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Hoch")).firstMatch
+        XCTAssertTrue(high.waitForExistence(timeout: 5))
+        high.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Hoch – auch in Gruppen")).firstMatch
+            .waitForExistence(timeout: 5))
+        screenshot("videoqualitaet")
+
+        app.buttons["settings.sos"].tap()
+        let enable = app.switches["settings.sos.enabled"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 5))
+        enable.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Notfallkontakte"].waitForExistence(timeout: 5))
+
+        // Zum Home-Bildschirm, App-Symbol lange drücken, „Notruf“ wählen.
+        XCUIDevice.shared.press(.home)
+        let icon = springboard.icons["MeshUp"].firstMatch
+        for _ in 0..<3 where !icon.isHittable { springboard.swipeLeft() }
+        XCTAssertTrue(icon.waitForExistence(timeout: 5))
+        icon.press(forDuration: 1.5)
+        let action = springboard.buttons["eu.threedns.meshup.ios.sos"]
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        action.tap()
+        XCTAssertTrue(app.staticTexts["Noch keine Notfallkontakte gewählt"].waitForExistence(timeout: 10))
+        screenshot("notruf-schnellaktion")
+    }
+
     private func screenshot(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

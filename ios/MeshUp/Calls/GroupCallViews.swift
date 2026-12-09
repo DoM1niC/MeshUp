@@ -1,0 +1,257 @@
+import MeshUpCore
+import SwiftUI
+
+/// Gruppenanruf im Anrufbildschirm (GroupCallUi der App): Kacheln für alle im Anruf – mit Bild, wo eine Kamera läuft (höchstens
+/// vier mit mir), sonst Profilbild; ein Ring zeigt, wer spricht. Darunter, wer noch angerufen wird bzw. nicht dabei ist.
+struct GroupCallGrid: View {
+    let state: CallState
+    let myKey: String
+    let myName: String
+    @State private var calls = CallController.shared
+
+    private var inCall: [CallParticipant] {
+        state.participants.filter { $0.state == .joined || $0.state == .reconnecting }
+    }
+
+    private var others: [CallParticipant] {
+        state.participants.filter { $0.state != .joined && $0.state != .reconnecting }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            let tiles = inCall
+            let columns = tiles.count + 1 > 2 ? 2 : 1
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                ForEach(tiles) { p in tile(p) }
+                selfTile
+            }
+            .padding(.horizontal, 12)
+            if !others.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(others) { p in
+                        HStack(spacing: 10) {
+                            AvatarView(key: p.key, name: p.name, size: 28)
+                            Text(p.name).lineLimit(1)
+                            Spacer()
+                            Text(CallText.participant(p)).font(.caption).foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                }
+                .font(.subheadline)
+                .padding(12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+            }
+        }
+    }
+
+    private var tileHeight: CGFloat { inCall.count + 1 > 2 ? 190 : 240 }
+
+    private func tile(_ p: CallParticipant) -> some View {
+        let index = calls.video.index(of: p.key)
+        let showVideo = state.video && p.camera && index.flatMap { calls.tileSizes[$0] } != nil
+        return ZStack(alignment: .bottomLeading) {
+            if showVideo, let index {
+                RemoteVideoView(remote: calls.video.remotes[index], size: calls.tileSizes[index], rotation: calls.tileRotations[index] ?? 0)
+            } else {
+                Color.white.opacity(0.08)
+                AvatarView(key: p.key, name: p.name, size: 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack(spacing: 4) {
+                if p.held { Image(systemName: "pause.circle.fill") }
+                if p.state == .reconnecting { ProgressView().controlSize(.mini).tint(.white) }
+                Text(p.name).lineLimit(1)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(6)
+            .background(.black.opacity(0.35), in: Capsule())
+            .padding(6)
+        }
+        .frame(height: tileHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(calls.speaking.contains(p.key) ? Color.green : .clear, lineWidth: 3))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(p.name), \(CallText.participant(p))"))
+    }
+
+    private var selfTile: some View {
+        ZStack(alignment: .bottomLeading) {
+            if state.cameraWanted {
+                SelfPreview(session: calls.video.session)
+            } else {
+                Color.white.opacity(0.08)
+                AvatarView(key: myKey, name: myName, size: 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack(spacing: 4) {
+                if state.muted { Image(systemName: "mic.slash.fill") }
+                Text("Du")
+            }
+            .font(.caption.weight(.semibold))
+            .padding(6)
+            .background(.black.opacity(0.35), in: Capsule())
+            .padding(6)
+        }
+        .frame(height: tileHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(calls.speaking.contains(CallMedia.selfKey) ? Color.green : .clear, lineWidth: 3))
+    }
+}
+
+/// Im laufenden Gruppenanruf weitere Mitglieder anrufen bzw. erneut die, die nicht abgenommen, abgelehnt oder aufgelegt haben.
+struct GroupInviteSheet: View {
+    let state: CallState
+    @Environment(\.dismiss) private var dismiss
+    @State private var calls = CallController.shared
+    @State private var members: [GroupCallMember] = []
+    @State private var selected = Set<String>()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(members) { m in
+                    let p = state.participants.first { $0.key == m.key }
+                    let busy = p?.state.inOrRinging == true
+                    Button {
+                        if selected.contains(m.key) { selected.remove(m.key) } else { selected.insert(m.key) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            AvatarView(key: m.key, name: m.name, size: 36)
+                            VStack(alignment: .leading) {
+                                Text(m.name).foregroundStyle(.primary)
+                                if let p { Text(CallText.participant(p)).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if !busy {
+                                Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected.contains(m.key) ? Color.accentColor : .secondary)
+                            }
+                        }
+                    }
+                    .disabled(busy)
+                }
+            }
+            .navigationTitle("Zum Anruf einladen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(selected.isEmpty ? "Alle anrufen" : again ? "Erneut anrufen" : "Einladen") {
+                        let keys = selected.isEmpty ? callable : Array(selected)
+                        Task { await calls.invite(keys) }
+                        dismiss()
+                    }
+                    .disabled(callable.isEmpty)
+                }
+            }
+            .task {
+                members = await calls.groupMembers()
+            }
+        }
+    }
+
+    /// Wer gerade nicht im Anruf ist und nicht klingelt.
+    private var callable: [String] {
+        members.map(\.key).filter { k in !(state.participants.first { $0.key == k }?.state.inOrRinging ?? false) }
+    }
+
+    private var again: Bool {
+        selected.contains { k in state.participants.contains { $0.key == k } }
+    }
+}
+
+/// „Gruppenanruf starten“ (GroupCallDialog): wen anrufen – vorausgewählt alle, höchstens sieben; „Videoanruf“ nur bis drei.
+struct GroupCallStartSheet: View {
+    let groupId: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var calls = CallController.shared
+    @State private var members: [GroupMemberInfo] = []
+    @State private var selected = Set<String>()
+
+    private let limit = CallLimits.maxGroupCall - 1
+    private let videoLimit = CallLimits.maxGroupVideo - 1
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(members) { m in
+                        Button {
+                            if selected.contains(m.key) { selected.remove(m.key) } else if selected.count < limit { selected.insert(m.key) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                AvatarView(key: m.key, name: m.name, size: 36)
+                                Text(m.name).foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: selected.contains(m.key) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected.contains(m.key) ? Color.accentColor : .secondary)
+                            }
+                        }
+                        .accessibilityAddTraits(selected.contains(m.key) ? .isSelected : [])
+                    }
+                } header: {
+                    Text("Wer soll angerufen werden? Höchstens \(limit) Personen.")
+                } footer: {
+                    Text("Videoanrufe mit höchstens \(CallLimits.maxGroupVideo) Personen")
+                }
+                Section {
+                    Button { start(video: false) } label: { Label("Sprachanruf", systemImage: "phone") }
+                        .disabled(selected.isEmpty)
+                    Button { start(video: true) } label: { Label("Videoanruf", systemImage: "video") }
+                        .disabled(selected.isEmpty || selected.count > videoLimit)
+                }
+            }
+            .navigationTitle("Gruppenanruf starten")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
+            }
+            .task {
+                guard let m = AppModel.shared.messenger else { return }
+                let all = await m.groupMembers(groupId).filter { $0.key != m.myKey && !$0.anonymous }
+                var named = [GroupMemberInfo]()
+                for var g in all {
+                    if let c = await m.contact(g.key), !c.displayName.isEmpty { g.name = c.displayName }
+                    if g.name.isEmpty { g.name = String(g.key.prefix(8)) }
+                    named.append(g)
+                }
+                members = named
+                selected = Set(named.prefix(limit).map(\.key))
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func start(video: Bool) {
+        let chosen = Array(selected)
+        dismiss()
+        Task { await calls.startGroup(groupId, members: chosen, video: video) }
+    }
+}
+
+/// Im Gruppenchat: „Gruppenanruf läuft · N Personen“ mit „Beitreten“ – solange jemand anderes in der Gruppe telefoniert.
+struct OngoingGroupCallBanner: View {
+    let groupId: String
+    @State private var calls = CallController.shared
+
+    var body: some View {
+        if let call = calls.ongoing[groupId], calls.state?.callId != call.callId {
+            HStack(spacing: 10) {
+                Image(systemName: call.video ? "video.fill" : "phone.fill")
+                Text(call.video ? "Gruppen-Videoanruf läuft · \(call.participants.count) Personen" : "Gruppenanruf läuft · \(call.participants.count) Personen")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Button("Beitreten") { Task { await calls.join(groupId) } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .controlSize(.small)
+                    .disabled(calls.state != nil)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+}

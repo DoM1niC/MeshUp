@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
-        center.setNotificationCategories([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])])
+        center.setNotificationCategories(Set([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])]
+                                             + CallController.missedCallCategories() + [SosController.alarmNotificationCategory()]))
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
         CallController.shared.registerPushKit()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
@@ -28,6 +29,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             task.expirationHandler = { work.cancel() }
         }
         return true
+    }
+
+    /// Szene mit Delegat für die Schnellaktion „Notruf“ am App-Symbol (Calls/SosQuickAction.swift).
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = QuickActionSceneDelegate.self
+        return configuration
     }
 
     /// Nächsten Hintergrundabruf anmelden (frühestens in 15 Minuten – wann genau, entscheidet iOS).
@@ -62,9 +71,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let chat = response.notification.request.content.userInfo["chat"] as? String
         let story = response.notification.request.content.userInfo["story"] as? String
         let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil
+        // Verpasster Anruf: „Zurückrufen“ (Calls/CallController).
+        let callBack = response.actionIdentifier == CallController.callBackAction
+        let video = response.notification.request.content.userInfo["video"] as? Bool ?? false
+        // Empfangener Notruf: „Gesehen“ bzw. „Ich komme“ (Calls/SosController).
+        let sos = response.notification.request.content.userInfo["sos"] as? String
+        let sosReply = SosController.reply(forAction: response.actionIdentifier)
         Task { @MainActor in
             if let chat, let reply {
                 await AppModel.shared.reply(reply, to: chat)
+            } else if let sos, let sosReply {
+                await AppModel.shared.fetchNow()
+                await SosController.shared.respond(sos, kind: sosReply)
+            } else if let chat, callBack {
+                await AppModel.shared.fetchNow()
+                await CallController.shared.callBack(chat, video: video)
             } else {
                 await AppModel.shared.fetchNow()
                 if let chat, let story {

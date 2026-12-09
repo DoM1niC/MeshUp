@@ -5,10 +5,15 @@ import UIKit
 
 /// Bild eines Anrufs (VideoSender/VideoReceiver der App). Kamera (AVCaptureSession, Sensorbild ungedreht, die Drehung geht als
 /// Angabe mit – wie die App) → H.264 → [CallMedia.sendVideo]; Profil, Bitrate und Schlüsselbilder bestimmt CallMedia
-/// ([CallMedia.videoTick]). Bilder der Gegenseite gehen an [RemoteVideo] (AVSampleBufferDisplayLayer dekodiert selbst).
+/// ([CallMedia.videoTick]). Bilder der anderen gehen an je ein [RemoteVideo] (AVSampleBufferDisplayLayer dekodiert selbst): im
+/// 1:1-Anruf das erste, im Gruppen-Videoanruf eins je Teilnehmer (höchstens drei andere, CallLimits.maxGroupVideo).
 final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
-    let remote: RemoteVideo
+    /// Feste Plätze für Bilder der anderen; [slots] ordnet Teilnehmer zu.
+    let remotes: [RemoteVideo]
+    /// Das Bild im 1:1-Anruf (der erste Platz).
+    var remote: RemoteVideo { remotes[0] }
+    private var slots = [String: Int]()
     private let queue = DispatchQueue(label: "eu.threedns.meshup.call.video")
     private let lock = OSAllocatedUnfairLock()
     private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "CallVideo")
@@ -29,15 +34,44 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
 
     @MainActor
     override init() {
-        remote = RemoteVideo()
+        remotes = (0..<CallLimits.maxGroupVideo).map { _ in RemoteVideo() }
         super.init()
     }
 
     func attach(_ media: CallMedia) {
         lock.withLockUnchecked { self.media = media }
-        let remote = self.remote
-        media.setVideoSink { frame in remote.enqueue(frame) }
-        remote.onFailure = { [weak media] in media?.decoderFailed() }
+        media.setVideoSink { [weak self] key, frame in self?.slot(key)?.enqueue(frame) }
+        for r in remotes {
+            r.onFailure = { [weak media, weak r] in
+                guard let key = r?.key else { return }
+                media?.decoderFailed(key)
+            }
+        }
+    }
+
+    /// Platz für das Bild von [key] (Teilnehmer); ein freier, solange er noch keinen hat. nil = alle belegt.
+    private func slot(_ key: String) -> RemoteVideo? {
+        lock.withLockUnchecked {
+            if let i = slots[key] { return remotes[i] }
+            let used = Set(slots.values)
+            guard let free = remotes.indices.first(where: { !used.contains($0) }) else { return nil }
+            slots[key] = free
+            remotes[free].key = key
+            return remotes[free]
+        }
+    }
+
+    /// Platz des Teilnehmers [key] (für die Kachel); nil = noch kein Bild von ihm.
+    func index(of key: String) -> Int? { lock.withLockUnchecked { slots[key] } }
+
+    /// Nur diese Teilnehmer behalten ihren Platz (wer gegangen ist bzw. die Kamera aus hat, macht ihn frei).
+    func keep(_ keys: Set<String>) {
+        let freed: [RemoteVideo] = lock.withLockUnchecked {
+            let gone = slots.filter { !keys.contains($0.key) }
+            for k in gone.keys { slots[k] = nil }
+            return gone.values.map { remotes[$0] }
+        }
+        for r in freed { r.clear() }
     }
 
     /// Kamera an (vorn/hinten) bzw. aus. Aus jedem Thread.
@@ -62,7 +96,8 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
     /// Ende des Anrufs: alles weg.
     func reset() {
         setCamera(on: false, front: true)
-        remote.clear()
+        lock.withLockUnchecked { slots = [:] }
+        for r in remotes { r.clear() }
     }
 
     // ---------------------------------------------------------------- Kamera
@@ -170,6 +205,12 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
 /// Ansicht. Kommt der Dekoder nicht klar, leeren und ein Schlüsselbild anfordern ([onFailure]).
 final class RemoteVideo: @unchecked Sendable {
     let layer: AVSampleBufferDisplayLayer
+    /// Teilnehmer, dessen Bild gerade hier läuft.
+    var key: String? {
+        get { lock.withLockUnchecked { owner } }
+        set { lock.withLockUnchecked { owner = newValue } }
+    }
+    private var owner: String?
     /// Dekoder und Anzeige des Layers – nimmt Bilder aus jedem Thread an.
     private let renderer: AVSampleBufferVideoRenderer
     var onFailure: (@Sendable () -> Void)?
@@ -177,7 +218,7 @@ final class RemoteVideo: @unchecked Sendable {
     var onGeometry: (@Sendable (CGSize, Int) -> Void)?
     private let lock = OSAllocatedUnfairLock()
     private var format: CMVideoFormatDescription?
-    private var geometry: (CGSize, Int)?
+    private var geometry: (CGSize, Int, Bool)?
 
     @MainActor
     init() {
@@ -205,17 +246,23 @@ final class RemoteVideo: @unchecked Sendable {
         renderer.enqueue(sample)
         let size = CGSize(width: frame.width, height: frame.height)
         let changed = lock.withLockUnchecked { () -> Bool in
-            if let g = geometry, g.0 == size, g.1 == frame.rotation { return false }
-            geometry = (size, frame.rotation)
+            if let g = geometry, g.0 == size, g.1 == frame.rotation, g.2 == frame.screen { return false }
+            geometry = (size, frame.rotation, frame.screen)
             return true
         }
-        if changed { onGeometry?(size, frame.rotation) }
+        if changed {
+            // Geteilter Bildschirm (FLAG_SCREEN): ganz zeigen statt beschnitten.
+            let screen = frame.screen
+            DispatchQueue.main.async { [self] in layer.videoGravity = screen ? .resizeAspect : .resizeAspectFill }
+            onGeometry?(size, frame.rotation)
+        }
     }
 
     func clear() {
         lock.withLockUnchecked {
             format = nil
             geometry = nil
+            owner = nil
         }
         renderer.flush(removingDisplayedImage: true, completionHandler: nil)
     }

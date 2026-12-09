@@ -64,6 +64,7 @@ struct ChatView: View {
                 }
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
+            if group != nil { OngoingGroupCallBanner(groupId: chat) }
             RadioPanel(chat: chat)
             composerContext
             if let notice = model.groupComposerNotice(chat) {
@@ -115,15 +116,8 @@ struct ChatView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                // Anrufe und Funkgerät (Calls/): Video, Sprache, Push-to-Talk.
-                if group == nil && !chat.isNetChat {
-                    Button { Task { await CallController.shared.start(chat, video: true) } } label: { Image(systemName: "video") }
-                        .accessibilityLabel("Videoanruf")
-                    Button { Task { await CallController.shared.start(chat, video: false) } } label: { Image(systemName: "phone") }
-                        .accessibilityLabel("Sprachanruf")
-                    RadioToolbarButton(chat: chat)
-                }
-                chatMenu
+                // Anrufe und Funkgerät (Calls/): Einzel-, Gruppen- und Netzanrufe, Push-to-Talk – davor das Menü.
+                CallToolbarButtons(chat: chat, title: title) { chatMenu }
             }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
