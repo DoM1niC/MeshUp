@@ -114,6 +114,10 @@
     <string name="settings_reaction_notifications">Benachrichtigungen bei Reaktionen</string>
     <string name="settings_reaction_notifications_summary">Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen</string>
     <string name="settings_notification_channels">Alle Kanäle in Android</string>
+    <string name="settings_notifications_blocked">Benachrichtigungen sind blockiert</string>
+    <string name="settings_notifications_blocked_summary">Android lässt für MeshUp keine Benachrichtigungen zu – neue Nachrichten und Anrufe melden sich nicht. Tippen zum Erlauben.</string>
+    <string name="settings_fullscreen_blocked">Anrufe erscheinen nicht im Vollbild</string>
+    <string name="settings_fullscreen_blocked_summary">Auf dem Sperrbildschirm klingelt ein Anruf nur als kleine Benachrichtigung. Tippen, um Vollbild-Benachrichtigungen zu erlauben.</string>
     <string name="settings_notification_channels_summary">Weitere Einstellungen der App-Benachrichtigungen</string>
 
     <!-- Android Auto (nur, wenn es auf dem Gerät ist; notifications.AndroidAuto) -->

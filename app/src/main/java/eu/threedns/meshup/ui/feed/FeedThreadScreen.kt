@@ -89,6 +89,11 @@ fun FeedThreadScreen(author: String, id: String) {
     val target = post?.let { Feeds.target(it) } ?: FeedRef(author, id)
     val replies by remember(target) { vm.replies(target.author, target.id) }.collectAsStateWithLifecycle(emptyList())
     var comment by rememberSaveable { mutableStateOf("") }
+    // Beitrag offen: Benachrichtigungen dazu sind gesehen.
+    LaunchedEffect(target.id, id) {
+        container.notifier.cancelFeedPost(target.id)
+        if (id != target.id) container.notifier.cancelFeedPost(id)
+    }
     // Neuer Kommentar (eben abgeschickt oder gerade eingetroffen, während das Ende zu sehen ist): dorthin rollen.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var known by remember(target) { mutableStateOf(-1) }

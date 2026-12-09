@@ -383,7 +383,11 @@ class OwnState(
         val conv = chatOf(e.chat, create = onlyFlags) ?: return
         val update = OwnStateRules.chatUpdate(e.copy(chat = conv.id), clocks) ?: return
         update.pinned?.let { conversations.setPinned(conv.id, it) }
-        update.muted?.let { conversations.setMuted(conv.id, it) }
+        update.muted?.let {
+            conversations.setMuted(conv.id, it)
+            // Anderswo stummgeschaltet: Die offene Benachrichtigung hier folgt.
+            if (it) notifier.onChatMuted(conv.id)
+        }
         update.favorite?.let { conversations.setFavorite(conv.id, it) }
         update.locked?.let { applyLocked(conv.id, it) }
         update.archived?.let { conversations.setArchived(conv.id, it) }

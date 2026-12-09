@@ -583,6 +583,8 @@ class AppContainer(val app: Application) {
         identities.onIdentity = { engine.addIdentity(it) }
         repository.onSentWithoutPreview = latePreviews::add
         repository.onMessagesDeleted = { conv, ids -> appScope.launch { notifier.onMessagesDeleted(conv, ids) } }
+        stories.onSettled = { id -> runCatching { notifier.cancelStoryMention(id) } }
+        repository.onChatMuted = { conv -> appScope.launch { runCatching { notifier.onChatMuted(conv) } } }
         // Mehrgeräte Phase 4: Änderungen an Kontakten, Chats, Lesestand und Profil auch an die anderen eigenen Geräte.
         repository.ownState = ownState
         ownState.start()
@@ -731,6 +733,7 @@ class AppContainer(val app: Application) {
                 if (before == null) return@collect
                 for (key in now - before) {
                     runCatching { repository.onBlockChanged(key, blocked = true) }.onFailure { Log.w("MeshUp", "Blockieren", it) }
+                    runCatching { notifier.onContactBlocked(key) }
                     if (local.isPrimary) runCatching { stories.withdrawFrom(key) }.onFailure { Log.w("MeshUp", "Status zurückziehen", it) }
                     runCatching { feeds.onBlocked(key) }.onFailure { Log.w("MeshUp", "Feed nach dem Blockieren", it) }
                 }

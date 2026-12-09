@@ -4,16 +4,18 @@ package eu.threedns.meshup.notifications
  * Welche Nachrichten-Benachrichtigung hängt in welcher Gruppe, und wann gibt es eine Zusammenfassung?
  * Reine Logik (NotificationGroupsTest), der [Notifier] führt die Schritte der Reihe nach aus.
  *
- * Wie bei WhatsApp genau eine Benachrichtigung je Chat. Erst ab zwei offenen (Chats oder Reaktionen)
- * gibt es eine Zusammenfassung, dann hängen alle in [common]. Eine einzelne hat eine eigene Gruppe:
- * Ohne Gruppe bündelt Android sie ab zwei Benachrichtigungen einer App automatisch mit anderen – etwa
- * der Dauer-Benachrichtigung des Verbindungsdiensts –, und manche Oberflächen zeigen den Kopf dieser
- * automatischen Gruppe („MeshUp · Name“) als zweite Benachrichtigung über der eigentlichen. In einer
- * gemeinsamen Gruppe ohne Zusammenfassung bündelt Android 16 genauso.
+ * Wie bei WhatsApp genau eine Benachrichtigung je Chat. Alle (Chats und Reaktionen) hängen von der ersten an in
+ * [common], darüber eine stille Zusammenfassung – mit nur einem Kind zeigt Android allein das Kind. Ohne Gruppe bündelt
+ * Android ab zwei Benachrichtigungen einer App automatisch mit anderen (etwa der Dauer-Benachrichtigung des
+ * Verbindungsdiensts), eine gemeinsame Gruppe ohne Zusammenfassung bündelt Android 16 genauso.
  *
- * Reihenfolge: Die Zusammenfassung kommt vor den Kindern (sonst bündelt Android für einen Moment selbst),
- * und sie geht erst, wenn kein Kind mehr in [common] hängt – wer die Zusammenfassung entfernt, entfernt
- * alle Kinder ihrer Gruppe mit. Die letzte verbliebene wechselt deshalb vorher in ihre eigene Gruppe.
+ * Umgehängt wird nichts mehr: Früher stand eine einzelne in einer eigenen Gruppe und wechselte, sobald eine zweite kam
+ * oder nur noch eine übrig war. Android zeigt einen Gruppenwechsel als „weg und wieder da“ – wer Chat A las, sah die
+ * Benachrichtigung von Chat B kurz verschwinden. Nur was noch aus einem älteren Stand in einer eigenen Gruppe steht
+ * ([restore]), zieht beim nächsten Zeigen einmal um.
+ *
+ * Reihenfolge: Die Zusammenfassung kommt vor den Kindern (sonst bündelt Android für einen Moment selbst) und geht erst
+ * mit dem letzten Kind – wer die Zusammenfassung entfernt, entfernt alle Kinder ihrer Gruppe mit.
  */
 class NotificationGroups(private val common: String) {
 
@@ -55,20 +57,11 @@ class NotificationGroups(private val common: String) {
 
     /** [id] neu zeigen oder aktualisieren. */
     fun post(id: Int): List<Step> {
-        val others = groups.keys.filter { it != id }
-        if (others.isEmpty()) {
-            groups[id] = own(id)
-            val steps = mutableListOf<Step>(Step.Post(id, own(id)))
-            if (summary) {
-                summary = false
-                steps += Step.CancelSummary
-            }
-            return steps
-        }
         groups[id] = common
         summary = true
         val steps = mutableListOf<Step>(Step.PostSummary)
-        for (other in others) {
+        // Älterer Stand: was noch in einer eigenen Gruppe steht, zieht einmal um.
+        for (other in groups.keys.filter { it != id }) {
             if (groups[other] != common) {
                 groups[other] = common
                 steps += Step.Regroup(other, common)
@@ -96,23 +89,14 @@ class NotificationGroups(private val common: String) {
             if (groups.remove(id) != null) known = true
             if (cancel) steps += Step.Cancel(id)
         }
-        when (groups.size) {
-            0 -> if (summary) {
+        when {
+            // Nur ohne Kinder in [common] darf die Zusammenfassung gehen (sie nähme sie mit).
+            groups.values.none { it == common } -> if (summary) {
                 summary = false
                 steps += Step.CancelSummary
             }
-            1 -> {
-                val last = groups.keys.first()
-                if (groups[last] == common) {
-                    groups[last] = own(last)
-                    steps += Step.Regroup(last, own(last))
-                }
-                if (summary) {
-                    summary = false
-                    steps += Step.CancelSummary
-                }
-            }
-            else -> if (known) steps += Step.PostSummary
+            // Zeilen der Zusammenfassung erneuern; die übrigen bleiben, wo sie sind.
+            known && summary -> steps += Step.PostSummary
         }
         return steps
     }

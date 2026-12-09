@@ -114,6 +114,10 @@
     <string name="settings_reaction_notifications">Reaction notifications</string>
     <string name="settings_reaction_notifications_summary">Show notifications for reactions to messages you send</string>
     <string name="settings_notification_channels">All channels in Android</string>
+    <string name="settings_notifications_blocked">Notifications are blocked</string>
+    <string name="settings_notifications_blocked_summary">Android doesn’t allow notifications for MeshUp – new messages and calls stay silent. Tap to allow.</string>
+    <string name="settings_fullscreen_blocked">Calls don’t appear full screen</string>
+    <string name="settings_fullscreen_blocked_summary">On the lock screen a call only rings as a small notification. Tap to allow full-screen notifications.</string>
     <string name="settings_notification_channels_summary">More app notification settings</string>
 
     <!-- Android Auto (only when it is on the device; notifications.AndroidAuto) -->

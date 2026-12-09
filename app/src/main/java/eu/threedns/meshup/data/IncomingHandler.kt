@@ -1186,6 +1186,8 @@ class IncomingHandler(
         if (Tallies.distributes(conv.announce, m.outgoing, local.isPrimary, conv.selfKey != null)) repo.tallyChanged(m.id)
         if (r.emoji.isEmpty()) {
             reactions.delete(m.id, senderKey)
+            // Zurückgenommen: Die Benachrichtigung darüber verschwindet.
+            if (existing != null) notifier.onReactionRemoved(conv.id, m.id, senderKey)
             return
         }
         val now = System.currentTimeMillis()

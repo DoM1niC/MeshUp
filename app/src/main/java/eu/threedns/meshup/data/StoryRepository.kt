@@ -86,6 +86,10 @@ class StoryRepository(
 ) {
     private val stories = db.stories()
     private val contacts = db.contacts()
+
+    /** Ein fremder Status ist angesehen bzw. weg (gelöscht, abgelaufen) – die Benachrichtigung „… hat dich erwähnt“ ist erledigt. */
+    @Volatile
+    var onSettled: (String) -> Unit = {}
     val myKey: String = identities.mainKey
 
     /** Fortschritt beim Vorbereiten eines Videostatus (0..1); null = nichts unterwegs. */
@@ -378,6 +382,7 @@ class StoryRepository(
         val story = stories.get(id) ?: return
         if (story.authorKey == myKey || story.viewed) return
         stories.markViewed(id)
+        onSettled(id)
         // Status aus dem Netz einer Bridge: „gesehen“ geht ans Netz (gleiche Regel wie bei WhatsApp); die anderen eigenen
         // Geräte erfahren es über die Bridge (NetRead wird gespiegelt), nicht über den MeshUp-Abgleich.
         if (story.network != null) {
@@ -809,6 +814,7 @@ class StoryRepository(
             ?: stories.get("${v.storyId}~${author.take(8)}")?.takeIf { it.authorKey == author }
             ?: return
         if (!story.viewed) stories.markViewed(story.id)
+        onSettled(story.id)
         if (v.liked == null) return
         viewLock.withLock {
             val old = stories.view(story.id, myKey)
@@ -1025,6 +1031,7 @@ class StoryRepository(
             s.fileId?.let { transfers().delete(it) }
         }
         val ids = list.map { it.id }
+        ids.forEach { onSettled(it) }
         stories.deleteViews(ids)
         stories.deleteNetLinks(ids)
         stories.delete(ids)
