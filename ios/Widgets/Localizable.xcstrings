@@ -1,8 +1,58 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "" : {
+      "localizations" : {},
+      "shouldTranslate" : false
+    },
+    "%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
+    "%@ (anonym)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (anonymous)"
+          }
+        }
+      }
+    },
+    "%@ hat dich zur Gruppe „%@“ hinzugefügt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ hat dich zur Gruppe „%2$@“ hinzugefügt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added you to the group “%2$@”"
+          }
+        }
+      }
+    },
     "%lld" : {
       "shouldTranslate" : false
+    },
+    "%lld Empfänger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld recipients"
+          }
+        }
+      }
     },
     "%lld neue Nachrichten" : {
       "localizations" : {
@@ -47,6 +97,56 @@
     "99+" : {
       "shouldTranslate" : false
     },
+    "Anonym" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anonymous"
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Admin konnte nicht bestätigen, dass du in der Community bist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the admin couldn't confirm you're in the community."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — der Einladungslink ist ungültig oder wurde zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — the invite link is invalid or has been reset."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — diese Community ist voll." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — this community is full."
+          }
+        }
+      }
+    },
+    "Beitritt abgelehnt — du bist in dieser Gruppe gesperrt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request to join declined — you're banned from this group."
+          }
+        }
+      }
+    },
     "Bis gleich!" : {
       "localizations" : {
         "en" : {
@@ -77,6 +177,16 @@
         }
       }
     },
+    "Community" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community"
+          }
+        }
+      }
+    },
     "Danke dir" : {
       "localizations" : {
         "en" : {
@@ -97,12 +207,42 @@
         }
       }
     },
+    "Du" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        }
+      }
+    },
+    "Du bist der Gruppe „%@“ beigetreten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You joined the group “%1$@”"
+          }
+        }
+      }
+    },
     "Du: Ich bringe Kuchen mit" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "You: I'll bring cake"
+          }
+        }
+      }
+    },
+    "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An admin didn't confirm that you were added — whoever added you is no longer a moderator of this group. You're not in the group."
           }
         }
       }
@@ -137,12 +277,38 @@
         }
       }
     },
+    "Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group"
+          }
+        }
+      }
+    },
     "Gute Nacht" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Good night"
+          }
+        }
+      }
+    },
+    "Ich lade dich in meine MeshUp-Community „%@“ ein. Zum Beitreten den Link öffnen:\n%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ich lade dich in meine MeshUp-Community „%1$@“ ein. Zum Beitreten den Link öffnen:\n%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I’m inviting you to my MeshUp community “%1$@”. Open the link to join:\n%2$@"
           }
         }
       }
@@ -216,6 +382,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Status"
+          }
+        }
+      }
+    },
+    "Tritt meiner MeshUp-Community „%@“ bei:\n%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tritt meiner MeshUp-Community „%1$@“ bei:\n%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join my MeshUp community “%1$@”:\n%2$@"
+          }
+        }
+      }
+    },
+    "dich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "you"
           }
         }
       }

@@ -27,6 +27,16 @@
         }
       }
     },
+    "%lld Empfänger" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld recipients"
+          }
+        }
+      }
+    },
     "Abbrechen" : {
       "localizations" : {
         "en" : {
@@ -117,6 +127,16 @@
         }
       }
     },
+    "Community" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community"
+          }
+        }
+      }
+    },
     "Du" : {
       "localizations" : {
         "en" : {
@@ -163,6 +183,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "High"
+          }
+        }
+      }
+    },
+    "Ich lade dich in meine MeshUp-Community „%@“ ein. Zum Beitreten den Link öffnen:\n%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ich lade dich in meine MeshUp-Community „%1$@“ ein. Zum Beitreten den Link öffnen:\n%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I’m inviting you to my MeshUp community “%1$@”. Open the link to join:\n%2$@"
           }
         }
       }
@@ -273,6 +309,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Share with MeshUp"
+          }
+        }
+      }
+    },
+    "Tritt meiner MeshUp-Community „%@“ bei:\n%@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Tritt meiner MeshUp-Community „%1$@“ bei:\n%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join my MeshUp community “%1$@”:\n%2$@"
           }
         }
       }
