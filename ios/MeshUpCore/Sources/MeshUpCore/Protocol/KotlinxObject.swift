@@ -27,7 +27,8 @@ struct KotlinxObject {
         return false
     }
 
-    private func raw(_ name: String) -> CBOR? {
+    /// Rohwert eines Felds (null gilt als „fehlt“) – für Leser in anderen Dateien (Gleitkomma in Media/KotlinxObject+Media.swift).
+    func raw(_ name: String) -> CBOR? {
         guard let v = fields[name], v != .null else { return nil }
         return v
     }

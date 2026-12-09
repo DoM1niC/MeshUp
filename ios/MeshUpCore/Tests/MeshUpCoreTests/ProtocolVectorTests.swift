@@ -116,7 +116,7 @@ final class ProtocolVectorTests: XCTestCase {
         photo.imageHeight = 480
         try roundTrip("msg-image", .message(photo))
 
-        // Nur lesen: Nachricht mit Foto, Standort, Umfrage … – Text und ID stimmen, der Rest wird als „nicht unterstützt“ erkannt.
+        // Nur lesen: Nachricht mit Foto, Sprachwellenform, Standort, Umfrage … – alles wird verstanden.
         let (full, fullJson) = try vector("msg-full")
         guard case .message(let m) = try Payload.decode(full) else { return XCTFail("msg-full") }
         XCTAssertEqual(m.id, fullJson.str("id"))
@@ -124,7 +124,8 @@ final class ProtocolVectorTests: XCTestCase {
         XCTAssertEqual(m.replyTo, "m-0")
         XCTAssertTrue(m.forwarded)
         XCTAssertEqual(m.expiresInMs, 86_400_000)
-        XCTAssertEqual(Set(m.unsupported), ["location"])
+        XCTAssertEqual(m.unsupported, [])
+        XCTAssertEqual(m.location?.accuracy, 4.5)
         XCTAssertEqual(m.image?.count, 8)
         XCTAssertEqual(m.poll?.options, ["Ja", "Nein", "Vielleicht"])
         XCTAssertEqual(m.poll?.multiple, false)
