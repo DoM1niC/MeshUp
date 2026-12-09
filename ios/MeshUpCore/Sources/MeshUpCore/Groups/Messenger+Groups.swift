@@ -6,8 +6,9 @@ import Foundation
 /// [me] ist jeweils die eigene Identität, an die der Umschlag ging: die Hauptidentität oder ein Pseudonym (anonym beigetreten,
 /// Groups/Pseudonyms.swift) – eine Gruppe nimmt nur an, was an ihre eigene Identität ging (ChatRepository.selfOf).
 ///
-/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (Abgleich, Gerätelisten) und keine Zählstände (Tally); die
-/// Sammel-Ablage steht in Fan/. Gruppen aufnehmen darf jeder (wie die Voreinstellung der App, „Datenschutz → Gruppen: Jeder“).
+/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (Abgleich, Gerätelisten); die Sammel-Ablage steht in Fan/, die
+/// Zählstände in Ankündigungsgruppen (Tally) in Community/Tallies.swift. Gruppen aufnehmen darf jeder (wie die Voreinstellung
+/// der App, „Datenschutz → Gruppen: Jeder“).
 extension Messenger {
     static let groupMessageIdPattern = #"^[A-Za-z0-9-]{1,64}$"#
     /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände –, was
@@ -513,6 +514,8 @@ extension Messenger {
         case .message(let m):
             guard m.groupId != nil else { return false }
             await onGroupMessage(sender, m, quiet: false, me: me)
+            // Ankündigung, deren Verfasser den Stand verteilt (Community/Tallies.swift): merken – nie unter einem Pseudonym.
+            if m.tally && me == myKey { learnTallyAuthor(sender) }
             return true
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard let groupId else { return false }
@@ -523,7 +526,11 @@ extension Messenger {
             guard let m = groupTarget(groupId, pollId, me: me), m.poll != nil, !m.pollClosed, isMember(sender, of: groupId) else { return true }
             let options = m.poll?.options.count ?? 0
             guard choices.allSatisfy({ $0 >= 0 && $0 < options }), Set(choices).count == choices.count, choices.count <= 1 || m.poll?.multiple == true else { return true }
-            if store.setVote(chat: groupId, pollId: m.id, voter: sender, choices: choices, at: min(at, Store.now())) { emit(.changed(chat: groupId)) }
+            if store.setVote(chat: groupId, pollId: m.id, voter: sender, choices: choices, at: min(at, Store.now())) {
+                emit(.changed(chat: groupId))
+                // Ankündigungsgruppe, eigene Umfrage: Stand entprellt an die Mitglieder (Community/Tallies.swift).
+                tallyChanged(m)
+            }
             return true
         case .pollClose(let pollId, let groupId, _, let votes):
             guard let groupId else { return false }
@@ -578,7 +585,11 @@ extension Messenger {
     private func onGroupReaction(_ sender: String, groupId: String, messageId: String, emoji: String, at: Int64, me: String) {
         guard emoji.utf16.count <= 32, !emoji.contains(where: \.isLetter) else { return }
         guard let m = groupTarget(groupId, messageId, me: me), isMember(sender, of: groupId) else { return }
-        if store.setReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) { emit(.changed(chat: groupId)) }
+        if store.setReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) {
+            emit(.changed(chat: groupId))
+            // Ankündigungsgruppe, eigene Nachricht: Stand entprellt an die Mitglieder (Community/Tallies.swift).
+            tallyChanged(m)
+        }
     }
 
     /// Löschen für alle in Gruppen: eigene Nachrichten des Absenders; fremde, wenn er Admin ist bzw. (signierte Gruppe)

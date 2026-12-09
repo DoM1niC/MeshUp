@@ -136,6 +136,9 @@ extension Messenger {
         let me = selfKey(of: g)
         var p = payload
         p.groupId = chat
+        // Ankündigungsgruppe: Als Admin sammeln wir Reaktionen und Stimmen zu eigenen Nachrichten und verteilen den Stand
+        // (Community/Tallies.swift) – die Markierung sagt es den Mitgliedern (ältere überlesen sie).
+        if marksTally(g) { p.tally = true }
         p.mentions = Mention.clean(draft.mentions, text: p.text)
         // Als Pseudonym keinen Status teilen: die Vorschau verriete, wer dahinter steckt (SharedStories.canShareIn).
         if g.anonymous { p.sharedStory = nil }
@@ -163,9 +166,15 @@ extension Messenger {
     func sendGroupControl(_ payload: Payload, to chat: String) async throws {
         guard let g = store.group(chat), g.active else { return }
         let wire: Payload
+        // Ankündigungsgruppe: Reaktion bzw. Stimme nur an die Admins, wenn der Verfasser den Stand verteilt (Community/Tallies.swift).
+        var only: [String]?
         switch payload {
-        case .reaction(let messageId, let emoji, _, let at): wire = .reaction(messageId: Messenger.wireId(messageId), emoji: emoji, groupId: chat, at: at)
-        case .vote(let pollId, let choices, _, let at): wire = .vote(pollId: Messenger.wireId(pollId), choices: choices, groupId: chat, at: at)
+        case .reaction(let messageId, let emoji, _, let at):
+            wire = .reaction(messageId: Messenger.wireId(messageId), emoji: emoji, groupId: chat, at: at)
+            only = tallyRecipients(chat: chat, messageId: messageId)
+        case .vote(let pollId, let choices, _, let at):
+            wire = .vote(pollId: Messenger.wireId(pollId), choices: choices, groupId: chat, at: at)
+            only = tallyRecipients(chat: chat, messageId: pollId)
         case .pollClose(let pollId, _, let closedAt, let votes): wire = .pollClose(pollId: Messenger.wireId(pollId), groupId: chat, closedAt: closedAt, votes: votes)
         case .timer(_, let ms, let at):
             guard isGroupAdmin(chat) else { return }
@@ -176,7 +185,7 @@ extension Messenger {
         case .delete(let ids): wire = .delete(ids: ids.map(Messenger.wireId))
         default: wire = payload
         }
-        let ids = sealToGroup(wire, groupId: chat)
+        let ids = sealToGroup(wire, groupId: chat, only: only)
         await engine.announce(ids)
         await refreshWanted()
     }
@@ -356,6 +365,7 @@ extension Messenger {
             p.replyFallback = m.thread != nil && m.replyTo == m.thread
             p.forwarded = m.forwarded
             p.mentions = m.mentions
+            p.tally = marksTally(g)
             if m.hasImage {
                 p.image = store.image(chat: id, id: m.id)
                 p.imageWidth = m.imageWidth

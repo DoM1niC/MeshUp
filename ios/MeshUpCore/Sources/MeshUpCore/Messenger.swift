@@ -74,6 +74,8 @@ public actor Messenger: MeshEngineDelegate {
     let callRuntime: CallRuntime
     /// Verbundene Netze (Networks/Messenger+Networks.swift).
     let net = NetRuntime()
+    /// Zählstände in Ankündigungsgruppen entprellen (Community/Tallies.swift).
+    var tallyDebounce = TallyDebounce()
     private var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?

@@ -3,8 +3,8 @@ import Foundation
 /// MeshUp-Communitys (docs/communities-meshup.md, data/MeshCommunities.kt und data/CommunityInvites.kt der App): eine Community
 /// ist ein signierter Stand wie eine Gruppe; ihre Mitglieder sind die Mitglieder ihrer Ankündigungsgruppe A (nur Admins senden),
 /// dazu verknüpfte Gruppen. Hier: Empfang und Übernahme der Stände, Verteilen, Anlegen, Gruppen verknüpfen, Einladungen, Beitritt
-/// über Link, Einladung bzw. Nachweis, Verlassen und Auflösen. Mehrere eigene Geräte und „Reaktionen nur an die Admins“
-/// (Payload.Tally, FEATURE_ANNOUNCE_TALLY) kennt iOS nicht.
+/// über Link, Einladung bzw. Nachweis, Verlassen und Auflösen. „Reaktionen nur an die Admins“ (Payload.Tally) steht in
+/// Community/Tallies.swift; mehrere eigene Geräte kennt iOS nicht.
 extension Messenger {
     /// Kennung für Ereignisse, die nur Communitys betreffen (Reiter „Communitys“).
     public static let communityEventChat = "~community"
@@ -15,9 +15,8 @@ extension Messenger {
         switch payload {
         case .update(let c): await onCommunityUpdate(sender, c)
         case .inviteAnswer(let a): onCommunityInviteAnswer(sender, a)
-        case .tally:
-            // Stand der Reaktionen in Ankündigungsgruppen: iOS nennt FEATURE_ANNOUNCE_TALLY nicht – wie ältere Versionen still verwerfen.
-            break
+        // Stand der Reaktionen und Stimmen in Ankündigungsgruppen (Community/Tallies.swift) – an Pseudonyme kommt er nie hierher.
+        case .tally(let t): onTally(sender, t)
         }
     }
 
