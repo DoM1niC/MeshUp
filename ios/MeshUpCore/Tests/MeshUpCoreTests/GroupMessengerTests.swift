@@ -213,4 +213,15 @@ final class GroupMessengerTests: XCTestCase {
         XCTAssertEqual(rejection?.kind, .joinRejectedInvalidLink)
         XCTAssertFalse(memberKeys(alice, id).contains(mallory.key))
     }
+
+    /// Gruppe nur mit sich selbst (Mitglieder kommen später über den Link): Schreiben geht, die Nachricht gilt als gesendet.
+    func testGroupWithoutOthers() async throws {
+        let alice = try await peer("Alice")
+        let id = try await alice.core.createGroup(name: "Allein", members: [])
+        let mayPost = await alice.core.mayPostInGroup(id)
+        XCTAssertTrue(mayPost)
+        let mid = try await alice.core.send(OutgoingMessage(text: "Notiz"), to: id)
+        XCTAssertEqual(status(alice, id, mid), .sent)
+        XCTAssertEqual(texts(alice, id).map(\.text), ["Notiz"])
+    }
 }

@@ -51,10 +51,24 @@ extension Messenger {
 
     /// Anzeigename eines Mitglieds in Gruppe [groupId] (anonyme mit „(anonym)“).
     public func memberName(_ key: String, in groupId: String) -> String {
-        if key == myKey { return String(localized: "Du") }
-        let member = store.groupMembers(groupId).first { $0.key == key }
-        if let member, member.anonymous { return Messenger.plainLabel(GroupNote.anonymous(member.name.nilIfEmpty)) }
-        return displayName(key, fallback: member?.name ?? store.groupBans(groupId).first { $0.key == key }?.name ?? "")
+        memberNames([key], in: groupId)[key] ?? String(key.prefix(8))
+    }
+
+    /// Anzeigenamen für [keys] in Gruppe [groupId] auf einmal (Mitglieder und Gesperrte nur einmal gelesen).
+    public func memberNames(_ keys: Set<String>, in groupId: String) -> [String: String] {
+        let members = Dictionary(store.groupMembers(groupId).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        let bans = Dictionary(store.groupBans(groupId).map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
+        var out = [String: String]()
+        for key in keys {
+            if key == myKey {
+                out[key] = String(localized: "Du")
+            } else if let member = members[key], member.anonymous {
+                out[key] = Messenger.plainLabel(GroupNote.anonymous(member.name.nilIfEmpty))
+            } else {
+                out[key] = displayName(key, fallback: members[key]?.name ?? bans[key] ?? "")
+            }
+        }
+        return out
     }
 
     /// Einzelchats und Gruppen für die Chatliste: angeheftete zuerst, dann nach letzter Aktivität.
@@ -238,6 +252,8 @@ extension Messenger {
     func broadcastGroup(_ id: String, extraRecipients: [String] = [], imagesFor: [String] = [], imagesChanged: Bool = false) async {
         guard let g = store.group(id) else { return }
         let members = store.groupMembers(id)
+        // Niemand zu benachrichtigen (Gruppe nur mit sich selbst): nicht signieren – das geschieht, sobald jemand dazukommt.
+        guard members.contains(where: { $0.key != myKey }) || extraRecipients.contains(where: { $0 != myKey }) else { return }
         let base = signGroupState(g, groupUpdateOf(g, members: members, bans: store.groupBans(id)))
         let inviteKeys = Set(members.filter { $0.admin || $0.moderator }.map(\.key))
         let images = store.groupImages(id)
