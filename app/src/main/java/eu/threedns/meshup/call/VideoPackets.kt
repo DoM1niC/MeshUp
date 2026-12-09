@@ -260,6 +260,17 @@ class VideoReassembler(private val now: () -> Long = System::currentTimeMillis) 
         keyframeWanted = false
     }
 
+    /**
+     * Der Absender zählt wieder ab 0 (dem Gruppenanruf erneut beigetreten): Die bisherige Bildnummer gilt nicht mehr – sonst
+     * fiele alles Neue als „älter“ weg. Weiter mit dem nächsten Schlüsselbild.
+     */
+    fun restart() {
+        pending.clear()
+        lastSeq = -1
+        waitingForKeyframe = true
+        keyframeWanted = false
+    }
+
     /** Soll jetzt ein Schlüsselbild angefordert werden? Höchstens einmal pro Sekunde. */
     fun takeKeyframeRequest(): Boolean {
         if (!keyframeWanted) return false

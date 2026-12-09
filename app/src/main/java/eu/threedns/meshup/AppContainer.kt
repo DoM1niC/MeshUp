@@ -81,7 +81,7 @@ private const val NODES_ANNOUNCE_DELAY_MS = 10_000L
 
 /** Handgemachte Abhängigkeiten — überschaubar genug ohne DI-Framework. */
 class AppContainer(val app: Application) {
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + eu.threedns.meshup.util.BackgroundErrors)
 
     /** Versiegelt Schlüssel mit dem Android Keystore (auch für die Kontoübertragung). */
     val identityStore = IdentityStore(app)
@@ -105,6 +105,9 @@ class AppContainer(val app: Application) {
 
     val db: AppDatabase = AppDatabase.create(app)
     val settings = SettingsRepository(app, appScope)
+
+    /** Proxy für alles Ausgehende ins Internet (net.NetProxy) – je Gerät, vor dem ersten Verbindungsaufbau geladen. */
+    val proxy = eu.threedns.meshup.net.ProxySettings(app, appScope)
 
     /** Mehrgeräte: Namen und „zuletzt aktiv“ der eigenen Geräte (nur hier; die Liste nennt keine Namen). */
     val ownDeviceNotes = eu.threedns.meshup.devices.OwnDeviceNotes(settings)
@@ -189,7 +192,10 @@ class AppContainer(val app: Application) {
         activeConversation,
         interactive = { app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false },
         scope = appScope,
-    ) { chat, timeline -> repository.markRead(chat, timeline = timeline) }
+    ) { chat, timeline -> repository.markRead(chat, timeline = timeline) }.also { live ->
+        // Verpasster Anruf, während man den Chat unten vor sich hat: gleich gelesen wie eine Nachricht, die man mitliest.
+        repository.onUnreadCall = { chat -> if (live.arrival(chat) == eu.threedns.meshup.data.LiveRead.Arrival.READ) live.readSoon(chat) }
+    }
 
     /** Linkvorschauen, die beim Senden noch nicht fertig waren, hinterher nachreichen. */
     private val latePreviews = eu.threedns.meshup.data.LatePreviews(repository, settings, appScope)
@@ -198,6 +204,18 @@ class AppContainer(val app: Application) {
     val presence = AppPresence(settings, appScope)
     /** Status (Stories) von mir und meinen Kontakten. */
     val stories = StoryRepository(db, settings, identities, outbox, media, compressor, mediaPrep) { transfersRef }
+
+    /** Feed (docs/feeds.md): eigene Beiträge und die derer, denen ich folge. */
+    val feeds = eu.threedns.meshup.data.FeedRepository(
+        db, settings, identities, outbox, media, appScope, compressor, mediaPrep, { transfersRef },
+        ownList = { deviceLists.own?.signed },
+        isRevokedDevice = { deviceLists.isRevokedDevice(it) },
+        notify = { kind, actor, name, postAuthor, postId, text, others, itemId ->
+            // Auch an verbundene Computer (Stufe 63, DesktopFeeds.NOTICE) – unabhängig davon, ob das Handy selbst benachrichtigt.
+            desktop.feedNotice(kind, actor, name, postAuthor, postId, text, others, itemId)
+            notifier.notifyFeed(kind, actor, name, postAuthor, postId, text, others, itemId)
+        },
+    )
 
     /**
      * Mehrgeräte Phase 4: Zustand der eigenen Geräte abgleichen – Lesestand und Benachrichtigungen, Kontakte, Chats,
@@ -274,6 +292,19 @@ class AppContainer(val app: Application) {
         incoming.stickerSync = it
     }
 
+    /** Eigene Listen der Chatliste (data.ChatLists) – auf allen eigenen Handys und am Computer gleich. */
+    val chatLists = eu.threedns.meshup.data.ChatLists(db, outbox, deviceLists, settings).also { incoming.chatLists = it }
+
+    init {
+        incoming.feeds = feeds
+    }
+
+    /** MeshUp-Communitys ohne Server (docs/communities-meshup.md) – Ankündigungsgruppe, Gruppen, Einladen, Mehrgeräte. */
+    val meshCommunities = eu.threedns.meshup.data.MeshCommunities(db, repository, outbox, media, settings).also {
+        incoming.communities = it
+        repository.communities = it
+    }
+
     /**
      * Netze über eine Bridge (Plan „MeshUp-Bridges“): Kopplung, Logins, Netz-Chats. Unauffällig – ohne gekoppelte Bridge
      * zeigt die App davon nichts.
@@ -281,6 +312,17 @@ class AppContainer(val app: Application) {
     val networks = eu.threedns.meshup.networks.Networks(db, repository, outbox, notifier, settings, { engineRef }, liveRead, appScope, media, { transfers }, stories)
         // Status in beide Richtungen über eine Bridge (P6): eigene auch ins Netz, „gesehen“ für die von dort.
         .also { stories.net = it }
+
+    /**
+     * Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“): MeshUp-Einladungen und – über die Bridge
+     * (Bridge-Link 1.27) – Einladungen in Matrix-Spaces, oben im Reiter „Communitys“, als Benachrichtigung und am Computer.
+     */
+    val communityInvites = eu.threedns.meshup.data.CommunityInvites(db, repository, outbox, media, settings, meshCommunities, notifier).also {
+        incoming.invites = it
+        meshCommunities.invites = it
+        networks.invites = it
+        it.netAnswer = { row, accept -> networks.answerSpaceInvite(row, accept) }
+    }
 
     /** Kontaktliste des Netzes für „Senden an …“ und „Weiterleiten“ (zwischengespeichert). */
     val netContactBook = eu.threedns.meshup.networks.NetContactBook(networks, appScope)
@@ -314,6 +356,7 @@ class AppContainer(val app: Application) {
             { transfers },
             appScope,
             eu.threedns.meshup.storage.StorageCaches(app, db, { chatExporter }) { mediaPrep.busy },
+            { feeds },
         )
     }
 
@@ -377,6 +420,12 @@ class AppContainer(val app: Application) {
      * Postfach auf dem Mesh-Node: Umschläge an nicht erreichbare Kontakte beim Node ihres Geräts ablegen, die eigenen beim eigenen
      * abholen (mesh.Mailbox, relay/src/mailbox.js).
      */
+    /**
+     * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): Inhalte an mehrere Geräte einmal verschlüsselt im Speicher – die Mailbox legt
+     * sie für nicht verbundene Geräte gesammelt ab (mbox-fan).
+     */
+    private val fans = eu.threedns.meshup.mesh.FanStore()
+
     val mailbox = eu.threedns.meshup.mesh.Mailbox(
         engine,
         relay,
@@ -385,6 +434,8 @@ class AppContainer(val app: Application) {
         repository.peerNodes,
         app.getSharedPreferences(eu.threedns.meshup.mesh.Mailbox.PREFS, android.content.Context.MODE_PRIVATE),
         appScope,
+        fans = fans,
+        sealShared = { ref -> outbox.sealShared(ref) },
     )
 
     /** „Zuletzt online“ beim Schließen in die Postfächer der Kontakte der letzten Einzelchats (data.SeenNotes). */
@@ -480,12 +531,23 @@ class AppContainer(val app: Application) {
         eu.threedns.meshup.call.RepoCallDirectory(repository, settings, outbox, db.net(), networks),
         eu.threedns.meshup.call.AndroidCallPlatform(app, notifier, voicePlayer),
     ).also { calls ->
-        // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf.
-        updater.installBlocked = { calls.state.value != null }
+        // Ein automatisches Update beendet den Prozess: nie mitten in einem Anruf – und nie, solange ein eigener Notruf oder
+        // ein Live-Standort läuft (beide Dienste starten erst beim nächsten Öffnen der App wieder, die Empfänger sähen so lange
+        // nichts mehr) oder Dateien bzw. Videos vorbereitet, geladen oder geliefert werden.
+        updater.installBlocked = {
+            calls.state.value != null ||
+                eu.threedns.meshup.sos.SosService.running ||
+                eu.threedns.meshup.location.LiveLocationService.running ||
+                mediaPrep.busy ||
+                transfers.busy
+        }
     }
 
     /** Geplante Nachrichten (Senden zum Zeitpunkt per AlarmManager). */
-    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository, appScope)
+    val scheduler = eu.threedns.meshup.data.ScheduledMessages(app, db, repository, appScope).also {
+        // Geplante Feed-Beiträge hängen am selben Wecker (data.ScheduledExtra).
+        feeds.planner = it
+    }
 
     /** Ende eigener Umfragen: Endstand zum Ende der Laufzeit (Wecker wie bei den geplanten Nachrichten). */
     val pollEnds = eu.threedns.meshup.data.PollEnds(app, db, repository, appScope)
@@ -506,7 +568,7 @@ class AppContainer(val app: Application) {
 
     /** Warum eigene Nachrichten noch unterwegs sind (Uhr an der Nachricht, Nachrichteninfo, „In der Nähe“). */
     val delivery = eu.threedns.meshup.delivery.PendingDeliveries(internet, db, engine, deviceLists, push, relay, settings)
-    val desktop = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers)
+    val desktop: DesktopBridge = DesktopBridge(app, local.device, myKey, settings, repository, db, engine, myShortId, transfers, stories, calls, scheduler, sos, notifier, delivery, relay, netContactBook, stickers, chatLists, feeds)
     val controller = MeshController(this)
 
     init {
@@ -532,6 +594,8 @@ class AppContainer(val app: Application) {
         deviceLists.ownListGuard = handover::guard
         // Quittungs-Stand je Gegenstelle über Neustarts hinweg (MeshEngine.doneSyncFile) – vor dem ersten Verbinden.
         engine.doneSyncFile = media.stateFile("done-sync")
+        // Tarnabruf über den Mesh-Node: im Mobilfunk nur Kleines (mesh.CoverRules).
+        engine.metered = { eu.threedns.meshup.files.AutoDownload.metered(app) }
         val handoverChanged = runBlocking {
             // Pseudonyme und Gerätelisten (preload, im Hintergrund begonnen) vor dem ersten Verbindungsaufbau: Geräte zuordnen
             // können, das Hello nennt die eigene Liste, an Pseudonyme adressierte Umschläge werden geöffnet statt
@@ -579,6 +643,11 @@ class AppContainer(val app: Application) {
             repository.announceNodes(eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes))
         }
         outbox.mailboxHints = { contact -> mailbox.hintsFor(contact) }
+        // Sammel-Ablage: Outbox merkt sich gemeinsame Inhalte, die Engine schickt eben Abgelegtes nicht noch über einen Tunnel.
+        outbox.fans = fans
+        engine.deferRemote = { id -> fans.recentlyFanned(id) }
+        repository.hintedAdmins = { mailbox.hintedAdmins() }
+        repository.markHinted = { keys -> mailbox.markHinted(keys) }
         incoming.mailboxAcks = { acks -> engine.confirmAcks(acks) }
         mailbox.start()
         // Push ohne „Dauerhaft verbunden“ verteilt jetzt auch die Adresse: einmal das Profil neu, damit Kontakte sie bekommen.
@@ -593,6 +662,13 @@ class AppContainer(val app: Application) {
         appScope.launch {
             settings.settings.map { it.meshNodes }.distinctUntilChanged().drop(1)
                 .collect { engine.restartTransport(TransportKind.RELAY) }
+        }
+        // Proxy an, aus oder anders: Verbindungen zu den Nodes und die Tunnel darüber neu – nichts läuft am neuen Weg vorbei weiter.
+        appScope.launch {
+            eu.threedns.meshup.net.NetProxy.config.drop(1).collect {
+                engine.restartTransport(TransportKind.RELAY)
+                engine.disconnectKind(TransportKind.RELAY)
+            }
         }
         // Eigene Mesh-Nodes geändert (oder nach dem Update noch nie gemeldet): den Kontakten einen kleinen Hinweis schicken,
         // damit sie uns auch über die neuen erreichen (mesh.NodeHints). Nicht in den Start-Stau, und Neueres überholt Älteres.
@@ -637,6 +713,8 @@ class AppContainer(val app: Application) {
                     .collect { devices -> devices.forEach { handOverNetStories(it) } }
             }
         }
+        // Feed: gespeicherten Kontakten von selbst folgen (Einstellung „Kontakten automatisch folgen“).
+        appScope.launch { runCatching { feeds.autoFollow() }.onFailure { Log.w("MeshUp", "Automatisch folgen", it) } }
         // Blockieren und Freigeben – hier, am Computer oder auf einem anderen eigenen Gerät: Wer blockiert ist, sieht weder
         // Profilbild noch Info, Online-Status oder laufende Status (ChatRepository.onBlockChanged). Der erste Stand gilt als bekannt.
         appScope.launch {
@@ -648,6 +726,7 @@ class AppContainer(val app: Application) {
                 for (key in now - before) {
                     runCatching { repository.onBlockChanged(key, blocked = true) }.onFailure { Log.w("MeshUp", "Blockieren", it) }
                     if (local.isPrimary) runCatching { stories.withdrawFrom(key) }.onFailure { Log.w("MeshUp", "Status zurückziehen", it) }
+                    runCatching { feeds.onBlocked(key) }.onFailure { Log.w("MeshUp", "Feed nach dem Blockieren", it) }
                 }
                 for (key in before - now) runCatching { repository.onBlockChanged(key, blocked = false) }.onFailure { Log.w("MeshUp", "Freigeben", it) }
             }
@@ -681,6 +760,8 @@ class AppContainer(val app: Application) {
             delay(MAINTENANCE_DELAY_MS)
             // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), löschen.
             runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }
+            // Feed: fremde Beiträge, die länger als 90 Tage hier liegen.
+            runCatching { feeds.cleanup() }.onFailure { Log.w("MeshUp", "Aufräumen Feed", it) }
             // Lange Sprachnachrichten, deren Blöcke fertig wurden, während die App nicht lief.
             runCatching { repository.materializeVoices() }.onFailure { Log.w("MeshUp", "Sprachnachrichten", it) }
             // Kopien geplanter Fotos, Videos und Dateien, zu denen es keine geplante Nachricht mehr gibt (Chat gelöscht, beim
@@ -697,6 +778,8 @@ class AppContainer(val app: Application) {
                 runCatching { pollEnds.closeDue() }.onFailure { Log.w("MeshUp", "Umfragen beenden", it) }
                 // Eigene „Einmal ansehen“ (nach 14 Tagen) und verwaiste Dateien: einmal am Tag reicht.
                 daily(DAILY_VIEW_ONCE) { repository.sweepViewOnce() }
+                // Von einem Moderator aufgenommen und noch von keinem Admin bestätigt: einmal am Tag erneut nachfragen.
+                daily(DAILY_ADMISSIONS) { incoming.reaskAdmissions() }
                 daily(DAILY_STORAGE) {
                     janitor.sweep()
                     // Exporte, die nach einem Tag noch im Cache liegen, braucht niemand mehr (geteilt bzw. gespeichert ist längst).
@@ -756,6 +839,7 @@ class AppContainer(val app: Application) {
 
         /** Schlüssel der täglichen Wartung ([daily]). */
         const val DAILY_VIEW_ONCE = "view_once_sweep"
+        const val DAILY_ADMISSIONS = "admission_asks"
         const val DAILY_STORAGE = "storage_sweep"
     }
 

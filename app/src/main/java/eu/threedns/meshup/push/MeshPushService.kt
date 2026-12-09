@@ -14,21 +14,22 @@ import org.unifiedpush.android.connector.data.PushMessage
  */
 class MeshPushService : PushService() {
     private val main = Handler(Looper.getMainLooper())
-    private val push get() = (application as MeshUpApp).container.push
+    /** null, solange die App nicht läuft (eigene Identität unlesbar, MeshUpApp.identityProblem) – dann gibt es keinen Container. */
+    private val push get() = (application as MeshUpApp).takeIf { it.ready }?.container?.push
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        main.post { push.onNewEndpoint(endpoint.url) }
+        main.post { push?.onNewEndpoint(endpoint.url) }
     }
 
     override fun onMessage(message: PushMessage, instance: String) {
-        main.post { push.onMessage() }
+        main.post { push?.onMessage() }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
-        main.post { push.onRegistrationFailed(reason.name) }
+        main.post { push?.onRegistrationFailed(reason.name) }
     }
 
     override fun onUnregistered(instance: String) {
-        main.post { push.onUnregistered() }
+        main.post { push?.onUnregistered() }
     }
 }

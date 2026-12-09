@@ -357,7 +357,7 @@ internal fun GroupVideoScreen(
                             Icon(Icons.AutoMirrored.Filled.ScreenShare, stringResource(R.string.video_screen_sharing), tint = Color.White, modifier = Modifier.size(40.dp))
                         }
                         sender != null && cameraOn && s.phase != CallPhase.ENDED ->
-                            CameraTile(sender, s.frontCamera, profile, Modifier.fillMaxSize(), manager::onCameraError)
+                            CameraTile(sender, s.frontCamera, profile, s.zoom, Modifier.fillMaxSize(), manager::onZoomSteps, manager::onCameraError)
                         else -> null
                     }
                 }

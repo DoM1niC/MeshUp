@@ -62,6 +62,11 @@ data class NetCaps(
      * trotzdem Nachrichten mit Thread herein, zeigt die App sie als Thread (die Daten gewinnen).
      */
     val thread: Boolean = false,
+    /**
+     * Entsperren geht nicht über die Bridge („no_unblock“ der RoomFeatures, Bridge-Link 1.21 block.v1): Die App bietet in
+     * diesem Einzelchat kein „Entsperren“ an. Ohne Angabe geht es.
+     */
+    val noUnblock: Boolean = false,
 ) {
     fun canEdit(sentAt: Long, now: Long = System.currentTimeMillis()): Boolean = editBlock(sentAt, now) == null
 
@@ -172,6 +177,7 @@ data class NetCaps(
                 files = fileTypes(o["file"] as? JsonObject),
                 memberActions = memberActions(o["member_actions"] as? JsonObject),
                 thread = o.level("thread") ?: false,
+                noUnblock = o.bool("no_unblock") ?: o.level("no_unblock") ?: false,
             )
         }
 
@@ -225,6 +231,27 @@ data class NetCaps(
          */
         fun played(networkCaps: String?): Boolean = flag(networkCaps, "played") ?: false
 
+        /**
+         * Lassen sich Kontakte im Netz blockieren (NetNetwork.caps „block“, Bridge-Link 1.21 block.v1 – WhatsApp, Signal,
+         * Telegram, LinkedIn)? Ohne Angabe nicht.
+         */
+        fun block(networkCaps: String?): Boolean = flag(networkCaps, "block") ?: false
+
+        /** Beim Blockieren auch als Spam melden (NetNetwork.caps „blockSpam“; WhatsApp nicht)? Ohne Angabe nicht. */
+        fun blockSpam(networkCaps: String?): Boolean = flag(networkCaps, "blockSpam") ?: false
+
+        /**
+         * Findet die Nutzersuche der Bridge mehr als die Kontaktliste (NetNetwork.caps „search“, Bridge-Link 1.21 search.v1 –
+         * Telegram, LinkedIn, Discord)? Ohne Angabe nicht.
+         */
+        fun search(networkCaps: String?): Boolean = flag(networkCaps, "search") ?: false
+
+        /**
+         * Holt die App die Ergebnisse von Netz-Umfragen über die Bridge (NetNetwork.caps „pollResults“, Bridge-Link 1.21 –
+         * Telegram, wo Stimmen nicht einzeln kommen)? Ohne Angabe nicht.
+         */
+        fun pollResults(networkCaps: String?): Boolean = flag(networkCaps, "pollResults") ?: false
+
         /** Tauscht das Netz den Online-Status aus (NetNetwork.caps „presence“)? Ohne Angabe gilt presence.v1 der Bridge. */
         fun presence(networkCaps: String?): Boolean = flag(networkCaps, "presence") ?: true
 
@@ -242,6 +269,10 @@ data class NetCaps(
          * Kennung geht unverändert an create_dm. Ohne Angabe nicht – bisher kannte kein Netz das.
          */
         fun lookupId(networkCaps: String?): Boolean = flag(networkCaps, "lookupId") ?: false
+
+        /** Liste von Texten aus NetNetwork.caps (etwa „inviteLinks“, Bridge-Link 1.28); leer = fehlt bzw. keine Liste. */
+        fun stringList(networkCaps: String?, key: String): List<String> =
+            (obj(networkCaps)?.get(key) as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
 
         /** Beispiel für die Kennung im Netz (NetNetwork.caps „idHint“, etwa „@name:server“); null = keins. */
         fun idHint(networkCaps: String?): String? = obj(networkCaps)?.let { (it["idHint"] as? JsonPrimitive)?.contentOrNull }?.takeIf { it.isNotBlank() }

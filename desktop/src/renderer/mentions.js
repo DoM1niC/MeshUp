@@ -52,6 +52,19 @@
   }
 
   /**
+   * Senden gescheitert: der Text zurück ins Feld. Steht dort inzwischen Neues (bis das Handy als „antwortet nicht“ gilt,
+   * vergehen 20 s), kommt der gescheiterte Text davor in eine eigene Zeile – vorher ersetzte er, was man gerade schrieb.
+   * Die Erwähnungen beider Teile rücken mit. → {text, mentions}.
+   */
+  function restored(failed, failedMentions, current, currentMentions) {
+    const now = String(current ?? '');
+    if (!now.trim() || now === failed) return { text: failed, mentions: clean(failedMentions || [], failed) };
+    const text = `${failed}\n${now}`;
+    const shift = failed.length + 1;
+    return { text, mentions: clean([...(failedMentions || []), ...(currentMentions || []).map((m) => ({ ...m, start: m.start + shift }))], text) };
+  }
+
+  /**
    * Bildunterschrift eines Teils für „sendMedia“ (Stufe 29, wie Mentions.caption in der App): Leerraum außen weg, die Bereiche
    * rücken mit. → {caption} bzw. {caption, mentions}, wenn welche bleiben; mentions null = keine schicken (Einzelchat, Status,
    * älteres Handy).
@@ -211,5 +224,5 @@
     return others.length && match(allLabel, q) != null ? [{ person: null }, ...list] : list;
   }
 
-  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
+  return { MAX, MAX_ID, MAX_QUERY, ALL, clean, trimmed, restored, captionFields, edit, query, label, insert, display, fold, match, isMe, suggestions };
 });

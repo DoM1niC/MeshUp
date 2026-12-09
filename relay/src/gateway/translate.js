@@ -61,6 +61,12 @@
  * 0 normal, 1 Serifen, 2 Schreibschrift), Bild inline bzw. als Datei-Angebot, Video als Datei-Angebot. Die Laufzeit gilt
  * ab NetEvent.at (Zeit des Netzes); expiresInMs ist immer die volle Laufzeit eines Status.
  *
+ * Einladungen in Gruppen (Bridge-Link 1.28, groupinvite.v1): NetContent.groupInvite → Payload.Message.groupInvite (GroupInviteInfo:
+ * jid, code, expiresAt, name, inviter, parent, caption, thumbnail) – die App zeigt eine Karte mit „Beitreten“ (net-cmd
+ * join_invite), text bleibt der Hinweis des Connectors für ältere Apps. Das Vorschaubild holt gateway.js wie das einer
+ * Linkvorschau (previewSource), auch im Verlauf. Einmal-Ansichten, die nur am Handy aufgehen (viewonceunavailable.v1), sind ein
+ * notice mit kind view_once_unavailable – sie gehen unverändert als NetNotice an die Geräte.
+ *
  * Linkvorschau an Text-Status (Bridge-Link 1.10, statuspreview.v1): NetContent.preview im Status-Chat ⇄ Payload.Story.link,
  * dieselben Felder und Regeln wie an Nachrichten (preview.v1), nur an Text-Status – nicht an Fotos und Videos. Das
  * Vorschaubild holt bzw. lädt gateway.js wie bei Nachrichten.
@@ -565,6 +571,34 @@ function linkInfo(pv, image = null) {
   return info;
 }
 
+/** Längen in GroupInviteInfo (Bridge-Link 1.28): Kennungen bzw. Code, Name, Bildunterschrift. */
+const INVITE_MAX_ID = 200;
+const INVITE_MAX_NAME = 200;
+const INVITE_MAX_CAPTION = 4000;
+
+/**
+ * Einladung in eine Gruppe (NetContent.groupInvite, Bridge-Link 1.28 groupinvite.v1) → GroupInviteInfo der App; image = Bytes des
+ * Vorschaubilds der Gruppe oder null. null, wenn jid oder code fehlen bzw. unbrauchbar sind – dann bleibt der Text.
+ */
+function groupInviteInfo(gi, image = null) {
+  if (!gi || typeof gi !== 'object') return null;
+  const id = (v) => (typeof v === 'string' && v.trim() && v.length <= INVITE_MAX_ID && !/\s/.test(v) ? v : null);
+  const jid = id(gi.jid);
+  const code = id(gi.code);
+  if (!jid || !code) return null;
+  const info = { jid, code };
+  if (Number.isSafeInteger(gi.expiresAt) && gi.expiresAt > 0) info.expiresAt = gi.expiresAt;
+  const name = clip(gi.name, INVITE_MAX_NAME);
+  if (name) info.name = name;
+  const inviter = id(gi.inviter);
+  if (inviter) info.inviter = inviter;
+  if (gi.parent === true) info.parent = true;
+  const caption = typeof gi.caption === 'string' ? gi.caption.trim().slice(0, INVITE_MAX_CAPTION) : '';
+  if (caption) info.caption = caption;
+  if (image && image.length) info.thumbnail = Buffer.from(image);
+  return info;
+}
+
 /**
  * LinkPreviewInfo einer Nachricht aus MeshUp → NetPreview für die Bridge; imageUri = das schon hochgeladene Vorschaubild
  * (media.put) oder null. null, wenn der Link nicht im Text steht (die App schreibt „3dns.eu“ als „https://3dns.eu“) oder
@@ -622,6 +656,7 @@ function describeContent(c, fromMe = false, network = '') {
     case 'msg':
       return messageText(c) || '(leer)';
     case 'notice':
+      if (c.kind === 'view_once_unavailable') return fromMe ? '① Einmal-Ansicht von einem anderen Gerät gesendet' : '① Einmal-Ansicht – nur am Handy zu öffnen';
       return c.kind === 'call' ? `☎ ${c.text || 'Anruf'} – in der App des Netzes annehmen` : c.text || '(Hinweis)';
     case 'story':
       return `Status: ${messageText(c) || '(Status)'}`;
@@ -638,6 +673,18 @@ function describeContent(c, fromMe = false, network = '') {
     default:
       return '(nicht unterstützter Inhalt)';
   }
+}
+
+/**
+ * Medienfelder einer Bearbeitung mit neuem Medium (editmedia.v1): Foto in der Nachricht (image, imageWidth, imageHeight) bzw.
+ * Datei-Angebot (file, bei GIF als Video mit gif) aus den vorbereiteten Feldern; {} ohne. Sticker, Sprachnachrichten und
+ * Einmal-Ansicht ersetzt eine Bearbeitung nicht (die App könnte sie nicht umstellen).
+ */
+function editMediaFields(c, prepared) {
+  if (!prepared || !c.media || c.sticker || c.viewOnce) return {};
+  if (prepared.image) return { image: prepared.image, imageWidth: prepared.imageWidth || 0, imageHeight: prepared.imageHeight || 0 };
+  if (!prepared.file || prepared.audio) return {};
+  return { file: c.media.gif && c.media.kind === 'video' ? { ...prepared.file, gif: true } : prepared.file };
 }
 
 /** NetLocation → LocationInfo der App (Name, Adresse, Genauigkeit; Live = nur die Startposition, Rest im Netz). */
@@ -665,6 +712,9 @@ function contentToPayload(ev, prepared = null, opts = {}) {
   const c = ev.inner || { type: 'unsupported' };
   switch (c.type) {
     case 'msg': {
+      // Einmal-Ansicht (viewonce.v1): das Medium in viewOnce wie in MeshUp-Chats – siehe viewOncePayload.
+      const once = c.viewOnce ? viewOncePayload(ev, c, prepared, opts) : null;
+      if (once) return { inner: once, notice: null };
       // Standort, Umfrage und Karten tragen ihre Daten in eigenen Feldern; der Text bleibt dann, was er ist (bei Karten
       // die lesbare Fassung für Apps ohne Karten). Sonst stünde der Standort als Text da, und die App zeigte eine Textblase.
       const own = !!(c.location || c.poll || c.vcard || c.ics);
@@ -688,6 +738,12 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       if (c.preview && !own && !c.media && msg.text) {
         const link = linkInfo(c.preview, opts.previewImage);
         if (link) msg.link = link;
+      }
+      // Einladung in eine Gruppe (groupinvite.v1): Karte in der App; text bleibt der Hinweis für ältere Apps. Das Bild kommt wie
+      // das einer Linkvorschau (gateway.js previewSource) – eine Einladung hat keine.
+      if (c.groupInvite && !own && !c.media) {
+        const invite = groupInviteInfo(c.groupInvite, c.preview ? null : opts.previewImage);
+        if (invite) msg.groupInvite = invite;
       }
       // Sticker: Angaben am Medium (Bild bzw. Datei-Angebot) – vom Gateway (mit id, wenn es das Medium hat), beim Echo einer
       // eigenen Sendung so, wie das Gerät sie schickte. Ohne Text; nur Lottie trägt „Sticker“ für ältere Apps.
@@ -731,6 +787,10 @@ function contentToPayload(ev, prepared = null, opts = {}) {
       if (mentions.length) edit.mentions = mentions;
       const emojis = customEmojis(c.emojiSpans, edit.text, opts.emojiImages);
       if (emojis.length) edit.emojis = emojis;
+      // editmedia.v1 (Bridge-Link 1.22): neues Medium der Nachricht – vorbereitet wie an msg (gateway.js mediaPlan nimmt es nur von
+      // einer Bridge, die das Feature nennt). Konnte es nicht vorbereitet werden, bleibt es eine Bearbeitung des Texts.
+      Object.assign(edit, editMediaFields(c, prepared));
+      if (c.hideEdited) edit.hideEdited = true;
       return { inner: edit, notice: null };
     }
     case 'delete':
@@ -804,10 +864,95 @@ class Unsupported extends Error {
   }
 }
 
-/** Trägt die Nachricht (bzw. der Status) ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? */
+/**
+ * Trägt die Nachricht (bzw. der Status) ein Medium, das erst hochgeladen werden muss (Bild, Sprachnachricht, Datei)? Bei
+ * „Einmal ansehen“ (viewoncesend.v1) steckt es in viewOnce.
+ */
 function hasMedia(p) {
   if (p.$type === 'story') return !!(p.image || p.file);
-  return p.$type === 'msg' && !!(p.image || p.audio || p.file);
+  const m = viewOnceSource(p);
+  return p.$type === 'msg' && !!(m.image || m.audio || m.file);
+}
+
+/** „Einmal ansehen“ beim Senden (viewoncesend.v1): Arten, wenn networks[].caps.viewOnceKinds fehlt. */
+const VIEW_ONCE_KINDS_DEFAULT = ['image', 'video'];
+const VIEW_ONCE_ONLY = 'Als „Einmal ansehen“ gehen nur Fotos, Videos und Sprachnachrichten';
+const VIEW_ONCE_KIND_MISSING = {
+  image: (net) => `Fotos zum einmaligen Ansehen gibt es bei ${net} nicht`,
+  video: (net) => `Videos zum einmaligen Ansehen gibt es bei ${net} nicht`,
+  voice: (net) => `Sprachnachrichten zum einmaligen Anhören gibt es bei ${net} nicht`,
+};
+
+/**
+ * Art einer Einmal-Ansicht aus MeshUp (Payload.Message.viewOnce, ViewOnceMedia) für das Senden in Netz-Chats
+ * (viewoncesend.v1, wie networks[].caps.viewOnceKinds): 'image' – Foto inline bzw. Angebot mit image/… (kein GIF), 'video' –
+ * Angebot mit video/…, 'voice' – Sprachnachricht inline bzw. Angebot mit audio/… und audioDurationMs. null = keine sendbare.
+ */
+function viewOnceKind(p) {
+  const vo = p?.$type === 'msg' ? p.viewOnce : null;
+  if (!vo || p.sticker) return null;
+  if (vo.image?.length) return 'image';
+  if (vo.audio?.length) return 'voice';
+  if (!vo.file) return null;
+  const mime = baseMime(vo.file.mime);
+  if (mime === 'image/gif' || vo.file.gif) return null;
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/') && (vo.audioDurationMs || p.audioDurationMs) > 0) return 'voice';
+  return null;
+}
+
+/**
+ * Die Medienfelder einer Einmal-Ansicht so, wie das Gateway sie an einer gewöhnlichen Nachricht kennt (image, imageWidth,
+ * imageHeight, audio, audioDurationMs, file) – die App legt das Medium nur in viewOnce, oben bleibt alles leer; ohne Text,
+ * Wellenform und Vorschaubild. Ohne viewOnce: p selbst.
+ */
+function viewOnceSource(p) {
+  const vo = p?.$type === 'msg' ? p.viewOnce : null;
+  if (!vo) return p;
+  return {
+    ...p,
+    text: null,
+    image: vo.image?.length ? vo.image : null,
+    imageWidth: vo.width || 0,
+    imageHeight: vo.height || 0,
+    audio: vo.audio?.length ? vo.audio : null,
+    audioDurationMs: vo.audioDurationMs || p.audioDurationMs || 0,
+    waveform: null,
+    file: vo.file ? { ...vo.file, thumbnail: null } : null,
+  };
+}
+
+/**
+ * Warum eine Einmal-Ansicht nicht in diesen Netz-Chat geht (viewoncesend.v1) – deutsch für NetAck – oder null. bridge: Die
+ * Bridge des Chats nennt viewoncesend.v1; caps: networks[].caps ihres Netzes (viewOnceSend, viewOnceKinds); chat: NetChat aus
+ * dem Spiegel (Status-Chat bzw. caps.viewOnceSend: false = nicht in diesem Chat); title: „die Bridge für …“; network: Name des
+ * Netzes.
+ */
+function viewOnceSendProblem(p, { bridge = false, caps = null, chat = null, title = 'die Bridge', network = 'diesem Netz' } = {}) {
+  if (!bridge) return `„Einmal ansehen“ kann ${title} nicht senden`;
+  if (caps?.viewOnceSend !== true) return `„Einmal ansehen“ gibt es bei ${network} nicht`;
+  if (chat?.kind === 'status' || chat?.caps?.viewOnceSend === false) return '„Einmal ansehen“ geht in diesem Chat nicht';
+  const kind = viewOnceKind(p);
+  if (!kind) return VIEW_ONCE_ONLY;
+  const kinds = Array.isArray(caps.viewOnceKinds) ? caps.viewOnceKinds : VIEW_ONCE_KINDS_DEFAULT;
+  return kinds.includes(kind) ? null : VIEW_ONCE_KIND_MISSING[kind](network);
+}
+
+/**
+ * Einmal-Ansicht aus MeshUp → NetContent (viewoncesend.v1): das hochgeladene Medium mit viewOnce: true – ohne Text (eine
+ * Bildunterschrift zeigen WhatsApp und Signal bei Einmal-Ansichten nicht), mit Antwort, Thread und Timer. Die Bridge macht
+ * daraus „einmal“ ({count: 1}); was ins Netz ging, zeigt ihr Echo. Nur ein Foto, Video (kein GIF) bzw. eine Sprachnachricht.
+ */
+function viewOnceToContent(p, uploaded, opts = {}) {
+  if (!uploaded) throw new Unsupported('Medium nicht hochgeladen');
+  const media = stripEmpty(uploaded);
+  const fits = ((media.kind === 'image' || media.kind === 'video') && !media.gif) || (media.kind === 'audio' && !!media.voice);
+  if (!fits) throw new Unsupported(VIEW_ONCE_ONLY);
+  const c = { type: 'msg', media, viewOnce: true };
+  replyContent(c, p, opts);
+  if (p.expiresInMs) c.expiresInMs = p.expiresInMs;
+  return c;
 }
 
 /**
@@ -858,12 +1003,18 @@ const POLL_MAX_OPTION = 100;
  * opts.title = wie die Bridge in Fehlern heißt („Bridge für Snapchat“). Umfragen und Stimmen gehen erst seit rich.v1 – mit
  * opts.rich === false (die Bridge hat es nicht genannt) nicht; ohne Angabe wie früher. opts.thread = die Bridge kann
  * thread.v1: Nachrichten im Thread tragen dann thread und replyFallback, sonst nur replyTo (die Rückfall-Antwort).
+ * opts.viewOnceSend = die Bridge kann viewoncesend.v1: eine Einmal-Ansicht wird NetContent mit viewOnce (viewOnceToContent),
+ * sonst Unsupported wie vor Bridge-Link 1.24.
  */
 function payloadToContent(p, uploaded = null, opts = {}) {
   const bridge = opts.title || 'diese Bridge';
   switch (p.$type) {
     case 'msg': {
-      if (p.viewOnce) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // „Einmal ansehen“ erst mit viewoncesend.v1 (opts.viewOnceSend, Bridge-Link 1.24) – siehe viewOnceToContent.
+      if (p.viewOnce) {
+        if (!opts.viewOnceSend) throw new Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+        return viewOnceToContent(p, uploaded, opts);
+      }
       if (lottieSticker(p)) throw new Unsupported(LOTTIE_UNSUPPORTED);
       if (hasMedia(p) && !uploaded) throw new Unsupported('Medium nicht hochgeladen');
       if (p.location?.liveUntil > 0) throw new Unsupported('Live-Standort teilen geht in Netz-Chats nicht – nur der aktuelle Standort');
@@ -1016,6 +1167,51 @@ function netChat(c) {
       : null,
     // Seit Bridge-Link 1.14: Zahl aller Mitglieder (große Gruppen kommen mit gekürzter Liste); 0 = keine Angabe.
     memberCount: memberCount(c.memberCount),
+    // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert; fehlt = nicht blockiert bzw. unbekannt.
+    blocked: c.blocked === true,
+    // Seit Bridge-Link 1.23 (community.v1, docs/communities.md): nur Admins senden, Info nur für Admins, Ankündigungsgruppe
+    // der Community (parent), ich bin Admin – je fehlt = false (die Bridge schickt sie nur an ein Gateway mit community.v1).
+    announce: c.announce === true,
+    locked: c.locked === true,
+    defaultSub: c.defaultSub === true,
+    selfAdmin: c.selfAdmin === true,
+    // Seit Bridge-Link 1.25 (readonly.v1, docs/netze.md): Darf das eigene Konto hier nicht schreiben? true bzw. false; fehlt =
+    // unbekannt (null – die App bleibt dann bei announce/selfAdmin). Nur bei readOnly true wegen der Stufen: sendRole (admin,
+    // moderator) und – nur bei Netzen mit echten Stufen (Matrix) – sendLevel und ownLevel, nur zusammen.
+    readOnly: typeof c.readOnly === 'boolean' ? c.readOnly : null,
+    ...readOnlyDetail(c),
+    // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – der Chat ist eine Anfrage, keine
+    // Community. Nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES (gateway.js); fehlt = kein Einladungs-Chat.
+    invite: inviteOf(c),
+    // Seit Bridge-Link 1.28 (threadreplies.v1, docs/netze.md): in Threads darf ich trotz readOnly antworten (Kommentare in der
+    // Ankündigungsgruppe einer WhatsApp-Community) – nur zusammen mit readOnly true.
+    threadReplies: c.threadReplies === true && c.readOnly === true,
+  };
+}
+
+/** Einladung eines net.chat (Bridge-Link 1.27) für Payload.NetInvite – Unbrauchbares fällt weg; null = keine. */
+function inviteOf(c) {
+  const i = c.invite;
+  if (!i || typeof i !== 'object' || c.kind !== 'space') return null;
+  const at = Number.isInteger(i.at) && i.at > 0 ? i.at : 0;
+  return {
+    by: typeof i.by === 'string' && i.by ? i.by : null,
+    byName: typeof i.byName === 'string' && i.byName.trim() ? i.byName.trim().slice(0, 100) : null,
+    at,
+  };
+}
+
+/** Rolle und Stufen zu readOnly (Bridge-Link 1.25) – nur bei readOnly true, Unbrauchbares fällt weg. */
+function readOnlyDetail(c) {
+  const ro = c.readOnly === true;
+  const level = (n) => (Number.isInteger(n) && Math.abs(n) <= 2 ** 31 - 1 ? n : null);
+  const send = ro ? level(c.sendLevel) : null;
+  const own = ro ? level(c.ownLevel) : null;
+  const both = send !== null && own !== null;
+  return {
+    sendRole: ro && (c.sendRole === 'admin' || c.sendRole === 'moderator') ? c.sendRole : null,
+    sendLevel: both ? send : null,
+    ownLevel: both ? own : null,
   };
 }
 
@@ -1146,6 +1342,92 @@ function netLoginStep(l) {
   };
 }
 
+// ------------------------------------------------------------------ Bridge-Link 1.21: Einmal-Ansicht und Umfrageergebnisse
+
+/**
+ * Hinweis für ältere Apps, die „Einmal ansehen“ in Netz-Chats nicht kennen (steht dort als Text, wie vo_fallback_* der App
+ * bei MeshUp-Kontakten) – sie bekommen das Medium nie zu sehen.
+ */
+const VIEW_ONCE_FALLBACK = {
+  photo: '📷 Foto zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.',
+  video: '🎬 Video zum einmaligen Ansehen – zum Öffnen MeshUp aktualisieren.',
+  voice: '🎤 Sprachnachricht zum einmaligen Anhören – zum Öffnen MeshUp aktualisieren.',
+};
+/** viewLimit: höchstens so oft bzw. so lange (sonst unbrauchbar und weggelassen). */
+const VIEW_LIMIT_MAX_COUNT = 1000;
+const VIEW_LIMIT_MAX_MS = 7 * 24 * 3600 * 1000;
+
+/** NetContent.viewLimit {count?, timeMs?} → Felder von ViewOnceMedia (limitCount, limitMs); Unbrauchbares fällt weg. */
+function viewLimitInfo(l) {
+  if (!l || typeof l !== 'object') return {};
+  const out = {};
+  const count = Number(l.count);
+  if (Number.isInteger(count) && count >= 1 && count <= VIEW_LIMIT_MAX_COUNT) out.limitCount = count;
+  const ms = Number(l.timeMs);
+  if (Number.isInteger(ms) && ms >= 1 && ms <= VIEW_LIMIT_MAX_MS) out.limitMs = ms;
+  return out;
+}
+
+/**
+ * Einmal-Ansicht aus dem Netz (NetContent.viewOnce – WhatsApp, seit Bridge-Link 1.21 viewonce.v1 auch Signal und Telegram)
+ * → Payload.Message mit dem vorbereiteten Medium in viewOnce (ViewOnceMedia), wie die App sie von MeshUp-Kontakten kennt:
+ * im Text nur der Hinweis für ältere Apps, ohne Bildunterschrift (die Bridge schickt keinen englischen Hinweistext mehr),
+ * Vorschaubild, Linkvorschau, Album, Sticker und Erwähnungen. Ein großes Foto kommt als Datei-Angebot mit image/…; Videos
+ * immer so; Sprachnachrichten inline bzw. als Angebot mit audioDurationMs. viewLimit (wie oft bzw. wie lange nach dem
+ * Öffnen) geht als limitCount/limitMs mit – nur zur Anzeige. null, wenn kein Medium vorbereitet ist (dann bleibt die
+ * Beschreibung „📷 Bild (einmal ansehen)“) oder es ein Sticker ist.
+ */
+function viewOncePayload(ev, c, prepared, opts = {}) {
+  if (!prepared || isSticker(c) || c.poll || c.location) return null;
+  const { image, imageWidth, imageHeight, audio, audioDurationMs, file } = prepared;
+  let media;
+  let kind;
+  if (image) {
+    media = { image, width: imageWidth || 0, height: imageHeight || 0 };
+    kind = 'photo';
+  } else if (audio) {
+    media = { audio, audioDurationMs: audioDurationMs || 0 };
+    kind = 'voice';
+  } else if (file) {
+    // Kein Vorschaubild: Es bliebe bei den Geräten als dauerhafte Vorschau stehen.
+    media = { file: { ...file, thumbnail: null }, ...(audioDurationMs ? { audioDurationMs } : {}) };
+    kind = /^image\//i.test(String(file.mime || '')) ? 'photo' : c.media?.kind === 'audio' ? 'voice' : 'video';
+  } else {
+    return null;
+  }
+  const msg = { $type: 'msg', id: ev.eventId, sentAt: ev.at, text: VIEW_ONCE_FALLBACK[kind], viewOnce: { ...media, ...viewLimitInfo(c.viewLimit) } };
+  if (c.replyTo) msg.replyTo = c.replyTo;
+  if (opts.thread) threadFields(msg, c);
+  if (c.expiresInMs) msg.expiresInMs = c.expiresInMs;
+  return msg;
+}
+
+/** Antworten eines Umfrageergebnisses höchstens (Telegram: 12). */
+const POLL_RESULTS_MAX = 32;
+
+const voterCount = (n) => {
+  const v = Number(n);
+  return Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), Number.MAX_SAFE_INTEGER) : 0;
+};
+
+/**
+ * Ergebnis von net.cmd poll_results (pollresults.v1) für die Geräte: {closed, totalVoters, answers [{id, index, voters,
+ * chosen}]}. id ist die Options-ID des Netzes (wie NetContent.poll.options[].id), index die Stelle der Antwort in
+ * Payload.Message.poll.options – über die gemerkten Options-IDs der Umfrage (ids, Gateway.pollIds); unbekannt -1, dann ordnet
+ * die App nach der Reihenfolge. Unbrauchbare Einträge fallen weg, Zahlen sind ganz und nie negativ.
+ */
+function pollResults(data, ids = null) {
+  const src = data && typeof data === 'object' ? data : {};
+  const answers = (Array.isArray(src.answers) ? src.answers : [])
+    .filter((a) => a && typeof a === 'object' && (typeof a.id === 'string' || typeof a.id === 'number'))
+    .slice(0, POLL_RESULTS_MAX)
+    .map((a) => {
+      const id = String(a.id);
+      return { id, index: Array.isArray(ids) ? ids.indexOf(id) : -1, voters: voterCount(a.voters), chosen: a.chosen === true };
+    });
+  return { closed: src.closed === true, totalVoters: voterCount(src.totalVoters), answers };
+}
+
 module.exports = {
   netPresence,
   isSticker,
@@ -1169,11 +1451,19 @@ module.exports = {
   describeContent,
   describeMedia,
   messageText,
+  viewOncePayload,
+  viewLimitInfo,
+  VIEW_ONCE_FALLBACK,
+  viewOnceKind,
+  viewOnceSource,
+  viewOnceSendProblem,
+  viewOnceToContent,
   cardText,
   vcardNames,
   icsSummary,
   locationInfo,
   linkInfo,
+  groupInviteInfo,
   previewContent,
   albumInfo,
   ALBUM_MAX,
@@ -1185,6 +1475,7 @@ module.exports = {
   callText,
   POLL_MAX_OPTIONS,
   POLL_MAX_OPTION,
+  pollResults,
   contentToPayload,
   payloadToContent,
   hasMedia,

@@ -176,8 +176,9 @@ class LocationRequestShareReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val request = intent.getStringExtra(EXTRA_REQUEST) ?: return
         val duration = intent.getLongExtra(EXTRA_DURATION, LocationRequests.DEFAULT_DURATION)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val container = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container ?: return
         if (LiveLocationService.shareForRequest(context, request, duration)) return
-        val container = (context.applicationContext as MeshUpApp).container
         val pending = goAsync()
         container.appScope.launch {
             try {

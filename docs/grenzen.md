@@ -62,6 +62,11 @@ zurück zur [README](../README.md).
   stark wie gewählt: Ein kurzer Code ließe sich aus dem Hash auf einem gerooteten Handy durchprobieren
   – deshalb bleibt er auf dem Gerät und kommt nicht ins Backup. Auf einem weiteren eigenen Handy ist
   ein gesperrter Chat gesperrt, aber erst ausgeblendet, wenn man dort einen Code festlegt.
+- **Anonyme Gruppen im Mobilfunk:** Damit ein Mesh-Node-Gegenüber nicht sieht, welche Pseudonyme zu einem Gerät gehören, holt es
+  über den Node alles, was an Pseudonyme geht – im Mobilfunk aber nur Kleines (bis 16 KB) und höchstens 4 MB fremde Daten am Tag
+  (WLAN: 64 MB). Fotos und Sprachnachrichten in anonymen Gruppen kommen deshalb im Mobilfunk erst im WLAN oder in der Nähe an.
+- **Reaktionen in Ankündigungsgruppen:** Mitglieder sehen die Reaktionen und Stimmen der anderen als Zähler ohne Namen, mit
+  bis zu einer Minute Verzögerung (der Verfasser sammelt sie); Admins sehen sie wie bisher mit Namen.
 - **Anonymität:** In anonymen Gruppen sind große Dateien deaktiviert (die Blöcke liefen
   über Verbindungen mit der Hauptidentität). Geräte in direkter Funkreichweite sehen den
   Profilnamen aus dem Verbindungsaufbau.
@@ -77,6 +82,15 @@ zurück zur [README](../README.md).
 - **Vorwärtsgeheimnis:** Umschläge nutzen pro Nachricht einen neuen ephemeren Schlüssel,
   aber keinen Double Ratchet; wird ein privater Schlüssel kompromittiert, sind
   mitgeschnittene Umschläge an ihn lesbar.
+- **MeshUp-Communitys:** höchstens 256 Mitglieder in der Ankündigungsgruppe und 50 Gruppen je Community – jede Ankündigung
+  geht einzeln verschlüsselt an jedes Mitglied. Ohne Server prüft jedes Gerät nur, was es selbst weiß: Ein Gruppen-Admin, der
+  die Community nicht kennt, lehnt Beitritte über sie ab; Namen und Mitgliederzahlen nicht beigetretener Gruppen sind so alt
+  wie der letzte Stand der Community, ihre Bilder gibt es nur als kleines Vorschaubild, wenn ein Admin der Community das Bild
+  kennt (seit DB 55). Ältere Versionen sehen Ankündigungen und Gruppen als gewöhnliche Gruppen (dort können sie in den
+  Ankündigungen schreiben – neuere verwerfen das), Community-Links öffnen sie nicht. Anonym einer Community beitreten geht
+  nicht. Löschen (seit DB 55) ist endgültig und braucht keine Zustimmung der übrigen Admins; ältere Versionen sehen eine
+  gelöschte Community ohne Gruppen weiter.
+  Einzelheiten: [MeshUp-Communitys](communities-meshup.md#grenzen)
 - **Gruppenstand:** Neue Gruppen haben eine ID, die ihren Gründer bindet; jeden Stand signiert
   ein Admin, und Ernennungen belegen bis zum Gründer, dass er Admin ist (siehe
   [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Ein Mitglied ohne Admin-Rechte kann

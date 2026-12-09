@@ -42,8 +42,22 @@ test('Farben wie die App (Theme.kt): Flächen, Blasen und Akzent', () => {
   assert.equal(light.get('--accent'), '#0078d4');
   assert.equal(dark.get('--accent'), '#4da6ff');
   assert.equal(dark.get('--panel'), '#0b141a', 'surface');
-  assert.equal(dark.get('--bubble-in'), '#23282b');
-  assert.equal(dark.get('--input'), '#1f2629', 'inputBar');
-  assert.equal(dark.get('--fab'), '#f0f2f5', 'dunkel: Senden-Knopf fast weiß');
-  assert.equal(light.get('--bubble-out'), '#d9ebff');
+  assert.equal(dark.get('--fab'), '#f0f2f5', 'dunkel: Knopf „Neuer Chat“ fast weiß');
+});
+
+// Chat im Stil der App (M3 Expressive, lightChatColors/darkChatColors mit dem 3DNS-Blau, lerp in Oklab gerechnet): Grund mit
+// einem Hauch Akzent, eingehende Blasen tonal, eigene im Akzent-Container, Eingabefeld und Datum wie die eingehende Blase.
+test('Chatfarben wie die App (M3 Expressive)', () => {
+  const light = block(':root');
+  const dark = block(':root[data-theme="dark"]');
+  const expect = {
+    light: { '--wallpaper': '#f6faff', '--bubble-in': '#e7edf3', '--bubble-out': '#d3e4ff', '--quote-in': '#f5f8fa', '--quote-out': '#e9f2ff', '--system': '#e1f0ff', '--system-text': '#003966' },
+    dark: { '--wallpaper': '#0d161f', '--bubble-in': '#202932', '--bubble-out': '#123b61', '--quote-in': '#12181f', '--quote-out': '#08253f', '--system': '#0f2942', '--system-text': '#b3d9ff' },
+  };
+  for (const [name, value] of Object.entries(expect.light)) assert.equal(light.get(name), value, `hell ${name}`);
+  for (const [name, value] of Object.entries(expect.dark)) assert.equal(dark.get(name), value, `dunkel ${name}`);
+  for (const theme of [light, dark]) {
+    assert.equal(theme.get('--input'), theme.get('--bubble-in'), 'inputBar = bubbleIn');
+    assert.equal(theme.get('--chip'), theme.get('--bubble-in'), 'dateChip = bubbleIn');
+  }
 });

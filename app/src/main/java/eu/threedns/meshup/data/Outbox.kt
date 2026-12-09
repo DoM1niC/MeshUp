@@ -55,6 +55,12 @@ class Outbox(
     var mailboxHints: suspend (String) -> List<eu.threedns.meshup.mesh.protocol.MailboxHint>? = { null }
 
     /**
+     * Sammel-Ablage (mesh.FanStore, docs/plan-sender-keys.md Etappe 1): Inhalte, die an mehrere Geräte gehen, merkt sie sich einmal
+     * verschlüsselt – die Mailbox legt sie für nicht verbundene Geräte dann gesammelt ab. null = aus. Setzt der AppContainer.
+     */
+    var fans: eu.threedns.meshup.mesh.FanStore? = null
+
+    /**
      * Postfach-Hinweise für [recipientKey] – nur, wenn der Umschlag direkt von diesem Gerät kommt: Über das Hauptgerät
      * weitergereicht, hielte der Empfänger sie für die des Hauptgeräts.
      */
@@ -98,13 +104,17 @@ class Outbox(
         return sealDirect(recipientKey, payload, messageId, sender, ttlMillis)
     }
 
-    /** Wie [seal], aber nie über das Hauptgerät. */
+    /**
+     * Wie [seal], aber nie über das Hauptgerät. [fan] = derselbe Inhalt geht an mehrere (Gruppe, Stand): ihn zusätzlich für die
+     * Sammel-Ablage merken ([fans]) – je Gerät mit dem kleinen Inhalt [Payload.Shared], der auf diesen Umschlag verweist.
+     */
     private suspend fun sealDirect(
         recipientKey: String,
         payload: Payload,
         messageId: String?,
         sender: KeyPair,
         ttlMillis: Long,
+        fan: Boolean = false,
     ): List<String> {
         val own = sender === device
         val targets = if (own) deviceLists.targetsFor(recipientKey) else DeliveryTargets.single(recipientKey)
@@ -114,11 +124,36 @@ class Outbox(
         val secondary = own && !local.isPrimary
         val list = if (secondary) deviceLists.senderListFor(recipientKey) else null
         val hull = if (secondary) DeviceEnvelopes.Sender(deviceLists.ownVersion(), list?.signed, devicePushEndpoint()) else null
-        val ids = DeviceEnvelopes.plan(targets, Codec.encodePayload(payload), hull).map { (deviceKey, bytes) ->
-            sealOne(deviceKey, recipientKey, bytes, messageId, sender, ttlMillis)
+        val inner = Codec.encodePayload(payload)
+        // Sammel-Ablage nur von der Hauptidentität (Pseudonyme legen nie im Postfach ab) und nur mit eingeschaltetem Postfach.
+        val store = fans?.takeIf { fan && own && settings.settings.value.mailboxEnabled }
+        val content = store?.let { s -> runCatching { withContext(Dispatchers.Default) { s.contentFor(inner) } }.getOrNull() }
+        val ids = DeviceEnvelopes.plan(targets, inner, hull).map { (deviceKey, bytes) ->
+            val sealed = sealOneFull(deviceKey, recipientKey, bytes, messageId, sender, ttlMillis)
+            if (store != null && content != null) {
+                runCatching {
+                    val pointer = Codec.encodePayload(eu.threedns.meshup.mesh.SharedContent.pointer(content.blob, sealed.id.hexToBytes(), sealed.ack))
+                    val small = DeviceEnvelopes.plan(targets, pointer, hull).first { it.first == deviceKey }.second
+                    store.add(eu.threedns.meshup.mesh.FanStore.Ref(sealed.id, content.key, deviceKey, small, sealed.expiresAt, sealed.hops))
+                }.onFailure { Log.w(TAG, "Sammel-Ablage nicht vorbereitet: ${it.message}") }
+            }
+            sealed.id
         }
         if (list != null && ids.isNotEmpty()) deviceLists.markSent(recipientKey, list.version, ids.first())
         return ids
+    }
+
+    /**
+     * Sammel-Ablage: der kleine Umschlag zu [ref] an dessen Gerät (frisch versiegelt, gilt so lange wie der gewöhnliche) – für das
+     * Postfach (mesh.Mailbox). null, wenn der gewöhnliche gleich abläuft.
+     */
+    suspend fun sealShared(ref: eu.threedns.meshup.mesh.FanStore.Ref, now: Long = System.currentTimeMillis()): ByteArray? {
+        val ttl = ref.expiresAt - now
+        if (ttl < MIN_SHARED_TTL_MS || !NetIds.isKey(ref.device)) return null
+        val sealed = withContext(Dispatchers.Default) {
+            EnvelopeCrypto.seal(sender = device, recipientKey = ref.device.hexToBytes(), payload = ref.payload, createdAt = now, ttlMillis = ttl)
+        }
+        return sealed.envelope.withHops(Crypto.random.nextInt(INITIAL_HOPS)).encode()
     }
 
     /**
@@ -134,6 +169,9 @@ class Outbox(
         return DeviceRouting.viaPrimary(features, deviceLists.targetsFor(recipientKey).keys.size)
     }
 
+    /** Ein versiegelter eigener Umschlag: ID, Quittungsgeheimnis, Ablauf und Startwert der Weiterreichungen. */
+    private class SealedOne(val id: String, val ack: ByteArray, val expiresAt: Long, val hops: Int)
+
     /**
      * Ein Umschlag an Gerät [deviceKey] des Kontos [recipientKey] (auf dessen Hauptgerät derselbe Schlüssel). [storedDevice] =
      * welches Gerät im Speicher steht (Weckruf, Tunnel am Mesh-Node) – sonst [deviceKey].
@@ -146,7 +184,17 @@ class Outbox(
         sender: KeyPair,
         ttlMillis: Long,
         storedDevice: String = deviceKey,
-    ): String {
+    ): String = sealOneFull(deviceKey, recipientKey, payload, messageId, sender, ttlMillis, storedDevice).id
+
+    private suspend fun sealOneFull(
+        deviceKey: String,
+        recipientKey: String,
+        payload: ByteArray,
+        messageId: String?,
+        sender: KeyPair,
+        ttlMillis: Long,
+        storedDevice: String = deviceKey,
+    ): SealedOne {
         // Letzte Sicherung: Eine x:-ID (Netze über eine Bridge) ergäbe sonst stillschweigend falsche Schlüsselbytes.
         if (!NetIds.isKey(deviceKey)) throw eu.threedns.meshup.mesh.protocol.ProtocolException("Kein MeshUp-Schlüssel: ${deviceKey.take(12)}")
         val now = System.currentTimeMillis()
@@ -182,7 +230,7 @@ class Outbox(
                 mailbox = if (sender === device) eu.threedns.meshup.mesh.MailboxState.OPEN else eu.threedns.meshup.mesh.MailboxState.NEVER,
             ),
         )
-        return id
+        return SealedOne(id, sealed.ackSecret, e.expiresAt, e.hops)
     }
 
     /**
@@ -204,6 +252,7 @@ class Outbox(
         payload: Payload,
         messageId: String? = null,
         sender: KeyPair = device,
+        fan: Boolean = false,
     ): Sealed {
         if (sender === device && needsRelay(recipientKey)) {
             val ids = seal(recipientKey, payload, messageId)
@@ -214,7 +263,7 @@ class Outbox(
             profileIfNeeded(recipientKey)?.let { ids += it }
             ids += deviceListIfNeeded(recipientKey)
         }
-        val sealed = sealDirect(recipientKey, payload, messageId, sender, MeshEngine.ENVELOPE_TTL_MS)
+        val sealed = sealDirect(recipientKey, payload, messageId, sender, MeshEngine.ENVELOPE_TTL_MS, fan)
         ids += sealed
         return Sealed(main = sealed.first(), all = ids, devices = sealed.drop(1))
     }
@@ -255,11 +304,13 @@ class Outbox(
         )
         val direct = LinkedHashMap<String, Sealed>()
         val all = mutableListOf<String>()
+        // Derselbe Inhalt an mehrere: für die Sammel-Ablage merken (mesh.FanStore) – im Postfach dann einmal statt je Gerät.
+        val fan = plan.direct.size >= eu.threedns.meshup.mesh.FanPlan.MIN_ITEMS
         for (r in plan.direct) {
             val sealed = if (withProfile && own) {
-                sealWithProfile(r, payload, messageId, sender)
+                sealWithProfile(r, payload, messageId, sender, fan)
             } else {
-                sealDirect(r, payload, messageId, sender, ttlMillis).let { Sealed(it.first(), it, it.drop(1)) }
+                sealDirect(r, payload, messageId, sender, ttlMillis, fan).let { Sealed(it.first(), it, it.drop(1)) }
             }
             direct[r] = sealed
             all += sealed.all
@@ -491,6 +542,9 @@ class Outbox(
 
         /** Höchstens so viele Empfänger je Umschlag ans Hauptgerät (je ~70 Byte, siehe PayloadBudget.RESERVE). */
         const val MAX_RELAY_RECIPIENTS = 40
+
+        /** Kürzer gültig lohnt keine Sammel-Ablage mehr. */
+        private const val MIN_SHARED_TTL_MS = 10 * 60_000L
     }
 }
 

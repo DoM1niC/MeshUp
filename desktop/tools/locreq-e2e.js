@@ -177,7 +177,7 @@ async function main() {
     const card = (id, js) => page.eval(`(() => { const b = document.querySelector('.msg[data-id="${id}"] .locreq'); return b ? ${js} : null; })()`);
     const status = (id) => card(id, "b.querySelector('.locreq-status').textContent");
     const attachItems = () =>
-      page.eval("(() => { openAttachMenu(document.querySelectorAll('.compose-box .icon-btn')[1]); return [...document.querySelectorAll('.attach-menu button')].map((b) => b.textContent + (b.disabled ? ' (gesperrt)' : '')); })()");
+      page.eval("(() => { openAttachMenu(document.querySelector('.compose-plus')); return [...document.querySelectorAll('.attach-menu button')].map((b) => b.textContent + (b.disabled ? ' (gesperrt)' : '')); })()");
 
     // ------------------------------------------------------------ Eingehend: ansehen und teilen
     await page.eval("openChat('aa11')");

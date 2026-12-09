@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.ExtContactEntity
+import eu.threedns.meshup.networks.NetSearch
 import eu.threedns.meshup.networks.Networks
 import eu.threedns.meshup.ui.components.Avatar
 import eu.threedns.meshup.ui.components.AvatarList
@@ -58,12 +59,14 @@ import eu.threedns.meshup.share.ChatTargets
 import eu.threedns.meshup.ui.contacts.ActionRow
 import eu.threedns.meshup.ui.contacts.ContactLetters
 import eu.threedns.meshup.ui.nav.LocalContainer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
  * Ein Netz einer gekoppelten Bridge mit verbundenem Login. [newChat]: Dort lässt sich ein neuer Chat beginnen – über die
- * Kontaktliste, per Telefonnummer oder per Kennung (Networks.newChatPossible); sonst zeigt „Neuer Chat“ das Netz nicht.
+ * Kontaktliste, per Telefonnummer, per Kennung oder über die Suche im Netz (Networks.newChatPossible); sonst zeigt „Neuer Chat“
+ * das Netz nicht.
  */
 data class NetTarget(val bridgeKey: String, val network: String, val name: String, val newChat: Boolean = true)
 
@@ -86,8 +89,19 @@ class NetNewChatUi(
     val onId: () -> Unit = {},
     /** Zeile wird gezeigt: fehlendes Profilbild holen (Networks.ensureShownAvatar). */
     val onShown: (Networks.NetContact) -> Unit = {},
-    /** Lässt sich hier überhaupt ein Chat beginnen (Kontaktliste, Nummer oder Kennung)? Sonst zeigt „Neuer Chat“ das Netz nicht. */
+    /** Lässt sich hier überhaupt ein Chat beginnen (Kontaktliste, Nummer, Kennung oder Suche)? Sonst zeigt „Neuer Chat“ das Netz nicht. */
     val offers: Boolean = true,
+    /**
+     * Die Bridge sucht im Netz mehr als die Kontaktliste (Bridge-Link 1.21, search.v1 – Telegram, LinkedIn, Discord): Beim
+     * Suchen stehen ihre Treffer als eigener Abschnitt „Weitere Treffer in …“ unter den Kontakten (networks.NetSearch).
+     */
+    val search: Boolean = false,
+    /** Treffer der Suche antippen: bestehenden Einzelchat öffnen bzw. über create_dm beginnen. */
+    val onHit: (NetSearch.Hit) -> Unit = {},
+    /** Zeile eines Treffers wird gezeigt: fehlendes Profilbild holen ([id] = x:-ID). */
+    val onShownId: (String) -> Unit = {},
+    /** x:-ID des Kontakts zu einem Treffer (für Bild, Fortschritt und Schlüssel der Zeile). */
+    val hitId: (NetSearch.Hit) -> String = { it.ghostId },
 )
 
 /**
@@ -161,6 +175,8 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
     }
     val id = target != null && bridge != null && networks.idLookup(bridge, target.network)
     val idHint = if (target != null && bridge != null) networks.idHint(bridge, target.network) else null
+    // Nutzersuche im Netz (Bridge-Link 1.21): Feature der Bridge und Fähigkeit „search“ des Netzes.
+    val search = target != null && bridge != null && networks.searchable(bridge, target.network)
 
     fun open(identifier: String, name: String?, key: String) {
         val t = target ?: return
@@ -168,6 +184,18 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
         busy = key
         scope.launch {
             networks.startChat(t.bridgeKey, t.network, identifier, name)
+                .onSuccess(onChat)
+                .onFailure { onError(it.message ?: "") }
+            busy = null
+        }
+    }
+
+    fun openHit(hit: NetSearch.Hit) {
+        val t = target ?: return
+        if (busy != null) return
+        busy = networks.searchHitId(t.bridgeKey, t.network, hit)
+        scope.launch {
+            networks.startChatWithHit(t.bridgeKey, t.network, hit)
                 .onSuccess(onChat)
                 .onFailure { onError(it.message ?: "") }
             busy = null
@@ -244,7 +272,11 @@ fun rememberNetNewChat(target: NetTarget?, onChat: (String) -> Unit, onError: (S
         target, contacts, loading, error, avatars, busy, { c -> open(c.identifier, c.name, c.id) }, { phoneDialog = true }, phone, id, idHint,
         onId = { idDialog = true },
         onShown = { c -> avatars[c.id]?.let { networks.ensureShownAvatar(it) } },
-        offers = !noList || phone || id,
+        offers = !noList || phone || id || search,
+        search = search,
+        onHit = ::openHit,
+        onShownId = { key -> avatars[key]?.let { networks.ensureShownAvatar(it) } },
+        hitId = { h -> target?.let { networks.searchHitId(it.bridgeKey, it.network, h) } ?: h.ghostId },
     )
 }
 
@@ -281,6 +313,10 @@ fun NetNewChatPage(ui: NetNewChatUi, query: String, modifier: Modifier = Modifie
     val favorites = remember(ui.contacts, searching) { if (searching) emptyList() else ContactLetters.sorted(ui.contacts.filter { it.favorite }) { it.name } }
     val all = stringResource(R.string.contacts_contacts)
     val list = rememberLazyListState()
+    // Suche im Netz (Bridge-Link 1.21): Treffer ohne die Kontakte, die schon darüber stehen.
+    val found = rememberNetSearch(ui, query)
+    val hits = remember(found.hits, shown) { NetSearch.withoutKnown(found.hits, shown.mapTo(HashSet()) { it.ghostId }) }
+    val netSearching = ui.search && searching
     Box(modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
         if (!searching && (ui.phone || ui.id)) {
@@ -306,6 +342,16 @@ fun NetNewChatPage(ui: NetNewChatUi, query: String, modifier: Modifier = Modifie
                 }
             }
             ui.error != null -> item(key = "error") { SettingsGroup { SettingsNote(ui.error, indent = false) } }
+            // Mit Suche im Netz stehen deren Treffer darunter – kein „Keine Ergebnisse“.
+            shown.isEmpty() && netSearching -> Unit
+            // Ohne Kontaktliste, aber mit Suche (Discord, LinkedIn): wie man jemanden findet.
+            shown.isEmpty() && ui.search && !searching -> item(key = "search-hint") {
+                Text(
+                    stringResource(R.string.net_search_hint, target.name),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp),
+                )
+            }
             shown.isEmpty() -> item(key = "empty") {
                 Text(
                     if (searching) stringResource(R.string.chat_search_no_results) else stringResource(R.string.net_new_chat_none, target.name),
@@ -326,8 +372,83 @@ fun NetNewChatPage(ui: NetNewChatUi, query: String, modifier: Modifier = Modifie
                 SettingsSegment(index, entries.size) { NetContactRow(c, ui) }
             }
         }
+        // „Weitere Treffer in Telegram“: was die Bridge im Netz findet (ab 2 Zeichen, entprellt).
+        if (netSearching) {
+            item(key = "search-title") { SettingsGroupTitle(stringResource(R.string.net_search_more, target.name)) }
+            when {
+                found.query == null -> item(key = "search-short") { SettingsGroup { SettingsNote(stringResource(R.string.net_search_short, target.name), indent = false) } }
+                hits.isNotEmpty() -> Unit
+                found.loading -> item(key = "search-loading") {
+                    SettingsGroup {
+                        Row(settingsItemSurface().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(R.string.net_search_loading, target.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                found.error != null -> item(key = "search-error") { SettingsGroup { SettingsNote(found.error, indent = false) } }
+                else -> item(key = "search-none") { SettingsGroup { SettingsNote(stringResource(R.string.net_search_none, target.name), indent = false) } }
+            }
+            itemsIndexed(hits, key = { _, h -> "hit-" + h.ghostId }) { index, h ->
+                SettingsSegment(index, hits.size) { NetHitRow(h, ui) }
+            }
+        }
     }
     FastScroller(list, { ContactLetters.labelAt(sections, list.layoutInfo.totalItemsCount, it) }, Modifier.align(Alignment.TopEnd), bottom = bottom)
+    }
+}
+
+/** Stand der Suche im Netz: [query] = was gefragt wurde (null = zu kurz bzw. keine Suche), Treffer, Laden, Fehler. */
+private data class NetSearchState(val query: String? = null, val hits: List<NetSearch.Hit> = emptyList(), val loading: Boolean = false, val error: String? = null)
+
+/**
+ * Suche im Netz zu [query] (Bridge-Link 1.21, networks.NetSearch): erst nach [NetSearch.DEBOUNCE_MS] ohne weiteren Tastendruck;
+ * die Treffer der vorigen Suche bleiben stehen, bis die neuen da sind. Ohne Suche im Netz bzw. mit zu kurzer Suche leer.
+ */
+@Composable
+private fun rememberNetSearch(ui: NetNewChatUi, query: String): NetSearchState {
+    val networks = LocalContainer.current.networks
+    val target = ui.target
+    var state by remember(target?.bridgeKey, target?.network) { mutableStateOf(NetSearchState()) }
+    val q = if (ui.search) NetSearch.clean(query) else null
+    LaunchedEffect(target?.bridgeKey, target?.network, q) {
+        if (target == null || q == null) {
+            state = NetSearchState()
+            return@LaunchedEffect
+        }
+        state = state.copy(query = q, loading = true, error = null)
+        delay(NetSearch.DEBOUNCE_MS)
+        state = networks.searchUsers(target.bridgeKey, target.network, q).fold(
+            onSuccess = { NetSearchState(q, it) },
+            onFailure = { NetSearchState(q, error = it.message) },
+        )
+    }
+    return state
+}
+
+/** Ein Treffer der Suche im Netz: Bild, Name, Kennung (Bots gekennzeichnet); antippen öffnet bzw. beginnt den Chat. */
+@Composable
+private fun NetHitRow(h: NetSearch.Hit, ui: NetNewChatUi) {
+    val id = ui.hitId(h)
+    val ext = ui.avatars[id]
+    LaunchedEffect(id, ext != null) { ui.onShownId(id) }
+    Row(
+        settingsItemSurface()
+            .clickable(enabled = ui.busy == null) { ui.onHit(h) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(ext?.avatarPath, AvatarList, name = h.name, colorKey = id)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(h.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = listOfNotNull(NetSearch.line(h), stringResource(R.string.net_search_bot).takeIf { h.isBot }).joinToString(" · ")
+            if (line.isNotEmpty()) {
+                Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (ui.busy == id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
     }
 }
 

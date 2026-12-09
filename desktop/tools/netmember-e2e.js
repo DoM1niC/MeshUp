@@ -11,6 +11,8 @@
  *    behält die Suche; Entbannen; Fehler der Bridge als Hinweis mit ihrer Meldung,
  *  - „Mitglieder hinzufügen“: Kontakte des Netzes bzw. per Kennung; Eingeladene mit „Zurückziehen“,
  *  - MeshUp-Gruppe mit 20 Mitgliedern: Suchfeld auch dort,
+ *  - Stufe 60 (Bridge-Link 1.30): Moderatoren – „Zum Moderator machen“/„Als Moderator entfernen“, Kennzeichen „Moderator“,
+ *    ein Moderator kann zum Admin werden (und nicht „Als Admin entfernen“),
  *  - ältere Handy-App (Stufe 21): keine Verwaltung, die Liste wie bisher.
  *
  *   node tools/netmember-e2e.js [--dir <absoluter Datenordner>] [--port 47552] [--debug-port 9552] [--shots <Ordner>]
@@ -133,6 +135,8 @@ class NetGroup {
     this.banned = [{ key: ghost('dora'), name: 'Dora', detail: '@dora:example.org' }];
     this.invited = [{ key: ghost('ina'), name: 'Ina Eingeladen' }];
     this.memberCount = 1234;
+    // Stufe 60: Moderatoren (Matrix, Bridge-Link 1.30) – memberActions mit promote/demote/moderator/unmoderator.
+    this.mods = false;
     this.commands = [];
     this.denyKick = null;
     this.candidates = [
@@ -160,7 +164,14 @@ class NetGroup {
       identifiers: [],
       security: 'Nachrichten in Matrix-Chats sind nur auf dem Weg zwischen MeshUp und der Bridge verschlüsselt.',
       memberCount: this.memberCount,
-      ...(modern ? { memberActions: ['kick', 'ban', 'unban', 'invite', 'revoke'], reason: true, banned: this.banned.map((b) => ({ ...b })), invited: this.invited.map((m) => ({ ...m })) } : {}),
+      ...(modern
+        ? {
+            memberActions: ['kick', 'ban', 'unban', 'invite', 'revoke', ...(this.mods && api >= 60 ? ['promote', 'demote', 'moderator', 'unmoderator'] : [])],
+            reason: true,
+            banned: this.banned.map((b) => ({ ...b })),
+            invited: this.invited.map((m) => ({ ...m })),
+          }
+        : {}),
       members: this.members.map((m) => ({ ...m, avatarId: null })),
     };
   }
@@ -201,6 +212,19 @@ class NetGroup {
         if (!name) throw Object.assign(new Error('Ungültige Anfrage'), { code: 'BAD_REQUEST' });
         this.members.push({ key: c?.key ?? ghost(String(req.identifier).replace(/\W/g, '')), name, me: false, admin: false, mentionName: name, detail: c?.about ?? req.identifier });
         this.memberCount++;
+        return {};
+      }
+      // Stufe 60: Rollen wie die Bridge (Matrix): Admin 100, Moderator 50 (admin: true mit moderator: true).
+      case 'promote':
+      case 'demote':
+      case 'moderator':
+      case 'unmoderator': {
+        if (i < 0) throw Object.assign(new Error('Die Person ist nicht (mehr) in der Gruppe'), { code: 'MEMBER_FAILED' });
+        const m = this.members[i];
+        const role = { promote: [true, false], demote: [false, false], moderator: [true, true], unmoderator: [false, false] }[req.action];
+        m.admin = role[0];
+        if (role[1]) m.moderator = true;
+        else delete m.moderator;
         return {};
       }
       default:
@@ -399,6 +423,33 @@ async function main() {
     const mesh = await rows();
     check('MeshUp-Gruppe: Suche nach Namen', mesh.length === 8 && mesh.every((n) => n.startsWith('Mitglied 1')), mesh.join(', '));
     await search('');
+    await page.eval('closePanel()');
+
+    // Stufe 60 (Bridge-Link 1.30, Matrix): Moderatoren ernennen und absetzen, Kennzeichen „Moderator“.
+    api = 60;
+    group.mods = true;
+    await page.eval('S.app.phoneApi = 60');
+    await page.eval(`openChat('${CHAT}')`);
+    await page.eval("openPanel('info')");
+    await waitFor('Netz-Info (Stufe 60)', async () => (await rows()).length > 30, 8000);
+    const chefItems = await openMenu('Chefin');
+    check('Stufe 60: am Admin „Als Admin entfernen“, kein „Zum Moderator machen“', chefItems.includes('Als Admin entfernen') && !chefItems.includes('Zum Moderator machen'), chefItems.join('|'));
+    await page.eval('closeFloating()');
+    const carlItems = await openMenu('Carl A.');
+    check('Stufe 60: am Mitglied „Zum Admin machen“ und „Zum Moderator machen“', carlItems.includes('Zum Admin machen') && carlItems.includes('Zum Moderator machen') && !carlItems.includes('Als Moderator entfernen'), carlItems.join('|'));
+    await page.eval("[...document.querySelectorAll('.menu:not(.leaving) button')].find((b) => b.textContent === 'Zum Moderator machen').click()");
+    await waitFor('moderator', () => group.commands.at(-1)?.action === 'moderator', 4000).catch(() => false);
+    check('„Zum Moderator machen“: netMember moderator', group.commands.at(-1)?.action === 'moderator' && group.commands.at(-1)?.member === ghost('u0'), JSON.stringify(group.commands.at(-1)));
+    const carlChip = () => page.eval("(() => { const r = [...document.querySelectorAll('#panel .member-row')].find((x) => x.querySelector('.member-body > div')?.textContent === 'Carl A.'); return r?.querySelector('.chip')?.textContent || ''; })()");
+    check('… Kennzeichen „Moderator“ statt „Admin“', (await waitFor('Chip Moderator', async () => (await carlChip()) === 'Moderator', 6000).catch(() => '')) === true || (await carlChip()) === 'Moderator', await carlChip());
+    await page.shot(shots, 'netmember-06-moderator');
+    const modItems = await openMenu('Carl A.');
+    check('Am Moderator: „Zum Admin machen“, „Als Moderator entfernen“ – kein „Als Admin entfernen“', modItems.includes('Zum Admin machen') && modItems.includes('Als Moderator entfernen') && !modItems.includes('Als Admin entfernen'), modItems.join('|'));
+    await page.eval("[...document.querySelectorAll('.menu:not(.leaving) button')].find((b) => b.textContent === 'Als Moderator entfernen').click()");
+    await waitFor('unmoderator', () => group.commands.at(-1)?.action === 'unmoderator', 4000).catch(() => false);
+    check('„Als Moderator entfernen“: netMember unmoderator', group.commands.at(-1)?.action === 'unmoderator', JSON.stringify(group.commands.at(-1)));
+    check('… danach ohne Kennzeichen', await waitFor('ohne Chip', async () => (await carlChip()) === '', 6000).catch(() => false), await carlChip());
+    group.mods = false;
     await page.eval('closePanel()');
 
     // Ältere Handy-App (Stufe 21): keine Verwaltung, die Liste mit Zahl und Suche bleibt.

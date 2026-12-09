@@ -28,6 +28,8 @@ class BackupJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         stopped = false
         startedAt = SystemClock.elapsedRealtime()
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        if (!(application as MeshUpApp).ready) return false
         val backups = (application as MeshUpApp).container.backups
         job = backups.launchScheduled { retry -> if (!stopped) jobFinished(params, retry) }
         return true

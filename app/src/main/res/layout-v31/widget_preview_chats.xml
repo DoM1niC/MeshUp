@@ -17,6 +17,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <!-- android:tint mit Absicht: Der Launcher baut die Vorschau ohne AppCompat auf – app:tint bliebe wirkungslos. -->
         <ImageView
             android:layout_width="30dp"
             android:layout_height="30dp"
@@ -24,7 +25,8 @@
             android:backgroundTint="@color/widget_primary"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_launcher_monochrome"
-            android:tint="@color/widget_on_primary" />
+            android:tint="@color/widget_on_primary"
+            tools:ignore="UseAppTint" />
 
         <TextView
             android:layout_width="0dp"

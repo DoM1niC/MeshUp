@@ -4,7 +4,7 @@
    renderStarredPanel, renderScheduledPanel, pauseVideos, renderMessageInfoPanel, infoTitle, MeshTextFormat, attachEmojiSuggest,
    MeshStoryMedia, MeshEmoticons, fromFileList, MeshMemberSearch, canUse, storyTargetsDialog, mediaBytes, stamp, startCall, callsAvailable, callBusy,
    sendContactRequest, openThread, closeThread, threadsMenuEntry, renderThreadsPanel, findInThreads, msgById, MeshThreads, leaveThread,
-   renderChatList, convAvatar, refreshRail */
+   renderChatList, convAvatar, refreshRail, lockTitle, setChildren, storyPrivacyDialog, storyPrivacyLabel, loadStoryPrivacy */
 
 /*
  * Alles rund um die Chats: Menü im Chatkopf, Info-Leiste rechts (Kontakt, Gruppe mit Mitgliedern
@@ -75,9 +75,12 @@ function openChatMenu(anchor) {
   if (!c.group || (c.active && c.admin)) items.push(item(t('disappearing'), 'timer', () => timerDialog(c)));
   items.push(sep());
   items.push(item(t('clear_chat'), 'clear', () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) }), true));
-  // Netz-Chats: Blockieren und Verlassen kann die App dort nicht (wie im Menü der Chatliste, chatmenu.js).
+  // Netz-Chats: Verlassen kann die App dort nicht; blockieren nur Netz-Einzelchats, wo die Bridge es kann (Stufe 42, netblock.js).
+  const netBlock = MeshNetBlock.options(c);
   if (!c.group && c.peerKey && !c.network) {
     items.push(item(c.blocked ? t('unblock') : t('block'), 'block', () => blockDialog(c), !c.blocked));
+  } else if (c.network && !c.group && MeshNetBlock.action(netBlock) && canUse('netBlock')) {
+    items.push(item(netBlock.blocked ? t('unblock') : t('block'), 'block', () => netBlockDialog(c), !netBlock.blocked));
   } else if (c.group && c.active && !c.network) {
     items.push(item(t('leave_group'), 'exit', () => dialog({ title: t('leave_group_title', { name: c.title }), text: t('leave_group_text'), confirm: t('leave_group'), danger: true, onConfirm: () => api.rpc('group', { chat: c.id, action: 'leave' }).catch((e) => toast(errorText(e))) }), true));
   }
@@ -256,6 +259,112 @@ function infoLine(iconName, text, sub = null) {
   );
 }
 
+/**
+ * Kopf eines Profils wie ProfileHeader der App: hat es ein Banner, liegt das Profilbild halb darüber; ein Klick öffnet das
+ * Banner groß. parts = Bild, Name und was darunter steht.
+ */
+function infoHero(bannerId, name, ...parts) {
+  if (!bannerId) return h('div', { class: 'info-hero' }, ...parts);
+  const banner = h('button', { class: 'info-banner', title: t('view_photo'), onclick: () => openAvatarViewer(bannerId, name) });
+  loadAvatar(bannerId)
+    ?.then((url) => {
+      const img = h('img', { alt: '' });
+      setImageSource(img, url);
+      banner.replaceChildren(img);
+    })
+    .catch(() => {});
+  return h('div', { class: 'info-hero with-banner' }, banner, ...parts);
+}
+
+/** Aktion unter dem Namen wie PillAction der App: Symbol in einer Pille, Beschriftung darunter. */
+function infoPill(iconName, label, onClick, disabled = false) {
+  return h('button', { class: 'info-pill', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+}
+
+/**
+ * Pillen der Chatinfo wie in der Kontaktinfo der App: Anrufen und Video – bei MeshUp-Kontakten, im Netz nur, wo das Handy
+ * den Chat als anrufbar meldet – und Suchen. („Nachricht“ entfällt: Der Chat steht daneben.)
+ */
+function chatInfoPills(c, blocked = false) {
+  if (!c) return null;
+  const pills = [];
+  if (c.network) {
+    if (netCallable(c)) {
+      pills.push(infoPill('call', t('info_call'), () => startCall(c, false), callBusy()));
+      if (c.canVideo === true) pills.push(infoPill('video', t('video'), () => startCall(c, true), callBusy()));
+    }
+  } else if (!c.group && !c.broadcast && canUse('calls') && callsAvailable()) {
+    const off = callBusy() || blocked;
+    pills.push(infoPill('call', t('info_call'), () => startCall(c, false), off), infoPill('video', t('video'), () => startCall(c, true), off));
+  }
+  pills.push(infoPill('search', t('search'), () => openPanel('search')));
+  return h('div', { class: 'info-pills' }, pills);
+}
+
+/** „Medien, Links und Doks“ samt Vorschau und darunter „Markierte Nachrichten“ – eine Gruppe wie in der App. */
+function mediaGroup(chat) {
+  const card = galleryCard(chat);
+  if (!card) return infoGroup(null, starredAction());
+  card.append(starredAction());
+  return card;
+}
+
+/** Schalter als Zeile einer Gruppe (InfoSwitch der App): Symbol, Titel, darunter klein die Erklärung, rechts der Schalter. */
+function infoSwitch(iconName, title, sub, checked, onChange) {
+  return h(
+    'label',
+    { class: 'info-action info-switch' },
+    icon(iconName),
+    h('div', { class: 'info-body' }, h('div', { class: 'info-text' }, title), sub ? h('div', { class: 'info-sub' }, sub) : null),
+    h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked, onchange: (e) => onChange(e.target.checked, e.target) }),
+  );
+}
+
+/** „Stummschalten“ des Chats als Schalter; scheitert es, springt er zurück. */
+function muteSwitch(c) {
+  return infoSwitch('muted', t('cm_mute'), t('info_mute_sub'), !!c.muted, (muted, input) => {
+    api.rpc('chatSet', { chat: c.id, muted }).then(
+      () => patchChat(c.id, { muted }),
+      (e) => {
+        input.checked = !muted;
+        toast(errorText(e));
+      },
+    );
+  });
+}
+
+/** „Zu Favoriten“ bzw. „Aus Favoriten entfernen“ – die Zeile zieht nach dem Umschalten selbst nach. */
+function favoriteAction(c) {
+  addChatMenuIcons();
+  let favorite = !!c.favorite;
+  const label = h('span', {});
+  const btn = h('button', { class: 'info-action' });
+  const draw = () => {
+    label.textContent = favorite ? t('remove_favorite') : t('add_favorite');
+    btn.replaceChildren(icon(favorite ? 'star' : 'starOutline'), label);
+  };
+  btn.onclick = () => {
+    const next = !favorite;
+    api.rpc('chatSet', { chat: c.id, favorite: next }).then(
+      () => {
+        favorite = next;
+        patchChat(c.id, { favorite });
+        draw();
+      },
+      (e) => toast(errorText(e)),
+    );
+  };
+  draw();
+  return btn;
+}
+
+/** „Chat leeren“ mit Rückfrage – wie im Menü des Chats. */
+function clearChatAction(c) {
+  addChatMenuIcons();
+  const ask = () => dialog({ title: t('clear_chat_title'), text: t('clear_chat_text'), confirm: t('clear_chat'), danger: true, onConfirm: () => api.rpc('clearChat', { chat: c.id }).catch((e) => toast(errorText(e))) });
+  return h('button', { class: 'info-action danger', onclick: ask }, icon('clear'), h('span', {}, t('clear_chat')));
+}
+
 function panelHead(title) {
   return h('div', { class: 'panel-head' }, h('button', { class: 'icon-btn', title: t('close'), onclick: closePanel }, icon('close')), h('h3', {}, title));
 }
@@ -315,17 +424,22 @@ function networkInfoEl(info) {
   const actions = canUse('netMembers') ? info.memberActions || [] : [];
   // Große Gruppen kommen mit gekürzter Liste – memberCount ist die Zahl aller (ältere Handys: die Länge der Liste).
   const total = Math.max(info.memberCount || 0, members.length);
+  // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
+  const shown = info.phones?.length ? info.phones : info.identifiers;
+  // Aufbau wie bei MeshUp-Kontakten (contactInfoEl) und in der App: Kopf mit Pillen, Info-Text, Medien und markierte
+  // Nachrichten, Einstellungen des Chats, zuletzt Leeren und Blockieren. Dass es ein anderes Netz ist, sagen die Plakette
+  // unter dem Namen (an der Stelle von „bestätigt“) und die Zeile zur Verschlüsselung.
   return h(
     'div',
     { class: 'panel-body info-list' },
-    h(
-      'div',
-      { class: 'info-hero' },
+    infoHero(
+      null,
+      info.title,
       heroAvatar(info.avatarId, info.title, c?.id, !!info.group, storyKeyOf(c)),
       h('h2', {}, info.title),
+      // An der Stelle der Kurzkennung: die Kennung im Netz.
+      shown?.length ? h('div', { class: 'info-id net' }, shown.join(' · ')) : null,
       h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: label }))),
-      // Telefonnummer lesbar (ab Stufe 11 „phones“), sonst die Kennungen wie bisher.
-      (info.phones?.length ? info.phones : info.identifiers)?.length ? h('div', { class: 'info-sub' }, (info.phones?.length ? info.phones : info.identifiers).join(' · ')) : null,
       // Nur, was das Netz liefert: Unternehmen und „zuletzt online“.
       info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
       // Ab Stufe 13 der Online-Status wie im Kopf („online“, „zuletzt online …“), sonst „zuletzt online“ der Info.
@@ -335,14 +449,26 @@ function networkInfoEl(info) {
           ? h('div', { class: 'info-sub' }, t('net_last_seen', { when: new Date(info.lastSeen).toLocaleString() }))
           : null,
       info.group ? h('div', { class: 'info-sub' }, t('group_members', { count: total })) : null,
+      chatInfoPills(c),
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
-    galleryCard(c?.id),
-    infoGroup(null, infoLine('lock', t('net_security_title'), info.security || null), starredAction()),
+    // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – die Gruppeneinstellungen (communities.js).
+    c ? communityInfoParts(c, info) : null,
+    mediaGroup(c?.id),
+    infoGroup(null, muteSwitch(c), infoLine('bridge', t('net_security_title'), info.security || null), favoriteAction(c)),
     info.group && (members.length || actions.includes('invite')) ? netMembersCard(c, info, members, total, actions) : null,
     info.group && info.invited?.length ? netInvitedCard(c, info, actions) : null,
     info.group && info.banned?.length ? netBannedCard(c, info, actions) : null,
+    // Chat leeren und – Stufe 42 – den Kontakt im Netz blockieren bzw. nicht mehr blockieren (netblock.js).
+    infoGroup(null, clearChatAction(c), netBlockInfoRow(c, info)),
   );
+}
+
+/** „… blockieren“ in der Netz-Info eines Einzelchats (Stufe 42); null, wenn das Netz bzw. die Bridge es nicht kann. */
+function netBlockInfoRow(c, info) {
+  if (info.group || !c) return null;
+  const chat = { ...c, title: info.title || c.title, network: info.network || c.network, netLabel: info.netLabel || c.netLabel, group: false, netBlocked: info.netBlocked ?? c.netBlocked, netCaps: info.netCaps ?? c.netCaps };
+  return netBlockInfoAction(chat, () => reloadInfo(c.id));
 }
 
 /** Unter dem Info-Text: „Info“, im Netz mit dem Datum, seit dem er gilt. */
@@ -426,10 +552,11 @@ function netMemberRow(c, info, mm, actions) {
     { class: 'member-row', 'data-key': mm.key ?? '' },
     avatar(mm.avatarId ?? null, 40, mm.name, mm.key ?? null),
     h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name)),
-    mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+    // Stufe 60: Moderator laut Bridge (Matrix) – „Moderator“ statt „Admin“.
+    mm.moderator ? h('span', { class: 'chip member-moderator' }, t('community_member_moderator')) : mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
   );
   const canMessage = !!mm.key && canUse('mentions');
-  const manage = actions.includes('kick') || actions.includes('ban');
+  const manage = ['kick', 'ban', 'promote', 'demote', 'moderator', 'unmoderator'].some((a) => actions.includes(a));
   if (mm.me || !(canMessage || manage)) return row;
   row.classList.add('clickable');
   row.tabIndex = 0;
@@ -453,6 +580,7 @@ function netMemberRow(c, info, mm, actions) {
 
 function netMemberMenu(c, info, mm, actions, anchor) {
   closeFloating();
+  const mods = canUse('netModerators');
   const item = (label, fn, cls = '') =>
     h(
       'button',
@@ -471,6 +599,13 @@ function netMemberMenu(c, info, mm, actions, anchor) {
       { class: 'menu' },
       mm.key && canUse('mentions') ? item(t('message_to', { name: mm.name }), () => openMemberChat(c, mm)) : null,
       mm.key && canUse('memberInfo') ? item(t('view_info'), () => openMemberInfo(c.id, mm)) : null,
+      // Stufe 46 (community.v1): Admins ernennen bzw. absetzen wie bei WhatsApp – ohne Rückfrage. Ein Moderator (Stufe 60) kann
+      // zum Admin werden; „Als Admin entfernen“ nur an echten Admins, wenn es Moderatoren gibt.
+      actions.includes('promote') && (!mm.admin || mm.moderator) ? item(t('net_member_promote'), () => runNetMember(c, mm, 'promote')) : null,
+      actions.includes('demote') && mm.admin && !(mm.moderator && mods) ? item(t('net_member_demote'), () => runNetMember(c, mm, 'demote')) : null,
+      // Stufe 60 (Bridge-Link 1.30, Matrix): Moderatoren ernennen bzw. absetzen – ohne Rückfrage.
+      mods && actions.includes('moderator') && !mm.admin ? item(t('net_member_moderator'), () => runNetMember(c, mm, 'moderator'), 'member-moderator-on') : null,
+      mods && actions.includes('unmoderator') && mm.moderator ? item(t('net_member_unmoderator'), () => runNetMember(c, mm, 'unmoderator'), 'member-moderator-off') : null,
       actions.includes('kick') ? item(t('remove_member'), () => netMemberConfirm(c, info, mm, 'kick')) : null,
       actions.includes('ban') ? item(t('net_member_ban'), () => netMemberConfirm(c, info, mm, 'ban'), 'danger') : null,
     ),
@@ -786,7 +921,7 @@ function memberInfoEl(m, info) {
       toast(errorText(e));
     }
   };
-  const pill = (iconName, label, onClick, disabled = false) => h('button', { class: 'info-pill', disabled, onclick: onClick }, icon(iconName), h('span', {}, label));
+  const pill = infoPill;
   const calls = !net && canUse('calls') && callsAvailable();
   const callOff = callBusy() || !!info.blocked;
   const pills = h(
@@ -803,8 +938,8 @@ function memberInfoEl(m, info) {
         { class: 'info-hero' },
         heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
+        shown?.length ? h('div', { class: 'info-id net' }, shown.join(' · ')) : null,
         h('div', { class: 'info-badges' }, h('span', { class: 'chip' }, icon('bridge'), t('via_network', { name: info.netLabel || info.network }))),
-        shown?.length ? h('div', { class: 'info-sub' }, shown.join(' · ')) : null,
         info.business ? h('div', { class: 'info-sub' }, t('net_business', { name: info.business })) : null,
         info.status
           ? h('div', { class: 'info-sub' }, info.status)
@@ -813,9 +948,9 @@ function memberInfoEl(m, info) {
             : null,
         pills,
       )
-    : h(
-        'div',
-        { class: 'info-hero' },
+    : infoHero(
+        info.bannerId,
+        name,
         heroAvatar(info.avatarId, name, m.key, false, m.key),
         h('h2', {}, name),
         info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
@@ -874,23 +1009,32 @@ function timerAction(c, info, disabled = false) {
 function contactInfoEl(info) {
   const c = currentChat();
   const name = info.alias || info.name || c?.title || '';
+  // Aufbau wie die Kontaktinfo der App (ContactInfoScreen): Banner und Bild, Name, Kurzkennung, Pillen; darunter Info-Text,
+  // Medien mit markierten Nachrichten, die Einstellungen des Chats, gemeinsame Gruppen, zuletzt Leeren und Blockieren.
   return h(
     'div',
     { class: 'panel-body info-list' },
-    h(
-      'div',
-      { class: 'info-hero' },
+    infoHero(
+      info.bannerId,
+      name,
       heroAvatar(info.avatarId, name, info.key, false, info.key),
       h('h2', {}, name),
       info.alias && info.name && info.alias !== info.name ? h('div', { class: 'info-sub' }, `~${info.name}`) : null,
       h('div', { class: 'info-id' }, shortIdText(info.shortId)),
       h('div', { class: 'info-badges' }, info.verified ? h('span', { class: 'chip ok' }, icon('check'), t('verified')) : null, !info.saved ? h('span', { class: 'chip' }, t('not_in_contacts')) : null),
+      chatInfoPills(c, !!info.blocked),
     ),
     info.about ? infoGroup(null, infoLine('info', info.about, aboutSub(info))) : null,
-    galleryCard(c?.id),
-    infoGroup(null, timerAction(c, info), starredAction()),
+    mediaGroup(c?.id),
+    // Stufe 62: sein Feed wie im Profil der App – „Folgen“ und die neuesten Beiträge (feed.js).
+    info.blocked ? null : feedInfoGroup(info.key),
+    infoGroup(null, c ? muteSwitch(c) : null, infoLine('lock', t('info_encryption'), t('info_encryption_sub')), timerAction(c, info), c ? favoriteAction(c) : null),
     info.groups?.length ? commonGroups(info.groups) : null,
-    infoGroup(null, h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block')))),
+    infoGroup(
+      null,
+      c ? clearChatAction(c) : null,
+      h('button', { class: 'info-action danger', onclick: () => blockDialog({ ...c, blocked: info.blocked }) }, icon('block'), h('span', {}, info.blocked ? t('unblock') : t('block'))),
+    ),
   );
 }
 
@@ -910,9 +1054,12 @@ function groupInfoEl(info) {
     ),
     galleryCard(c?.id),
     infoGroup(null, timerAction(c, info, !(info.admin && info.active)), starredAction()),
+    // Stufe 47 (MeshUp-Communitys): Beschreibung, Community der Gruppe, „Nur Admins dürfen senden“ (communities.js).
+    c ? communityInfoParts(c, info) : null,
     // Wie in der App: Titel mit der Zahl, „Mitglieder hinzufügen“ als eigene Gruppe, darunter die Mitglieder.
     h('div', { class: 'list-label' }, t('group_members', { count: info.members.length })),
-    info.admin && info.active
+    // Stufe 59: Moderatoren nehmen auf wie Admins (das Handy schickt dann eine Moderations-Aktion).
+    (info.admin || groupModerates(info)) && info.active
       ? h('div', { class: 'info-card' }, h('button', { class: 'member-row add', onclick: () => addMembersDialog(c, info) }, h('span', { class: 'round-icon' }, icon('add')), h('span', {}, t('add_members'))))
       : null,
     // Ab 15 Mitgliedern mit Suche (Name, Name in der Gruppe, Schlüssel) – wie in der App.
@@ -923,13 +1070,15 @@ function groupInfoEl(info) {
         avatar(mm.avatarId, 40, mm.name, mm.key),
         h('div', { class: 'member-body' }, h('div', {}, mm.me ? t('you') : mm.name), mm.about ? h('div', { class: 'info-sub' }, mm.about) : null),
         mm.admin ? h('span', { class: 'chip' }, t('admin')) : null,
+        mm.moderator && !mm.admin && canUse('groupModerators') ? h('span', { class: 'chip member-moderator' }, t('group_moderator')) : null,
       );
-      // Wie in der App: Admins bekommen ein Menü (Info, Admin, entfernen), alle anderen gleich die Info zum Mitglied.
-      const manage = info.admin && info.active && !mm.me;
+      // Wie in der App: Admins bekommen ein Menü (Info, Admin, Moderator, entfernen), Moderatoren (Stufe 59) an normalen
+      // Mitgliedern (Info, entfernen), alle anderen gleich die Info zum Mitglied.
+      const manage = info.active && !mm.me && (info.admin || (groupModerates(info) && !mm.admin && !mm.moderator));
       if (!manage && !memberInfoOpenable(mm)) return row;
       row.classList.add('clickable');
       row.tabIndex = 0;
-      const open = (anchor) => (manage ? memberMenu(c, mm, anchor) : openMemberInfo(S.open, mm));
+      const open = (anchor) => (manage ? memberMenu(c, mm, anchor, info) : openMemberInfo(S.open, mm));
       row.onclick = (e) => {
         e.stopPropagation();
         open(e.currentTarget);
@@ -942,6 +1091,8 @@ function groupInfoEl(info) {
       };
       return row;
     }),
+    // Stufe 59: Gesperrte mit „Freigeben“ (wie „Gesperrt (N)“ in der App).
+    canUse('groupModerators') && info.banned?.length ? groupBannedCard(c, info) : null,
     info.active
       ? infoGroup(
           null,
@@ -1077,20 +1228,57 @@ async function addRecipientsDialog(c, info) {
   }
 }
 
-function memberMenu(c, mm, anchor) {
+/** Stufe 59: Bin ich Moderator dieser MeshUp-Gruppe (Format 4)? Ältere Handys: nie. */
+function groupModerates(info) {
+  return canUse('groupModerators') && info?.moderator === true && info?.admin !== true;
+}
+
+function memberMenu(c, mm, anchor, info = null) {
   closeFloating();
   const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  // Moderatoren (Stufe 59) vergeben keine Rechte – nur Info und Entfernen.
+  const admin = info ? info.admin === true : true;
   placeNear(
     h(
       'div',
-      { class: 'menu' },
+      { class: 'menu member-menu' },
       memberInfoOpenable(mm) ? h('button', { onclick: () => openMemberInfo(S.open, mm) }, t('view_info')) : null,
-      h('button', { onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')),
+      admin ? h('button', { class: 'member-admin', onclick: () => { closeFloating(); run({ action: 'admin', key: mm.key, admin: !mm.admin }); } }, mm.admin ? t('dismiss_admin') : t('make_admin')) : null,
+      // Stufe 59: Admins ernennen Moderatoren (nicht an Admins, nur in Gruppen mit signierter ID – canModerators).
+      admin && !mm.admin && info?.canModerators === true && canUse('groupModerators')
+        ? h('button', { class: 'member-moderator-toggle', onclick: () => { closeFloating(); run({ action: 'moderator', key: mm.key, moderator: !mm.moderator }); } }, mm.moderator ? t('dismiss_moderator') : t('make_moderator'))
+        : null,
       h('button', { class: 'danger', onclick: () => { closeFloating(); dialog({ title: t('remove_member_title', { name: mm.name }), text: '', confirm: t('remove'), danger: true, onConfirm: () => run({ action: 'remove', key: mm.key }) }); } }, t('remove_member')),
+      // Stufe 59: entfernen und sperren (Admins und Moderatoren) – wie „Entfernen und sperren“ in der App, mit derselben Rückfrage.
+      canUse('groupModerators') && !mm.anonymous && !mm.admin
+        ? h('button', { class: 'danger member-ban', onclick: () => { closeFloating(); dialog({ title: t('group_ban_title', { name: mm.name }), text: t('group_ban_text'), confirm: t('group_ban'), danger: true, onConfirm: () => run({ action: 'ban', key: mm.key }) }); } }, t('group_remove_and_ban'))
+        : null,
     ),
     anchor,
     false,
   );
+}
+
+/** Stufe 59: Gesperrte einer MeshUp-Gruppe mit „Freigeben“ (Admins und Moderatoren – nur ihnen schickt das Handy die Liste). */
+function groupBannedCard(c, info) {
+  const run = (params) => api.rpc('group', { chat: c.id, ...params }).then(() => renderPanel()).catch((e) => toast(errorText(e)));
+  return [
+    h('div', { class: 'list-label group-banned-label' }, t('group_banned_count', { count: info.banned.length })),
+    h('div', { class: 'info-sub' }, t('group_banned_hint')),
+    h(
+      'div',
+      { class: 'info-card group-banned' },
+      info.banned.map((b) =>
+        h(
+          'div',
+          { class: 'member-row', 'data-key': b.key },
+          h('span', { class: 'round-icon banned' }, icon('block')),
+          h('div', { class: 'member-body' }, h('div', {}, b.name)),
+          info.active ? h('button', { class: 'link-btn group-unban', onclick: () => run({ action: 'unban', key: b.key }) }, t('group_unban')) : null,
+        ),
+      ),
+    ),
+  ];
 }
 
 function renameDialog(c, current) {
@@ -1355,6 +1543,9 @@ async function showContacts() {
   S.netNetworks = [];
   renderSidebar();
   loadNetTargets();
+  // Stufe 42: In welchen Netzen sich suchen lässt (netblock.js) – auch ohne Kontakte (Discord, LinkedIn) ein Chip.
+  resetNetSearch();
+  scheduleNetSearch(true);
   try {
     S.contacts = (await api.rpc('contacts')).contacts;
   } catch (e) {
@@ -1409,6 +1600,8 @@ function contactsSidebar() {
           // Im Netz sucht das Handy – kurz nach dem letzten Tastendruck.
           clearTimeout(NT.typing);
           NT.typing = setTimeout(loadNetTargets, 200);
+          // Stufe 42: dazu die Suche der Bridge im Netz (entprellt, netblock.js).
+          scheduleNetSearch();
         },
       }),
     ),
@@ -1541,17 +1734,28 @@ function netTargetRows(only = null, searching = false) {
   const nt = S.netTargets;
   if (!nt) return only ? [h('div', { class: 'pick-loading' }, h('div', { class: 'spinner small' }), h('span', {}, t('forward_contacts_loading')))] : [];
   const rows = [];
+  const rowOf = (tg) => netTargetRow(tg);
   for (const sec of nt.sections) {
     if (only && sec.network !== only) continue;
     if (!sec.targets?.length) continue;
-    const rowOf = (tg) => netTargetRow(tg);
     if (only) {
       rows.push(...letterRows(sec.targets, (tg) => tg.title, rowOf, searching));
       continue;
     }
     rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: sec.network || t('forward_contacts') })));
     rows.push(...sec.targets.map(rowOf));
+    // Stufe 42: „Weitere Treffer in …“ unter den Kontakten des Netzes (netblock.js).
+    rows.push(...netSearchRows(sec.network, sec.targets, rowOf));
   }
+  // Netz mit Suche: Treffer auch ohne eigene Kontakte darin (Discord, LinkedIn) bzw. unter denen des gewählten Netzes.
+  for (const label of NS.labels) {
+    if (only && label !== only) continue;
+    const sec = nt.sections.find((x) => x.network === label);
+    if (!only && sec?.targets?.length) continue;
+    rows.push(...netSearchRows(label, sec?.targets || [], rowOf));
+  }
+  // Ohne Suche in einem Netz ohne Kontakte, aber mit Suche: wie man jemanden findet.
+  if (only && !searching && !rows.length && netSearchable(only)) rows.push(h('div', { class: 'empty-list' }, t('net_search_hint', { name: only })));
   if (nt.loading && (!only || nt.loading === only)) {
     const last = nt.sections.at(-1);
     if (!only && !(last?.network === nt.loading && last.targets?.length)) rows.push(h('div', { class: 'list-label' }, t('forward_via', { name: nt.loading })));
@@ -1570,7 +1774,7 @@ function netTargetRow(tg) {
     `chat-row${locked ? ' locked' : ''}${busy ? ' busy' : ''}`,
     () => !locked && !S.startingTarget && startNetChat(tg),
     avatar(tg.avatarId ?? null, 49, tg.title, tg.id, !!tg.group),
-    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), tg.subtitle ? h('div', { class: 'line' }, h('span', { class: 'preview' }, tg.subtitle)) : null),
+    h('div', { class: 'body' }, h('div', { class: 'line' }, h('span', { class: 'title' }, tg.title)), netTargetSub(tg) ? h('div', { class: 'line' }, h('span', { class: 'preview' }, netTargetSub(tg))) : null),
     busy ? h('div', { class: 'spinner small' }) : null,
   );
   if (locked) {
@@ -1578,6 +1782,11 @@ function netTargetRow(tg) {
     row.setAttribute('aria-disabled', 'true');
   }
   return row;
+}
+
+/** Zeile unter dem Namen: Nummer bzw. Kennung, bei Treffern der Suche (Stufe 42) mit „Bot“. */
+function netTargetSub(tg) {
+  return [tg.subtitle, tg.bot ? t('net_search_bot') : null].filter(Boolean).join(' · ');
 }
 
 async function startNetChat(tg) {
@@ -2029,79 +2238,222 @@ function statusMoreMenu(anchor) {
   placeNear(h('div', { class: 'menu with-icons status-more-menu' }, menuButton(t('status_privacy'), 'lock', () => storyPrivacyDialog(), false, 'storyPrivacy')), anchor, false);
 }
 
-/**
- * Schalter „Auch als WhatsApp-Status“ (Stufe 12) für die Dialoge eines neuen Status – nur, wenn das Handy eine Bridge hat,
- * die Status senden darf. Eingeschaltet steht darunter, dass dort die Status-Privatsphäre des Netzes gilt.
- */
-function netStatusToggle(checked) {
-  const net = S.storiesNet;
-  if (!net) return { el: null, checked: () => false };
-  const box = h('input', { type: 'checkbox' });
-  box.checked = checked ?? !!net.default;
-  const hint = h('div', { class: 'net-status-hint' }, t('also_net_hint', { name: net.label }));
-  const sync = () => {
-    hint.hidden = !box.checked;
-  };
-  box.addEventListener('change', sync);
-  sync();
-  const el = h('div', { class: 'net-status-toggle' }, h('label', {}, box, ' ', t('also_net_status', { name: net.label })), hint);
-  return { el, checked: () => box.checked };
-}
+/** Grenzen der gewählten Schriftgröße eines Textstatus relativ zur automatischen – wie Stories.TEXT_SCALE_MIN/MAX der App. */
+const STORY_TEXT_SCALE_MIN = 0.5;
+const STORY_TEXT_SCALE_MAX = 4;
 
+/**
+ * Textstatus wie in der App (TextStoryScreen): der Status in voller Größe im Rahmen des Betrachters statt in einem kleinen
+ * Dialog – getippt wird direkt auf der Farbe, die Schrift ist so groß wie später im Status (automatisch nach Länge,
+ * Maße wie fitTextStory) und wird kleiner, bevor etwas abgeschnitten würde. Oben ✕, die Schriftgröße (am Handy zwei
+ * Finger – hier „A“ kleiner/größer, Strg+Mausrad bzw. Zwei-Finger-Geste; ab Stufe 61 geht sie als textScale mit), „T“ für
+ * die nächste Schrift und die Palette für die nächste Farbe. Unten wer den Status sieht, „Auch als …-Status“ samt Hinweis
+ * und der runde Senden-Knopf, sobald Text dasteht. Strg+Enter postet, Esc schließt.
+ */
 function textStatusDialog() {
-  let bg = STORY_BACKGROUNDS[0];
+  closeFloating();
+  document.querySelector('.send-dialog')?.closeView?.();
+  let bg = 0;
   let font = 0;
-  const net = netStatusToggle();
-  const text = h('textarea', { class: 'story-text-input', maxlength: '700', placeholder: t('type_status') });
-  attachEmojiSuggest(text);
+  // Gewünschte Größe; gezeigt und gesendet wird sie nur so groß, wie der Text auf die Fläche passt (shown).
+  let scale = 1;
+  let shown = 1;
+  let net = !!S.storiesNet?.default;
+  const canScale = canUse('storyTextScale');
+  const field = h('textarea', { class: 'story-text-input', maxlength: '700', rows: '1', placeholder: t('type_status'), 'aria-label': t('type_status') });
+  attachEmojiSuggest(field);
+  const close = () => {
+    document.removeEventListener('wheel', onWheel, { capture: true });
+    resizer.disconnect();
+    overlay.remove();
+  };
   // Bild eingefügt (Strg+V): weiter als Foto-Status, der getippte Text wird zur Bildunterschrift.
-  text.addEventListener('paste', (e) =>
+  field.addEventListener('paste', (e) =>
     pasteStatusImage(e, (file) => {
-      overlay.remove();
-      photoStatusDialog(file, { caption: MeshEmoticons.finishField(text).trim(), alsoNet: net.checked() });
+      close();
+      photoStatusDialog(file, { caption: MeshEmoticons.finishField(field).trim(), alsoNet: net });
     }),
   );
-  const preview = h('div', { class: 'story-preview' }, text);
-  const apply = () => {
-    preview.style.background = bg;
-    text.className = `story-text-input font-${font}`;
-  };
-  const overlay = h(
-    'div',
-    { class: 'overlay', onclick: (e) => e.target === overlay && overlay.remove() },
+  // Unsichtbarer Zwilling des Felds: misst, wie hoch der Text bei einer Größe wird (ein Textfeld kennt die Höhe seines
+  // Platzhalters nicht und lässt sich nicht senkrecht mittig setzen).
+  const measure = h('div', { class: 'ts-measure', 'aria-hidden': 'true' });
+  const body = h('div', { class: 'ts-body', onmousedown: (e) => { if (e.target === body) { e.preventDefault(); field.focus(); } } }, measure, field);
+  const fontGlyph = h('span', { class: 'ts-glyph' }, 'T');
+  const sizeBtn = (label, cls, factor) =>
     h(
-      'div',
-      { class: 'dialog story-dialog', role: 'dialog' },
-      preview,
-      h('div', { class: 'swatches' }, STORY_BACKGROUNDS.map((c) => h('button', { class: 'swatch', style: { background: c }, title: c, onclick: () => { bg = c; apply(); } }))),
-      net.el,
-      h(
-        'div',
-        { class: 'buttons' },
-        h('button', { onclick: () => { font = (font + 1) % 3; apply(); } }, t('font')),
-        h('button', { onclick: () => overlay.remove() }, t('cancel')),
-        h('button', {
-          onclick: async () => {
-            // Getippte Emoticons, die noch dastehen, werden vorher zu Emojis (emoticons.js).
-            const value = MeshEmoticons.finishField(text).trim();
-            if (!value) return text.focus();
-            overlay.remove();
-            try {
-              await api.rpc('storyPost', { text: value, background: bg, font, ...(net.checked() ? { alsoNet: true } : {}) });
-              toast(t('status_posted'));
-              loadStories();
-            } catch (e) {
-              toast(errorText(e));
-            }
-            return undefined;
-          },
-        }, t('post')),
-      ),
-    ),
+      'button',
+      { class: 'ste-round', title: canScale ? label : lockTitle('storyTextScale', label), 'aria-label': label, disabled: !canScale, onclick: () => zoom(factor) },
+      h('span', { class: `ts-glyph ${cls}` }, 'A'),
+    );
+  const smaller = sizeBtn(t('text_smaller'), 'small', 1 / 1.15);
+  const larger = sizeBtn(t('text_larger'), 'large', 1.15);
+  const top = h(
+    'div',
+    { class: 'ts-top' },
+    h('button', { class: 'ste-round', title: t('close'), 'aria-label': t('close'), onclick: () => close() }, icon('close')),
+    h('span', { class: 'spacer' }),
+    smaller,
+    larger,
+    h('button', { class: 'ste-round ts-font', title: t('font'), 'aria-label': t('font'), onclick: () => { font = (font + 1) % 3; apply(); field.focus(); } }, fontGlyph),
+    h('button', { class: 'ste-round ts-color', title: t('status_background'), 'aria-label': t('status_background'), onclick: () => { bg = (bg + 1) % STORY_BACKGROUNDS.length; apply(); field.focus(); } }, icon('palette')),
   );
+  const audience = h('div', { class: 'sd-audience' });
+  const hint = h('div', { class: 'ts-net-hint' });
+  const send = h('button', { class: 'ts-send', title: t('post'), 'aria-label': t('post'), onclick: () => post() }, icon('send'));
+  const frame = h('div', { class: 'ts-frame' }, body, top, h('div', { class: 'ts-bottom' }, hint, h('div', { class: 'ts-row' }, audience, send)));
+  const overlay = h('div', { class: 'send-dialog sd-status ts-dialog', role: 'dialog', 'aria-label': t('text_status') }, frame);
+  overlay.closeView = close;
+
+  function renderAudience() {
+    const who = h(
+      'button',
+      { class: 'sd-pill', title: canUse('storyPrivacy') ? t('status_privacy') : lockTitle('storyPrivacy', t('status_privacy')), disabled: !canUse('storyPrivacy'), onclick: () => storyPrivacyDialog(() => overlay.isConnected && renderAudience()) },
+      icon('status'),
+      h('span', {}, storyPrivacyLabel()),
+    );
+    const sn = S.storiesNet;
+    const alsoNet = sn
+      ? h('button', { class: `sd-pill${net ? ' on' : ''}`, role: 'switch', 'aria-checked': String(net), onclick: () => { net = !net; renderAudience(); } }, icon(net ? 'check' : 'bridge'), h('span', {}, t('also_net_status', { name: sn.label })))
+      : null;
+    setChildren(audience, who, alsoNet);
+    // Eingeschaltet steht darunter, dass im Netz dessen eigene Status-Privatsphäre gilt (wie NetStatusToggle in der App).
+    hint.textContent = sn && net ? t('also_net_hint', { name: sn.label }) : '';
+    hint.hidden = !(sn && net);
+  }
+
+  /** Größe, Rand und Höhe wie im Betrachter (fitTextStory) – auf die Breite des Rahmens umgerechnet. */
+  function layout() {
+    const width = frame.clientWidth;
+    if (!width) return;
+    const k = width / STORY_PHONE_WIDTH;
+    const padV = 96 * k;
+    const padH = 32 * k;
+    body.style.padding = `${padV}px ${padH}px`;
+    measure.style.left = measure.style.right = `${padH}px`;
+    const sample = field.value || field.placeholder;
+    // Eine leere letzte Zeile zählt im Feld mit, im Zwilling erst mit einem Zeichen darin.
+    measure.textContent = sample.endsWith('\n') ? `${sample}​` : sample;
+    const base = textStorySize(sample) * k;
+    const room = frame.clientHeight - 2 * padV;
+    const height = (s) => {
+      measure.style.fontSize = `${base * s}px`;
+      measure.style.lineHeight = `${base * s * 1.2}px`;
+      return measure.offsetHeight;
+    };
+    let s = scale;
+    if (height(s) > room + 1) {
+      let low = Math.min(STORY_TEXT_SCALE_MIN, s);
+      if (height(low) <= room + 1) {
+        let high = s;
+        for (let i = 0; i < 10; i++) {
+          const mid = (low + high) / 2;
+          if (height(mid) <= room + 1) low = mid;
+          else high = mid;
+        }
+      }
+      s = low;
+    }
+    shown = s;
+    const needed = height(s);
+    field.style.fontSize = measure.style.fontSize;
+    field.style.lineHeight = measure.style.lineHeight;
+    field.style.height = `${Math.min(needed, room)}px`;
+    // Passt er selbst in der kleinsten Größe nicht: im Feld blättern statt abschneiden.
+    field.style.overflowY = needed > room + 1 ? 'auto' : 'hidden';
+    send.hidden = !field.value.trim();
+    smaller.disabled = !canScale || shown <= STORY_TEXT_SCALE_MIN + 0.001;
+    larger.disabled = !canScale || shown >= STORY_TEXT_SCALE_MAX - 0.001 || shown < scale - 0.001;
+  }
+
+  function apply() {
+    const color = STORY_BACKGROUNDS[bg];
+    frame.style.background = color;
+    send.style.color = color;
+    field.className = `story-text-input font-${font}`;
+    measure.className = `ts-measure font-${font}`;
+    // Der Knopf zeigt wie in der App die nächste Schrift.
+    fontGlyph.className = `ts-glyph font-${(font + 1) % 3}`;
+    layout();
+  }
+
+  /** Vom gezeigten Maßstab aus: Wer über den Rand hinaus vergrößert hat, wird beim Verkleinern sofort kleiner. */
+  function zoom(factor) {
+    if (!canScale || !Number.isFinite(factor) || factor <= 0) return;
+    scale = Math.min(Math.max(shown * factor, STORY_TEXT_SCALE_MIN), STORY_TEXT_SCALE_MAX);
+    layout();
+  }
+
+  async function post() {
+    // Getippte Emoticons, die noch dastehen, werden vorher zu Emojis (emoticons.js).
+    const value = MeshEmoticons.finishField(field).trim();
+    if (!value) return field.focus();
+    layout();
+    const request = { text: value, background: STORY_BACKGROUNDS[bg], font, ...(canScale ? { textScale: Math.round(shown * 1000) / 1000 } : {}), ...(net && S.storiesNet ? { alsoNet: true } : {}) };
+    close();
+    try {
+      await api.rpc('storyPost', request);
+      toast(t('status_posted'));
+      loadStories();
+    } catch (e) {
+      toast(errorText(e));
+    }
+    return undefined;
+  }
+
+  // Strg+Mausrad bzw. Zwei-Finger-Geste am Touchpad (kommt als Strg+Rad): Schriftgröße statt Seiten-Zoom.
+  function onWheel(e) {
+    if (!e.ctrlKey || !overlay.contains(e.target)) return;
+    e.preventDefault();
+    zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0025)));
+  }
+  document.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  // Zwei Finger auf dem Touchscreen wie am Handy.
+  const touches = new Map();
+  let pinch = 0;
+  const spread = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  frame.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) pinch = spread();
+  });
+  frame.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2 || !pinch) return;
+    const now = spread();
+    if (now > 0 && Math.abs(now - pinch) > 2) {
+      zoom(now / pinch);
+      pinch = now;
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    frame.addEventListener(type, (e) => {
+      touches.delete(e.pointerId);
+      pinch = 0;
+    });
+  }
+  field.addEventListener('input', layout);
+  overlay.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      // Nicht weiter an die Oberfläche darunter (die schlösse sonst Leiste oder Antwort).
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      post();
+    }
+  });
+  const resizer = new ResizeObserver(layout);
   overlayRoot().append(overlay);
+  resizer.observe(frame);
+  renderAudience();
   apply();
-  text.focus();
+  field.focus();
+  // Wer ihn sieht, frisch vom Handy (in der App lässt es sich inzwischen geändert haben).
+  loadStoryPrivacy().then(() => overlay.isConnected && renderAudience());
 }
 
 async function photoStatus() {
@@ -2162,6 +2514,56 @@ document.addEventListener('paste', (e) => {
   const el = e.target;
   if (el instanceof Element && el.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return;
   pasteStatusImage(e, (file) => photoStatusDialog(file));
+});
+
+/**
+ * Ziehen & Ablegen in der Status-Übersicht (wie Strg+V): Fotos bzw. Videos auf die Liste ziehen – oder auf die leere Seite
+ * daneben, solange dort kein Chat offen ist (der nimmt Dateien weiter selbst, media.js wireDrop) – öffnet die Ansicht
+ * „neuer Status“ wie „Fotos & Videos“, mehrere werden je ein eigener Status. Ohne das öffnete der Browser die Datei
+ * an Stelle von MeshUp.
+ */
+function statusDropZone(target) {
+  if (S.sideMode !== 'status' || !S.app?.connected || !(target instanceof Element)) return null;
+  if (document.querySelector('.overlay:not(.leaving), .story-viewer')) return null;
+  return target.closest('#sidebar') || (!S.open && target.closest('#conversation')) || null;
+}
+
+function statusDropHint(zone) {
+  for (const el of document.querySelectorAll('.status-drop-hint')) if (el.parentElement !== zone) el.remove();
+  if (zone && !zone.querySelector(':scope > .status-drop-hint')) {
+    zone.append(h('div', { class: 'drop-hint status-drop-hint' }, h('div', {}, icon('gallery'), t(canUse('storyVideo') ? 'drop_status' : 'drop_status_photo'))));
+  }
+}
+
+document.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  const zone = statusDropZone(e.target);
+  statusDropHint(zone);
+  if (!zone) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+// Aus dem Fenster hinaus gezogen (kein Element mehr darunter): Hinweis weg.
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) statusDropHint(null);
+});
+document.addEventListener('drop', (e) => {
+  statusDropHint(null);
+  const zone = statusDropZone(e.target);
+  if (!zone || !e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  // Ab Stufe 18 auch Videos (wie photoStatus).
+  const kinds = canUse('storyVideo') ? /^(image|video)\// : /^image\//;
+  const media = Array.from(e.dataTransfer.files).filter((f) => kinds.test(f.type));
+  if (!media.length) {
+    toast(t(canUse('storyVideo') ? 'drop_status_none' : 'drop_status_none_photo'));
+    return;
+  }
+  fromFileList(media)
+    .then((files) => {
+      if (files.length) openSendView({ items: files.map((f) => attachment(f)), status: true });
+    })
+    .catch((err) => toast(errorText(err)));
 });
 
 /**
@@ -2929,8 +3331,19 @@ function openStoryViewer(authorKey, storyId = null) {
     setPaused(true);
     try {
       const r = await api.rpc('storyViews', { story: s.id });
-      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz.
-      const label = h('div', { class: 'list-label sv-count' }, t('viewed_by', { count: r.views.length }), likeCount(r.views.filter((v) => v.liked).length));
+      // Oben die Aufrufe und daneben die Likes, bei jedem, dem es gefällt, ein rotes Herz; rechts oben in der Karte ✕ zum
+      // Schließen (die Kopfzeile bleibt stehen, nur die Liste darunter blättert).
+      const shut = () => {
+        setPaused(false);
+        show();
+      };
+      const label = h(
+        'div',
+        { class: 'list-label sv-count' },
+        t('viewed_by', { count: r.views.length }),
+        likeCount(r.views.filter((v) => v.liked).length),
+        h('button', { class: 'icon-btn sv-viewers-close', type: 'button', title: t('close'), 'aria-label': t('close'), onclick: shut }, icon('close')),
+      );
       const rows = r.views.map((v) => {
         const parts = [
           avatar(v.avatarId || null, 32, v.name, v.key),
@@ -2944,8 +3357,8 @@ function openStoryViewer(authorKey, storyId = null) {
           ? h('button', { class: 'info-row sv-viewer', title: t('status_open_chat'), onclick: (e) => openViewerChat(s, v, way, e.currentTarget) }, ...parts)
           : h('div', { class: 'info-row' }, ...parts);
       });
-      const box = h('div', { class: 'sv-viewers' }, label, rows);
-      foot.replaceChildren(box, h('button', { class: 'link-btn', onclick: () => { setPaused(false); show(); } }, t('close')));
+      const box = h('div', { class: 'sv-viewers' }, label, h('div', { class: 'sv-viewers-list' }, rows));
+      foot.replaceChildren(box);
     } catch (e) {
       toast(errorText(e));
     }

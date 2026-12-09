@@ -249,6 +249,10 @@
         <item quantity="one">%1$d Reaktion</item>
         <item quantity="other">%1$d Reaktionen</item>
     </plurals>
+    <plurals name="chat_reactions_others">
+        <item quantity="one">%1$d weiteres Mitglied</item>
+        <item quantity="other">%1$d weitere Mitglieder</item>
+    </plurals>
     <string name="chat_tap_to_remove">Zum Entfernen tippen</string>
     <string name="chat_react">Reagieren</string>
 

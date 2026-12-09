@@ -42,3 +42,43 @@ test('Verlauf: eben Geschriebenes bleibt unten, bis das Handy es schickt', () =>
   const real = P.messages(still, [msg('r1', now + 50, { outgoing: true, text: 'Hallo', status: 1 })], [], stillPending);
   assert.deepEqual(real.map((m) => m.id), ['m1', 'r1'], 'die echte übernimmt');
 });
+
+test('Neueste Seite: schließt an den geladenen Verlauf an – Älteres bleibt davor', () => {
+  const current = [msg('m1', 10), msg('m2', 20), msg('m3', 30)];
+  // Überlappung über eine gemeinsame Nachricht.
+  const a = P.latest(current, [msg('m3', 30, { status: 2 }), msg('m4', 40)]);
+  assert.equal(a.joined, true);
+  assert.deepEqual(a.msgs.map((m) => m.id), ['m1', 'm2', 'm3', 'm4']);
+  assert.equal(a.msgs[2].status, 2, 'der neue Stand der gemeinsamen gilt');
+  // Die gemeinsame wurde inzwischen gelöscht – das Geladene reicht trotzdem bis in die Zeit der Seite.
+  const b = P.latest(current, [msg('m2', 20), msg('m4', 40)]);
+  assert.equal(b.joined, true);
+  assert.deepEqual(b.msgs.map((m) => m.id), ['m1', 'm2', 'm4'], 'm3 (nicht mehr in der Seite) ist weg');
+  // Noch nichts geladen bzw. leere Seite.
+  assert.deepEqual(P.latest([], [msg('m1', 10)]), { msgs: [msg('m1', 10)], joined: true });
+  assert.deepEqual(P.latest(current, []), { msgs: [], joined: true });
+});
+
+test('Neueste Seite ohne Anschluss: nur sie gilt – keine stille Lücke zwischen Altem und Neuem', () => {
+  // Gemerkt bis m3; inzwischen kamen m4 … m99, die Seite beginnt erst bei m20: m4 … m19 hat der Computer nie gesehen.
+  const current = [msg('m1', 10), msg('m2', 20), msg('m3', 30)];
+  const page = [msg('m20', 200), msg('m21', 210)];
+  const r = P.latest(current, page);
+  assert.equal(r.joined, false);
+  assert.deepEqual(r.msgs.map((m) => m.id), ['m20', 'm21'], 'das Alte steht nicht mehr direkt über dem Neuen');
+});
+
+test('Neueste Seite: eben Geschriebenes bleibt unten und zählt nicht als Anschluss', () => {
+  const now = Date.now();
+  const pending = { id: `pending-${now}`, outgoing: true, text: 'Hallo', time: now, status: 0 };
+  const joined = P.latest([msg('m1', now - 5000), pending], [msg('m1', now - 5000), msg('m2', now - 1000)], stillPending);
+  assert.deepEqual(joined.msgs.map((m) => m.id), ['m1', 'm2', pending.id]);
+  assert.equal(joined.joined, true);
+  // Nur die wartende reicht in die Zeit der Seite – das Geladene (m0) nicht: kein Anschluss.
+  const gap = P.latest([msg('m0', now - 90000), pending], [msg('m5', now - 2000), msg('m6', now - 1000)], stillPending);
+  assert.equal(gap.joined, false);
+  assert.deepEqual(gap.msgs.map((m) => m.id), ['m5', 'm6', pending.id]);
+  // Das Handy hat sie inzwischen: die echte übernimmt.
+  const real = P.latest([msg('m1', now - 5000), pending], [msg('m1', now - 5000), msg('r1', now + 50, { outgoing: true, text: 'Hallo' })], stillPending);
+  assert.deepEqual(real.msgs.map((m) => m.id), ['m1', 'r1']);
+});

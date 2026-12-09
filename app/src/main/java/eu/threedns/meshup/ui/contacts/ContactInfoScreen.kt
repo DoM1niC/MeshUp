@@ -293,6 +293,9 @@ fun ContactInfoScreen(key: String) {
                 ) { nav.open(eu.threedns.meshup.ui.nav.Starred(key)) }
                 }
 
+                // Feed des Kontakts (ui.feed): „Folgen“ und seine neuesten Beiträge – nur MeshUp-Konten.
+                if (eu.threedns.meshup.data.Feeds.validKey(key)) eu.threedns.meshup.ui.feed.FeedProfileSection(key)
+
                 SettingsGroup {
                 InfoSwitch(
                     Icons.Outlined.NotificationsOff,
@@ -525,8 +528,12 @@ fun ContactInfoScreen(key: String) {
                                 .clickable {
                                     addToGroup = false
                                     scope.launch {
-                                        repo.addMembers(g.id, listOf(key))
-                                        snackbar.showSnackbar(Strings.get(R.string.contacts_added_to_group, name, g.title.toString()))
+                                        // Ankündigungsgruppe einer MeshUp-Community: eine Einladung statt direkt hinzufügen.
+                                        val invited = container.communityInvites.addOrInvite(g.id, listOf(key))
+                                        snackbar.showSnackbar(
+                                            if (invited != null) Strings.get(R.string.community_invite_sent_to, name)
+                                            else Strings.get(R.string.contacts_added_to_group, name, g.title.toString()),
+                                        )
                                     }
                                 }
                                 .padding(vertical = 8.dp),

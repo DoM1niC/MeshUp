@@ -108,18 +108,17 @@ class LinkPresenceTest {
     // ---------------------------------------------------------------- Dienst wegen Computer ja/nein
 
     @Test
-    fun withPushTheComputerReasonEndsAfterTheAwayPeriod() {
-        val lost = now - 3 * minute
+    fun withPushTheComputerReasonEndsAsSoonAsItIsGone() {
+        // Eben getrennt: Mit Push wartet der Dienst nicht – der Computer weckt das Handy, sobald er es braucht.
+        val lost = now - 5_000
         val i = Inputs(listOf(laptop.copy(lastSeen = lost)), trying = mapOf("ab" to lost), pushAddress = push)
-        val s = snap(i)
-        assertTrue("kurz weg: Dienst hält noch (Netzwechsel, Laptop kurz zu)", s.keepAwake)
-        assertEquals(State.UNREACHABLE, s.notice?.state)
-        assertEquals("dann endet der Grund", lost + LinkKeepAwake.AWAY_MS, s.nextChange)
-        val gone = snap(i, lost + LinkKeepAwake.AWAY_MS)
-        assertFalse("lange weg: App schläft, der Computer weckt per Push", gone.keepAwake)
+        val gone = snap(i)
+        assertFalse("weg: App schläft, der Computer weckt per Push", gone.keepAwake)
         assertNull("Dienst läuft aus anderen Gründen: nichts zum Computer", gone.notice)
-        assertEquals("„Verknüpfte Geräte“ zeigt es trotzdem", State.UNREACHABLE, gone.statuses.getValue("ab").state)
-        assertNull(gone.nextChange)
+        assertNull(gone.hold)
+        assertEquals("„Verknüpfte Geräte“ zeigt es trotzdem", State.CONNECTING, gone.statuses.getValue("ab").state)
+        // Auch mit „Im Hintergrund verbunden bleiben“ aus: Push geht vor.
+        assertFalse(snap(i.copy(keepConnected = false)).keepAwake)
     }
 
     @Test
@@ -141,36 +140,34 @@ class LinkPresenceTest {
         assertFalse(snap(i).keepAwake)
         assertNull(snap(i).notice)
         assertNull(snap(i).hold)
-        assertEquals(lastSeen + LinkKeepAwake.NO_WAKE_MS, LinkKeepAwake.neededUntil(i.devices[0], false, lastSeen, true, push))
+        assertEquals(lastSeen, LinkKeepAwake.neededUntil(i.devices[0], false, lastSeen, true, push))
         assertTrue("„Verknüpfte Geräte“ erklärt, wie er die Adresse bekommt", LinkKeepAwake.needsAddress(i.devices[0], push))
     }
 
     @Test
-    fun withPushButAnUnknownAddressTheServiceWaitsAtMostHalfAnHour() {
-        // Eben getrennt, der Computer kennt die aktuelle Adresse nicht (nie mit Push verbunden bzw. Adresse seitdem neu):
-        // Nur der Dienst brächte das Handy wieder zu ihm – aber höchstens 30 Minuten lang.
+    fun withPushButAnUnknownAddressTheServiceDoesNotWaitEither() {
+        // Fehlerbericht: „Linux · dom1nic.3dns.intern“ eben getrennt, kennt die aktuelle Adresse nicht (Verteiler gewechselt) –
+        // MeshUp blieb nach jedem Weckruf noch bis zu 30 Minuten unter „Aktive Apps“. Jetzt wartet der Dienst nicht mehr.
         val lost = now - 2 * minute
         for (desk in listOf(laptop.copy(lastSeen = lost, wake = null), laptop.copy(lastSeen = lost, wake = "https://push.example.org/alt"))) {
             val i = Inputs(listOf(desk), trying = mapOf("ab" to lost), pushAddress = push)
             val s = snap(i)
-            assertTrue(s.keepAwake)
-            assertEquals(lost + LinkKeepAwake.NO_WAKE_MS, s.nextChange)
-            assertEquals(LinkPresence.Hold(laptop.name, connected = false, until = lost + LinkKeepAwake.NO_WAKE_MS), s.hold)
-            assertFalse("nach 30 Minuten schläft die App", snap(i, lost + LinkKeepAwake.NO_WAKE_MS).keepAwake)
-            assertFalse("länger weg (über einen Tag): keinesfalls", snap(i, lost + 25 * 60 * minute).keepAwake)
+            assertFalse(s.keepAwake)
+            assertNull(s.hold)
+            assertNull(s.notice)
+            assertTrue("„Verknüpfte Geräte“ erklärt, wie er die Adresse bekommt", LinkKeepAwake.needsAddress(desk, push))
         }
-        assertTrue("länger als mit bekannter Adresse", LinkKeepAwake.NO_WAKE_MS > LinkKeepAwake.AWAY_MS)
     }
 
     @Test
-    fun onceConnectedTheComputerGetsTheAddressAndTheShortRuleApplies() {
+    fun onceConnectedTheComputerGetsTheAddress() {
         // Wieder verbunden: Dienst hält; die Brücke speichert die Adresse aus dem Hello bzw. die bestätigte ({t: "push"}).
         val unknown = laptop.copy(lastSeen = now, wake = null)
         assertTrue(snap(Inputs(listOf(unknown), connected = setOf("ab"), pushAddress = push)).keepAwake)
         assertEquals(LinkPresence.Hold(laptop.name, connected = true, until = Long.MAX_VALUE), snap(Inputs(listOf(unknown), connected = setOf("ab"), pushAddress = push)).hold)
         val known = unknown.copy(wake = push)
         assertFalse(LinkKeepAwake.needsAddress(known, push))
-        assertEquals(now + LinkKeepAwake.AWAY_MS, snap(Inputs(listOf(known), pushAddress = push)).nextChange)
+        assertFalse("wieder weg: kein Warten", snap(Inputs(listOf(known), pushAddress = push)).keepAwake)
     }
 
     @Test
@@ -196,10 +193,11 @@ class LinkPresenceTest {
 
     @Test
     fun theHoldIsTheComputerThatNeedsTheServiceLongest() {
-        val desk = laptop.copy(key = "cd", name = "Büro", lastSeen = now - 2 * minute, wake = null)
-        val s = snap(Inputs(listOf(laptop.copy(lastSeen = now - 2 * minute), desk), pushAddress = push))
-        assertEquals("Büro wartet 30 min, der Laptop (weckt) nur 10", LinkPresence.Hold("Büro", false, now - 2 * minute + LinkKeepAwake.NO_WAKE_MS), s.hold)
-        assertEquals("die erste Frist zählt für die Anzeige", now - 2 * minute + LinkKeepAwake.AWAY_MS, s.nextChange)
+        // Ohne Push, „Im Hintergrund verbunden bleiben“ aus: Beide warten 5 Minuten – der zuletzt gesehene am längsten.
+        val desk = laptop.copy(key = "cd", name = "Büro", lastSeen = now - 1 * minute, wake = null)
+        val s = snap(Inputs(listOf(laptop.copy(lastSeen = now - 2 * minute), desk), keepConnected = false, pushAddress = null))
+        assertEquals(LinkPresence.Hold("Büro", false, now - 1 * minute + LinkKeepAwake.GRACE_MS), s.hold)
+        assertEquals("die erste Frist zählt für die Anzeige", now - 2 * minute + LinkKeepAwake.GRACE_MS, s.nextChange)
     }
 
     @Test

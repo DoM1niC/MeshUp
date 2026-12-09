@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,6 +62,8 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
+import eu.threedns.meshup.net.NetProxy
+import eu.threedns.meshup.net.ProxyException
 import java.net.InetSocketAddress
 import java.net.ProtocolException
 import java.net.Socket
@@ -146,6 +149,15 @@ class RelayTransport(
     /** [linkKeys], die gerade an einem verbundenen Node sind (gegenseitig beobachtet) – per [openLink] erreichbar. */
     val linkOnline: StateFlow<Set<String>> = _linkOnline.asStateFlow()
 
+    private val _linkAnnounced = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Ein verknüpfter Computer bzw. Browser hat sich an einem Node gemeldet – jede Meldung, auch wenn er schon in
+     * [linkOnline] stand: Er hat sich dann neu angemeldet (Seite neu geladen, Rechner aus dem Ruhezustand) oder klopft an,
+     * weil er auf das Handy wartet. DesktopBridge verbindet daraufhin bzw. prüft die bestehende Sitzung.
+     */
+    val linkAnnounced: SharedFlow<String> = _linkAnnounced.asSharedFlow()
+
     /** Je verbundenem Node: Tunnel zu einem Schlüssel anfragen (connect) – liefert das Token oder null. */
     private val linkRequesters = ConcurrentHashMap<String, suspend (String) -> String?>()
 
@@ -181,7 +193,12 @@ class RelayTransport(
         val guest: Boolean,
         val session: Long,
         val slots: Boolean = false,
+        /** Sammel-Ablage (mbox.fan): Grenzen des Nodes; null = kann er nicht (ältere Nodes). */
+        val fan: FanLimits? = null,
     )
+
+    /** Grenzen einer Sammel-Ablage laut Node: Einträge je Anfrage, Blob, kleiner Umschlag, ganze Nachricht (Zeichen). */
+    class FanLimits(val items: Int, val blob: Int, val env: Int, val message: Int)
 
     private val _mailboxNodes = MutableStateFlow<Map<String, MailboxNode>>(emptyMap())
 
@@ -267,6 +284,10 @@ class RelayTransport(
             } catch (e: CancellationException) {
                 if (!currentCoroutineContext().isActive) throw e
                 null
+            } catch (e: java.io.IOException) {
+                // Steuerverbindung gerade abgerissen (die Anfrage ging nicht mehr hinaus): wie „nicht erreichbar“.
+                Log.d(TAG, "Tunnel-Anfrage an ${hostOf(node)}: ${e.message}")
+                null
             } ?: continue
             val socket = runCatching { runInterruptible(Dispatchers.IO) { RelayControl.openDataSocket(node, token) } }.getOrNull() ?: continue
             return LinkTunnel(socket, node)
@@ -290,7 +311,8 @@ class RelayTransport(
     fun check() {
         val s = scope ?: return
         val list = checkers.values.toList()
-        if (list.isNotEmpty()) s.launch { list.forEach { it() } }
+        // Ohne Auffangen beendete eine Ausnahme hier den Prozess (der Scope hat keinen Handler).
+        if (list.isNotEmpty()) s.launch { list.forEach { check -> runCatching { check() }.onFailure { Log.d(TAG, "Nachfrage beim Mesh-Node: ${it.message}") } } }
     }
 
     /**
@@ -350,6 +372,7 @@ class RelayTransport(
         guestKeys.value = emptyMap()
         _guestDown.value = emptySet()
         failed.clear()
+        proxyFailed = false
         directoryLinks.clear()
         mailboxLinks.clear()
         _mailboxNodes.value = emptyMap()
@@ -373,10 +396,14 @@ class RelayTransport(
             )
             connected.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_connected, connected.joinToString { hostOf(it) }))
             guests.isNotEmpty() -> TransportState.Active(UiText.of(R.string.mesh_relay_guest_only, guests.joinToString { hostOf(it) }))
-            failed.isNotEmpty() -> TransportState.Unavailable(UiText.of(R.string.mesh_relay_unreachable))
+            failed.isNotEmpty() -> TransportState.Unavailable(UiText.of(if (proxyFailed) R.string.mesh_relay_proxy_failed else R.string.mesh_relay_unreachable))
             else -> TransportState.Starting
         }
     }
+
+    /** Letzter Versuch zu einem eigenen Node scheiterte am Proxy (net.NetProxy) – die Anzeige sagt dann das statt „nicht erreichbar“. */
+    @Volatile
+    private var proxyFailed = false
 
     /**
      * Gast-Nodes nach [guestPlan] starten und beenden. Eigene Nodes ([own]) sind nie Gast. Fällt ein Node aus dem Plan, läuft
@@ -415,9 +442,10 @@ class RelayTransport(
             val epoch = networkEpoch.value
             val wake = wakeups.value
             val link = try {
-                runInterruptible { RelayControl.connect(node, device, guest) }
+                runInterruptible { RelayControl.connect(node, device, guest) }.also { if (!guest) proxyFailed = false }
             } catch (e: Exception) {
                 Log.d(TAG, "Mesh-Node $node${if (guest) " (Gast)" else ""} nicht erreichbar: ${e.message}")
+                if (!guest) proxyFailed = e is ProxyException
                 null
             }
             if (link == null) {
@@ -547,7 +575,13 @@ class RelayTransport(
             open.value = false
         }
 
-        val checkQuiet: () -> Unit = { if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) ask(obj("t" to "ping")) }
+        // Läuft außerhalb dieser Verbindung ([check]): Lässt sich nicht mehr schreiben (Socket schon zu bzw. zurückgesetzt), ist sie
+        // tot – schließen, dann verbindet [runNode] neu.
+        val checkQuiet: () -> Unit = {
+            if (System.currentTimeMillis() - lastHeard.get() > QUIET_MS) {
+                runCatching { ask(obj("t" to "ping")) }.onFailure { link.close() }
+            }
+        }
         checker.set(checkQuiet)
         checkers[node] = checkQuiet
 
@@ -721,6 +755,7 @@ class RelayTransport(
                 "online" -> {
                     val (computers, peers) = RelayLinks.split(m["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(), linkKeys.value)
                     setLinkOnline(node, computers)
+                    computers.forEach { _linkAnnounced.tryEmit(it) }
                     online.retainAll(peers)
                     online += peers
                     peers.forEach { onPeerOnline(it) }
@@ -730,7 +765,9 @@ class RelayTransport(
                     if (key in linkKeys.value) {
                         // Verknüpfter Computer bzw. Browser: nur merken – verbinden tut DesktopBridge.
                         val now = linkOnlineByNode[node].orEmpty()
-                        setLinkOnline(node, if (m["online"]?.jsonPrimitive?.contentOrNull == "true") now + key else now - key)
+                        val there = m["online"]?.jsonPrimitive?.contentOrNull == "true"
+                        setLinkOnline(node, if (there) now + key else now - key)
+                        if (there) _linkAnnounced.tryEmit(key)
                         continue
                     }
                     if (m["online"]?.jsonPrimitive?.contentOrNull == "true") {
@@ -752,7 +789,7 @@ class RelayTransport(
                     val key = refs.remove(ref) ?: continue
                     val token = m.str("token") ?: continue
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull()
+                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull()
                         if (stream == null) {
                             pendingSince.remove(key)
                             return@launch
@@ -773,7 +810,7 @@ class RelayTransport(
                     }
                     Log.d(TAG, "Tunnel von ${m.str("from")?.take(8)} angeboten")
                     launch {
-                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token) } }.getOrNull() ?: return@launch
+                        val stream = runCatching { runInterruptible { RelayControl.openData(node, token, guest) } }.getOrNull() ?: return@launch
                         // Annehmen entscheidet die Engine (auch blockierte Geräte, die wir hier noch nicht kannten).
                         host.onStream(stream, TransportKind.RELAY, initiator = false)
                     }
@@ -789,7 +826,7 @@ class RelayTransport(
                 }
                 // Postfach (mesh.Mailbox): Antworten an die laufende Anfrage; „neu abgelegt“ nur vom eigenen Node.
                 "mbox-new" -> if (!guest) _mailboxNews.tryEmit(mboxKey)
-                "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored" -> {
+                in MAILBOX_REPLIES -> {
                     val ref = m["ref"]?.jsonPrimitive?.intOrNull ?: continue
                     mailboxLinks[mboxKey]?.takeIf { it.link === link }?.pending?.get(ref)?.trySend(m)
                 }
@@ -842,6 +879,12 @@ class RelayTransport(
 
         /** Postfach: so lange auf die Antwort warten – ein Umschlag bis 768 KiB geht auch über ein langsames Mobilnetz. */
         const val MAILBOX_TIMEOUT_MS = 90_000L
+
+        /**
+         * Antworten des Nodes auf Postfach-Anfragen (relay/src/mailbox.js) – sie gehen an die wartende Anfrage ([mailboxCall]).
+         * Fehlt hier ein Typ, läuft die Anfrage in die Zeitüberschreitung, obwohl der Node geantwortet hat.
+         */
+        internal val MAILBOX_REPLIES = setOf("mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned")
         const val DEFAULT_PORT = 47480
 
         /** "host", "host:port" oder "[IPv6]:port"; ohne Port gilt der Standard-Port der Nodes. */
@@ -923,7 +966,13 @@ private fun RelayControl.mailboxNode(node: String, guest: Boolean, session: Long
     val slots = (mbox?.get("slots") as? JsonPrimitive)?.booleanOrNull == true
     val hosts = ((info["wake"] as? JsonObject)?.get("hosts") as? JsonArray)
         ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }?.toSet().orEmpty()
-    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session, slots)
+    val fan = (mbox?.get("fan") as? JsonObject)?.let { f ->
+        fun int(k: String) = (f[k] as? JsonPrimitive)?.intOrNull ?: 0
+        // Nachrichten liest die App bis 1,25 MiB, der Node nimmt Sammel-Ablagen bis zu seiner Grenze an.
+        RelayTransport.FanLimits(int("items").coerceIn(0, 4096), int("blob").coerceIn(0, 768 * 1024), int("env"), int("message").coerceIn(0, 4 * 1024 * 1024))
+            .takeIf { it.items > 0 && it.blob > 0 && it.message > 0 }
+    }
+    return RelayTransport.MailboxNode(node, nodeKey, max.coerceIn(0, 768 * 1024), days, hosts, guest, session, slots, fan)
 }
 
 /** Schreibweise der Nodes für das Postfach: wie in den Hinweisen der Gegenüber (mesh.NodeHints.normalize), sonst unverändert. */
@@ -999,6 +1048,13 @@ private class RelayControl private constructor(
          */
         private fun open(node: String, guest: Boolean = false): Socket {
             val (h, p) = RelayTransport.parseNode(node) ?: throw IllegalArgumentException("Ungültige Adresse $node")
+            // Mit Proxy (net.NetProxy): der Name geht an den Proxy, hier wird nichts aufgelöst – und nie direkt daran vorbei.
+            // Lokale IP-Adressen (Node im eigenen Netz) bleiben direkt – für Gast-Nodes gilt dann die Prüfung unten.
+            NetProxy.forHost(h)?.let { proxy ->
+                val socket = NetProxy.connect(proxy, h, p, CONNECT_TIMEOUT_MS)
+                socket.tcpNoDelay = true
+                return socket
+            }
             var last: Exception? = null
             for (address in InetAddress.getAllByName(h)) {
                 // Adressen von Gast-Nodes stammen von anderen: nie aufs eigene Gerät oder ins lokale Segment zeigen lassen.
@@ -1038,11 +1094,15 @@ private class RelayControl private constructor(
         }
 
         /** Datenverbindung zum Token: danach ein durchgereichter Tunnel zum anderen Gerät. */
-        fun openData(node: String, tokenBase64: String): SocketStream = SocketStream(openDataSocket(node, tokenBase64))
+        fun openData(node: String, tokenBase64: String, guest: Boolean = false): SocketStream = SocketStream(openDataSocket(node, tokenBase64, guest))
 
-        /** Wie [openData], aber der rohe Socket – für den Tunnel zu einem verknüpften Computer (DesktopLink). */
-        fun openDataSocket(node: String, tokenBase64: String): Socket {
-            val socket = open(node)
+        /**
+         * Wie [openData], aber der rohe Socket – für den Tunnel zu einem verknüpften Computer (DesktopLink). [guest]: Für die
+         * Datenverbindung zu einem Gast-Node gilt dieselbe Adressprüfung wie für seine Steuerverbindung ([open]) – der Name wird
+         * hier neu aufgelöst und könnte inzwischen woandershin zeigen.
+         */
+        fun openDataSocket(node: String, tokenBase64: String, guest: Boolean = false): Socket {
+            val socket = open(node, guest)
             try {
                 val token = Base64.getDecoder().decode(tokenBase64)
                 socket.getOutputStream().apply {

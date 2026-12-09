@@ -58,11 +58,29 @@ data class NewChat(val forCall: Boolean = false) : NavKey
 
 /** Mitglieder wählen: neue Gruppe oder [addToGroup] erweitern. */
 @Serializable
-data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList()) : NavKey
+data class SelectMembers(val addToGroup: String? = null, val preselected: List<String> = emptyList(), val community: String? = null) : NavKey
 
 /** „Gesperrte Chats“ (ui.chatlock.LockedChatsScreen) – öffnet sich erst nach dem Entsperren; dort auch Geheimcode und Ausblenden. */
 @Serializable
 data object LockedChats : NavKey
+
+/** „Archiviert“ (ui.home.ArchivedChatsScreen) – archivierte Chats, wie bei WhatsApp. */
+@Serializable
+data object ArchivedChats : NavKey
+
+/**
+ * „Neue Liste erstellen“ bzw. mit [listId] „Liste bearbeiten“ (ui.home.ChatListEditScreen) – eigene Listen der Chatliste;
+ * [preselect] = Chats, die eine neue Liste gleich enthält (aus „Zu Liste hinzufügen“ der Auswahl).
+ */
+@Serializable
+data class ChatListEdit(val listId: String? = null, val preselect: List<String> = emptyList()) : NavKey
+
+/**
+ * „Listen ordnen“ (ui.home.ChatListOrderScreen) – Reihenfolge aller Filter-Chips nach „Alle“ (eingebaute, Netze und eigene
+ * Listen), eingebaute und Netze ausblenden; auf allen eigenen Geräten gleich.
+ */
+@Serializable
+data object ChatListOrder : NavKey
 
 /** „Hintergrund“ eines Chats (ui.chat.ChatWallpaperScreen) – eigener Hintergrund nur für [conversationId]. */
 @Serializable
@@ -167,6 +185,28 @@ data class NetInfo(val id: String) : NavKey
 @Serializable
 data class NetAddMembers(val chatId: String) : NavKey
 
+// ---- Communitys (ui.communities, networks.NetCommunity)
+
+/** Seite einer Community ([id] = App-ID ihres Space): Bild, Name, Beschreibung, ihre Gruppen; für Admins die Verwaltung. */
+@Serializable
+data class Community(val id: String) : NavKey
+
+/** „Neue Community“: Netz, Name und Beschreibung (community_create). */
+@Serializable
+data object NewCommunity : NavKey
+
+/** „Gruppen hinzufügen“ in der Community [id]: neue Gruppe erstellen bzw. eine vorhandene hinzufügen. */
+@Serializable
+data class CommunityAddGroups(val id: String) : NavKey
+
+/** Alle Mitglieder der Community [id] mit Suche (ui.communities.CommunityMembersScreen, Bridge-Link 1.26 bzw. MeshUp). */
+@Serializable
+data class CommunityMembers(val id: String) : NavKey
+
+/** „Neue Gruppe“ in der Community [id]: Name und Mitglieder aus dem Netz (create_group mit parent). */
+@Serializable
+data class NewCommunityGroup(val id: String) : NavKey
+
 /** Unterseite der Einstellungen (siehe SettingsPages). */
 @Serializable
 data class SettingsPage(val page: String) : NavKey
@@ -201,10 +241,11 @@ data class MessageInfo(val conversationId: String, val messageId: String) : NavK
 
 /**
  * Status ansehen: die von [authorKey], danach die Verfasser aus [queue] (noch ungesehene). [storyId]: bei genau
- * diesem Status beginnen (Tipp auf das Status-Zitat einer Antwort).
+ * diesem Status beginnen (Tipp auf das Status-Zitat einer Antwort). [before]: wer in der Liste davor steht – „Zurück“ auf dem
+ * ersten Status führt zum vorigen.
  */
 @Serializable
-data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null) : NavKey
+data class StoryViewer(val authorKey: String, val queue: List<String> = emptyList(), val storyId: String? = null, val before: List<String> = emptyList()) : NavKey
 
 /** Status [storyId] in Chats teilen (ui.stories.StoryShareScreen, data.SharedStories). */
 @Serializable
@@ -213,6 +254,53 @@ data class StoryShare(val storyId: String) : NavKey
 /** Status [storyId] als Foto bzw. Video in Chats weiterleiten (ui.stories.StoryForwardScreen). */
 @Serializable
 data class StoryForward(val storyId: String) : NavKey
+
+/**
+ * Feed (docs/feeds.md): neuer Beitrag bzw. – mit [replyAuthor]/[replyId] – ein Kommentar (mit Fotos oder Video: aus der Unterhaltung über die Büroklammer). [text], [images] (Fotos) bzw. [video]
+ * (je Datei-URIs) sind vorbelegt, etwa aus Chat-Nachrichten („Im Feed posten“).
+ */
+@Serializable
+data class FeedCompose(
+    val replyAuthor: String? = null,
+    val replyId: String? = null,
+    val text: String = "",
+    val images: List<String> = emptyList(),
+    val video: String? = null,
+    /** Kommentar als Antwort auf diesen Kommentar (Payload.FeedPost.quote). */
+    val quoteAuthor: String? = null,
+    val quoteId: String? = null,
+    /** Eigenen Beitrag mit dieser ID bearbeiten: nur der Text ([text] = der bisherige), Fotos und Video bleiben. */
+    val editId: String? = null,
+    /** Geplanten Beitrag mit dieser ID bearbeiten: Text, Fotos bzw. Video, Umfrage und Zeitpunkt kommen aus dem Plan. */
+    val scheduledId: String? = null,
+) : NavKey
+
+/** Einstellungen des Feeds (ui.feed.FeedSettingsScreen). */
+@Serializable
+data object FeedSettings : NavKey
+
+/** Beiträge der Zeitleiste mit dem Hashtag [tag] (klein geschrieben, ohne „#“; ui.feed.FeedTagScreen). */
+@Serializable
+data class FeedTag(val tag: String) : NavKey
+
+/**
+ * Fotos eines Feed-Beitrags groß und zum Durchwischen (ui.feed.FeedImageViewerScreen); [start] = das angetippte. [files]: bei
+ * „Fotos in hoher Qualität“ je Foto seine P2P-Datei (Hex) – dann sind [paths] die Vorschauen, bis die Datei geladen ist.
+ */
+@Serializable
+data class FeedImageViewer(val paths: List<String>, val start: Int = 0, val title: String = "", val files: List<String> = emptyList()) : NavKey
+
+/** Beitrag [id] von [author] mit seinen Kommentaren (ui.feed.FeedThreadScreen). */
+@Serializable
+data class FeedThread(val author: String, val id: String) : NavKey
+
+/** Feed eines Kontos: seine Beiträge, Folgen bzw. – beim eigenen – Follower (ui.feed.FeedProfileScreen). */
+@Serializable
+data class FeedProfile(val key: String) : NavKey
+
+/** Wem ich folge, wer mir folgt, Vorschläge aus den Kontakten (ui.feed.FeedPeopleScreen). */
+@Serializable
+data object FeedPeople : NavKey
 
 /** Ein weiteres Foto oder Video, das nach dem aktuellen in den Status-Editor kommt. */
 @Serializable
@@ -268,6 +356,22 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
         backStack.add(key)
     }
 
+    /**
+     * Sprung in einem Beitrag des Feeds (Benachrichtigung): zum Kommentar [item] (von [itemAuthor], falls bekannt) bzw. – ohne –
+     * an den Anfang. Kein Teil des Schlüssels: So gilt er auch, wenn der Beitrag schon offen ist (die Seite bleibt samt
+     * angefangenem Kommentar stehen), und „zurück“ führt nicht zweimal durch denselben Beitrag.
+     */
+    data class FeedJump(val author: String, val id: String, val item: String?, val itemAuthor: String?)
+
+    /** Offener Sprung für ui.feed.FeedThreadScreen; die Seite nimmt ihn weg, sobald sie ihn ausgeführt hat. */
+    val feedJump = kotlinx.coroutines.flow.MutableStateFlow<FeedJump?>(null)
+
+    /** Beitrag [id] von [author] aus einer Benachrichtigung öffnen, siehe [FeedJump]. */
+    fun openFeedThread(author: String, id: String, item: String? = null, itemAuthor: String? = null) {
+        feedJump.value = FeedJump(author, id, item, itemAuthor)
+        open(FeedThread(author, id))
+    }
+
     fun back() {
         if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
@@ -289,18 +393,34 @@ class Navigator(val backStack: NavBackStack<NavKey>, private val onExit: () -> U
 
     /** Zum Chat springen: alles über der Startseite verwerfen; [jumpTo] = dort zu dieser Nachricht, [callBack] siehe [Chat]. */
     fun openChat(conversationId: String, jumpTo: String? = null, callBack: Long = 0L) {
+        val key = Chat(conversationId, jumpTo = jumpTo, callBack = callBack)
+        val shown = key in backStack
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack.add(Chat(conversationId, jumpTo = jumpTo, callBack = callBack))
+        backStack.add(key)
+        if (shown) reopened.tryEmit(Reopened(conversationId, null, jumpTo))
     }
+
+    /** Erneut geöffnet, obwohl die Seite schon im Stapel lag: [root] = der Thread (sonst der Chat selbst), [jumpTo] wie beim Öffnen. */
+    data class Reopened(val conversationId: String, val root: String?, val jumpTo: String?)
+
+    /**
+     * Ein Chat bzw. Thread wurde erneut geöffnet (Benachrichtigung), lag aber mit demselben Schlüssel schon im Stapel: Die Seite
+     * bleibt dann samt Zustand stehen – auch dort, wohin man in ihr gescrollt hatte. Sie hört hier mit und springt selbst zum
+     * Neuesten bzw. zur gemeinten Nachricht. Ohne Wiederholung: Eine frisch aufgebaute Seite stellt sich selbst ein.
+     */
+    val reopened = kotlinx.coroutines.flow.MutableSharedFlow<Reopened>(extraBufferCapacity = 4)
 
     /**
      * In einen Thread springen (Benachrichtigung, Suche, markierte Nachrichten): alles über der Startseite verwerfen, darunter der
      * Chat – „zurück“ führt in ihn –, darauf der Thread mit [root], dort bei [jumpTo].
      */
     fun openThread(conversationId: String, root: String, jumpTo: String? = null) {
+        val key = ChatThread(conversationId, root, jumpTo)
+        val shown = key in backStack
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
         backStack.add(Chat(conversationId))
-        backStack.add(ChatThread(conversationId, root, jumpTo))
+        backStack.add(key)
+        if (shown) reopened.tryEmit(Reopened(conversationId, root, jumpTo))
     }
 
     /**

@@ -128,4 +128,28 @@ class ScheduledMediaTest {
         )
         assertEquals(listOf("verwaist"), ScheduledFiles.orphans(dirs, setOf("geplant"), now))
     }
+
+    @Test
+    fun rowStaysUntilSentAndRemembersAttempts() {
+        val media = ScheduledMedia(MediaQuality.HIGH.name, parts = listOf(image(0, "Erstes"), video(1), file(2)))
+        // Frisch geplant: kein Versuch – und ohne Versuch steht davon auch nichts im JSON (ältere Zeilen lesen sich gleich).
+        assertEquals(0, media.attempts)
+        assertTrue(media.retryable)
+        assertTrue(!ScheduledMedia.encode(media).contains("attempts"))
+        assertEquals(0, ScheduledMedia.decode("""{"quality":"HIGH","parts":[{"file":"0.jpg","kind":"image"}]}""")!!.attempts)
+        // Vor jedem Versuch hochgezählt und gespeichert: Nach einem Ende des Prozesses mittendrin weiß der nächste Start davon.
+        val first = ScheduledMedia.decode(ScheduledMedia.encode(media.copy(attempts = 1)))!!
+        assertEquals(1, first.attempts)
+        assertTrue(first.retryable)
+        // Nach dem zweiten begonnenen Versuch nicht mehr von selbst.
+        assertTrue(!first.copy(attempts = ScheduledMedia.MAX_ATTEMPTS).retryable)
+        // Erledigte Teile fallen aus der Zeile, der Rest bleibt samt Versuchen und Bildunterschriften.
+        val rest = first.without(setOf("0.jpg"))
+        assertEquals(listOf("1.mp4", "2.pdf"), rest.parts.map { it.file })
+        assertEquals(1, rest.attempts)
+        assertEquals(first, first.without(emptySet()))
+        assertTrue(first.without(setOf("0.jpg", "1.mp4", "2.pdf")).parts.isEmpty())
+        // Bildunterschriften ändern lässt die Versuche stehen.
+        assertEquals(1, first.withCaptions(listOf("Neu")).attempts)
+    }
 }

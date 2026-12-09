@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lesestand je Mitglied in Matrix-Gruppen wie bei Element: networks.NetReadMarks, ui.chat.ReadMarks -->
+    <plurals name="read_marks_title">
+        <item quantity="one">Read by %d person</item>
+        <item quantity="other">Read by %d people</item>
+    </plurals>
+    <string name="read_marks_show">Show who read it</string>
+    <string name="read_marks_open_info">Show info</string>
+</resources>

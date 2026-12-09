@@ -48,7 +48,7 @@ class ChatListSource(
 
     companion object {
         /** Tabellen der Abfrage ConversationDao.observeList bzw. list() – kommt dort eine dazu, auch hier. */
-        val TABLES = arrayOf("conversations", "messages", "files", "contacts", "group_members", "ext_contacts", "bridges")
+        val TABLES = arrayOf("conversations", "messages", "files", "contacts", "group_members", "ext_contacts", "bridges", "chat_lists", "chat_list_members")
 
         /** Höchstens so oft fragt ein Schwall von Änderungen neu ab. */
         const val THROTTLE_MS = 300L

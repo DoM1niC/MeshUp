@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.room3.withWriteTransaction
@@ -384,6 +386,9 @@ class FileTransfers(
                 createdAt = System.currentTimeMillis(),
             ),
         )
+        // Dieselbe Datei kommt nach dem Löschen noch einmal (etwa weitergeleitet, mit demselben Manifest): wieder ladbar –
+        // sonst bliebe sie bis zum Neustart der App bei 0 % ([load] kennt gelöschte nicht).
+        deleted -= id
         if (autoDownload) startDownload(id)
         return id
     }
@@ -474,9 +479,10 @@ class FileTransfers(
 
     /** Entschlüsselt die komplette Datei in einen Ausgabestrom. */
     suspend fun export(fileId: String, out: OutputStream) = withContext(Dispatchers.IO) {
-        val a = load(fileId) ?: throw IOException("Datei unbekannt")
-        if (!a.complete) throw IOException("Datei noch nicht vollständig")
+        // Der Strom wird immer geschlossen – auch, wenn die Datei unbekannt oder unvollständig ist (sonst blieb er offen).
         out.use {
+            val a = load(fileId) ?: throw IOException("Datei unbekannt")
+            if (!a.complete) throw IOException("Datei noch nicht vollständig")
             for (i in 0 until a.meta.chunkCount) it.write(readPlain(fileId, i) ?: throw IOException("Block $i fehlt"))
         }
     }
@@ -524,11 +530,39 @@ class FileTransfers(
      */
     suspend fun decryptedCopy(fileId: String): File = withContext(Dispatchers.IO) {
         val a = load(fileId) ?: throw IOException("Datei unbekannt")
-        val dir = openDir(fileId).apply { mkdirs() }
-        val file = File(dir, a.meta.name)
-        if (!file.exists() || file.length() != a.meta.size) export(fileId, file.outputStream()) else file.setLastModified(System.currentTimeMillis())
-        file
+        // Je Datei nacheinander: Zwei gleichzeitige Aufrufe (doppelt getippt, Betrachter und „Teilen“) schrieben sonst in
+        // dieselbe Datei – der zweite schnitt sie ab, der erste gab sie mit Lücken zurück.
+        val lock = synchronized(copyLocks) { copyLocks.getOrPut(fileId) { CopyLock() }.also { it.users++ } }
+        try {
+            lock.mutex.withLock {
+                val dir = openDir(fileId).apply { mkdirs() }
+                val file = File(dir, a.meta.name)
+                if (file.isFile && file.length() == a.meta.size) {
+                    file.setLastModified(System.currentTimeMillis())
+                } else {
+                    if (!a.complete) throw IOException("Datei noch nicht vollständig")
+                    // Erst unter vorläufigem Namen, dann an ihren Platz: Niemand sieht eine halbe Kopie; abgebrochen bleibt
+                    // nichts liegen. Der Name der Datei enthält nie „/“ ([sanitizeName]), „.part“ dahinter bleibt im Ordner.
+                    val part = File(dir, "$fileId.part")
+                    try {
+                        export(fileId, part.outputStream())
+                        if (file.exists() && !file.delete()) throw IOException("Kopie nicht ersetzbar")
+                        if (!part.renameTo(file)) throw IOException("Kopie nicht speicherbar")
+                    } finally {
+                        part.delete()
+                    }
+                }
+                file
+            }
+        } finally {
+            synchronized(copyLocks) { if (--lock.users == 0) copyLocks.remove(fileId, lock) }
+        }
     }
+
+    /** Sperre je Datei für [decryptedCopy]; [users] zählt Wartende und Laufende, damit der Eintrag danach wieder geht. */
+    private class CopyLock(val mutex: Mutex = Mutex(), var users: Int = 0)
+
+    private val copyLocks = HashMap<String, CopyLock>()
 
     /**
      * Die Datei entschlüsselt nur für [block] – ohne bleibende Klartextkopie (etwa für ein Vorschaubild aus einem Netz-Bild).

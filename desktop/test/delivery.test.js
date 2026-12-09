@@ -157,3 +157,42 @@ test('stillPending: zweimal dasselbe – eine ältere eigene Nachricht übernimm
   // Gespeicherte Nachrichten (keine wartenden) gibt es hier nie zurück.
   assert.deepEqual(D.stillPending([earlier], [], now), []);
 });
+
+test('Sprachnachricht nicht gesendet: bleibt liegen (je Chat der Reihe nach, begrenzt) bis „Erneut senden“ bzw. „Löschen“', () => {
+  const a = { chat: 'c', durationMs: 1000 };
+  const b = { chat: 'c', durationMs: 2000 };
+  let list = D.keepFailed(undefined, a);
+  list = D.keepFailed(list, b);
+  assert.deepEqual(list, [a, b]);
+  assert.deepEqual(D.takeFailed(list), { first: a, rest: [b] }, 'die älteste zuerst');
+  assert.deepEqual(D.takeFailed([b]), { first: b, rest: [] });
+  assert.deepEqual(D.takeFailed(undefined), { first: null, rest: [] });
+  // Jede hält ihre Bytes im Speicher: höchstens FAILED_KEEP, die ältesten fallen weg.
+  let many = [];
+  for (let i = 0; i < D.FAILED_KEEP + 3; i++) many = D.keepFailed(many, { n: i });
+  assert.equal(many.length, D.FAILED_KEEP);
+  assert.equal(many.at(-1).n, D.FAILED_KEEP + 2);
+});
+
+test('Bearbeitung nicht gespeichert: zurück ins Bearbeiten-Feld, ohne etwas zu überschreiben oder zu verlieren', () => {
+  const message = { id: 'm1', canEdit: true };
+  const free = { message, field: true, fieldText: '' };
+  assert.equal(D.editRetry(free), 'resume', 'Feld frei: gleich wieder bearbeiten');
+  assert.equal(D.editRetry({ ...free, fieldText: '  \n' }), 'resume');
+  // Inzwischen etwas anderes im Feld, eine andere Bearbeitung, eine Aufnahme, kein Feld (Hinweis statt Eingabe): warten.
+  assert.equal(D.editRetry({ ...free, fieldText: 'neuer Text' }), 'wait');
+  assert.equal(D.editRetry({ ...free, editing: true }), 'wait');
+  assert.equal(D.editRetry({ ...free, recording: true }), 'wait');
+  assert.equal(D.editRetry({ ...free, field: false }), 'wait');
+  // Chat wieder betreten: auch über einem Entwurf (der bleibt gemerkt) – aber nie über einer anderen Bearbeitung.
+  assert.equal(D.editRetry({ ...free, fieldText: 'Entwurf', enter: true }), 'resume');
+  assert.equal(D.editRetry({ ...free, editing: true, enter: true }), 'wait');
+  // Nachricht (noch) nicht da: solange der Verlauf lädt bzw. Älteres fehlt, warten – sonst gibt es sie nicht mehr.
+  assert.equal(D.editRetry({ message: null, loading: true, field: true }), 'wait');
+  assert.equal(D.editRetry({ message: null, hasMore: true, field: true }), 'wait');
+  assert.equal(D.editRetry({ message: null, field: true }), 'draft');
+  // Gelöscht bzw. nicht mehr bearbeitbar (Frist um): der Text geht in den Entwurf.
+  assert.equal(D.editRetry({ ...free, message: { id: 'm1', canEdit: true, deleted: true } }), 'draft');
+  assert.equal(D.editRetry({ ...free, message: { id: 'm1', canEdit: false } }), 'draft');
+  assert.equal(D.editRetry({ ...free, message: { id: 'm1' } }), 'draft');
+});

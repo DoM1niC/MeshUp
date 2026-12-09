@@ -253,7 +253,8 @@ test('memberCount: nur brauchbare Zahlen, ohne Angabe 0 – und ohne das Feld by
 });
 
 /** Vektoren der Bridge (Bridge-Link 1.14, test/vectors/bridge-link.json): genau das, was sie schickt bzw. erwartet. */
-const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('member'));
+// Ohne die von 1.26 (communitymembers.v1, Mitglieder einer Community – gateway-communitymembers.test.js).
+const BRIDGE = require('./vectors/bridge-link.json').filter((v) => v.name.includes('member') && !/^1\.26/.test(v.comment));
 
 test('Vektoren der Bridge: net.chat mit Rollen, Gebannten, Eingeladenen, member_actions und memberCount kommt 1:1 an', () => {
   const chats = BRIDGE.filter((v) => v.type === 'net.chat');
@@ -274,7 +275,8 @@ test('Vektoren der Bridge: net.chat mit Rollen, Gebannten, Eingeladenen, member_
 
 test('Vektoren der Bridge: was die App schickt, wird genau net.cmd member – Antworten samt Meldung zurück', async (t) => {
   const ctx = await setup(t);
-  const cmds = BRIDGE.filter((v) => v.type === 'net.cmd' && v.decoded.b.cmd === 'member');
+  // Die Aktionen von member.v1; promote/demote (community.v1, Bridge-Link 1.23) prüft gateway-community.test.js.
+  const cmds = BRIDGE.filter((v) => v.type === 'net.cmd' && v.decoded.b.cmd === 'member' && ['kick', 'ban', 'unban', 'invite'].includes(v.decoded.b.args.action));
   assert.ok(cmds.length >= 5);
   const results = new Map(BRIDGE.filter((v) => v.type === 'result').map((v) => [v.decoded.re, v.decoded.b]));
   // Wie die Bridge: je Befehl die Antwort aus den Vektoren (ohne eigene: Erfolg).

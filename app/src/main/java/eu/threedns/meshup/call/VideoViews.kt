@@ -1,6 +1,7 @@
 package eu.threedns.meshup.call
 
 import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.util.Log
@@ -8,6 +9,11 @@ import android.util.Size
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.TextureView
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -45,6 +51,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
@@ -72,6 +79,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +101,7 @@ import eu.threedns.meshup.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private val PIP_WIDTH = 108.dp
@@ -105,6 +117,8 @@ private val PIP_BOTTOM = 132.dp
 /** Dasselbe über der gewohnten Ansicht (Kopf mit Name, Zustand, Hinweis; Karte mit zwei Knopfreihen). */
 private val PIP_TOP_CARD = 220.dp
 private val PIP_BOTTOM_CARD = 250.dp
+/** Platz, den die Zoom-Stufen über der Knopfleiste brauchen – das kleine eigene Bild rastet darüber ein. */
+private val ZOOM_STEPS_SPACE = 60.dp
 private const val CONTROLS_HIDE_MS = 5000L
 
 /**
@@ -191,12 +205,14 @@ internal fun VideoCallScreen(
                 sender = sender,
                 front = s.frontCamera,
                 profile = manager.oneToOneProfile(s) ?: VideoProfile.forTransport(TransportKind.LAN)!!,
+                zoom = s.zoom,
                 pip = !localFull,
                 areaWidth = areaWidth,
                 areaHeight = areaHeight,
                 // Ohne großes Bild steht die gewohnte Ansicht darunter: Platz für Kopf und Knopfkarte lassen.
                 topSpace = if (showRemote) PIP_TOP else PIP_TOP_CARD,
-                bottomSpace = if (showRemote) PIP_BOTTOM else PIP_BOTTOM_CARD,
+                bottomSpace = (if (showRemote) PIP_BOTTOM else PIP_BOTTOM_CARD) + if (zoomStepsShown(s, cameraOn)) ZOOM_STEPS_SPACE else 0.dp,
+                onSteps = manager::onZoomSteps,
                 onError = manager::onCameraError,
             )
         }
@@ -237,28 +253,80 @@ internal fun VideoControls(
     onMenu: (Boolean) -> Unit = {},
 ) {
     val bg = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        ZoomSteps(s, manager, cameraOn, Modifier.padding(bottom = 12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(if (overlay) bg.copy(alpha = 0.85f) else bg)
+                .padding(horizontal = 4.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val small = Modifier.weight(1f)
+            MoreButton(
+                s,
+                manager,
+                items = listOfNotNull(shareScreenItem(s, manager, onScreen), if (s.group) inviteItem(s) else null, openChatItem()),
+                modifier = small,
+                showLabel = false,
+                onMenu = onMenu,
+            )
+            FlipButton(s, manager, cameraOn, small, showLabel = false)
+            CameraButton(s, cameraOn, onCamera, small, showLabel = false)
+            MuteButton(s, manager, small, showLabel = false)
+            EndCallButton(s, manager, small, showLabel = false)
+        }
+    }
+}
+
+/** Gibt es für die eigene Kamera gerade Zoom-Stufen zu wählen? Beim Teilen des Bildschirms läuft sie nicht. */
+internal fun zoomStepsShown(s: CallState, cameraOn: Boolean) =
+    cameraOn && !s.videoBlocked && !s.screenSharing && s.phase != CallPhase.ENDED && s.zoomSteps.size > 1
+
+/**
+ * Zoom-Stufen der eigenen Kamera wie in der Kamera-App: „0,6× · 1× · 2×“ – Weitwinkel, Hauptkamera, Tele bzw. Ausschnitt,
+ * je nachdem, was die laufende Kamera hergibt ([CallState.zoomSteps]). Ohne Auswahl nichts.
+ */
+@Composable
+internal fun ZoomSteps(s: CallState, manager: CallManager, cameraOn: Boolean, modifier: Modifier = Modifier) {
+    if (!zoomStepsShown(s, cameraOn)) return
+    val current = CameraZoom.nearest(s.zoomSteps, s.zoom)
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(if (overlay) bg.copy(alpha = 0.85f) else bg)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier
+            .clip(CircleShape)
+            .background(colors.surfaceContainerHigh.copy(alpha = 0.85f))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val small = Modifier.weight(1f)
-        MoreButton(
-            s,
-            manager,
-            items = listOfNotNull(shareScreenItem(s, manager, onScreen), if (s.group) inviteItem(s) else null, openChatItem()),
-            modifier = small,
-            showLabel = false,
-            onMenu = onMenu,
-        )
-        FlipButton(s, manager, cameraOn, small, showLabel = false)
-        CameraButton(s, cameraOn, onCamera, small, showLabel = false)
-        MuteButton(s, manager, small, showLabel = false)
-        EndCallButton(s, manager, small, showLabel = false)
+        s.zoomSteps.forEach { step ->
+            val on = step == current
+            val label = CameraZoom.label(step)
+            val description = stringResource(R.string.video_zoom_step, label)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (on) colors.primary else Color.Transparent)
+                    .clickable(role = Role.RadioButton) { manager.setZoom(step) }
+                    .semantics {
+                        contentDescription = description
+                        selected = on
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) colors.onPrimary else colors.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -412,17 +480,17 @@ private fun LocalCamera(
     sender: VideoSender,
     front: Boolean,
     profile: VideoProfile,
+    zoom: Float,
     pip: Boolean,
     areaWidth: Float,
     areaHeight: Float,
     topSpace: Dp,
     bottomSpace: Dp,
+    onSteps: (List<Float>) -> Unit,
     onError: () -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
-    val errorCallback by rememberUpdatedState(onError)
     val previewView = remember {
         PreviewView(context).apply {
             // TextureView statt SurfaceView: lässt sich rund beschneiden und liegt sicher über dem großen Bild.
@@ -430,11 +498,7 @@ private fun LocalCamera(
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    DisposableEffect(lifecycleOwner, sender, front, profile) {
-        val binding = CameraBinding(context, lifecycleOwner, previewView, sender, front, profile) { errorCallback() }
-        binding.start()
-        onDispose { binding.stop() }
-    }
+    BindCamera(previewView, sender, front, profile, zoom, onSteps, onError)
 
     val width = with(density) { PIP_WIDTH.toPx() }
     val height = with(density) { PIP_HEIGHT.toPx() }
@@ -492,27 +556,66 @@ private fun LocalCamera(
 
 /** Eigenes Kamerabild als Kachel (Gruppen-Videoanruf): füllt [modifier], beschnitten wie die anderen. */
 @Composable
-internal fun CameraTile(sender: VideoSender, front: Boolean, profile: VideoProfile, modifier: Modifier, onError: () -> Unit) {
+internal fun CameraTile(
+    sender: VideoSender,
+    front: Boolean,
+    profile: VideoProfile,
+    zoom: Float,
+    modifier: Modifier,
+    onSteps: (List<Float>) -> Unit,
+    onError: () -> Unit,
+) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val errorCallback by rememberUpdatedState(onError)
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
-    DisposableEffect(lifecycleOwner, sender, front, profile) {
-        val binding = CameraBinding(context, lifecycleOwner, previewView, sender, front, profile) { errorCallback() }
-        binding.start()
-        onDispose { binding.stop() }
-    }
+    BindCamera(previewView, sender, front, profile, zoom, onSteps, onError)
     AndroidView(factory = { previewView }, modifier = modifier)
+}
+
+/**
+ * Hält die Kamera an [previewView] gebunden, solange das eigene Bild zu sehen ist. Seite ([front]) und Auflösung
+ * ([profile]) binden neu; [zoom] ändert nur den Zoom – neu gebunden wird dafür erst, wenn ein anderes Objektiv nötig ist.
+ */
+@Composable
+private fun BindCamera(
+    previewView: PreviewView,
+    sender: VideoSender,
+    front: Boolean,
+    profile: VideoProfile,
+    zoom: Float,
+    onSteps: (List<Float>) -> Unit,
+    onError: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val errorCallback by rememberUpdatedState(onError)
+    val stepsCallback by rememberUpdatedState(onSteps)
+    val wantedZoom by rememberUpdatedState(zoom)
+    var binding by remember { mutableStateOf<CameraBinding?>(null) }
+    DisposableEffect(lifecycleOwner, sender, front, profile) {
+        val b = CameraBinding(context, lifecycleOwner, previewView, sender, front, profile, { stepsCallback(it) }) { errorCallback() }
+        b.setZoom(wantedZoom)
+        b.start()
+        binding = b
+        onDispose {
+            b.stop()
+            if (binding === b) binding = null
+        }
+    }
+    LaunchedEffect(binding, zoom) { binding?.setZoom(zoom) }
 }
 
 /**
  * Bindet die Kamera an den Anrufbildschirm: Vorschau für das eigene Bild, Bildanalyse (YUV) für
  * den Encoder. Mit dem Lebenszyklus gebunden — ist der Bildschirm nicht sichtbar, ruht die Kamera.
+ *
+ * Zoom ([setZoom], gegenüber der Hauptkamera der Seite, siehe [CameraZoom]): innerhalb des Zoombereichs der laufenden
+ * Kamera ohne Unterbrechung; braucht es ein anderes Objektiv, das Android als eigene Kamera führt (Weitwinkel, Tele),
+ * wird auf dieses umgebunden. Welche Stufen es gibt, meldet [onSteps], sobald die Kameras bekannt sind.
  */
 private class CameraBinding(
     private val context: Context,
@@ -521,13 +624,22 @@ private class CameraBinding(
     private val sender: VideoSender,
     private val front: Boolean,
     private val profile: VideoProfile,
+    private val onSteps: (List<Float>) -> Unit,
     private val onError: () -> Unit,
 ) {
     private var provider: ProcessCameraProvider? = null
     private var preview: Preview? = null
     private var analysis: ImageAnalysis? = null
+    private var camera: Camera? = null
     private var stopped = false
     private var rotation = Surface.ROTATION_0
+
+    /** Objektive dieser Seite ([Lens.id] = Platz in [selectors]), die Tele-/Weitwinkel-Punkte dazu und das laufende. */
+    private var lenses: List<Lens> = emptyList()
+    private var selectors: List<CameraSelector> = emptyList()
+    private var optical: List<Float> = emptyList()
+    private var bound: Lens? = null
+    private var zoom = 1f
 
     /**
      * Der Anrufbildschirm bleibt im Hochformat. Dreht man das Handy, ändert sich nur die Drehung
@@ -562,11 +674,82 @@ private class CameraBinding(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    /** Zoom gegenüber der Hauptkamera; vor dem Binden gemerkt, danach gleich angewandt. */
+    fun setZoom(value: Float) {
+        zoom = value
+        val p = provider ?: return
+        if (stopped) return
+        try {
+            applyZoom(p)
+        } catch (e: Exception) {
+            Log.e(TAG, "Kamera nicht verfügbar", e)
+            onError()
+        }
+    }
+
     private fun bind(p: ProcessCameraProvider) {
-        val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-        val other = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-        val selector = listOf(wanted, other).firstOrNull { runCatching { p.hasCamera(it) }.getOrDefault(false) }
-            ?: throw IllegalStateException("keine Kamera")
+        // Alle Kameras der gewünschten Seite – die erste ist die, die CameraX als Standard nähme (Hauptkamera). Gibt es die
+        // Seite nicht, die andere.
+        val facing = if (front) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+        val all = p.availableCameraInfos
+        val infos = all.filter { it.lensFacing == facing }.ifEmpty { all }
+        if (infos.isEmpty()) throw IllegalStateException("keine Kamera")
+        val main = view(infos.first())
+        selectors = infos.map { it.cameraSelector }
+        lenses = CameraZoom.lenses(
+            infos.mapIndexed { i, info ->
+                val range = info.zoomState.value
+                Lens(i, if (i == 0) 1f else factor(info, main), range?.minZoomRatio ?: 1f, range?.maxZoomRatio ?: 1f)
+            },
+        )
+        // Objektive, zwischen denen eine Kamera über ihren Zoombereich selbst umschaltet (Pixel: Weitwinkel, Tele).
+        optical = infos.flatMap { info ->
+            runCatching { info.physicalCameraInfos.mapNotNull { physical -> view(physical)?.let { v -> main?.let { v / it } } } }.getOrDefault(emptyList())
+        }
+        provider = p
+        val steps = CameraZoom.steps(lenses, optical)
+        Log.i(TAG, "Kamera " + (if (front) "vorn" else "hinten") + ": Objektive $lenses, Stufen $steps")
+        onSteps(steps)
+        applyZoom(p)
+    }
+
+    /** Objektiv und Zoom für [zoom] einstellen; ein Objektiv, das sich so nicht öffnen lässt, fällt weg. */
+    private fun applyZoom(p: ProcessCameraProvider) {
+        val (lens, ratio) = CameraZoom.pick(lenses, zoom) ?: throw IllegalStateException("keine Kamera")
+        if (lens != bound) {
+            try {
+                bindLens(p, lens)
+            } catch (e: Exception) {
+                if (lenses.size < 2) throw e
+                Log.w(TAG, "Objektiv ${lens.id} nicht nutzbar: ${e.message}")
+                lenses = lenses - lens
+                onSteps(CameraZoom.steps(lenses, optical))
+                return applyZoom(p)
+            }
+        }
+        camera?.cameraControl?.setZoomRatio(ratio)
+    }
+
+    /** Bildwinkel einer Kamera als Brennweite je Sensordiagonale (größer = enger); null = unbekannt. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun view(info: CameraInfo): Float? = runCatching {
+        val c = Camera2CameraInfo.from(info)
+        val focal = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+        val sensor = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        if (focal == null || sensor == null || focal <= 0f) null else focal / hypot(sensor.width, sensor.height)
+    }.getOrNull()?.takeIf { it > 0f && it.isFinite() }
+
+    /** Ausschnitt von [info] gegenüber der Hauptkamera ([main] = deren [view]); ohne Angaben, was CameraX dazu weiß. */
+    private fun factor(info: CameraInfo, main: Float?): Float {
+        val own = view(info)
+        return if (own != null && main != null) own / main else runCatching { info.intrinsicZoomRatio }.getOrDefault(1f)
+    }
+
+    private fun bindLens(p: ProcessCameraProvider, lens: Lens) {
+        analysis?.clearAnalyzer()
+        runCatching { p.unbind(*listOfNotNull(preview, analysis).toTypedArray()) }
+        bound = null
+        camera = null
         val ratio = AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
         val newPreview = Preview.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(ratio).build())
@@ -584,10 +767,10 @@ private class CameraBinding(
             .setTargetRotation(rotation)
             .build()
             .also { it.setAnalyzer(sender.executor, sender.analyzer) }
-        p.bindToLifecycle(owner, selector, newPreview, newAnalysis)
-        provider = p
         preview = newPreview
         analysis = newAnalysis
+        camera = p.bindToLifecycle(owner, selectors[lens.id], newPreview, newAnalysis)
+        bound = lens
     }
 
     fun stop() {

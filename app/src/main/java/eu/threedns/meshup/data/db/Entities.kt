@@ -56,6 +56,13 @@ object ConversationType {
      * nie an sie, sondern als Payload.NetSend an die Bridge ([ConversationEntity.bridgeKey]).
      */
     const val NETWORK = 3
+
+    /**
+     * MeshUp-Community (docs/communities-meshup.md, data.MeshCommunities): ID = Community-ID, [ConversationEntity.groupVersion] =
+     * Version ihres Stands, [ConversationEntity.active] = Mitglied ihrer Ankündigungsgruppe. Admins in [GroupMemberEntity], ihre
+     * Gruppen in [CommunityGroupEntity]. Kein Chat – die Chatliste zeigt sie nie, nur der Reiter „Communitys“.
+     */
+    const val COMMUNITY = 4
 }
 
 @Entity(tableName = "conversations", indices = [Index("lastActivity")])
@@ -124,6 +131,49 @@ data class ConversationEntity(
      * (Payload.OwnChat.locked); verknüpfte Computer sehen solche Chats gar nicht.
      */
     @ColumnInfo(defaultValue = "0") val locked: Boolean = false,
+    /**
+     * Netz-Einzelchat: Kontakt im Netz blockiert (NetChat.blocked, Bridge-Link 1.21 block.v1) – statt der Eingabe steht dann
+     * „Du hast … blockiert“ (networks.NetBlock). Kommt mit jedem NetChat neu; die Antwort auf „block“ setzt es gleich.
+     */
+    @ColumnInfo(defaultValue = "0") val netBlocked: Boolean = false,
+    /**
+     * Archiviert (wie bei WhatsApp): steht nicht in der Chatliste, sondern unter „Archiviert“ oben; bleibt archiviert, auch
+     * wenn Neues kommt. Gleicht sich mit den eigenen Geräten ab (Payload.OwnChat.archived).
+     */
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    // ---- Communitys (NetChat seit community.v1, networks.NetCommunity; MIGRATION_COMMUNITIES)
+    /** Netz-Chat: Nur Admins dürfen senden (NetChat.announce) – sonst steht statt der Eingabe ein Hinweis. */
+    @ColumnInfo(defaultValue = "0") val netAnnounce: Boolean = false,
+    /** Netz-Chat: Nur Admins ändern Name, Beschreibung und Bild (NetChat.locked). */
+    @ColumnInfo(defaultValue = "0") val netLocked: Boolean = false,
+    /** Netz-Gruppe: die Ankündigungsgruppe ihrer Community ([parentId], NetChat.defaultSub). */
+    @ColumnInfo(defaultValue = "0") val netDefaultSub: Boolean = false,
+    /** Netz-Chat: Ich bin Admin (NetChat.selfAdmin bzw. meine Rolle laut Mitgliederliste); bei einer Community: ihr Admin. */
+    @ColumnInfo(defaultValue = "0") val netSelfAdmin: Boolean = false,
+    /** Netz-Chat: Beschreibung laut Netz (NetChat.topic) – bei Communitys ihre Beschreibung. */
+    val netTopic: String? = null,
+    // ---- MeshUp-Communitys (Format 2 des Gruppenstands, data.MeshCommunities; MIGRATION_MESH_COMMUNITIES)
+    /** MeshUp-Gruppe bzw. -Community: Beschreibung (Payload.GroupUpdate.description); null = keine. */
+    val description: String? = null,
+    /** MeshUp-Gruppe: Nur Admins dürfen senden (Payload.GroupUpdate.announce) – in Ankündigungsgruppen immer. */
+    @ColumnInfo(defaultValue = "0") val announce: Boolean = false,
+    // ---- Schreibrechte in Netz-Chats (NetChat seit readonly.v1, Bridge-Link 1.25, networks.NetWriteAccess; MIGRATION_NET_READ_ONLY)
+    /** Netz-Chat: Ich darf hier nicht schreiben (NetChat.readOnly); null = unbekannt (ältere Bridge – dann gilt [netAnnounce]). */
+    val netReadOnly: Boolean? = null,
+    /** Netz-Chat ohne Schreibrecht: wer schreiben darf (NetChat.sendRole, „admin“ bzw. „moderator“); null = keine Rolle genannt. */
+    val netSendRole: String? = null,
+    /** Netz-Chat ohne Schreibrecht (Matrix): nötige Stufe für Nachrichten und meine Stufe (NetChat.sendLevel/ownLevel); null = keine. */
+    val netSendLevel: Int? = null,
+    val netOwnLevel: Int? = null,
+    // ---- Kommentare in Ankündigungsgruppen (NetChat seit threadreplies.v1, Bridge-Link 1.28, networks.NetWriteAccess; MIGRATION_NET_WA_EXTRAS)
+    /** Netz-Chat ohne Schreibrecht ([netReadOnly] true): In Threads darf ich trotzdem antworten (NetChat.threadReplies). */
+    @ColumnInfo(defaultValue = "0") val netThreadReplies: Boolean = false,
+    // ---- Gruppenanrufe ein/aus (Format 3 des Gruppenstands, Payload.GroupUpdate.calls; MIGRATION_GROUP_CALLS_OFF)
+    /**
+     * MeshUp-Gruppe: Gruppenanrufe aus – niemand startet hier einen Gruppenanruf, eingehende klingeln nicht. Nur Admins schalten
+     * es um; in Ankündigungsgruppen (und beim Einschalten von [announce]) ist es zunächst an.
+     */
+    @ColumnInfo(defaultValue = "0") val callsOff: Boolean = false,
 )
 
 /**
@@ -144,6 +194,11 @@ data class GroupMemberEntity(
      * an bzw. unbekannt; in MeshUp-Gruppen immer 0.
      */
     @ColumnInfo(defaultValue = "0") val joinedAt: Long = 0,
+    /**
+     * Netz-Chat: Moderator laut Bridge (members[].role „moderator“, Bridge-Link 1.26 – Matrix: Stufe 50 bis unter 100). [admin]
+     * ist dann auch gesetzt (alles außer der Anzeige „Moderator“ behandelt ihn wie einen Admin); in MeshUp-Gruppen immer false.
+     */
+    @ColumnInfo(defaultValue = "0") val moderator: Boolean = false,
 )
 
 /** Gesperrte Mitglieder einer Gruppe; Beitrittsanfragen von ihnen werden abgelehnt. */
@@ -381,6 +436,19 @@ data class MessageEntity(
      * filesDir/emoji, Maße, animiert) – nur in Netz-Chats. null = keine.
      */
     val emojis: String? = null,
+    /**
+     * Einladung in eine Gruppe bzw. Community eines Netzes (Payload.Message.groupInvite, Bridge-Link 1.28, networks.NetGroupInvites
+     * als JSON: JID, Code, Ablauf, Name, Einladender, Community, Text) – die Blase zeigt eine Karte mit „Beitreten“, [mediaPath] ist
+     * das Bild der Gruppe, [text] die Zeile für Chatliste, Suche und Zitate. null = keine.
+     */
+    val netInvite: String? = null,
+    /**
+     * Einmal-Ansicht, die nur im Netz aufgeht (Bridge-Link 1.28, NetNotice „view_once_unavailable“ – WhatsApp schickt sie nicht an
+     * verknüpfte Geräte): Die Blase zeigt [text] („Einmalansicht – nur am Handy in WhatsApp zu öffnen“ bzw. „… von einem anderen
+     * Gerät gesendet“) mit Eins-Symbol im Stil der Einmal-Ansicht (ui.chat.ViewOnceElsewhereContent). Art bleibt TEXT, [viewOnce]
+     * false – es gibt nichts zu öffnen.
+     */
+    @ColumnInfo(defaultValue = "0") val netViewOnceElsewhere: Boolean = false,
 ) {
     // Von Hand statt vom data class: [waveform] ist ein Array und zählt nach Inhalt, nicht als Objekt. Sonst wäre jede neue
     // Liste aus Room „anders“, und der Chat baute bei jedem fremden Schreibvorgang den ganzen Verlauf neu. Eine neue Spalte
@@ -404,7 +472,8 @@ data class MessageEntity(
             requestUntil == other.requestUntil && liveDevice == other.liveDevice && netTxn == other.netTxn &&
             netError == other.netError && videoNote == other.videoNote && gif == other.gif && mentions == other.mentions &&
             mentionsMe == other.mentionsMe && sticker == other.sticker && threadRootId == other.threadRootId &&
-            replyFallback == other.replyFallback && emojis == other.emojis
+            replyFallback == other.replyFallback && emojis == other.emojis && netInvite == other.netInvite &&
+            netViewOnceElsewhere == other.netViewOnceElsewhere
     }
 
     override fun hashCode(): Int {
@@ -460,6 +529,8 @@ data class MessageEntity(
         h = 31 * h + (threadRootId?.hashCode() ?: 0)
         h = 31 * h + replyFallback.hashCode()
         h = 31 * h + (emojis?.hashCode() ?: 0)
+        h = 31 * h + (netInvite?.hashCode() ?: 0)
+        h = 31 * h + netViewOnceElsewhere.hashCode()
         return h
     }
 }
@@ -651,6 +722,21 @@ data class CallDeletionEntity(
         const val ALL = "*"
     }
 }
+
+/**
+ * Lesestand eines Mitglieds in einer Netz-Gruppe, deren Netz Lesebestätigungen allen zeigt (Matrix, networks.NetReadMarks):
+ * [readerKey] (x:-ID) hat bis zur Nachricht [messageId] gelesen, und zwar zum Zeitpunkt [readAt]. Daraus entstehen die
+ * Profilbilder an der Nachricht wie bei Element. [messageTime] ist die Zeit der Nachricht: Ein späteres „gelesen bis …“ zu
+ * einer älteren Nachricht setzt den Stand nicht zurück.
+ */
+@Entity(tableName = "net_read_marks", primaryKeys = ["conversationId", "readerKey"])
+data class NetReadMarkEntity(
+    val conversationId: String,
+    val readerKey: String,
+    val messageId: String,
+    val messageTime: Long,
+    val readAt: Long,
+)
 
 /**
  * Eine große Datei, die in verschlüsselten Blöcken von Gerät zu Gerät geht.

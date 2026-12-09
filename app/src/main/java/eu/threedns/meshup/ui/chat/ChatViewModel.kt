@@ -23,6 +23,7 @@ import eu.threedns.meshup.data.db.ExtContactEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.data.db.NetReadMarkRow
 import eu.threedns.meshup.data.db.ReactionEntity
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.mesh.TransportKind
@@ -68,6 +69,8 @@ data class ChatHeader(
     val transport: TransportKind?,
     /** Jemand schreibt gerade — der Untertitel erscheint dann in der Akzentfarbe. */
     val typing: Boolean = false,
+    /** Dabei wird eine Sprachnachricht aufgenommen – die Tipp-Blase zeigt dann das Mikro. */
+    val recording: Boolean = false,
     /** Broadcast-Liste: Megafon statt Profilbild, Untertitel = Empfänger. */
     val isBroadcast: Boolean = false,
 )
@@ -99,6 +102,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     private val limit = MutableStateFlow(PAGE)
 
     val conversation: StateFlow<ConversationEntity?> = repo.conversation(conversationId).state(null)
+
+    /**
+     * Beendete Ankündigungsgruppe einer aufgelösten MeshUp-Community (docs/communities-meshup.md „Löschen“): statt „kein Mitglied
+     * mehr“ der Hinweis, dass die Community aufgelöst wurde.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val communityDissolved: StateFlow<Boolean> = conversation.flatMapLatest { conv ->
+        val parent = conv?.parentId?.takeIf { conv.type == ConversationType.GROUP && !conv.active && conv.announce }
+        if (parent == null) flowOf(false) else repo.conversation(parent).map { it?.type == ConversationType.COMMUNITY && !it.active }
+    }.state(false)
 
     private val _loaded = MutableStateFlow(false)
 
@@ -157,6 +170,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     /** Netz-Gruppe (Chat über eine Bridge ohne Gegenüber): Der Verlauf zeigt wie in Gruppen das Bild jedes Absenders. */
     private val netGroup: Flow<Boolean> = conversation.map { NetAvatars.isNetGroup(it?.type, it?.peerKey) }.distinctUntilChanged()
 
+    /**
+     * Matrix-Gruppe (networks.NetReadMarks): wer bis zu welcher Nachricht gelesen hat, je Nachricht, zuletzt gelesen zuerst –
+     * die Profilbilder unter der Nachricht wie bei Element. Leer in anderen Chats und mit eigenen Lesebestätigungen aus.
+     */
+    val readMarks: StateFlow<Map<String, List<NetReadMarkRow>>> =
+        repo.readMarks(conversationId).map { list -> list.groupBy { it.messageId } }.flowOn(Dispatchers.Default).state(emptyMap())
+
+    /** Leser mit Lesestand (x:-IDs) – auch ihre Bilder zeigt der Verlauf. */
+    private val readers: Flow<List<String>> = readMarks.map { marks -> marks.values.flatten().map { it.readerKey }.distinct().sorted() }.distinctUntilChanged()
+
     /** Absender der geladenen Nachrichten einer Netz-Gruppe (x:-IDs) – ihre Bilder zeigt der Verlauf gerade. */
     private val netSenders: Flow<List<String>> = combine(netGroup, messages) { group, rows ->
         if (!group) emptyList() else NetAvatars.netIds(rows.filter { !it.message.outgoing }.map { it.message.senderKey })
@@ -166,8 +189,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      * Kontakte im Netz der Mitglieder und Absender einer Netz-Gruppe: Ihre Bilder liegen in ext_contacts, nicht bei den
      * MeshUp-Kontakten (Fehlerbericht: in WhatsApp-Gruppen nur Initialen).
      */
-    private val netPeople: Flow<Map<String, ExtContactEntity>> = combine(netGroup, members, netSenders) { group, list, senders ->
-        if (!group) emptyList() else NetAvatars.netIds(list.map { it.memberKey } + senders)
+    private val netPeople: Flow<Map<String, ExtContactEntity>> = combine(netGroup, members, netSenders, readers) { group, list, senders, readers ->
+        if (!group) emptyList() else NetAvatars.netIds(list.map { it.memberKey } + senders + readers)
     }.distinctUntilChanged()
         .flatMapLatest { ids -> NetAvatars.observe(ids, c.db.net()::observeExtContactsIn) }
         .map { list -> list.associateBy { it.id } }
@@ -187,10 +210,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     fun isMe(id: String): Boolean = Mentions.isMe(id, selfKey, myKey, c.identities.local::isOwnKey)
 
     /** Profilbilder der Gruppenmitglieder (soweit sie sie mit uns teilen) – in Netz-Gruppen die der Kontakte im Netz. */
-    val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders) { contacts, ext, senders ->
-        // Geholt wird erst, was zu sehen ist: die Bilder der Absender im geladenen Verlauf. Networks.ensureAvatar holt nur
-        // fehlende, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer Pause wieder.
-        for (key in senders) ext[key]?.let { c.networks.ensureAvatar(it) }
+    val memberAvatars: StateFlow<Map<String, String?>> = combine(memberContacts, netPeople, netSenders, readers) { contacts, ext, senders, readers ->
+        // Geholt wird erst, was zu sehen ist: die Bilder der Absender im geladenen Verlauf und der Leser darunter.
+        // Networks.ensureAvatar holt nur fehlende, jedes nur einmal gleichzeitig und nach einem Fehlschlag erst nach einer Pause wieder.
+        for (key in senders + readers) ext[key]?.let { c.networks.ensureAvatar(it) }
         NetAvatars.merge(contacts.mapValues { it.value.avatarPath }, ext)
     }
         // Nicht im Hauptthread: ensureAvatar schaut nach den Dateien, und ext_contacts ändert sich oft (Online-Status).
@@ -226,6 +249,16 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
     val pollVotes: StateFlow<Map<String, List<eu.threedns.meshup.data.db.PollVoteEntity>>> =
         windowed { since -> repo.pollVotes(conversationId, since) }.map { list -> list.groupBy { it.messageId } }.state(emptyMap())
 
+    /**
+     * Netz-Chat, dessen Umfrageergebnisse über die Bridge kommen (Bridge-Link 1.21, pollresults.v1 – Telegram): je Umfrage das
+     * zuletzt geholte Ergebnis (nur im Speicher); null = in diesem Chat nicht (dann zählen die einzelnen Stimmen).
+     */
+    val netPollResults: StateFlow<Map<String, eu.threedns.meshup.networks.NetPollResult>?> =
+        combine(conversation, c.networks.pollResults) { conv, results -> results.takeIf { c.networks.hasPollResults(conv) } }.state(null)
+
+    /** Ergebnis einer solchen Umfrage nachfragen – höchstens alle 30 s je Umfrage, mit [force] sofort („Stimmen ansehen“). */
+    fun refreshPollResults(messageId: String, force: Boolean = false) = c.networks.refreshPollResults(conversationId, messageId, force)
+
     /** Eigene Sprachnachrichten, die alle Empfänger abgespielt haben – das Mikrofon an der Blase wird blau. */
     val heardVoice: StateFlow<Set<String>> = windowed { since -> repo.heardVoice(conversationId, since) }.state(emptySet())
 
@@ -255,8 +288,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         .flatMapLatest { keys -> if (keys.isEmpty()) flowOf(emptyList()) else repo.contacts(keys) }
         .map { list -> list.associateBy { it.key } }.state(emptyMap())
 
+    // Im App-Bereich wie Fotos und Dateien: Wer gleich nach dem Senden den Chat verlässt, bricht es nicht ab.
     fun sendPoll(question: String, options: List<String>, multiple: Boolean, endsAt: Long? = null) =
-        viewModelScope.launch { repo.sendPoll(conversationId, question, options, multiple, endsAt, threadRoot) }
+        c.appScope.launch(Dispatchers.Main.immediate) { repo.sendPoll(conversationId, question, options, multiple, endsAt, threadRoot) }
 
     // ---------------------------------------------------------------- Threads (data.Threads)
 
@@ -422,6 +456,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             val subtitle = when {
                 !conv.active && conv.groupVersion == 0L -> Strings.get(R.string.chat_header_waiting)
                 !conv.active && conv.groupVersion == -1L -> Strings.get(R.string.chat_header_rejected)
+                !conv.active && communityDissolved.value -> Strings.get(R.string.chat_header_dissolved)
                 !conv.active -> Strings.get(R.string.chat_header_not_member)
                 // Wie bei WhatsApp: Aufnehmen hat Vorrang vor Tippen.
                 recorders.isNotEmpty() -> Strings.plural(R.plurals.chat_header_group_recording, recorders.size, recorders.joinToString { nameOf(it) })
@@ -429,7 +464,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                 else -> (names + Strings.get(R.string.chat_you)).joinToString()
             }
             val someoneTyping = conv.active && active.isNotEmpty()
-            ChatHeader(conv.title ?: Strings.get(R.string.chat_group), subtitle, conv.avatarPath, true, false, null, typing = someoneTyping)
+            ChatHeader(
+                conv.title ?: Strings.get(R.string.chat_group), subtitle, conv.avatarPath, true, false, null,
+                typing = someoneTyping, recording = someoneTyping && recorders.isNotEmpty(),
+            )
         } else {
             val key = conv?.peerKey
             // Mehrgeräte: verbunden mit irgendeinem Gerät des Kontos (das beste zuerst).
@@ -448,6 +486,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                 online = link != null,
                 transport = link?.transport,
                 typing = peerTyping,
+                recording = peerTyping && typing[key]?.recording == true,
             )
         }
     }
@@ -461,11 +500,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         }
     }.distinctUntilChanged()
 
-    /** Netz-Chat: Profilbild der Gruppe bzw. des Gegenübers. */
-    private val netAvatar: Flow<String?> = combine(conversation, netPeer) { conv, peer ->
+    /**
+     * Profilbild für den Kopf: im Netz das der Gruppe bzw. des Gegenübers; eine Ankündigungsgruppe ohne eigenes Bild (Netz wie
+     * MeshUp) zeigt das ihrer Community – wie bei WhatsApp. Für MeshUp-Gruppen nur dieser Ersatz, sonst null.
+     */
+    private val headerAvatar: Flow<String?> = combine(conversation, netPeer, c.db.conversations().observeCommunityAvatar(conversationId)) { conv, peer, community ->
         when {
+            conv?.type == ConversationType.GROUP -> conv.avatarPath ?: community
             conv?.type != ConversationType.NETWORK -> null
-            conv.peerKey == null -> conv.avatarPath
+            conv.peerKey == null -> conv.avatarPath ?: community
             else -> peer?.avatarPath
         }
     }.distinctUntilChanged()
@@ -491,8 +534,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      * Kopf des Chats; in Netz-Chats mit „schreibt …“ (NET_SIGNAL), im Einzelchat mit dem Online-Status wie bei
      * MeshUp-Kontakten (NET_PRESENCE, sonst „über …“), in Gruppen „über …“ und den Teilnehmern.
      */
-    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, netAvatar, netLive) { h, typing, _, avatar, live ->
-        val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine h
+    val header: StateFlow<ChatHeader> = combine(baseHeader, c.networks.typing, c.networks.networkNames, headerAvatar, netLive) { h, typing, _, avatar, live ->
+        val conv = conversation.value?.takeIf { it.type == ConversationType.NETWORK }
+            ?: return@combine if (h.isGroup && h.avatarPath == null && avatar != null) h.copy(avatarPath = avatar) else h
         val via = Strings.get(R.string.net_badge_via, c.networks.displayName(conv.network))
         val t = typing[conv.id]
         val subtitle = when {
@@ -506,7 +550,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             c.networks.presenceAllowed(live.settings) -> netPresenceLine(live.presence[conv.peerKey], live.peer, live.settings, live.live).ifEmpty { via }
             else -> via
         }
-        h.copy(subtitle = subtitle, typing = t != null, avatarPath = avatar)
+        h.copy(subtitle = subtitle, typing = t != null, recording = t?.recording == true, avatarPath = avatar)
     }.state(ChatHeader("", "", null, false, false, null))
 
     /** Netz-Chat: ältere Nachrichten werden geladen bzw. es gibt keine älteren (beim Hochscrollen, Networks.requestBackfill). */
@@ -522,6 +566,15 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         val chat = conv?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine false
         bridges.firstOrNull { it.key == chat.bridgeKey }?.let { c.networks.cardsAllowed(it, chat) } == true
     }.state(false)
+
+    /**
+     * Was sich in diesem Netz-Chat als „Einmal ansehen“ senden lässt (Bridge-Link 1.24, viewoncesend.v1 und caps.viewOnceSend
+     * des Netzes, networks.NetViewOnce.sendKinds); leer = nichts – auch in MeshUp-Chats, dort geht ohnehin alles.
+     */
+    val netViewOnce: StateFlow<Set<eu.threedns.meshup.data.ViewOnce.Kind>> = combine(conversation, c.db.net().observeBridges()) { conv, bridges ->
+        val chat = conv?.takeIf { it.type == ConversationType.NETWORK } ?: return@combine emptySet()
+        c.networks.viewOnceKinds(bridges.firstOrNull { it.key == chat.bridgeKey }, chat)
+    }.state(emptySet())
 
     /** Probleme mit Medien laut Gateway (Datei-ID → Hinweis), etwa „nicht mehr auf dem Server“. */
     val mediaProblems: StateFlow<Map<String, eu.threedns.meshup.networks.Networks.MediaProblem>> = c.networks.mediaProblems
@@ -651,7 +704,10 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         previewJob?.cancel()
         _linkPreview.value = null
         dismissedUrl = null
-        viewModelScope.launch { repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions, thread = threadRoot) }
+        // Im App-Bereich: Wer gleich nach dem Senden den Chat verlässt, bricht es nicht ab (Reihenfolge wie bisher im Hauptthread).
+        c.appScope.launch(Dispatchers.Main.immediate) {
+            repo.sendText(conversationId, text, replyTo, link, latePreview = late, mentions = mentions, thread = threadRoot)
+        }
     }
 
     // ---------------------------------------------------------------- Geplante Nachrichten
@@ -1211,7 +1267,9 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             return
         }
         val rec = c.voiceRecorder.stop() ?: return
-        viewModelScope.launch {
+        // Im App-Bereich: Das Senden löscht die Aufnahme gleich nach dem Einlesen – bräche es ab, weil man den Chat sofort
+        // verlässt, wäre die Sprachnachricht weg.
+        c.appScope.launch(Dispatchers.Main.immediate) {
             // Hat das Mikrofon keine Pegel gemeldet, die Wellenform aus der fertigen Datei rechnen.
             val waveform = if (VoiceWaveform.needsAnalysis(rec.waveform)) {
                 withContext(Dispatchers.IO) { VoiceAnalyzer.analyze(rec.file) } ?: rec.waveform
@@ -1229,7 +1287,7 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         val m = row.message
         if (m.kind == MessageKind.FILE) return playMusic(row, null)
         val path = m.mediaPath ?: return null
-        c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
+        continueAfterVoice()
         c.voicePlayer.toggle(m.id, path, m.mediaDuration)
         return null
     }
@@ -1238,24 +1296,30 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         val m = row.message
         if (m.kind == MessageKind.FILE) return playMusic(row, fraction)
         val path = m.mediaPath ?: return null
+        // Auch über die Wellenform gestartet (antippen, ziehen) – bisher spielte dann nur diese eine bzw. ging es mit der
+        // Liste eines anderen Chats weiter.
+        continueAfterVoice()
         c.voicePlayer.seek(m.id, fraction, path, m.mediaDuration)
         return null
+    }
+
+    /** Am Ende der Sprachnachricht mit der direkt folgenden ungehörten aus diesem Chat weiter ([playNextAfter]). */
+    private fun continueAfterVoice() {
+        c.voicePlayer.onCompleted = { finished -> playNextAfter(finished) }
     }
 
     fun cycleSpeed(row: MessageRow? = null) {
         if (row?.message?.kind == MessageKind.FILE) c.musicPlayer.cycleSpeed() else c.voicePlayer.cycleSpeed()
     }
 
-    /** Wie bei WhatsApp: direkt folgende, ungehörte Sprachnachrichten automatisch abspielen. */
+    /**
+     * Wie bei WhatsApp: direkt folgende Sprachnachrichten desselben Absenders weiterspielen ([VoiceChain]) – eine Antwort
+     * dazwischen, auch als Sprachnachricht, beendet die Kette.
+     */
     private fun playNextAfter(messageId: String) {
-        val list = messages.value // neueste zuerst
-        val index = list.indexOfFirst { it.message.id == messageId }
-        if (index <= 0) return
-        val next = list[index - 1].message
-        // „Einmal anhören“ nie automatisch – das öffnet nur, wer es antippt.
-        if (next.kind == MessageKind.VOICE && !next.viewOnce && !next.played && !next.outgoing && next.mediaPath != null) {
-            c.voicePlayer.toggle(next.id, next.mediaPath, next.mediaDuration)
-        }
+        val next = VoiceChain.next(messages.value, messageId) ?: return
+        val path = next.mediaPath ?: return
+        c.voicePlayer.toggle(next.id, path, next.mediaDuration)
     }
 
     // ---------------------------------------------------------------- Musik (Tondateien)
@@ -1334,11 +1398,23 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
 
     // ---------------------------------------------------------------- Aktionen
 
-    fun delete(ids: Collection<String>, forEveryone: Boolean) {
-        viewModelScope.launch {
-            if (forEveryone) repo.deleteForEveryone(ids.toList()) else repo.deleteForMe(ids.toList())
+    /** Fremde Nachricht [m] als Admin bzw. Moderator der Gruppe für alle löschen dürfen? (ChatRepository.mayModerateDelete) */
+    suspend fun mayModerateDelete(m: eu.threedns.meshup.data.db.MessageEntity): Boolean = repo.mayModerateDelete(m)
+
+    /**
+     * Löschen – im App-Bereich, damit es auch geschieht, wenn man den Chat gleich verlässt. [delayMs]: erst danach („Für mich
+     * löschen“ blendet die Blasen vorher sichtbar aus).
+     */
+    fun delete(ids: Collection<String>, forEveryone: Boolean, delayMs: Long = 0) {
+        val list = ids.toList()
+        c.appScope.launch(Dispatchers.Main.immediate) {
+            if (delayMs > 0) delay(delayMs)
+            if (forEveryone) repo.deleteForEveryone(list) else repo.deleteForMe(list)
         }
     }
+
+    /** Zeile der Nachricht [messageId] aus diesem Chat (Antwort bzw. Bearbeitung nach einem Neuaufbau zurückholen); null = weg. */
+    suspend fun rowOf(messageId: String): MessageRow? = repo.messageRowNow(messageId)?.takeIf { it.message.conversationId == conversationId }
 
     /**
      * Fehlgeschlagene Nachrichten erneut senden (beim Album alle fehlgeschlagenen Teile). Läuft im App-Bereich

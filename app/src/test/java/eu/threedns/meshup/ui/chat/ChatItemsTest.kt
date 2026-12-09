@@ -40,7 +40,7 @@ class ChatItemsTest {
 
     /** Neu nach alt, wie aus der Datenbank. */
     private fun rows() = listOf(
-        msg("4", noon + 3 * hour),
+        msg("4", noon + 2 * hour + 60_000),
         msg("3", noon + 2 * hour, waveform = byteArrayOf(1, 2)),
         msg("2", noon - 13 * hour, sender = "ben"),
         msg("1", noon - 14 * hour, sender = "ben"),
@@ -57,11 +57,26 @@ class ChatItemsTest {
         assertEquals(listOf("4", "3", "day-${noon + 2 * hour}", "2", "1", "day-${noon - 14 * hour}", "e2e"), keys)
         val m4 = items[0] as ChatItem.Msg
         val m3 = items[1] as ChatItem.Msg
-        // „4“ folgt auf „3“ vom selben Absender: ohne Zipfel und Namen.
-        assertEquals(false, m4.tail)
+        // „4“ folgt eine Minute nach „3“ vom selben Absender: eine Gruppe – Name nur oben, Zeit nur unten.
+        assertEquals(false, m4.first)
+        assertEquals(true, m4.last)
         assertEquals(false, m4.showSender)
-        assertEquals(true, m3.tail)
+        assertEquals(true, m3.first)
+        assertEquals(false, m3.last)
         assertEquals(true, m3.showSender)
+        // „2“ und „1“ (Ben) liegen eine Stunde auseinander: zwei Gruppen, der Name aber nur einmal.
+        val m2 = items[3] as ChatItem.Msg
+        val m1 = items[4] as ChatItem.Msg
+        assertTrue(m2.first && m2.last && !m2.showSender)
+        assertTrue(m1.first && m1.last && m1.showSender)
+    }
+
+    @Test
+    fun theUnreadDividerEndsAGroup() {
+        val items = ChatItems.build(rows(), isGroup = true, unreadAtOpen = 1, firstUnreadId = "4", complete = true, zone = zone)
+        assertEquals(listOf("4", "unread", "3"), items.take(3).map { it.key })
+        assertTrue((items[0] as ChatItem.Msg).first)
+        assertTrue((items[2] as ChatItem.Msg).last)
     }
 
     @Test
@@ -83,11 +98,30 @@ class ChatItemsTest {
     @Test
     fun aNewMessageChangesOnlyItsNeighbour() {
         val first = build(rows())
-        // Neue Nachricht von Anna: „4“ verliert nichts (sie bleibt ohne Zipfel), die neue hängt sich ohne Zipfel an.
-        val more = listOf(msg("5", noon + 4 * hour)) + rows()
-        val next = build(more, previous = first)
-        assertEquals("5", next[0].key)
-        assertSame(first[0], next[1])
+        // Neue Nachricht von Anna eine Stunde später: eine neue Gruppe, „4“ bleibt, wie sie war.
+        val later = build(listOf(msg("5", noon + 4 * hour)) + rows(), previous = first)
+        assertEquals("5", later[0].key)
+        assertSame(first[0], later[1])
+        // Gleich danach: Sie hängt sich an die Gruppe – „4“ ist nicht mehr die letzte (die Zeit wandert nach unten).
+        val soon = build(listOf(msg("5", noon + 2 * hour + 90_000)) + rows(), previous = first)
+        assertNotSame(first[0], soon[1])
+        assertTrue(!(soon[1] as ChatItem.Msg).last && !(soon[0] as ChatItem.Msg).first)
+        assertSame(first[1], soon[2])
+    }
+
+    @Test
+    fun aNetworkMessageKeepsItsRowWhenTheBridgeConfirmsIt() {
+        // Netz-Chat: eigene Sendung erst unter ihrer Kennung, nach der Bestätigung unter der Ereignis-ID der Bridge (rekey).
+        fun sent(id: String) = msg(id, noon + 3 * hour, outgoing = true).let { it.copy(message = it.message.copy(netTxn = "txn1")) }
+        val pending = build(listOf(sent("txn1")) + rows())
+        val confirmed = build(listOf(sent("ev1")) + rows(), previous = pending)
+        assertEquals("txn1", pending[0].key)
+        assertEquals("dieselbe Zeile in der Liste", pending[0].key, confirmed[0].key)
+        assertEquals("ev1", (confirmed[0] as ChatItem.Msg).row.message.id)
+        // Zweimal dieselbe Kennung (darf nicht vorkommen): die zweite fällt auf ihre ID zurück – keine doppelten Schlüssel.
+        val twice = build(listOf(sent("ev1"), sent("txn1")) + rows())
+        assertEquals(listOf("txn1", "txn1"), twice.take(2).map { (it as ChatItem.Msg).row.message.netTxn })
+        assertEquals(twice.size, twice.map { it.key }.toSet().size)
     }
 
     private fun summary(root: String, count: Int = 2, unread: Int = 0) = eu.threedns.meshup.data.db.ThreadSummaryRow(
@@ -118,7 +152,7 @@ class ChatItemsTest {
         val items = ChatItems.build(thread, true, 0, null, true, zone = zone, threadRoot = "root")
         assertEquals(listOf("r2", "r1", "thread-header", "root", "day-$noon"), items.map { it.key })
         assertEquals(2, (items[2] as ChatItem.ThreadHeader).count)
-        assertTrue((items[1] as ChatItem.Msg).tail)
+        assertTrue((items[1] as ChatItem.Msg).first)
         assertTrue((items[1] as ChatItem.Msg).showSender)
         // Wurzel unbekannt (älter als der Verlauf): die Antworten bilden trotzdem den Thread, oben der Platzhalter.
         val missing = ChatItems.build(thread.dropLast(1), true, 0, null, true, zone = zone, threadRoot = "root")

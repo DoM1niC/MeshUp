@@ -166,6 +166,9 @@
     <string name="net_home_footer">MeshUp messages are end-to-end encrypted; chats via your bridge up to the bridge</string>
     <string name="net_chat_notice">Via %1$s: MeshUp’s encryption reaches up to your bridge. Tap for details.</string>
     <string name="net_channel_read_only">Channel – read only</string>
+    <!-- Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess) statt der Eingabeleiste; „Nur Admins …“ ist community_admins_only_notice. -->
+    <string name="net_write_mods_only">Only admins and moderators can send messages</string>
+    <string name="net_write_denied">You don\'t have permission to write here</string>
     <string name="net_info_contact">Contact info</string>
     <string name="net_info_group">Group info</string>
     <plurals name="net_info_members">
@@ -251,4 +254,23 @@
     <string name="net_live_location_blocked">Not possible in %1$s chats: the network only accepts live locations from the phone. Send your current location instead.</string>
     <string name="net_fallback_name">the network’s app</string>
     <string name="net_vote_failed">Vote not applied in the network: %1$s</string>
+    <!-- Bridge-Link 1.28: Einladungen in Gruppen als Karte (groupinvite.v1), Einmal-Ansicht nur am Handy (viewonceunavailable.v1) -->
+    <string name="net_invite_group">Invitation to a %1$s group</string>
+    <string name="net_invite_community">Invitation to a %1$s community</string>
+    <string name="net_invite_network_fallback">the network</string>
+    <string name="net_invite_unnamed">Group</string>
+    <string name="net_invite_until">Valid until %1$s</string>
+    <string name="net_invite_expired">Expired – ask for a new invitation</string>
+    <string name="net_invite_expired_button">Expired</string>
+    <string name="net_invite_own">Your invitation</string>
+    <string name="net_invite_join">Join</string>
+    <string name="net_invite_joining">Joining …</string>
+    <string name="net_invite_link_join">Join group</string>
+    <string name="net_invite_pending">Join request sent – an admin has to approve it.</string>
+    <string name="net_invite_unsupported">Joining from MeshUp isn\'t possible with this bridge – please join in %1$s on the phone.</string>
+    <string name="net_vo_elsewhere">View once – can only be opened in %1$s on the phone</string>
+    <string name="net_vo_elsewhere_own">View once sent from another device</string>
+    <string name="net_vo_elsewhere_title">View once</string>
+    <string name="net_vo_elsewhere_sub">Can only be opened in %1$s on the phone</string>
+    <string name="net_vo_elsewhere_sub_own">Sent from another device</string>
 </resources>

@@ -250,6 +250,12 @@ object GapRules {
     /** Eine Zusammenfassung desselben Geräts höchstens so oft beantworten. */
     const val MIN_ANSWER_MS = 30_000L
 
+    /**
+     * So lange wartet eine eigene Runde auf das DIFF. Danach gilt sie als verloren (Verbindung gerissen, anderes Gerät
+     * beendet): Sie hält weder eine neue eigene Runde noch die Runde des anderen Geräts mehr auf.
+     */
+    const val ROUND_TIMEOUT_MS = 60_000L
+
     /** Wartezeit nach dem Verbinden: zuerst kommen die Umschläge, die ohnehin unterwegs sind. */
     const val START_DELAY_MS = 15_000L
 
@@ -494,7 +500,7 @@ class GapPeer(
     private val clock: () -> Long = System::currentTimeMillis,
     private val newRound: () -> Long = { kotlin.random.Random.nextLong() },
 ) {
-    private class Round(val id: Long, val from: Long, val to: Long, val text: Boolean) {
+    private class Round(val id: Long, val from: Long, val to: Long, val text: Boolean, val startedAt: Long) {
         var answered = false
     }
 
@@ -524,14 +530,17 @@ class GapPeer(
         private set
 
     /** Wartet die eigene Runde noch auf ein DIFF? */
-    val waiting: Boolean get() = mine?.answered == false
+    val waiting: Boolean get() = mine?.let { pending(it) } == true
+
+    /** Unbeantwortet und noch nicht verfallen ([GapRules.ROUND_TIMEOUT_MS]) – ein spätes DIFF wird trotzdem noch verarbeitet. */
+    private fun pending(round: Round): Boolean = !round.answered && clock() - round.startedAt in 0 until GapRules.ROUND_TIMEOUT_MS
 
     /** Runde als I beginnen; [text] = nur Text (über den Mesh-Node). false = nicht gesendet. */
     suspend fun start(text: Boolean): Boolean {
         val now = clock()
         val window = GapRules.window(now, text)
         val summary = GapRules.summarize(store.entries(window.from, window.to), window)
-        val round = Round(newRound(), summary.from, window.to, text)
+        val round = Round(newRound(), summary.from, window.to, text, now)
         mine = round
         stats = Stats()
         val digest = GapRules.clockDigest(store.clocks())
@@ -562,7 +571,8 @@ class GapPeer(
     private suspend fun onSummary(m: GapMessage) {
         val own = mine
         // Beide haben gleichzeitig begonnen: Es gilt die Runde des kleineren Schlüssels – das andere Gerät verwirft seine.
-        if (own != null && !own.answered && self < peer) return
+        // Eine verfallene eigene Runde (nie beantwortet) zählt dabei nicht mehr – sonst bliebe der Abgleich für immer stehen.
+        if (own != null && pending(own) && self < peer) return
         mine = null
         val now = clock()
         if (now - lastAnswer in 0 until GapRules.MIN_ANSWER_MS) {

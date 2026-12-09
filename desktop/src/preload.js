@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('meshup', {
   onState: on('state'),
   onEvent: on('event'),
   onOpenChat: on('open-chat'),
+  // Aus einer Benachrichtigung des Feeds (Stufe 63): {author, id} bzw. {key}.
+  onOpenFeed: on('open-feed'),
+  // Knopf an einer Benachrichtigung des Feeds: {action: {kind: 'like'|'reply', …}, target}.
+  onFeedNoteAction: on('feed-note-action'),
   onFocus: on('focus'),
 
   // Dateien und Zwischenablage – Pfade gibt der Hauptprozess nicht heraus, nur Kennungen (files.js).
@@ -41,6 +45,10 @@ contextBridge.exposeInMainWorld('meshup', {
   sendMedia: (args) => ipcRenderer.invoke('send-media', args),
   sendVoice: (args) => ipcRenderer.invoke('send-voice', args),
   postStoryImage: (args) => ipcRenderer.invoke('post-story-image', args),
+  // Beitrag bzw. Kommentar im Feed mit Fotos oder einem Video (Stufe 62): hochladen, dann „feed“ send.
+  feedPost: (args) => ipcRenderer.invoke('feed-post', args),
+  // QR-Code zu einem Text als SVG-Adresse (Feed, Stufe 64: „Folge mir“-Link).
+  textQr: (text) => ipcRenderer.invoke('text-qr', text),
   setProfilePhoto: (args) => ipcRenderer.invoke('set-profile-photo', args),
   // Bytes von WASM und Modellen zum Freistellen der Sticker (stickereditor.js) – die Oberfläche darf sie nicht selbst lesen.
   assetBytes: (name) => ipcRenderer.invoke('asset-bytes', name),
@@ -109,6 +117,14 @@ contextBridge.exposeInMainWorld('meshupUpdate', {
 contextBridge.exposeInMainWorld('meshupDesktopEntry', {
   state: () => ipcRenderer.invoke('desktop-entry:state'),
   set: (enabled) => ipcRenderer.invoke('desktop-entry:set', !!enabled),
+});
+
+// Proxy (nur am Computer): Hauptprozess in main/proxynet.js, Seite in renderer/proxy.js.
+contextBridge.exposeInMainWorld('meshupProxy', {
+  state: () => ipcRenderer.invoke('proxy:state'),
+  set: (settings) => ipcRenderer.invoke('proxy:set', settings),
+  test: (settings) => ipcRenderer.invoke('proxy:test', settings),
+  onState: on('proxy:state'),
 });
 
 // „Beim Anmelden starten“ und „Im Infobereich starten“: Hauptprozess in main/autostart.js, Schalter in renderer/autostart.js.

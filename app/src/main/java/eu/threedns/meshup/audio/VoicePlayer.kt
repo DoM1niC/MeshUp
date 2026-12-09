@@ -196,6 +196,8 @@ class VoicePlayer(private val context: Context) {
         leaveEarpiece()
         unregisterSensor()
         unregisterNoisy()
+        // Angehalten braucht es den Fokus nicht: Musik einer anderen App darf weiterspielen ([resume] holt ihn neu).
+        abandonFocus()
         _state.update { it.copy(playing = false, earpiece = false, positionMs = pos ?: it.positionMs) }
     }
 
@@ -237,6 +239,9 @@ class VoicePlayer(private val context: Context) {
             val s = _state.value
             if (!s.playing || near == s.earpiece) return
             if (near && router.headsetConnected()) return
+            // Im Anruf (hier oder am Telefon) gehört der Tonweg dem Gespräch: Die Umschaltung nähme ihm beim Zurückschalten
+            // Lautsprecher bzw. Headset weg (clearCommunicationDevice gilt für die ganze App).
+            if (near && am.mode != AudioManager.MODE_NORMAL) return
             switchOutput(near)
         }
 

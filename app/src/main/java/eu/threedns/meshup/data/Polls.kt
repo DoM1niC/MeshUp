@@ -88,7 +88,9 @@ object Polls {
 
     /** Endstand für [eu.threedns.meshup.mesh.protocol.Payload.PollClose] aus den Stimmen beim Ersteller; zurückgezogene fallen weg. */
     fun finalInfo(votes: List<PollVoteEntity>): List<PollVoteInfo> =
-        votes.mapNotNull { v -> v.choiceSet().takeIf { it.isNotEmpty() }?.let { PollVoteInfo(v.voterKey.hexToBytes(), it.sorted(), v.at) } }
+        // Platzhalter aus dem Stand einer Ankündigung (Tallies) haben keinen Schlüssel – sie gibt es beim Ersteller ohnehin nicht.
+        votes.filter { !Tallies.isSynthetic(it.voterKey) }
+            .mapNotNull { v -> v.choiceSet().takeIf { it.isNotEmpty() }?.let { PollVoteInfo(v.voterKey.hexToBytes(), it.sorted(), v.at) } }
 
     /**
      * Empfangenen Endstand prüfen: nur gültige Schlüssel und Auswahlen, je Wähler eine Stimme (die neueste),

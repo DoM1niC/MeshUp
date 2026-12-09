@@ -11,6 +11,7 @@
     <string name="video_action">Video</string>
     <string name="video_camera_on">Turn camera on</string>
     <string name="video_camera_off">Turn camera off</string>
+    <string name="video_zoom_step">Zoom %1$s</string>
     <string name="video_switch_camera">Switch camera</string>
     <string name="video_remote_camera_off">Camera off</string>
     <string name="video_remote_paused">Video paused</string>

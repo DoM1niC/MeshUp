@@ -54,7 +54,9 @@ Release-Build mit dem Debug-Key signiert.
 
 ## Nightly (Gitea Actions)
 
-Zwei getrennte Workflows bauen die App und den Computer – nur von Hand, jeder für sich (Actions → „Android
+Zwei getrennte Workflows bauen die App und den Computer, jeder für sich: Die App baut nach jedem Push auf `main`, der
+`app/` oder die Gradle-Dateien betrifft, der Computer nach jedem, der `desktop/` betrifft (der Mac weiterhin nur von Hand);
+von Hand gehen beide (Actions → „Android
 Nightly“ bzw. „Desktop Nightly“ → „Run workflow“). Beide hängen ihre Dateien an dasselbe Release `nightly`, ohne die des anderen
 anzufassen ([.gitea/scripts/nightly-release.sh](../.gitea/scripts/nightly-release.sh): Release anlegen, falls es
 fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren).
@@ -76,10 +78,10 @@ fehlt, eigene Dateien ersetzen, eigenen Abschnitt im Release-Text aktualisieren)
 ## Abhängigkeiten
 
 Alle Abhängigkeiten stehen in `gradle/libs.versions.toml` auf dem neuesten stabilen Stand
-(Stand Oktober 2026), u. a. AGP 9.4, Kotlin 2.4, Compose BOM 2026.09, Navigation 3,
-Room 3, Media3 1.11, BouncyCastle 1.86. Einzige Ausnahme ist Material 3 1.5.0-beta01
-(statt 1.4.0 aus der BOM) für die M3-Expressive-Komponenten; Compose UI/Foundation bleiben
-dabei auf dem stabilen Stand der BOM.
+(Stand Ende November 2026), u. a. AGP 9.5, Kotlin 2.4, Compose BOM 2026.11 (Compose 1.13, Material 3 1.5
+mit den M3-Expressive-Komponenten – seither stabil und ohne eigene Version aus der BOM), Navigation 3,
+Room 3, Media3 1.11, BouncyCastle 1.87. Bewusst zurückgehalten ist nur LiteRT (1.x-Linie, siehe Kommentar
+im Version Catalog).
 
 ## Push über FCM
 

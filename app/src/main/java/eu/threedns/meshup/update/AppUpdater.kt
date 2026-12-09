@@ -801,7 +801,7 @@ class AppUpdater(private val context: Context, private val settings: SettingsRep
 
     /** GET ohne Cookies, Cache und Gerätedaten; Weiterleitungen nur innerhalb von https. */
     private fun open(url: String): HttpURLConnection {
-        val connection = URI(url).toURL().openConnection() as HttpURLConnection
+        val connection = eu.threedns.meshup.net.NetProxy.open(URI(url).toURL()) as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.useCaches = false

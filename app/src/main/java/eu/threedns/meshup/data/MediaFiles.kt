@@ -38,6 +38,21 @@ class MediaFiles(private val context: Context) {
     // Eindeutige Namen: eine fremde Nachricht mit gleicher ID kann so keine Datei überschreiben.
     private fun unique(messageId: String) = "${safe(messageId)}-${Crypto.randomBytes(6).toHex()}"
 
+    /** Inhalt von [uri] ganz im Speicher (etwa eine GIF-Datei für den Feed); null, wenn er größer als [max] oder nicht lesbar ist. */
+    fun readBytes(uri: Uri, max: Long): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                if (out.size() > max) return null
+            }
+            out.toByteArray()
+        }
+    }.getOrNull()
+
     fun saveThumbnail(messageId: String, bytes: ByteArray): String {
         val file = File(mediaDir, "${unique(messageId)}_thumb.jpg")
         file.writeBytes(bytes)
@@ -293,6 +308,26 @@ class MediaFiles(private val context: Context) {
         return Bitmap.createBitmap(source, box.x, box.y, box.width, box.height, matrix, true)
     }
 
+    /**
+     * Kleines Vorschaubild eines Gruppenbilds (Datei [path]) für den Stand einer MeshUp-Community (CommunityGroupInfo.avatar):
+     * mittig quadratisch, [GROUP_THUMB_SIZE] Pixel, JPEG bis [maxBytes]; null = kein Bild bzw. nicht lesbar oder zu groß.
+     */
+    fun groupThumb(path: String?, maxBytes: Int): ByteArray? {
+        val bytes = read(path) ?: return null
+        val source = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return null
+        val side = minOf(source.width, source.height)
+        if (side <= 0) return null
+        val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
+        val small = Bitmap.createScaledBitmap(square, GROUP_THUMB_SIZE, GROUP_THUMB_SIZE, true)
+        var quality = 80
+        var out = small.toJpeg(quality)
+        while (out.size > maxBytes && quality > 30) {
+            quality -= 10
+            out = small.toJpeg(quality)
+        }
+        return out.takeIf { it.size <= maxBytes }
+    }
+
     /** Zugeschnittenes Profilbild (quadratisch) als JPEG. */
     fun encodeAvatar(cropped: Bitmap): ByteArray =
         encodeLimited(Bitmap.createScaledBitmap(cropped, AVATAR_SIZE, AVATAR_SIZE, true), MAX_AVATAR_BYTES)
@@ -380,6 +415,9 @@ class MediaFiles(private val context: Context) {
 
         const val MAX_AVATAR_BYTES = 56 * 1024
         const val AVATAR_SIZE = 384
+
+        /** Seite der Vorschaubilder von Gruppen im Stand einer MeshUp-Community ([groupThumb]). */
+        const val GROUP_THUMB_SIZE = 96
         const val MAX_BANNER_BYTES = 120 * 1024
         const val BANNER_WIDTH = 1200
         const val MAX_VOICE_BYTES = 680 * 1024

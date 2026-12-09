@@ -20,7 +20,8 @@ test('Stufe 34: Hinweis auf gesperrte Chats erst mit einem Handy, das ihn schick
 
 test('Hinweis über der Chatliste – nur ohne Suche und Filter, in beiden Sprachen', () => {
   assert.match(app, /function lockedHintEl\(\)/);
-  assert.match(app, /if \(!S\.lockedHint \|\| !canUse\('lockedChats'\) \|\| S\.query\.trim\(\) \|\| S\.filter !== 'all'\) return null;/);
+  // Stufe 45: „Alle“ auch, wenn die gemerkte eigene Liste gelöscht ist (chatFilterNow, chatlist.js activeFilter).
+  assert.match(app, /if \(!S\.lockedHint \|\| !canUse\('lockedChats'\) \|\| S\.query\.trim\(\) \|\| chatFilterNow\(\) !== 'all'\) return null;/);
   assert.equal((i18n.match(/locked_chats_hint:/g) || []).length, 2);
   assert.match(i18n, /locked_chats_hint: 'Locked chats are only visible on your phone'/);
   assert.match(i18n, /locked_chats_hint: 'Gesperrte Chats sind nur auf dem Handy sichtbar'/);

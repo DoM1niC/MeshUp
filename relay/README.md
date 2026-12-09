@@ -1,5 +1,7 @@
 # MeshUp Mesh-Node
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Verbindet MeshUp-Geräte über Netzgrenzen hinweg (Internet, Mobilfunk), wenn sie sich nicht
 direkt per WLAN oder Bluetooth finden. Der Node vermittelt verschlüsselte Tunnel zwischen zwei
 Geräten; darin läuft die normale Ende-zu-Ende-Verbindung der App. Kontakte oder Gerätelisten legt er
@@ -29,7 +31,7 @@ Ebenfalls optional: ein [WebSocket-Zugang](#websocket-meshup-im-browser) für Me
 node src/index.js --port 47480 --host :: --name mesh-node1 --data ./data --status-port 47481
 node src/index.js … --directory off   # ohne Verzeichnis
 node src/index.js … --fcm-port 47482  # FCM-Weckrufe auf 127.0.0.1:47482 (siehe unten)
-node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh
+node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts 3dns.eu,push-gateway.messenger.3dns.eu,ntfy.sh
                                       # WebSocket für den Browser auf 127.0.0.1:47483, Weckrufe für ihn
 node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:47484 (/stats, /stats.json)
 node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
@@ -37,12 +39,38 @@ node src/index.js … --apns-port 47485 --apns-hosts mesh-node1.3xd.eu --apns-te
                                       # APNs-Weckrufe fürs iPhone (siehe „APNs-Weckrufe“), Schlüssel als .p8
 node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # ohne Grenzen je Adresse (Tunnel-Token, FCM) für diese
                                       # Absender – ein Gateway mit Mandanten, siehe „Mandanten“ unten; Standard keine
+node src/index.js … --proxy socks5://127.0.0.1:9050  # ausgehend über einen Proxy, siehe „Proxy“
 ./deploy/install.sh messenger         # nach /opt/meshup_relay (Daten: /opt/meshup_relay/data), Dienst meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
 ```
 
 Keine Abhängigkeiten, Node.js ≥ 22. Tests: `npm test` (der Abgleich der Argon2id-Vektoren mit
 OpenSSL läuft ab Node.js 24.7, darunter wird er übersprungen).
+
+### Proxy (ausgehend)
+
+Node und Gateway können ihre ausgehenden Verbindungen über einen Proxy aufbauen ([src/proxy.js](src/proxy.js)) –
+etwa über Tor, ein VPN-Gateway oder einen Proxy beim Betreiber:
+
+```bash
+node src/index.js … --proxy socks5://127.0.0.1:9050                # Node: Weckrufe an Push-Server, FCM bei Google
+node src/index.js --gateway run … --proxy http://nutzer:pw@proxy:3128  # Gateway: Verbindungen zum Node, Weckrufe
+```
+
+- **Angabe:** `socks5://[user[:pass]@]host:port` (SOCKS5 nach RFC 1928/1929, `socks5h://` ist dasselbe) oder
+  `http://[user[:pass]@]host:port` (HTTP-Proxy, alles per `CONNECT`, Anmeldung per Basic). Nutzername und Passwort
+  URL-kodiert, der Port ist Pflicht; `off` heißt direkt. Statt `--proxy` geht `MESHUP_RELAY_PROXY` (Node) bzw.
+  `MESHUP_GATEWAY_PROXY` (Gateway, auch in `/etc/meshup-gateway.env`) oder für beide `MESHUP_PROXY`.
+- **Kein DNS-Leck:** Das Ziel geht als Name an den Proxy (SOCKS5 Adressart 3, `CONNECT host:port`), aufgelöst wird erst
+  dort – `.onion`-Adressen für `--node` gehen also über Tor.
+- **Fail-closed:** Mit Proxy gibt es keinen Rückfall auf direkte Verbindungen; ist er weg, scheitern die Verbindungen
+  (und werden wie sonst wiederholt). Eine falsche Angabe beendet den Start.
+- **Was nicht darüber geht:** eingehende Verbindungen (Geräte, WebSocket, Caddy), `--listen` des Gateways (LAN) und die
+  lokalen Unix-Sockets (Bridge-Link, Call-Link, Steuerung, Provision). Den Weg der Bridges zu ihren Netzen (WhatsApp,
+  Signal …) stellt deren eigene Config ein (`proxy:` in meshup-bridge), nicht das Gateway.
+- **Anzeige:** Der Start meldet den Proxy (Passwort als `***`), `meshup-gateway status` nennt ihn unter `proxy`.
+
+MeshUp am Computer nutzt dieselbe Datei als Kopie (`desktop/src/main/proxy.js`, ein Test hält beide gleich).
 
 ### Betrieb auf messenger
 
@@ -128,9 +156,9 @@ und solche mit `--directory off` ignorieren sie. Ältere Apps kennen sie nicht u
 `{t:"wake", push, ref}` → `{t:"woken", ref, status, retryAfter?}`, siehe
 [Weckrufe für den Browser](#weckrufe-für-den-browser). Ältere Nodes ignorieren die Nachricht.
 
-**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake, slots}`):
-`mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put`, siehe [Postfach](#postfach). Ältere Nodes
-ignorieren die Nachrichten, ältere Apps schicken sie nie.
+**Postfach** (nur mit `"mbox"` in `features`; Nachricht 2 nennt dann `mbox: {v, max, days, wake, slots, fan}`):
+`mbox-open`, `mbox-close`, `mbox-fetch`, `mbox-ack`, `mbox-put` und – mit `fan` – `mbox-fan`, siehe [Postfach](#postfach).
+Ältere Nodes ignorieren die Nachrichten, ältere Apps schicken sie nie.
 
 ## WebSocket (MeshUp im Browser)
 
@@ -204,9 +232,10 @@ verschlüsselt darin), keine Status. Große Dateien laufen weiter direkt zwische
 |---|---|
 | `{t:"mbox-open", id, key, push?, revoked?, ref}` – Postfach einrichten bzw. erneuern (bei jedem Verbinden) | `{t:"mbox-opened", ref, ok, count, bytes, wake, expires}` bzw. `{ok:false, error:"taken"\|"full"\|"invalid"}` |
 | `{t:"mbox-close", ref}` – eigenes Postfach samt Inhalt löschen | `{t:"mbox-closed", ref, removed}` |
-| `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
+| `{t:"mbox-fetch", after?, afterAt?, ref}` – abholen, weiter nach dem zuletzt gelieferten | `{t:"mbox-item", ref, id, at, env, blob?}` … `{t:"mbox-fetched", ref, count, more, busy?, retryAfter?}` |
 | `{t:"mbox-ack", ids, ref}` – verarbeitet, sofort löschen | `{t:"mbox-acked", ref, removed}` |
 | `{t:"mbox-put", id, label, token, env, wake?, slot?, ref}` – Umschlag (Base64) ablegen | `{t:"mbox-stored", ref, status, wake?, retryAfter?}` |
+| `{t:"mbox-fan", blob?\|blobId?, items:[{id, label, token, env, wake?}], ref}` – Sammel-Ablage (siehe unten) | `{t:"mbox-fanned", ref, blob, status:[…], wake:[…], retryAfter?}` |
 | | `{t:"mbox-new", count}` – an den verbundenen Besitzer, sobald etwas abgelegt wurde |
 
 `status`: `stored`, `duplicate` (dieselbe Umschlag-ID liegt schon da), `denied` (Token falsch oder gesperrt), `gone`
@@ -221,6 +250,30 @@ desselben Absender-Labels mit demselben Platz – für Hinweise, von denen nur d
 `seen` für „zuletzt online“ (beim Schließen an die Kontakte der letzten Einzelchats, ohne Weckruf); so füllen die Hinweise
 das Postfach nicht. Was ersetzt wird, zählt für die Kontingente nicht mit. Ein ungültiger Platz heißt `invalid`; Nodes
 ohne `slots` bekommen solche Umschläge von der App nicht.
+
+**Sammel-Ablage** (`fan: {v, items, blob, env, message}` in `mbox`, [Plan](../docs/plan-sender-keys.md) Etappe 1): Geht
+derselbe Inhalt an viele Geräte (Ankündigung in einer Community, Gruppenstand nach einem Beitritt), verschlüsselt die App
+ihn **einmal** mit einem Schlüssel nur für diese Nachricht (der „Blob“, ChaCha20-Poly1305) und lädt ihn **einmal** hoch.
+Je Empfänger-Gerät kommt nur ein kleiner, gewöhnlicher Umschlag mit (Noise_X wie immer, ~0,5 KB), darin Schlüssel und
+Prüfsumme des Blobs – der Node kann ihn weder lesen noch tauschen. Der Node prüft jeden Eintrag wie `mbox-put` (Token,
+Sperren, Kontingente, Größe bis `env` = 16 KiB) und legt ihn in sein Postfach; den Blob liefert er beim Abholen gleich
+mit (`blob` in `mbox-item`). Die Blob-ID ist SHA-256(Blob)[0..16) – vom Node gerechnet; weitere Anfragen derselben
+Nachricht (mehr Einträge, als in eine Nachricht passen) nennen nur `blobId` (`missing`, wenn er nicht mehr da ist).
+`blob` in der Antwort: `stored`, `duplicate` (schon da), `unused` (kein Eintrag angenommen, nichts gespeichert),
+`missing`, `too-large`, `invalid`, `full`, `limited`; `status` und `wake` je Eintrag wie bei `mbox-put`. Höchstens
+`items` = 1024 Einträge und eine Nachricht von 2 MiB.
+
+- **Speicher:** Der Blob liegt einmal unter `blobs/` und wird mit dem letzten Eintrag gelöscht, der ihn nennt (abgeholt,
+  abgelaufen, Postfach geschlossen). Für das Tageskontingent der Adresse und den Gesamtspeicher zählt er **einmal**,
+  für jedes Postfach (und jeden Absender darin) aber mit – der Besitzer lädt ihn ja; ebenso beim Abholen in Runden
+  (1,5 MiB). Für die Ratenbremse zählt eine Sammel-Ablage wie eine Ablage je angefangene 32 Einträge.
+- **Was der Node mehr sieht:** in einer Anfrage, in welche Postfächer (Kennungen, Labels) eine Nachricht geht – nicht,
+  wem sie gehören; bei einzelnen Ablagen ließ sich das aus Zeit und Größe ebenso ableiten. Die App nutzt die
+  Sammel-Ablage nur mit eingeschaltetem Postfach und nur für Geräte, deren Postfach-Hinweis sie erlaubt (`shared`).
+- **Zahlen** (Foto 250 KB an 255 Mitglieder): bisher 255 Ablagen mit je dem ganzen Foto (~52 MB im Postfach, das
+  Tageskontingent fast voll), jetzt eine Anfrage mit ~0,6 MB, im Postfach ~0,4 MB (`test/mailbox-fan.test.js`).
+- **Ältere Nodes** nennen `fan` nicht – dort legt die App wie bisher einzeln ab; ältere Apps sehen nie einen Eintrag mit
+  Blob (die App legt nur für Geräte ab, deren Hinweis `shared` nennt).
 
 ### Postfach-Kennung und Ablage-Token
 
@@ -255,7 +308,9 @@ ohne `slots` bekommen solche Umschläge von der App nicht.
 | `--mailbox-boxes` | 10 000 | Postfächer |
 
 Dazu (in `src/mailbox.js`, nur im Speicher): 60 Ablagen und 60 Abholungen je Verbindung und Minute, 64 MB abgelegt je
-Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben. Ist etwas
+Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben;
+Sammel-Ablagen höchstens 1024 Einträge, ein Blob bis 768 KiB, ein Eintrag darin bis 16 KiB. Mit der Sammel-Ablage
+müssen die Grenzen nicht steigen: Ein Foto an 255 Mitglieder belegt ~0,4 MB statt ~52 MB. Ist etwas
 voll, antwortet der Node `full` und verdrängt nichts – der Umschlag bleibt beim Absender und geht direkt, sobald es geht.
 Postfächer ohne Erneuerung verfallen nach 30 Tagen samt Inhalt.
 
@@ -281,9 +336,11 @@ Datei, fsync, umbenennen):
 | Datei | Inhalt |
 |---|---|
 | `boxes.json` | je Postfach: Kennung, `owner` (HMAC des Schlüssels), Postfach-Schlüssel und Push-Adresse versiegelt (XOR bzw. ChaCha20-Poly1305 mit einem Schlüssel aus dem privaten Schlüssel des Nodes – die Datei allein verrät sie nicht), gesperrte Labels, Ablauf (auf Tage gerundet) |
-| `<Kennung>/<Umschlag-ID>.mbx` | ein Umschlag: `MBX1` ‖ u16 Länge ‖ Kopf als JSON (`at` Ablage, `exp` Löschung, `from` = HMAC des Labels, 8 Byte, nur für die Kontingente, `wake`) ‖ der Umschlag, wie die App ihn schickte |
+| `<Kennung>/<Umschlag-ID>.mbx` | ein Umschlag: `MBX1` ‖ u16 Länge ‖ Kopf als JSON (`at` Ablage, `exp` Löschung, `from` = HMAC des Labels, 8 Byte, nur für die Kontingente, `wake`, bei einer Sammel-Ablage `blob` = Blob-ID) ‖ der Umschlag, wie die App ihn schickte |
+| `blobs/<Blob-ID>.blob` | Blob einer Sammel-Ablage (Ende-zu-Ende-verschlüsselt), einmal für alle Einträge, die ihn nennen; weg mit dem letzten |
 
-Beim Start fallen Abgelaufenes, halb Geschriebenes (`.tmp`), Kaputtes und Verzeichnisse ohne Postfach weg; eine
+Beim Start fallen Abgelaufenes, halb Geschriebenes (`.tmp`), Kaputtes, Verzeichnisse ohne Postfach, Einträge ohne ihren
+Blob und Blobs ohne Eintrag weg; eine
 unlesbare `boxes.json` wird beiseitegelegt (ihre Umschläge sind dann verwaist). Andere Dateien im Ordner bleiben
 unberührt. Plattenbedarf höchstens `--mailbox-mb` plus wenige Kilobyte.
 
@@ -664,8 +721,8 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   `status.calls`. `NetCall.here` (in MeshUp geführt) reicht es durch. Schalter `--call-socket auto|off|<pfad>` je Bridge
   (Standard `auto`: Pfad aus dem hello).
 - **Befehle** (`NetCommand`, an die Bridge durchgereicht): `contacts`, `resolve_identifier`, `create_dm`,
-  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`; selbst beantwortet: `avatar`,
-  `media_request`.
+  `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`, `block`, `search_users`; selbst
+  beantwortet: `avatar`, `media_request`.
 - Schalter: `--media-max <MiB>` (Standard 2048), `--media-ttl <Tage>` (Standard 14; danach wird ein Medium bei
   Bedarf erneut von der Bridge geholt).
 - **Cookie-Login (Bridge-Link 1.11, `cookielogin.v1`):** Das Gateway nennt `cookielogin.v1` im hello und reicht die
@@ -678,6 +735,26 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   unverändert an die Bridge des Chats; die Antwort ist `{chatId}`, der neue Stand kommt als `NetChat` (Gebannte mit
   `membership: ban`). Was das Netz erlaubt, steht in `caps.member_actions`. Eine Bridge ohne `member.v1` bekommt den
   Befehl nicht – das Gateway antwortet selbst mit `unsupported`.
+- **Blockieren (Bridge-Link 1.21, `block.v1`):** `NetCommand block` mit `args {chatId, block, reportSpam?}` (`chatId` =
+  Einzelchat) geht unverändert an die Bridge des Chats, die Antwort `{chatId, blocked}` zurück; der neue Stand kommt als
+  `NetChat.blocked` (aus `net.chat` `blocked: true`, fehlt = false – ohne das Feld sind die Bytes wie vorher). Ob ein Netz es
+  kann, steht in `networks[].caps.block` bzw. `blockSpam` („Auch melden“), `no_unblock` in den Chat-Fähigkeiten. Frist 60 s.
+- **Nutzersuche (Bridge-Link 1.21, `search.v1`):** `NetCommand search_users` mit `args {network, login?, query}` geht an die
+  Bridge des Netzes, die Antwort `{results: [{ghostId, remoteId, name, identifiers, avatar?, isBot?, chatId?}]}` (höchstens
+  50, wie `contacts`) zurück; `chatId` eines schon bestehenden Einzelchats übersetzt das Gateway wie jede Chat-ID. Netze mit
+  `networks[].caps.search`. Frist 60 s. Ohne `block.v1` bzw. `search.v1` bei der Bridge antwortet das Gateway selbst mit
+  `unsupported`.
+- **Bridge-Link 1.22 bis 1.29** (das Gateway spricht 1.29, `MINOR` in `src/gateway/bridgelink.js`): 1.22 `editmedia.v1`
+  (HD-Fassung bzw. neues Medium per Bearbeitung), 1.23 `community.v1` (Communitys verwalten; Befehle ohne Chat gehen an eine
+  Bridge, deren Netz sie laut `caps.communityCmds` kann – [docs/communities.md](../docs/communities.md)), 1.24
+  `viewoncesend.v1` („Einmal ansehen“ senden – [docs/viewonce-send.md](../docs/viewonce-send.md)), 1.25 `readonly.v1`
+  (Schreibrechte), 1.26 `communitymembers.v1` (Mitglieder einer Community sehen und einladen), 1.27 `spaceinvite.v1`
+  (Einladungen in Spaces als Anfrage), 1.28 `groupinvite.v1`, `viewonceunavailable.v1` und `threadreplies.v1` (WhatsApp:
+  Einladungen in Gruppen als Karte mit `join_invite`, Einmal-Ansicht nur am Handy, Kommentare in Ankündigungsgruppen), 1.29
+  ohne eigenes Feature (`remove` in `caps.communityCmds`, Bilder nicht beigetretener Gruppen in `community_groups`). Befehle,
+  deren Feature die Bridge des Chats nicht nennt, beantwortet das Gateway
+  selbst mit `unsupported` (Tabelle in `src/gateway/bridges.js`); Einzelheiten in [docs/netze.md](../docs/netze.md) und
+  [docs/communities.md](../docs/communities.md).
 - Die App-Seite (Verbundene Netze, Login-Renderer, Netz-Chats, Weiche für `x:`-IDs) beschreibt
   [docs/netze.md](../docs/netze.md).
 
@@ -895,6 +972,30 @@ Inhalte protokolliert das Gateway nicht – nur Kurzkennungen, Typen und Zustän
 Hilfsskript `meshup-gateway` (`pair`, `status`, `notify` als root über den Steuer-Socket). Das Token des
 Bridge-Links gehört nach `/etc/meshup-gateway.env` (`MESHUP_GATEWAY_BRIDGE_TOKEN=…`, 0600, Vorlage
 [deploy/gateway/meshup-gateway.env.example](deploy/gateway/meshup-gateway.env.example)).
+
+**Gateway-Code aktualisieren:** [deploy/gateway/deploy-src.sh](deploy/gateway/deploy-src.sh) spielt nur geänderte und
+neue Dateien aus `relay/src` ein – statt alles per `install.sh` zu kopieren:
+
+```bash
+relay/deploy/gateway/deploy-src.sh messenger --dry-run   # nur vergleichen und den Plan zeigen
+relay/deploy/gateway/deploy-src.sh messenger
+```
+
+1. Lokal muss `relay/src` committet sein (die Sicherung heißt nach dem Commit).
+2. sha256 aller Dateien unter `relay/src` und `/opt/meshup-gateway/src`; Sicherungsdateien auf dem Server (`*.bak*`,
+   `*.vor-*`) zählen nicht. Angezeigt werden geänderte, neue und Dateien, die nur auf dem Server liegen (bleiben liegen).
+   Die geänderten `.js`-Dateien prüft `node --check` lokal.
+3. Hochladen in einen Ordner unter `/root`, dort `node --check` mit dem Node des Servers – scheitert das, ändert sich nichts.
+4. Sicherung `/root/meshup-gateway.vor-<commit>-<zeit>.tar.gz` (ganzes `src`, 0600).
+5. Einspielen mit Eigentümer und Rechten der vorhandenen Datei (auf messenger `matrix:matrix 644`; neue wie
+   `src/index.js`), je Datei über eine temporäre Datei und Umbenennen.
+6. `systemctl restart meshup-gateway`, dann `is-active`, Fehlerzeilen (`journalctl -p err`) seit dem Neustart und bis zu
+   60 s warten, bis so viele „Bridge-Link … verbunden“ im Journal stehen, wie `MESHUP_GATEWAY_BRIDGE_SOCKET` in
+   `/etc/meshup-gateway.env` Sockets nennt. Scheitert eine Prüfung, endet das Skript mit 1 und nennt den Rückweg
+   (`tar -C /opt/meshup-gateway -xzf <Sicherung> && systemctl restart meshup-gateway`).
+
+Umgebung: `MESHUP_SSH`, `MESHUP_GATEWAY_BASE`, `MESHUP_GATEWAY_UNIT`, `MESHUP_BACKUP_DIR`, `MESHUP_WAIT` (Standardwerte
+im Kopf des Skripts). `package.json`, die Unit und `meshup-gateway` aktualisiert weiter `install.sh`.
 
 Zweite Bridge (Snapchat) auf `messenger` – nur Gateway-Seite, die Bridge-Instanz selbst kommt aus dem Bridge-Repo:
 

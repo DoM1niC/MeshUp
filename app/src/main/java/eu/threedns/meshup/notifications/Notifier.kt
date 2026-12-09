@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.graphics.drawable.IconCompat
 import eu.threedns.meshup.data.db.MessageEntity
+import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.data.db.StoryEntity
 import eu.threedns.meshup.MainActivity
 import eu.threedns.meshup.location.LiveShare
@@ -83,6 +84,14 @@ class Notifier(
     private val messagesOf = HashMap<Int, List<String>>()
     private val postedAt = HashMap<Int, Long>()
 
+    /** Wofür es schon geklingelt hat – über den Prozess hinaus ([AlertedMessages]); geklingelt wird nur für neue Nachrichten. */
+    private val alerted = context.getSharedPreferences("notified_messages", Context.MODE_PRIVATE).let { prefs ->
+        AlertedMessages({ prefs.getString("alerted", null) }, { prefs.edit().putString("alerted", it).apply() })
+    }
+
+    /** Vom Nutzer eben weggewischt ([noteDismissed]): gilt sofort als weg, auch in der Schonfrist nach dem Senden. */
+    private val dismissed = HashSet<Int>()
+
     /** Wessen Bild beim Zeigen fehlte, je offener ID ([NotificationAvatars]) – kommt es, wird still neu gebaut. */
     private val avatarsOf = HashMap<Int, Set<String>>()
 
@@ -96,6 +105,12 @@ class Notifier(
     /** Steht (vermutlich) die Benachrichtigung gesperrter Chats ([LockedNotifications]) – erst dann lohnt das Nachzählen. */
     @Volatile
     private var lockedPosted = false
+
+    /**
+     * Chats, in denen gerade aus der Benachrichtigung geantwortet wird ([whileReplying]): Das Lesen davor nimmt sie nicht weg –
+     * [notifyReplied] zeigt gleich dieselben Nachrichten samt der Antwort.
+     */
+    private val replying: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private data class ShownReaction(val reactorKey: String, val emoji: String, val preview: String, val messageId: String, val at: Long)
 
@@ -156,9 +171,18 @@ class Notifier(
         }
     }
 
+    /**
+     * [conv] wie angezeigt: Eine Ankündigungsgruppe ohne eigenes Bild trägt das ihrer Community (ConversationDao.communityAvatar) –
+     * nur für die Benachrichtigung, gespeichert wird nichts.
+     */
+    private suspend fun shown(conv: eu.threedns.meshup.data.db.ConversationEntity): eu.threedns.meshup.data.db.ConversationEntity {
+        if (conv.avatarPath != null || conv.parentId == null) return conv
+        return db.conversations().communityAvatar(conv.id)?.let { conv.copy(avatarPath = it) } ?: conv
+    }
+
     /** Bildpfad zu einem Schlüssel aus [NotificationAvatars]: Kontakt bzw. Kontakt im Netz, sonst das Bild des Chats. */
     private suspend fun avatarPathOf(key: String): String? {
-        NotificationAvatars.chatId(key)?.let { return db.conversations().get(it)?.avatarPath }
+        NotificationAvatars.chatId(key)?.let { id -> return db.conversations().get(id)?.let { shown(it).avatarPath } }
         val person = NotificationAvatars.personKey(key) ?: return null
         return db.contacts().get(person)?.avatarPath
             ?: if (eu.threedns.meshup.networks.NetIds.isExternal(person)) db.net().extContact(person)?.avatarPath else null
@@ -253,7 +277,11 @@ class Notifier(
             description = Strings.get(R.string.sos_status_channel_desc)
         }
         // In Gruppen wie in den Einstellungen (Nachrichten, Anrufe, Notfall und Standort, Hintergrund).
-        ChannelGroups.create(nm, listOf(direct, groups, reactions, calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
+        // Einladungen zu Communitys (data.CommunityInvites): eigener Kanal, mittlere Wichtigkeit – eine Anfrage, kein Chat.
+        val invites = NotificationChannel(CHANNEL_INVITES, Strings.get(R.string.notif_channel_invites), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = Strings.get(R.string.notif_channel_invites_desc)
+        }
+        ChannelGroups.create(nm, listOf(direct, groups, reactions, invites, feedChannel(), calls, ongoing, missed, service, serviceBattery, live, radio, sos, sosStatus))
         eu.threedns.meshup.util.StartupStamps.remember(context, CHANNELS_STAMP, eu.threedns.meshup.util.StartupStamps.stamp())
     }
 
@@ -307,23 +335,35 @@ class Notifier(
         val conv = db.conversations().get(conversationId) ?: return
         val unread = MentionNotifications.shown(conv.muted, db.messages().unreadForNotification(conversationId, MAX_MESSAGES)).reversed()
         if (conv.muted && unread.isEmpty()) return
+        // Nichts Neues in diesem Chat (etwa gerade gelesen): Die gemeinsamen Benachrichtigungen melden sich
+        // nicht erneut – sonst klingelte „N neue Nachrichten“ wieder, weil andere Chats noch Ungelesenes haben.
+        val nothingNew = NotificationRefresh.nothingNew(unread.size, force)
+        // Geklingelt wird nur für Neues: Meldet sich der Chat erneut mit denselben ungelesenen Nachrichten (zweiter Weg,
+        // Abgleich beim Öffnen der App, neuer Prozess nach dem Weckruf), bleibt es still – eine weggewischte kommt nicht zurück.
+        val fresh = alerted.alert(conversationId, unread.map { it.id }) || force
+        if (!nothingNew && !fresh) Log.i(TAG, "Chat ${conversationId.take(8)} meldet sich ohne neue Nachricht – still")
         // App-Sperre mit verborgenem Inhalt: eine gemeinsame Benachrichtigung ohne Namen und Text.
         if (settings.settings.value.hideNotificationContent) {
+            // cancelConversation nimmt auch die gemeinsame weg – ohne Neues steht sie danach still wieder da, wenn sie zu sehen war.
+            val wasShown = activeIds()?.contains(ID_HIDDEN_MESSAGES) == true
             cancelConversation(conversationId)
-            postHidden(force)
+            // Gelesen: Die gemeinsame ist damit weg (cancelConversation), wie nach dem Lesen eines MeshUp-Chats.
+            if (nothingNew) return
+            if (fresh) postHidden(force) else if (wasShown) postHidden(force = false, silent = true)
             return
         }
         // Gesperrter Chat: „Neue Nachricht“ ohne Absender, Inhalt, Bild und Antworten (LockedNotifications).
         if (conv.locked) {
             cancelConversation(conversationId)
-            postLocked(force = force && unread.isNotEmpty(), silent = false)
+            if (nothingNew || !fresh) refreshLocked() else postLocked(force = force && unread.isNotEmpty(), silent = false)
             return
         }
-        if (unread.isEmpty() && !force) {
-            cancelConversation(conversationId)
+        if (nothingNew) {
+            // Direktantwort unterwegs: stehen lassen, [notifyReplied] baut sie mit der Antwort neu.
+            if (NotificationRefresh.removeWhenRead(conversationId in replying)) cancelConversation(conversationId)
             return
         }
-        postConversation(conv, unread, fallbackText, silent = false)
+        if (fresh) postConversation(conv, unread, fallbackText, silent = false) else postConversation(conv, unread, fallbackText, silent = true, onlyIfShown = true)
     }
 
     /**
@@ -368,6 +408,17 @@ class Notifier(
             NotificationRefresh.Action.Remove -> removeMembers(listOf(chat))
             is NotificationRefresh.Action.Update -> postConversation(conv ?: return, remaining, null, silent = true, onlyIfShown = true)
         }
+    }
+
+    /**
+     * Nachrichten eines Chats wurden hier gelesen ([ids]), etwa nur die Haupt-Timeline, während in einem Thread noch
+     * Ungelesenes steht: Die Benachrichtigung verschwindet bzw. zeigt still nur noch den Rest – nie neu gepostet (das
+     * klingelte noch einmal und holte eine weggewischte oder beim Antippen geschlossene zurück).
+     */
+    suspend fun onMessagesRead(conversationId: String, ids: Collection<String>) {
+        if (db.messages().hasUnread(conversationId)) return onMessagesDeleted(conversationId, ids)
+        // Direktantwort unterwegs: stehen lassen, [notifyReplied] baut sie mit der Antwort neu.
+        if (NotificationRefresh.removeWhenRead(conversationId in replying)) cancelConversation(conversationId)
     }
 
     /**
@@ -455,6 +506,20 @@ class Notifier(
      * Antwort (mit eigenem Profilbild) im Verlauf zeigen – ohne erneut zu klingeln. Gezeigt werden dieselben Nachrichten
      * wie bisher und dahinter [sent] (null = nichts gesendet), nicht ältere, schon gelesene des Chats ([NotificationRefresh.replied]).
      */
+    /**
+     * Für die Direktantwort aus der Benachrichtigung: Während [block] (gelesen markieren) bleibt die Benachrichtigung des Chats
+     * stehen. In Netz-Chats meldet das Lesen „nichts Ungelesenes“ – das nähme sie sonst weg, und [notifyReplied] zeigte danach
+     * nur noch die eigene Antwort.
+     */
+    suspend fun <T> whileReplying(conversationId: String, block: suspend () -> T): T {
+        replying += conversationId
+        try {
+            return block()
+        } finally {
+            replying -= conversationId
+        }
+    }
+
     suspend fun notifyReplied(conversationId: String, sent: String?) {
         if (!settings.settings.value.notifications || !canPost() || settings.settings.value.hideNotificationContent) return
         val conv = db.conversations().get(conversationId)?.takeIf { !it.locked } ?: return
@@ -471,12 +536,13 @@ class Notifier(
 
     /** [onlyIfShown]: nur auffrischen, solange sie noch zu sehen ist – eine weggewischte nicht zurückholen. */
     private suspend fun postConversation(
-        conv: eu.threedns.meshup.data.db.ConversationEntity,
+        chat: eu.threedns.meshup.data.db.ConversationEntity,
         list: List<MessageEntity>,
         fallbackText: String?,
         silent: Boolean,
         onlyIfShown: Boolean = false,
     ) {
+        val conv = shown(chat)
         val conversationId = conv.id
         val unread = list
         // Netz-Chats (über eine Bridge): Gruppen und Kanäle wie Gruppen, Einzelchats mit dem Namen laut Bridge.
@@ -810,6 +876,16 @@ class Notifier(
         perform(reconcile() + groups.removeAll(listOf(reactionId(conversationId)), cancel = true), null)
     }
 
+    /**
+     * Der Lösch-Intent ist da – sofort merken, aufgeräumt wird erst nach [DISMISS_SETTLE_MS] ([onDismissed]). Ohne das zählte
+     * eine eben gesendete noch [SETTLE_MS] lang als gezeigt, und eine stille Auffrischung (Profilbild, fertige Datei,
+     * bearbeitet, anderswo gelesen) oder das Umhängen in eine andere Gruppe holte die weggewischte zurück.
+     */
+    fun noteDismissed(notificationId: Int) = synchronized(groupLock) {
+        restoreGroups()
+        if (notificationId in groups.members) dismissed += notificationId
+    }
+
     /** Vom Nutzer weggewischt (Lösch-Intent), auch mit der ganzen Gruppe. */
     fun onDismissed(notificationId: Int) = synchronized(groupLock) {
         restoreGroups()
@@ -823,7 +899,11 @@ class Notifier(
      */
     private fun reconcile(): List<NotificationGroups.Step> {
         val active = activeIds() ?: return emptyList()
-        val gone = groups.members.filter { it !in active && !recentlyPosted(it) }
+        // Das System zeigt sie: Die Schonfrist ist vorbei (fehlt sie danach, ist sie wirklich weg), und was nach dem
+        // Wegwischen neu kam, ist nicht mehr weggewischt.
+        postedAt.keys.removeAll(active)
+        dismissed.removeAll(active)
+        val gone = NotificationRefresh.gone(groups.members, active, dismissed, ::recentlyPosted)
         return if (gone.isEmpty()) emptyList() else groups.removeAll(gone, cancel = false)
     }
 
@@ -832,7 +912,7 @@ class Notifier(
         context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.tag == null }.mapTo(HashSet()) { it.id }
     }.getOrNull()
 
-    private fun recentlyPosted(id: Int): Boolean = SystemClock.elapsedRealtime() - (postedAt[id] ?: 0L) <= SETTLE_MS
+    private fun recentlyPosted(id: Int): Boolean = postedAt[id]?.let { SystemClock.elapsedRealtime() - it <= SETTLE_MS } ?: false
 
     /**
      * Chat- oder Reaktions-Benachrichtigung zeigen. [line] steht in der Zusammenfassung, sobald mehr
@@ -883,14 +963,24 @@ class Notifier(
                     val n = builder.setGroup(step.group).build()
                     shown[id] = n
                     postedAt[id] = SystemClock.elapsedRealtime()
+                    dismissed -= id
                     post(id, n)
                 }
                 is NotificationGroups.Step.Regroup -> {
                     val old = shown[step.id] ?: continue
                     // Was das System nicht mehr zeigt, nicht verschieben – das zeigte sie neu.
-                    if (activeIds()?.contains(step.id) == false && !recentlyPosted(step.id)) continue
+                    val active = activeIds()
+                    if (active != null && NotificationRefresh.gone(listOf(step.id), active, dismissed, ::recentlyPosted).isNotEmpty()) continue
                     // Still verschieben: gleiche Benachrichtigung, nur in der anderen Gruppe, ohne erneut zu klingeln.
-                    val moved = Notification.Builder.recoverBuilder(context, old).setGroup(step.group).setOnlyAlertOnce(true).build()
+                    // „Nur einmal melden“ reicht dafür nicht: Es gilt nur für eine Aktualisierung. Geht gleich danach die
+                    // Zusammenfassung weg (die andere wurde angetippt, ihr Chat ist offen), nimmt das System die alte Fassung
+                    // – noch in der gemeinsamen Gruppe – mit weg, bevor die verschobene ankommt; die gilt dann als neu und
+                    // klingelte wie eben zugestellt. GROUP_ALERT_SUMMARY macht sie selbst stumm (wie setSilent), ob neu oder nicht.
+                    val moved = Notification.Builder.recoverBuilder(context, old)
+                        .setGroup(step.group)
+                        .setOnlyAlertOnce(true)
+                        .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                        .build()
                     shown[step.id] = moved
                     postedAt[step.id] = SystemClock.elapsedRealtime()
                     post(step.id, moved)
@@ -908,6 +998,7 @@ class Notifier(
         avatarsOf.keys.retainAll(groups.members)
         reactionsOf.keys.retainAll(groups.members)
         postedAt.keys.retainAll(groups.members)
+        dismissed.retainAll(groups.members)
     }
 
     /** Nach einem Neustart: was das System noch von uns zeigt, als Ausgangsstand übernehmen. */
@@ -1037,7 +1128,8 @@ class Notifier(
      * Reaktion zeigen bzw. still neu bauen ([silent], [onlyIfShown] – etwa, wenn das Bild des Reagierenden ankam). Wie die
      * Nachrichten als Unterhaltung: Person mit Profilbild und Shortcut des Chats – bisher stand sie ohne jedes Bild da.
      */
-    private suspend fun postReaction(conv: eu.threedns.meshup.data.db.ConversationEntity, r: ShownReaction, silent: Boolean, onlyIfShown: Boolean = false) {
+    private suspend fun postReaction(chat: eu.threedns.meshup.data.db.ConversationEntity, r: ShownReaction, silent: Boolean, onlyIfShown: Boolean = false) {
+        val conv = shown(chat)
         val conversationId = conv.id
         val isGroup = conv.type == ConversationType.GROUP || (conv.type == ConversationType.NETWORK && conv.peerKey == null)
         val contact = db.contacts().get(r.reactorKey)
@@ -1176,6 +1268,158 @@ class Notifier(
         if (!hidden) builder.setLargeIcon(AvatarBitmaps.person(who, story.authorKey, contact?.avatarPath))
         post(id, builder.build())
     }
+
+    // ---------------------------------------------------------------- Feed
+
+    /** Kanal „Feed“: neue Follower, Kommentare, Antworten, Reaktionen, Erwähnungen – mittlere Wichtigkeit, kein Chat. */
+    private fun feedChannel() = NotificationChannel(CHANNEL_FEED, Strings.get(R.string.feed_notif_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+        description = Strings.get(R.string.feed_notif_channel_desc)
+    }
+
+    /**
+     * Feed (docs/feeds.md): neuer Follower, Kommentar bzw. Antwort oder Reaktion – „Anna folgt dir jetzt“, „Anna hat kommentiert“
+     * mit dem Text, „Anna reagiert mit 👍“. Antippen öffnet den Beitrag ([postId] von [postAuthor]) bzw. ohne Beitrag den Feed von
+     * [actor]. Eigener Kanal „Feed“ (mittlere Wichtigkeit). Je Beitrag und Art eine Benachrichtigung; mit verborgenen Inhalten
+     * ohne Namen und Text. Kommentar, Antwort und Erwähnung ([itemId] von [actor]) tragen „Gefällt mir“ und „Antworten“ –
+     * nicht mit verborgenen Inhalten (App-Sperre).
+     */
+    suspend fun notifyFeed(kind: Int, actor: String, actorName: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0, itemId: String? = null) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost()) return
+        // Für den Fall, dass die Kanäle vor diesem Stand angelegt wurden: nachholen (in der Gruppe „Nachrichten“).
+        context.getSystemService(NotificationManager::class.java).let { nm -> if (nm.getNotificationChannel(CHANNEL_FEED) == null) ChannelGroups.create(nm, feedChannel()) }
+        val contact = db.contacts().get(actor)
+        val who = contact?.displayName()?.ifBlank { null } ?: actorName?.ifBlank { null } ?: ChatRepository.fallbackName(actor)
+        val id = ("feed:$kind:" + (postId ?: actor)).hashCode()
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_FEED)
+                .putExtra(EXTRA_FEED_AUTHOR, postAuthor ?: actor)
+                .putExtra(EXTRA_FEED_POST, postId)
+                // Kommentar, Antwort, Erwähnung: Der Beitrag öffnet sich bei diesem Kommentar.
+                .putExtra(EXTRA_FEED_ITEM, itemId)
+                .putExtra(EXTRA_FEED_ITEM_AUTHOR, itemId?.let { actor })
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hidden = s.hideNotificationContent
+        val title = when {
+            hidden -> Strings.get(R.string.feed_notif_hidden)
+            kind == FEED_FOLLOW -> Strings.get(R.string.feed_notif_follow, who)
+            kind == FEED_REQUEST -> Strings.get(R.string.feed_notif_request, who)
+            kind == FEED_ACCEPTED -> Strings.get(R.string.feed_notif_accepted, who)
+            kind == FEED_COMMENT -> Strings.get(R.string.feed_notif_comment, who)
+            kind == FEED_ANSWER -> Strings.get(R.string.feed_notif_answer, who)
+            kind == FEED_MENTION -> Strings.get(R.string.feed_notif_mention, who)
+            others > 0 -> Strings.get(R.string.feed_notif_reaction_more, who, others)
+            else -> Strings.get(R.string.feed_notif_reaction, who, text.orEmpty())
+        }
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+        if (!hidden) {
+            if (kind != FEED_FOLLOW && kind != FEED_REQUEST && kind != FEED_ACCEPTED && kind != FEED_REACTION && !text.isNullOrBlank()) builder.setContentText(text.take(200))
+            builder.setLargeIcon(AvatarBitmaps.person(who, actor, contact?.avatarPath))
+            if (itemId != null && (kind == FEED_COMMENT || kind == FEED_ANSWER || kind == FEED_MENTION)) {
+                fun action(name: String, request: Int, flags: Int) = PendingIntent.getBroadcast(
+                    context,
+                    request,
+                    Intent(context, NotificationActionReceiver::class.java)
+                        .setAction(name)
+                        .putExtra(EXTRA_FEED_AUTHOR, actor)
+                        .putExtra(EXTRA_FEED_POST, itemId)
+                        .putExtra(EXTRA_NOTIFICATION_ID, id),
+                    PendingIntent.FLAG_UPDATE_CURRENT or flags,
+                )
+                builder.addAction(
+                    NotificationCompat.Action.Builder(0, Strings.get(R.string.feed_like), action(NotificationActionReceiver.ACTION_FEED_LIKE, id + 1, PendingIntent.FLAG_IMMUTABLE))
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP)
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+                builder.addAction(
+                    NotificationCompat.Action.Builder(R.drawable.ic_reply, Strings.get(R.string.notif_action_reply), action(NotificationActionReceiver.ACTION_FEED_REPLY, id, PendingIntent.FLAG_MUTABLE))
+                        .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Strings.get(R.string.feed_comment_hint)).build())
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+            }
+        }
+        post(id, builder.build())
+    }
+
+    /**
+     * Nach „Antworten“ an einer Feed-Benachrichtigung: Android hält sie nach einer Direktantwort fest (ein bloßes Entfernen
+     * bliebe ohne Wirkung, sie stünde mit drehendem Kreis da) – also still durch „Antwort gesendet“ mit dem eigenen Text
+     * ersetzen, ohne Knöpfe; nach kurzer Zeit verschwindet sie von selbst. [sent] = false: Den Beitrag gibt es nicht mehr.
+     */
+    fun feedReplied(id: Int, text: String?, sent: Boolean) {
+        val builder = NotificationCompat.Builder(context, CHANNEL_FEED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(Strings.get(if (sent) R.string.feed_notif_replied else R.string.feed_notif_gone))
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(FEED_REPLIED_MS)
+        if (sent && !text.isNullOrBlank() && !settings.settings.value.hideNotificationContent) builder.setContentText(text.take(200))
+        post(id, builder.build())
+    }
+
+    // ---------------------------------------------------------------- Einladungen zu Communitys
+
+    /**
+     * Einladung zu einer Community (data.CommunityInvites, MeshUp bzw. Matrix-Space über die Bridge): „Einladung zu Sportverein“ –
+     * „Anna lädt dich ein“ mit dem Bild der Community und „Ablehnen“/„Annehmen“; Antippen öffnet den Reiter „Communitys“. Eigener
+     * Kanal „Einladungen“. Mit verborgenen Inhalten (App-Sperre) ohne Namen, Bild und Knöpfe.
+     */
+    suspend fun notifyCommunityInvite(invite: CommunityInviteEntity) {
+        val s = settings.settings.value
+        if (!s.notifications || !canPost() || invite.outgoing) return
+        val id = communityInviteId(invite.id)
+        val open = PendingIntent.getActivity(
+            context,
+            id,
+            Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_COMMUNITIES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val hidden = s.hideNotificationContent
+        val who = invite.peerName.ifBlank { contactName(invite.peerKey) }
+        val title = if (hidden) Strings.get(R.string.notif_invite_hidden) else Strings.get(R.string.community_invites_title, invite.name)
+        val builder = NotificationCompat.Builder(context, CHANNEL_INVITES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentText(if (hidden) Strings.get(R.string.notif_invite_hidden_text) else Strings.get(R.string.notif_invite_text, who))
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setAutoCancel(true)
+        if (!hidden) {
+            builder.setLargeIcon(AvatarBitmaps.person(invite.name, invite.communityId, invite.avatarPath))
+            builder.addAction(0, Strings.get(R.string.community_invites_decline), inviteAction(NotificationActionReceiver.ACTION_DECLINE_INVITE, invite.id, id))
+            builder.addAction(0, Strings.get(R.string.community_invites_accept), inviteAction(NotificationActionReceiver.ACTION_ACCEPT_INVITE, invite.id, id))
+        }
+        post(id, builder.build())
+    }
+
+    fun cancelCommunityInvite(inviteId: String) = cancel(communityInviteId(inviteId))
+
+    private fun inviteAction(action: String, inviteId: String, requestBase: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        requestBase xor action.hashCode(),
+        Intent(context, NotificationActionReceiver::class.java).setAction(action).putExtra(EXTRA_INVITE, inviteId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private suspend fun contactName(key: String): String = when {
         // Kontakt in einem anderen Netz (x:…): Name laut Bridge.
@@ -1542,6 +1786,9 @@ class Notifier(
         /** Netze über eine Bridge (siehe [ensureNetworkChannel]). */
         const val CHANNEL_NETWORKS = "messages_networks"
         const val CHANNEL_REACTIONS = "reactions"
+
+        /** Einladungen zu Communitys ([notifyCommunityInvite]). */
+        const val CHANNEL_INVITES = "community_invites"
         const val CHANNEL_LIVE_LOCATION = "live_location"
         const val CHANNEL_CALLS = "calls_incoming"
         const val CHANNEL_ONGOING_CALL = "calls_ongoing"
@@ -1681,6 +1928,32 @@ class Notifier(
 
         const val ACTION_OPEN_CHAT = "eu.threedns.meshup.OPEN_CHAT"
 
+        /** Reiter „Communitys“ öffnen ([notifyCommunityInvite]). */
+        const val ACTION_OPEN_COMMUNITIES = "eu.threedns.meshup.OPEN_COMMUNITIES"
+
+        /** ID der Einladung an „Annehmen“/„Ablehnen“ ([notifyCommunityInvite]). */
+        const val EXTRA_INVITE = "invite"
+
+        /** Feed ([notifyFeed]): Beitrag [EXTRA_FEED_POST] von [EXTRA_FEED_AUTHOR] öffnen – ohne Beitrag den Feed des Kontos. */
+        const val ACTION_OPEN_FEED = "eu.threedns.meshup.OPEN_FEED"
+        const val EXTRA_FEED_AUTHOR = "feed_author"
+        const val EXTRA_FEED_POST = "feed_post"
+        /** Kommentar [EXTRA_FEED_ITEM] von [EXTRA_FEED_ITEM_AUTHOR] im Beitrag: dorthin rollen. */
+        const val EXTRA_FEED_ITEM = "feed_item"
+        const val EXTRA_FEED_ITEM_AUTHOR = "feed_item_author"
+        const val CHANNEL_FEED = "feed"
+        const val FEED_FOLLOW = 0
+        const val FEED_COMMENT = 1
+        const val FEED_ANSWER = 2
+        const val FEED_REACTION = 3
+        const val FEED_MENTION = 4
+        const val FEED_REQUEST = 5
+
+        /** Jemand hat meine Folge-Anfrage von Hand angenommen (nur bei Fremden, siehe FeedRepository.receiveFollowed). */
+        const val FEED_ACCEPTED = 6
+        /** So lange steht „Antwort gesendet“ ([feedReplied]) noch da. */
+        const val FEED_REPLIED_MS = 4_000L
+
         /** Status öffnen ([notifyStoryMention]): [EXTRA_STORY_AUTHOR], [EXTRA_STORY_ID]. */
         const val ACTION_OPEN_STORY = "eu.threedns.meshup.OPEN_STORY"
         const val EXTRA_STORY_AUTHOR = "story_author"
@@ -1714,6 +1987,9 @@ class Notifier(
         /** „Ben hat abgelehnt“ (Bitte um den Live-Standort), je Chat eine. */
         fun locationAnswerId(conversationId: String): Int = ("l:" + conversationId).hashCode()
         fun storyMentionId(storyId: String): Int = ("sm:" + storyId).hashCode()
+
+        /** Je Einladung zu einer Community eine. */
+        fun communityInviteId(inviteId: String): Int = ("ci:" + inviteId).hashCode()
 
         fun formatDuration(seconds: Int): String {
             val s = seconds.coerceAtLeast(0)

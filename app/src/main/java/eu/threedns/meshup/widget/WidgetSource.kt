@@ -65,7 +65,7 @@ class WidgetSource(
                 WidgetChat(
                     id = c.id,
                     title = WidgetTexts.title(row, AppTexts),
-                    avatarPath = if (group) c.avatarPath else row.peerAvatar ?: c.peerKey?.let { avatars[it] },
+                    avatarPath = if (group) row.groupAvatar() else row.peerAvatar ?: c.peerKey?.let { avatars[it] },
                     group = group,
                     preview = WidgetTexts.preview(row, previews, AppTexts),
                     time = c.lastActivity.takeIf { row.lastKind != null } ?: 0,

@@ -1,10 +1,11 @@
 'use strict';
-/* global S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
+/* global MeshFeed, S, h, icon, t, api, avatar, toast, errorText, canUse, lockTitle, isDark, closeFloating, renderSidebar, renderConversation, openChat,
    chatTime, shortIdText, placeNear, menuButton, openAvatarViewer, openRelinkDialog, confirmUnlink, themeChoice, setTheme, netBadge,
-   startCall, groupCallDialog, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices */
+   startCall, groupCallDialog, groupCallsOff, callBusy, callsAvailable, toggledShut, dialog, MeshEmoticons, MeshAudioDevices, MeshChatList,
+   COMM, showCommunities, communitiesSidebar, openCommunityInvites, MeshProxyUi, FEED, showFeed */
 
 /*
- * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status und Anrufe, unten Einstellungen
+ * Leiste links wie die Navigationsleiste der App bzw. von WhatsApp Web: Chats, Status, Feed (feed.js), Anrufe und Communitys (communities.js), unten Einstellungen
  * und das eigene Profil. Jeder Bereich zeigt seine Liste in der Seitenleiste (S.sideMode); „Neuer Chat“ und „Markierte“
  * gehören zu den Chats. Unter 720 px Breite wird die Leiste zur Leiste unten (style.css), solange kein Chat offen ist.
  *
@@ -18,7 +19,7 @@
  */
 
 /** Zu welchem Bereich der Leiste eine Ansicht der Seitenleiste gehört. */
-const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', status: 'status', calls: 'calls', settings: 'settings', profile: 'profile' };
+const SECTION_OF = { chats: 'chats', contacts: 'chats', starred: 'chats', archived: 'chats', listEdit: 'chats', status: 'status', feed: 'feed', calls: 'calls', communities: 'communities', settings: 'settings', profile: 'profile' };
 
 function currentSection() {
   return SECTION_OF[S.sideMode] || 'chats';
@@ -34,14 +35,20 @@ function refreshRail() {
   const me = S.profile;
   const sig = JSON.stringify([
     currentSection(),
-    S.chats.filter((c) => c.unread > 0 && !c.muted).length,
+    MeshChatList.railUnread(S.chats),
     (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted),
     !!st.connected,
     lockTitle('status', t('status')),
     lockTitle('callLog', t('calls')),
+    lockTitle('communities', t('communities')),
+    lockTitle('feed', t('feed_title')),
+    canUse('feed'),
+    MeshFeed.freshCount(FEED.fresh),
     canUse('status'),
     canUse('callLog'),
+    canUse('communities'),
     missedCalls(),
+    openCommunityInvites(),
     me?.avatarId ?? null,
     me?.name ?? null,
     me?.key ?? null,
@@ -56,8 +63,8 @@ function refreshRail() {
 function railItems() {
   const st = S.app || {};
   const section = currentSection();
-  // Wie der Zähler am Tab „Chats“ der App: Chats mit Ungelesenem (stumme zählen nicht).
-  const unread = S.chats.filter((c) => c.unread > 0 && !c.muted).length;
+  // Wie der Zähler am Tab „Chats“ der App: Chats mit Ungelesenem (stumme und archivierte zählen nicht, chatlist.js).
+  const unread = MeshChatList.railUnread(S.chats);
   const newStatus = (S.stories || []).some((a) => !a.mine && a.unseen && !a.muted);
   const btn = (key, iconName, label, { badge = 0, dot = false, disabled = false, title = label, face = null } = {}) =>
     h(
@@ -79,7 +86,12 @@ function railItems() {
   return [
     btn('chats', 'chat', t('chats'), { badge: unread }),
     btn('status', 'status', t('status'), { dot: newStatus, disabled: !st.connected || !canUse('status'), title: lockTitle('status', t('status')) }),
+    // Stufe 62: Feed (feed.js) – wie in der App neben dem Status; Zahl neuer Beiträge seit dem letzten Blick („Feed (3)“).
+    btn('feed', 'feed', t('feed_title'), { badge: section !== 'feed' ? MeshFeed.freshCount(FEED.fresh) : 0, disabled: !st.connected || !canUse('feed'), title: lockTitle('feed', t('feed_title')) }),
     btn('calls', 'call', t('calls'), { badge: missedCalls(), disabled: !st.connected || !canUse('callLog'), title: lockTitle('callLog', t('calls')) }),
+    // Stufe 46: Communitys (communities.js) – zuerst die der Netze über die Bridge.
+    // Stufe 51: Zahl offener Einladungen zu Communitys (wie am Reiter der App).
+    btn('communities', 'community', t('communities'), { badge: openCommunityInvites(), disabled: !st.connected || !canUse('communities'), title: lockTitle('communities', t('communities')) }),
     h('div', { class: 'rail-space' }),
     btn('settings', 'settings', t('settings')),
     btn('profile', 'person', t('profile'), { face: avatar(me?.avatarId, 30, me?.name || st.phone?.name, me?.key) }),
@@ -92,8 +104,15 @@ function showSection(key) {
   if (key === 'status') {
     // showStatus (panels.js) lädt die Status frisch vom Handy.
     showStatus();
+  } else if (key === 'feed') {
+    // Aus der Leiste immer erst die Zeitleiste (feed.js).
+    showFeed();
   } else if (key === 'calls') {
     showCalls();
+  } else if (key === 'communities') {
+    // Aus der Leiste immer erst die Übersicht (communities.js).
+    COMM.page = null;
+    showCommunities();
   } else {
     if (key === 'settings') S.settingsPage = null;
     if (key === 'profile') S.profileEdit = null;
@@ -116,6 +135,7 @@ function subHead(title, onBack) {
 /** Seitenleiste der Bereiche aus dieser Datei (renderSidebar in app.js). */
 function navSidebar() {
   if (S.sideMode === 'calls') return callsSidebar();
+  if (S.sideMode === 'communities') return communitiesSidebar();
   if (S.sideMode === 'profile') return profileSidebar();
   return settingsSidebar();
 }
@@ -126,6 +146,8 @@ function sectionWelcome() {
   const card = (iconName, title, text, lock) =>
     h('div', { class: 'welcome section-welcome' }, h('div', {}, h('span', { class: 'welcome-icon' }, icon(iconName)), h('h1', {}, title), text ? h('p', {}, text) : null, lock ? h('div', { class: 'lock' }, icon('lock'), lock) : null));
   if (section === 'calls') return card('call', t('calls_welcome_title'), canUse('calls') ? t('calls_welcome_text') : t('calls_web_off'), t('calls_lock'));
+  if (section === 'feed') return card('feed', t('feed_title'), t('feed_welcome_text'), null);
+  if (section === 'communities') return card('community', t('communities_welcome_title'), t('communities_welcome_text'), null);
   if (section === 'settings') return card('settings', t('settings'), t('settings_welcome_text'), null);
   if (section === 'profile') return card('person', t('profile'), t('profile_name_hint'), t('welcome_lock'));
   return null;
@@ -255,6 +277,8 @@ function settingsSidebar() {
       setRow({ iconName: 'phone', title: t('settings_phone'), sub: `${st.phone?.name || t('phone')} · ${st.connected ? t('connected') : t('not_connected')}`, onClick: () => openSettingsPage('phone') }),
       // Verbundene Netze (Stufe 27, netlogin.js): nur mit gekoppelter Bridge – sonst unauffällig nichts.
       typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.settingsRow() : null,
+      // Proxy (proxy.js): nur am Computer – im Browser gibt es ihn nicht.
+      typeof MeshProxyUi !== 'undefined' && MeshProxyUi ? MeshProxyUi.settingsRow() : null,
       setRow({ iconName: 'keyboard', title: t('settings_shortcuts'), onClick: () => openSettingsPage('shortcuts') }),
       setRow({ iconName: 'help', title: t('settings_help'), sub: t('settings_help_sub'), onClick: () => openSettingsPage('help') }),
       h('div', { class: 'set-sep' }),
@@ -263,11 +287,11 @@ function settingsSidebar() {
   ];
 }
 
-const SETTINGS_TITLES = { networks: 'settings_networks', general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
+const SETTINGS_TITLES = { networks: 'settings_networks', proxy: 'proxy_title', general: 'settings_general', design: 'theme', chats: 'chats', notifications: 'settings_notifications', audio: 'settings_audio', phone: 'settings_phone', shortcuts: 'settings_shortcuts', help: 'settings_help' };
 
 function settingsPageEls(page) {
   const back = () => openSettingsPage(null);
-  const body = page === 'networks' && typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.page() : page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
+  const body = page === 'networks' && typeof MeshNetLogin !== 'undefined' ? MeshNetLogin.page() : page === 'proxy' && typeof MeshProxyUi !== 'undefined' && MeshProxyUi ? MeshProxyUi.page() : page === 'general' ? settingsExtras('general') : page === 'design' ? designSettings() : page === 'chats' ? chatSettings() : page === 'notifications' ? notifySettings() : page === 'audio' ? audioSettings() : page === 'phone' ? phoneSettings() : page === 'shortcuts' ? shortcutList() : helpSettings();
   return [subHead(t(SETTINGS_TITLES[page] || 'settings'), back), h('div', { class: 'chat-list settings-list', 'data-page': page }, body)];
 }
 
@@ -743,7 +767,8 @@ function callRow(c) {
   const chat = callChat(c);
   // Anrufe über MeshUp in MeshUp-Chats (keine Broadcast-Listen); Netz-Einzelchats nur, wenn das Handy sie anrufbar meldet
   // (canCall, Stufe 25) – dort nur Sprache.
-  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy();
+  // Gruppen mit Gruppenanrufen aus (callsOff, Stufe 56): kein „Erneut anrufen“.
+  const canCall = !!chat && (c.network ? netCallable(c) : callsAvailable()) && !callBusy() && !groupCallsOff(chat);
   const video = !c.network && !!c.video;
   const again = (e) => {
     e.stopPropagation();

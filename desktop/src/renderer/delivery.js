@@ -167,5 +167,35 @@
     return out;
   }
 
-  return Object.freeze({ REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
+  // ---------------------------------------------------------------- Nicht Gesendetes behalten
+
+  /** Höchstens so viele liegen gebliebene Sprachnachrichten je Chat (jede hält ihre Bytes im Speicher). */
+  const FAILED_KEEP = 5;
+
+  /** Liegen gebliebenes (Sprachnachricht, die nicht hinausging) hinten an die Liste des Chats; die ältesten fallen über FAILED_KEEP hinaus weg. */
+  function keepFailed(list, item, max = FAILED_KEEP) {
+    return [...(Array.isArray(list) ? list : []), item].slice(-max);
+  }
+
+  /** Das älteste Liegengebliebene und der Rest: {first, rest} – first null, wenn nichts da ist. */
+  function takeFailed(list) {
+    const all = Array.isArray(list) ? list : [];
+    return { first: all[0] ?? null, rest: all.slice(1) };
+  }
+
+  /**
+   * Bearbeitung, die nicht gespeichert wurde, wieder ins Bearbeiten-Feld holen? Nichts überschreiben, nichts verlieren:
+   *   'resume' – jetzt (die Nachricht ist da und bearbeitbar, das Feld frei: weder eine andere Bearbeitung noch Aufnahme; steht
+   *              dort ein Entwurf, nur beim Betreten der Ansicht (enter) – er bleibt gemerkt und kommt nach dem Bearbeiten wieder,
+   *              wie bei jedem Bearbeiten; mitten im Tippen nicht),
+   *   'wait'   – später (Feld belegt, Verlauf lädt noch, Nachricht weiter oben noch nicht geladen, kein Feld),
+   *   'draft'  – die Nachricht gibt es nicht mehr bzw. sie lässt sich nicht mehr bearbeiten: der Text in den Entwurf des Chats.
+   */
+  function editRetry({ message, loading = false, hasMore = false, editing = false, recording = false, field = false, fieldText = '', enter = false }) {
+    if (message ? message.deleted || !message.canEdit : !loading && !hasMore) return 'draft';
+    if (!message || editing || recording || !field) return 'wait';
+    return enter || !String(fieldText).trim() ? 'resume' : 'wait';
+  }
+
+  return Object.freeze({ FAILED_KEEP, keepFailed, takeFailed, editRetry, REASONS, NET_HINTS, PENDING_WINDOW, elapsed, remaining, ago, since, expiresIn, reasonText, detailsText, routeText, routeIcon, netHintText, netDirectRows, netLegacy, stillPending });
 });

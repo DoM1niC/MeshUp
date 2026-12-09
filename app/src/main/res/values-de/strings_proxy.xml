@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Proxy (net.NetProxy, Einstellungen → Verbindungen → Proxy): Deutsch. Englisch (Standard) in values. -->
+<resources>
+    <string name="proxy_title">Proxy</string>
+    <string name="desktop_error_proxy_local_only">Mit Proxy verbindet sich der Computer nur im selben Netz oder über den Mesh-Node</string>
+    <string name="proxy_row_off">Aus – Verbindungen gehen direkt ins Internet</string>
+    <string name="proxy_row_on">An · %1$s</string>
+    <string name="proxy_use">Proxy verwenden</string>
+    <string name="proxy_use_on">Alles ins Internet geht über %1$s</string>
+    <string name="proxy_use_off">Verbindungen gehen direkt ins Internet</string>
+    <string name="proxy_use_missing">Erst einen Proxy-Server eintragen</string>
+    <string name="proxy_status">Mesh-Node</string>
+    <string name="proxy_status_connecting">Verbindet über den Proxy …</string>
+    <string name="proxy_server_group">Proxy-Server</string>
+    <string name="proxy_server">Server</string>
+    <string name="proxy_server_none">Nicht eingetragen</string>
+    <string name="proxy_auth">Anmeldung</string>
+    <string name="proxy_auth_none">Ohne Anmeldung</string>
+    <string name="proxy_auth_user">Als %1$s</string>
+    <string name="proxy_test">Verbindung testen</string>
+    <string name="proxy_test_summary">Über den Proxy zum Mesh-Node %1$s</string>
+    <string name="proxy_test_running">Prüfe …</string>
+    <string name="proxy_test_ok">Klappt: Der Proxy erreicht %1$s (%2$d ms)</string>
+    <string name="proxy_test_unreachable">Proxy nicht erreichbar – Server und Port prüfen</string>
+    <string name="proxy_test_auth_required">Der Proxy verlangt eine Anmeldung</string>
+    <string name="proxy_test_auth_failed">Nutzername oder Passwort abgelehnt</string>
+    <string name="proxy_test_target">Der Proxy kommt nicht zum Node durch: %1$s</string>
+    <string name="proxy_test_protocol">Unerwartete Antwort – stimmt die Art (SOCKS5 oder HTTP)?</string>
+    <string name="proxy_remove">Proxy entfernen</string>
+    <string name="proxy_remove_summary">Server und Anmeldung löschen</string>
+    <string name="proxy_type_socks">SOCKS5</string>
+    <string name="proxy_type_http">HTTP</string>
+    <string name="proxy_host">Server</string>
+    <string name="proxy_host_hint">Name oder IP-Adresse – oder einen Link wie socks5://… einfügen</string>
+    <string name="proxy_port">Port</string>
+    <string name="proxy_user">Nutzername (optional)</string>
+    <string name="proxy_password">Passwort (optional)</string>
+    <string name="proxy_password_show">Passwort zeigen</string>
+    <string name="proxy_password_hide">Passwort verbergen</string>
+    <string name="proxy_save">Speichern</string>
+    <string name="proxy_credential_invalid">Höchstens 255 Byte, keine Steuerzeichen</string>
+    <string name="proxy_scope_group">Was über den Proxy geht</string>
+    <string name="proxy_scope_via">Über den Proxy: Mesh-Nodes (auch die von Kontakten), Netze wie WhatsApp samt Anmeldung im Browserfenster, Linkvorschauen, Karten, App-Updates und Weckrufe an Kontakte. Namen löst der Proxy auf – .onion-Adressen gehen über Tor.</string>
+    <string name="proxy_scope_direct">Direkt bleiben WLAN, Bluetooth, Computer im selben Netz und Nodes mit lokaler Adresse. Ist der Proxy nicht erreichbar, geht nichts davon an ihm vorbei ins Internet.</string>
+    <string name="proxy_scope_outside">Nicht über diesen Proxy: Push über die ntfy-App oder Google und Links, die im Browser öffnen.</string>
+    <string name="proxy_tor_hint">Tor mit Orbot: SOCKS5, Server 127.0.0.1, Port 9050.</string>
+    <string name="proxy_webview_unsupported">Die WebView dieses Geräts kann keinen Proxy. Solange der Proxy an ist, geht die Anmeldung hier nur von Hand (Cookies).</string>
+    <string name="proxy_webview_socks_auth">Die Anmeldeseite kann SOCKS5 nur ohne Passwort. Nimm einen HTTP-Proxy oder einen SOCKS5-Proxy ohne Anmeldung – oder melde dich von Hand an (Cookies).</string>
+    <string name="proxy_webview_failed">Der Proxy ließ sich für die Anmeldeseite nicht einrichten.</string>
+    <string name="mesh_relay_proxy_failed">Proxy nicht erreichbar</string>
+</resources>

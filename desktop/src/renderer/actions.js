@@ -1,10 +1,10 @@
 'use strict';
-/* global floatTop, api, S, h, icon, t, toast, errorText, closeFloating, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
+/* global feedFromChat, messageFeedPost, floatTop, api, S, h, icon, t, toast, errorText, closeFloating, anchorShut, placeNear, dialog, KIND, STATUS, fmtTime, avatar, renderComposer, renderMessages,
    openReactions, copyImageMessage, saveMessageFile, openMessageFile, overlayRoot, replyText, quoteEl, setStarred, setPinned, quoteThumb, canUse,
    lockTitle, openPanel, closePanel, panelHead, sameDay, isYesterday, fmtDayMonth, fmtFull, plainText, emojiCount, bigEmojiEl, bubbleEl, tickIcon,
    fmtShort, metaEl, currentChat, avatarKind, MeshDelivery, cardEl, openCard, saveCard, netBadge, MeshNetCaps, MeshMentions, setFieldMentions, editMentionsOf,
    MeshStoryMedia, messageStatus, isSticker, canCutOut, cutOutPhoto, stickerEl, MeshLazy, MeshStickerPanel, msgById, threadActionFor,
-   threadParams, threadRootNow, MeshForwardPick, reactionGlyph */
+   threadParams, threadRootNow, MeshForwardPick, reactionGlyph, MeshNetPolls, reactionsEl, draftKey, fieldMentions, autosize, composerChanged */
 
 /*
  * Was man mit einer Nachricht tun kann (Menü per Rechtsklick oder ⌄): antworten, reagieren,
@@ -23,16 +23,27 @@ function menuButton(label, iconName, onClick, danger = false, feature = null) {
   );
 }
 
+/**
+ * Wo die Reaktionsleiste nach einem Rechtsklick erscheint: über der Blase der Nachricht. Reine Emojis, Sticker und Videonotizen
+ * haben keine Blase, Bilder eines Albums stehen als Kachel ([data-mid]) in dessen Zeile – dann über diesem Inhalt, notfalls
+ * über der Zeile. Bisher blieb die Leiste bei Nachrichten ohne Blase einfach aus.
+ */
+function reactionAnchor(m) {
+  const id = CSS.escape(m.id);
+  const row = document.querySelector(`.msg[data-id="${id}"]`);
+  return document.querySelector(`.msg [data-mid="${id}"]`) || row?.querySelector('.bubble, .big-emoji, .sticker, .vnote') || row;
+}
+
 /** Menü zu einer Nachricht – an einem Element oder an der Mausposition. */
 function openMessageMenu(m, anchor, point) {
-  closeFloating();
+  if (anchorShut(anchor)) return;
   const items = [];
   if (!m.deleted && m.kind !== KIND.CALL && !m.system) {
     // Netz-Chats: Antworten und Reaktionen nur, wenn das Netz sie kennt (netcaps.js).
     const chat = currentChat();
     if (MeshNetCaps.allows(chat, 'reply')) items.push(menuButton(t('reply'), 'reply', () => startReply(m)));
     // In einer Broadcast-Liste sähe niemand eine Reaktion – reagiert wird im Einzelchat.
-    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || document.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] .bubble`))));
+    if (!chat?.broadcast && MeshNetCaps.allows(chat, 'react')) items.push(menuButton(t('react'), 'emoji', () => openReactions(m, anchor || reactionAnchor(m))));
   }
   // „Im Thread antworten“ bzw. „Thread öffnen“ (Stufe 36, threadview.js) – nur, wo es Threads gibt; ältere Handys: gar nicht.
   const thread = threadActionFor(m);
@@ -64,6 +75,8 @@ function openMessageMenu(m, anchor, point) {
   // Foto bzw. Video als eigener Status (panels.js messageStatus) – Videos erst ab Stufe 18 wie bei „Fotos & Videos“.
   const statusKind = sticker ? null : MeshStoryMedia.fromMessage(m);
   if (statusKind) items.push(menuButton(t('post_as_status'), 'status', () => messageStatus(m), false, statusKind === 'video' ? 'storyVideo' : 'status'));
+  // Als eigener Beitrag in den Feed (Stufe 62, feed.js): eine Textnachricht, bis zu vier Fotos (Album) oder ein Video.
+  if (feedFromChat(m)) items.push(menuButton(t('feed_from_chat'), 'feed', () => messageFeedPost(m)));
   // Album wie in der App als Ganzes: Markieren, Weiterleiten und Löschen gelten allen Teilen – Kopieren und Speichern dem
   // angeklickten Foto bzw. Video. Sind alle schon markiert, nimmt der Stern die Markierung wieder weg.
   const album = albumOf(m);
@@ -143,15 +156,16 @@ function startReply(m) {
   document.getElementById('input')?.focus();
 }
 
-function startEdit(m) {
+/** draft: {text, mentions} statt des Texts der Nachricht – eine Bearbeitung, die nicht gespeichert wurde (resumeFailedEdit). */
+function startEdit(m, draft = null) {
   S.replyTo = null;
   S.editing = m;
   renderComposer();
   const input = document.getElementById('input');
   if (input) {
-    input.value = m.text || '';
+    input.value = draft ? draft.text : m.text || '';
     // Erwähnungen bleiben beim Bearbeiten erhalten (und lassen sich ergänzen, mentionsuggest.js).
-    setFieldMentions(input, editMentionsOf(m));
+    setFieldMentions(input, draft ? draft.mentions : editMentionsOf(m));
     input.focus();
     input.selectionStart = input.selectionEnd = input.value.length;
     input.dispatchEvent(new Event('input'));
@@ -162,15 +176,62 @@ function startEdit(m) {
 async function saveEdit(raw, mentionsIn = []) {
   const m = S.editing;
   if (!m) return;
+  // Ansicht (Chat bzw. Thread darin), in der bearbeitet wurde – dorthin gehört der Text, falls das Speichern scheitert.
+  const view = draftKey();
   S.editing = null;
   renderComposer();
   const { text, mentions } = MeshMentions.trimmed(raw, mentionsIn, raw.length);
   const same = JSON.stringify(mentions) === JSON.stringify(editMentionsOf(m));
-  if (!text || (text === (m.text || '').trim() && same)) return;
+  if (!text || (text === (m.text || '').trim() && same)) return resumeFailedEdit();
   try {
     await api.rpc('edit', { message: m.id, text, ...(mentions.length || !same ? { mentions } : {}) });
   } catch (e) {
     toast(errorText(e));
+    // Nicht gespeichert: Der bearbeitete Text bleibt gemerkt und kommt zurück ins Bearbeiten-Feld dieser Nachricht.
+    S.failedEdits.set(view, { id: m.id, text, mentions });
+  }
+  resumeFailedEdit();
+}
+
+/**
+ * Eine Bearbeitung, die nicht gespeichert wurde (S.failedEdits, je Ansicht die letzte), wieder aufnehmen – sobald es passt
+ * (delivery.js editRetry): gleich nach dem Fehler, wenn das Feld frei ist; sonst nach dem Senden bzw. dem Ende einer anderen
+ * Bearbeitung, oder wenn man den Chat wieder betritt (enter). Gibt es die Nachricht nicht mehr, geht der Text in den Entwurf.
+ */
+function resumeFailedEdit({ enter = false } = {}) {
+  if (!S.failedEdits.size || !S.open) return;
+  const view = draftKey();
+  const f = S.failedEdits.get(view);
+  if (!f) return;
+  const input = document.getElementById('input');
+  const th = S.thread;
+  const action = MeshDelivery.editRetry({
+    message: msgById(f.id),
+    loading: !S.app?.connected || (th ? !!th.loading : S.loading === S.open),
+    hasMore: S.hasMore,
+    editing: !!S.editing,
+    recording: !!S.recording,
+    field: !!input,
+    fieldText: input?.value || '',
+    enter,
+  });
+  if (action === 'wait') return;
+  S.failedEdits.delete(view);
+  if (action === 'resume') {
+    startEdit(msgById(f.id), f);
+    return;
+  }
+  // Nachricht gelöscht bzw. nicht mehr bearbeitbar: Der Text geht nicht verloren – vor den Entwurf (mentions.js restored).
+  const now = S.editing || !input ? { text: S.drafts.get(view) || '', mentions: S.draftMentions.get(view) || [] } : { text: input.value, mentions: fieldMentions(input) };
+  const r = MeshMentions.restored(f.text, f.mentions, now.text, now.mentions);
+  S.drafts.set(view, r.text);
+  if (r.mentions.length) S.draftMentions.set(view, r.mentions);
+  else S.draftMentions.delete(view);
+  if (input && !S.editing) {
+    input.value = r.text;
+    setFieldMentions(input, r.mentions);
+    autosize(input);
+    composerChanged();
   }
 }
 
@@ -439,11 +500,11 @@ function infoExplain() {
   return h('div', { class: 'info-sub info-explain' }, t('delivery_explain'));
 }
 
-/** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund. */
+/** Die Nachricht als Blase wie im Chat, auf dem Chat-Hintergrund – Zeit und Häkchen darin (wie MessagePreview der App). */
 function infoPreviewEl(m) {
   const count = plainText(m) ? emojiCount(m.text) : 0;
   const content = count ? bigEmojiEl(m, count, false) : isSticker(m) ? stickerEl(m, false) : bubbleEl(m, false);
-  return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first` }, content));
+  return h('div', { class: 'msginfo-preview' }, h('div', { class: `msg ${m.outgoing ? 'out' : 'in'} first last` }, h('div', { class: 'msg-col' }, content, reactionsEl(m))));
 }
 
 /** Symbol zum Stand: blaues Mikrofon (abgespielt), Eins (geöffnet), Häkchen, Uhr. */
@@ -617,8 +678,9 @@ async function reactorsDialog(m) {
         h(
           'div',
           { class: 'info-row' },
-          avatar(null, 36, x.name, x.key),
-          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
+          // Ankündigungsgruppe: Reaktionen der anderen nur als Zähler (others) – ohne Gesicht, mit Gruppensymbol.
+          x.others ? avatar(null, 36, '', null, true) : avatar(null, 36, x.name, x.key),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, x.others ? t('others_members', { count: x.others }) : x.mine ? t('you') : x.name), x.mine ? h('div', { class: 'info-sub link', onclick: () => { document.querySelector('.overlay')?.remove(); api.rpc('react', { message: m.id, emoji: null }); } }, t('tap_to_remove')) : null),
           h('span', { class: 'info-emoji' }, reactionGlyph(x)),
         ),
       ),
@@ -699,6 +761,28 @@ function schedulePollRender(p, now = Date.now()) {
   }, Math.max(500, at - now + 50));
 }
 
+/**
+ * Netz-Umfragen mit Ergebnissen über die Bridge (Stufe 43, netpolls.js – Telegram): beim Anzeigen nachfragen, höchstens alle
+ * 30 s je Umfrage; solange welche im offenen Chat stehen, alle 30 s erneut. Neue Zahlen kommen mit „messages“.
+ */
+let askNetPoll = null;
+let netPollTimer = null;
+function refreshNetPoll(id, force = false) {
+  if (!canUse('netPollResults')) return;
+  askNetPoll ||= MeshNetPolls.createAsker((mid, f) => api.rpc(MeshNetPolls.REQUEST, { message: mid, ...(f ? { force: true } : {}) }).catch(() => {}));
+  askNetPoll(id, force);
+  if (netPollTimer) return;
+  netPollTimer = setInterval(() => {
+    const shown = (S.msgs || []).filter((x) => MeshNetPolls.isNet(x.poll) && !x.deleted);
+    if (!shown.length) {
+      clearInterval(netPollTimer);
+      netPollTimer = null;
+      return;
+    }
+    if (!document.hidden) shown.forEach((x) => askNetPoll(x.id));
+  }, MeshNetPolls.REFRESH_MS);
+}
+
 /** „Umfrage beenden?“ – danach kann niemand mehr abstimmen; das Handy schickt den Endstand an alle im Chat. */
 function closePollDialog(m) {
   dialog({
@@ -710,22 +794,30 @@ function closePollDialog(m) {
   });
 }
 
+/** Zuletzt gezeigter Anteil je Antwort (Nachricht → Anteile 0…1): Der Balken wächst von dort zum neuen Stand. */
+const POLL_SHOWN = new Map();
+
 /**
- * Umfrage in der Blase wie in der App: Frage, Hinweis zur Auswahl, je Antwort Auswahlkreis, Profilbilder
- * und Anzahl, darunter ein dicker Balken (Anteil an allen Stimmen, eigene Wahl in der Akzentfarbe).
- * Unten Uhrzeit und Haken, nach einer Trennlinie „Stimmen ansehen“. Klick stimmt ab bzw. ändert die Stimme.
- * Mit Laufzeit „Endet heute um 18:00“ usw.; zu Ende „Beendet“ bzw. „Endergebnis“, gesperrt, die meisten mit Stern.
+ * Umfrage in der Blase wie in der App (M3 Expressive): oben Symbol und Art in der Akzentfarbe („Wähle eine Option aus.“),
+ * mit Laufzeit „Endet heute um 18:00“ usw., darunter die Frage groß; je Antwort eine eingelassene Kachel, die der Anteil
+ * der Stimmen von links füllt (wächst beim Ändern mit, die eigene Wahl kräftiger und fett), rechts die Profilbilder der
+ * Wählenden und die Anzahl. Unten die Zahl der Stimmen und „Stimmen ansehen“ als tonale Pille. Klick stimmt ab bzw.
+ * ändert die Stimme; zu Ende „Beendet“ bzw. „Endergebnis“, gesperrt, die meisten mit Pokal.
  */
 function pollEl(m) {
   const p = m.poll;
   const now = Date.now();
-  const ended = pollEnded(p, now);
+  // Stufe 43: Zahlen über die Bridge (Wählende ohne Namen), „Beendet“ laut Netz.
+  const net = MeshNetPolls.isNet(p);
+  if (net && !m.deleted) refreshNetPoll(m.id);
+  const netClosed = MeshNetPolls.closed(p) && !pollEnded(p, now);
+  const ended = pollEnded(p, now) || netClosed;
   schedulePollRender(p, now);
   const most = ended ? Math.max(0, ...p.options.map((o) => o.count)) : 0;
   const vote = (index) => {
     // Die Blase kann von einer früheren, gleich gebliebenen Liste stammen: am aktuellen Stand abstimmen.
     const p = (msgById(m.id) || m).poll;
-    if (pollEnded(p)) return;
+    if (pollEnded(p) || MeshNetPolls.closed(p)) return;
     const mine = new Set(p.options.map((o, i) => (o.mine ? i : -1)).filter((i) => i >= 0));
     const had = mine.size > 0;
     if (mine.has(index)) mine.delete(index);
@@ -747,34 +839,54 @@ function pollEl(m) {
     renderMessages();
     api.rpc('vote', { message: m.id, choices: [...mine] }).catch((e) => toast(errorText(e)));
   };
+  // Anteil an allen, die abgestimmt haben; beim ersten Zeichnen steht er gleich da (wie animateFloatAsState in der App).
+  const shares = p.options.map((o) => (p.voters ? Math.min(1, o.count / p.voters) : 0));
+  const before = POLL_SHOWN.get(m.id) || shares;
+  POLL_SHOWN.set(m.id, shares);
+  const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+  const total = net ? MeshNetPolls.total(p) : p.voters || 0;
   return h(
     'div',
     { class: 'poll' },
-    h('div', { class: 'poll-q' }, m.text || ''),
-    h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'checks'), ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
-    !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
-    p.options.map((o, i) =>
-      h(
-        'button',
-        { class: `poll-opt${o.mine ? ' mine' : ''}`, role: p.multiple ? 'checkbox' : 'radio', 'aria-checked': o.mine ? 'true' : 'false', disabled: m.deleted || ended, onclick: () => vote(i) },
-        h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
-        h(
-          'span',
-          { class: 'poll-body' },
-          h(
-            'span',
-            { class: 'poll-line' },
-            h('span', { class: 'poll-text' }, o.text),
-            voterStack(o.recent),
-            most > 0 && o.count === most ? h('span', { class: 'poll-star', title: t('poll_leading') }, icon('star')) : null,
-            h('span', { class: 'poll-count' }, String(o.count)),
-          ),
-          h('span', { class: 'poll-bar' }, h('i', { style: { width: `${p.voters ? Math.min(100, (o.count / p.voters) * 100) : 0}%` } })),
-        ),
-      ),
+    h(
+      'div',
+      { class: 'poll-head' },
+      h('div', { class: 'poll-hint' }, icon(ended ? 'lock' : 'poll'), netClosed ? t('poll_ended') : ended ? pollStatus(p, now) : p.multiple ? t('poll_multiple') : t('poll_single')),
+      !ended && p.endsAt ? h('div', { class: 'poll-hint poll-ends-line' }, icon('schedule'), pollStatus(p, now)) : null,
+      h('div', { class: 'poll-q' }, m.text || ''),
     ),
-    h('div', { class: 'poll-foot' }, metaEl(m)),
-    h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
+    h(
+      'div',
+      { class: 'poll-opts' },
+      p.options.map((o, i) => {
+        const opt = h(
+          'button',
+          {
+            class: `poll-opt${o.mine ? ' mine' : ''}`,
+            role: p.multiple ? 'checkbox' : 'radio',
+            'aria-checked': o.mine ? 'true' : 'false',
+            disabled: m.deleted || ended,
+            onclick: () => vote(i),
+          },
+          h('span', { class: 'poll-mark' }, o.mine ? icon('check') : null),
+          h('span', { class: 'poll-text' }, o.text),
+          voterStack(o.recent),
+          most > 0 && o.count === most ? h('span', { class: 'poll-star', title: t('poll_leading'), role: 'img', 'aria-label': t('poll_leading') }, icon('trophy')) : null,
+          h('span', { class: 'poll-count' }, String(o.count)),
+        );
+        // Füllung von links (style.css): von --from (zuletzt gezeigt) auf --share.
+        opt.style.setProperty('--share', pct(shares[i]));
+        opt.style.setProperty('--from', pct(before[i] ?? shares[i]));
+        return opt;
+      }),
+    ),
+    h(
+      'div',
+      { class: 'poll-foot' },
+      net ? h('span', { class: 'poll-anon' }, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: total }) })) : h('span', { class: 'poll-total' }, t('votes_n', { count: total })),
+      metaEl(m),
+      h('button', { class: 'poll-votes', onclick: () => votersDialog(m) }, t('view_votes')),
+    ),
   );
 }
 
@@ -809,6 +921,8 @@ async function votersDialog(m) {
   }
   const question = h('div', { class: 'votes-question' });
   const endLine = h('div', { class: 'votes-end' });
+  // Stufe 43: Netz-Umfrage mit Zahlen über die Bridge – wer abgestimmt hat, sagt das Netz nicht.
+  const netNote = h('div', { class: 'votes-end votes-anon' });
   // Eigene, offene Umfrage: unten „Umfrage beenden“ (ab Stufe 6 auf dem Handy).
   const closeRow = h('div', { class: 'votes-close-row' }, h('button', { class: 'votes-close', onclick: () => closePollDialog(m) }, t('poll_close')));
   const overlay = simpleDialog(t('poll_details'), [question]);
@@ -822,17 +936,19 @@ async function votersDialog(m) {
     if (json !== shown) {
       shown = json;
       question.textContent = r.question || m.text || '';
-      const most = Math.max(0, ...r.options.map((o) => o.voters.length));
+      const most = Math.max(0, ...r.options.map((o) => MeshNetPolls.optionCount(o)));
       const top = scroll.scrollTop;
       // Je Antwort eine Karte; unveränderte bleiben stehen (kein Flackern der Profilbilder).
       cards = r.options.map((o, i) => {
-        const key = JSON.stringify([o, most > 0 && o.voters.length === most]);
+        const key = JSON.stringify([o, most > 0 && MeshNetPolls.optionCount(o) === most]);
         return cards[i]?.key === key ? cards[i] : { key, el: votesCard(o, most) };
       });
-      scroll.replaceChildren(question, endLine, ...cards.map((c) => c.el), closeRow);
+      netNote.replaceChildren(...(r.netResults ? [h('div', {}, t('netpoll_anonymous_votes', { votes: t('votes_n', { count: MeshNetPolls.total(r) }) })), h('div', {}, t('netpoll_anonymous_note'))] : []));
+      netNote.hidden = !r.netResults;
+      scroll.replaceChildren(question, endLine, netNote, ...cards.map((c) => c.el), closeRow);
       scroll.scrollTop = top;
     }
-    endLine.textContent = pollEndLine(r, now);
+    endLine.textContent = pollEndLine(r, now) || (MeshNetPolls.closed(r) ? t('poll_ended') : '');
     endLine.hidden = !endLine.textContent;
     closeRow.hidden = !(r.canClose && canUse('pollEnd'));
     scroll.querySelectorAll('.votes-row').forEach((row) => {
@@ -867,6 +983,7 @@ async function votersDialog(m) {
 }
 
 function votesCard(o, most) {
+  const count = MeshNetPolls.optionCount(o);
   return h(
     'div',
     { class: 'votes-card' },
@@ -874,8 +991,8 @@ function votesCard(o, most) {
       'div',
       { class: 'votes-head' },
       h('b', {}, o.text),
-      most > 0 && o.voters.length === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
-      h('span', { class: 'votes-count' }, t('votes_n', { count: o.voters.length })),
+      most > 0 && count === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+      h('span', { class: 'votes-count' }, t('votes_n', { count })),
     ),
     o.voters.map((v) =>
       h(
@@ -886,6 +1003,15 @@ function votesCard(o, most) {
         h('span', { class: 'info-sub' }, voteTime(v.at)),
       ),
     ),
+    // Ankündigungsgruppe: Stimmen der anderen nur als Zahl (others) – eine Zeile ohne Zeit (votes-others, nicht votes-row: deren Zeit läuft mit).
+    o.others > 0
+      ? h(
+          'div',
+          { class: 'votes-others' },
+          avatar(null, 36, '', null, true),
+          h('div', { class: 'info-body' }, h('div', { class: 'info-name' }, t('others_members', { count: o.others }))),
+        )
+      : null,
   );
 }
 

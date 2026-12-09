@@ -176,6 +176,118 @@
  *      length, name, id, animated, w, h}] (Bereiche im Rohtext wie mentions, dort steht der Kurzname „:name:“), Reaktionen
  *      und „reactors“ image (= id, emoji ist dann der Kurzname); „customEmoji“ {emoji: id} → {mime, data} liefert das Bild.
  *      Ältere Handys schicken nichts davon – dann bleibt der Kurzname als Text
+ *  42  Kontakte im Netz blockieren und Nutzer im Netz suchen (netblock.js, Bridge-Link 1.21): Netz-Einzelchats tragen in „chats“
+ *      und „chatInfo“ netBlocked, netCaps dazu block, blockSpam und noUnblock; „netBlock“ {chat, block, reportSpam?} →
+ *      {blocked} bzw. {pending} (die Bridge braucht länger, der Stand kommt mit „chats“; Fehler NOT_ALLOWED, NET_SETTING mit
+ *      der Meldung der Bridge); „netSearch“ {query, network?} → {query, networks: [{network, label, targets, loading?,
+ *      error?}]} – je Netz mit Suche die Treffer als Ziele wie bei „forwardTargets“ (dazu bot), startbar mit „startTarget“;
+ *      unter 2 Zeichen ohne Treffer (nur, wo sich suchen lässt), loading = gleich noch einmal fragen. Ältere Handys: kein
+ *      Blockieren im Netz, in „Neuer Chat“ nur die Kontaktliste
+ *  43  Umfrageergebnisse über die Bridge (Bridge-Link 1.21 pollresults.v1 – Telegram; netpolls.js): Umfragen tragen netResults
+ *      und results {closed, totalVoters, answers: [{index, voters, chosen}]} (Zahlen, mine und voters schon daraus, recent
+ *      leer – anonym), „votes“ je Antwort count; „pollResults“ {message, force?} → {results} fragt beim Anzeigen nach (höchstens
+ *      alle 30 s je Umfrage). Einmal-Ansicht aus Signal und Telegram ohne Neues (viewOnce wie bisher, nur am Handy). Ältere
+ *      Handys schicken kein netResults – dann die Stimmen wie bisher
+ *  44  Chats archivieren wie in der App (conversations.archived; chatlist.js): Chats in „chats“ tragen archived, „chatSet“ nimmt
+ *      archived (true/false) wie pinned, muted und favorite – keine neue Anfrage. Archivierte stehen nicht in der Liste, sondern
+ *      unter „Archiviert“ oben, bleiben archiviert, wenn Neues kommt, und zählen nicht zu den Ungelesenen am Chats-Symbol.
+ *      Ältere Handys schicken kein archived und überlesen es an „chatSet“ – „Archivieren“ im Menü erst ab dieser Stufe
+ *  45  Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp (chatlists.js, chatlist.js): Chats in „chats“ tragen lists
+ *      (IDs der Listen), „chatLists“ → {lists: [{id, name, emoji, color, chats}]} und Ereignis „chatLists“, „chatListSet“
+ *      {list?, name, emoji, color, chats?} → {list}, „chatListDelete“ {list}, „chatListAdd“ {list, chat, on} (list = ID der
+ *      Liste – id ist die der Anfrage). Ältere Handys: keine
+ *      Listen-Chips, „+“ gesperrt mit Hinweis, kein „Zu Liste hinzufügen“ im Menü zum Chat
+ *  46  Communitys wie der Reiter „Communitys“ der App (communities.js, community.v1 der Bridge): „chats“ trägt für Computer
+ *      ab dieser Stufe auch die Communitys selbst (netKind space – nicht in der Chatliste), Netz-Chats parent, announce,
+ *      locked, defaultSub, selfAdmin, topic und netCaps.community; „chatInfo“ einer Netz-Gruppe topic, community {id,
+ *      title} und groupSettings {announce, locked, canChange}, memberActions dazu promote/demote („netMember“). Anfrage
+ *      „community“ {action: networks|create|groups|join|link|unlink|linkable|contacts|createGroup|settings|info, …}
+ *      (DesktopCommunities.kt). Ältere Handys: Leiste „Communitys“ gesperrt, kein Hinweis „Nur Admins …“
+ *  47  MeshUp-Communitys ohne Bridge (communities.js, docs/communities-meshup.md): „chats“ trägt auch MeshUp-Communitys
+ *      (community: true, selfAdmin, topic) und an MeshUp-Gruppen parent, announce, defaultSub, selfAdmin, topic; „chatInfo“
+ *      einer MeshUp-Gruppe topic, community und groupSettings (canLock: false); netCaps.communityCmds an Netz-Chats (was das
+ *      Netz an Community-Befehlen kann). „community“ mit einer MeshUp-Community bzw. create mit mesh: true, neu invite,
+ *      inviteReset (→ {link, text}) und leave {chat, groups}; networks nennt MeshUp zuerst (mesh: true). Ältere Handys:
+ *      nur Netz-Communitys, MeshUp unter „Neue Community“ fehlt
+ *  48  „Einmal ansehen“ senden wie in der App (sendview.js): „sendMedia“ und „scheduleMedia“ mit viewOnce: true für genau ein
+ *      Foto bzw. Video (ohne Bildunterschrift, Fotos nie im Original; sonst Fehler VIEW_ONCE) – in MeshUp-Chats und in
+ *      Netz-Chats, deren netCaps viewOnce: true nennen (Bridge-Link 1.24, viewoncesend.v1; viewOnceKinds = welche Arten).
+ *      Ältere Handys überlesen viewOnce – der Schalter fehlt dann
+ *  49  Schreibrechte in Netz-Chats wie in der App (communities.js writeNotice, Bridge-Link 1.25 readonly.v1): Netz-Chats in
+ *      „chats“ tragen readOnly (true = Hinweis statt Eingabe) und dann writeNotice (admins, moderators, level, denied), bei
+ *      level sendLevel und ownLevel – das Handy entscheidet (DesktopWriteAccess.kt). Keine neue Anfrage. Ältere Handys:
+ *      kein readOnly, dann wie bisher „Nur Admins …“ bei announce ohne selfAdmin
+ *  50  Mitglieder einer Community sehen und einladen (communities.js, Bridge-Link 1.26 communitymembers.v1; MeshUp: die
+ *      Mitglieder der Ankündigungsgruppe): „community“ mit members (→ {members: [{key, name, role, mine, invited, anonymous,
+ *      avatarId}], count, partial, canInvite, canInviteLink}), addMembers {chat, members} (→ {added, failed}), inviteLink
+ *      {chat, reset?} (→ {link, resettable, joinRule, text}) und memberChat {chat, member} (→ {chat}). Ältere Handys: keine
+ *      Mitglieder auf der Seite einer Community
+ *  52  WhatsApp-Erweiterungen aus Bridge-Link 1.28 (netinvite.js): Nachrichten mit netInvite {name, parent, caption, expiresAt,
+ *      expired, joinable, image} als Karte mit „Beitreten“ („joinInvite“ {message} bzw. {chat, link} → {chat} bzw. {pending};
+ *      Bild über „media“ {message, thumb}), „Gruppe beitreten“ unter Einladungslinks (netCaps.inviteLinks), viewOnceElsewhere
+ *      (Einmal-Ansicht nur am Handy) und threadReplies an Netz-Chats (im Thread die Eingabe trotz readOnly). Ältere Handys:
+ *      nichts davon – der Text bleibt
+ *  53  Lücken bei Listen und Communitys: „chatListOrder“ {lists} (Reihenfolge der eigenen Listen, Menü am Chip „Nach
+ *      links/rechts“), „community“ dissolve/dismiss {chat} (MeshUp-Community löschen bzw. aufgelöste aus der Liste nehmen;
+ *      Communitys in „chats“ mit dissolved), removeInfo {chat, member} und removeMember {chat, member, groups?, ban?} (aus der
+ *      Community entfernen; members mit canRemove), avatarId an groups (Bilder nicht beigetretener Gruppen). Ältere Handys:
+ *      nichts davon
+ *  54  Alle Filter-Chips sortierbar wie bei WhatsApp (chatlists.js, chatlist.js; devices.ChatFilterOrder): „chatLists“ und das
+ *      Ereignis tragen filters {order, hidden} – Ungelesen, Favoriten, Gruppen (@unread, @favorites, @groups) und die Listen
+ *      in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute; „chatFilterOrder“ {order} ordnet alle gemeinsam
+ *      („Nach links/rechts“ an jedem Chip außer „Alle“), „chatFilterHide“ {filter, hidden} blendet einen eingebauten aus bzw.
+ *      ein (Menü am Chip, „Alle“ zeigt die ausgeblendeten). Ältere Handys: die eingebauten vorn, nur Listen ordnen (Stufe 53)
+ *  55  Netz-Chips in der Reihenfolge der Filter-Chips (chatlists.js, chatlist.js; devices.ChatFilterOrder): filters.order nennt
+ *      sie mit festem Schlüssel @net:<Netz> an ihrem Platz, filters.hidden auch ausgeblendete Netze; „chatFilterOrder“ ordnet
+ *      sie mit („Nach links/rechts“ am Netz-Chip), „chatFilterHide“ blendet einen Netz-Chip aus bzw. ein (nur den Chip, die
+ *      Chats bleiben unter „Alle“; ein gewählter ausgeblendeter gilt als „Alle“). Keine neue Anfrage. Ältere Handys: die Netze
+ *      fest hinter den Listen, ohne Menü
+ *  56  Gruppenanrufe ein/aus in MeshUp-Gruppen (Format 3 des Gruppenstands): MeshUp-Gruppen in „chats“ tragen callsOff – dann
+ *      kein Gruppenanruf-Knopf im Chatkopf und kein „Erneut anrufen“ in der Anrufliste (call.js, nav.js); „chatInfo“ nennt in
+ *      groupSettings calls und canCalls, „community“ settings {chat, calls} schaltet sie als Admin um (communities.js). Ältere
+ *      Handys: kein Schalter, Knöpfe wie bisher
+ *  57  Suche in den Communitys: MeshUp-Communitys in „chats“ tragen groupNames (nicht beigetretene Gruppen), „search“ nimmt
+ *      communities: true („Nachrichten in Communitys“). Ältere Handys: ohne diese Gruppen, Treffer filtert der Computer selbst
+ *  58  Admins einer Community ernennen bzw. absetzen: „community“ members trägt je Mitglied roles (promote/demote), „community“
+ *      memberRole {chat, member, admin} setzt es (communities.js communityMemberMenu). Ältere Handys: kein Eintrag im Menü
+ *  59  Moderatoren in MeshUp-Gruppen: „chatInfo“ trägt moderator/canModerators und moderator je Mitglied, „group“ moderator
+ *      {chat, key, moderator} ernennt bzw. setzt ab; Moderatoren nehmen auf und entfernen normale Mitglieder (panels.js). Ältere
+ *      Handys: nichts davon
+ *  60  Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, nur Matrix): „chatInfo“ nennt in memberActions
+ *      moderator/unmoderator und an Mitgliedern moderator: true; „netMember“ nimmt die Aktionen (panels.js netMemberMenu);
+ *      „community“ members nennt sie in roles, memberRole nimmt {moderator} (communities.js). Ältere Handys: ohne
+ *      Moderatoren-Einträge
+ *  61  Textstatus schreiben wie in der App (panels.js textStatusDialog) – keine neue Anfrage, nur ein Feld: „storyPost“ mit
+ *      text nimmt textScale (Schriftgröße relativ zur automatischen, 0,5–4 wie per Pinch am Handy). Ältere Handys überlesen
+ *      es – „Schrift kleiner/größer“ gibt es erst ab dieser Stufe, der Status hat dort die automatische Größe
+ *  62  Feed wie in der App (feed.js, docs/feeds.md): „feed“ {action: timeline|author|post|people|send|react|boost|delete|
+ *      follow|removeFollower|mute|share|likers|seen, …} – Zeitleiste und Beiträge eines Kontos seitenweise (limit, beforeAt,
+ *      beforeId; timeline auch mit tag), ein Beitrag samt Kommentaren, Personen, Posten (text, uploads, reply, quote),
+ *      Reagieren, Im Feed teilen, Löschen, Folgen, Ausblenden, In Chat teilen (targets wie „forward“); Bilder per „feedMedia“
+ *      {image}, das Video per „fileInfo“/„fileChunk“ mit feed: "<Konto>/<ID>"; Ereignis „feed“ {new} beim Verbinden und bei
+ *      jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge im Chat bleiben Link und Linkvorschau
+ *  63  Feed wie in der App seit Stufe 62: „feed“ {action: edit, post, text} (eigenen Beitrag bzw. Kommentar bearbeiten; am
+ *      Beitrag canEdit, editedAt) und {action: mentionable} (meine Follower); send nimmt mentions, für ein Video
+ *      trimStartMs/trimEndMs und eine einzelne GIF-Datei (am Beitrag gif statt video, die Datei per „fileInfo“/„fileChunk“
+ *      mit feed); am Beitrag mentions; Ereignis „feedNotice“ {kind, key, name, avatarId, author, post, text} für
+ *      Benachrichtigungen. Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto
+ *  64  Feed – was die App schon konnte: „feed“ {action: answerRequest, key, accept} (Folge-Anfragen; people nennt requests),
+ *      {action: followLink} („Folge mir“-Link für Link und QR-Code), {action: prefs | setPrefs} (Einstellungen des Feeds),
+ *      {action: draft | saveDraft} (Entwurf des Handys), {action: block, key}; timeline nimmt query (Suche), boost nimmt
+ *      comment (am Beitrag comment); am Video ready/size und an den Antworten autoplay (Video läuft in der Karte). Ältere
+ *      Handys: nichts davon – Anfragen nur melden, Teilen ohne Kommentar, Videos nur im Vollbild
+ *  65  Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität: am Beitrag poll {options, endsAt, counts, total, myVote,
+ *      ended}, „feed“ {action: vote, author, post, option} (null nimmt die Stimme zurück), send nimmt poll {options, days};
+ *      {action: schedule, text, at, uploads, mentions, poll, trimStartMs, trimEndMs} (→ scheduled), {action: scheduled}
+ *      (Liste, auch an author beim eigenen Konto, mit exactAlarms), {action: cancelScheduled | postScheduled, scheduled};
+ *      prefs/setPrefs kennen hqPhotos, an Fotos full {ready, size} – die Datei per „fileInfo“/„fileChunk“/„download“ mit
+ *      feed und photo. Ältere Handys: nichts davon – eine Umfrage steht als Text da, ein Foto als Vorschau
+ *  66  Feed – was die App seit Stufe 65 dazubekam: Mehrfachauswahl (poll nennt multi, myVotes, voters, closedAt, own; vote
+ *      nimmt options: [Nummern] als ganze Stimme, poll an send/schedule nimmt multi), „feed“ {action: endPoll, post} (Umfrage
+ *      vorzeitig beenden) und {action: voters, post} (wer wie abgestimmt hat) – beides nur der Verfasser; {action:
+ *      editScheduled, scheduled, text, at, mentions, poll, media: keep|none, uploads} (geplanten Beitrag ändern; ein
+ *      geplanter Beitrag nennt pollMulti, mentions, trimStartMs/trimEndMs); das Ereignis „feed“ kommt auch, wenn eine Datei
+ *      des Feeds am Handy fertig geladen ist. Ältere Handys: nichts davon – jede Umfrage ist dort eine Einfachauswahl
  *
  * Läuft in der Oberfläche (window.MeshPhoneCompat) und im Hauptprozess (require).
  */
@@ -185,7 +297,7 @@
   else root.MeshPhoneCompat = api;
 })(globalThis, () => {
   /** Stufe dieses Computers – geht im Handshake ans Handy. */
-  const API_LEVEL = 41;
+  const API_LEVEL = 66;
   /** Höchste Stufe, die eine Funktion dieses Computers braucht; darunter gilt die App als veraltet. */
   const NEEDED = 3;
   /** Neueste App zum Herunterladen. */
@@ -220,6 +332,14 @@
   const LEVEL_37 = 'callsDelete';
   const LEVEL_39 = 'stickerPackAdd';
   const LEVEL_41 = 'customEmoji';
+  const LEVEL_42 = 'netBlock netSearch';
+  const LEVEL_43 = 'pollResults';
+  const LEVEL_45 = 'chatLists chatListSet chatListDelete chatListAdd';
+  const LEVEL_46 = 'community';
+  const LEVEL_52 = 'joinInvite';
+  const LEVEL_53 = 'chatListOrder';
+  const LEVEL_54 = 'chatFilterOrder chatFilterHide';
+  const LEVEL_62 = 'feed feedMedia';
 
   /** Anfrage → nötige Stufe; was hier fehlt, gibt es seit Stufe 1. */
   const REQUEST_LEVEL = Object.freeze(
@@ -250,6 +370,14 @@
       ...LEVEL_37.split(' ').map((t) => [t, 37]),
       ...LEVEL_39.split(' ').map((t) => [t, 39]),
       ...LEVEL_41.split(' ').map((t) => [t, 41]),
+      ...LEVEL_42.split(' ').map((t) => [t, 42]),
+      ...LEVEL_43.split(' ').map((t) => [t, 43]),
+      ...LEVEL_45.split(' ').map((t) => [t, 45]),
+      ...LEVEL_46.split(' ').map((t) => [t, 46]),
+      ...LEVEL_52.split(' ').map((t) => [t, 52]),
+      ...LEVEL_53.split(' ').map((t) => [t, 53]),
+      ...LEVEL_54.split(' ').map((t) => [t, 54]),
+      ...LEVEL_62.split(' ').map((t) => [t, 62]),
     ]),
   );
 
@@ -330,6 +458,100 @@
     storyEditor: 40,
     // Eigene Emoji der Netze als Bild im Text und in Reaktionen („customEmoji“) – sonst der Kurzname „:name:“.
     customEmoji: 41,
+    // Kontakte im Netz blockieren bzw. freigeben („netBlock“, netBlocked an Netz-Einzelchats) – Bridge-Link 1.21.
+    netBlock: 42,
+    // Nutzer im Netz suchen in „Neuer Chat“ („netSearch“, Treffer startbar mit „startTarget“) – Bridge-Link 1.21.
+    netSearch: 42,
+    // Umfrageergebnisse über die Bridge (Telegram): Zahlen ohne Wählende, „pollResults“ beim Anzeigen.
+    netPollResults: 43,
+    // Chats archivieren: archived an „chats“ und „chatSet“ (nur ein Feld) – „Archiviert“ oben in der Liste, Menü „Archivieren“.
+    archive: 44,
+    // Eigene Listen der Chatliste: Chips, „Neue Liste erstellen“, „Zu Liste hinzufügen“ im Menü zum Chat.
+    chatLists: 45,
+    // Communitys: Leiste „Communitys“, Seite einer Community, Verwaltung („community“), Admins ernennen (promote/demote).
+    communities: 46,
+    // MeshUp-Communitys ohne Bridge: anlegen, Gruppen, Beitreten per Anfrage, einladen, verlassen; „nur Admins senden“ in MeshUp-Gruppen.
+    meshCommunities: 47,
+    // „Einmal ansehen“ im Sendedialog: viewOnce an „sendMedia“/„scheduleMedia“ (nur ein Feld), netCaps.viewOnce der Netz-Chats.
+    viewOnceSend: 48,
+    // Schreibrechte in Netz-Chats: readOnly und writeNotice an „chats“ (nur Felder) – Hinweis statt Eingabe wie in der App.
+    writeNotice: 49,
+    // Mitglieder einer Community: Liste, „Alle ansehen“, Kontakte hinzufügen, Einladungslink („community“ members …).
+    communityMembers: 50,
+    // Einladungen zu Communitys als Anfrage: oben in der Leiste „Communitys“, „Eingeladen“/„Abgelehnt“ (Ereignis communityInvites).
+    communityInvites: 51,
+    // WhatsApp-Erweiterungen (Bridge-Link 1.28): Einladung als Karte mit „Beitreten“ („joinInvite“), Einmal-Ansicht nur am Handy,
+    // Eingabe im Thread einer Ankündigungsgruppe (threadReplies an „chats“).
+    netInvites: 52,
+    // Eigene Listen ordnen: „Nach links/rechts“ im Menü am Listen-Chip („chatListOrder“).
+    chatListOrder: 53,
+    // MeshUp-Community löschen (nur Admins; „community“ dissolve/dismiss, dissolved an Communitys in „chats“).
+    communityDissolve: 53,
+    // Mitglieder aus einer Community entfernen („community“ removeInfo/removeMember, canRemove an members).
+    communityRemove: 53,
+    // Bilder nicht beigetretener Gruppen auf der Seite einer Community (avatarId an „community“ groups).
+    communityGroupAvatars: 53,
+    // Alle Filter-Chips ordnen (auch Ungelesen, Favoriten, Gruppen) und eingebaute ausblenden („chatFilterOrder“, „chatFilterHide“).
+    chatFilters: 54,
+    // Auch die Netz-Chips ordnen und ausblenden (Schlüssel @net:<Netz> in filters, „chatFilterOrder“, „chatFilterHide“).
+    chatNetFilters: 55,
+    // Gruppenanrufe ein/aus in MeshUp-Gruppen (callsOff an „chats“, groupSettings.calls, „community“ settings {calls}).
+    groupCalls: 56,
+    // Suche in den Communitys: nicht beigetretene Gruppen (groupNames an MeshUp-Communitys), „search“ mit communities: true.
+    communitySearch: 57,
+    // Admins einer Community ernennen bzw. absetzen („community“ memberRole, roles an den Mitgliedern).
+    communityRoles: 58,
+    // Moderatoren in MeshUp-Gruppen (Format 4): „group“ moderator, moderator an chatInfo-Mitgliedern.
+    groupModerators: 59,
+    // Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, Matrix): memberActions/roles mit moderator/unmoderator.
+    netModerators: 60,
+    // Schriftgröße eines Textstatus wählen: textScale an „storyPost“ (nur ein Feld).
+    storyTextScale: 61,
+    // Feed: Leiste „Feed“ (Zeitleiste, Beiträge, Kommentare, Personen), Karte „Beitrag im Feed“ im Chat („feed“, „feedMedia“).
+    feed: 62,
+    // Feed, Stufe 63 – keine neue Anfrage, nur Aktionen und Felder von „feed“: eigenen Beitrag bzw. Kommentar bearbeiten (edit),
+    feedEdit: 63,
+    // Follower erwähnen (mentionable, mentions an send),
+    feedMentions: 63,
+    // GIF-Dateien unverändert posten (sonst macht das Handy ein Foto daraus),
+    feedGif: 63,
+    // Video vor dem Posten zuschneiden (trimStartMs/trimEndMs an send),
+    feedTrim: 63,
+    // Benachrichtigungen des Feeds (Ereignis „feedNotice“).
+    feedNotices: 63,
+    // Feed, Stufe 64 – wieder nur Aktionen und Felder von „feed“: Folge-Anfragen annehmen bzw. ablehnen (answerRequest, requests),
+    feedRequests: 64,
+    // „Folge mir“-Link mit QR-Code (followLink),
+    feedFollowLink: 64,
+    // Suche im Text der Zeitleiste (query an timeline),
+    feedSearch: 64,
+    // Einstellungen des Feeds am Handy (prefs, setPrefs),
+    feedSettings: 64,
+    // Im Feed teilen mit eigenem Text (comment an boost und am Beitrag),
+    feedBoostComment: 64,
+    // der Entwurf des Handys für einen neuen Beitrag (draft, saveDraft),
+    feedDraft: 64,
+    // Konto am Beitrag blockieren (block),
+    feedBlock: 64,
+    // fertig geladene Videos laufen stumm in der Karte (ready/size am Video, autoplay).
+    feedInlineVideo: 64,
+    // Feed, Stufe 65 – Umfragen: anzeigen, abstimmen (vote) und beim Verfassen anlegen (poll an send),
+    feedPolls: 65,
+    // geplante Beiträge: „Später posten“ (schedule) und die Liste „Geplant“ im eigenen Feed (scheduled, cancelScheduled, postScheduled),
+    feedSchedule: 65,
+    // Fotos in hoher Qualität: der Schalter (hqPhotos an prefs/setPrefs) und die volle Datei je Foto (full, photo an den Datei-Anfragen).
+    feedHqPhotos: 65,
+    // Feed, Stufe 66 – Umfragen mit Mehrfachauswahl: mehrere Antworten wählen (options an vote; multi, myVotes, voters am
+    // Beitrag) und beim Verfassen bzw. Planen der Schalter „Mehrfachauswahl“ (multi an poll),
+    feedPollMulti: 66,
+    // die eigene Umfrage vorzeitig beenden (endPoll; closedAt und own am Beitrag),
+    feedPollEnd: 66,
+    // „Stimmen ansehen“ an der eigenen Umfrage (voters),
+    feedPollVoters: 66,
+    // geplante Beiträge bearbeiten (editScheduled; pollMulti, mentions, trimStartMs/trimEndMs am geplanten Beitrag),
+    feedScheduleEdit: 66,
+    // das Ereignis „feed“ meldet auch fertig geladene Dateien – die Karte muss nicht mehr selbst nachfragen.
+    feedFileReady: 66,
   });
 
   /** Stufe laut Hello; null = ältere App ohne Angabe (Stufe 1 oder 2). */

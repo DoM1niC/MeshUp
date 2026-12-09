@@ -37,7 +37,14 @@ class MeshService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        val container = (application as MeshUpApp).container
+        val app = application as MeshUpApp
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!app.ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val container = app.container
         val radioChats = container.settings.settings.value.let { if (it.radioEnabled) it.radioBackgroundChats.size else 0 }
         val desktop = container.desktop.notice.value
         // Akku-Optimierung frisch lesen: Der Dienst startet auch aus dem Hintergrund (Weckruf), ohne dass die App offen war.
@@ -102,9 +109,11 @@ class MeshService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        val container = (application as MeshUpApp).container
-        container.engine.stop()
-        container.notifier.cancelBatteryHint()
+        val app = application as MeshUpApp
+        if (app.ready) {
+            app.container.engine.stop()
+            app.container.notifier.cancelBatteryHint()
+        }
         super.onDestroy()
     }
 

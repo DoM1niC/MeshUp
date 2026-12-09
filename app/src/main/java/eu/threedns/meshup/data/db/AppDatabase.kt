@@ -10,7 +10,7 @@ import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 
 /** Aktuelle Schemaversion – auch für die Kontoübertragung (neuere Backups ablehnen). */
-const val DB_VERSION = 44
+const val DB_VERSION = 59
 
 /**
  * 11 → 12: Likes für Status (story_views.liked und likedAt). Von Hand statt als AutoMigration: nur zwei
@@ -478,6 +478,236 @@ val MIGRATION_CUSTOM_EMOJI = Migration(43, 44) { connection ->
     connection.execSQL("ALTER TABLE `reactions` ADD COLUMN `emojiImage` TEXT")
 }
 
+/**
+ * 44 → 45: Lesestand je Mitglied in Matrix-Gruppen (net_read_marks, NetReadMarkEntity) für die Profilbilder an der Nachricht
+ * wie bei Element. Nur eine neue Tabelle; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetReadMarksMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_READ_MARKS = Migration(44, 45) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `net_read_marks` (`conversationId` TEXT NOT NULL, `readerKey` TEXT NOT NULL, `messageId` TEXT NOT NULL, " +
+            "`messageTime` INTEGER NOT NULL, `readAt` INTEGER NOT NULL, PRIMARY KEY(`conversationId`, `readerKey`))",
+    )
+}
+
+/**
+ * 45 → 46: Netz-Einzelchats – Kontakt im Netz blockiert (conversations.netBlocked, NetChat.blocked seit Bridge-Link 1.21
+ * block.v1). Nur eine neue Spalte; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetBlockedMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_BLOCKED = Migration(45, 46) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netBlocked` INTEGER NOT NULL DEFAULT 0")
+}
+
+/**
+ * 46 → 47: Chats archivieren (conversations.archived, wie bei WhatsApp). Nur eine neue Spalte; in sich geschlossen, damit sie
+ * sich beim Zusammenführen umnummerieren lässt (ArchivedMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_ARCHIVED = Migration(46, 47) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `archived` INTEGER NOT NULL DEFAULT 0")
+}
+
+/**
+ * 47 → 48: Eigene Listen der Chatliste (chat_lists, chat_list_members – data.ChatLists, wie „Neue Liste“ bei WhatsApp). Nur zwei
+ * neue Tabellen und ein Index; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (ChatListsMigrationTest
+ * vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_CHAT_LISTS = Migration(47, 48) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_lists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT, `color` TEXT NOT NULL, " +
+            "`position` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `chat_list_members` (`listId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`listId`, `conversationId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_list_members_conversationId` ON `chat_list_members` (`conversationId`)")
+}
+
+/**
+ * 48 → 49: Communitys (NetChat seit community.v1, networks.NetCommunity) – conversations.netAnnounce (nur Admins senden),
+ * netLocked (nur Admins ändern die Gruppeninfo), netDefaultSub (Ankündigungsgruppe), netSelfAdmin (ich bin Admin) und
+ * netTopic (Beschreibung). Nur neue Spalten; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (CommunitiesMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_COMMUNITIES = Migration(48, 49) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netAnnounce` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netLocked` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netDefaultSub` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSelfAdmin` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netTopic` TEXT")
+}
+
+/**
+ * 49 → 50: MeshUp-Communitys (docs/communities-meshup.md) – conversations.description (Beschreibung von MeshUp-Gruppen und
+ * -Communitys), conversations.announce (nur Admins senden) und die Tabelle community_groups (Gruppen laut Community-Stand). Eine
+ * Community ist ein Eintrag in conversations mit type 4 – dafür braucht es keine Spalte. In sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt (MeshCommunitiesMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_MESH_COMMUNITIES = Migration(49, 50) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `description` TEXT")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `announce` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `community_groups` (`communityId` TEXT NOT NULL, `groupId` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+            "`admins` TEXT NOT NULL, `members` INTEGER NOT NULL, `announcement` INTEGER NOT NULL, `position` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`communityId`, `groupId`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_groups_groupId` ON `community_groups` (`groupId`)")
+}
+
+/**
+ * 50 → 51: Schreibrechte in Netz-Chats (NetChat seit readonly.v1, Bridge-Link 1.25, networks.NetWriteAccess) –
+ * conversations.netReadOnly (darf ich hier schreiben? null = unbekannt), netSendRole (wer darf), netSendLevel und netOwnLevel
+ * (Matrix: nötige und eigene Stufe). Nur neue Spalten ohne Vorgabe (null); in sich geschlossen, damit sie sich beim
+ * Zusammenführen umnummerieren lässt (NetReadOnlyMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_READ_ONLY = Migration(50, 51) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netReadOnly` INTEGER")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSendRole` TEXT")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netSendLevel` INTEGER")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netOwnLevel` INTEGER")
+}
+
+/**
+ * 51 → 52: Rollen in Netz-Communitys (docs/communities.md „Rollen“, Bridge-Link 1.26) – group_members.moderator: Matrix-Moderator
+ * (Stufe 50 bis unter 100); admin bleibt dabei an, damit alles Übrige einen Moderator wie bisher wie einen Admin behandelt. In
+ * sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (MemberRolesMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_MEMBER_ROLES = Migration(51, 52) { connection ->
+    connection.execSQL("ALTER TABLE `group_members` ADD COLUMN `moderator` INTEGER NOT NULL DEFAULT 0")
+}
+
+/**
+ * 52 → 53: Einladungen zu Communitys (docs/communities-meshup.md „Einladungen“, data.CommunityInvites) – die Tabelle
+ * community_invites (eingehende und ausgehende MeshUp-Einladungen, eingehende in Matrix-Spaces über die Bridge) samt Index. In
+ * sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (CommunityInvitesMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_COMMUNITY_INVITES = Migration(52, 53) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `community_invites` (`id` TEXT NOT NULL, `communityId` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, " +
+            "`peerKey` TEXT NOT NULL, `peerName` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT, `avatarPath` TEXT, " +
+            "`members` INTEGER NOT NULL, `announcement` TEXT, `secret` TEXT, `network` TEXT, `bridgeKey` TEXT, `remoteChatId` TEXT, " +
+            "`avatarUri` TEXT, `state` INTEGER NOT NULL, `sentAt` INTEGER NOT NULL, `until` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`id`))",
+    )
+    connection.execSQL("CREATE INDEX IF NOT EXISTS `index_community_invites_communityId` ON `community_invites` (`communityId`)")
+}
+
+/**
+ * 53 → 54: WhatsApp-Erweiterungen aus Bridge-Link 1.28 – messages.netInvite (Einladung in eine Gruppe als Karte, JSON;
+ * networks.NetGroupInvites), messages.netViewOnceElsewhere (Einmal-Ansicht, die nur am Handy aufgeht) und
+ * conversations.netThreadReplies (in Threads trotz readOnly antworten, Kommentare in Ankündigungsgruppen;
+ * networks.NetWriteAccess). Nur neue Spalten; in sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (NetWaExtrasMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_NET_WA_EXTRAS = Migration(53, 54) { connection ->
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netInvite` TEXT")
+    connection.execSQL("ALTER TABLE `messages` ADD COLUMN `netViewOnceElsewhere` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `netThreadReplies` INTEGER NOT NULL DEFAULT 0")
+}
+
+/**
+ * 54 → 55: Lücken bei Communitys (docs/communities-meshup.md „Löschen“, „Bilder der Gruppen“) – community_groups.avatarHash und
+ * avatarPath: Vorschaubilder der Gruppen einer MeshUp-Community für Mitglieder, die nicht darin sind. Aufgelöste Communitys
+ * brauchen keine Spalte (conversations.active = 0 bei type 4). Nur neue Spalten ohne Vorgabe (null); in sich geschlossen, damit
+ * sie sich beim Zusammenführen umnummerieren lässt (CommunityGapsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_COMMUNITY_GAPS = Migration(54, 55) { connection ->
+    connection.execSQL("ALTER TABLE `community_groups` ADD COLUMN `avatarHash` TEXT")
+    connection.execSQL("ALTER TABLE `community_groups` ADD COLUMN `avatarPath` TEXT")
+}
+
+/**
+ * 55 → 56: Gruppenanrufe ein/aus (Format 3 des Gruppenstands, Payload.GroupUpdate.calls) – conversations.callsOff. Bestehende
+ * MeshUp-Gruppen, in denen nur Admins senden (Ankündigungsgruppen), bekommen Anrufe aus – wie neue; das gilt auf jedem Gerät
+ * gleich, weil announce dort überall gleich steht. In sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt
+ * (GroupCallsOffMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_GROUP_CALLS_OFF = Migration(55, 56) { connection ->
+    connection.execSQL("ALTER TABLE `conversations` ADD COLUMN `callsOff` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("UPDATE `conversations` SET `callsOff` = 1 WHERE `type` = 1 AND `announce` = 1")
+}
+
+/**
+ * 56 → 57: Feed (docs/feeds.md, data.FeedRepository) – die Tabellen feed_posts (Beiträge, Kommentare, geteilte Beiträge samt
+ * Fotos, Video, Signatur, Erwähnungen, Hashtags), feed_likes (Reaktionen auf eigene Beiträge) und feed_people (wem ich folge, wer
+ * mir folgt, Ausgeblendete, offene Anfragen) samt Indizes. Die Zwischenschritte aus der Entwicklung im Branch sind hier
+ * zusammengefasst. In sich geschlossen, damit sie sich beim Zusammenführen umnummerieren lässt (FeedMigrationTest vergleicht mit
+ * den Schema-Dateien).
+ */
+val MIGRATION_FEEDS = Migration(56, 57) { connection ->
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_posts` (`authorKey` TEXT NOT NULL, `id` TEXT NOT NULL, `authorName` TEXT, " +
+            "`at` INTEGER NOT NULL, `receivedAt` INTEGER NOT NULL, `text` TEXT, `mediaPath` TEXT, " +
+            "`width` INTEGER NOT NULL DEFAULT 0, `height` INTEGER NOT NULL DEFAULT 0, `linkUrl` TEXT, `linkTitle` TEXT, " +
+            "`linkDescription` TEXT, `linkImagePath` TEXT, `replyAuthor` TEXT, `replyId` TEXT, `boostAuthor` TEXT, `boostId` TEXT, " +
+            "`boostName` TEXT, `boostAt` INTEGER NOT NULL DEFAULT 0, `via` TEXT, `likes` INTEGER NOT NULL DEFAULT 0, " +
+            "`replies` INTEGER NOT NULL DEFAULT 0, `statsAt` INTEGER NOT NULL DEFAULT 0, `liked` INTEGER NOT NULL DEFAULT 0, " +
+            "`likedAt` INTEGER NOT NULL DEFAULT 0, `moreMedia` TEXT, `reactions` TEXT, `myReaction` TEXT, `fileId` TEXT, " +
+            "`durationMs` INTEGER NOT NULL DEFAULT 0, `quoteAuthor` TEXT, `quoteId` TEXT, `sentAt` INTEGER NOT NULL DEFAULT 0, " +
+            "`auth` BLOB, `editedAt` INTEGER NOT NULL DEFAULT 0, `mentions` TEXT, `tags` TEXT, `comment` TEXT, " +
+            "PRIMARY KEY(`authorKey`, `id`))",
+    )
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_at` ON `feed_posts` (`at`)",
+    )
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_replyAuthor_replyId` ON `feed_posts` (`replyAuthor`, `replyId`)",
+    )
+    connection.execSQL(
+        "CREATE INDEX IF NOT EXISTS `index_feed_posts_boostAuthor_boostId` ON `feed_posts` (`boostAuthor`, `boostId`)",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_likes` (`postId` TEXT NOT NULL, `likerKey` TEXT NOT NULL, `liked` INTEGER NOT NULL, " +
+            "`at` INTEGER NOT NULL, `emoji` TEXT NOT NULL, PRIMARY KEY(`postId`, `likerKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_people` (`key` TEXT NOT NULL, `following` INTEGER NOT NULL DEFAULT 0, " +
+            "`followingAt` INTEGER NOT NULL DEFAULT 0, `follower` INTEGER NOT NULL DEFAULT 0, " +
+            "`followerAt` INTEGER NOT NULL DEFAULT 0, `muted` INTEGER NOT NULL DEFAULT 0, `requestAt` INTEGER NOT NULL DEFAULT 0, " +
+            "PRIMARY KEY(`key`))",
+    )
+}
+
+/**
+ * Feed, zweiter Teil (docs/feeds.md): Umfragen (Spalten an feed_posts, Stimmen in feed_votes), „Fotos in hoher Qualität“
+ * (feed_posts.photoFiles) und geplante Beiträge als Tabelle (feed_scheduled – vorher die Datei „feed-scheduled“, die
+ * data.FeedRepository beim ersten Start übernimmt). In sich geschlossen (FeedExtrasMigrationTest vergleicht mit den
+ * Schema-Dateien).
+ */
+val MIGRATION_FEED_EXTRAS = Migration(57, 58) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollOptions` TEXT")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollEndsAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollCounts` TEXT")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `myVote` INTEGER NOT NULL DEFAULT -1")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `votedAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `photoFiles` TEXT")
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_votes` (`postId` TEXT NOT NULL, `voterKey` TEXT NOT NULL, `choice` INTEGER NOT NULL, " +
+            "`at` INTEGER NOT NULL, PRIMARY KEY(`postId`, `voterKey`))",
+    )
+    connection.execSQL(
+        "CREATE TABLE IF NOT EXISTS `feed_scheduled` (`id` TEXT NOT NULL, `sendAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+            "`text` TEXT NOT NULL, `content` TEXT, `attempts` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+    )
+}
+
+/**
+ * Feed, Umfragen ausgebaut (docs/feeds.md): Mehrfachauswahl (feed_posts.pollMulti), Zahl der Abstimmenden (pollVoters) und
+ * vorzeitiges Ende (pollClosedAt). Eine Stimme steht jetzt als Maske mit einem Bit je Antwort statt als Nummer der Antwort
+ * (feed_posts.myVote, feed_votes.choice; 0 = keine) – vorhandene Stimmen werden umgerechnet. In sich geschlossen
+ * (FeedPollsMigrationTest vergleicht mit den Schema-Dateien).
+ */
+val MIGRATION_FEED_POLLS = Migration(58, 59) { connection ->
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollMulti` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollVoters` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("ALTER TABLE `feed_posts` ADD COLUMN `pollClosedAt` INTEGER NOT NULL DEFAULT 0")
+    connection.execSQL("UPDATE `feed_posts` SET `myVote` = CASE WHEN `myVote` BETWEEN 0 AND 5 THEN 1 << `myVote` ELSE 0 END")
+    connection.execSQL("UPDATE `feed_votes` SET `choice` = CASE WHEN `choice` BETWEEN 0 AND 5 THEN 1 << `choice` ELSE 0 END")
+}
+
 @Database(
     entities = [
         ContactEntity::class,
@@ -521,6 +751,16 @@ val MIGRATION_CUSTOM_EMOJI = Migration(43, 44) { connection ->
         StickerPackEntity::class,
         StickerPackItemEntity::class,
         CallDeletionEntity::class,
+        NetReadMarkEntity::class,
+        ChatListEntity::class,
+        ChatListMemberEntity::class,
+        CommunityGroupEntity::class,
+        CommunityInviteEntity::class,
+        FeedPostEntity::class,
+        FeedLikeEntity::class,
+        FeedPersonEntity::class,
+        FeedVoteEntity::class,
+        FeedScheduledEntity::class,
     ],
     version = DB_VERSION,
     exportSchema = true,
@@ -556,6 +796,15 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun storage(): StorageDao
     abstract fun stickers(): StickerDao
 
+    /** Eigene Listen der Chatliste (data.ChatLists). */
+    abstract fun chatLists(): ChatListDao
+
+    /** MeshUp-Communitys (data.MeshCommunities). */
+    abstract fun communities(): CommunityDao
+
+    /** Feed (data.FeedRepository). */
+    abstract fun feed(): FeedDao
+
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "meshup.db")
@@ -573,6 +822,20 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_THREADS,
                     MIGRATION_CALL_DELETIONS,
                     MIGRATION_CUSTOM_EMOJI,
+                    MIGRATION_NET_READ_MARKS,
+                    MIGRATION_NET_BLOCKED,
+                    MIGRATION_ARCHIVED,
+                    MIGRATION_CHAT_LISTS,
+                    MIGRATION_COMMUNITIES,
+                    MIGRATION_MESH_COMMUNITIES,
+                    MIGRATION_NET_READ_ONLY,
+                    MIGRATION_MEMBER_ROLES,
+                    MIGRATION_COMMUNITY_INVITES,
+                    MIGRATION_NET_WA_EXTRAS,
+                    MIGRATION_COMMUNITY_GAPS,
+                    MIGRATION_GROUP_CALLS_OFF,
+                    MIGRATION_FEEDS,
+                    MIGRATION_FEED_EXTRAS, MIGRATION_FEED_POLLS,
                 )
                 .build()
     }

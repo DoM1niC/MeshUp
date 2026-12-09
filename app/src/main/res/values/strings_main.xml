@@ -37,10 +37,10 @@
     <string name="home_filter_groups">Groups</string>
     <string name="home_search_messages">Messages</string>
     <string name="home_footer_encrypted">Your messages are end-to-end encrypted and never pass through a server</string>
-    <string name="home_typing">typing…</string>
-    <string name="home_someone_typing">someone is typing…</string>
-    <string name="home_recording">recording audio…</string>
-    <string name="home_someone_recording">someone is recording audio…</string>
+    <string name="home_typing">typing</string>
+    <string name="home_someone_typing">someone is typing</string>
+    <string name="home_recording">recording audio</string>
+    <string name="home_someone_recording">someone is recording audio</string>
     <string name="home_group">Group</string>
     <string name="home_search_hint">Search…</string>
     <string name="home_clear">Clear</string>
@@ -191,6 +191,10 @@
     <string name="contacts_name_in_group">Name in the group</string>
     <string name="contacts_join_hint">An admin will let you in as soon as their devices can be reached. Admins can remove or ban members.</string>
     <string name="contacts_join">Join</string>
+    <string name="contacts_join_conflict_title">You\'re already in this group</string>
+    <string name="contacts_join_conflict_text">You\'re already in a group “%1$s” with the same ID, but whoever created this link is neither an admin nor a moderator there. The link may be old – or the group you\'re in isn\'t the one from the link. If you join again, you leave your current group on this device.</string>
+    <string name="contacts_join_conflict_stay">Stay in my group</string>
+    <string name="contacts_join_conflict_replace">Join again</string>
     <string name="contacts_start_call">Start call</string>
     <string name="contacts_select_contact">Select contact</string>
     <string name="contacts_tab_meshup" translatable="false">MeshUp</string>

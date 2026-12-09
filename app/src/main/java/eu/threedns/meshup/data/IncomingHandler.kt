@@ -26,6 +26,9 @@ import eu.threedns.meshup.devices.DeviceEnvelopes
 import eu.threedns.meshup.devices.DeviceLists
 import eu.threedns.meshup.devices.GroupSync
 import eu.threedns.meshup.files.FileTransfers
+import eu.threedns.meshup.groups.CommunityRules
+import eu.threedns.meshup.groups.GroupAuth
+import eu.threedns.meshup.groups.GroupModRules
 import eu.threedns.meshup.groups.GroupStateRules
 import eu.threedns.meshup.groups.GroupTrust
 import eu.threedns.meshup.delivery.DeliveryPath
@@ -36,6 +39,8 @@ import eu.threedns.meshup.mesh.MeshCallbacks
 import eu.threedns.meshup.mesh.TransportKind
 import eu.threedns.meshup.mesh.protocol.AboutSignal
 import eu.threedns.meshup.mesh.protocol.Codec
+import eu.threedns.meshup.mesh.protocol.CommunityCodec
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Hello
 import eu.threedns.meshup.mesh.protocol.LinkPreviewInfo
 import eu.threedns.meshup.mesh.protocol.LinkProfile
@@ -89,6 +94,18 @@ class IncomingHandler(
     /** Abgleich der eigenen Sticker-Sammlung (Payload.OwnStickers); kommt nach dem Aufbau dazu (AppContainer). */
     var stickerSync: StickerSync? = null
 
+    /** Eigene Listen der Chatliste (Payload.OwnChatList); kommen nach dem Aufbau dazu (AppContainer). */
+    var chatLists: ChatLists? = null
+
+    /** MeshUp-Communitys (Payload.CommunityUpdate, Beitritt über die Community); kommen nach dem Aufbau dazu (AppContainer). */
+    var communities: MeshCommunities? = null
+
+    /** Einladungen zu Communitys (Payload.Message.communityInvite, Payload.CommunityInviteAnswer); setzt der AppContainer. */
+    var invites: CommunityInvites? = null
+
+    /** Feed (Payload.FeedPost, Folgen, Herzen; data.FeedRepository); setzt der AppContainer. */
+    var feeds: FeedRepository? = null
+
     /**
      * Postfach (mesh.Mailbox): Quittungen, die ein Empfänger im Zustellweg mitschickt, weil er unsere Umschläge aus dem Postfach
      * eines Mesh-Nodes abgeholt hat – an die Engine (MeshEngine.confirmAcks). Setzt der AppContainer.
@@ -114,6 +131,12 @@ class IncomingHandler(
         ownGroup = { onOwnGroup(it) },
         netStory = { stories.receiveNetFromOwn(it) },
         stickers = { from, p -> stickerSync?.apply(from, p) },
+        chatList = { chatLists?.apply(it) },
+        community = { communities?.onUpdate(myKey, it, own = true) },
+        groupLeft = { communities?.ownLeft(it) },
+        communityInvite = { chat, m -> invites?.ownSent(chat, m) },
+        communityInviteAnswer = { invites?.onAnswer(myKey, it, own = true) },
+        feed = { chat, p -> onOwnFeed(chat, p) },
     )
 
     /** Zustellweg an Absender, wenn ihr Umschlag weitergereicht ankam (Nachrichteninfo). */
@@ -216,6 +239,7 @@ class IncomingHandler(
     }
 
     override fun relayEnabled() = settings.settings.value.relayEnabled
+    override suspend fun hiddenRecipients(): Set<String> = groups.anonymousMemberKeys().toHashSet()
     override fun relayLimitBytes() = settings.settings.value.relayLimitMb * 1024L * 1024L
 
     // ---------------------------------------------------------------- Verbindungen
@@ -399,10 +423,15 @@ class IncomingHandler(
         }
         // Mehrgeräte-Hülle: Der Absender hat für jedes unserer Geräte einen eigenen Umschlag versiegelt – das ist
         // unserer, der Inhalt steckt darin.
-        val content = DeviceEnvelopes.unwrap(decoded) ?: run {
+        val unwrapped = DeviceEnvelopes.unwrap(decoded) ?: run {
             Log.w(TAG, "Unlesbarer Inhalt in Mehrgeräte-Hülle von ${senderDevice.take(8)}")
             return
         }
+        // Sammel-Ablage: Der Inhalt liegt im Blob, der mit dem Umschlag aus dem Postfach kam – er gilt wie direkt von diesem
+        // Absender; Zustellweg und Grabstein für den gewöhnlichen Umschlag, den er ersetzt.
+        val shared = (unwrapped as? Payload.Shared)?.let { openShared(it, arrival, senderDevice, pseudonym) ?: return }
+        val content = shared?.content ?: unwrapped
+        @Suppress("NAME_SHADOWING") val arrival = shared?.arrival ?: arrival
         // Eigenes Konto (andere eigene Geräte der aktuellen Liste): Geräteliste, Abmeldung eines Zweitgeräts, Abgleich
         // eigener Nachrichten und Brücke vom Hauptgerät. Nie für Pseudonyme.
         if (repo.identities.isMine(senderKey)) {
@@ -436,11 +465,41 @@ class IncomingHandler(
             // Was der Umschlag über den Absender verrät: Fähigkeiten (versteht er „mdd“?) und die Push-Adresse seines Geräts.
             // Erst jetzt – beim ersten Kontakt gibt es ihn danach schon.
             learnFeatures(senderKey, features)
+            // Ankündigung, deren Verfasser den Stand der Reaktionen verteilt (data.Tallies): merken – auch ohne direkte Verbindung.
+            if (content is Payload.Message && content.tally && content.groupId != null) learnFeatures(senderKey, Hello.FEATURE_ANNOUNCE_TALLY)
             if (decoded is Payload.FromDevice && decoded.push != null) ownSync.storeDevicePush(senderDevice, senderKey, decoded.push)
         } else {
             // Mehrgeräte Phase 7: an die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
             pseudonymFanout?.forward(recipientKey, senderKey, content)
         }
+        // Erst nach der Verarbeitung: Kommt der gewöhnliche Umschlag noch direkt, geht nur die Quittung zurück.
+        shared?.replaced?.let { (id, ack) -> db.tombstones().insert(eu.threedns.meshup.data.db.TombstoneEntity(id, ack, System.currentTimeMillis(), arrival.expiresAt)) }
+    }
+
+    /** Geöffnete Sammel-Ablage: [content] aus dem Blob, [arrival] für den Zustellweg, [replaced] = ersetzter Umschlag (ID, Quittung). */
+    private class OpenedShared(val content: Payload, val arrival: EnvelopeArrival, val replaced: Pair<String, ByteArray>?)
+
+    /**
+     * Sammel-Ablage ([Payload.Shared], docs/plan-sender-keys.md Etappe 1): Blob prüfen (ID, Größe, Schlüssel) und öffnen. Ersetzt sie
+     * einen gewöhnlichen Umschlag, der schon da war (Grabstein), ist nichts mehr zu tun (null – der kleine wird trotzdem quittiert).
+     * Sonst meldet der Zustellweg den gewöhnlichen samt Quittungsgeheimnis: Der Absender verwirft ihn damit wie nach jeder Quittung.
+     * Nie für Pseudonyme, nie ohne Blob, nie verschachtelt.
+     */
+    private suspend fun openShared(s: Payload.Shared, arrival: EnvelopeArrival, senderDevice: String, pseudonym: Boolean): OpenedShared? {
+        if (pseudonym) return null
+        val blob = arrival.blob ?: run {
+            Log.w(TAG, "Sammel-Ablage von ${senderDevice.take(8)} ohne Blob – verworfen")
+            return null
+        }
+        val inner = eu.threedns.meshup.mesh.SharedContent.open(s, blob)?.let { eu.threedns.meshup.mesh.SharedContent.innerOf(it) } ?: run {
+            Log.w(TAG, "Blob der Sammel-Ablage von ${senderDevice.take(8)} passt nicht – verworfen")
+            return null
+        }
+        val replaces = s.replaces?.takeIf { it.size == 16 }?.toHex()
+        val ack = s.ack?.takeIf { it.size == 32 }
+        if (replaces == null || ack == null) return OpenedShared(inner, arrival, null)
+        if (db.tombstones().get(replaces) != null) return null
+        return OpenedShared(inner, arrival.copy(envelopeId = replaces, ack = ack), replaces to ack)
     }
 
     /**
@@ -513,7 +572,13 @@ class IncomingHandler(
             }
             is Payload.LastSeen -> if (!pseudonym) onLastSeenNote(senderKey, content)
             is Payload.GroupUpdate -> onGroupUpdate(senderKey, content, recipientKey)
+            // Moderatoren (Format 4, docs/gruppen-moderatoren.md): signierte Aktion statt eines Gruppenstands.
+            is Payload.GroupModeration -> onGroupModeration(senderKey, content, recipientKey)
             is Payload.GroupLeave -> onGroupLeave(senderKey, content, recipientKey)
+            // MeshUp-Communitys: nur mit der Hauptidentität (anonym gibt es keine Community).
+            is Payload.CommunityUpdate -> if (!pseudonym) communities?.onUpdate(senderKey, content)
+            // Einladung abgelehnt (vom Eingeladenen) bzw. zurückgezogen (vom Einladenden) – nur zwischen Hauptidentitäten.
+            is Payload.CommunityInviteAnswer -> if (!pseudonym) invites?.onAnswer(senderKey, content, own = false)
             is Payload.Delete -> onDelete(senderKey, content)
             is Payload.Edit -> onEdit(senderKey, content)
             is Payload.AddLinkPreview -> onAddLinkPreview(senderKey, content)
@@ -525,6 +590,7 @@ class IncomingHandler(
             is Payload.ChatTimer -> onChatTimer(senderKey, content, recipientKey)
             is Payload.Reaction -> onReaction(senderKey, content, recipientKey, quiet)
             is Payload.Vote -> onVote(senderKey, content, recipientKey)
+            is Payload.Tally -> if (!pseudonym) onTally(senderKey, content, recipientKey)
             // Antwort auf eine eigene Bitte um den Live-Standort – nur zwischen Hauptidentitäten (Einzelchat).
             is Payload.LocationRequestAnswer -> if (!pseudonym) onLocationRequestAnswer(senderKey, content)
             // Endstand einer Umfrage: senderKey ist schon das Konto (bzw. Pseudonym) – verglichen wird mit dem Ersteller.
@@ -535,6 +601,18 @@ class IncomingHandler(
             }
             is Payload.StoryView -> if (!pseudonym) stories.receiveView(senderKey, content)
             is Payload.StoryDelete -> if (!pseudonym) stories.receiveDelete(senderKey, content)
+            // Feed (docs/feeds.md): nur zwischen Hauptidentitäten.
+            is Payload.FeedPost -> if (!pseudonym) feeds?.receive(senderKey, content)
+            is Payload.FeedFollow -> if (!pseudonym) feeds?.receiveFollow(senderKey, content)
+            is Payload.FeedFollowed -> if (!pseudonym) feeds?.receiveFollowed(senderKey, content)
+            is Payload.FeedLike -> if (!pseudonym) feeds?.receiveLike(senderKey, content)
+            is Payload.FeedVote -> if (!pseudonym) feeds?.receiveVote(senderKey, content)
+            is Payload.FeedPollEnd -> if (!pseudonym) feeds?.receivePollEnd(senderKey, content)
+            is Payload.FeedDelete -> if (!pseudonym) feeds?.receiveDelete(senderKey, content)
+            is Payload.FeedStats -> if (!pseudonym) feeds?.receiveStats(senderKey, content)
+            is Payload.FeedEdit -> if (!pseudonym) feeds?.receiveEdit(senderKey, content)
+            // Nur im Abgleich zwischen eigenen Geräten.
+            is Payload.FeedOwn -> Unit
             is Payload.Pin -> onPin(senderKey, content, recipientKey)
             is Payload.Opened -> onOpened(senderKey, content)
             is Payload.Sos -> if (!pseudonym) sos()?.onContactSos(senderKey, content)
@@ -545,7 +623,9 @@ class IncomingHandler(
             is Payload.MultiDevice, is Payload.FromDevice, is Payload.DeviceLeave,
             is Payload.Own, is Payload.Bridged, is Payload.DeleteForMe, is Payload.OwnReceipt,
             is Payload.OwnContact, is Payload.OwnChat, is Payload.OwnSettings, is Payload.OwnCall, is Payload.OwnCallDelete, is Payload.OwnNetStory, is Payload.OwnReceipts,
-            is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.PseudonymSync -> Unit
+            is Payload.OwnStickers, is Payload.OwnGroup, is Payload.OwnBroadcast, is Payload.OwnChatList, is Payload.PseudonymSync -> Unit
+            // Sammel-Ablage: schon in onEnvelopeOpened geöffnet – verschachtelt bzw. ohne Blob (Brücke, Abgleich) gilt sie nicht.
+            is Payload.Shared -> Unit
             is Payload.Route -> if (!pseudonym) onRoute(senderKey, content)
             // Netze über eine Bridge: nur von einer selbst gekoppelten Bridge (networks.Networks), nie unter einem Pseudonym.
             is Payload.NetHello, is Payload.NetState, is Payload.NetLoginStep, is Payload.NetChat, is Payload.NetChatGone,
@@ -567,6 +647,22 @@ class IncomingHandler(
             is Payload.NetRead, is Payload.NetCommand, is Payload.NetPair, is Payload.NetUnpair -> Unit
         }
         if (bridged) Log.d(TAG, "Vom Hauptgerät weitergereicht: ${content::class.simpleName} von ${senderKey.take(8)}")
+    }
+
+    /** Feed von einem anderen eigenen Gerät: eigener Beitrag, gelöscht, gefolgt ([chat] = das Konto) bzw. ein eigenes Herz. */
+    private suspend fun onOwnFeed(chat: String?, p: Payload) {
+        val f = feeds ?: return
+        when (p) {
+            is Payload.FeedPost -> f.receiveOwnPost(p)
+            is Payload.FeedDelete -> f.receiveOwnDelete(p)
+            is Payload.FeedFollow -> OwnSync.normalizeKey(chat)?.let { f.receiveOwnFollow(it, p) }
+            is Payload.FeedLike -> f.receiveOwnLike(p)
+            is Payload.FeedVote -> f.receiveOwnVote(p)
+            is Payload.FeedPollEnd -> f.receiveOwnPollEnd(p)
+            is Payload.FeedOwn -> f.receiveOwnState(OwnSync.normalizeKey(chat), p)
+            is Payload.FeedEdit -> f.receiveOwnEdit(p)
+            else -> Unit
+        }
     }
 
     /**
@@ -696,6 +792,15 @@ class IncomingHandler(
      * gesammelt, siehe [adoptHeld]). Liefert true, wenn die Nachricht gespeichert ist und benachrichtigen soll.
      */
     private suspend fun onMessage(senderKey: String, raw: Payload.Message, self: String, quiet: Boolean = false, notify: Boolean = true): Boolean {
+        // Einladung in eine MeshUp-Community (data.CommunityInvites): eine Anfrage im Reiter „Communitys“, keine Nachricht im
+        // Chat – nur im Einzelchat mit der Hauptidentität (sonst bleibt es der Text, wie ihn ältere Versionen zeigen).
+        if (raw.communityInvite != null && raw.groupId == null && self == myKey) {
+            val handler = invites
+            if (handler != null) {
+                handler.receive(senderKey, raw)
+                return false
+            }
+        }
         // „Einmal ansehen“: Medium aus seinem eigenen Feld holen; steckt nicht genau eins drin, verwerfen.
         val m = ViewOnce.unwrap(raw) ?: return false
         val viewOnce = raw.viewOnce != null
@@ -705,13 +810,18 @@ class IncomingHandler(
         // schreibt sofort, man ist selbst gerade erst dazugekommen), wartet die Nachricht ohne Benachrichtigung darauf.
         val group = m.groupId?.let { conversations.get(it) }
         if (m.groupId != null) {
+            val sender = group?.let { g -> groups.members(g.id).firstOrNull { it.memberKey == senderKey } }
             val action = GroupArrival.decide(
                 known = group != null,
                 ours = group != null && group.type == ConversationType.GROUP && repo.selfOf(group) == self,
                 banned = group != null && groups.bans(group.id).any { it.memberKey == senderKey },
-                member = group != null && groups.members(group.id).any { it.memberKey == senderKey },
+                member = sender != null,
                 version = group?.groupVersion ?: 0L,
                 main = self == myKey,
+                // MeshUp-Communitys: In Gruppen mit „nur Admins senden“ gelten Nachrichten nur von Admins (Reaktionen, Stimmen weiter).
+                announce = group?.type == ConversationType.GROUP && group.announce,
+                // Format 4: Moderatoren schreiben dort wie Admins.
+                admin = sender?.admin == true || sender?.moderator == true,
             )
             when (action) {
                 GroupArrival.Action.STORE -> Unit
@@ -1072,6 +1182,8 @@ class IncomingHandler(
         val reactions = db.reactions()
         val existing = reactions.get(m.id, senderKey)
         if (existing != null && existing.at > r.at) return
+        // Ankündigungsgruppe, eigene Nachricht: Stand entprellt an alle (data.Tallies).
+        if (Tallies.distributes(conv.announce, m.outgoing, local.isPrimary, conv.selfKey != null)) repo.tallyChanged(m.id)
         if (r.emoji.isEmpty()) {
             reactions.delete(m.id, senderKey)
             return
@@ -1109,6 +1221,43 @@ class IncomingHandler(
             val at = minOf(v.at, now)
             if (existing != null && existing.at >= at) return@withWriteTransaction
             db.polls().upsertVote(PollVoteEntity(m.id, senderKey, Polls.encodeChoices(v.choices), at))
+        }
+        // Ankündigungsgruppe, eigene Umfrage: Stand entprellt an alle (data.Tallies).
+        if (Tallies.distributes(conv.announce, m.outgoing, local.isPrimary, conv.selfKey != null)) repo.tallyChanged(m.id)
+    }
+
+    /**
+     * Stand einer Ankündigung (data.Tallies, Payload.Tally): nur vom Verfasser der Nachricht, der dort Admin bzw. Moderator ist
+     * (Moderatoren schreiben auch dort, docs/gruppen-moderatoren.md), nur in einer Gruppe
+     * mit „nur Admins senden“ und nur, wenn man selbst kein Admin ist (Admins bekommen die Reaktionen selbst, mit Namen). Ersetzt die
+     * Reaktionen bzw. Stimmen der anderen durch Platzhalter; die eigene bleibt (und zählt nicht doppelt). Ältere Stände nicht.
+     */
+    private suspend fun onTally(senderKey: String, t: Payload.Tally, self: String) {
+        if (!MESSAGE_ID.matches(t.messageId) || t.reactions.size > MAX_TALLY_EMOJI || t.votes.size > Polls.MAX_OPTIONS) return
+        val m = messages.get(t.messageId)?.takeIf { it.senderKey == senderKey } ?: messages.get("${t.messageId}~${senderKey.take(8)}") ?: return
+        if (m.deleted || m.outgoing || m.senderKey != senderKey) return
+        val conv = conversations.get(m.conversationId) ?: return
+        if (conv.type != ConversationType.GROUP || !conv.announce || t.groupId != conv.id || conv.selfKey != null || repo.selfOf(conv) != self) return
+        val members = groups.members(conv.id)
+        if (members.none { it.memberKey == senderKey && (it.admin || it.moderator) } || members.any { it.memberKey == self && it.admin }) return
+        val limit = members.size.coerceIn(1, Tallies.MAX_ROWS)
+        val now = System.currentTimeMillis()
+        db.withWriteTransaction<Unit> {
+            val reactions = db.reactions()
+            val last = maxOf(reactions.tallyAt(m.id) ?: 0L, db.polls().tallyAt(m.id) ?: 0L)
+            if (!Tallies.newer(t, last, now)) return@withWriteTransaction
+            val mine = reactions.get(m.id, self)
+            reactions.deleteOthers(m.id, self)
+            reactions.upsertAll(Tallies.reactionRows(m.id, t, mine, limit))
+            if (m.kind == MessageKind.POLL) {
+                val poll = db.polls().get(m.id)
+                // Beendet: Der Endstand (PollClose, mit Namen) gilt.
+                if (poll != null && poll.closedAt == 0L) {
+                    val own = db.polls().vote(m.id, self)
+                    db.polls().deleteOtherVotes(m.id, self)
+                    db.polls().insertVotes(Tallies.voteRows(m.id, t, own, poll.optionList().size, poll.multiple, limit))
+                }
+            }
         }
     }
 
@@ -1309,9 +1458,33 @@ class IncomingHandler(
             if (decision.conflict && existing != null) warnConflict(existing.id, senderKey, u, adopted)
             return
         }
+        applyGroupState(senderKey, u, self, own, existing, oldMembers, trust, lastBy = senderKey, signed = u)
+    }
+
+    /**
+     * Angenommenen Gruppenstand [u] von [senderKey] übernehmen (nach GroupStateRules bzw., für neue Mitglieder, nach einer
+     * Moderations-Aktion mit beigelegtem Stand – dann ist [u] der Admin-Stand [signed] samt Aufnahme). [lastBy] = Admin, von dem
+     * der geltende Stand kam; [signed] = der signierte Stand (Nachweis, GroupTrust.adminState).
+     */
+    private suspend fun applyGroupState(
+        senderKey: String,
+        u: Payload.GroupUpdate,
+        self: String,
+        own: Boolean,
+        existing: ConversationEntity?,
+        oldMembers: List<GroupMemberEntity>,
+        trust: GroupTrust,
+        lastBy: String,
+        signed: Payload.GroupUpdate,
+    ) {
+        val now = System.currentTimeMillis()
         val newMembers = u.members.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) }
         val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
         val anonymous = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        // Format 4: Moderatoren laut Stand; ältere Versionen (null) lassen sie, wie sie sind. Nie Admins, nur Mitglieder.
+        val moderators = (u.moderators?.filter { it.size == 32 }?.map { it.toHex() }?.toSet() ?: oldMembers.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet())
+            .filter { it in newMembers && it !in admins }.toSet()
+        val oldModerators = oldMembers.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet()
         // Mehrgeräte Phase 7: Stand davor, für die Uhren der Einträge, die ein anderer Admin ändert.
         val clockKeeper = ownState?.takeIf { !own && self == myKey && it.hasOthers() }
         val stateBefore = if (clockKeeper != null && existing != null && existing.groupVersion > 0) repo.groupSyncState(u.groupId) else null
@@ -1330,24 +1503,37 @@ class IncomingHandler(
             groupVersion = u.version,
             active = iAmMember,
             peerKey = null,
-            inviteSecret = if (iAmAdmin) u.invite?.takeIf { it.size == 16 }?.toHex() ?: existing?.inviteSecret else null,
+            // Admins und (Format 4) Moderatoren kennen das Einladungsgeheimnis.
+            inviteSecret = if (iAmAdmin || self in moderators) u.invite?.takeIf { it.size == 16 }?.toHex() ?: existing?.inviteSecret else null,
             avatarPath = avatarPath,
             avatarHash = avatarHash,
             bannerPath = bannerPath,
             bannerHash = bannerHash,
             // Ältere Admins kennen die Einstellung nicht (null): dann bleibt sie, wie sie ist.
             pinAdminsOnly = u.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
+            // Format 2 (MeshUp-Communitys): nur von neuen Versionen (announce gesetzt) – sonst bleibt alles, wie es ist.
+            description = if (u.announce != null) u.description?.trim()?.take(GroupStateCodec.MAX_DESCRIPTION)?.ifBlank { null } else existing?.description,
+            announce = u.announce ?: existing?.announce ?: false,
+            parentId = if (u.announce != null) communityOf(u) else existing?.parentId,
+            // Format 3: Gruppenanrufe. Ohne (ältere Version) bleibt es – nur „nur Admins senden“ neu an schaltet sie wie hier aus.
+            callsOff = eu.threedns.meshup.groups.GroupCalls.offAfter(u.calls, u.announce, existing?.callsOff, existing?.announce),
         )
-        conversations.upsert(conv)
-        groups.deleteAll(u.groupId)
-        groups.upsertAll(newMembers.map { (key, name) -> GroupMemberEntity(u.groupId, key, name, key in admins, key in anonymous) })
-        groups.deleteBans(u.groupId)
-        groups.upsertBans(
-            u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
-        )
+        // In einem Zug: Endete der Prozess zwischen Löschen und Eintragen der Mitglieder, stünde die Gruppe ohne Mitglieder da.
+        // Und die Zeile des Chats behält, was seit dem Lesen von [existing] nur hier geschah (Zähler, Entwurf, Sperre …,
+        // [withLocalStateOf]) – dazwischen lagen Signaturprüfung und das Speichern der Bilder.
+        db.withWriteTransaction {
+            conversations.upsert(conv.withLocalStateOf(conversations.get(u.groupId)))
+            groups.deleteAll(u.groupId)
+            groups.upsertAll(newMembers.map { (key, name) -> GroupMemberEntity(u.groupId, key, name, key in admins, key in anonymous, moderator = key in moderators) })
+            groups.deleteBans(u.groupId)
+            groups.upsertBans(
+                u.banned.filter { it.key.size == 32 }.map { GroupBanEntity(u.groupId, it.key.toHex(), it.name.take(ChatRepository.MAX_NAME), now) },
+            )
+        }
         // Signierte Gruppen: Gründer und Ernennungen merken (zum Signieren, sobald man selbst Admin ist); in allen Gruppen, von
-        // wem der geltende Stand kam (Widersprüche erkennen).
-        repo.saveGroupTrust(u.groupId, trust.adopt(u.groupId, u.auth, admins).copy(lastBy = senderKey))
+        // wem der geltende Stand kam (Widersprüche erkennen). Moderatoren: den signierten Stand für neue Mitglieder merken.
+        val adopted = trust.adopt(u.groupId, signed.auth, admins)
+        repo.saveGroupTrust(u.groupId, adopted.copy(lastBy = lastBy, adminState = (if (!own) repo.adminStateOf(signed) else null) ?: adopted.adminState))
         // Namen der Mitglieder kennen; anonyme bewusst nicht als Kontakt anlegen.
         newMembers.forEach { (key, name) -> if (!repo.identities.isMine(key) && key !in anonymous) repo.ensureContact(key, name) }
         // Nodes der Mitglieder laut Admin: nur, solange nichts Besseres bekannt ist (NodeHints.merge) – nie für anonyme.
@@ -1359,6 +1545,19 @@ class IncomingHandler(
         // die noch unterwegs ist, überholt es dann nicht.
         if (clockKeeper != null) {
             repo.groupSyncState(u.groupId)?.let { after -> clockKeeper.raiseItemClocks(u.groupId, GroupSync.changedItems(stateBefore, after), u.version) }
+        }
+        // MeshUp-Communitys: Nachweis merken, beigelegten Community-Stand übernehmen, ggf. der Ankündigungsgruppe beitreten.
+        if (!own && conv.parentId != null && iAmMember && signed === u) {
+            runCatching { communities?.afterGroupState(senderKey, u, self) }.onFailure { Log.w(TAG, "Community zu Gruppe ${u.groupId.take(8)} nicht übernommen", it) }
+        }
+        // Aus der Ankündigungsgruppe einer Community entfernt (MeshCommunities.removeMember): dann auch aus der Community.
+        if (!own && !iAmMember && existing?.active == true && self == myKey) {
+            runCatching { communities?.removedFrom(u.groupId) }.onFailure { Log.w(TAG, "Community nach dem Entfernen nicht aufgeräumt", it) }
+        }
+        // Sammel-Ablage: Die Admins brauchen unser Postfach (samt „shared“), um uns Ankündigungen und Stände gesammelt abzulegen –
+        // einmal je Admin, danach mit jeder Änderung (ChatRepository.shareMailboxWithAdmins). Nie unter Pseudonym.
+        if (!own && iAmMember && self == myKey) {
+            runCatching { repo.shareMailboxWithAdmins(admins) }.onFailure { Log.w(TAG, "Postfach an die Admins von ${u.groupId.take(8)}", it) }
         }
 
         val by = memberLabel(senderKey, newMembers, anonymous)
@@ -1398,6 +1597,25 @@ class IncomingHandler(
         if (existing.pinAdminsOnly != conv.pinAdminsOnly) {
             repo.addSystemMessage(u.groupId, Pins.policyText(by, conv.pinAdminsOnly), senderKey)
         }
+        if (existing.description != conv.description) {
+            val text = if (conv.description != null) R.string.data_sys_group_description else R.string.data_sys_group_description_removed
+            repo.addSystemMessage(u.groupId, Strings.get(text, by), senderKey)
+        }
+        if (existing.announce != conv.announce) {
+            repo.addSystemMessage(u.groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on else R.string.data_sys_group_announce_off, by), senderKey)
+        }
+        if (existing.callsOff != conv.callsOff) {
+            repo.addSystemMessage(u.groupId, Strings.get(if (conv.callsOff) R.string.data_sys_group_calls_off else R.string.data_sys_group_calls_on, by), senderKey)
+        }
+        // Format 4: Moderatoren ernannt bzw. abgesetzt (nicht, wer die Gruppe verlassen hat oder Admin wurde).
+        for (key in (moderators - oldModerators)) {
+            val text = if (key == self) Strings.get(R.string.data_sys_moderator_on_me, by) else Strings.get(R.string.data_sys_moderator_on, by, memberLabel(key, newMembers, anonymous))
+            repo.addSystemMessage(u.groupId, text, senderKey)
+        }
+        for (key in (oldModerators - moderators).filter { it in newMembers && it !in admins }) {
+            val text = if (key == self) Strings.get(R.string.data_sys_moderator_off_me, by) else Strings.get(R.string.data_sys_moderator_off, by, memberLabel(key, newMembers, anonymous))
+            repo.addSystemMessage(u.groupId, text, senderKey)
+        }
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
         if (added.isNotEmpty()) {
@@ -1414,6 +1632,228 @@ class IncomingHandler(
         catchUpNewMembers(u.groupId, joinedNow, u.version)
         // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
         notifyAdopted(u.groupId, self)
+    }
+
+    /**
+     * Moderations-Aktion (docs/gruppen-moderatoren.md, groups.GroupModRules): Ein Moderator entfernt, sperrt, entsperrt bzw. nimmt
+     * normale Mitglieder auf. Kennt dieses Gerät die Gruppe, prüft es gegen den eigenen Stand und übernimmt nur Mitglieder und
+     * Sperren. Neu Aufgenommene kennen sie nicht: Sie brauchen den beigelegten, admin-signierten Stand (Kette bis zum Gründer),
+     * der den Moderator nennt – und wie bei Admins die Erlaubnis, aufgenommen zu werden (Kontakt bzw. Einstellung) oder den Link
+     * genau dieses Moderators.
+     */
+    private suspend fun onGroupModeration(senderKey: String, m: Payload.GroupModeration, self: String) {
+        if (!GroupStateCodec.isSignedId(m.groupId)) return
+        val existing = conversations.get(m.groupId)
+        if (existing != null && (existing.type != ConversationType.GROUP || repo.selfOf(existing) != self)) return
+        val now = System.currentTimeMillis()
+        // Früher Mitglied (entfernt bzw. gegangen – die Gruppe steht hier noch, nur inaktiv) und jetzt wieder aufgenommen: Der
+        // eigene Stand ist dann veraltet (der Aufnehmende wurde vielleicht erst danach Moderator). Liegt ein neuerer Stand eines
+        // Admins bei, gilt der – geprüft wie bei einem Neuen. Ein beigelegter Stand, der nicht neuer ist, sagt dagegen nichts.
+        val rejoin = existing != null && existing.groupVersion > 0 && !existing.active &&
+            m.state?.let { it.groupId == m.groupId && it.version > existing.groupVersion } == true &&
+            m.add.any { it.key.size == 32 && it.key.toHex() == self }
+        if (existing != null && existing.groupVersion > 0 && !rejoin) {
+            val members = groups.members(m.groupId)
+            val bans = groups.bans(m.groupId)
+            val known = GroupModRules.Known(
+                version = existing.groupVersion,
+                members = members.map { it.memberKey }.toSet(),
+                admins = members.filter { it.admin }.map { it.memberKey }.toSet(),
+                moderators = members.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet(),
+                banned = bans.map { it.memberKey }.toSet(),
+            )
+            when (val d = GroupModRules.decide(m, senderKey, known, now, repo::isRevokedDevice)) {
+                is GroupModRules.Decision.Reject -> {
+                    if (d.suspicious) Log.w(TAG, "Moderation in ${m.groupId.take(8)} von ${senderKey.take(8)} abgelehnt: ${d.reason}")
+                    else Log.i(TAG, "Moderation in ${m.groupId.take(8)} von ${senderKey.take(8)} nicht übernommen: ${d.reason}")
+                }
+                is GroupModRules.Decision.Accept -> applyModeration(existing, members, bans, d.changes, m, senderKey, self)
+            }
+            return
+        }
+        // Neu aufgenommen: nur mit Admin-Stand und nur, wenn ich dabei bin.
+        val base = m.state?.takeIf { it.groupId == m.groupId } ?: run {
+            Log.i(TAG, "Moderation in unbekannter Gruppe ${m.groupId.take(8)} ohne Stand – wirkt, sobald ein Admin den Stand setzt")
+            return
+        }
+        if (m.add.none { it.key.size == 32 && it.key.toHex() == self }) return
+        val placeholder = existing != null && existing.groupVersion <= 0
+        val viaLink = placeholder && existing?.peerKey == senderKey
+        if (existing != null && !placeholder && !rejoin) return
+        if (!viaLink && (placeholder || !mayAddToGroup(senderKey))) {
+            Log.i(TAG, "Aufnahme in ${m.groupId.take(8)} durch ${senderKey.take(8)} nicht erlaubt")
+            return
+        }
+        val check = GroupAuth.verify(base, chain = true, isRevokedDevice = repo::isRevokedDevice)
+        if (check !is GroupAuth.Check.Valid) {
+            Log.w(TAG, "Aufnahme in ${m.groupId.take(8)}: beigelegter Stand ungültig (${(check as GroupAuth.Check.Invalid).reason})")
+            return
+        }
+        val d = GroupModRules.decide(m, senderKey, GroupModRules.Known.of(base), now, repo::isRevokedDevice)
+        if (d !is GroupModRules.Decision.Accept) {
+            Log.w(TAG, "Aufnahme in ${m.groupId.take(8)} abgelehnt: ${(d as GroupModRules.Decision.Reject).reason}")
+            return
+        }
+        val merged = GroupModRules.applied(base, d.changes, m.version).copy(invite = null)
+        val trust = repo.groupTrust(m.groupId) ?: GroupTrust()
+        applyGroupState(senderKey, merged, self, own = false, existing, groups.members(m.groupId), trust, lastBy = check.by, signed = base)
+        askAdmission(m, base, self)
+    }
+
+    /**
+     * Nach der Aufnahme durch einen Moderator: merken, wer aufgenommen hat (GroupTrust.admittedBy – übersteht Neustarts), und
+     * bei den Admins aus dem beigelegten Stand [base] nachfragen ([sendAdmissionAsk]).
+     */
+    private suspend fun askAdmission(m: Payload.GroupModeration, base: Payload.GroupUpdate, self: String) {
+        val conv = conversations.get(m.groupId)?.takeIf { it.active && it.groupVersion == m.version } ?: return
+        val by = m.by.toHex()
+        val trust = repo.groupTrust(m.groupId) ?: GroupTrust()
+        repo.saveGroupTrust(m.groupId, trust.copy(admittedBy = by, admittedVersion = m.version))
+        sendAdmissionAsk(conv, by, base.admins.filter { it.size == 32 }.map { it.toHex() }, self)
+    }
+
+    /**
+     * Rückfrage an die Admins ([Payload.JoinRequest.via], groups.GroupModRules.confirm): Der beigelegte Stand ist gültig
+     * signiert, kann aber alt sein – ein längst abgesetzter Moderator legte sonst einen vor, in dem er es noch ist. Antwort:
+     * der geltende Stand, eine Absage ([onAdmissionDenied]) oder nichts (ältere Version): dann bleibt es bei der Aufnahme, und
+     * [reaskAdmissions] fragt später noch einmal. Umschläge leben 14 Tage – ein Admin, der gerade nicht da ist, antwortet,
+     * sobald er wieder da ist.
+     */
+    private suspend fun sendAdmissionAsk(conv: ConversationEntity, by: String, adminKeys: List<String>, self: String) {
+        val sender = repo.identities.keyPair(conv.selfKey) ?: return
+        val admins = adminKeys.filter { it != by && it != self }.distinct().take(MAX_ADMISSION_ASKS)
+        if (admins.isEmpty()) return
+        val request = Payload.JoinRequest(conv.id, ByteArray(0), "", anonymous = conv.selfKey != null, via = by.hexToBytes())
+        admins.forEach { admin ->
+            runCatching { outbox.announce(outbox.seal(admin, request, sender = sender)) }
+                .onFailure { Log.w(TAG, "Rückfrage zur Aufnahme in ${conv.id.take(8)} an ${admin.take(8)} nicht gesendet", it) }
+        }
+        Log.i(TAG, "Aufnahme in ${conv.id.take(8)} durch ${by.take(8)}: Rückfrage an ${admins.size} Admin(s)")
+    }
+
+    /** Version des zuletzt angenommenen, von einem Admin signierten Stands (GroupTrust.adminState); null = keiner. */
+    private fun adminStateVersion(trust: GroupTrust): Long? =
+        trust.adminState?.let { runCatching { Codec.decodePayload(it) as? Payload.GroupUpdate }.getOrNull() }?.version
+
+    /**
+     * Aufnahmen durch einen Moderator, die noch kein Admin bestätigt hat, erneut nachfragen (einmal am Tag, AppContainer): Ein
+     * Admin mit älterer App-Version beantwortet die Rückfrage nicht – nach seinem Update schon. Erledigt ist es, sobald ein
+     * Stand eines Admins ankam (dann nennt er einen oder nicht) oder die Gruppe hier nicht mehr läuft.
+     */
+    suspend fun reaskAdmissions() {
+        for (id in groups.trustIds()) {
+            val trust = repo.groupTrust(id) ?: continue
+            val by = trust.admittedBy ?: continue
+            val conv = conversations.get(id)
+            if (conv == null || conv.type != ConversationType.GROUP || !conv.active || !trust.admissionOpen(adminStateVersion(trust))) {
+                // Bestätigt, beendet oder weg: nicht mehr nachfragen.
+                repo.saveGroupTrust(id, trust.copy(admittedBy = null, admittedVersion = 0))
+                continue
+            }
+            sendAdmissionAsk(conv, by, groups.members(id).filter { it.admin }.map { it.memberKey }, repo.selfOf(conv))
+        }
+    }
+
+    /**
+     * Absage eines Admins auf die Rückfrage: Der Aufnehmende ist bei ihm kein Moderator. Zählt nur, solange die Aufnahme
+     * unbestätigt ist (GroupTrust.admissionOpen – kam inzwischen ein Stand eines Admins, hat der entschieden), und nur von
+     * jemandem, der hier Admin der Gruppe ist. Dann ist man nicht (mehr) dabei – die Gruppe bleibt mit einem Hinweis stehen.
+     */
+    private suspend fun onAdmissionDenied(senderKey: String, conv: ConversationEntity) {
+        if (!conv.active) return
+        val trust = repo.groupTrust(conv.id) ?: return
+        if (!trust.admissionOpen(adminStateVersion(trust))) return
+        if (groups.members(conv.id).none { it.memberKey == senderKey && it.admin }) return
+        repo.saveGroupTrust(conv.id, trust.copy(admittedBy = null, admittedVersion = 0))
+        db.withWriteTransaction { conversations.get(conv.id)?.let { conversations.upsert(it.copy(active = false, inviteSecret = null)) } }
+        val text = Strings.get(R.string.data_sys_admission_not_confirmed)
+        repo.addSystemMessage(conv.id, text, senderKey)
+        notifier.notifyConversation(conv.id, force = true, fallbackText = text)
+        Log.w(TAG, "Aufnahme in ${conv.id.take(8)} von Admin ${senderKey.take(8)} nicht bestätigt – Gruppe hier beendet")
+    }
+
+    /**
+     * Angenommene Moderations-Aktion [m] mit den Änderungen [c] hier übernehmen: Mitglieder und Sperren, Version, Hinweise
+     * („Mara hat Tom entfernt“). Selbst entfernt: nicht mehr Mitglied (bei der Ankündigungsgruppe einer Community auch aus der
+     * Community). Als Admin (Hauptgerät) danach gedrosselt einen neuen signierten Stand – nur, falls bis dahin keiner kam.
+     */
+    private suspend fun applyModeration(
+        conv: ConversationEntity,
+        members: List<GroupMemberEntity>,
+        bans: List<GroupBanEntity>,
+        c: GroupModRules.Changes,
+        m: Payload.GroupModeration,
+        senderKey: String,
+        self: String,
+    ) {
+        val now = System.currentTimeMillis()
+        val removedMe = self in c.removed
+        val addedMe = self in c.added
+        val moderatorHere = members.any { it.memberKey == self && it.moderator && !it.admin }
+        db.withWriteTransaction {
+            c.removed.forEach { groups.delete(conv.id, it) }
+            if (c.banned.isNotEmpty()) groups.upsertBans(c.banned.map { (k, n) -> GroupBanEntity(conv.id, k, n, now) })
+            c.unbanned.forEach { groups.deleteBan(conv.id, it) }
+            if (c.added.isNotEmpty()) {
+                groups.upsertAll(c.added.map { (k, a) -> GroupMemberEntity(conv.id, k, a.name.take(ChatRepository.MAX_NAME), false, anonymous = k in c.anonymous) })
+            }
+            conversations.upsert(
+                conv.copy(
+                    groupVersion = m.version,
+                    // Wieder aufgenommen (nach Entfernen bzw. Verlassen kennt dieses Gerät die Gruppe noch, nur inaktiv): wieder
+                    // dabei – wie nach dem Stand eines Admins, der einen wieder nennt.
+                    active = !removedMe && (conv.active || addedMe),
+                    inviteSecret = if (removedMe) null else if (moderatorHere) m.invite?.takeIf { it.size == 16 }?.toHex() ?: conv.inviteSecret else conv.inviteSecret,
+                    // Was seit dem Lesen der Zeile nur hier geschah (Zähler, Entwurf …), bleibt – dazwischen lag die Signaturprüfung.
+                ).withLocalStateOf(conversations.get(conv.id)),
+            )
+        }
+        val names = members.associate { it.memberKey to it.name } + c.added.mapValues { it.value.name } + bans.associate { it.memberKey to it.name }
+        val anonymous = members.filter { it.anonymous }.map { it.memberKey }.toSet() + c.anonymous
+        val by = memberLabel(senderKey, names, anonymous)
+        suspend fun label(k: String) = if (k == self) Strings.get(R.string.data_you_object) else names[k]?.ifBlank { null }?.let { if (k in anonymous) anonymousLabel(it) else contacts.get(k)?.displayName() ?: it } ?: repo.displayName(k)
+        val removedOnly = c.removed - c.banned.keys
+        if (removedOnly.isNotEmpty()) repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_members_removed, by, removedOnly.map { label(it) }.joinToString()), senderKey)
+        val bannedMembers = c.banned.keys.filter { it in c.removed }
+        if (bannedMembers.isNotEmpty()) repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_members_removed_banned, by, bannedMembers.map { label(it) }.joinToString()), senderKey)
+        val bannedOthers = c.banned.keys - c.removed
+        if (bannedOthers.isNotEmpty()) repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_members_banned, by, bannedOthers.map { label(it) }.joinToString()), senderKey)
+        c.unbanned.forEach { repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_unbanned, by, label(it)), senderKey) }
+        if (c.added.isNotEmpty()) repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_members_added, by, c.added.keys.map { label(it) }.joinToString()), senderKey)
+        // Neue Mitglieder kennen und erreichen (Nodes laut Moderator, nie für anonyme).
+        c.added.forEach { (k, a) ->
+            if (repo.identities.isMine(k) || k in c.anonymous) return@forEach
+            repo.ensureContact(k, a.name.take(ChatRepository.MAX_NAME))
+            if (a.nodes.isNotEmpty()) repo.peerNodes.learn(k, a.nodes, NodeHints.SOURCE_GROUP, now = now)
+        }
+        if (removedMe && self == myKey) {
+            runCatching { communities?.removedFrom(conv.id) }.onFailure { Log.w(TAG, "Community nach dem Entfernen nicht aufgeräumt", it) }
+        }
+        catchUpNewMembers(conv.id, c.added.keys.filter { !repo.identities.isMine(it) }, m.version)
+        notifyAdopted(conv.id, self)
+        // Admin (Hauptgerät der Hauptidentität): Ergebnis als neuen signierten Stand nachziehen – zufällig verzögert, damit nicht
+        // alle Admins zugleich senden; kam bis dahin ein neuerer Stand, entfällt es.
+        val s = scope
+        if (s != null && self == myKey && conv.selfKey == null && local.isPrimary && members.any { it.memberKey == self && it.admin }) {
+            val delayMs = MODERATION_REPUBLISH_MIN_MS + kotlin.random.Random.nextLong(MODERATION_REPUBLISH_SPREAD_MS)
+            s.launch {
+                kotlinx.coroutines.delay(delayMs)
+                runCatching { repo.republishModerated(conv.id, m.version, c.removed, c.added.keys, renewInvite = c.banned.isNotEmpty()) }
+                    .onFailure { Log.w(TAG, "Stand nach Moderation in ${conv.id.take(8)} nicht nachgezogen", it) }
+            }
+        }
+    }
+
+    /**
+     * Community laut Stand [u] (Format 2): nur in Gruppen mit signierter ID – dort hat GroupAuth die zweite Signatur geprüft. Ist
+     * sie hier aufgelöst (docs/communities-meshup.md „Löschen“), gehört die Gruppe zu keiner mehr – nur die beendete
+     * Ankündigungsgruppe behält sie (für den Hinweis im Chat).
+     */
+    private suspend fun communityOf(u: Payload.GroupUpdate): String? {
+        val id = u.communityId?.takeIf { GroupStateCodec.isSignedId(u.groupId) && CommunityCodec.isValidId(it) && it != u.groupId } ?: return null
+        val c = conversations.get(id)
+        if (c != null && c.type == ConversationType.COMMUNITY && !c.active && communities?.announcementOf(id) != u.groupId) return null
+        return id
     }
 
     /**
@@ -1463,6 +1903,15 @@ class IncomingHandler(
             repo.addSystemMessage(groupId, Strings.get(if (conv.avatarHash != null) R.string.data_sys_group_icon_changed_you else R.string.data_sys_group_icon_removed_you))
         }
         if (existing.pinAdminsOnly != conv.pinAdminsOnly) repo.addSystemMessage(groupId, Pins.policyText(null, conv.pinAdminsOnly))
+        if (existing.description != conv.description) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.description != null) R.string.data_sys_group_description_you else R.string.data_sys_group_description_removed_you))
+        }
+        if (existing.announce != conv.announce) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.announce) R.string.data_sys_group_announce_on_you else R.string.data_sys_group_announce_off_you))
+        }
+        if (existing.callsOff != conv.callsOff) {
+            repo.addSystemMessage(groupId, Strings.get(if (conv.callsOff) R.string.data_sys_group_calls_off_you else R.string.data_sys_group_calls_on_you))
+        }
         val oldKeys = oldMembers.map { it.memberKey }.toSet()
         val added = newMembers.keys - oldKeys
         val removed = oldKeys - newMembers.keys
@@ -1496,13 +1945,15 @@ class IncomingHandler(
 
     private suspend fun onGroupLeave(senderKey: String, l: Payload.GroupLeave, self: String) {
         if (!GroupInvite.isValidGroupId(l.groupId)) return
-        groupFor(l.groupId, self) ?: return
+        val conv = groupFor(l.groupId, self) ?: return
         val members = groups.members(l.groupId)
         val leaving = members.firstOrNull { it.memberKey == senderKey } ?: return
         groups.delete(l.groupId, senderKey)
         val rest = members.filter { it.memberKey != senderKey }
-        // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin.
-        if (rest.isNotEmpty() && rest.none { it.admin }) groups.upsertAll(rest.map { it.copy(admin = true) })
+        // Ohne Admin wird die Gruppe sonst unveränderlich: dann sind alle Admin – nur nicht, wo nur Admins senden (Ankündigungen):
+        // Dort dürften sonst alle schreiben; der letzte Admin ernennt vor dem Gehen selbst einen Nachfolger (MeshCommunities.leave).
+        if (rest.isNotEmpty() && rest.none { it.admin } && !conv.announce) groups.upsertAll(rest.map { it.copy(admin = true) })
+        if (leaving.admin && self == myKey) communities?.memberLeft(l.groupId, senderKey)
         val name = if (leaving.anonymous) anonymousLabel(leaving.name) else repo.displayName(senderKey)
         repo.addSystemMessage(l.groupId, Strings.get(R.string.data_sys_member_left, name), senderKey)
     }
@@ -1529,7 +1980,7 @@ class IncomingHandler(
     ) {
         if (!GroupInvite.isValidGroupId(r.groupId)) return
         val conv = groupFor(r.groupId, self) ?: return
-        if (!conv.active || !repo.isAdmin(conv.id)) return
+        if (!conv.active || !repo.canModerate(conv.id)) return
         if (self == myKey) {
             // Alter der Anfrage aus dem Umschlag (Beitrittsanfragen leben wie jeder Umschlag 14 Tage).
             val age = arrival?.expiresAt?.takeIf { it > 0 }?.let { System.currentTimeMillis() - (it - eu.threedns.meshup.mesh.MeshEngine.ENVELOPE_TTL_MS) } ?: 0
@@ -1558,18 +2009,42 @@ class IncomingHandler(
 
     private suspend fun decideJoin(senderKey: String, r: Payload.JoinRequest, self: String, features: Int, afterWait: Boolean) {
         val conv = groupFor(r.groupId, self)?.takeIf { it.active } ?: return
-        if (!repo.isAdmin(conv.id)) return
+        val admin = repo.isAdmin(conv.id)
+        // Rückfrage eines von einem Moderator Aufgenommenen ([askAdmission] bei ihm): keine Beitrittsanfrage – nur Admins antworten.
+        val askedVia = r.via
+        if (askedVia != null && r.secret.isEmpty() && r.community == null) {
+            if (admin && askedVia.size == 32) confirmAdmission(conv, senderKey, askedVia.toHex())
+            return
+        }
+        // Moderatoren (Format 4) nehmen Anfragen über ihren Link an – als Moderations-Aktion; den Weg über die Community nicht.
+        if (!admin && (!repo.isModerator(conv.id) || r.secret.isEmpty())) return
         val members = groups.members(conv.id)
         val isMember = members.any { it.memberKey == senderKey }
         if (afterWait && GroupSync.alreadyDecided(isMember, rejectedAt[senderKey], System.currentTimeMillis())) {
             Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} hat ein anderes eigenes Gerät schon entschieden")
             return
         }
-        val secret = conv.inviteSecret?.hexToBytes() ?: return
-        if (!Crypto.constantTimeEquals(secret, r.secret)) {
-            Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
-            reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
-            return
+        if (r.secret.isEmpty() && r.community != null && self == myKey) {
+            // MeshUp-Communitys: ohne Link, mit Nachweis der Mitgliedschaft in einer anderen Gruppe der Community.
+            val check = communities?.checkJoin(conv, senderKey, r) ?: return
+            if (check is CommunityRules.Join.Reject) {
+                Log.i(TAG, "Beitrittsanfrage über die Community für ${conv.id.take(8)} von ${senderKey.take(8)} abgelehnt: ${check.why}")
+                if (!check.silent && !isMember) reject(conv, senderKey, check.reason)
+                if (!isMember) return
+            }
+        } else {
+            val secret = conv.inviteSecret?.hexToBytes()
+            val linkOk = secret != null && Crypto.constantTimeEquals(secret, r.secret)
+            // Angenommene Einladung in eine Community (data.CommunityInvites): gilt, solange sie hier offen ist – auch nach
+            // „Link zurücksetzen“.
+            val invited = !linkOk && self == myKey && !r.anonymous && invites?.admits(conv.id, senderKey, r.invite) == true
+            if (!linkOk && !invited) {
+                if (secret == null) return
+                Log.i(TAG, "Beitrittsanfrage mit ungültigem Link für ${conv.id}")
+                reject(conv, senderKey, Payload.JoinRejected.INVALID_LINK)
+                return
+            }
+            if (invited) Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} mit offener Einladung")
         }
         if (groups.bans(conv.id).any { it.memberKey == senderKey }) {
             Log.i(TAG, "Gesperrter Schlüssel ${senderKey.take(8)} wollte ${conv.id} beitreten")
@@ -1580,15 +2055,33 @@ class IncomingHandler(
             // Schon aufgenommen – auch von einem anderen eigenen Gerät: kein zweites Aufnehmen, kein Hinweis, nur ihm den
             // aktuellen Stand (etwa nach einer Neuinstallation).
             Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)}: schon Mitglied von ${conv.id.take(8)} – nur der Stand an ihn")
-            repo.sendGroupStateTo(conv.id, senderKey)
+            if (admin) repo.sendGroupStateTo(conv.id, senderKey)
+            return
+        }
+        // Ankündigungsgruppe einer Community: höchstens CommunityRules.MAX_MEMBERS (Fan-out je Ankündigung).
+        if (communities?.announcementFull(conv.id) == true) {
+            Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)}: Ankündigungsgruppe ${conv.id.take(8)} ist voll")
+            reject(conv, senderKey, Payload.JoinRejected.FULL)
             return
         }
         val name = r.name.trim().take(ChatRepository.MAX_NAME).ifBlank { Strings.get(R.string.data_anonymous) }
+        if (!admin) {
+            val ok = repo.acceptJoinAsModerator(conv.id, senderKey, name, r.anonymous)
+            Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} als Moderator ${if (ok) "angenommen" else "nicht angenommen (kein Admin-Stand)"}")
+            if (ok && !r.anonymous && self == myKey) learnFeatures(senderKey, features)
+            if (ok) notifyAdopted(conv.id, self)
+            return
+        }
         val before = repo.groupSyncState(conv.id)
-        groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
-        conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)))
+        // In einem Zug, und mit dem, was seit dem Lesen der Zeile nur hier geschah (dazwischen lag die Prüfung des Nachweises,
+        // [withLocalStateOf]).
+        db.withWriteTransaction {
+            groups.upsertAll(listOf(GroupMemberEntity(conv.id, senderKey, name, admin = false, anonymous = r.anonymous)))
+            conversations.upsert(conv.copy(groupVersion = maxOf(System.currentTimeMillis(), conv.groupVersion + 1)).withLocalStateOf(conversations.get(conv.id)))
+        }
         val label = if (r.anonymous) anonymousLabel(name) else contacts.get(senderKey)?.displayName() ?: name
-        repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_member_joined_link, label), senderKey)
+        val via = if (r.secret.isEmpty() && r.community != null) R.string.data_sys_member_joined_community else R.string.data_sys_member_joined_link
+        repo.addSystemMessage(conv.id, Strings.get(via, label), senderKey)
         // Mehrgeräte: Was der Umschlag über den Anfragenden verriet, gleich merken – ein Zweitgerät erreicht neuere Versionen
         // dann direkt statt über das Hauptgerät.
         if (!r.anonymous && self == myKey) {
@@ -1597,12 +2090,34 @@ class IncomingHandler(
         }
         repo.broadcastGroup(conv.id, imagesFor = listOf(senderKey), before = before, touch = true, joined = listOf(senderKey))
         Log.i(TAG, "Beitrittsanfrage von ${senderKey.take(8)} für ${conv.id.take(8)} angenommen")
+        // Eingeladen und jetzt drin: „Eingeladen“ in der Mitgliederliste ist erledigt.
+        if (self == myKey && !r.anonymous) runCatching { invites?.memberJoined(conv.id, senderKey) }
         // Schrieb der Neue schon (etwa an ein anderes eigenes Gerät, das ihn zuerst aufnahm): jetzt übernehmen.
         notifyAdopted(conv.id, self)
     }
 
     /** Höchstens eine Absage je Person und Stunde — sonst ließe sich der Admin als Spam-Schleuder nutzen. */
     private val rejectedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Als Admin auf die Rückfrage eines von [via] Aufgenommenen antworten (groups.GroupModRules.confirm). */
+    private suspend fun confirmAdmission(conv: ConversationEntity, requester: String, via: String) {
+        val members = groups.members(conv.id)
+        val known = GroupModRules.Known(
+            version = conv.groupVersion,
+            members = members.map { it.memberKey }.toSet(),
+            admins = members.filter { it.admin }.map { it.memberKey }.toSet(),
+            moderators = members.filter { it.moderator && !it.admin }.map { it.memberKey }.toSet(),
+            banned = groups.bans(conv.id).map { it.memberKey }.toSet(),
+        )
+        when (GroupModRules.confirm(known, requester, via)) {
+            GroupModRules.Confirm.STATE -> repo.sendGroupStateTo(conv.id, requester)
+            GroupModRules.Confirm.DENY -> {
+                Log.w(TAG, "Rückfrage von ${requester.take(8)} zu ${conv.id.take(8)}: ${via.take(8)} ist hier kein Moderator – Absage")
+                reject(conv, requester, Payload.JoinRejected.NOT_CONFIRMED)
+            }
+            GroupModRules.Confirm.WAIT -> Log.i(TAG, "Rückfrage von ${requester.take(8)} zu ${conv.id.take(8)}: Aufnahme durch ${via.take(8)} noch nicht hier")
+        }
+    }
 
     private suspend fun reject(conv: ConversationEntity, requester: String, reason: Int) {
         val now = System.currentTimeMillis()
@@ -1630,15 +2145,25 @@ class IncomingHandler(
         if (existing != null && (existing.type != ConversationType.GROUP || existing.selfKey != null)) return
         val admins = u.admins.filter { it.size == 32 }.map { it.toHex() }.toSet()
         val anonymousKeys = u.anonymous.filter { it.size == 32 }.map { it.toHex() }.toSet()
+        // Format 4: Moderatoren; von einer älteren eigenen Version (null) bleiben sie, wie sie sind.
+        val moderatorKeys = u.moderators?.filter { it.size == 32 }?.map { it.toHex() }?.toSet()
+            ?: groups.members(u.groupId).filter { it.moderator && !it.admin }.map { it.memberKey }.toSet()
+        val format2 = u.announce != null
         val remote = GroupSync.State(
             name = u.name.take(ChatRepository.MAX_NAME),
             avatarHash = u.avatarHash?.toHex(),
             bannerHash = u.bannerHash?.toHex(),
             pinAdminsOnly = u.pinAdminsOnly,
             invite = u.invite?.takeIf { it.size == 16 }?.toHex(),
+            // Format 2; von einer älteren eigenen Version (announce null) bleibt es hier, wie es ist.
+            description = if (format2) u.description?.take(GroupStateCodec.MAX_DESCRIPTION) else existing?.description,
+            announce = u.announce ?: existing?.announce,
+            communityId = if (format2) communityOf(u) else existing?.parentId,
+            // Format 3; von einer älteren eigenen Version (calls null) bleibt es hier, wie es ist.
+            calls = u.calls ?: existing?.let { !it.callsOff },
             members = u.members.filter { it.key.size == 32 }.associate {
                 val key = it.key.toHex()
-                key to GroupSync.Member(it.name.take(ChatRepository.MAX_NAME), key in admins, key in anonymousKeys)
+                key to GroupSync.Member(it.name.take(ChatRepository.MAX_NAME), key in admins, key in anonymousKeys, moderator = key in moderatorKeys && key !in admins)
             },
             bans = u.banned.filter { it.key.size == 32 }.associate { it.key.toHex() to it.name.take(ChatRepository.MAX_NAME) },
         )
@@ -1658,18 +2183,27 @@ class IncomingHandler(
             groupVersion = version,
             active = myKey in m.members,
             peerKey = null,
-            inviteSecret = if (m.members[myKey]?.admin == true) m.invite ?: existing?.inviteSecret else null,
+            inviteSecret = if (m.members[myKey]?.let { it.admin || it.moderator } == true) m.invite ?: existing?.inviteSecret else null,
             avatarPath = avatarPath,
             avatarHash = avatarHash,
             bannerPath = bannerPath,
             bannerHash = bannerHash,
             pinAdminsOnly = m.pinAdminsOnly ?: existing?.pinAdminsOnly ?: false,
+            description = m.description?.ifBlank { null },
+            announce = m.announce ?: existing?.announce ?: false,
+            parentId = m.communityId,
+            callsOff = eu.threedns.meshup.groups.GroupCalls.offAfterSync(m.calls, m.announce, existing?.callsOff),
         )
-        conversations.upsert(conv)
-        groups.deleteAll(u.groupId)
-        groups.upsertAll(m.members.map { (key, member) -> GroupMemberEntity(u.groupId, key, member.name, member.admin, member.anonymous) })
-        groups.deleteBans(u.groupId)
-        groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
+        // In einem Zug (wie applyGroupState): Endete der Prozess zwischen Löschen und Eintragen, stünde die Gruppe ohne Mitglieder
+        // da. Und die Zeile des Chats behält, was seit dem Lesen von [existing] nur hier geschah ([withLocalStateOf]) – dazwischen
+        // lag das Speichern der Bilder.
+        db.withWriteTransaction {
+            conversations.upsert(conv.withLocalStateOf(conversations.get(u.groupId)))
+            groups.deleteAll(u.groupId)
+            groups.upsertAll(m.members.map { (key, member) -> GroupMemberEntity(u.groupId, key, member.name, member.admin, member.anonymous, moderator = member.moderator && !member.admin) })
+            groups.deleteBans(u.groupId)
+            groups.upsertBans(m.bans.map { (key, name) -> GroupBanEntity(u.groupId, key, name, now) })
+        }
         ownState?.setItemClocks(u.groupId, merge.clocks)
         // Signierte Gruppen: Gründer, Zufall und Ernennungen vom eigenen Gerät (ohne Signatur – es ist das eigene Konto).
         val trust = (repo.groupTrust(u.groupId) ?: GroupTrust()).adopt(u.groupId, u.auth, m.members.filterValues { it.admin }.keys)
@@ -1690,7 +2224,8 @@ class IncomingHandler(
             Log.i(TAG, "Gruppe ${u.groupId.take(8)} von einem anderen eigenen Gerät: ${merge.changed.size} Einträge${if (merge.keptLocal.isNotEmpty()) ", ${merge.keptLocal.size} von hier behalten" else ""}")
         }
         if (GroupSync.needsRebroadcast(local.isPrimary, m, here, localVersion, remote, u.version)) {
-            conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)))
+            // Mit dem, was inzwischen nur hier geschah (die Hinweise oben sind schon die letzte Nachricht des Chats).
+            db.withWriteTransaction { conversations.upsert(conv.copy(groupVersion = maxOf(now, version + 1)).withLocalStateOf(conversations.get(u.groupId))) }
             Log.i(TAG, "Gruppe ${u.groupId.take(8)}: gleichzeitige Admin-Aktionen zusammengeführt – das Hauptgerät schickt den Stand neu")
             repo.broadcastGroup(u.groupId)
         }
@@ -1704,25 +2239,49 @@ class IncomingHandler(
     private suspend fun onJoinRejected(senderKey: String, r: Payload.JoinRejected, self: String) {
         if (!GroupInvite.isValidGroupId(r.groupId)) return
         val conv = groupFor(r.groupId, self) ?: return
+        if (r.reason == Payload.JoinRejected.NOT_CONFIRMED) {
+            onAdmissionDenied(senderKey, conv)
+            return
+        }
         // Nur gültig, solange wir auf Aufnahme warten — und nur vom Admin aus dem Link.
         if (conv.active || conv.groupVersion != 0L) return
         if (conv.peerKey != null && conv.peerKey != senderKey) return
         val text = Strings.get(
             when (r.reason) {
                 Payload.JoinRejected.BANNED -> R.string.data_sys_join_rejected_banned
+                Payload.JoinRejected.FULL -> R.string.data_sys_join_rejected_full
+                Payload.JoinRejected.NOT_IN_COMMUNITY -> R.string.data_sys_join_rejected_community
                 else -> R.string.data_sys_join_rejected_invalid_link
             },
         )
         conversations.upsert(conv.copy(groupVersion = -1))
         repo.addSystemMessage(conv.id, text, senderKey)
         notifier.notifyConversation(conv.id, force = true, fallbackText = text)
+        // Aus einer angenommenen Einladung: die Karte „Beitritt angefragt“ ist weg.
+        if (self == myKey) runCatching { invites?.joinRejected(conv.id) }
     }
 
     private suspend fun onDelete(senderKey: String, d: Payload.Delete) {
         val ids = d.ids.take(200)
         val known = messages.getMany(ids).associateBy { it.id }
         val missing = ids.filter { it !in known }
-        val deleted = ids.mapNotNull { known[it] }.filter { it.senderKey == senderKey && !it.outgoing }
+        val own = ids.mapNotNull { known[it] }.filter { it.senderKey == senderKey && !it.outgoing }
+        // Moderation (docs/gruppen-moderatoren.md): Admins löschen in MeshUp-Gruppen jede fremde Nachricht für alle, Moderatoren
+        // die normaler Mitglieder (und eigene) – geprüft gegen den eigenen Stand. Ältere Versionen nehmen nur eigene an.
+        val moderated = ids.mapNotNull { known[it] }.filter { it.senderKey != senderKey && it.kind != MessageKind.SYSTEM && !it.deleted }
+            .groupBy { it.conversationId }
+            .flatMap { (convId, list) ->
+                val conv = conversations.get(convId)?.takeIf { it.type == ConversationType.GROUP && it.active } ?: return@flatMap emptyList()
+                val members = groups.members(convId)
+                val deleter = members.firstOrNull { it.memberKey == senderKey } ?: return@flatMap emptyList()
+                val privileged = members.filter { it.admin || it.moderator }.map { it.memberKey }.toSet()
+                val mine = repo.selfOf(conv)
+                list.filter { msg ->
+                    val author = if (msg.outgoing) mine else msg.senderKey
+                    deleter.admin || (deleter.moderator && GroupStateCodec.isSignedId(convId) && author !in privileged)
+                }
+            }
+        val deleted = own + moderated
         // Mit dem ganzen Inhalt: Foto bzw. Sprachnachricht, Vorschau- und Linkbild, die Datei samt laufender Übertragung.
         repo.applyDeletedByOthers(deleted)
         // Benachrichtigungen, die den Text noch zeigen, still auffrischen oder entfernen – nicht neu klingeln.
@@ -1769,6 +2328,13 @@ class IncomingHandler(
         private const val WAVEFORM_MAX = 128
         private const val MAX_VERSION_SKEW_MS = 24 * 3600_000L
 
+        /** Admin-Geräte ziehen den Stand nach einer Moderations-Aktion nach so viel plus zufällig bis zu [MODERATION_REPUBLISH_SPREAD_MS] nach. */
+        private const val MODERATION_REPUBLISH_MIN_MS = 3_000L
+
+        /** Rückfrage nach einer Aufnahme durch einen Moderator: an höchstens so viele Admins. */
+        private const val MAX_ADMISSION_ASKS = 8
+        private const val MODERATION_REPUBLISH_SPREAD_MS = 12_000L
+
         /** Nachrichten-IDs: UUIDs und Ähnliches — keine Pfadzeichen, nichts Exotisches. */
         private val MESSAGE_ID = Regex("^[A-Za-z0-9-]{1,64}$")
         /** Höchstens so viele Teile je Album (wie die Auswahl beim Senden). */
@@ -1783,10 +2349,14 @@ class IncomingHandler(
         /** Bis zu dieser Größe laden Dateien automatisch; größere auf Antippen (Videos streamen). */
         const val AUTO_DOWNLOAD_BYTES = 50L * 1024 * 1024
 
-        private const val MAX_EMOJI = 16
+        /** Längste Reaktion – auch für die eigene ([ChatRepository.react]). */
+        internal const val MAX_EMOJI = 16
 
         /** Endstand einer Umfrage: höchstens so viele Stimmen (Gruppen haben weniger Mitglieder). */
         private const val MAX_POLL_VOTES = 1024
+
+        /** Höchstens so viele Emoji im Stand einer Ankündigung (data.Tallies). */
+        private const val MAX_TALLY_EMOJI = 64
 
         /** Endstände von Umfragen, die vor der Umfrage kamen (PendingPollCloses). */
         private const val POLL_CLOSES_FILE = "pending-poll-closes.json"

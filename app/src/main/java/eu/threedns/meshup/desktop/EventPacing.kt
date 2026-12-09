@@ -1,6 +1,7 @@
 package eu.threedns.meshup.desktop
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -27,12 +28,19 @@ internal object EventPacing {
  * Siehe [EventPacing]: höchstens ein Wert je [gapMs], der erste nach [settleMs], immer der neueste. Was während des Sammelns
  * dazukommt, geht im selben Wert auf (kein zweites Ereignis hinterher). Der nächste Wert wartet, bis der Empfänger den
  * vorigen verarbeitet hat (Senden an den Computer).
+ *
+ * Im Standby: Jede Änderung hält die CPU kurz wach ([LinkAwake] aus dem Kontext der Sitzung, [LinkAwake.EVENT_MS]) – sonst
+ * blieben die Wartezeiten hier im Tiefschlaf stehen und das Ereignis ginge erst mit dem nächsten Ping des Computers hinaus.
  */
 internal fun <T> Flow<T>.paced(settleMs: Long = EventPacing.SETTLE_MS, gapMs: Long = EventPacing.GAP_MS): Flow<T> = channelFlow {
     val pending = Channel<T>(Channel.CONFLATED)
+    val awake = currentCoroutineContext()[LinkAwake]
     launch {
         try {
-            collect { pending.send(it) }
+            collect {
+                awake?.hold(LinkAwake.EVENT_MS)
+                pending.send(it)
+            }
         } finally {
             pending.close()
         }

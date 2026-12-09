@@ -42,6 +42,9 @@ class MailboxRulesTest {
         assertFalse(MailboxRules.wakes(Outbox.RECEIPT_TAG))
         assertTrue(MailboxRules.wakes("msg-1"))
         assertTrue(MailboxRules.wakes(null))
+        // Feed: Beiträge wecken niemanden, was einen Hinweis auslöst schon.
+        assertFalse(MailboxRules.wakes(eu.threedns.meshup.data.Feeds.envelopeTag("p1")))
+        assertTrue(MailboxRules.wakes(eu.threedns.meshup.data.Feeds.noticeTag("p1")))
     }
 
     @Test

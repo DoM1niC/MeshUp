@@ -116,6 +116,8 @@ async function main() {
     // Neu laden: frischer Schlüssel, neuer QR-Code – von der alten Kopplung bleibt nichts.
     location.replace(location.pathname + location.search);
   });
+  // Ein anderes Handy wurde gekoppelt (api.js forgetAccount): neu laden – nichts vom bisherigen Konto bleibt in der Oberfläche.
+  client.on('reset', () => location.reload());
   tabs.onTakenOver = () => {
     client.shutdown();
     // Der Speicher gehört jetzt dem anderen Tab: hier keine Entwürfe mehr schreiben (sonst überschrieb dieser Tab dessen

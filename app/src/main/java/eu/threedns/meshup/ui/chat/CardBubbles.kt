@@ -224,7 +224,7 @@ private fun CardPlaceholder(row: MessageRow, unavailable: Boolean) {
             overflow = TextOverflow.Ellipsis,
         )
         if (unavailable) Text(stringResource(R.string.card_unavailable), color = colors.metaIn, fontSize = 13.sp)
-        Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
+        if (LocalMetaInside.current) Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
     }
 }
 
@@ -323,7 +323,7 @@ private fun ContactBubble(row: MessageRow, contacts: List<ContactCard>, meta: Bo
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onOpen)
-                .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (single) {
@@ -457,7 +457,7 @@ private fun EventBubble(row: MessageRow, event: CalendarEvent, meta: Boolean, mo
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button, onClick = onOpen)
-                .padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         ) {
             CalendarTile(format.tile(event), 54.dp)
             Spacer(Modifier.width(12.dp))
@@ -494,7 +494,7 @@ private fun EventBubble(row: MessageRow, event: CalendarEvent, meta: Boolean, mo
 /** Uhrzeit und Häkchen unten rechts in der Karte (über dem Knopf). */
 @Composable
 internal fun CardMeta(row: MessageRow, show: Boolean) {
-    if (show) {
+    if (show && LocalMetaInside.current) {
         Box(Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 3.dp), contentAlignment = Alignment.CenterEnd) { MessageMeta(row) }
     } else {
         Spacer(Modifier.height(6.dp))

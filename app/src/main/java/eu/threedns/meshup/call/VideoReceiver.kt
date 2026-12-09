@@ -67,6 +67,17 @@ class VideoReceiver(
         _remote.value = null
     }
 
+    /** Der Absender ist dem Anruf erneut beigetreten und zählt seine Bilder wieder ab 0. */
+    fun senderRestarted() {
+        synchronized(reassembler) { reassembler.restart() }
+        synchronized(delays) {
+            delays.reset()
+            playout.reset()
+        }
+        decoder.reset()
+        _remote.value = null
+    }
+
     /** Anzeigefläche für dieses Bild. */
     fun setSurface(surface: Surface) {
         decoder.setSurface(surface)

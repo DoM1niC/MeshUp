@@ -82,8 +82,10 @@ const log = {
 /**
  * Richtet die Update-Prüfung ein und meldet den Zustand ans Fenster. Vor dem Laden der Oberfläche
  * aufrufen, damit die IPC-Kanäle stehen. getWindow liefert das aktuelle Hauptfenster (oder null).
+ * loginFor(authInfo): Zugangsdaten für einen Proxy, der danach fragt (proxynet.js – electron-updater lädt über eine eigene
+ * Sitzung und meldet das über sein Ereignis „login“), sonst null.
  */
-function startUpdater(getWindow) {
+function startUpdater(getWindow, { loginFor = () => null } = {}) {
   const { app, ipcMain, powerMonitor } = require('electron');
   let { kind, reason } = updaterKind({ packaged: app.isPackaged });
   // Mac ohne Developer ID: tauscht sich selbst aus – nicht aus dem Disk-Image bzw. in Quarantäne (schreibgeschützt).
@@ -207,6 +209,12 @@ function startUpdater(getWindow) {
     updater.autoDownload = true;
     updater.autoInstallOnAppQuit = true;
     updater.disableWebInstaller = true;
+    // Proxy mit Anmeldung (der Weiterleiter aus proxynet.js): ohne Antwort hinge der Abruf; unbekannt = abbrechen.
+    updater.on('login', (authInfo, callback) => {
+      const c = loginFor(authInfo);
+      if (c) callback(c.username, c.password);
+      else callback();
+    });
 
     updater.on('update-available', (info) => set({ status: 'downloading', next: info.version, percent: 0, error: null }));
     updater.on('download-progress', (p) => {

@@ -696,6 +696,8 @@ class StatsServer {
       this.server.once('error', reject);
       this.server.listen({ port, host }, () => {
         this.server.off('error', reject);
+        // Fehler beim Annehmen (etwa keine freien Dateinummern mehr) beenden sonst den ganzen Prozess.
+        this.server.on('error', () => {});
         resolve(this.server.address().port);
       });
     });

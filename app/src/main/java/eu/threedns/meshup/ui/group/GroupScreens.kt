@@ -5,6 +5,8 @@ import eu.threedns.meshup.ui.components.MemberSheet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.RemoveModerator
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.RemoveModerator
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -116,6 +118,10 @@ import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.ui.components.SettingsGroup
 import eu.threedns.meshup.ui.components.SettingsGroupTitle
+import eu.threedns.meshup.ui.components.SettingsSwitch
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.ui.draw.clip
 import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.components.SettingsSegment
 import eu.threedns.meshup.ui.components.settingsItemSurface
@@ -124,9 +130,12 @@ import eu.threedns.meshup.util.Strings
 import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Hello
 
-/** Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. */
+/**
+ * Mitglieder auswählen; danach (bei neuer Gruppe) Namen vergeben. [community] = die neue Gruppe gehört gleich zu dieser
+ * MeshUp-Community (data.MeshCommunities.createGroup, nur deren Admins).
+ */
 @Composable
-fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList()) {
+fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyList(), community: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val contacts by remember { container.repository.savedContacts() }.collectAsStateWithLifecycle(emptyList())
@@ -138,15 +147,28 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
     var name by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val colors = MeshTheme.chat
-    val candidates = contacts.filter { it.key !in existingKeys && !it.blocked }
+    val context = LocalContext.current
+    // Ankündigungsgruppe einer MeshUp-Community: Einladungen, die sie annehmen, statt direkt hinzufügen (data.CommunityInvites) –
+    // offen Eingeladene stehen nicht zur Wahl.
+    var inviteTo by remember(addToGroup) { mutableStateOf<String?>(null) }
+    LaunchedEffect(addToGroup) {
+        inviteTo = addToGroup?.let { g -> container.meshCommunities.communityOfAnnouncement(g)?.takeIf { container.meshCommunities.isAdmin(it) } }
+    }
+    val sent by remember(inviteTo) { inviteTo?.let { container.communityInvites.observeSent(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
+        .collectAsStateWithLifecycle(emptyList())
+    val invitedKeys = remember(sent) {
+        val now = System.currentTimeMillis()
+        sent.filter { eu.threedns.meshup.groups.CommunityInviteRules.open(it, now) }.mapTo(HashSet()) { it.peerKey }
+    }
+    val candidates = contacts.filter { it.key !in existingKeys && !it.blocked && it.key !in invitedKeys }
     // Haken bzw. Enter im Namensfeld: Gruppe anlegen – nur einmal, auch wenn Enter gehalten oder doppelt gedrückt wird.
     var creating by remember { mutableStateOf(false) }
     fun create() {
         if (creating || name.isBlank()) return
         creating = true
         scope.launch {
-            val id = container.repository.createGroup(name, selected)
-            nav.openChat(id)
+            val id = if (community != null) container.meshCommunities.createGroup(community, name, selected) else container.repository.createGroup(name, selected)
+            if (id != null) nav.openChat(id) else creating = false
         }
     }
 
@@ -163,6 +185,7 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                         Text(
                             stringResource(
                                 when {
+                                    inviteTo != null -> R.string.community_invite_section
                                     addToGroup != null -> R.string.group_add_members
                                     naming -> R.string.group_new_group
                                     else -> R.string.group_select_members
@@ -187,7 +210,14 @@ fun SelectMembersScreen(addToGroup: String?, preselected: List<String> = emptyLi
                     onClick = {
                         when {
                             addToGroup != null -> scope.launch {
-                                container.repository.addMembers(addToGroup, selected)
+                                val community = inviteTo
+                                if (community != null) {
+                                    val n = container.communityInvites.send(community, selected)
+                                    val text = if (n > 0) context.resources.getQuantityString(R.plurals.community_invites_sent, n, n) else Strings.get(R.string.community_invites_none_sent)
+                                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    container.repository.addMembers(addToGroup, selected)
+                                }
                                 nav.back()
                             }
                             !naming -> naming = true
@@ -343,6 +373,10 @@ fun GroupInfoScreen(groupId: String) {
     val anonymousSelf = conversation?.selfKey != null
     val active = conversation?.active == true
     val iAmAdmin = active && members.any { it.memberKey == selfKey && it.admin }
+    // Format 4 (docs/gruppen-moderatoren.md): Moderatoren entfernen, sperren, entsperren und nehmen normale Mitglieder auf – nichts
+    // bearbeiten, keine Rechte vergeben. Nur in Gruppen mit signierter ID.
+    val iAmModerator = active && !iAmAdmin && GroupStateCodec.isSignedId(groupId) && members.any { it.memberKey == selfKey && it.moderator }
+    val canModerate = iAmAdmin || iAmModerator
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var rename by remember { mutableStateOf(false) }
@@ -352,6 +386,15 @@ fun GroupInfoScreen(groupId: String) {
     var inviteDialog by remember { mutableStateOf<GroupInvite?>(null) }
     var confirmBan by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var pinPolicyDialog by remember { mutableStateOf(false) }
+    // MeshUp-Communitys (Format 2): Beschreibung, „nur Admins senden“, Community der Gruppe.
+    var editDescription by remember { mutableStateOf(false) }
+    val communityId = conversation?.parentId
+    val community by remember(communityId) {
+        communityId?.let { repo.conversation(it) } ?: kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsStateWithLifecycle(null)
+    val meshCommunity = community?.takeIf { it.type == eu.threedns.meshup.data.db.ConversationType.COMMUNITY }
+    var isAnnouncement by remember { mutableStateOf(false) }
+    LaunchedEffect(groupId, communityId) { isAnnouncement = container.meshCommunities.isAnnouncement(groupId) }
     // Gruppenbild/-banner: wählen, zuschneiden und sofort an alle Mitglieder verteilen (nur Admins).
     val picker = rememberImagePicker { shape, bitmap ->
         scope.launch {
@@ -409,11 +452,13 @@ fun GroupInfoScreen(groupId: String) {
                 group = true,
             )
         } else {
+            // Ankündigungsgruppe ohne eigenes Bild: das ihrer Community (wie in Chatliste und Kopf).
+            val shownAvatar = conversation?.avatarPath ?: meshCommunity?.avatarPath?.takeIf { isAnnouncement }
             ProfileHeader(
                 bannerPath = conversation?.bannerPath,
-                avatarPath = conversation?.avatarPath,
+                avatarPath = shownAvatar,
                 group = true,
-                onAvatarClick = { conversation?.avatarPath?.let { nav.open(ImageViewer(it, title)) } },
+                onAvatarClick = { shownAvatar?.let { nav.open(ImageViewer(it, title)) } },
                 onBannerClick = { conversation?.bannerPath?.let { nav.open(ImageViewer(it, title)) } },
                 avatarSize = size,
             )
@@ -450,15 +495,32 @@ fun GroupInfoScreen(groupId: String) {
                             .padding(bottom = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(title, fontSize = 26.sp)
+                        Text(if (isAnnouncement) stringResource(R.string.community_announcements) else title, fontSize = 26.sp)
                         Text(
                             stringResource(R.string.group_subtitle, pluralStringResource(R.plurals.group_member_count, members.size, members.size)),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Teil einer MeshUp-Community: öffnet deren Seite.
+                        meshCommunity?.let { c ->
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.group_in_community, c.title.orEmpty()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { nav.open(eu.threedns.meshup.ui.nav.Community(c.id)) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        conversation?.description?.let { d ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(d, style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                        }
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             PillAction(Icons.Outlined.Search, stringResource(R.string.group_search)) { nav.open(Chat(groupId, search = true)) }
-                            if (iAmAdmin) {
+                            if (canModerate) {
                                 PillAction(Icons.Outlined.PersonAddAlt, stringResource(R.string.group_add)) { nav.open(SelectMembers(addToGroup = groupId)) }
                             }
                         }
@@ -490,14 +552,49 @@ fun GroupInfoScreen(groupId: String) {
                         stringResource(if (adminsOnly) R.string.pin_policy_admins else R.string.pin_policy_all),
                         onClick = if (iAmAdmin) ({ pinPolicyDialog = true }) else null,
                     )
+                    // Gruppenanrufe aus (Format 3): Nicht-Admins sehen es hier statt nur am fehlenden Knopf; Admins schalten es unten.
+                    if (!iAmAdmin && conversation?.callsOff == true) {
+                        eu.threedns.meshup.ui.contacts.InfoRow(
+                            Icons.Outlined.Call,
+                            stringResource(R.string.group_calls_title),
+                            stringResource(R.string.group_calls_off_by_admins),
+                        )
+                    }
                     // Hintergrund nur dieses Chats und „Chat sperren“ (wie bei WhatsApp).
                     eu.threedns.meshup.ui.chatlock.ChatWallpaperInfoRow(groupId, title)
                     eu.threedns.meshup.ui.chatlock.ChatLockInfoSwitch(groupId)
                     }
                 }
+                // Format 2: Beschreibung und „Nur Admins können senden“ (Admins; in Ankündigungsgruppen immer an), Format 3: Gruppenanrufe.
+                if (iAmAdmin) {
+                    item(key = "group-settings") {
+                        SettingsGroup(title = stringResource(R.string.group_settings_section)) {
+                            SettingsRow(
+                                stringResource(R.string.group_description),
+                                subtitle = conversation?.description ?: stringResource(R.string.group_description_add),
+                                icon = Icons.Filled.Edit,
+                                onClick = { editDescription = true },
+                            )
+                            SettingsSwitch(
+                                title = stringResource(R.string.community_setting_announce),
+                                subtitle = stringResource(if (isAnnouncement) R.string.group_announce_always else R.string.group_announce_sub),
+                                checked = conversation?.announce == true,
+                                enabled = !isAnnouncement,
+                                icon = Icons.Outlined.Campaign,
+                            ) { on -> scope.launch { repo.setAnnounce(groupId, on) } }
+                            // Format 3: Gruppenanrufe (in Ankündigungsgruppen zunächst aus) – aus gilt auch für Admins.
+                            SettingsSwitch(
+                                title = stringResource(R.string.group_calls_title),
+                                subtitle = stringResource(R.string.group_calls_sub),
+                                checked = conversation?.callsOff == false,
+                                icon = Icons.Outlined.Call,
+                            ) { on -> scope.launch { repo.setGroupCalls(groupId, on) } }
+                        }
+                    }
+                }
                 item {
                     SettingsGroupTitle(pluralStringResource(R.plurals.group_member_count, members.size, members.size))
-                    if (iAmAdmin) {
+                    if (canModerate) {
                         SettingsGroup(padTop = false, modifier = Modifier.padding(bottom = 12.dp)) {
                             IconRow(Icons.Filled.PersonAdd, stringResource(R.string.group_add_members)) { nav.open(SelectMembers(addToGroup = groupId)) }
                             IconRow(Icons.Filled.Link, stringResource(R.string.group_invite_via_link), stringResource(R.string.group_invite_via_link_subtitle)) {
@@ -519,7 +616,9 @@ fun GroupInfoScreen(groupId: String) {
                             settingsItemSurface()
                                 .clickable {
                                     if (me) return@clickable
-                                    if (iAmAdmin) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
+                                    // Moderatoren verwalten nur normale Mitglieder; an Admins und Moderatoren nur die Info.
+                                    val manages = iAmAdmin || (iAmModerator && !m.admin && !m.moderator)
+                                    if (manages) menu = true else if (!m.anonymous) nav.open(ContactInfo(m.memberKey))
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -547,6 +646,7 @@ fun GroupInfoScreen(groupId: String) {
                                 }
                             }
                             if (m.admin) Chip(stringResource(R.string.group_admin))
+                            if (m.moderator && !m.admin) Chip(stringResource(R.string.group_moderator))
                             if (m.anonymous) {
                                 Spacer(Modifier.width(4.dp))
                                 Chip(anonymousLabel)
@@ -559,6 +659,7 @@ fun GroupInfoScreen(groupId: String) {
                                 subtitle = when {
                                     m.anonymous -> stringResource(R.string.group_anonymous_member, m.memberKey.take(8))
                                     m.admin -> stringResource(R.string.group_admin)
+                                    m.moderator -> stringResource(R.string.group_moderator)
                                     else -> null
                                 },
                                 picture = if (m.anonymous) null else contact?.avatarPath,
@@ -567,7 +668,7 @@ fun GroupInfoScreen(groupId: String) {
                                     if (!m.anonymous) {
                                         add(MemberSheetAction(stringResource(R.string.group_view_info), Icons.Outlined.Info) { nav.open(ContactInfo(m.memberKey)) })
                                     }
-                                    add(
+                                    if (iAmAdmin) add(
                                         MemberSheetAction(
                                             stringResource(if (m.admin) R.string.group_dismiss_admin else R.string.group_make_admin),
                                             if (m.admin) Icons.Filled.RemoveModerator else Icons.Filled.AdminPanelSettings,
@@ -583,7 +684,16 @@ fun GroupInfoScreen(groupId: String) {
                                             }
                                         },
                                     )
-                                    add(
+                                    // Format 4: Admins ernennen Moderatoren (nur in Gruppen mit signierter ID, nicht an Admins).
+                                    if (iAmAdmin && !m.admin && GroupStateCodec.isSignedId(groupId)) {
+                                        add(
+                                            MemberSheetAction(
+                                                stringResource(if (m.moderator) R.string.group_dismiss_moderator else R.string.group_make_moderator),
+                                                if (m.moderator) Icons.Outlined.RemoveModerator else Icons.Outlined.Shield,
+                                            ) { scope.launch { repo.setModerator(groupId, m.memberKey, !m.moderator) } },
+                                        )
+                                    }
+                                    if (iAmAdmin || (!m.admin && !m.moderator)) add(
                                         MemberSheetAction(stringResource(R.string.group_remove), Icons.Filled.PersonRemove) {
                                             scope.launch {
                                                 repo.removeMember(groupId, m.memberKey)
@@ -591,14 +701,16 @@ fun GroupInfoScreen(groupId: String) {
                                             }
                                         },
                                     )
-                                    add(MemberSheetAction(stringResource(R.string.group_remove_and_ban), Icons.Filled.Block, danger = true) { confirmBan = m })
+                                    if (iAmAdmin || (!m.admin && !m.moderator)) {
+                                        add(MemberSheetAction(stringResource(R.string.group_remove_and_ban), Icons.Filled.Block, danger = true) { confirmBan = m })
+                                    }
                                 },
                                 onDismiss = { menu = false },
                             )
                         }
                     }
                 }
-                if (bans.isNotEmpty() && (iAmAdmin || !anonymousSelf)) {
+                if (bans.isNotEmpty() && (canModerate || !anonymousSelf)) {
                     item {
                         SettingsGroupTitle(stringResource(R.string.group_banned_count, bans.size))
                         Text(
@@ -621,7 +733,7 @@ fun GroupInfoScreen(groupId: String) {
                                 Text(byKey[ban.memberKey]?.displayName() ?: ban.name.ifBlank { "~" + ban.memberKey.take(8) })
                                 Text("~" + ban.memberKey.take(8), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (iAmAdmin) {
+                            if (canModerate) {
                                 TextButton(onClick = { scope.launch { repo.unbanMember(groupId, ban.memberKey) } }) { Text(stringResource(R.string.group_unban)) }
                             }
                         }
@@ -708,13 +820,16 @@ fun GroupInfoScreen(groupId: String) {
                                 ),
                             )
                         }) { Text(stringResource(R.string.group_share)) }
-                        TextButton(onClick = {
-                            scope.launch {
-                                repo.resetInvite(groupId)
-                                inviteDialog = repo.invite(groupId)
-                                snackbar.showSnackbar(resetDone)
-                            }
-                        }) { Text(stringResource(R.string.group_reset), color = MaterialTheme.colorScheme.error) }
+                        // Neuer Link nur für Admins – Moderatoren teilen den vorhandenen (mit sich als Ansprechpartner).
+                        if (iAmAdmin) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    repo.resetInvite(groupId)
+                                    inviteDialog = repo.invite(groupId)
+                                    snackbar.showSnackbar(resetDone)
+                                }
+                            }) { Text(stringResource(R.string.group_reset), color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             },
@@ -768,11 +883,40 @@ fun GroupInfoScreen(groupId: String) {
             title = { Text(stringResource(R.string.group_leave_title, conversation?.title.toString())) },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { repo.leaveGroup(groupId) }
+                    scope.launch {
+                        // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin mit Nachfolger).
+                        val c = container.meshCommunities.communityOfAnnouncement(groupId)
+                        if (c != null) container.meshCommunities.leave(c, alsoGroups = false) else repo.leaveGroup(groupId)
+                    }
                     confirmLeave = false
                 }) { Text(stringResource(R.string.group_leave_confirm), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.group_cancel)) } },
+        )
+    }
+    if (editDescription) {
+        var value by remember { mutableStateOf(prefilled(conversation?.description ?: "")) }
+        AlertDialog(
+            onDismissRequest = { editDescription = false },
+            title = { Text(stringResource(R.string.group_description)) },
+            text = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.limitTo(GroupStateCodec.MAX_DESCRIPTION) },
+                    placeholder = { Text(stringResource(R.string.group_description_hint)) },
+                    minLines = 3,
+                    maxLines = 8,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editDescription = false
+                    scope.launch { repo.setGroupDescription(groupId, value.text) }
+                }) { Text(stringResource(R.string.group_save)) }
+            },
+            dismissButton = { TextButton(onClick = { editDescription = false }) { Text(stringResource(R.string.group_cancel)) } },
         )
     }
     if (pinPolicyDialog) {

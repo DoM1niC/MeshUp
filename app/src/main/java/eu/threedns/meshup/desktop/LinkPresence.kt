@@ -110,27 +110,23 @@ object LinkPresence {
  * FCM) ist die akkuschonende Art; der Dienst läuft nur, wo er nötig ist – und für einen Computer, der weg ist,
  * nie ohne Ende:
  * - verbunden: immer, auch mit „Im Hintergrund verbunden bleiben“ aus (Standby, Bildschirm aus);
- * - weg, und der Computer kann das Handy wecken (Push an, er hat die aktuelle Adresse, [canWake]): noch
- *   [AWAY_MS] nach dem letzten Lebenszeichen (Netzwechsel, Laptop kurz zu), dann schläft die App wie im
- *   Push-Modus – kommt der Computer wieder, weckt er das Handy;
- * - weg, Push an, aber der Computer kennt die aktuelle Adresse nicht ([needsAddress]: nie mit Push verbunden oder
- *   die Adresse ist seitdem neu): höchstens [NO_WAKE_MS]. Vorher lief der Dienst dann ohne Ende – ein ausgeschalteter
- *   Computer hielt das Handy dauerhaft unter „Aktive Apps“, auch mit „Dauerhaft verbunden“ aus. „Verknüpfte Geräte“
- *   sagt, wie er die Adresse bekommt; verbindet er sich wieder, hat er sie (Hello bzw. ab Stufe 8 `{t: "push"}`);
+ * - weg, Push an: gar nicht mehr – die App schläft wie im Push-Modus, sobald kein Computer mehr verbunden ist; kommt
+ *   er wieder, weckt er das Handy per Push. Das gilt auch, wenn er die aktuelle Adresse nicht kennt ([needsAddress]:
+ *   nie mit Push verbunden oder die Adresse ist seitdem neu): Früher wartete der Dienst dann 30 Minuten (und mit
+ *   bekannter Adresse 10) – ein eben geschlossener Computer hielt das Handy nach jedem Weckruf unter „Aktive Apps“.
+ *   „Verknüpfte Geräte“ sagt, wie er die Adresse bekommt; verbindet er sich wieder, hat er sie (Hello bzw. ab
+ *   Stufe 8 `{t: "push"}`);
  * - weg, ganz ohne Push: höchstens [NO_PUSH_MS], mit seltener werdenden Versuchen ([LinkRetry.maxBackoff]) – sonst
  *   fände der Computer das Handy erst wieder, wenn die App offen ist; ist er länger weg, schläft die App trotzdem;
- * - „Im Hintergrund verbunden bleiben“ aus: nur noch [GRACE_MS] nach dem letzten Lebenszeichen;
+ * - ohne Push und „Im Hintergrund verbunden bleiben“ aus: nur noch [GRACE_MS] nach dem letzten Lebenszeichen;
  * - Computer ohne Lebenszeichen (nie gesehen) und Computer, die das Handy abweisen, zählen nicht.
  */
 internal object LinkKeepAwake {
-    /** Nach dem letzten Lebenszeichen noch so lange, wenn „Im Hintergrund verbunden bleiben“ aus ist. */
+    /** Ohne Push: nach dem letzten Lebenszeichen noch so lange, wenn „Im Hintergrund verbunden bleiben“ aus ist. */
     const val GRACE_MS = 5 * 60_000L
 
-    /** Mit Push: so lange nach dem letzten Lebenszeichen, dann schläft die App, bis der Computer weckt. */
+    /** „Eben noch da“: So lange nach dem letzten Lebenszeichen sucht die wache App den Computer in kurzen Abständen ([LinkRetry]). */
     const val AWAY_MS = 10 * 60_000L
-
-    /** Push an, aber der Computer kennt die aktuelle Adresse nicht: höchstens so lange nach dem letzten Lebenszeichen. */
-    const val NO_WAKE_MS = 30 * 60_000L
 
     /** Ganz ohne Push: höchstens so lange nach dem letzten Lebenszeichen (ein Tag). */
     const val NO_PUSH_MS = 24 * 60 * 60_000L
@@ -149,9 +145,9 @@ internal object LinkKeepAwake {
 
     /** Wie lange nach dem letzten Lebenszeichen der Dienst noch auf einen Computer wartet, der weg ist. */
     fun awayLimit(d: LinkedDesktop, keepConnected: Boolean, pushAddress: String?): Long = when {
+        // Mit Push wartet der Dienst nicht: Der Computer weckt das Handy, sobald er es braucht.
+        pushAddress != null -> 0L
         !keepConnected -> GRACE_MS
-        canWake(d, pushAddress) -> AWAY_MS
-        pushAddress != null -> NO_WAKE_MS
         else -> NO_PUSH_MS
     }
 

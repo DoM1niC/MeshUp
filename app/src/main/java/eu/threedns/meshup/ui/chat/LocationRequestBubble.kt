@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -82,7 +83,7 @@ internal fun LocationRequestContent(row: MessageRow, locating: Boolean, onShare:
     }
     val answerable = !m.outgoing && shown == LocationRequests.Shown.OPEN && onShare != null && onDecline != null
     Column(Modifier.width(264.dp)) {
-        Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             // Wie „Live-Standort teilen“ in der Standortwahl: Keks-Form mit Standort-Symbol.
             Box(
                 Modifier
@@ -138,12 +139,16 @@ internal fun LocationRequestContent(row: MessageRow, locating: Boolean, onShare:
                 }
             }
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
-            contentAlignment = Alignment.CenterEnd,
-        ) { MessageMeta(row) }
+        if (LocalMetaInside.current) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { MessageMeta(row) }
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
     }
 }
 

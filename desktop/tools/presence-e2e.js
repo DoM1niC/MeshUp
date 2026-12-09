@@ -214,6 +214,19 @@ async function main() {
     await page.shot(shots, 'computer-01-kopf-online');
     await push({ typing: true });
     check('„schreibt …“ geht vor', (await subtitle()) === 'schreibt …', await subtitle());
+    // Chatliste wie in der App: Punkte, dahinter „schreibt“ ohne „…“; im Verlauf die Blase mit Punkten.
+    const listTyping = () => page.eval("document.querySelector('.chat-row .preview .typing')?.textContent || ''");
+    check('Chatliste: „schreibt“ ohne „…“', (await waitFor('Tippen in der Chatliste', listTyping)) === 'schreibt', await listTyping());
+    check('Chatliste: Punkte, kein Mikro beim Tippen', await page.eval("!!document.querySelector('.chat-row .preview .typing .typing-dots') && !document.querySelector('.chat-row .preview .typing .typing-mic')"));
+    check('Verlauf: Blase mit Punkten', !!(await waitFor('Tipp-Blase', () => page.eval("!!document.querySelector('#messages .typing-bubble .typing-dots')"))));
+    await page.shot(shots, 'computer-01b-tippt');
+    await push({ recording: true });
+    check('Kopf beim Aufnehmen: „nimmt Sprachnachricht auf …“', (await subtitle()) === 'nimmt Sprachnachricht auf …', await subtitle());
+    check('Chatliste: pulsierendes Mikro vor den Punkten', !!(await waitFor('Mikro in der Chatliste', () => page.eval("(() => { const m = document.querySelector('.chat-row .preview .typing .typing-mic'); return !!m && m.nextElementSibling?.classList.contains('typing-dots') && getComputedStyle(m).animationName === 'typing-mic-pulse'; })()"))));
+    check('Chatliste: „nimmt Sprachnachricht auf“ ohne „…“', (await listTyping()) === 'nimmt Sprachnachricht auf', await listTyping());
+    check('Verlauf: Blase mit pulsierendem Mikro', !!(await waitFor('Mikro in der Blase', () => page.eval("(() => { const m = document.querySelector('#messages .typing-bubble .typing-mic'); return !!m && getComputedStyle(m).animationName === 'typing-mic-pulse'; })()"))));
+    await page.shot(shots, 'computer-01c-nimmt-auf');
+    await push({ recording: false });
     await push({ typing: false, status: 'zuletzt online heute um 14:03' });
     check('Kopf: „zuletzt online heute um 14:03“', (await subtitle()) === 'zuletzt online heute um 14:03', await subtitle());
     await page.shot(shots, 'computer-02-kopf-zuletzt-online');

@@ -1,13 +1,22 @@
 name: Desktop Nightly
 
-# MeshUp am Computer (desktop/, Electron): AppImage für Linux und NSIS-Installer für Windows, dazu die Update-
-# Metadaten für electron-updater (latest-linux.yml, latest.yml, *.blockmap) am Release „nightly“. Läuft nur von Hand
-# (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
-# Workflow (android.yml), der Mac auch (desktop-mac.yml, auf dem eigenen Mac-Runner); alle teilen sich das Release über
+# MeshUp am Computer (desktop/, Electron): AppImage für Linux (x86_64 und arm64) und NSIS-Installer für Windows, dazu
+# die Update-Metadaten für electron-updater (latest-linux.yml, latest-linux-arm64.yml, latest.yml, *.blockmap) am
+# Release „nightly“. Die arm64-AppImage entsteht auf demselben x64-Runner (keine nativen Module, nur Electron und
+# AppImage-Laufzeit für arm64); electron-updater liest auf arm64 von selbst latest-linux-arm64.yml. Läuft nach jedem Push auf main,
+# der desktop/ betrifft (siehe paths), und von Hand (Actions → Desktop Nightly → „Run workflow“). Die Android-App hat einen eigenen
+# Workflow (android.yml, läuft auch nach einem Push auf main), der Mac auch (desktop-mac.yml, auf dem eigenen Mac-Runner); alle teilen sich das Release über
 # .gitea/scripts/nightly-release.sh. Keine weiteren Secrets nötig. Die Dateinamen tragen keine Version, damit
 # Download-Links stabil bleiben.
-# Nur von Hand (Wunsch: kein automatischer Lauf bei jedem Push).
+# Nach einem Push auf main – aber nur, wenn sich etwas am Computer geändert hat (nicht bei reinen Änderungen an App, Node,
+# Doku oder dem Web-Build in site/) –, und weiterhin von Hand.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.gitea/workflows/desktop.yml'
+      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
 
 # Optional (sonst wird github.token genutzt):
@@ -76,17 +85,18 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Desktop-Version: $VERSION"
 
-      - name: AppImage + Windows-Installer bauen
+      - name: AppImages (x86_64, arm64) + Windows-Installer bauen
         env:
           VERSION: ${{ steps.ver.outputs.version }}
+        # Ziel:Architektur je Paket – Windows bleibt bei x64. ${arch} wird bei der AppImage zu x86_64 bzw. arm64.
         run: |
           set -euo pipefail
-          npx electron-builder --linux AppImage --win nsis --x64 --publish never \
+          npx electron-builder --linux AppImage:x64 AppImage:arm64 --win nsis:x64 --publish never \
             -c.extraMetadata.version="$VERSION" \
-            '-c.appImage.artifactName=meshup-desktop-nightly-x86_64.${ext}' \
+            '-c.appImage.artifactName=meshup-desktop-nightly-${arch}.${ext}' \
             '-c.nsis.artifactName=meshup-desktop-nightly-setup.${ext}'
           ls -la dist
-          cat dist/latest-linux.yml dist/latest.yml
+          cat dist/latest-linux.yml dist/latest-linux-arm64.yml dist/latest.yml
 
       - name: An das Nightly-Release hängen
         env:
@@ -99,12 +109,14 @@ jobs:
         run: |
           set -euo pipefail
           SHORT_SHA=$(git rev-parse --short HEAD)
-          printf '**MeshUp am Computer** v%s (Electron) aus Commit `%s` – aktualisiert sich danach selbst:\n\n- Linux: [meshup-desktop-nightly-x86_64.AppImage](%s/meshup-desktop-nightly-x86_64.AppImage) – ausführbar machen und starten\n- Windows: [meshup-desktop-nightly-setup.exe](%s/meshup-desktop-nightly-setup.exe) – nicht signiert, SmartScreen fragt einmal nach\n' \
-            "$VERSION" "$SHORT_SHA" "$DL" "$DL" > release-desktop.md
+          printf '**MeshUp am Computer** v%s (Electron) aus Commit `%s` – aktualisiert sich danach selbst:\n\n- Linux (x86_64): [meshup-desktop-nightly-x86_64.AppImage](%s/meshup-desktop-nightly-x86_64.AppImage) – ausführbar machen und starten\n- Linux (arm64): [meshup-desktop-nightly-arm64.AppImage](%s/meshup-desktop-nightly-arm64.AppImage) – ausführbar machen und starten\n- Windows: [meshup-desktop-nightly-setup.exe](%s/meshup-desktop-nightly-setup.exe) – nicht signiert, SmartScreen fragt einmal nach\n' \
+            "$VERSION" "$SHORT_SHA" "$DL" "$DL" "$DL" > release-desktop.md
           # Pakete zuerst, die latest*.yml zuletzt: Ein Client sieht die neue Version erst, wenn die Datei dazu schon liegt.
           bash ../.gitea/scripts/nightly-release.sh desktop release-desktop.md \
             dist/meshup-desktop-nightly-x86_64.AppImage \
+            dist/meshup-desktop-nightly-arm64.AppImage \
             dist/meshup-desktop-nightly-setup.exe \
             dist/meshup-desktop-nightly-setup.exe.blockmap \
             dist/latest-linux.yml \
+            dist/latest-linux-arm64.yml \
             dist/latest.yml

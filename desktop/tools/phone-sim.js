@@ -23,7 +23,13 @@
  * Kontaktanfragen aus der Gruppe heraus (request an den Mitgliedern, „contactRequest“); mit --strangers ist Jana Weber in
  * „Schweden 2026“, aber kein Kontakt – Tom erwähnt sie, sie schreibt selbst. Mit --api 35 Sticker; mit --stickers schickt
  * Lucas Sticker (Foto, großes animiertes, das erst aufs Handy muss, Lottie), dazu Favoriten, „Zuletzt benutzt“ und das Paket
- * „Tiere“. Beantwortet werden die Anfragen auf jeder Stufe.
+ * „Tiere“. Mit --api 45 eigene Listen der Chatliste (chatLists, chatListSet, chatListDelete, chatListAdd, Ereignis „chatLists“);
+ * mit --lists gibt es „👪 Familie“ (Mama, Schweden 2026) und „Arbeit“. Mit --api 46 --communities
+ * eine WhatsApp-Community („Sportverein Nord“ mit Ankündigungen, „Vorstand“, „Training“
+ * – nur Admins senden – und der nicht beigetretenen „Zeltlager 2027“) samt „community“ und promote/demote (DemoCommunities).
+ * Mit --api 66 --feed der Feed (DemoFeed; ab 66 mit Mehrfachauswahl, „Umfrage beenden“, „Stimmen ansehen“ und dem Bearbeiten geplanter Beiträge; ab 65 mit Umfragen, geplanten Beiträgen und Fotos in hoher Qualität; ab 63 mit Bearbeiten, Erwähnungen, GIFs, Zuschneiden und Hinweisen, ab 64 mit Folge-Anfragen, Suche, Einstellungen, Entwurf, Blockieren): Zeitleiste mit Fotos, Video, Linkkarte, Hashtags, Reaktionen und Kommentaren,
+ * Personen, Posten, Teilen – „feed“, „feedMedia“ und das Ereignis „feed“.
+ * Beantwortet werden die Anfragen auf jeder Stufe.
  *
  * Mit --videos hat der Chat „Mama“ Videos (mit ffmpeg erzeugt, H.264 + AAC, in desktop/build-test/
  * phone-sim): ein kurzes, ein hohes, ein GIF-artiges ohne Ton, ein langes, das langsam kommt, und
@@ -760,7 +766,8 @@ class DemoSos {
  * Stufe 19: Zuschnitt (trimStartMs/trimEndMs) an „storyPost“ und an den Videos in „sendMedia“ wie das Handy geprüft
  * ([trimOf]); „sendMedia“ nimmt die Dateien aus „upload“ an, antwortet mit {job} und meldet gleich darauf das Ereignis
  * „progress“ mit done – gesendet wird nichts, was ankam, steht zum Prüfen in handler.mediaSends (je Teil trim; ab Stufe 29
- * auch mentions der Bildunterschrift, um den Leerraum davor verschoben wie DesktopMentions.caption).
+ * auch mentions der Bildunterschrift, um den Leerraum davor verschoben wie DesktopMentions.caption; ab Stufe 48 viewOnce –
+ * geprüft wie DesktopViewOnce.choice, Netz-Chats laut netCaps, auch die eines Tests in handler.extraChats).
  * Stufe 20: fremde Status stehen in handler.storyAuthors (leer; Verfasser wie in „stories“, dazu bridgeDown: Die Bridge
  * antwortet nicht) – „storyChat“ liefert den Chat mit dem Verfasser wie DesktopApi.storyChat, „startChat“ (ältere Handys)
  * den Einzelchat eines MeshUp-Kontakts, beide legen ihn bei Bedarf an (Ereignis „chats“); „storyMute“ schaltet stumm.
@@ -806,17 +813,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   const voted = (p) => [...p.votes].filter(([, v]) => v.choices.length).sort((a, b) => b[1].at - a[1].at);
   // Laufzeit und Ende wie in DesktopApi.pollJson (Stufe 6): endsAt, closedAt, canClose (eigene, offene).
   const ended = (p) => !!p.closedAt || (!!p.endsAt && p.endsAt <= Date.now());
+  // Ankündigungsgruppe (Plan Etappe 2, data.Tallies): others[i] = Stimmen anderer nur als Zahl, othersVoters = so viele Abstimmende.
   const pollJson = (p) => ({
     multiple: p.multiple,
-    voters: voted(p).length,
+    voters: voted(p).length + (p.othersVoters || 0),
     endsAt: p.endsAt || null,
     closedAt: p.closedAt || null,
     canClose: !!p.own && !p.closedAt,
     options: p.options.map((text, i) => {
       const by = voted(p).filter(([, v]) => v.choices.includes(i));
-      return { text, count: by.length, mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
+      return { text, count: by.length + (p.others?.[i] || 0), mine: by.some(([k]) => k === me), recent: by.slice(0, 3).map(([k]) => people.get(k)) };
     }),
   });
+  // Wer wie reagiert hat (DesktopApi.reactors) – je Nachricht, sonst leer.
+  const reactors = {};
   const pollOf = (id) => {
     if (!polls[id]) throw new Error('Umfrage nicht gefunden');
     return polls[id];
@@ -935,6 +945,27 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     return id;
   };
   const storiesChanged = () => emit?.({ ...storiesJson(), t: 'event', e: 'stories' });
+  // Eigene Listen der Chatliste (Stufe 45) wie DesktopChatLists.kt: Listen in der Reihenfolge der Chips, an den Chats lists.
+  const chatLists = [];
+  const LIST_COLORS = ['green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'red', 'orange', 'amber', 'brown'];
+  const listsJson = () =>
+    chatLists.map((l) => ({ id: l.id, name: l.name, emoji: l.emoji, color: l.color, chats: chats.filter((c) => (c.lists || []).includes(l.id)).map((c) => c.id).sort() }));
+  const setInList = (c, id, on) => {
+    const ids = new Set(c.lists || []);
+    if (on) ids.add(id);
+    else ids.delete(id);
+    if (ids.size) c.lists = [...ids].sort();
+    else delete c.lists;
+  };
+  const listsChanged = () => {
+    emit?.({ t: 'event', e: 'chatLists', lists: listsJson() });
+    emit?.({ t: 'event', e: 'chats', chats });
+  };
+  const listOf = (id) => {
+    const l = chatLists.find((x) => x.id === id);
+    if (!l) throw coded('Diese Liste gibt es nicht mehr', 'LIST_NOT_FOUND');
+    return l;
+  };
   /** Eigener Status wie storyJson in DesktopApi.kt. */
   const ownStory = (kind, o) => {
     const created = Date.now();
@@ -1084,8 +1115,33 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
   };
   const members = () => [...GROUP_MEMBERS, ...strangers];
   const saved = (key) => contactList.some((c) => c.key === key);
+  // Stufe 46 (--communities): Beispiel-Community (DemoCommunities), erst mit addCommunityDemo.
+  let communities = null;
+  // Stufe 47: MeshUp-Community ohne Bridge (DemoMeshCommunities), erst mit addMeshCommunityDemo.
+  let meshCommunities = null;
+  // Stufe 62 (--feed): Feed (DemoFeed), erst mit addFeedDemo.
+  let feed = null;
   const handler = (req) => fileOrDemo(req, () => {
     switch (req.t) {
+      case 'feed':
+        if (!feed) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        return feed.handle(req);
+      case 'feedMedia':
+        if (!feed) throw coded('Unbekannte Anfrage', 'UNKNOWN_REQUEST');
+        return feed.media(req);
+      case 'forwardTargets':
+        // Nur mit dem Feed (für „In Chat teilen“): die Chats als „Zuletzt“ – sonst wie bisher unbekannt.
+        if (!feed) throw new Error('Nur auf dem Handy verfügbar');
+        return feed.targets();
+      case 'community':
+        if (meshCommunities?.handles(req)) return meshCommunities.handle(req, communities);
+        if (!communities) throw new Error('Nur auf dem Handy verfügbar');
+        return communities.handle(req);
+      case 'netMember': {
+        const r = communities?.member(req);
+        if (r) return r;
+        throw new Error('Nur auf dem Handy verfügbar');
+      }
       case 'profile':
         return { ...profile };
       case 'avatar': {
@@ -1189,12 +1245,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
       case 'fileChunk':
       case 'download': {
         // Dokumente aus „Medien, Links und Doks“ (klein) bzw. Videostatus vom Computer (story): ganz auf dem Handy.
-        const d = req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
+        // Stufe 65: mit photo ein Foto des Beitrags in hoher Qualität (DemoFeed.photos) – das kann am Handy selbst noch laden.
+        const d = req.feed != null ? feed?.file(req.feed, req.photo) : req.story != null ? storyFiles.get(req.story) : galleryDocs.get(req.message);
         if (!d) throw new Error('Nur auf dem Handy verfügbar');
-        if (req.t === 'download') return {};
+        const loading = d.ready === false;
+        if (req.t === 'download') {
+          if (loading) d.wanted = true;
+          return {};
+        }
         const chunkSize = chunkSizeFor(d.bytes.length);
         const chunks = Math.max(1, Math.ceil(d.bytes.length / chunkSize));
-        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize, chunks, have: chunks, complete: true, wanted: false };
+        if (req.t === 'fileInfo') return { name: d.name, mime: d.mime, size: d.bytes.length, chunkSize, chunks, have: loading ? 0 : chunks, complete: !loading, wanted: !!d.wanted };
+        if (loading) throw coded('Die Datei ist noch nicht vollständig auf dem Handy', 'FILE_INCOMPLETE');
         const index = Number(req.index) || 0;
         if (index < 0 || index >= chunks) throw new Error('Die Datei ist noch nicht vollständig auf dem Handy');
         return { index, data: d.bytes.subarray(index * chunkSize, (index + 1) * chunkSize).toString('base64') };
@@ -1277,9 +1339,20 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           return { name: it.name ?? up.name, mime: it.mime ?? 'application/octet-stream', as, size: up.bytes.length, caption, mentions: caption ? shown.mentions : [], trim };
         });
         if (!items.length) throw coded(UPLOAD_ERROR, 'UPLOAD');
+        // Stufe 48: „Einmal ansehen“ wie DesktopViewOnce.choice – genau ein Foto bzw. Video, im Netz-Chat nur laut
+        // netCaps.viewOnce/viewOnceKinds (Chats der Demo und handler.extraChats); ohne Bildunterschrift.
+        const viewOnce = req.viewOnce === true;
+        if (viewOnce) {
+          const c = [...chats, ...handler.extraChats].find((x) => x.id === req.chat);
+          const kind = items.length === 1 ? items[0].as : null;
+          const kinds = Array.isArray(c?.netCaps?.viewOnceKinds) ? c.netCaps.viewOnceKinds : ['image', 'video'];
+          const ok = (kind === 'image' || kind === 'video') && (!c?.network || (c.netCaps?.viewOnce === true && kinds.includes(kind)));
+          if (!ok) throw coded('„Einmal ansehen“ geht hier nicht – nur für ein einzelnes Foto oder Video, in Chats anderer Netze nur, wo das Netz es kann', 'VIEW_ONCE');
+          items[0] = { ...items[0], caption: null, mentions: [] };
+        }
         for (const it of list) uploads.delete(String(it.upload));
         const job = `job${Date.now()}${mediaSends.length}`;
-        mediaSends.push({ chat: req.chat, quality: req.quality ?? null, replyTo: req.replyTo ?? null, job, items });
+        mediaSends.push({ chat: req.chat, quality: req.quality ?? null, replyTo: req.replyTo ?? null, job, items, viewOnce });
         setTimeout(() => emit?.({ t: 'event', e: 'progress', chat: req.chat, job, done: true, error: null }), 0);
         return { job };
       }
@@ -1486,12 +1559,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         p.closedAt = Date.now();
         return {};
       }
+      case 'reactors':
+        return { reactions: reactors[req.message] || [] };
       case 'votes': {
         const p = pollOf(req.message);
         return {
           question: p.question,
           multiple: p.multiple,
-          options: p.options.map((text, i) => ({ text, voters: voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at })) })),
+          options: p.options.map((text, i) => {
+            const voters = voted(p).filter(([, v]) => v.choices.includes(i)).map(([k, v]) => ({ ...people.get(k), at: v.at }));
+            // Wie DesktopApi.pollVoters: Platzhalter aus dem Stand einer Ankündigung nur als Zahl (count, others).
+            return p.others?.[i] ? { text, voters, count: voters.length + p.others[i], others: p.others[i] } : { text, voters };
+          }),
           endsAt: p.endsAt || null,
           closedAt: p.closedAt || null,
           canClose: !!p.own && !p.closedAt,
@@ -1588,7 +1667,15 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
         contactList.push({ key: member.key, name: member.mentionName, about: '', avatarId: null, shortId: member.key.slice(0, 16), verified: false, blocked: false });
         return { sent: true };
       }
+      case 'group': {
+        // Stufe 59: Gruppen der MeshUp-Community-Demo (Moderatoren).
+        const r = meshCommunities?.groupAction(req);
+        if (r) return r;
+        throw new Error('Nur auf dem Handy verfügbar');
+      }
       case 'chatInfo':
+        if (meshCommunities?.info(req.chat)) return meshCommunities.info(req.chat);
+        if (communities?.info(req.chat)) return communities.info(req.chat);
         if (req.chat === 'bl11') {
           return { group: false, broadcast: true, title: chats.find((c) => c.id === 'bl11').title, name: null, autoName: `${recipients.length} Empfänger`, max: 256, recipients };
         }
@@ -1649,6 +1736,34 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
           ],
         };
       }
+      case 'chatLists':
+        return { lists: listsJson() };
+      case 'chatListSet': {
+        const name = String(req.name ?? '').trim().slice(0, 40);
+        if (!name) throw coded('Der Name darf nicht leer sein', 'NAME_EMPTY');
+        // Die Liste heißt „list“ – „id“ ist die Kennung der Anfrage.
+        const l = req.list ? listOf(req.list) : { id: crypto.randomUUID() };
+        if (!req.list) chatLists.push(l);
+        Object.assign(l, { name, emoji: req.emoji || null, color: LIST_COLORS.includes(req.color) ? req.color : l.color || 'green' });
+        if (Array.isArray(req.chats)) for (const c of chats) setInList(c, l.id, req.chats.includes(c.id));
+        listsChanged();
+        return { list: l.id };
+      }
+      case 'chatListDelete': {
+        const l = listOf(req.list);
+        chatLists.splice(chatLists.indexOf(l), 1);
+        for (const c of chats) setInList(c, l.id, false);
+        listsChanged();
+        return {};
+      }
+      case 'chatListAdd': {
+        const l = listOf(req.list);
+        const c = chats.find((x) => x.id === req.chat);
+        if (!c) throw coded('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        setInList(c, l.id, req.on !== false);
+        listsChanged();
+        return {};
+      }
       case 'broadcast': {
         // Broadcast-Listen: anlegen, umbenennen, Empfänger ändern, löschen (vereinfacht).
         const list = chats.find((c) => c.id === (req.chat || 'bl11'));
@@ -1669,9 +1784,18 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     }
   });
   handler.storyPosts = storyPosts;
+  // Stufe 45: eigene Listen – „Familie“ mit Mama und der Gruppe (für Bildschirmfotos, --lists).
+  handler.chatLists = chatLists;
+  handler.addListDemo = () => {
+    const l = { id: '0b8a9c1e-1111-4222-8333-944445555666', name: 'Familie', emoji: '👪', color: 'pink' };
+    chatLists.push(l, { id: '1b8a9c1e-1111-4222-8333-944445555666', name: 'Arbeit', emoji: null, color: 'indigo' });
+    for (const c of chats) if (c.id === 'bb22' || c.id === 'g1') setInList(c, l.id, true);
+  };
   // Foto bzw. Vorschaubild je eigenem Status (Story-ID → {mime, data}) – Werkzeuge können es ersetzen (story-editor-e2e.js).
   handler.storyImages = storyImages;
   handler.mediaSends = mediaSends;
+  // Stufe 48: Netz-Chats eines Tests (mit netCaps), die „sendMedia“ mit viewOnce prüft wie das Handy.
+  handler.extraChats = [];
   handler.storyAuthors = storyAuthors;
   handler.storyChats = storyChats;
   handler.storyViewers = storyViewers;
@@ -1763,6 +1887,54 @@ function demoHandler(calls = null, sos = null, files = null, emit = null) {
     messages.g1.push(msg('st1', { sender: 'Tom Kälkert', senderKey: 'dd44', text, time: Date.now() - 2000, mentions: mentionsJson([{ id: STRANGER.key, start: 0, length: 11 }], me, false, strangers) }));
     messages.g1.push(msg('st2', { sender: STRANGER.mentionName, senderKey: STRANGER.key, text: 'Hallo zusammen!', time: Date.now() - 1500 }));
   };
+  /** Stufe 45: Beispiel-Community (DemoCommunities) in der Chatliste und für „community“. */
+  handler.addCommunityDemo = () => {
+    communities ??= new DemoCommunities(chats, emit);
+    // Stufe 53: Bild von „Zeltlager 2027“ (nicht beigetreten) laut Bridge.
+    avatars.set('cg-zelt', { mime: 'image/png', data: demoPng(96, 96, [40, 140, 200]) });
+    return communities;
+  };
+  /** Stufe 62: Feed (DemoFeed) für „feed“, „feedMedia“ und das Video eines Beitrags; „In Chat teilen“ legt die Nachricht in den Chat. */
+  handler.addFeedDemo = () => {
+    feed ??= new DemoFeed({
+      emit,
+      uploads,
+      profile,
+      chats,
+      share: (chat, text, link) => {
+        const list = (messages[chat] ||= []);
+        list.push(msg(`fs${Date.now()}${list.length}`, { outgoing: true, sender: 'Du', text, link, time: Date.now(), status: 1 }));
+        emit?.({ t: 'event', e: 'messages', chat, messages: list.map(fresh) });
+      },
+    });
+    return feed;
+  };
+  /** Stufe 47: MeshUp-Community (DemoMeshCommunities) in der Chatliste und für „community“. */
+  handler.addMeshCommunityDemo = () => {
+    meshCommunities ??= new DemoMeshCommunities(chats, emit);
+    // Plan Etappe 2: Im „Sonntagslauf“ (nur Admins senden, ich nicht) kommen Reaktionen und Stimmen der anderen nur als Zähler
+    // (data.Tallies) – meine eigene mit Namen, die anderen als „N weitere Mitglieder“.
+    const kai = { sender: 'Kai Brunner', senderKey: 'c1'.repeat(32) };
+    messages[DemoMeshCommunities.SONNTAG] ||= [
+      msg('mt1', { ...kai, text: 'Strecke B heute', time: now - 95 * min, reactions: [{ emoji: '❤️', count: 4, mine: true }] }),
+      msg('pt1', { ...kai, kind: 7, text: 'Welche Strecke am Sonntag?', time: now - 90 * min }),
+    ];
+    reactors.mt1 = [
+      { key: me, name: 'Anna', emoji: '❤️', mine: true, image: null },
+      { key: '#t:❤️', name: '3 weitere Mitglieder', emoji: '❤️', mine: false, others: 3 },
+    ];
+    polls.pt1 = {
+      question: 'Welche Strecke am Sonntag?',
+      multiple: false,
+      options: ['Strecke A', 'Strecke B'],
+      votes: new Map([[me, { choices: [1], at: now - 80 * min }]]),
+      others: [2, 3],
+      othersVoters: 5,
+    };
+    // Stufe 53: Vorschaubild von „Intervalltraining“ (nicht beigetreten) aus dem Community-Stand.
+    avatars.set(DemoMeshCommunities.THUMB, { mime: 'image/png', data: demoPng(96, 96, [230, 120, 40]) });
+    return meshCommunities;
+  };
   /** Tom erwähnt mich, Steven und alle in „Schweden 2026“ (ungelesen: „@“ in der Chatliste). */
   handler.addMentionDemo = () => {
     const text = '@Anna kannst du @Steven Burghardt fragen? @alle bitte bis Freitag';
@@ -1792,6 +1964,576 @@ function demoStoryAuthors() {
   ];
 }
 
+/**
+ * Stufe 46 (--communities): eine WhatsApp-Community wie DesktopApi sie liefert – „Sportverein Nord“ (ich Admin, Bridge mit
+ * community.v1) mit Ankündigungen, „Vorstand“ (ich Admin), „Training“ (nur Admins senden, ich nicht) und laut Bridge
+ * „Zeltlager 2027“ (nicht beigetreten); dazu die eigene Gruppe „Grillclub“ (Admin, ohne Community) zum Hinzufügen. Die
+ * Befehle („community“, „netMember“ promote/demote) stehen in commands und ändern den Stand wie die Bridge.
+ */
+class DemoCommunities {
+  static SPACE = 'x:ac8bed5d:verein';
+
+  constructor(chats, emit) {
+    this.chats = chats;
+    this.emit = emit;
+    this.commands = [];
+    this.members = [];
+    // Beitreten kann WhatsApp über die Bridge nicht (whatsmeow nur per Einladungslink) – für Tests einschaltbar.
+    this.joinable = false;
+    this.feature = true;
+    // Stufe 53: Bilder nicht beigetretener Gruppen; Entfernen aus der Community nur, wo das Netz „remove“ nennt (Matrix).
+    // Stufe 60: Moderatoren in Netz-Communitys (Bridge-Link 1.30, Matrix) – roles am Mitglied, memberRole mit moderator.
+    this.modsApi = false;
+    this.gapsApi = false;
+    this.removable = false;
+    const now = Date.now();
+    const min = 60000;
+    const S = DemoCommunities.SPACE;
+    const net = () => ({ network: 'whatsapp', netLabel: 'WhatsApp', netCaps: { reply: true, react: true, community: this.feature } });
+    const base = { group: true, avatarId: null, lastOutgoing: false, lastStatus: 3, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, peerKey: null };
+    this.make = (id, title, o) => ({ ...base, ...net(), id, title, netKind: 'group', lastText: null, lastKind: null, lastTime: 0, unread: 0, parent: null, announce: false, locked: false, defaultSub: false, selfAdmin: false, topic: null, ...o });
+    this.space = this.make(S, 'Sportverein Nord', { netKind: 'space', selfAdmin: true, topic: 'Alles rund um den Verein – Training, Termine und Fahrten.' });
+    this.groups = [
+      this.make('x:ac8bed5d:verein-ann', 'Sportverein Nord', { parent: S, defaultSub: true, announce: true, locked: true, selfAdmin: true, lastText: 'Jahreshauptversammlung am Freitag 19 Uhr', lastKind: 0, lastTime: now - 20 * min, unread: 1, lastId: 'cm1' }),
+      this.make('x:ac8bed5d:verein-vorstand', 'Vorstand', { parent: S, selfAdmin: true, lastText: 'Lea: Haushalt ist fertig', lastKind: 0, lastTime: now - 45 * min, lastId: 'cm2' }),
+      this.make('x:ac8bed5d:verein-training', 'Training', { parent: S, announce: true, lastText: 'Trainer: Heute fällt das Training aus', lastKind: 0, lastTime: now - 3 * 60 * min, lastId: 'cm3' }),
+    ];
+    this.grill = this.make('x:ac8bed5d:grillclub', 'Grillclub', { selfAdmin: true, lastText: 'Wer bringt Kohle?', lastKind: 0, lastTime: now - 26 * 60 * min, lastId: 'cm4' });
+    this.remote = [
+      { id: '120363001@g.us', chat: this.groups[0].id, name: 'Sportverein Nord', defaultSub: true, joined: true },
+      { id: '120363002@g.us', chat: this.groups[1].id, name: 'Vorstand', defaultSub: false, joined: true },
+      { id: '120363003@g.us', chat: this.groups[2].id, name: 'Training', defaultSub: false, joined: true },
+      { id: '120363004@g.us', chat: null, name: 'Zeltlager 2027', defaultSub: false, joined: false },
+    ];
+    this.contacts = [
+      { key: 'x:ac8bed5d:whatsapp:lid-1', name: 'Lea Vogt', about: '+49 170 1111111', avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', about: '+49 170 2222222', avatarId: null },
+    ];
+    this.people = new Map([
+      ['x:ac8bed5d:verein-vorstand', [
+        { key: 'ab'.repeat(32), name: 'Anna', me: true, admin: true },
+        { key: 'x:ac8bed5d:whatsapp:lid-1', name: 'Lea Vogt', me: false, admin: false },
+        { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', me: false, admin: true },
+      ]],
+    ]);
+    chats.unshift(this.space, ...this.groups, this.grill);
+    // Stufe 50: Mitglieder der Community wie DesktopApi.communityMembers (ich, Admins, Moderatoren, Namen; memberCount 214).
+    this.roster = [
+      { key: 'ab'.repeat(32), name: 'Du', role: 'admin', mine: true, invited: false, anonymous: false, avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-2', name: 'Paul Kern', role: 'admin', mine: false, invited: false, anonymous: false, avatarId: null },
+      { key: 'x:ac8bed5d:whatsapp:lid-5', name: 'Mara Moder', role: 'moderator', mine: false, invited: false, anonymous: false, avatarId: null },
+      ...['Bea Brandt', 'Cem Arslan', 'Dana Voss', 'Eli Hahn'].map((name, i) => ({ key: `x:ac8bed5d:whatsapp:lid-${10 + i}`, name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null })),
+    ];
+    this.memberCount = 214;
+    this.inviteCode = 'AbCdEf123456';
+    this.dms = [];
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'chats', chats: this.chats });
+  }
+
+  /** Ohne community.v1 der Bridge: nur die Anzeige. */
+  setFeature(on) {
+    this.feature = !!on;
+    for (const c of this.chats) if (c.network === 'whatsapp' && c.netCaps) c.netCaps = { ...c.netCaps, community: this.feature };
+    this.changed();
+  }
+
+  chatOf(id) {
+    return this.chats.find((c) => c.id === id) || null;
+  }
+
+  /** „chatInfo“ einer Gruppe der Demo wie DesktopApi.netChatInfo (Stufe 46: topic, community, groupSettings, promote/demote). */
+  info(id) {
+    const c = this.chatOf(id);
+    if (!c || c.netKind === 'space' || !(c.parent === DemoCommunities.SPACE || c.id === this.grill.id)) return null;
+    const members = (this.people.get(id) || [{ key: 'ab'.repeat(32), name: 'Anna', me: true, admin: c.selfAdmin }]).map((m) => ({ ...m, avatarId: null, mentionName: m.name, detail: null }));
+    return {
+      group: true, network: 'whatsapp', netLabel: 'WhatsApp', netKind: 'group', title: c.title, avatarId: null, active: true, disappearing: 0, phones: [], identifiers: [],
+      security: 'Nachrichten in WhatsApp-Chats sind nur auf dem Weg zwischen MeshUp und der Bridge verschlüsselt.',
+      memberCount: members.length, memberActions: c.selfAdmin ? ['kick', 'invite', 'revoke', 'promote', 'demote'] : ['invite'], reason: false, banned: [], invited: [],
+      topic: c.topic, community: c.parent ? { id: this.space.id, title: this.space.title } : null,
+      groupSettings: { announce: !!c.announce, locked: !!c.locked, canChange: !!c.selfAdmin && this.feature, canAnnounce: !c.defaultSub },
+      netCaps: c.netCaps,
+      members,
+    };
+  }
+
+  /** „netMember“ promote/demote in der Demo (andere Aktionen: null = nicht zuständig). */
+  member(req) {
+    const list = this.people.get(req.chat);
+    if (!list || !['promote', 'demote'].includes(req.action)) return null;
+    this.members.push({ chat: req.chat, member: req.member, action: req.action });
+    const m = list.find((x) => x.key === req.member);
+    if (m) m.admin = req.action === 'promote';
+    return {};
+  }
+
+  fail(message, code = 'NET_SETTING') {
+    throw Object.assign(new Error(message), { code });
+  }
+
+  /** „community“ {action, …} wie DesktopApi.community. */
+  async handle(req) {
+    const { action } = req;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const now = Date.now();
+    if (action === 'networks') return { networks: this.feature ? [{ bridge: 'ac8bed5d'.repeat(8), network: 'whatsapp', login: 'l1', label: 'WhatsApp', account: null, maxName: 25 }] : [] };
+    if (action === 'create') {
+      const id = `x:ac8bed5d:neu${this.commands.length}`;
+      this.chats.unshift(this.make(id, req.name, { netKind: 'space', selfAdmin: true, topic: req.description || null }));
+      this.changed();
+      return { chat: id };
+    }
+    if (req.chat !== DemoCommunities.SPACE && !['settings', 'info'].includes(action)) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+    switch (action) {
+      case 'groups':
+        await new Promise((r) => setTimeout(r, 150));
+        return { groups: this.remote.map((g) => ({ ...g, avatarId: this.gapsApi && !g.joined ? 'cg-zelt' : undefined })), canJoin: this.joinable };
+      case 'join': {
+        if (!this.joinable) this.fail('Einer Gruppe der Community kannst du nur am Handy beitreten.');
+        const g = this.remote.find((x) => x.id === req.remote);
+        if (!g) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        const id = `x:ac8bed5d:join-${g.id.split('@')[0]}`;
+        g.joined = true;
+        g.chat = id;
+        this.chats.push(this.make(id, g.name, { parent: DemoCommunities.SPACE, lastTime: now }));
+        this.changed();
+        return { chat: id };
+      }
+      case 'linkable':
+        return { groups: this.grill.parent ? [] : [{ id: this.grill.id, title: this.grill.title, avatarId: null }] };
+      case 'link': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = DemoCommunities.SPACE;
+        this.remote.push({ id: '120363005@g.us', chat: c.id, name: c.title, defaultSub: false, joined: true });
+        this.changed();
+        return {};
+      }
+      case 'unlink': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = null;
+        this.remote = this.remote.filter((g) => g.chat !== c.id);
+        this.changed();
+        return {};
+      }
+      case 'contacts':
+        return { contacts: this.contacts.map((c) => ({ ...c })) };
+      // Stufe 50: Mitglieder sehen und einladen.
+      case 'members': {
+        // Stufe 60: was ich an der Rolle ändern darf – wie CommunityMembers.roleActions mit Moderatoren (Matrix-Space).
+        const roles = (m) => {
+          if (m.mine || m.invited || m.anonymous) return [];
+          if (m.role === 'admin') return ['demote'];
+          return m.role === 'moderator' ? ['promote', 'unmoderator'] : ['promote', 'moderator'];
+        };
+        const members = this.roster.map((m) => ({ ...m, ...(this.modsApi ? { roles: roles(m) } : {}) }));
+        return { members, count: this.memberCount, partial: !this.feature, canInvite: this.feature, canInviteLink: this.feature, canRemove: this.gapsApi && this.removable };
+      }
+      // Stufe 58/60: Rolle am Mitglied der Community (admin bzw. moderator).
+      case 'memberRole': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!this.modsApi || !m) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.moderator === 'boolean') m.role = req.moderator ? 'moderator' : 'member';
+        else if (typeof req.admin === 'boolean') m.role = req.admin ? 'admin' : 'member';
+        else this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        return {};
+      }
+      // Stufe 53: aus der Community entfernen (Netz: member kick am space über die Bridge).
+      case 'removeInfo':
+        if (!this.removable) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        return { groups: 0, ban: false };
+      case 'removeMember': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!this.removable || !m) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        this.roster = this.roster.filter((x) => x !== m);
+        this.memberCount--;
+        return { removed: 1 };
+      }
+      case 'addMembers': {
+        let added = 0;
+        for (const key of req.members || []) {
+          const c = this.contacts.find((x) => x.key === key);
+          if (!c || this.roster.some((m) => m.key === key)) continue;
+          this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          this.memberCount++;
+          added++;
+        }
+        return { added, failed: [] };
+      }
+      case 'inviteLink':
+        if (req.reset) this.inviteCode = 'NeuerCode999';
+        return { link: `https://chat.whatsapp.com/${this.inviteCode}`, resettable: true, joinRule: null, text: `https://chat.whatsapp.com/${this.inviteCode}` };
+      case 'memberChat': {
+        const m = this.roster.find((x) => x.key === req.member && !x.mine);
+        if (!m) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        const id = `x:ac8bed5d:dm-${m.key.split(':').at(-1)}`;
+        if (!this.chatOf(id)) {
+          this.chats.push({ ...this.make(id, m.name, { netKind: 'dm', group: false, lastTime: now }), peerKey: m.key });
+          this.dms.push(id);
+          this.changed();
+        }
+        return { chat: id };
+      }
+      case 'createGroup': {
+        const id = `x:ac8bed5d:gruppe${this.commands.length}`;
+        this.chats.push(this.make(id, req.name, { parent: DemoCommunities.SPACE, selfAdmin: true, lastTime: now }));
+        this.remote.push({ id: `12036301${this.commands.length}@g.us`, chat: id, name: req.name, defaultSub: false, joined: true });
+        this.changed();
+        return { chat: id };
+      }
+      case 'settings': {
+        const c = this.chatOf(req.chat);
+        if (!c?.selfAdmin) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.announce === 'boolean') c.announce = req.announce;
+        if (typeof req.locked === 'boolean') c.locked = req.locked;
+        this.changed();
+        return {};
+      }
+      case 'info': {
+        const c = this.chatOf(req.chat);
+        if (!c?.selfAdmin) this.fail('Nicht erlaubt', 'NOT_ALLOWED');
+        if (typeof req.name === 'string') c.title = req.name;
+        if (typeof req.description === 'string') c.topic = req.description || null;
+        this.changed();
+        return {};
+      }
+      default:
+        this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+    }
+    return {};
+  }
+}
+
+/**
+ * Stufe 47: eine MeshUp-Community wie DesktopApi sie liefert (data.MeshCommunities, ohne Bridge) – „Lauftreff Süd“ (ich Admin)
+ * mit Ankündigungen (nur Admins senden, ich Admin), „Sonntagslauf“ (nur Admins senden, ich nicht) und laut Community-Stand
+ * „Intervalltraining“ (nicht beigetreten, 9 Mitglieder); dazu die eigene MeshUp-Gruppe „Bergtour“ (Admin, ohne Community) zum
+ * Hinzufügen. Befehle („community“) stehen in commands und ändern den Stand wie das Handy.
+ */
+class DemoMeshCommunities {
+  static COMMUNITY = 'c0ffee00-0000-8000-8000-00000000c001';
+  static ANN = 'a0000000-0000-8000-8000-00000000a001';
+  static SONNTAG = 'a0000000-0000-8000-8000-00000000a002';
+  static INTERVALL = 'a0000000-0000-8000-8000-00000000a003';
+  static BERG = 'a0000000-0000-8000-8000-00000000a004';
+  /** Stufe 53: Bild-ID des Vorschaubilds von „Intervalltraining“. */
+  static THUMB = 'cg-intervall';
+
+  constructor(chats, emit) {
+    this.chats = chats;
+    this.emit = emit;
+    this.commands = [];
+    const now = Date.now();
+    const min = 60000;
+    const C = DemoMeshCommunities.COMMUNITY;
+    const base = { avatarId: null, lastOutgoing: false, lastStatus: 3, muted: false, pinned: false, favorite: false, online: false, status: null, typing: false, peerKey: null, network: null, active: true };
+    this.group = (id, title, o) => ({ ...base, group: true, id, title, lastText: null, lastKind: null, lastTime: 0, unread: 0, parent: null, announce: false, defaultSub: false, selfAdmin: false, topic: null, admin: false, ...o });
+    this.community = { ...base, group: false, id: C, title: 'Lauftreff Süd', community: true, selfAdmin: true, topic: 'Laufen in der Gruppe – drei Strecken, jede Woche.', lastText: null, lastKind: null, lastTime: 0, unread: 0 };
+    this.groups = [
+      this.group(DemoMeshCommunities.ANN, 'Lauftreff Süd', { parent: C, defaultSub: true, announce: true, selfAdmin: true, admin: true, lastText: 'Samstag 9 Uhr am Stadion', lastKind: 0, lastTime: now - 10 * min, unread: 2, lastId: 'mc1' }),
+      this.group(DemoMeshCommunities.SONNTAG, 'Sonntagslauf', { parent: C, announce: true, lastText: 'Kai: Strecke B heute', lastKind: 0, lastTime: now - 90 * min, lastId: 'mc2' }),
+    ];
+    this.berg = this.group(DemoMeshCommunities.BERG, 'Bergtour', { selfAdmin: true, admin: true, lastText: 'Wer fährt mit?', lastKind: 0, lastTime: now - 30 * 60 * min, lastId: 'mc3' });
+    this.state = [
+      { id: DemoMeshCommunities.ANN, name: 'Lauftreff Süd', defaultSub: true, members: 14 },
+      { id: DemoMeshCommunities.SONNTAG, name: 'Sonntagslauf', defaultSub: false, members: 6 },
+      { id: DemoMeshCommunities.INTERVALL, name: 'Intervalltraining', defaultSub: false, members: 9 },
+    ];
+    this.pending = new Set();
+    this.link = 'meshup://community?c=c0ffee00-0000-8000-8000-00000000c001&g=a0000000-0000-8000-8000-00000000a001&s=AAAAAAAAAAAAAAAAAAAAAA&a=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&n=Lauftreff%20S%C3%BCd';
+    this.contacts = [
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', about: 'Läuft gern', avatarId: null },
+      { key: 'c2'.repeat(32), name: 'Mia Hofer', about: null, avatarId: null },
+    ];
+    chats.unshift(this.community, ...this.groups, this.berg);
+    // Stufe 50: Mitglieder = Mitglieder der Ankündigungsgruppe (ich Admin, Kai Mitglied).
+    this.roster = [
+      { key: 'ab'.repeat(32), name: 'Du', role: 'admin', mine: true, invited: false, anonymous: false, avatarId: null },
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', role: 'member', mine: false, invited: false, anonymous: false, avatarId: null },
+    ];
+    // Stufe 51: Einladungen als Anfrage – eingehende (invites, Ereignis „communityInvites“) und eigene (sent: {key, name, declined}).
+    this.invitesApi = false;
+    this.invites = [];
+    this.sent = [];
+    // Stufe 53: Community löschen, Mitglieder entfernen, Bilder nicht beigetretener Gruppen.
+    this.rolesApi = false;
+    this.gapsApi = false;
+    // Stufe 56: Gruppenanrufe ein/aus (callsOff an „chats“, groupSettings.calls/canCalls, settings {calls}).
+    this.callsApi = false;
+    // Stufe 59: Moderatoren in MeshUp-Gruppen – weitere Mitglieder in „chatInfo“ (moderator je Mitglied, canModerators), „group“.
+    this.modApi = false;
+    this.selfModerator = false;
+    this.groupMembers = [
+      { key: 'c1'.repeat(32), name: 'Kai Brunner', mentionName: 'Kai', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
+      { key: 'd4'.repeat(32), name: 'Lea Sommer', mentionName: 'Lea', detail: null, me: false, admin: false, moderator: false, anonymous: false, avatarId: null },
+    ];
+    // Gesperrte (Stufe 59: „ban“/„unban“, nur Admins und Moderatoren sehen die Liste).
+    this.groupBans = [];
+  }
+
+  /** Stufe 59: „group“ {chat, action, …} an einer Gruppe der Demo (Moderatoren, aufnehmen, entfernen); null = nicht von hier. */
+  groupAction(req) {
+    const c = this.chatOf(req.chat);
+    if (!c || c.community || c.network || !this.groups.concat(this.berg).includes(c)) return null;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const m = this.groupMembers.find((x) => x.key === req.key);
+    if (req.action === 'moderator') {
+      if (!this.modApi || !c.selfAdmin || this.selfModerator || !m || m.admin) this.fail('Nicht erlaubt');
+      m.moderator = req.moderator === true;
+    } else if (req.action === 'remove') {
+      if (!m || (!c.selfAdmin && (!this.selfModerator || m.admin || m.moderator))) this.fail('Nicht erlaubt');
+      this.groupMembers = this.groupMembers.filter((x) => x !== m);
+    } else if (req.action === 'add') {
+      if (!c.selfAdmin && !this.selfModerator) this.fail('Nicht erlaubt');
+    } else if (req.action === 'ban') {
+      if (!this.modApi || !m || m.admin || (!c.selfAdmin && (!this.selfModerator || m.moderator))) this.fail('Nicht erlaubt');
+      this.groupMembers = this.groupMembers.filter((x) => x !== m);
+      this.groupBans.push({ key: m.key, name: m.name, member: m });
+    } else if (req.action === 'unban') {
+      const b = this.groupBans.find((x) => x.key === req.key);
+      if (!this.modApi || !b || (!c.selfAdmin && !this.selfModerator)) this.fail('Nicht erlaubt');
+      this.groupBans = this.groupBans.filter((x) => x !== b);
+    }
+    return {};
+  }
+
+  /** Stufe 56 einschalten: wie ein Handy ab DB 56 – die Ankündigungsgruppe hat Gruppenanrufe aus, die übrigen an. */
+  enableGroupCalls() {
+    this.callsApi = true;
+    for (const c of this.groups.concat(this.berg)) c.callsOff = c.defaultSub === true;
+    this.changed();
+  }
+
+  /** Stufe 51: Ereignis „communityInvites“ wie DesktopApi.pushCommunityInvites. */
+  pushInvites() {
+    this.emit?.({ t: 'event', e: 'communityInvites', invites: this.invites.map((i) => ({ ...i })) });
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'chats', chats: this.chats });
+  }
+
+  chatOf(id) {
+    return this.chats.find((c) => c.id === id) || null;
+  }
+
+  /** Geht die Anfrage an eine MeshUp-Community (bzw. „create“ mit mesh, „settings“ einer MeshUp-Gruppe, „networks“)? */
+  handles(req) {
+    if (req.action === 'networks') return true;
+    // Stufe 51: Einladungen betreffen (noch) keine bekannte Community.
+    if (req.action === 'invites' || req.action === 'inviteAnswer') return true;
+    if (req.action === 'create') return req.mesh === true;
+    const c = this.chatOf(req.chat);
+    return !!c && !c.network && (c.community === true || req.action === 'settings');
+  }
+
+  /** „chatInfo“ einer MeshUp-Gruppe der Demo (Stufe 47: topic, community, groupSettings mit canLock: false). */
+  info(id) {
+    const c = this.chatOf(id);
+    if (!c || c.community || c.network || !this.groups.concat(this.berg).includes(c)) return null;
+    const community = c.parent ? { id: this.community.id, title: this.community.title } : null;
+    return {
+      group: true, title: c.title, avatarId: null, bannerId: null, active: true, admin: !!c.selfAdmin, anonymous: false, disappearing: 0,
+      topic: c.topic, community,
+      groupSettings: {
+        announce: !!c.announce, locked: false, canChange: !!c.selfAdmin, canAnnounce: !c.defaultSub, canLock: false,
+        ...(this.callsApi ? { calls: c.callsOff !== true, canCalls: true } : {}),
+      },
+      members: [
+        { key: 'ab'.repeat(32), name: 'Anna', mentionName: 'Anna', detail: null, me: true, admin: !!c.selfAdmin, anonymous: false, avatarId: null, ...(this.modApi ? { moderator: this.selfModerator } : {}) },
+        ...(this.modApi ? this.groupMembers.map((x) => ({ ...x })) : []),
+      ],
+      ...(this.modApi ? { moderator: this.selfModerator && !c.selfAdmin, canModerators: !!c.selfAdmin } : {}),
+      ...(this.modApi && (c.selfAdmin || this.selfModerator) ? { banned: this.groupBans.map((b) => ({ key: b.key, name: b.name })) } : {}),
+    };
+  }
+
+  fail(message, code = 'NOT_ALLOWED') {
+    throw Object.assign(new Error(message), { code });
+  }
+
+  /** „community“ {action, …} wie DesktopApi.meshCommunity; [net] = die Netz-Demo für „networks“. */
+  async handle(req, net) {
+    const { action } = req;
+    this.commands.push(JSON.parse(JSON.stringify({ ...req, t: undefined, id: undefined })));
+    const C = DemoMeshCommunities.COMMUNITY;
+    if (action === 'networks') {
+      const mesh = { mesh: true, bridge: null, network: null, login: null, label: 'MeshUp', account: null, maxName: 64 };
+      const rest = net ? (await net.handle(req)).networks : [];
+      return { networks: [mesh, ...rest] };
+    }
+    if (action === 'create') {
+      const id = `c0ffee00-0000-8000-8000-0000000${String(this.commands.length).padStart(5, '0')}`;
+      this.chats.unshift({ ...this.community, id, title: req.name, topic: req.description || null });
+      this.changed();
+      return { chat: id };
+    }
+    if (action === 'settings') {
+      const c = this.chatOf(req.chat);
+      if (!c?.selfAdmin) this.fail('Nicht erlaubt');
+      if (req.announce === false && c.defaultSub) this.fail('Nicht erlaubt');
+      if (typeof req.announce !== 'boolean' && typeof req.calls !== 'boolean') this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+      if (typeof req.announce === 'boolean') {
+        // Wie ChatRepository.setAnnounce: „nur Admins senden“ an schaltet auch Gruppenanrufe aus (Stufe 56).
+        if (req.announce && !c.announce && this.callsApi) c.callsOff = true;
+        c.announce = req.announce;
+      }
+      if (typeof req.calls === 'boolean') {
+        if (!this.callsApi) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        c.callsOff = !req.calls;
+      }
+      this.changed();
+      return {};
+    }
+    if (action === 'invites') return { invites: this.invites.map((i) => ({ ...i })) };
+    if (action === 'inviteAnswer') {
+      const inv = this.invites.find((i) => i.id === req.invite);
+      if (!inv) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+      if (req.accept === true) inv.state = 'accepted';
+      else this.invites = this.invites.filter((i) => i !== inv);
+      this.pushInvites();
+      return {};
+    }
+    if (req.chat !== C) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+    switch (action) {
+      case 'groups':
+        return {
+          groups: this.state.map((g) => {
+            const chat = this.chatOf(g.id);
+            const avatarId = this.gapsApi && !chat && g.id === DemoMeshCommunities.INTERVALL ? DemoMeshCommunities.THUMB : undefined;
+            return { id: g.id, chat: chat ? chat.id : null, name: g.name, defaultSub: g.defaultSub, joined: !!chat, members: g.members, pending: this.pending.has(g.id), avatarId };
+          }),
+          canJoin: true,
+        };
+      case 'join':
+        if (!this.state.some((g) => g.id === req.remote)) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        this.pending.add(req.remote);
+        return { pending: true };
+      case 'linkable':
+        return { groups: this.berg.parent ? [] : [{ id: this.berg.id, title: this.berg.title, avatarId: null }] };
+      case 'link': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = C;
+        this.state.push({ id: c.id, name: c.title, defaultSub: false, members: 4 });
+        this.changed();
+        return {};
+      }
+      case 'unlink': {
+        const c = this.chatOf(req.group);
+        if (!c) this.fail('Chat nicht gefunden', 'CHAT_NOT_FOUND');
+        c.parent = null;
+        this.state = this.state.filter((g) => g.id !== c.id);
+        this.changed();
+        return {};
+      }
+      case 'contacts':
+        return { contacts: this.contacts.map((c) => ({ ...c })) };
+      case 'createGroup': {
+        const id = `a0000000-0000-8000-8000-0000000${String(this.commands.length).padStart(5, '0')}`;
+        this.chats.push(this.group(id, req.name, { parent: C, selfAdmin: true, admin: true, lastTime: Date.now() }));
+        this.state.push({ id, name: req.name, defaultSub: false, members: 1 + (req.members || []).length });
+        this.changed();
+        return { chat: id };
+      }
+      case 'info': {
+        if (typeof req.name === 'string') this.community.title = req.name;
+        if (typeof req.description === 'string') this.community.topic = req.description || null;
+        this.changed();
+        return {};
+      }
+      case 'invite':
+        return { link: this.link, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
+      // Stufe 50: Mitglieder sehen und einladen.
+      case 'members': {
+        // Stufe 51: eigene Einladungen als invited (mit declined) am Ende.
+        const sent = this.invitesApi
+          ? this.sent.filter((s) => !this.roster.some((m) => m.key === s.key)).map((s) => ({ key: s.key, name: s.name, role: 'member', mine: false, invited: true, declined: !!s.declined, anonymous: false, avatarId: null }))
+          : [];
+        const canRemove = this.gapsApi && this.community.selfAdmin === true && !this.community.dissolved;
+        // Stufe 58: je Mitglied, was ich an seiner Rolle ändern darf (wie CommunityMembers.roleActions am Handy).
+        const roles = (m) => (!canRemove || m.mine || m.invited || m.anonymous ? [] : m.role === 'admin' ? ['demote'] : ['promote']);
+        const listed = this.roster.map((m) => ({ ...m, ...(this.rolesApi ? { roles: roles(m) } : {}) }));
+        return { members: [...listed, ...sent], count: this.roster.length, partial: false, canInvite: true, canInviteLink: true, canRemove };
+      }
+      // Stufe 58: Admin der Community machen bzw. als Admin entfernen (MeshUp: über die Ankündigungsgruppe).
+      case 'memberRole': {
+        const m = this.roster.find((x) => x.key === req.member);
+        if (!this.rolesApi || !m || m.mine || typeof req.admin !== 'boolean') this.fail('Nicht erlaubt');
+        m.role = req.admin ? 'admin' : 'member';
+        return {};
+      }
+      // Stufe 53: aus der Community entfernen (wie MeshCommunities.removeMember – Admins nicht, ich nicht).
+      case 'removeInfo':
+        if (!this.gapsApi) this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+        return { groups: 1, ban: true };
+      case 'removeMember': {
+        const m = this.roster.find((x) => x.key === req.member);
+        if (!this.gapsApi || !m || m.mine || m.role !== 'member') this.fail('Nicht erlaubt');
+        this.roster = this.roster.filter((x) => x !== m);
+        return { removed: 1 + (req.groups ? 1 : 0) };
+      }
+      // Stufe 53: Community löschen (auflösen) bzw. die aufgelöste aus der Liste nehmen.
+      case 'dissolve': {
+        if (!this.gapsApi || !this.community.selfAdmin) this.fail('Nicht erlaubt');
+        Object.assign(this.community, { dissolved: true, selfAdmin: false });
+        for (const c of this.chats) if (c.parent === C && c.id !== DemoMeshCommunities.ANN) c.parent = null;
+        const ann = this.chatOf(DemoMeshCommunities.ANN);
+        if (ann) ann.active = false;
+        this.state = this.state.filter((g) => g.defaultSub);
+        this.changed();
+        return {};
+      }
+      case 'dismiss': {
+        if (!this.community.dissolved) this.fail('Nicht erlaubt');
+        this.chats.splice(this.chats.indexOf(this.community), 1);
+        this.changed();
+        return {};
+      }
+      case 'addMembers': {
+        let added = 0;
+        for (const key of req.members || []) {
+          const c = this.contacts.find((x) => x.key === key);
+          if (!c || this.roster.some((m) => m.key === key)) continue;
+          if (this.invitesApi) {
+            // Stufe 51: eine Einladung statt direkt hinzufügen (eine abgelehnte wird ersetzt).
+            this.sent = this.sent.filter((s) => s.key !== key).concat({ key, name: c.name, declined: false });
+          } else {
+            this.roster.push({ key, name: c.name, role: 'member', mine: false, invited: false, anonymous: false, avatarId: null });
+          }
+          added++;
+        }
+        return this.invitesApi ? { added, invited: added, failed: [] } : { added, failed: [] };
+      }
+      case 'inviteRevoke': {
+        const before = this.sent.length;
+        this.sent = this.sent.filter((s) => s.key !== req.member);
+        if (this.sent.length === before) this.fail('Nicht erlaubt');
+        return {};
+      }
+      case 'inviteLink':
+        if (req.reset) this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');
+        return { link: this.link, resettable: true, joinRule: null, text: `Tritt meiner MeshUp-Community „${this.community.title}“ bei:\n${this.link}` };
+      case 'inviteReset':
+        this.link = this.link.replace('AAAAAAAAAAAAAAAAAAAAAA', 'BBBBBBBBBBBBBBBBBBBBBB');
+        return { link: this.link, text: this.link };
+      case 'leave': {
+        const leave = new Set([C, DemoMeshCommunities.ANN, ...(req.groups ? this.state.map((g) => g.id) : [])]);
+        for (let i = this.chats.length - 1; i >= 0; i--) if (leave.has(this.chats[i].id)) this.chats.splice(i, 1);
+        this.changed();
+        return {};
+      }
+      default:
+        this.fail('Ungültige Anfrage', 'BAD_REQUEST');
+    }
+    return {};
+  }
+}
+
 /** Videos für den Chat „Mama“ (--videos): kurz, hoch, GIF-artig, langsam, erst aufs Handy zu laden. */
 function demoFiles(dir, onChange) {
   const v = makeDemoVideos(dir);
@@ -1805,7 +2547,783 @@ function demoFiles(dir, onChange) {
   return files;
 }
 
-module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
+/**
+ * Feed (Stufe 62, DesktopFeeds.kt) zum Ausprobieren und für tools/feed-e2e.js – erst mit handler.addFeedDemo() bzw. --feed.
+ * Ich (Anna) folge Lucas (folgt mir auch) und Tom (ausgeblendet), Steven folgt mir, Mama ist ein Vorschlag; Jana ist kein
+ * Kontakt (ihr Beitrag kommt als von Lucas geteilt). Beiträge wie DesktopFeeds.postJson: Fotos (1–3), ein Video, Linkkarte,
+ * Hashtags, Reaktionen, Kommentare mit Bezug, dazu ältere Beiträge zum Blättern. Anfragen ändern den Stand wie das Handy und
+ * melden es mit dem Ereignis „feed“; was ankam, steht in requests.
+ *
+ * Stufe 63 (api, vorbelegt; mit 62 verhält sich das Handy wie zuvor): „edit“ (mit mentions) und „mentionable“, „send“ mit mentions, mit
+ * trimStartMs/trimEndMs (steht am Beitrag als trim) und einer GIF-Datei (am Beitrag gif statt video); notice(…) schickt das
+ * Ereignis „feedNotice“.
+ *
+ * Stufe 64: request(key) lässt eine Folge-Anfrage eintreffen („people“ nennt sie in requests, „answerRequest“ beantwortet
+ * sie), „followLink“, „timeline“ mit query, „prefs“/„setPrefs“, „boost“ mit comment, „draft“/„saveDraft“, „block“; am Video
+ * ready und size (das Beispielvideo p2 gilt als noch nicht geladen, selbst gepostete liegen ganz vor), autoplay an den
+ * Antworten.
+ * Stufe 65: Umfragen (poll am Beitrag, „vote“, poll an „send“ – arrive({… poll: {options, counts, endsAt, myVote}}) legt eine
+ * an), geplante Beiträge („schedule“, „scheduled“ – auch an „author“ beim eigenen Konto –, „cancelScheduled“,
+ * „postScheduled“; runDue() postet Fälliges wie der Wecker des Handys) und Fotos in hoher Qualität (hqPhotos an
+ * „prefs“/„setPrefs“; ist es an, tragen selbst gepostete Fotos full und kommen als Datei mit feed + photo; addHqPhoto legt
+ * eine fremde Datei an, die am Handy noch lädt – photoArrived lässt sie ankommen).
+ * Stufe 66: Mehrfachauswahl (poll nennt multi, myVotes, voters, closedAt, own; „vote“ nimmt options, poll an „send“ und
+ * „schedule“ nimmt multi), „endPoll“ und „voters“ an der eigenen Umfrage (voteArrived(post, key, options) lässt die Stimme
+ * eines Followers eintreffen), „editScheduled“ (an Ort und Stelle mit media keep | none, mit uploads als neuer Plan) und an
+ * geplanten Beiträgen pollMulti, mentions, trimStartMs/trimEndMs.
+ */
+class DemoFeed {
+  static ME = 'ab'.repeat(32);
+  static LUCAS = 'a1'.repeat(32);
+  static MAMA = 'b2'.repeat(32);
+  static STEVEN = 'c3'.repeat(32);
+  static TOM = 'd4'.repeat(32);
+  static JANA = 'e5'.repeat(32);
+  static NORA = 'f6'.repeat(32);
+  static SHARE_PREFIX = 'https://meshup.3xd.eu/p/';
+
+  /** uploads: Map der hochgeladenen Dateien (upload → {name, bytes}); share(chat, text, link): Nachricht in einen Chat legen. */
+  constructor({ emit, uploads, profile, chats, share }) {
+    const F = DemoFeed;
+    this.emit = emit;
+    this.uploads = uploads;
+    this.profile = profile;
+    this.chats = chats;
+    this.share = share;
+    this.requests = [];
+    /** „Wer darf mir folgen“: everyone | contacts | approve (ab Stufe 63). */
+    this.policy = 'everyone';
+    /** Funktionsstufe, als die sich der Feed des Handys verhält (63: Bearbeiten, Erwähnungen, GIFs, Zuschneiden; 64: Anfragen, Suche, Einstellungen …). */
+    this.api = 66;
+    /** Stufe 64: Einstellungen des Feeds (FeedPrefs), Entwurf, Blockierte. Stufe 65: hqPhotos („Fotos in hoher Qualität“). */
+    this.prefs = { keepDays: 90, autoplayVideos: true, notifyFollowers: true, notifyComments: true, notifyReactions: true, notifyMentions: true, hqPhotos: false };
+    /** Stufe 65: Dateien der Fotos in hoher Qualität ("<Konto>/<ID>#<Nummer>" → {bytes, mime, name, ready, wanted}). */
+    this.photos = new Map();
+    /** Stufe 65: geplante Beiträge ({id, at, text, files, video, gif, trim, mentions, poll, thumb, failed}); „Wecker und Erinnerungen“ erlaubt? */
+    this.scheduled = [];
+    this.exactAlarms = true;
+    this.draft = '';
+    this.blocked = new Set();
+    this.fresh = 2;
+    this.seq = 0;
+    this.images = new Map();
+    this.videos = new Map();
+    this.names = new Map([[F.ME, profile.name], [F.LUCAS, 'Lucas Brandt'], [F.MAMA, 'Mama'], [F.STEVEN, 'Steven Burghardt'], [F.TOM, 'Tom Kälkert'], [F.NORA, 'Nora Lindqvist']]);
+    this.contacts = new Set([F.LUCAS, F.MAMA, F.STEVEN, F.TOM]);
+    this.people = new Map([
+      [F.LUCAS, { following: 2, follower: true, muted: false }],
+      [F.STEVEN, { following: 0, follower: true, muted: false }],
+      [F.TOM, { following: 2, follower: false, muted: true }],
+    ]);
+    /** Wer auf meine Beiträge reagiert hat: Beitrag → [{key, emoji, at}]. */
+    this.likers = new Map();
+    this.posts = [];
+    const now = Date.now();
+    const min = 60000;
+    const img = (name, w, h, rgb) => {
+      const id = `feed_${name}-0123456789ab.jpg`;
+      this.images.set(id, demoPng(Math.round(w / 10), Math.round(h / 10), rgb));
+      return { id, w, h };
+    };
+    const add = (o) => {
+      this.posts.push({ text: null, images: [], video: null, link: null, reply: null, quote: null, boost: null, hint: null, likes: 0, replies: 0, reactions: [], myReaction: null, ...o });
+    };
+    add({
+      author: F.LUCAS, id: 'p1', at: now - 12 * min, text: 'Drei Tage am See – so darf es bleiben! #urlaub #schweden\nPackliste: https://3dns.eu/packliste',
+      images: [img('p1-1', 1600, 1200, [52, 120, 190]), img('p1-2', 1200, 1600, [70, 150, 90]), img('p1-3', 1600, 1200, [200, 140, 60])],
+      link: { url: 'https://3dns.eu/packliste', title: 'Packliste Schweden', description: 'Zelt, Gaskocher und alles, was dazugehört', image: img('p1-link', 400, 400, [30, 30, 80]) },
+      likes: 3, replies: 2, reactions: [{ emoji: '❤️', count: 2 }, { emoji: '👍', count: 1 }],
+    });
+    add({ author: F.ME, id: 'c1', at: now - 10 * min, text: 'Neid! Nächstes Jahr komme ich mit.', reply: { author: F.LUCAS, id: 'p1' } });
+    add({ author: F.STEVEN, id: 'c2', at: now - 9 * min, text: 'Ich auch 🙋', reply: { author: F.LUCAS, id: 'p1' }, quote: { author: F.ME, id: 'c1' } });
+    const thumb = img('p2-thumb', 720, 1280, [40, 40, 60]);
+    add({ author: F.LUCAS, id: 'p2', at: now - 30 * min, text: 'Sonnenuntergang vom Steg', video: { ms: 42000, w: 720, h: 1280, thumb, ready: false } });
+    this.videos.set(`${F.LUCAS}/p2`, { bytes: Buffer.from('demo-video-des-feeds'.repeat(64)), mime: 'video/mp4', name: 'Feed_p2.mp4' });
+    add({ author: F.ME, id: 'p3', at: now - 55 * min, text: 'Erster eigener Beitrag vom Computer aus 😎 #urlaub', images: [img('p3-1', 1080, 1080, [180, 80, 120])], likes: 1, replies: 1, reactions: [{ emoji: '🎉', count: 1 }] });
+    this.likers.set('p3', [{ key: F.LUCAS, emoji: '🎉', at: now - 50 * min }]);
+    add({ author: F.STEVEN, id: 'c3', at: now - 40 * min, text: 'Läuft!', reply: { author: F.ME, id: 'p3' } });
+    add({ author: F.LUCAS, id: 'b1', at: now - 90 * min, text: 'Wer kommt am Samstag zum Hafenfest? #hafenfest', boost: { author: F.JANA, id: 'j1', name: 'Jana Weber', at: now - 120 * min }, likes: 4, reactions: [{ emoji: '❤️', count: 4 }] });
+    add({ author: F.TOM, id: 'p4', at: now - 100 * min, text: 'Ausgeblendeter Beitrag von Tom' });
+    for (let i = 1; i <= 34; i++) add({ author: F.LUCAS, id: `old${i}`, at: now - (200 + i) * min, text: `Älterer Beitrag ${i}` });
+  }
+
+  nameOf(key, hint = null) {
+    return this.names.get(key) || hint || `~${key.slice(0, 8)}`;
+  }
+
+  person(key) {
+    const s = this.people.get(key) || { following: 0, follower: false, muted: false };
+    return {
+      key, name: this.nameOf(key), avatarId: null, mine: key === DemoFeed.ME, contact: this.contacts.has(key), following: s.following, follower: s.follower, muted: s.muted,
+      ...(this.api >= 64 ? { requestAt: s.follower ? 0 : s.requestAt || 0 } : {}),
+    };
+  }
+
+  /** Stufe 64: Video wie DesktopFeeds.postJson – ready (liegt am Handy ganz vor) und size. */
+  videoJson(p) {
+    const file = this.videos.get(`${p.author}/${p.id}`);
+    return { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null, ...(this.api >= 64 ? { ready: !!file && p.video.ready !== false, size: file ? file.bytes.length : 0 } : {}) };
+  }
+
+  /** Meine Stimme an der Umfrage q als Liste der gewählten Antworten (Stufe 66: myVotes; davor myVote). */
+  static myVotes(q) {
+    const list = Array.isArray(q.myVotes) ? q.myVotes : Number.isInteger(q.myVote) && q.myVote >= 0 ? [q.myVote] : [];
+    return [...new Set(list.filter((i) => Number.isInteger(i) && i >= 0 && i < q.options.length))].sort((a, b) => a - b);
+  }
+
+  /** Ist die Umfrage q zu Ende? Abgelaufen oder (Stufe 66) vom Verfasser vorzeitig beendet – wie Feeds.pollEnded. */
+  static pollEnded(q, now = Date.now()) {
+    return q.closedAt > 0 || (q.endsAt > 0 && q.endsAt <= now);
+  }
+
+  /** Stufe 65: Umfrage wie DesktopFeeds.pollJson – oder null. Stufe 66: dazu multi, myVotes, voters, closedAt, own. */
+  pollJson(p) {
+    const q = p.reply ? null : p.poll;
+    if (!q) return null;
+    const counts = q.options.map((_, i) => Math.max(0, q.counts?.[i] || 0));
+    const mine = DemoFeed.myVotes(q);
+    const total = counts.reduce((a, b) => a + b, 0);
+    const older = { options: [...q.options], endsAt: q.endsAt || 0, counts, total, myVote: mine.length ? mine[0] : -1, ended: this.api >= 66 ? DemoFeed.pollEnded(q) : q.endsAt > 0 && q.endsAt <= Date.now() };
+    if (this.api < 66) return older;
+    const multi = q.multi === true;
+    return { ...older, multi, myVotes: multi ? mine : mine.slice(0, 1), voters: multi ? Math.max(q.voters || 0, ...counts) : total, closedAt: q.closedAt || 0, own: p.author === DemoFeed.ME && !p.boost };
+  }
+
+  /**
+   * Stufe 65: Umfrage eines neuen Beitrags wie DesktopFeeds.pollOf + Feeds.newPoll: {options, days, multi} | null (keine) –
+   * Unsinn wirft BAD_REQUEST. Stufe 66: multi (Mehrfachauswahl); ältere Handys überlesen das Feld.
+   */
+  pollDraft(req) {
+    if (req.poll == null) return null;
+    const bad = coded('Ungültige Anfrage', 'BAD_REQUEST');
+    if (this.api < 65) return null;
+    if (typeof req.poll !== 'object' || !Array.isArray(req.poll.options) || req.poll.options.some((o) => typeof o !== 'string')) throw bad;
+    const options = req.poll.options.map((o) => o.replace(/[\r\n]/g, ' ').trim().slice(0, 80).trim()).filter(Boolean);
+    const days = req.poll.days ?? 0;
+    if (options.length < 2 || options.length > 6 || ![1, 3, 7, 0].includes(days)) throw bad;
+    if (this.api >= 66 && req.poll.multi != null && typeof req.poll.multi !== 'boolean') throw bad;
+    return { options, days, multi: this.api >= 66 && req.poll.multi === true };
+  }
+
+  /** Stufe 65: Liste „Geplant“ wie DesktopFeeds.scheduledJson, der nächste zuerst. Stufe 66: dazu, was das Bearbeiten braucht. */
+  scheduledJson() {
+    return [...this.scheduled]
+      .sort((a, b) => a.at - b.at)
+      .map((s) => ({
+        id: s.id, at: s.at, text: s.text, images: s.video || s.gif ? 0 : s.files.length, video: !!s.video, gif: !!s.gif, poll: s.poll ? [...s.poll.options] : [], pollDays: s.poll?.days || 0, thumbId: s.thumb, failed: !!s.failed,
+        ...(this.api >= 66 ? { pollMulti: s.poll?.multi === true, mentions: s.mentions || [], trimStartMs: s.trim?.startMs ?? null, trimEndMs: s.trim?.endMs ?? null } : {}),
+      }));
+  }
+
+  /** Stufe 66: Stimme eines Followers an meiner Umfrage trifft ein (FeedRepository.receiveVote) – options leer nimmt sie zurück. */
+  voteArrived(post, key, options, at = Date.now()) {
+    const p = this.posts.find((x) => x.author === DemoFeed.ME && x.id === post && x.poll && !x.boost);
+    if (!p || DemoFeed.pollEnded(p.poll)) return false;
+    const votes = (p.poll.votes || []).filter((v) => v.key !== key);
+    const chosen = [...new Set(options)].filter((i) => Number.isInteger(i) && i >= 0 && i < p.poll.options.length);
+    if (chosen.length) votes.unshift({ key, options: p.poll.multi ? chosen : chosen.slice(0, 1), at });
+    this.recount(p, votes);
+    this.changed();
+    return true;
+  }
+
+  /** Stand der eigenen Umfrage aus den einzelnen Stimmen (FeedRepository.recount) – am Beitrag und an seinen Abbildern. */
+  recount(p, votes) {
+    const counts = p.poll.options.map((_, i) => votes.filter((v) => v.options.includes(i)).length);
+    const poll = { ...p.poll, votes, counts, voters: votes.length };
+    for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id && x.poll)) x.poll = poll;
+  }
+
+  /** Stufe 65: Fälliges posten wie der Wecker des Handys (ScheduledMessages) – liefert die Zahl. */
+  runDue(now = Date.now()) {
+    const due = this.scheduled.filter((s) => s.at <= now && !s.failed);
+    for (const s of due) this.postScheduled(s);
+    if (due.length) this.changed();
+    return due.length;
+  }
+
+  postScheduled(s) {
+    this.scheduled = this.scheduled.filter((x) => x !== s);
+    if (s.thumb) this.images.delete(s.thumb);
+    return this.publish({ text: s.text || null, files: s.files, video: !!s.video, gif: !!s.gif, trim: s.trim, mentions: s.mentions, poll: s.poll });
+  }
+
+  /** Stufe 65: fremdes Foto in hoher Qualität – die Datei zu Foto index des Beitrags; ready false = lädt am Handy noch. */
+  addHqPhoto(author, id, index, bytes, ready = true) {
+    this.photos.set(`${author}/${id}#${index}`, { bytes, mime: 'image/png', name: `Feed_${id}_${index + 1}.png`, ready, wanted: false });
+  }
+
+  /** Stufe 65: Die Datei ist am Handy angekommen – Ereignis „feed“. */
+  photoArrived(author, id, index) {
+    const f = this.photos.get(`${author}/${id}#${index}`);
+    if (f) f.ready = true;
+    this.changed();
+  }
+
+  /**
+   * Neuen eigenen Beitrag anlegen („send“ bzw. ein geplanter, der fällig ist): files = [{bytes, mime}], video/gif = die eine
+   * Datei ist ein Video bzw. GIF. Liefert die ID.
+   */
+  publish({ text, files, video, gif, trim = null, mentions = [], poll = null, reply = null, quote = null }) {
+    const F = DemoFeed;
+    const id = `n${++this.seq}`;
+    const post = { author: F.ME, id, at: Date.now(), text, images: [], video: null, link: null, reply, quote: reply ? quote : null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null };
+    if (trim) post.trim = trim;
+    if (this.api >= 63) post.mentions = mentions;
+    // Stufe 65: Das Ende der Umfrage zählt ab dem Posten.
+    if (poll) post.poll = { options: poll.options, endsAt: poll.days > 0 ? Date.now() + poll.days * 86400000 : 0, counts: poll.options.map(() => 0), myVote: -1, myVotes: [], multi: poll.multi === true, voters: 0, closedAt: 0, votes: [] };
+    if (gif) {
+      post.gif = { w: 320, h: 240, thumb: null, size: files[0].bytes.length };
+      this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'image/gif', name: `Feed_${id}.gif` });
+    } else if (video) {
+      post.video = { ms: trim ? trim.endMs - trim.startMs : 5000, w: 640, h: 360, thumb: null };
+      this.videos.set(`${F.ME}/${id}`, { bytes: files[0].bytes, mime: 'video/mp4', name: `Feed_${id}.mp4` });
+    } else {
+      post.images = files.map((f, i) => {
+        const image = `feed_${id}-${i + 1}-0123456789ab.jpg`;
+        this.images.set(image, f.bytes);
+        // Stufe 65, „Fotos in hoher Qualität“: jedes Foto dazu als eigene Datei (hier dieselben Bytes), die eigene liegt ganz vor.
+        if (this.api >= 65 && this.prefs.hqPhotos) this.photos.set(`${F.ME}/${id}#${i}`, { bytes: f.bytes, mime: 'image/jpeg', name: `Feed_${id}_${i + 1}.jpg`, ready: true, wanted: false });
+        return { id: image, w: 800, h: 600 };
+      });
+    }
+    this.posts.push(post);
+    if (reply) {
+      const parent = this.posts.find((p) => p.author === reply.author && p.id === reply.id);
+      if (parent) parent.replies++;
+    }
+    return id;
+  }
+
+  /** Hochgeladene Dateien einer Anfrage (uploads) abholen: [{name, bytes, mime}] – unvollständig wirft UPLOAD. */
+  takeUploads(ups) {
+    return ups.map((u) => {
+      const f = this.uploads.get(u.upload);
+      if (!f || (u.size != null && f.bytes.length !== u.size)) throw coded('Übertragung vom Computer unvollständig – bitte noch einmal', 'UPLOAD');
+      this.uploads.delete(u.upload);
+      return { ...f, mime: u.mime || null };
+    });
+  }
+
+  /** Offene Folge-Anfragen, neueste zuerst (FeedLists.requests). */
+  openRequests() {
+    return [...this.people].filter(([, s]) => s.requestAt > 0 && !s.follower).sort((a, b) => b[1].requestAt - a[1].requestAt).map(([k]) => k);
+  }
+
+  /** Stufe 64: Folge-Anfrage von key trifft ein („Jede Anfrage bestätigen“) – Ereignis „feed“ und Hinweis „request“. */
+  request(key, at = Date.now()) {
+    const s = this.people.get(key) || { following: 0, follower: false, muted: false };
+    s.requestAt = at;
+    this.people.set(key, s);
+    this.changed();
+    this.notice({ kind: 'request', key });
+  }
+
+  /** Beitrag wie DesktopFeeds.postJson. */
+  json(p) {
+    const F = DemoFeed;
+    const target = p.boost ? p.boost.author : p.author;
+    return {
+      author: p.author,
+      id: p.id,
+      name: this.nameOf(p.author),
+      avatarId: null,
+      mine: p.author === F.ME,
+      at: p.at,
+      text: p.text,
+      // Stufe 65: full = die Datei in voller Qualität (ready: liegt am Handy ganz vor) – null: nur die Vorschau.
+      images: this.api >= 65
+        ? p.images.map((img, i) => {
+            const f = this.photos.get(`${p.author}/${p.id}#${i}`);
+            return { ...img, full: f ? { ready: f.ready !== false, size: f.bytes.length } : null };
+          })
+        : p.images,
+      video: p.video ? { ms: p.video.ms, w: p.video.w, h: p.video.h, thumbId: p.video.thumb?.id ?? null } : null,
+      link: p.link ? { url: p.link.url, title: p.link.title, description: p.link.description, imageId: p.link.image?.id ?? null } : null,
+      reply: p.reply,
+      quote: p.quote ? { ...p.quote, name: this.nameOf(p.quote.author) } : null,
+      boost: p.boost ? { author: p.boost.author, id: p.boost.id, name: this.nameOf(p.boost.author, p.boost.name), avatarId: null, contact: this.contacts.has(p.boost.author), at: p.boost.at } : null,
+      likes: p.likes,
+      replies: p.replies,
+      reactions: p.reactions,
+      myReaction: p.myReaction,
+      canBoost: target !== F.ME && !p.reply,
+      canDelete: p.author === F.ME || (!!p.reply && p.reply.author === F.ME),
+      contact: this.contacts.has(p.author),
+      ...(this.api >= 63
+        ? {
+            // Ein GIF steht nicht in video; sein erstes Bild zusätzlich als Foto (für ältere Computer).
+            video: p.video && !p.gif ? this.videoJson(p) : null,
+            gif: p.gif ? { w: p.gif.w, h: p.gif.h, thumbId: p.gif.thumb?.id ?? null, size: p.gif.size } : null,
+            mentions: p.mentions || [],
+            editedAt: p.editedAt || 0,
+            canEdit: p.author === F.ME && !p.boost,
+          }
+        : {}),
+      // Stufe 64: eigener Text des Teilenden an einem geteilten Beitrag.
+      ...(this.api >= 64 ? { comment: p.boost && p.comment ? p.comment : null } : {}),
+      // Stufe 65: Umfrage.
+      ...(this.api >= 65 ? { poll: this.pollJson(p) } : {}),
+    };
+  }
+
+  /** Erwähnungen einer Anfrage wie FeedRepository: brauchbare Bereiche im Text, nur wer mir folgt. */
+  mentionsOf(text, mentions) {
+    if (!text || !Array.isArray(mentions)) return [];
+    return mentions
+      .filter((m) => m && this.people.get(m.id)?.follower && Number.isInteger(m.start) && Number.isInteger(m.length) && text[m.start] === '@' && m.start + m.length <= text.length)
+      .map((m) => ({ id: m.id, start: m.start, length: m.length }));
+  }
+
+  /** Stufe 63: Hinweis wie Notifier.notifyFeed – Ereignis „feedNotice“ (kind follow | comment | answer | reaction | mention). */
+  notice({ kind, key, author = null, post = null, text = null, others = 0, item = null }) {
+    if (this.api < 63) return;
+    this.emit?.({ t: 'event', e: 'feedNotice', kind, key, name: this.nameOf(key), avatarId: null, author: post ? author : null, post: author ? post : null, text: kind === 'follow' ? null : text, others, ...(item ? { item } : {}) });
+  }
+
+  find(author, id) {
+    return this.posts.find((p) => p.author === author && p.id === id) || this.posts.find((p) => p.boost && p.boost.author === author && p.boost.id === id) || null;
+  }
+
+  /** Zeitleiste wie FeedDao.observeTimeline: keine Kommentare, ohne Ausgeblendete, neueste zuerst. */
+  timeline() {
+    const muted = (key) => this.people.get(key)?.muted === true;
+    return this.posts.filter((p) => !p.reply && !muted(p.author) && !(p.boost && muted(p.boost.author))).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  }
+
+  page(list, req) {
+    const limit = Math.min(100, Math.max(1, Number(req.limit) || 30));
+    const rest = req.beforeAt == null ? list : list.filter((p) => p.at < req.beforeAt || (p.at === req.beforeAt && p.id > String(req.beforeId || '')));
+    return { posts: rest.slice(0, limit).map((p) => this.json(p)), more: rest.length > limit };
+  }
+
+  static tags(text) {
+    return [...new Set([...String(text || '').matchAll(/(?<![\p{L}\p{N}_#])#([\p{L}\p{N}_]{2,50})/gu)].map((m) => m[1].toLowerCase()))];
+  }
+
+  changed() {
+    this.emit?.({ t: 'event', e: 'feed', new: this.fresh });
+  }
+
+  /** Neuer fremder Beitrag trifft ein (für Tests): Punkt an der Leiste, Ereignis „feed“. */
+  arrive(o) {
+    this.posts.push({ text: null, images: [], video: null, link: null, reply: null, quote: null, boost: null, likes: 0, replies: 0, reactions: [], myReaction: null, at: Date.now(), ...o });
+    if (!o.reply) this.fresh++;
+    this.changed();
+  }
+
+  media(req) {
+    const data = this.images.get(String(req.image));
+    if (!data) throw coded('Datei nicht gefunden', 'FILE_MISSING');
+    return { mime: 'image/png', data: data.toString('base64') };
+  }
+
+  /** Video eines Beitrags für „fileInfo“/„fileChunk“ (feed: "<Konto>/<ID>") – mit photo (Stufe 65) eins seiner Fotos in hoher Qualität. */
+  file(ref, photo = null) {
+    if (photo != null) return (this.api >= 65 && this.photos.get(`${ref}#${photo}`)) || null;
+    return this.videos.get(String(ref)) || null;
+  }
+
+  targets() {
+    return {
+      sections: [{ section: 'recent', network: null, targets: this.chats.filter((c) => !c.broadcast).map((c) => ({ id: c.id, title: c.title, subtitle: null, avatarId: null, group: !!c.group, broadcast: false, netLabel: null, favorite: false, newChat: false })) }],
+      loading: null,
+    };
+  }
+
+  handle(req) {
+    const F = DemoFeed;
+    const bad = () => coded('Ungültige Anfrage', 'BAD_REQUEST');
+    this.requests.push(req);
+    const postOf = () => {
+      const p = this.find(req.author, req.post);
+      if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+      return p;
+    };
+    const original = (p) => (p.boost ? this.posts.find((x) => x.author === p.boost.author && x.id === p.boost.id) || p : p);
+    switch (req.action) {
+      case 'timeline': {
+        const all = this.timeline();
+        const tag = req.tag ? String(req.tag).toLowerCase() : null;
+        const counts = new Map();
+        for (const p of all) for (const t of DemoFeed.tags(p.text)) counts.set(t, (counts.get(t) || 0) + 1);
+        const tags = [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 12).map(([t]) => t);
+        // Stufe 64: Suche im Text (wie FeedDao.observeFiltered – irgendwo im Text, Groß-/Kleinschreibung egal).
+        const query = this.api >= 64 && typeof req.query === 'string' && req.query.trim() ? req.query.trim().slice(0, 100).toLowerCase() : null;
+        const shown = all.filter((p) => (!tag || DemoFeed.tags(p.text).includes(tag)) && (!query || String(p.text || '').toLowerCase().includes(query)));
+        return { ...this.page(shown, req), tags, new: this.fresh, ...(this.api >= 64 ? { requests: this.openRequests().length, autoplay: this.prefs.autoplayVideos } : {}) };
+      }
+      case 'author': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '')) throw bad();
+        const mine = req.key === F.ME;
+        const list = this.posts.filter((p) => p.author === req.key && !p.reply).sort((a, b) => b.at - a.at);
+        const states = [...this.people.values()];
+        return {
+          person: this.person(req.key), ...this.page(list, req), followers: mine ? states.filter((s) => s.follower).length : null, following: mine ? states.filter((s) => s.following).length : null,
+          ...(this.api >= 64 ? { requests: mine ? this.openRequests().length : null, autoplay: this.prefs.autoplayVideos } : {}),
+          // Stufe 65: Liste „Geplant“ im eigenen Feed.
+          ...(this.api >= 65 ? { scheduled: mine ? this.scheduledJson() : null, exactAlarms: mine ? this.exactAlarms : null } : {}),
+        };
+      }
+      case 'post': {
+        const p = this.find(req.author, req.post);
+        if (!p) return { found: false, person: this.person(req.author) };
+        const t = p.boost ? p.boost : p;
+        const replies = this.posts.filter((x) => x.reply && x.reply.author === t.author && x.reply.id === t.id).sort((a, b) => a.at - b.at);
+        return { found: true, post: this.json(p), replies: replies.map((x) => this.json(x)), ...(this.api >= 64 ? { autoplay: this.prefs.autoplayVideos } : {}) };
+      }
+      case 'people': {
+        const by = (f) => [...this.people].filter(([, s]) => f(s)).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name));
+        const suggestions = [...this.contacts].map((k) => this.person(k)).sort((a, b) => (a.following ? 1 : 0) - (b.following ? 1 : 0) || a.name.localeCompare(b.name));
+        return {
+          following: by((s) => s.following), followers: by((s) => s.follower), suggestions, muted: by((s) => s.muted), policy: this.policy,
+          ...(this.api >= 64 ? { requests: this.openRequests().map((k) => this.person(k)) } : {}),
+        };
+      }
+      case 'send': {
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (ups.length > 4) throw bad();
+        if (!text && !ups.length) throw coded('Kein Text', 'NO_TEXT');
+        // Stufe 65: Umfrage – nur mit Text (ihrer Frage) und nicht an einem Kommentar.
+        const poll = this.pollDraft(req);
+        if (poll && req.reply) throw bad();
+        if (poll && !text) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        // Stufe 63: eine einzelne GIF-Datei unverändert (FeedRepository.postGif); Erwähnungen nur von Followern; Zuschnitt nur
+        // an einem Video.
+        const gif = this.api >= 63 && files.length === 1 && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
+        if (this.api >= 63 && (req.trimStartMs != null || req.trimEndMs != null)) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        const id = this.publish({ text, files, video, gif, trim, mentions: this.mentionsOf(text, req.mentions), poll, reply: req.reply || null, quote: req.quote || null });
+        this.changed();
+        return { post: id };
+      }
+      // ---- Stufe 65
+      case 'vote': {
+        if (this.api < 65) throw bad();
+        const p = original(postOf());
+        const option = req.option ?? null;
+        if (option !== null && (!Number.isInteger(option) || option < 0 || option >= 6)) throw bad();
+        if (!p.poll || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        if (option !== null && option >= p.poll.options.length) throw bad();
+        // Stufe 66: options = die ganze Stimme (DesktopFeeds.voteMask) – mehrere nur bei Mehrfachauswahl; sonst option.
+        let next = option === null ? [] : [option];
+        if (this.api >= 66 && req.options != null) {
+          const list = req.options;
+          if (!Array.isArray(list) || list.some((i) => !Number.isInteger(i) || i < 0 || i >= p.poll.options.length) || new Set(list).size !== list.length || (!p.poll.multi && list.length > 1)) throw bad();
+          next = [...list].sort((a, b) => a - b);
+        }
+        const before = DemoFeed.myVotes(p.poll);
+        // Wie FeedRepository.vote: nach dem Ende bzw. ohne Änderung geschieht nichts.
+        if (DemoFeed.pollEnded(p.poll) || before.join() === next.join()) return { changed: false };
+        const mine = { myVote: next.length ? next[0] : -1, myVotes: next };
+        if (p.author === F.ME) {
+          // Am eigenen Beitrag zählt dieses Gerät selbst (feed_votes).
+          const votes = (p.poll.votes || []).filter((v) => v.key !== F.ME);
+          if (next.length) votes.unshift({ key: F.ME, options: next, at: Date.now() });
+          p.poll = { ...p.poll, ...mine };
+          this.recount(p, votes);
+        } else {
+          const counts = p.poll.options.map((_, i) => Math.max(0, (p.poll.counts?.[i] || 0) - (before.includes(i) ? 1 : 0) + (next.includes(i) ? 1 : 0)));
+          const voters = Math.max(0, (p.poll.voters || 0) - (before.length ? 1 : 0) + (next.length ? 1 : 0));
+          const poll = { ...p.poll, counts, voters, ...mine };
+          // Am Beitrag und an seinen geteilten Abbildern (FeedDao.setVote).
+          for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) x.poll = poll;
+        }
+        this.changed();
+        return { changed: true };
+      }
+      // ---- Stufe 66
+      case 'endPoll':
+      case 'voters': {
+        if (this.api < 66 || typeof req.post !== 'string') throw bad();
+        const p = this.posts.find((x) => x.author === F.ME && x.id === req.post);
+        if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        if (!p.poll || p.boost || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        if (req.action === 'voters') {
+          const votes = p.poll.votes || [];
+          return {
+            options: p.poll.options.map((text, i) => ({ text, voters: votes.filter((v) => v.options.includes(i)).map((v) => ({ key: v.key, name: this.nameOf(v.key), avatarId: null, at: v.at })) })),
+            voters: votes.length,
+            multi: p.poll.multi === true,
+          };
+        }
+        // Wie FeedRepository.endPoll: nur einmal – der Stand jetzt ist der Endstand.
+        if (DemoFeed.pollEnded(p.poll)) return { ended: false };
+        const poll = { ...p.poll, closedAt: Date.now() };
+        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id && x.poll)) x.poll = poll;
+        this.changed();
+        return { ended: true };
+      }
+      case 'editScheduled': {
+        if (this.api < 66 || typeof req.scheduled !== 'string') throw bad();
+        if (req.media != null && req.media !== 'keep' && req.media !== 'none') throw bad();
+        const at = Number(req.at);
+        if (!(at > Date.now()) || at - Date.now() > 366 * 86400000) throw coded('Bitte einen Zeitpunkt in der Zukunft wählen (höchstens ein Jahr im Voraus).', 'FAILED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (req.reply || ups.length > 4) throw bad();
+        const poll = this.pollDraft(req);
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        // Gibt es ihn nicht mehr (inzwischen gepostet bzw. gelöscht), bleibt alles, wie es ist.
+        if (!s) throw coded('Senden fehlgeschlagen', 'SEND_FAILED');
+        const mentions = this.mentionsOf(text, req.mentions);
+        if (!ups.length) {
+          // An Ort und Stelle (FeedRepository.updateScheduled): Die Kopien bleiben – oder fallen weg.
+          const keep = req.media !== 'none' && s.files.length > 0;
+          if (!text && (poll || !keep)) throw coded('Kein Text', 'NO_TEXT');
+          if (!keep) {
+            if (s.thumb) this.images.delete(s.thumb);
+            Object.assign(s, { files: [], video: false, gif: false, trim: null, thumb: null });
+          }
+          Object.assign(s, { at, text: text || '', mentions, poll, failed: false });
+          this.changed();
+          return { scheduled: s.id };
+        }
+        // Neue Dateien: ein neuer Plan ersetzt den alten samt seinen Kopien (FeedRepository.schedule mit replaces).
+        if (!text && poll) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        const gif = files.length === 1 && !video && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
+        if (req.trimStartMs != null || req.trimEndMs != null) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        const id = `s${++this.seq}`;
+        let thumb = null;
+        if (!video && !gif) {
+          thumb = `thumb-${id}.jpg`;
+          this.images.set(thumb, files[0].bytes);
+        }
+        if (s.thumb) this.images.delete(s.thumb);
+        this.scheduled = this.scheduled.filter((x) => x !== s);
+        this.scheduled.push({ id, at, text: text || '', files, video, gif, trim, mentions, poll, thumb, failed: false });
+        this.changed();
+        return { scheduled: id };
+      }
+      case 'schedule': {
+        if (this.api < 65) throw bad();
+        const at = Number(req.at);
+        if (!(at > Date.now()) || at - Date.now() > 366 * 86400000) throw coded('Bitte einen Zeitpunkt in der Zukunft wählen (höchstens ein Jahr im Voraus).', 'FAILED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        const ups = Array.isArray(req.uploads) ? req.uploads : [];
+        if (req.reply || ups.length > 4) throw bad();
+        const poll = this.pollDraft(req);
+        if (!text && (poll || !ups.length)) throw coded('Kein Text', 'NO_TEXT');
+        const files = this.takeUploads(ups);
+        const video = files.length === 1 && /^video\//.test(files[0].mime || '');
+        const gif = files.length === 1 && !video && (files[0].mime === 'image/gif' || files[0].bytes.subarray(0, 4).toString('latin1') === 'GIF8');
+        let trim = null;
+        if (req.trimStartMs != null || req.trimEndMs != null) {
+          if (!video || !(Number(req.trimStartMs) >= 0) || !(Number(req.trimEndMs) > Number(req.trimStartMs)) || req.trimEndMs - req.trimStartMs > 180000) throw bad();
+          trim = { startMs: req.trimStartMs, endMs: req.trimEndMs };
+        }
+        const id = `s${++this.seq}`;
+        // Vorschaubild des ersten Fotos (ScheduledFiles.thumbOf) – hier das Foto selbst.
+        let thumb = null;
+        if (files.length && !video && !gif) {
+          thumb = `thumb-${id}.jpg`;
+          this.images.set(thumb, files[0].bytes);
+        }
+        this.scheduled.push({ id, at, text: text || '', files, video, gif, trim, mentions: this.mentionsOf(text, req.mentions), poll, thumb, failed: false });
+        this.changed();
+        return { scheduled: id };
+      }
+      case 'scheduled':
+        if (this.api < 65) throw bad();
+        return { scheduled: this.scheduledJson(), exactAlarms: this.exactAlarms };
+      case 'cancelScheduled': {
+        if (this.api < 65 || typeof req.scheduled !== 'string') throw bad();
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        if (s) {
+          this.scheduled = this.scheduled.filter((x) => x !== s);
+          if (s.thumb) this.images.delete(s.thumb);
+          this.changed();
+        }
+        return {};
+      }
+      case 'postScheduled': {
+        if (this.api < 65 || typeof req.scheduled !== 'string') throw bad();
+        const s = this.scheduled.find((x) => x.id === req.scheduled);
+        if (!s) throw coded('Senden fehlgeschlagen', 'SEND_FAILED');
+        this.postScheduled(s);
+        this.changed();
+        return {};
+      }
+      case 'react': {
+        const p = original(postOf());
+        const emoji = typeof req.emoji === 'string' && req.emoji ? req.emoji : null;
+        const counts = new Map(p.reactions.map((r) => [r.emoji, r.count]));
+        if (p.myReaction) counts.set(p.myReaction, (counts.get(p.myReaction) || 0) - 1);
+        if (emoji) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+        const reactions = [...counts].filter(([, n]) => n > 0).map(([e, count]) => ({ emoji: e, count })).sort((a, b) => b.count - a.count);
+        const likes = reactions.reduce((n, r) => n + r.count, 0);
+        // Wie FeedDao.setLiked/showReactions: am Beitrag und an seinen geteilten Abbildern.
+        for (const x of this.posts) if (x === p || (x.boost && x.boost.author === p.author && x.boost.id === p.id)) Object.assign(x, { reactions, likes, myReaction: emoji });
+        this.changed();
+        return {};
+      }
+      case 'boost': {
+        const p = postOf();
+        const t = p.boost ? p.boost : { author: p.author, id: p.id, name: this.nameOf(p.author), at: p.at };
+        if (t.author === F.ME || p.reply) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        const id = `n${++this.seq}`;
+        // Stufe 64: mit eigenem Text (comment) – ältere Handys überlesen ihn.
+        const comment = this.api >= 64 ? String(req.comment ?? '').trim().slice(0, 2000) || null : null;
+        this.posts.push({ ...p, author: F.ME, id, at: Date.now(), boost: { author: t.author, id: t.id, name: t.name, at: t.at }, comment });
+        this.changed();
+        return { post: id };
+      }
+      case 'delete': {
+        const author = req.author ?? F.ME;
+        const i = this.posts.findIndex((p) => p.author === author && p.id === req.post);
+        if (i < 0) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        const p = this.posts[i];
+        if (!(p.author === F.ME || (p.reply && p.reply.author === F.ME))) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        this.posts.splice(i, 1);
+        if (p.reply) {
+          const parent = this.posts.find((x) => x.author === p.reply.author && x.id === p.reply.id);
+          if (parent) parent.replies = Math.max(0, parent.replies - 1);
+        } else {
+          this.posts = this.posts.filter((x) => !(x.reply && x.reply.author === p.author && x.reply.id === p.id));
+        }
+        this.changed();
+        return {};
+      }
+      case 'follow': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '') || req.key === F.ME) throw bad();
+        const s = this.people.get(req.key) || { following: 0, follower: false, muted: false };
+        // Angefragt, bis das Gegenüber bestätigt – in der Demo bestätigt Mama nie, alle anderen sofort.
+        s.following = req.follow === false ? 0 : req.key === F.MAMA ? 1 : 2;
+        this.people.set(req.key, s);
+        if (req.follow === false) this.posts = this.posts.filter((p) => p.author !== req.key || (p.reply && p.reply.author === F.ME));
+        this.changed();
+        return {};
+      }
+      case 'removeFollower': {
+        const s = this.people.get(req.key);
+        if (s) s.follower = false;
+        this.changed();
+        return {};
+      }
+      case 'mute': {
+        if (!/^[0-9a-f]{64}$/.test(req.key || '') || req.key === F.ME) throw bad();
+        const s = this.people.get(req.key) || { following: 0, follower: false, muted: false };
+        s.muted = req.muted !== false;
+        this.people.set(req.key, s);
+        this.changed();
+        return {};
+      }
+      case 'share': {
+        const p = original(postOf());
+        const url = `${F.SHARE_PREFIX}${p.author}/${p.id}`;
+        const ids = (Array.isArray(req.targets) ? req.targets : []).filter((id) => this.chats.some((c) => c.id === id && !c.broadcast));
+        for (const chat of ids) this.share(chat, url, { url, title: this.nameOf(p.author), description: p.text, hasImage: false });
+        return { sent: ids.length, skipped: 0, reason: null, chats: ids.length, failed: [] };
+      }
+      case 'likers':
+        return { likers: (this.likers.get(req.post) || []).map((l) => ({ key: l.key, name: this.nameOf(l.key), avatarId: null, emoji: l.emoji, at: l.at })) };
+      case 'policy':
+        // „approve“ (jede Anfrage bestätigen) kennt das Handy ab Stufe 63.
+        if (!['everyone', 'contacts', ...(this.api >= 63 ? ['approve'] : [])].includes(req.policy)) throw bad();
+        this.policy = req.policy;
+        return {};
+      case 'seen':
+        this.fresh = 0;
+        this.changed();
+        return {};
+      case 'edit': {
+        if (this.api < 63) throw bad();
+        const p = this.posts.find((x) => x.author === F.ME && x.id === req.post);
+        if (!p) throw coded('Nachricht nicht gefunden', 'MESSAGE_NOT_FOUND');
+        if (p.boost) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        const text = String(req.text ?? '').trim().slice(0, 2000) || null;
+        if (!text && !p.images.length && !p.video && !p.gif) throw coded('Kein Text', 'NO_TEXT');
+        const mentions = this.mentionsOf(text, req.mentions);
+        if (text !== p.text || JSON.stringify(mentions) !== JSON.stringify(p.mentions || [])) {
+          // Wie FeedDao.setText: neuer Text mit seinen Erwähnungen, „bearbeitet“.
+          Object.assign(p, { text, editedAt: Date.now(), mentions });
+          this.changed();
+        }
+        return {};
+      }
+      case 'mentionable': {
+        if (this.api < 63) throw bad();
+        return { people: [...this.people].filter(([, st]) => st.follower).map(([k]) => this.person(k)).sort((a, b) => a.name.localeCompare(b.name)) };
+      }
+      // ---- Stufe 64
+      case 'answerRequest': {
+        if (this.api < 64 || !/^[0-9a-f]{64}$/.test(req.key || '') || typeof req.accept !== 'boolean') throw bad();
+        const st = this.people.get(req.key);
+        // Wie FeedRepository.answerRequest: ohne offene Anfrage geschieht nichts.
+        if (st?.requestAt > 0) {
+          st.follower = req.accept;
+          st.requestAt = 0;
+          this.changed();
+        }
+        return {};
+      }
+      case 'followLink':
+        if (this.api < 64) throw bad();
+        return { link: `meshup://add?k=${Buffer.from(F.ME, 'hex').toString('base64url')}&n=${encodeURIComponent(this.profile.name)}&f=1` };
+      case 'prefs':
+      case 'setPrefs': {
+        if (this.api < 64) throw bad();
+        if (req.action === 'setPrefs') {
+          const next = { ...this.prefs };
+          if (req.keepDays != null) {
+            if (![30, 90, 365, 0].includes(req.keepDays)) throw bad();
+            next.keepDays = req.keepDays;
+          }
+          // Stufe 65: hqPhotos – ältere Handys überlesen es.
+          for (const f of ['autoplayVideos', 'notifyFollowers', 'notifyComments', 'notifyReactions', 'notifyMentions', ...(this.api >= 65 ? ['hqPhotos'] : [])]) {
+            if (req[f] == null) continue;
+            if (typeof req[f] !== 'boolean') throw bad();
+            next[f] = req[f];
+          }
+          this.prefs = next;
+          this.changed();
+        }
+        const { hqPhotos, ...older } = this.prefs;
+        return { prefs: this.api >= 65 ? { ...older, hqPhotos } : older, keepChoices: [30, 90, 365, 0], policy: this.policy };
+      }
+      case 'draft':
+        if (this.api < 64) throw bad();
+        return { text: this.draft };
+      case 'saveDraft':
+        if (this.api < 64) throw bad();
+        this.draft = String(req.text ?? '').trim() ? String(req.text).slice(0, 2000) : '';
+        return {};
+      case 'block': {
+        if (this.api < 64 || !/^[0-9a-f]{64}$/.test(req.key || '')) throw bad();
+        if (req.key === F.ME) throw coded('Bei dieser Nachricht nicht möglich', 'NOT_ALLOWED');
+        // Wie FeedRepository.onBlocked: Er folgt mir nicht mehr, ich ihm nicht mehr, seine Beiträge und Kommentare verschwinden.
+        this.blocked.add(req.key);
+        this.people.delete(req.key);
+        this.contacts.delete(req.key);
+        const gone = this.posts.filter((x) => x.author === req.key);
+        this.posts = this.posts.filter((x) => x.author !== req.key);
+        for (const x of gone) {
+          if (!x.reply) continue;
+          const parent = this.posts.find((y) => y.author === x.reply.author && y.id === x.reply.id);
+          if (parent) parent.replies = Math.max(0, parent.replies - 1);
+        }
+        this.changed();
+        return {};
+      }
+      default:
+        throw bad();
+    }
+  }
+}
+
+module.exports = { connectPhone, phoneAtRelay, parsePairing, demoHandler, demoStoryAuthors, storyLayersOf, DemoCalls, DemoSos, DemoFiles, DemoCommunities, DemoMeshCommunities, DemoFeed, demoFiles, makeDemoVideos, chunkSizeFor, demoPng, demoStickerPng, demoLottie };
 
 /** Was die erste Desktop-Version der App konnte (Stufe 1); alles andere: „Unbekannte Anfrage“. */
 const STAGE_1 = new Set(['profile', 'chats', 'avatar', 'open', 'close', 'more', 'send', 'react', 'read', 'media']);
@@ -1857,9 +3375,12 @@ if (require.main === module) {
     const handler = demoHandler(calls, sos, files, (m) => (m.e !== 'calls' || callLogEvents()) && phone?.send(m));
     if (process.argv.includes('--stories')) handler.storyAuthors.push(...demoStoryAuthors());
     if (process.argv.includes('--mentions')) handler.addMentionDemo();
+    if (process.argv.includes('--communities')) handler.addCommunityDemo();
+    if (process.argv.includes('--feed')) handler.addFeedDemo();
     if (process.argv.includes('--strangers')) handler.addStrangerDemo();
     if (process.argv.includes('--stickers')) handler.addStickerDemo();
     if (process.argv.includes('--emoji')) handler.addCustomEmojiDemo();
+    if (process.argv.includes('--lists')) handler.addListDemo();
     phone = await connectPhone({
       address: pairing.addresses.find((a) => a.startsWith('127.')) || pairing.addresses[0],
       desktopKey: pairing.key,
@@ -1888,6 +3409,8 @@ if (require.main === module) {
     phone.send({ t: 'event', e: 'chats', chats });
     phone.send({ t: 'event', e: 'call', call: null });
     if (callLogEvents()) phone.send({ t: 'event', e: 'calls', calls: (await handler({ t: 'calls' })).calls });
+    // Eigene Listen (Stufe 45) schickt das Handy beim Verbinden selbst.
+    if (api >= 45) phone.send({ t: 'event', e: 'chatLists', lists: (await handler({ t: 'chatLists' })).lists });
     if (process.argv.includes('--incoming')) setTimeout(() => calls.ring(process.argv.includes('--group') ? 'g1' : 'aa11', process.argv.includes('--video')), 3000);
     if (process.argv.includes('--sos')) {
       setTimeout(() => sos.raise(), 2000);

@@ -55,13 +55,14 @@ const devicelist = require('../mesh/devicelist');
 const { FrameType } = require('../mesh/securelink');
 const { EnvelopeQueue } = require('./queue');
 const { SendTrace } = require('./sendtrace');
-const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC } = require('./owner');
+const { Owner, FEATURE_DEVICE_LISTS, FEATURE_MULTI_DEVICE, FEATURE_DEVICE_SYNC, FEATURE_COMMUNITY_INVITES } = require('./owner');
 const { Pairing, secretFromText, links } = require('./pairing');
 const { BridgeLink, LinkError, FEATURES: LINK_FEATURES, LINK_ONLY } = require('./bridgelink');
 const { NetCallSwitch } = require('./calls');
-const { Bridges, bridgeConfigs, requiredFeature } = require('./bridges');
+const { Bridges, bridgeConfigs, requiredFeature, chatFeature, requestTimeout } = require('./bridges');
 const { Peers } = require('./peers');
 const { Waker } = require('./waker');
+const { dialViaProxy, proxyFetch, proxyUrl } = require('../proxy');
 const { GatewayState, SeenStore, SentMediaStore, loadIdentity, ensureDir } = require('./store');
 const translate = require('./translate');
 const { Compat } = require('./compat');
@@ -92,6 +93,12 @@ const BACKFILL_BUDGET = 512 * 1024;
 const REWAKE_MS = [60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000, 60 * 60 * 1000];
 /** Kleine Medien holt das Gateway sofort (Inline); so lange wartet es darauf, sonst wird es ein Datei-Angebot. */
 const INLINE_FETCH_MS = 25000;
+/**
+ * Inline-Abruf erneut nach no_such_event: Die Bridge schickt ein Ereignis, bevor bridgev2 die Nachricht speichert – ein sofortiger
+ * Abruf über Direct Media scheitert dann mit „message not found“ (seit 2026-10-28 54-mal; das Bild kam als Datei-Angebot). So lange
+ * nach dem 1., 2. Versuch.
+ */
+const INLINE_RETRY_MS = [400, 1200];
 const THUMB_FETCH_MS = 10000;
 /** Vorschaubilder im Verlauf (net.backfill): so viele gleichzeitig bei der Bridge holen. */
 const BACKFILL_THUMBS = 4;
@@ -166,6 +173,11 @@ const newId = () => crypto.randomUUID();
 
 /** Größer lädt das Gateway eine Sprachnachricht nicht zum Umpacken in den Speicher (sie geht dann unverändert). */
 const VOICE_REMUX_MAX = 32 * 1024 * 1024;
+/**
+ * Gruppenbild aus NetCommand „group_info“ (community.v1): höchstens so groß (Bytes nach Base64). Als Base64 im JSON der
+ * args (+⅓) passt es so noch in einen Umschlag (768 KiB, mesh/envelope.js).
+ */
+const GROUP_AVATAR_MAX = 512 * 1024;
 /** media.put: so große Stücke je media.chunk (jedes wartet auf die Antwort der Bridge). */
 const PUT_CHUNK = 256 * 1024;
 
@@ -315,7 +327,7 @@ class Gateway {
     for (const [id, g] of Object.entries(st.ghosts)) this.noteAvatar(g?.avatar, this.bridges.forGhost(id));
     this.queue = new EnvelopeQueue({ dir: path.join(o.dataDir, 'queue'), secret: this.identity.privateKey, now: this.now, log: this.log });
     this.waker = new Waker({
-      fetch: o.fetch,
+      fetch: o.fetch || (o.proxy ? proxyFetch(o.proxy) : undefined),
       now: this.now,
       interval: o.wakeIntervalMs,
       insecure: !!o.wakeInsecure,
@@ -345,11 +357,27 @@ class Gateway {
       nodes: o.nodes || [],
       listen: o.listen || null,
       log: this.log,
+      // Proxy (--proxy, proxy.js): Steuer- und Datenverbindungen zum Node darüber, ohne Rückfall auf direkt.
+      dial: o.proxy ? (host, port) => dialViaProxy(o.proxy, host, port) : null,
       shouldConnect: (key) => this.owner.isOwnerDevice(key),
       watchKeys: () => this.owner.devices(),
     });
-    this.peers.on('session', (s) => this.onSession(s));
-    this.peers.on('session-closed', (s) => this.onSessionClosed(s));
+    // Ein Fehler hier darf nicht nach außen: 'session' kommt aus einem Promise ohne Abnehmer (Peers.accept),
+    // 'session-closed' aus dem close des Sockets – beides beendete sonst den Prozess.
+    this.peers.on('session', (s) => {
+      try {
+        this.onSession(s);
+      } catch (err) {
+        this.log(`Verbindung zu ${s.key.slice(0, 8)}: ${err.stack || err}`);
+      }
+    });
+    this.peers.on('session-closed', (s) => {
+      try {
+        this.onSessionClosed(s);
+      } catch (err) {
+        this.log(`Getrennt von ${s.key.slice(0, 8)}: ${err.stack || err}`);
+      }
+    });
     this.peers.on('frame', (s, type, body) => this.onFrame(s, type, body).catch((err) => this.log(`Frame ${type} von ${s.key.slice(0, 8)}: ${err.stack || err}`)));
     // Anrufe über eine Bridge (call.v2): je Bridge ein Call-Link, sobald ihr hello calls nennt.
     this.calls = new NetCallSwitch(this, { client: `meshup-gateway/${VERSION}`, callSocketFor: (conn) => this.callSocketFor(conn), linkOptions: o.callLinkOptions || {} });
@@ -369,7 +397,8 @@ class Gateway {
           this.state.saveLinks();
         },
         onDurable: (msg, early) => this.onBridgeDurable(conn, msg, { early }),
-        onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }),
+        // Ohne Abnehmer beendete ein gescheitertes Element (etwa ein Chat, der nicht ins Format der App passt) den Prozess.
+        onSnapshotItem: (msg) => this.onBridgeDurable(conn, msg, { snapshot: true }).catch((err) => this.log(`${conn.link.tag}: ${msg?.t} aus dem Schnappschuss übersprungen: ${err.message}`)),
         // Medien eines Ereignisses (bzw. Vorschaubilder im Verlauf) schon beim Eintreffen holen – zugestellt wird der Reihe nach.
         onPrepare: (msg) => this.prefetch(conn, msg),
         log: this.log,
@@ -379,7 +408,14 @@ class Gateway {
       });
       conn.link.on('connected', (hello) => this.onBridgeConnected(conn, hello));
       conn.link.on('disconnected', () => this.onBridgeDisconnected(conn));
-      conn.link.on('volatile', (msg) => this.onBridgeVolatile(conn, msg));
+      // Flüchtiges wiederholt die Bridge nicht: Passt eins nicht, fällt nur es weg (sonst trennte der Fehler den Link).
+      conn.link.on('volatile', (msg) => {
+        try {
+          this.onBridgeVolatile(conn, msg);
+        } catch (err) {
+          this.log(`${conn.link.tag}: ${msg?.t} nicht verarbeitet: ${err.message}`);
+        }
+      });
       // Schlafend (Mandanten): erreichbar, solange der Besitzer-Link zu dieser Bridge steht.
       if (conn.sleeping) conn.reachableFn = () => !!this.o.hooks?.reachable?.(conn.name);
     }
@@ -592,7 +628,7 @@ class Gateway {
    * Umschläge an die Geräte des Besitzers. forNet/forCompat: Payload für Geräte mit bzw. ohne Net*-Payloads (null = für
    * diese nichts); all: für alle gleich. only: nur an diese Geräte. wake: darf wecken. ttl: Lebensdauer.
    */
-  deliver({ all = null, forNet = all, forCompat = all, only = null, wake = false, ttl = envelope.TTL_MS, kind = '', ref = null }) {
+  deliver({ all = null, forNet = all, forCompat = all, only = null, wake = false, ttl = envelope.TTL_MS, kind = '', ref = null, needs = 0 }) {
     if (this.stopped) return [];
     const targets = this.owner.targets();
     if (!targets) return [];
@@ -601,6 +637,8 @@ class Gateway {
     const encoded = new Map();
     for (const device of targets.keys) {
       if (only && !only.includes(device)) continue;
+      // Nur an Geräte, die das Nötige kennen (needs: Hello-Merkmale, etwa FEATURE_COMMUNITY_INVITES für Einladungen).
+      if (needs && !this.owner.supports(device, needs)) continue;
       const p = this.speaksNet(device) ? forNet : forCompat;
       if (!p) continue;
       let bytes = encoded.get(p);
@@ -791,21 +829,48 @@ class Gateway {
   sendSnapshot(device) {
     const st = this.state.data;
     const only = [device];
+    // Ein Eintrag des Spiegels, der sich nicht ins Format der App bringen lässt (oder allein zu groß ist), fällt weg – er
+    // darf nicht den ganzen Schnappschuss kosten (und über onSession den Prozess).
+    let skipped = 0;
+    const safely = (fn) => {
+      try {
+        return fn();
+      } catch (err) {
+        if (!skipped++) this.log(`Schnappschuss für ${device.slice(0, 8)}: Eintrag übersprungen (${err.message})`);
+        return null;
+      }
+    };
     const items = [this.netHello()];
-    for (const s of Object.values(st.logins)) if (this.bridges.visibleLogin(s.login)) items.push(translate.netState(this.loginState(s)));
-    for (const c of Object.values(st.chats)) if (this.bridges.visibleChat(c.chatId)) items.push(translate.netChat(c));
-    for (const g of Object.values(st.ghosts)) items.push(translate.netGhost(g));
+    const add = (fn) => {
+      const p = safely(fn);
+      if (p) items.push(p);
+    };
+    for (const s of Object.values(st.logins)) if (s && this.bridges.visibleLogin(s.login)) add(() => translate.netState(this.loginState(s)));
+    // Einladungen in Spaces (Bridge-Link 1.27) nur an Geräte, die sie als Anfrage zeigen (Hello.FEATURE_COMMUNITY_INVITES).
+    const invites = this.owner.supports(device, FEATURE_COMMUNITY_INVITES);
+    for (const c of Object.values(st.chats)) if (c && this.bridges.visibleChat(c.chatId) && (invites || !c.invite)) add(() => translate.netChat(c));
+    for (const g of Object.values(st.ghosts)) if (g) add(() => translate.netGhost(g));
     if (this.owner.takesBatches(device)) {
-      for (const batch of batchPayloads(items.map((p) => payload.encodePayload(p)), BATCH_BYTES)) {
-        this.deliver({ forNet: { $type: 'net-batch', items: payload.packBatch(batch) }, forCompat: null, only, kind: 'snapshot' });
+      const encoded = items.map((p) => safely(() => payload.encodePayload(p))).filter(Boolean);
+      for (const batch of batchPayloads(encoded, BATCH_BYTES)) {
+        safely(() => this.deliver({ forNet: { $type: 'net-batch', items: payload.packBatch(batch) }, forCompat: null, only, kind: 'snapshot' }));
       }
     } else {
-      for (const p of items) this.deliver({ forNet: p, forCompat: null, only, kind: 'snapshot' });
+      for (const p of items) safely(() => this.deliver({ forNet: p, forCompat: null, only, kind: 'snapshot' }));
     }
+    if (skipped > 1) this.log(`Schnappschuss für ${device.slice(0, 8)}: ${skipped} Einträge übersprungen`);
     const info = this.owner.info(device);
     if (info) {
       info.snapshotAt = this.now();
       this.owner.json.save();
+    }
+  }
+
+  /** Offene Einladungen in Spaces (Bridge-Link 1.27) an ein Gerät, das sie eben erst versteht – still wie der Schnappschuss. */
+  sendInvites(device) {
+    const st = this.state.data;
+    for (const c of Object.values(st.chats)) {
+      if (c.invite && this.bridges.visibleChat(c.chatId)) this.deliver({ forNet: translate.netChat(c), forCompat: null, only: [device], kind: 'snapshot' });
     }
   }
 
@@ -814,7 +879,13 @@ class Gateway {
   onSession(s) {
     const device = s.key;
     if (this.owner.isOwnerDevice(device)) {
+      const couldInvites = this.owner.supports(device, FEATURE_COMMUNITY_INVITES);
       this.owner.setFeatures(device, s.hello.features || 0, { fromHello: true });
+      // Neu mit Einladungen als Anfrage (App aktualisiert, Bridge-Link 1.27): die offenen Einladungen gleich nachreichen –
+      // der Schnappschuss kam schon früher, ohne sie.
+      if (!couldInvites && this.owner.supports(device, FEATURE_COMMUNITY_INVITES) && this.speaksNet(device) && this.owner.info(device)?.snapshotAt) {
+        this.sendInvites(device);
+      }
       this.owner.seen(device);
       this.o.hooks?.onActivity?.();
       this.waker.connected(device);
@@ -833,6 +904,10 @@ class Gateway {
       this.calls.syncDevices();
     }
     this.flushDevice(device);
+    // Alles Weitere nur für Geräte des Besitzers: Einen Tunnel bekommt jeder, der den Schlüssel der Bridge kennt (Kopplung) –
+    // ein Fremder erführe sonst, was B zuletzt quittiert hat und was für die Geräte wartet (und könnte es per WANT abholen).
+    // Eine verlorene Quittung holt er sich, indem er den Umschlag noch einmal schickt (onEnvelope).
+    if (!this.owner.isOwnerDevice(device)) return;
     // Quittungen der letzten Zeit (MeshEngine.onLinkUp, Schritt 3): Ging eine verloren, weil die Verbindung gerade
     // wechselte, wartet das Gerät sonst bis zum nächsten Neuverbinden.
     const recent = this.seen.recent(this.now() - DONE_SYNC_MS);
@@ -873,6 +948,8 @@ class Gateway {
         break;
       }
       case FrameType.WANT:
+        // Wartendes der Geräte geben nur Geräte des Besitzers weiter – ein Fremder mit Tunnel bekommt nichts davon.
+        if (!this.owner.isOwnerDevice(s.key)) break;
         // Während eines Anrufs nichts für andere Geräte mitgeben (Massenverkehr); die nächste Verbindung fragt wieder.
         if (this.calls.inCall(s.key)) break;
         await this.sendWanted(s, body);
@@ -977,6 +1054,9 @@ class Gateway {
       if (!e || !envelope.verifyAck(Buffer.from(e.ackHash, 'hex'), secret)) continue;
       this.queue.remove(id);
       this.handed.delete(id);
+      // Quittiert und aus der Warteschlange: „schon geschickt“ braucht es dafür nicht mehr (sonst wüchse die Liste, solange
+      // die Verbindung steht – ein Computer bleibt Tage verbunden).
+      s.known.delete(id);
       // Das Gerät quittiert wieder: erneute Weckrufe fangen von vorn an.
       this.rewakes.delete(e.device);
       confirmed.push([id, secret]);
@@ -1048,7 +1128,19 @@ class Gateway {
         arrivedAt: now,
       });
     } catch (err) {
+      this.processing.delete(id);
       this.log(`Umschlag ${id.slice(0, 8)}: Verarbeitung fehlgeschlagen – keine Quittung (${err.stack || err})`);
+      return;
+    }
+    // Was quittiert wird, steht vorher auf der Platte: Ist der heiße Zustand geändert (eine Sendung in der Ausgangsliste)
+    // oder wird er gerade geschrieben, erst hot.json dauerhaft schreiben (asynchron, gebündelt – store.js commitHot), dann quittieren. Früher
+    // ging die Quittung sofort raus und hot.json erst 200 ms später (im Anruf 2 s): Ein Absturz dazwischen verlor die Sendung.
+    // So lange gilt der Umschlag als in Arbeit (kommt er noch einmal, wird er nicht doppelt verarbeitet).
+    try {
+      if (outcome === 'ack') await this.state.commitHot();
+    } catch (err) {
+      // Nicht quittieren: Das Gerät schickt den Umschlag erneut (die txn macht die Sendung bei der Bridge idempotent).
+      this.log(`Umschlag ${id.slice(0, 8)}: Zustand nicht gespeichert – keine Quittung (${err.message})`);
       return;
     } finally {
       this.processing.delete(id);
@@ -1210,11 +1302,13 @@ class Gateway {
         const at = p.at || this.now();
         // Ohne Lesebestätigungen (mirrorOnly, readmirror.v1): nur die anderen eigenen Geräte erfahren es, das Netz nicht.
         // played (played.v1): genau diese Sprachnachricht abgespielt – nur an eine Bridge, die es nennt (eine ältere nähme es
-        // als „gelesen bis …“; Netze ohne „abgespielt“ erfahren es gar nicht).
-        if (!p.mirrorOnly && (!p.played || this.bridges.forChat(p.chatId)?.has('played.v1'))) {
-          this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at, ...(p.played ? { played: true } : {}) });
+        // als „gelesen bis …“; Netze ohne „abgespielt“ erfahren es gar nicht). opened (viewonce.v1, Bridge-Link 1.21): genau
+        // diese Einmal-Ansicht geöffnet – ebenso nur an eine Bridge, die viewonce.v1 nennt.
+        const exact = p.opened ? 'viewonce.v1' : p.played ? 'played.v1' : null;
+        if (!p.mirrorOnly && (!exact || this.bridges.forChat(p.chatId)?.has(exact))) {
+          this.bridgeRequest('net.read', { chatId: p.chatId, eventId: p.eventId, at, ...(p.played ? { played: true } : {}), ...(p.opened ? { opened: true } : {}) });
         }
-        this.mirrorRead(sender, p.chatId, p.eventId, at, !!p.played);
+        this.mirrorRead(sender, p.chatId, p.eventId, at, !!p.played, !!p.opened);
         return 'ack';
       }
       case 'net-login-start':
@@ -1241,6 +1335,10 @@ class Gateway {
         if (p.cmd === 'avatar') this.cmdAvatar(sender, p.id, args);
         else if (p.cmd === 'media_request') this.cmdMediaRequest(sender, p.id, args);
         else if (p.cmd === 'contacts' && this.bridges.multi && !args.network && !args.login) this.cmdContacts(sender, p.id, args);
+        // Umfrageergebnisse (pollresults.v1): je Antwort dazu der Index der Option, wie die App sie kennt (gemerkte IDs).
+        else if (p.cmd === 'poll_results') this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id, (data) => translate.pollResults(data, this.pollIds(args.eventId)));
+        // Gruppenbild (community.v1): Das Gateway lädt es selbst zur Bridge hoch (Base64 → media.put → mxc-URI).
+        else if (p.cmd === 'group_info' && typeof args.avatar === 'string' && args.avatar !== '') this.cmdGroupInfo(sender, p.id, args);
         else this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id);
         return 'ack';
       }
@@ -1253,12 +1351,12 @@ class Gateway {
    * Anfrage an die zuständige Bridge (bridges.route: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz); mit replyId
    * bekommt das Gerät das Ergebnis als NetResult. Einen unbekannten Login-Vorgang (etwa nach einem Neustart des Gateways)
    * versucht es bei jeder verbundenen Bridge. Schläft die Bridge (Mandanten), weckt nur net.login.start sie (wakeBridge);
-   * alles andere bekommt not_logged_in (requestVia → check).
+   * alles andere bekommt not_logged_in (requestVia → check). shape: formt result.data für das Gerät um (etwa poll_results).
    */
-  bridgeRequest(t, body, device = null, replyId = null) {
+  bridgeRequest(t, body, device = null, replyId = null, shape = null) {
     const reply = (ok, data, error) => {
       if (!device || !replyId) return;
-      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] });
+      this.safeReply((ok, data, error) => this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data == null ? null : JSON.stringify(data), error: translate.netError(error) }, forCompat: null, only: [device] }), ok, data, error);
     };
     const conn = this.bridges.route(t, body);
     let run;
@@ -1268,7 +1366,7 @@ class Gateway {
     else run = Promise.reject(new LinkError(this.bridges.noRoute(t, body)));
     return run.then(
       (data) => {
-        reply(true, data, null);
+        reply(true, shape ? shape(data) : data, null);
         return data;
       },
       (err) => {
@@ -1281,13 +1379,42 @@ class Gateway {
   }
 
   /**
+   * Ergebnis einer Anfrage an das Gerät schicken (send(ok, data, error) baut und verschickt den NetResult). Wirft nie: Die
+   * Aufrufer laufen ohne Abnehmer (bridgeRequest, cmdContacts) – ein Fehler hier beendete sonst den Prozess. Passt ein
+   * Ergebnis der Bridge nicht in einen Umschlag (lange Kontaktliste) oder lässt es sich nicht als JSON schreiben, bekommt
+   * das Gerät stattdessen einen Fehler.
+   */
+  safeReply(send, ok, data, error) {
+    try {
+      send(ok, data, error);
+    } catch (err) {
+      this.log(`Ergebnis nicht an das Gerät geschickt: ${err.message}`);
+      if (!ok) return;
+      const big = err instanceof envelope.ProtocolError;
+      try {
+        send(false, null, { code: big ? 'too_large' : 'internal', message: big ? 'Das Ergebnis ist zu groß für eine Nachricht' : 'Das Ergebnis der Bridge ließ sich nicht lesen', retryable: false });
+      } catch {
+        // nichts mehr zu retten
+      }
+    }
+  }
+
+  /**
    * Anfrage an eine bestimmte Bridge: nur wenn sie verbunden ist und das nötige Feature angekündigt hat (sonst ein Fehler,
    * der ihr Netz nennt); Chat-IDs in beide Richtungen übersetzt (bridges.js). Liefert result.data, wirft LinkError.
    */
   async requestVia(conn, t, body = {}, opts = undefined) {
-    const problem = conn.check(requiredFeature(t, body));
+    // Dazu, was die Art des Chats verlangt (member invite an einer Community: communitymembers.v1, Bridge-Link 1.26).
+    const problem = conn.check(requiredFeature(t, body)) || conn.check(chatFeature(t, body, (id) => this.state.data.chats[id]?.kind));
     if (problem) throw new LinkError(problem);
-    const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), opts);
+    // Befehle, auf die die Bridge länger warten darf (block, search_users, poll_results: 60 s, bridges.js).
+    const timeoutMs = opts ? null : requestTimeout(t, body);
+    const data = await conn.link.request(t, stripUndefined(this.bridges.mapOut(conn, body)), timeoutMs ? { timeoutMs } : opts);
+    // Bilder nicht beigetretener Gruppen (community_groups avatar, Bridge-Link 1.29) gehören zu dieser Bridge – für NetCommand
+    // avatar (Medien-URIs gelten nur bei ihr).
+    if (t === 'net.cmd' && body?.cmd === 'community_groups' && Array.isArray(data?.groups)) {
+      for (const g of data.groups) if (g && typeof g === 'object') this.noteAvatar(g.avatar, conn);
+    }
     return this.bridges.mapResult(conn, t, data);
   }
 
@@ -1313,7 +1440,7 @@ class Gateway {
    */
   async cmdContacts(device, replyId, args) {
     const reply = (ok, data, error) =>
-      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] });
+      this.safeReply((ok, data, error) => this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device] }), ok, data, error);
     const conns = this.bridges.list.filter((c) => c.connected && c.has('cmd.v1'));
     // Nur schlafende (Mandant noch nirgends angemeldet): keine Kontakte – leer statt eines Fehlers.
     if (!conns.length && this.bridges.list.some((c) => c.sleeping)) return reply(true, { contacts: [] });
@@ -1346,7 +1473,12 @@ class Gateway {
     try {
       if (!conn) throw Object.assign(new Error(this.bridges.noRoute('net.send', { chatId: p.chatId }).message), { code: 'no_such_chat' });
       const inner = payload.decodePayload(p.inner);
-      if (inner.viewOnce) throw new translate.Unsupported('„Einmal ansehen“ geht nicht über die Bridge');
+      // „Einmal ansehen“ (viewoncesend.v1, Bridge-Link 1.24): nur an eine Bridge, die es nennt, in einem Netz und Chat, die es
+      // können, und nur als Art, die das Netz kennt – sonst gleich unsupported, bevor etwas hochgeladen wird.
+      if (inner.viewOnce) {
+        const problem = this.viewOnceSendProblem(conn, p.chatId, inner);
+        if (problem) throw new translate.Unsupported(problem);
+      }
       // Lottie-Sticker (weitergeleitet aus einem Netz) nimmt keine Bridge – gar nicht erst vom Gerät laden.
       if (inner.$type === 'msg' && translate.lottieSticker(inner)) throw new translate.Unsupported(translate.LOTTIE_UNSUPPORTED);
       // Was die Bridge laut ihrem letzten hello nicht kann, geht gar nicht erst raus (ohne hello: wie früher, sie antwortet).
@@ -1406,6 +1538,8 @@ class Gateway {
       const remux = OGG_REMUX_NETWORKS.has(network);
       let uploaded = null;
       let previewImage = null;
+      // Die Medienfelder – bei „Einmal ansehen“ (viewoncesend.v1) aus viewOnce, oben ist dort alles leer.
+      const m = translate.viewOnceSource(inner);
       if (!translate.hasMedia(inner)) {
         // Nur das Vorschaubild einer Linkvorschau. Scheitert es endgültig, geht die Vorschau ohne Bild raus.
         try {
@@ -1424,22 +1558,22 @@ class Gateway {
       }
       // Sticker (WebP) gehen als Sticker (translate.stickerToContent), andere Bilder mit Sticker-Angaben als Foto.
       const sticker = inner.$type === 'msg' && !!inner.sticker;
-      if (inner.image) {
+      if (m.image) {
         // Nachricht (imageWidth/imageHeight) bzw. Status (width/height).
-        const mime = sniffImage(inner.image);
+        const mime = sniffImage(m.image);
         const name = sticker && mime === 'image/webp' ? 'sticker.webp' : `foto${extOf(mime)}`;
-        uploaded = await this.putMedia(inner.image, { name, mime, kind: translate.mediaKindFor(mime), w: inner.imageWidth || inner.width, h: inner.imageHeight || inner.height }, conn);
-      } else if (inner.audio) {
+        uploaded = await this.putMedia(m.image, { name, mime, kind: translate.mediaKindFor(mime), w: m.imageWidth || m.width, h: m.imageHeight || m.height }, conn);
+      } else if (m.audio) {
         // Sprachnachricht als sauberes Ogg Opus (oggopus.js) – so wie Android sie aufnimmt, spielt WhatsApp auf dem iPhone
         // sie nicht ab. Nur für Netze, die das brauchen; die anderen bekommen die Aufnahme, wie sie ist.
-        const audio = Buffer.from(inner.audio);
-        uploaded = await this.putMedia(remux ? oggopus.remux(audio) : audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: inner.audioDurationMs, waveform: inner.waveform }, conn);
+        const audio = Buffer.from(m.audio);
+        uploaded = await this.putMedia(remux ? oggopus.remux(audio) : audio, { name: 'Sprachnachricht.ogg', mime: 'audio/ogg; codecs=opus', kind: 'audio', voice: true, durationMs: m.audioDurationMs, waveform: m.waveform }, conn);
       } else {
-        const offer = inner.file;
+        const offer = m.file;
         if (this.now() - o.at > UPLOAD_DEADLINE_MS) throw Object.assign(new Error('Die Datei kam nicht rechtzeitig vom Gerät'), { code: 'timeout' });
         // Bis zur Frist der Sendung; hängt es vorher (10 min nichts vom verbundenen Gerät), scheitert es (media.tick).
         got = await this.media.receiveOffer(o.device, offer, { deadline: (o.at || this.now()) + UPLOAD_DEADLINE_MS });
-        const voice = inner.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
+        const voice = m.audioDurationMs > 0 && String(offer.mime).startsWith('audio/');
         const kind = translate.mediaKindFor(offer.mime, { voice, gifAsVideo: ffmpeg, videoConvert: ffmpeg });
         // Blockweise aus dem Speicher des Gateways entschlüsselt, ohne Klartext auf der Platte.
         uploaded = await this.putMedia(voice && remux ? await voiceSource(got) : got, {
@@ -1448,9 +1582,9 @@ class Gateway {
           kind,
           w: offer.width,
           h: offer.height,
-          durationMs: voice ? inner.audioDurationMs : offer.durationMs,
+          durationMs: voice ? m.audioDurationMs : offer.durationMs,
           voice,
-          waveform: voice ? inner.waveform : null,
+          waveform: voice ? m.waveform : null,
           // GIF-Datei (ffmpeg macht ein Video daraus) bzw. schon ein GIF-Video (etwa weitergeleitet aus WhatsApp).
           gif: (offer.mime === 'image/gif' || !!offer.gif) && kind === 'video',
         }, conn);
@@ -1543,6 +1677,39 @@ class Gateway {
     } catch (err) {
       reply(false, { uri }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
     }
+  }
+
+  /**
+   * NetCommand „group_info“ mit neuem Bild (community.v1, docs/communities.md): avatar = Base64 eines JPEG bzw. PNG bis
+   * 512 KiB (GROUP_AVATAR_MAX). Das Gateway lädt es per media.put zur Bridge des Chats hoch und
+   * schickt net.cmd group_info mit der Medien-URI der Bridge statt der Bytes – nur an eine Bridge mit community.v1 (sonst
+   * unsupported, ohne Upload). Fehler: bad_request (kein Base64, kein JPEG/PNG), too_large, die des Uploads bzw. der Bridge.
+   */
+  async cmdGroupInfo(device, replyId, args) {
+    const reply = (error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok: false, data: null, error: translate.netError({ retryable: false, ...error }) }, forCompat: null, only: [device] });
+    const body = { cmd: 'group_info', args };
+    const conn = this.bridges.route('net.cmd', body);
+    if (!conn) return reply(this.bridges.noRoute('net.cmd', body));
+    const problem = conn.check('community.v1');
+    if (problem) return reply(problem);
+    const clean = args.avatar.replace(/\s+/g, '');
+    if (clean.length > Math.ceil(GROUP_AVATAR_MAX / 3) * 4 + 4) return reply({ code: 'too_large', message: 'Das Bild ist zu groß (höchstens 512 KiB).' });
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(clean)) return reply({ code: 'bad_request', message: 'Das Bild (avatar) ist kein gültiges Base64.' });
+    const bytes = Buffer.from(clean, 'base64');
+    if (bytes.length > GROUP_AVATAR_MAX) return reply({ code: 'too_large', message: 'Das Bild ist zu groß (höchstens 512 KiB).' });
+    const mime = sniffImage(bytes);
+    const isPng = mime === 'image/png';
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!isPng && !isJpeg) return reply({ code: 'bad_request', message: 'Das Bild muss ein JPEG oder PNG sein.' });
+    let uri;
+    try {
+      uri = (await this.putMedia(bytes, { name: `gruppenbild${extOf(mime)}`, mime, kind: 'image' }, conn)).uri;
+    } catch (err) {
+      this.log(`Gruppenbild für ${String(args.chatId).slice(0, 12)} nicht hochgeladen: ${err.message}`);
+      return reply({ code: err.code || 'internal', message: err.detail ?? err.message, retryable: !!err.retryable });
+    }
+    return this.bridgeRequest('net.cmd', { cmd: 'group_info', args: { ...args, avatar: uri } }, device, replyId);
   }
 
   /** NetCommand „media_request“: Medium, das der Netz-Server nicht mehr hat, beim Handy nachfordern. */
@@ -1658,12 +1825,13 @@ class Gateway {
    * Besitzer; der kann je Bridge anders heißen). Weckt, wenn in dem Chat seit dem letzten Spiegeln ein Ereignis geweckt hat:
    * Sonst bliebe die Benachrichtigung auf einem schlafenden Handy stehen, bis die nächste Nachricht es weckt.
    */
-  mirrorRead(sender, chatId, eventId, at, played = false) {
+  mirrorRead(sender, chatId, eventId, at, played = false, opened = false) {
     const others = this.owner.devices().filter((d) => d !== sender);
     if (!others.length) return;
-    // Abgespielt (played.v1) räumt keine Benachrichtigung weg – dafür kam vorher schon das „gelesen“.
-    const wake = !played && this.wokeChats.delete(chatId);
-    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at, ...(played ? { played: true } : {}) }, forCompat: null, only: others, wake, kind: 'net' });
+    // Abgespielt (played.v1) bzw. geöffnet (viewonce.v1) räumt keine Benachrichtigung weg – dafür kam vorher schon das „gelesen“.
+    const wake = !played && !opened && this.wokeChats.delete(chatId);
+    const exact = { ...(played ? { played: true } : {}), ...(opened ? { opened: true } : {}) };
+    this.deliver({ forNet: { $type: 'net-rr', chatId, reader: 'self', upTo: eventId, at, ...exact }, forCompat: null, only: others, wake, kind: 'net' });
   }
 
   // ---------------------------------------------------------------- Bridge-Link
@@ -1829,6 +1997,24 @@ class Gateway {
     return (this.bridges.forChat(chatId) || this.bridges.primary)?.hello?.owner || this.bridges.list.find((c) => c.hello?.owner)?.hello.owner || 'self';
   }
 
+  /**
+   * Warum „Einmal ansehen“ nicht in diesen Chat geht (viewoncesend.v1) – deutsch für NetAck – oder null: Die Bridge des Chats
+   * muss viewoncesend.v1 nennen, ihr Netz caps.viewOnceSend und die Art in caps.viewOnceKinds, der Chat darf es nicht mit
+   * caps.viewOnceSend: false ausschließen (translate.viewOnceSendProblem).
+   */
+  viewOnceSendProblem(conn, chatId, inner) {
+    const network = this.networkOf(chatId, conn);
+    const net = conn.networks.find((n) => n?.id === network) || (conn.networks.length === 1 ? conn.networks[0] : null);
+    return translate.viewOnceSendProblem(inner, {
+      bridge: conn.knows('viewoncesend.v1'),
+      caps: net?.caps || null,
+      chat: this.state.data.chats[chatId] || null,
+      title: `die ${conn.title}`,
+      // Voller Name des Netzes aus dem hello („WhatsApp“, nicht das Kürzel „WA“ der Kompatibilitätszeilen).
+      network: net?.displayName || net?.id || network || 'diesem Netz',
+    });
+  }
+
   /** Netz eines Chats (aus dem Spiegel, sonst das einzige der Bridge). */
   networkOf(chatId, conn = null) {
     return this.state.data.chats[chatId]?.network || (conn?.networks.length === 1 ? conn.networks[0].id : null);
@@ -1852,23 +2038,28 @@ class Gateway {
     const st = this.state.data;
     switch (msg.t) {
       case 'net.state': {
+        mirrorKey(msg.t, b.login);
         const old = st.logins[b.login];
+        // Den Spiegel nur schreiben, wenn sich etwas änderte (er ist groß). Vor dem Eintragen verglichen: Was sich nicht als
+        // JSON schreiben lässt, käme sonst in den Spiegel – und jedes Speichern scheiterte daran.
+        const changed = JSON.stringify(old) !== JSON.stringify(b);
         this.bridges.claimLogin(conn, b.login, b.network);
         st.logins[b.login] = b;
-        // Den Spiegel nur schreiben, wenn sich etwas änderte (er ist groß).
-        const changed = JSON.stringify(old) !== JSON.stringify(b);
         if (changed) this.state.save('mirror');
         if (!snapshot || changed) this.deliver({ forNet: translate.netState(b), forCompat: null, kind: 'net' });
         this.compat.onLoginState(old, b);
         break;
       }
       case 'net.chat': {
+        mirrorKey(msg.t, b.chatId);
         const old = st.chats[b.chatId];
+        const same = JSON.stringify(old) === JSON.stringify(b);
         st.chats[b.chatId] = b;
         this.noteAvatar(b.avatar, conn);
-        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        if (same) break;
         this.state.save('mirror');
-        this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net' });
+        // Einladung in einen Space (Bridge-Link 1.27): nur an Geräte, die sie als Anfrage zeigen – ältere sähen eine Community.
+        this.deliver({ forNet: translate.netChat(b), forCompat: null, kind: 'net', needs: b.invite ? FEATURE_COMMUNITY_INVITES : 0 });
         break;
       }
       case 'net.chat.gone':
@@ -1878,10 +2069,12 @@ class Gateway {
         this.deliver({ forNet: { $type: 'net-chat-gone', chatId: b.chatId, reason: b.reason ?? null }, forCompat: null, kind: 'net' });
         break;
       case 'net.ghost': {
+        mirrorKey(msg.t, b.ghostId);
         const old = st.ghosts[b.ghostId];
+        const same = JSON.stringify(old) === JSON.stringify(b);
         st.ghosts[b.ghostId] = b;
         this.noteAvatar(b.avatar, conn);
-        if (JSON.stringify(old) === JSON.stringify(b)) break;
+        if (same) break;
         this.state.save('mirror');
         this.deliver({ forNet: translate.netGhost(b), forCompat: null, kind: 'net' });
         break;
@@ -1893,17 +2086,20 @@ class Gateway {
         // Ohne Zeit der Bridge gilt, wann sie sich meldete – die Geräte bekommen es vielleicht erst viel später. Im Netz selbst
         // gelesen (der Besitzer, etwa am WhatsApp-Handy): als „self“ und weckend wie ein gespiegeltes „gelesen“ ([mirrorRead]).
         // played (played.v1): genau diese Sprachnachricht abgespielt – weckt nicht; ältere Apps nehmen es als „gelesen bis …“.
+        // opened (viewonce.v1, Bridge-Link 1.21): genau diese Einmal-Ansicht geöffnet (vom Besitzer: am Handy im Netz) – ebenso.
         const played = !!b.played && !b.delivered;
+        const opened = !!b.opened && !b.delivered;
         const own = !b.delivered && b.reader === this.ownerIdFor(b.chatId);
-        const wake = own && !played && this.wokeChats.delete(b.chatId);
+        const wake = own && !played && !opened && this.wokeChats.delete(b.chatId);
         const reader = own ? 'self' : b.reader;
+        const exact = { ...(played ? { played: true } : {}), ...(opened ? { opened: true } : {}) };
         this.deliver({
-          forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered, ...(played ? { played: true } : {}) },
+          forNet: { $type: 'net-rr', chatId: b.chatId, reader, upTo: b.upTo, at: b.at || Date.now(), delivered: !!b.delivered, ...exact },
           forCompat: null,
           wake,
           kind: 'net',
         });
-        if (!played) this.compat.onReceipt(b);
+        if (!played && !opened) this.compat.onReceipt(b);
         break;
       }
       case 'net.ack': {
@@ -1915,6 +2111,9 @@ class Gateway {
         });
         this.trace.acked(b.txn, ids);
         this.compat.onAck(b);
+        // Eigene Umfrage: Options-IDs („1“…„n“) auch unter der Ereignis-ID – für Stimmen und poll_results (pollresults.v1),
+        // falls das Echo die Umfrage nicht mitbringt.
+        if (b.ok && b.txn && b.eventId && !this.pollIds(b.eventId) && this.pollIds(b.txn)) this.rememberPoll(b.eventId, { options: this.pollIds(b.txn).map((id) => ({ id })) });
         break;
       }
       case 'net.backfill':
@@ -1941,6 +2140,8 @@ class Gateway {
       statusPreview: has('statuspreview.v1'),
       album: has('album.v1'),
       videoNote: has('videonote.v1'),
+      // „Einmal ansehen“ senden (Bridge-Link 1.24); ob Netz und Chat es können, prüft netSend (viewOnceSendProblem).
+      viewOnceSend: has('viewoncesend.v1'),
       mentions: has('mentions.v1'),
       sticker: has('sticker.v1'),
       thread: has('thread.v1'),
@@ -2021,7 +2222,7 @@ class Gateway {
    */
   mediaPlan(conn, ev, { backfill = false } = {}) {
     const c = ev.inner;
-    const m = c && (c.type === 'msg' || c.type === 'story') ? c.media : null;
+    const m = c && (c.type === 'msg' || c.type === 'story' || editWithMedia(conn, c)) ? c.media : null;
     if (!m?.uri) return null;
     // Echo einer eigenen Sendung: die Nachricht so, wie das Gerät sie geschickt hat – dieselbe Datei für alle Geräte.
     const sent = ev.fromMe && ev.txn ? this.sentMedia.get(ev.txn) : null;
@@ -2036,6 +2237,8 @@ class Gateway {
     // Sprachnachricht: was die Bridge so nennt; bei WhatsApp auch jedes Ogg-Audio (dort immer eine Sprachnachricht).
     const network = ev.network || this.networkOf(ev.chatId, conn);
     const voice = kind === 'audio' && (!!m.voice || (OGG_VOICE_NETWORKS.has(network) && mime.startsWith('audio/ogg')));
+    // Bearbeitung (editmedia.v1): Fotos, Videos und Dateien – keine Sprachnachricht (translate.editMediaFields).
+    if (c.type === 'edit' && (voice || kind === 'sticker')) return null;
     const from = conn?.name || null;
     // Sticker-Bilder auch als PNG/APNG bzw. GIF (Discord) in die Nachricht; Lottie nie.
     const picture = !lottie && (kind === 'image' || kind === 'sticker') && (/^image\/(jpeg|png|webp)/.test(mime) || (!!sticker && /^image\/(gif|apng)/.test(mime)));
@@ -2048,7 +2251,8 @@ class Gateway {
       height: m.h || 0,
       durationMs: m.durationMs || 0,
       chatId: ev.chatId,
-      eventId: ev.eventId,
+      // Bei einer Bearbeitung (editmedia.v1) die Nachricht, deren Medium es ist.
+      eventId: c.type === 'edit' ? c.id : ev.eventId,
       bridge: from,
       // Status: Das Medium lebt beim Gateway nicht länger als im Netz (media.expire).
       expiresAt: c.type === 'story' ? (ev.at || this.now()) + translate.STORY_TTL_MS : null,
@@ -2109,6 +2313,8 @@ class Gateway {
       // Bilder eigener Emoji (emoji.v1): klein und je URI zwischengespeichert – auch im Verlauf.
       const emoji = translate.emojiUris(ev.inner);
       if (emoji.length) f.emoji = limit(() => this.emojiImages(conn, emoji));
+      // Bild einer Einladung in eine Gruppe (groupinvite.v1): klein, auch im Verlauf (Linkvorschauen kommen dort ohne Bild).
+      if (this.inviteSource(ev)) f.invite = limit(() => this.previewImage(conn, ev));
       return Object.keys(f).length ? f : null;
     });
     const all = out.filter(Boolean).flatMap((f) => Object.values(f));
@@ -2157,8 +2363,19 @@ class Gateway {
     return (ev.at || this.now()) + translate.STORY_TTL_MS - this.now();
   }
 
-  fetchInline(plan) {
-    return this.media.fetchBytes(plan.m.uri, { max: INLINE_MAX, timeoutMs: INLINE_FETCH_MS, totalMs: INLINE_FETCH_MS, bridge: plan.from });
+  async fetchInline(plan) {
+    const delays = this.o.inlineRetryMs ?? INLINE_RETRY_MS;
+    const until = this.now() + INLINE_FETCH_MS;
+    for (let i = 0; ; i++) {
+      const left = Math.max(1000, until - this.now());
+      try {
+        return await this.media.fetchBytes(plan.m.uri, { max: INLINE_MAX, timeoutMs: left, totalMs: left, bridge: plan.from });
+      } catch (err) {
+        // Nur „unbekannt“ (die Nachricht ist bei der Bridge vielleicht noch nicht gespeichert) – sonst gleich als Datei-Angebot.
+        if (err?.code !== 'no_such_event' || i >= delays.length) throw err;
+        await new Promise((resolve) => setTimeout(resolve, delays[i]));
+      }
+    }
   }
 
   /** Medium ohne Größe ganz holen – blockweise auf die Platte, bis UNKNOWN_SIZE_MAX bzw. plan.max (media.fetchToStore). */
@@ -2230,11 +2447,21 @@ class Gateway {
     return t === SKIPPED ? this.thumbnail(conn, m) : t;
   }
 
-  /** URI des Bilds einer Linkvorschau (an Nachrichten und Status ohne Medium) oder null. */
+  /**
+   * URI des Bilds einer Linkvorschau (an Nachrichten und Status ohne Medium) oder – seit Bridge-Link 1.28 (groupinvite.v1) – des
+   * Vorschaubilds einer Einladung in eine Gruppe (Nachricht ohne Medium und ohne Linkvorschau), sonst null.
+   */
   previewSource(ev) {
     const type = ev.inner?.type;
     const pv = (type === 'msg' || type === 'story') && !ev.inner.media ? ev.inner.preview : null;
-    return pv?.image || null;
+    return pv?.image || this.inviteSource(ev);
+  }
+
+  /** URI des Vorschaubilds einer Einladung in eine Gruppe (groupinvite.v1) oder null. */
+  inviteSource(ev) {
+    const c = ev?.inner;
+    const thumb = c?.type === 'msg' && !c.media && !c.preview ? c.groupInvite?.thumb : null;
+    return typeof thumb === 'string' && thumb ? thumb : null;
   }
 
   /**
@@ -2347,7 +2574,11 @@ class Gateway {
       let emojiImages = null;
       if (thumbs?.[i]?.emoji) emojiImages = await thumbs[i].emoji;
       else if (!thumbs && translate.emojiUris(ev?.inner).length) emojiImages = await this.emojiImages(conn, translate.emojiUris(ev.inner));
-      events.push(this.netEventPayload(ev, prepared, null, conn, emojiImages));
+      // Bild einer Einladung (groupinvite.v1) aus der Vorarbeit bzw. jetzt.
+      let inviteImage = null;
+      if (thumbs?.[i]?.invite) inviteImage = await thumbs[i].invite;
+      else if (!thumbs && this.inviteSource(ev)) inviteImage = await this.previewImage(conn, ev);
+      events.push(this.netEventPayload(ev, prepared, inviteImage, conn, emojiImages));
     }
     if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.
@@ -2621,12 +2852,21 @@ class Gateway {
       peers: this.peers.stats(),
       wake: this.waker.counts,
       calls: this.calls.stats(),
+      ...(this.o.proxy ? { proxy: proxyUrl(this.o.proxy) } : {}),
     };
   }
 }
 
 function st(g) {
   return g.state.data;
+}
+
+/**
+ * Schlüssel eines Eintrags im Spiegel (Login, Chat-ID, Ghost-ID): muss ein Text sein – sonst stünde der Eintrag unter
+ * „undefined“ im Spiegel und fehlte der App das Pflichtfeld. Wirft TypeError (der Bridge-Link überspringt die Nachricht).
+ */
+function mirrorKey(t, id) {
+  if (typeof id !== 'string' || !id) throw new TypeError(`${t} ohne ID`);
 }
 
 function nonEmpty(map) {
@@ -2698,10 +2938,22 @@ function defaultMediaName(kind, mime) {
   return { image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind] ? `${{ image: 'Bild', sticker: 'Sticker', video: 'Video', audio: 'Audio' }[kind]}${ext}` : `Datei${ext}`;
 }
 
-/** Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). */
+/**
+ * Bearbeitung mit neuem Medium (Bridge-Link 1.22, editmedia.v1): etwa die HD-Fassung, die WhatsApp nach einem Foto schickt. Nur von
+ * einer Bridge, die das Feature nennt – vorher trug jede Bearbeitung eines Mediums dessen URI, auch ohne neues Medium.
+ */
+function editWithMedia(conn, c) {
+  return c.type === 'edit' && !!c.id && !!c.media && !c.sticker && !c.viewOnce && !!conn?.knows?.('editmedia.v1');
+}
+
+/**
+ * Medienfelder der Nachricht, wie das eigene Gerät sie geschickt hat (für das Echo an die anderen eigenen Geräte). Bei
+ * „Einmal ansehen“ (viewoncesend.v1) das Medium aus viewOnce – das Echo der Bridge trägt viewOnce, translate.viewOncePayload
+ * legt es wieder dorthin.
+ */
 function sentMediaFields(sent) {
   try {
-    const m = payload.decodePayload(Buffer.from(sent.inner, 'base64'));
+    const m = translate.viewOnceSource(payload.decodePayload(Buffer.from(sent.inner, 'base64')));
     const out = {};
     // Nachricht bzw. Status (width, height, durationMs).
     // sticker: Andere eigene Geräte sehen einen Sticker, wie das Gerät ihn schickte – auch wenn das Netz ein Bild bekam.

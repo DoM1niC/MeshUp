@@ -65,12 +65,107 @@ const COMMAND_FEATURES = {
   favorite: 'favorites.v1',
   // Seit Bridge-Link 1.14: Mitglieder entfernen, bannen, entbannen, einladen ({chatId, member, action, reason?}).
   member: 'member.v1',
+  // Seit Bridge-Link 1.21: Kontakt eines Einzelchats blockieren bzw. entsperren ({chatId, block, reportSpam?}).
+  block: 'block.v1',
+  // Seit Bridge-Link 1.21: Nutzer im Netz suchen ({network, login?, query} → {results[]}).
+  search_users: 'search.v1',
+  // Seit Bridge-Link 1.21: Ergebnis einer Umfrage, deren Stimmen das Netz nicht einzeln liefert ({chatId, eventId}).
+  poll_results: 'pollresults.v1',
+  // Seit Bridge-Link 1.23: WhatsApp-Communities verwalten (docs/communities.md). Dazu brauchen create_group mit parent und
+  // member mit promote/demote community.v1 (requiredFeature) – eine ältere Bridge legte sonst eine Gruppe ohne Community an.
+  community_create: 'community.v1',
+  community_link: 'community.v1',
+  community_unlink: 'community.v1',
+  community_groups: 'community.v1',
+  community_join: 'community.v1',
+  group_settings: 'community.v1',
+  group_info: 'community.v1',
+  // Seit Bridge-Link 1.26: Einladungslink einer Community ({chatId, reset?} → {link, resettable, joinRule?}). Dazu braucht
+  // member mit invite an einer Community communitymembers.v1 (chatFeature, nach der Art des Chats im Spiegel).
+  community_invite_link: 'communitymembers.v1',
+  // Seit Bridge-Link 1.27: Einladung in einen Space annehmen bzw. ablehnen ({chatId} der Einladung → {}).
+  community_invite_accept: 'spaceinvite.v1',
+  community_invite_decline: 'spaceinvite.v1',
+  // Seit Bridge-Link 1.28: einer Gruppe per Einladung bzw. Einladungslink beitreten ({chatId, jid, code, expiresAt, inviter} bzw.
+  // {chatId, link} → {chatId} bzw. {pending}).
+  join_invite: 'groupinvite.v1',
+};
+
+/** Aktionen von member, die community.v1 brauchen (Bridge-Link 1.23; moderator/unmoderator seit 1.30). */
+const COMMUNITY_MEMBER_ACTIONS = new Set(['promote', 'demote', 'moderator', 'unmoderator']);
+
+/**
+ * Befehle, deren Antwort länger dauern darf als REQUEST_TIMEOUT_MS (30 s): Die Bridge wartet dafür auf das Netz und
+ * antwortet verzögert (Zuordnung über re), höchstens nach 60 s (Bridge-Link 1.21, block.v1, search.v1 und pollresults.v1).
+ */
+const COMMAND_TIMEOUTS = {
+  block: 60000,
+  search_users: 60000,
+  poll_results: 60000,
+  // Seit Bridge-Link 1.23 (community.v1): Die Bridge wartet bis 50 s auf WhatsApp.
+  community_create: 60000,
+  community_link: 60000,
+  community_unlink: 60000,
+  community_groups: 60000,
+  community_join: 60000,
+  group_settings: 60000,
+  group_info: 60000,
+  // Seit Bridge-Link 1.26 (communitymembers.v1).
+  community_invite_link: 60000,
+  // Seit Bridge-Link 1.27 (spaceinvite.v1): Beitreten bzw. Ablehnen im Netz.
+  community_invite_accept: 60000,
+  community_invite_decline: 60000,
+  // Seit Bridge-Link 1.28 (groupinvite.v1): Beitreten bei WhatsApp.
+  join_invite: 60000,
 };
 
 /** Feature, das die Bridge für diese Anfrage angekündigt haben muss (null = keins). */
 function requiredFeature(t, body = {}) {
-  if (t === 'net.cmd') return COMMAND_FEATURES[body?.cmd] || null;
+  if (t === 'net.cmd') {
+    if (communityVariant(body)) return 'community.v1';
+    return COMMAND_FEATURES[body?.cmd] || null;
+  }
   return REQUEST_FEATURES[t] || null;
+}
+
+/**
+ * Feature, das eine Anfrage nach der Art ihres Chats braucht (null = keins): member mit invite an einer Community (kind space,
+ * Bridge-Link 1.26) braucht communitymembers.v1 – eine ältere Bridge kennt dort keine Mitgliederverwaltung. kindOf(chatId)
+ * liefert die Art des Chats aus dem Spiegel des Gateways.
+ */
+function chatFeature(t, body = {}, kindOf = () => null) {
+  if (t !== 'net.cmd' || body?.cmd !== 'member') return null;
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  if (args.action === 'invite' && typeof args.chatId === 'string' && kindOf(args.chatId) === 'space') return 'communitymembers.v1';
+  return null;
+}
+
+/**
+ * Name des Befehls wie in caps.communityCmds (Bridge-Link 1.23): member → promote/demote bzw. seit 1.30 moderator/unmoderator
+ * (args.action), sonst cmd
+ * (create_group, community_create …). null = kein Community-Befehl.
+ */
+function communityCmdName(body = {}) {
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  if (body?.cmd === 'member') return COMMUNITY_MEMBER_ACTIONS.has(args.action) ? args.action : null;
+  return typeof body?.cmd === 'string' ? body.cmd : null;
+}
+
+/** caps.communityCmds je Netz einer Bridge-Verbindung: Liste der Befehle bzw. null (fehlt = alle können). */
+function communityCmdsOf(conn) {
+  return conn.networks.filter((n) => n?.caps?.community).map((n) => (Array.isArray(n.caps.communityCmds) ? n.caps.communityCmds : null));
+}
+
+/** create_group mit parent bzw. member mit promote/demote (Bridge-Link 1.23): braucht community.v1, wartet bis 60 s. */
+function communityVariant(body = {}) {
+  const args = body?.args && typeof body.args === 'object' ? body.args : {};
+  return (body?.cmd === 'create_group' && args.parent != null) || (body?.cmd === 'member' && COMMUNITY_MEMBER_ACTIONS.has(args.action));
+}
+
+/** Frist für diese Anfrage in ms, wenn sie von der üblichen abweicht (COMMAND_TIMEOUTS); sonst null. */
+function requestTimeout(t, body = {}) {
+  if (t !== 'net.cmd') return null;
+  return COMMAND_TIMEOUTS[body?.cmd] || (communityVariant(body) ? 60000 : null);
 }
 
 /**
@@ -336,13 +431,15 @@ class Bridges {
   }
 
   /**
-   * Bridge für eine Anfrage eines Geräts: nach Chat, Login, Login-Vorgang, Ghost bzw. Netz, beim Login-Start notfalls nach
-   * dem Ablauf; ohne Hinweis die erste. null = keine passende (unbekannter Chat bzw. Vorgang, fremdes Netz).
+   * Bridge für eine Anfrage eines Geräts: nach Chat (bzw. parent), Login, Login-Vorgang, Ghost bzw. Netz, beim Login-Start
+   * notfalls nach dem Ablauf; ohne Hinweis die erste, die das nötige Feature kann, sonst die erste. null = keine passende
+   * (unbekannter Chat bzw. Vorgang, fremdes Netz).
    */
   route(t, body = {}) {
     if (!this.multi) return this.primary;
     const args = body.args && typeof body.args === 'object' ? body.args : {};
-    const chatId = body.chatId ?? args.chatId;
+    // parent: Community bei community_join und create_group (Bridge-Link 1.23) – ihre Bridge ist zuständig.
+    const chatId = body.chatId ?? args.chatId ?? (typeof args.parent === 'string' ? args.parent : undefined);
     if (chatId) {
       const c = this.forChat(chatId);
       if (c) return c;
@@ -365,6 +462,21 @@ class Bridges {
       const c = this.forFlow(body.flow);
       if (c) return c;
     }
+    // Ohne Hinweis (etwa community_create, community.v1): eine Bridge, die das nötige Feature kann – sonst die erste.
+    // Bei Community-Befehlen nur Bridges, deren Netz den Befehl laut caps.communityCmds kann (fehlt = alle, wie WhatsApp),
+    // und unter mehreren die ohne Einschränkung zuerst: sonst legte „Neue Community“ ohne network bei WhatsApp + Matrix
+    // womöglich einen Matrix-Space an (Bridge-Link 1.23, communityCmds seit der Matrix-Erweiterung).
+    const feature = requiredFeature(t, body);
+    if (feature) {
+      const able = this.list.filter((x) => x.has(feature));
+      const cmd = feature === 'community.v1' ? communityCmdName(body) : null;
+      if (cmd) {
+        const allowed = able.filter((x) => communityCmdsOf(x).some((list) => list === null || list.includes(cmd)));
+        const c = allowed.find((x) => communityCmdsOf(x).includes(null)) || allowed[0];
+        if (c) return c;
+      }
+      if (able[0]) return able[0];
+    }
     return this.primary;
   }
 
@@ -372,7 +484,7 @@ class Bridges {
   noRoute(t, body = {}) {
     const args = body.args && typeof body.args === 'object' ? body.args : {};
     const network = body.network ?? args.network;
-    if (body.chatId ?? args.chatId) return { code: 'no_such_chat', message: 'Chat unbekannt – keine Bridge zuständig', retryable: false };
+    if (body.chatId ?? args.chatId ?? (typeof args.parent === 'string' ? args.parent : undefined)) return { code: 'no_such_chat', message: 'Chat unbekannt – keine Bridge zuständig', retryable: false };
     if (network) return { code: 'bad_request', message: `Kein Netz „${network}“ an diesem Gateway`, retryable: false };
     if (body.process != null) return { code: 'bad_request', message: 'Login-Vorgang unbekannt', retryable: false };
     return { code: 'network_error', message: 'Keine Bridge eingerichtet', retryable: false };
@@ -501,19 +613,34 @@ class Bridges {
     return msg;
   }
 
-  /** Anfrage an conn: Chat-IDs auf die der Bridge (neues Objekt). */
+  /** Anfrage an conn: Chat-IDs auf die der Bridge (neues Objekt); seit Bridge-Link 1.23 auch args.parent (Community). */
   mapOut(conn, body) {
     if (!this.reverse.get(conn.name)?.size || !body || typeof body !== 'object') return body;
     const out = { ...body };
     if (typeof out.chatId === 'string') out.chatId = this.outChat(conn, out.chatId);
-    if (out.args && typeof out.args === 'object' && typeof out.args.chatId === 'string') out.args = { ...out.args, chatId: this.outChat(conn, out.args.chatId) };
+    if (out.args && typeof out.args === 'object') {
+      const args = { ...out.args };
+      if (typeof args.chatId === 'string') args.chatId = this.outChat(conn, args.chatId);
+      if (typeof args.parent === 'string') args.parent = this.outChat(conn, args.parent);
+      out.args = args;
+    }
     return out;
   }
 
-  /** Ergebnis einer Anfrage: Chat-ID auf die des Gateways, Login-Vorgang merken. */
+  /**
+   * Ergebnis einer Anfrage: Chat-ID auf die des Gateways, Login-Vorgang merken. Treffer der Nutzersuche (search.v1,
+   * results[].chatId = schon bestehender Einzelchat) und Gruppen einer Community (community.v1, groups[].chatId) ebenso.
+   */
   mapResult(conn, t, data) {
     if (!data || typeof data !== 'object') return data;
     if (typeof data.chatId === 'string') data.chatId = this.inChat(conn, data.chatId);
+    if (Array.isArray(data.results)) {
+      for (const r of data.results) if (r && typeof r === 'object' && typeof r.chatId === 'string') r.chatId = this.inChat(conn, r.chatId);
+    }
+    // Gruppen einer Community (community_groups, Bridge-Link 1.23): chatId nur bei Chats, die es gibt.
+    if (Array.isArray(data.groups)) {
+      for (const g of data.groups) if (g && typeof g === 'object' && typeof g.chatId === 'string') g.chatId = this.inChat(conn, g.chatId);
+    }
     if (t === 'net.login.start' && data.process != null) this.noteProcess(conn, data.process);
     return data;
   }
@@ -531,4 +658,4 @@ class Bridges {
   }
 }
 
-module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, DEFAULT_SOCKET, NAME };
+module.exports = { Bridges, BridgeConn, bridgeConfigs, migrate, legacyTarget, aliasId, requiredFeature, chatFeature, requestTimeout, DEFAULT_SOCKET, NAME };

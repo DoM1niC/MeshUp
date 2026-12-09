@@ -144,3 +144,44 @@ test('Antwortendes Handy übersteht die Nachfrage', async (t) => {
   phone.close();
   await once(server, 'closed');
 });
+
+test('Verspätete Prüfung (Tab im Hintergrund gedrosselt, Rechner im Ruhezustand): nachfragen statt trennen', async (t) => {
+  const { server } = setup({ ...FAST, deadIdle: 200, pingIdle: 60000 });
+  await server.start();
+  t.after(() => server.stop());
+  const pairing = parsePairing(server.pairing().uri);
+  const sessionPromise = once(server, 'session');
+  const phone = await connectPhone({ address: `127.0.0.1:${server.port}`, desktopKey: pairing.key, identity: KeyPair.generate(), secret: pairing.secret });
+  const [session] = await sessionPromise;
+  // Der Zeitgeber steht (gedrosselt): Geprüft wird nur, wenn der Test es tut.
+  clearInterval(session.ticker);
+  const lateTick = () => {
+    session.lastTick = Date.now() - 60000;
+    session.tick();
+  };
+
+  // Länger still als die Frist – weil hier keine Prüfung lief und kein Ping hinausging, nicht weil das Handy weg ist.
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(session.silentFor() >= 200);
+  lateTick();
+  assert.ok(!session.closed, 'nicht nach der Stille geurteilt');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(session.silentFor() < 150, 'das Handy hat auf die Nachfrage geantwortet');
+  // Jede weitere späte Prüfung fragt wieder nach.
+  await new Promise((r) => setTimeout(r, 300));
+  lateTick();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!session.closed);
+
+  // Antwortet das Handy auf die Nachfrage nicht, ist es bei der nächsten Prüfung weg.
+  phone.setSilent(true);
+  await new Promise((r) => setTimeout(r, 300));
+  lateTick();
+  assert.ok(!session.closed, 'erst nachfragen');
+  await new Promise((r) => setTimeout(r, 200));
+  const closed = once(server, 'closed');
+  lateTick();
+  const [, error] = await closed;
+  assert.equal(error?.code, 'SILENT');
+  phone.close();
+});

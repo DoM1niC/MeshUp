@@ -24,8 +24,9 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 
 **Inhalt**
 
-- [Chats](#chats): [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) · [Sticker](#sticker) ·
-  [Sprachnachrichten und Wiedergabe](#sprachnachrichten-und-wiedergabe) · [Benachrichtigungen](#benachrichtigungen)
+- [Chats](#chats): [Chatliste](#chatliste) · [Nachrichten](#nachrichten) · [Fotos, Videos und Musik](#fotos-videos-und-musik) ·
+  [Sticker](#sticker) · [Threads](#threads) · [Sprachnachrichten und Wiedergabe](#sprachnachrichten-und-wiedergabe) ·
+  [Benachrichtigungen](#benachrichtigungen)
 - [Teilen, Shortcuts und Widgets](#teilen-shortcuts-und-widgets)
 - [Status (Stories)](#status-stories)
 - [Große Dateien und Videos (P2P)](#große-dateien-und-videos-p2p)
@@ -35,6 +36,7 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - [Notruf (SOS)](#notruf-sos)
 - [Kontakte](#kontakte)
 - [Gruppen](#gruppen)
+- [Communitys](#communitys)
 - [Broadcast-Listen](#broadcast-listen)
 - [Datenschutz](#datenschutz)
 - [Backup und Wiederherstellen](#backup-und-wiederherstellen)
@@ -45,6 +47,49 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - [Updates](#updates)
 
 ## Chats
+
+### Chatliste
+
+- **Aufbau wie bei WhatsApp, im Stil von M3 Expressive:** große Titelleiste, die beim Scrollen einklappt; Filter-Chips mit
+  Haken und Zahlen – „Alle“ vorn, dann „Ungelesen“, „Favoriten“, „Gruppen“, je Netz mit Chats ein Chip (WhatsApp, Signal …)
+  und die eigenen Listen in frei wählbarer Reihenfolge (siehe unten; Netze zunächst hinter den Listen), am Ende „+“ für eine
+  neue Liste. Der schwebende Knopf
+  unten öffnet ein Menü (Neuer Chat, Neue Gruppe, Broadcast, Kontakt). Netz-Chats tragen das Symbol ihres Netzes am
+  Profilbild
+- **Wischen** auf einem Chat: nach rechts gelesen bzw. ungelesen, nach links archivieren bzw. aus dem Archiv holen (mit
+  „Rückgängig“). Langes Drücken wählt aus; die Auswahl hat unten eine schwebende Leiste (Anheften, Stumm, Archivieren,
+  Gelesen, Löschen, ⋮)
+- **Archivieren** wie bei WhatsApp (seit DB 47): Archivierte Chats stehen unter „Archiviert“ oben in der Liste (eigene
+  Ansicht), bleiben archiviert, auch wenn neue Nachrichten kommen, und zählen nicht am Reiter „Chats“; die Suche findet sie.
+  Archiviert ist ein Chat auf allen eigenen Geräten ([Mehrgeräte](mehrgeraete.md#zustand-abgleichen-phase-4)) und am Computer
+  ab Funktionsstufe 44. Das Archiv eines Netzes („In WhatsApp archivieren“ in der Netz-Info) ist davon unabhängig
+- **Vorschau eines Chats:** langes Drücken aufs Profilbild zeigt die letzten Nachrichten als kleine Blasen, ohne den Chat zu
+  öffnen – nichts gilt als gelesen („Nur Vorschau – gilt nicht als gelesen“), darunter „Chat öffnen“. Am Computer beim
+  Verweilen mit der Maus auf Profilbild, Name oder letzter Nachricht
+- **Eigene Listen** wie „Neue Liste“ bei WhatsApp, nur in MeshUp: über der Chatliste nach „Gruppen“ ein Chip je Liste
+  (Emoji davor, dezent in der Listenfarbe), dann die Netze und am Ende „+“. „+“ öffnet „Neue Liste erstellen“ –
+  Listenname mit Emoji und Farbe (zehn feste Farben), eigene Vorschläge (Familie, Freunde, Arbeit, Wichtig, Später lesen,
+  Verein, Nachbarn, Schule – Antippen übernimmt Name und Farbe) und „Enthalten“: Einzelchats, Gruppen, Broadcast-Listen
+  und Netz-Chats (etwa WhatsApp). Ein Chat kann in mehreren Listen sein; langes Drücken auf eine Liste: bearbeiten,
+  „Listen ordnen“ bzw. löschen, in der Auswahl der Chatliste und im Archiv „Zu Liste hinzufügen“. Die gewählte Liste bleibt
+  gewählt wie die übrigen Filter (gelöscht: wieder „Alle“), gelöschte Chats fallen aus allen Listen. Listen gelten auf allen
+  eigenen Handys ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer (Funktionsstufe 45, ordnen ab
+  53), nie in einem Netz (DB 48)
+- **Alle Filter-Chips ordnen** wie bei WhatsApp: „Alle“ bleibt vorn, „+“ hinten; „Ungelesen“, „Favoriten“, „Gruppen“, die
+  Netz-Chips (WhatsApp, Signal, Telegram, Matrix …) und die eigenen Listen stehen dazwischen in einer gemeinsamen, frei
+  wählbaren Reihenfolge (etwa die eigene Liste vor „Ungelesen“ oder WhatsApp ganz vorn). Ein Netz, das noch nie verschoben
+  wurde, steht wie bisher hinter den Listen; einen Netz-Chip gibt es weiterhin nur, solange es Chats in dem Netz gibt.
+  Langes Drücken auf jeden Chip außer „Alle“ – auch mit nur einer eigenen Liste – bietet „Listen ordnen“ (bei „Ungelesen“,
+  „Favoriten“, „Gruppen“ und den Netzen dazu „Ausblenden“, bei Listen bearbeiten und löschen), ebenso das ⋮-Menü der
+  Chatliste. Die Seite „Listen ordnen“ zeigt alle diese Chips mit Ziehgriff (TalkBack: „Nach oben“/„Nach unten“), die
+  eingebauten mit Symbol, die Netze mit neutralem Netz-Symbol (keine fremden Logos), Namen und Zahl ihrer Chats, beide mit
+  einem Auge zum Aus- und Einblenden, die Listen mit Emoji bzw. Farbe und Zahl der Chats. Ausgeblendete erscheinen nicht
+  über der Chatliste; war einer gewählt, gilt „Alle“ (gemerkt bleibt er). **Ein ausgeblendetes Netz verliert nur seinen
+  Chip** – seine Chats bleiben unter „Alle“ (Unterzeile „Ausgeblendet – Chats unter „Alle““, nach dem Ausblenden ein
+  Hinweis mit „Rückgängig“). Reihenfolge und Ausgeblendetes gelten auf allen eigenen Handys
+  ([Mehrgeräte](mehrgeraete.md#eigene-listen-der-chatliste)) und am Computer (Funktionsstufe 54, Netz-Chips ab 55)
+- Communitys stehen nicht in der Chatliste, sondern im eigenen Reiter (siehe [Communitys](#communitys)); ihre Gruppen und
+  Ankündigungen schon
 
 ### Nachrichten
 
@@ -167,7 +212,14 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   Medium bei ihm gelöscht; der Absender sieht „Geöffnet“ (wie bei WhatsApp nur mit
   Lesebestätigungen) und kann es selbst nicht mehr öffnen. Weiterleiten, Speichern, Kopieren,
   Markieren und Anpinnen gehen nicht, in Galerie, Chatliste und Benachrichtigung erscheint nur die
-  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren
+  Art. Ältere Versionen bekommen statt des Mediums nur den Hinweis, MeshUp zu aktualisieren. In Netz-Chats
+  (WhatsApp, Signal, Telegram über die eigene Bridge) geht es ebenso, wo Bridge und Netz es können
+  (Bridge-Link 1.24, `viewoncesend.v1`, [Vertrag](viewonce-send.md)) – sonst fehlt der Schalter. Vom Computer aus senden
+  geht ab Funktionsstufe 48 (ein einzelnes Foto bzw. Video, siehe [Am Computer](#am-computer-meshup-desktop)); öffnen
+  lässt sich eine Einmal-Ansicht nur am Handy
+- **Einmal-Ansichten aus WhatsApp**: WhatsApp schickt sie nur ans Handy – MeshUp zeigt statt des englischen Hinweises eine Zeile
+  im Stil der Einmal-Ansicht: „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. „Von einem anderen Gerät gesendet“
+  (Bridge-Link 1.28, DB 54, am Computer ab Funktionsstufe 52)
 - **Geplante Nachrichten:** langer Druck auf Senden → „Senden planen“, Tag und Uhrzeit im
   Material-3-Wähler; über dem Eingabefeld die geplanten des Chats (bearbeiten, löschen, sofort
   senden). Zum Zeitpunkt geht die Nachricht ganz normal raus – ist niemand erreichbar, wartet sie
@@ -463,6 +515,12 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
 - **Textstatus-Größe:** zwei Finger irgendwo auf der Fläche machen die Schrift (samt Emojis)
   größer oder kleiner, so weit der Text auf die Fläche passt; der Betrachter zeigt genau diese
   Größe (bei weniger Platz kleiner statt abgeschnitten), ältere Versionen ihre automatische
+- **Textstatus am Computer und im Browser** wie in der App: statt eines kleinen Dialogs der Status in voller Größe im
+  Rahmen des Betrachters – getippt wird auf der Farbe, die Schrift so groß wie später (automatisch nach Länge, kleiner
+  statt abgeschnitten). Oben ✕, „A“ kleiner/größer (auch Strg+Mausrad bzw. zwei Finger; Stufe 61, `textScale` an
+  „storyPost“), „T“ für die Schrift und die Palette für die Farbe; unten wer ihn sieht, „Auch als …-Status“ und der runde
+  Senden-Knopf (Strg+Enter). Erwähnungen und die Linkvorschau als Entwurf gibt es dort noch nicht – die Vorschau holt
+  das Handy beim Posten (`desktop/src/renderer/panels.js` textStatusDialog)
 - **Sticker im Status:** Das Emoji-Werkzeug im Editor (Fotos und Videos) hat die Reiter „Emoji | Sticker“ wie das
   Emoji-Fach im Chat (der zuletzt gewählte bleibt). Antippen legt einen Sticker aus „Zuletzt benutzt“, Favoriten oder
   eigenen Paketen als Ebene aufs Bild (längste Seite 40 % der Bildbreite); er lässt sich wie ein Emoji verschieben, drehen,
@@ -785,6 +843,23 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   [So funktioniert es](so-funktioniert-es.md#gruppenstand)). Geht der letzte Admin, macht er vorher
   alle übrigen zu Admins
 - **Gruppenbild und -banner** mit Zuschneide-Editor (Admins)
+- **Beschreibung** und **„Nur Admins dürfen senden“** (Admins, Gruppeninfo): Mitglieder sehen dann statt der Eingabe „Nur
+  Admins können Nachrichten senden“; Nachrichten anderer verwerfen neuere Versionen auch beim Empfang (Reaktionen und
+  Umfrage-Stimmen bleiben erlaubt)
+- **„Gruppenanrufe“ ein/aus** (Admins, Gruppeninfo, seit DB 56): Aus heißt, niemand startet in der Gruppe einen Gruppenanruf
+  (auch Admins nicht) – kein Anrufknopf, eingehende klingeln nicht. In Ankündigungsgruppen ist es von Anfang an aus, „Nur Admins
+  dürfen senden“ schaltet es mit aus (wieder einschalten geht); am Computer ab Stufe 56
+- **Ohne Schreibrecht in Netz-Chats** (über die eigene Bridge, Bridge-Link 1.25): Wo das eigene Konto nicht schreiben darf –
+  WhatsApp-Gruppen mit „nur Admins senden“, Ankündigungen und Kanäle, Signal, Telegram-Kanäle, Matrix-Räume mit hoher
+  Schreibstufe oder Stummschaltung, Discord-Kanäle ohne Senderecht –, steht statt der Eingabe ein Hinweis: „Nur Admins können
+  Nachrichten senden“, „Nur Admins und Moderatoren …“, bei Matrix „Schreiben erst ab Stufe … – du hast …“, sonst „Du darfst
+  in diesem Chat nicht schreiben“. Alle Hinweise statt der Eingabe (auch blockiert, kein Mitglied mehr) stehen als Pille an
+  der Stelle des Eingabefelds. Am Computer ab Funktionsstufe 49; Einzelheiten unter [netze.md](netze.md#schreibrechte)
+- **Einladungen in WhatsApp-Gruppen als Karte** (Bridge-Link 1.28, DB 54): Bild der Gruppe, Name, „Einladung zur WhatsApp-Gruppe“,
+  Text, Ablauf und „Beitreten“ – danach öffnet sich der Chat der Gruppe; abgelaufene und eigene Einladungen gesperrt. Unter
+  Nachrichten mit einem Einladungslink (chat.whatsapp.com) steht „Gruppe beitreten“. Am Computer ab Funktionsstufe 52;
+  Einzelheiten unter [netze.md](netze.md#communitys)
+- Gruppen lassen sich zu einer **Community** bündeln, siehe [Communitys](#communitys)
 - **Einladungslink/QR-Code** für die Gruppe, zurücksetzbar
 - **Anonym beitreten:** eigenes Pseudonym-Schlüsselpaar nur für diese Gruppe — kein
   Profilbild, kein Banner, keine Tipp-Signale, nicht mit der echten Identität verknüpfbar
@@ -805,6 +880,85 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   (dort rechts neben dem Chat, ab Funktionsstufe 26, ohne dafür einen Chat anzulegen). Nicht zu anonymen Mitgliedern.
   Ist das Mitglied kein gespeicherter Kontakt, kommt im Verlauf erst „Kontaktanfrage senden“ (siehe
   [Kontakte](#kontakte))
+
+## Communitys
+
+Eine Community fasst Gruppen zu einem Thema zusammen, mit einer **Ankündigungsgruppe** für alle Mitglieder – wie bei
+WhatsApp. MeshUp hat eigene Communitys ohne Server und zeigt die aus verbundenen Netzen (WhatsApp-Communities und
+Matrix-Spaces über die eigene Bridge) mit denselben Bausteinen.
+
+- **Reiter „Communitys“** unten zwischen „Aktuelles“ und „Anrufe“: oben offene Einladungen, darunter je Community eine Gruppe
+  im Stil der Einstellungen – Kopf mit Bild (abgerundetes Quadrat), Name und „Community · N Gruppen“, „Ankündigungen“
+  (Megafon, letzte Nachricht, Zeit, Ungelesene), bis zu drei beigetretene Gruppen und „Alle ansehen“; ohne Communitys eine
+  kurze Erklärung. „Neue Community“ unten bzw. im Menü ⋮ – zuerst MeshUp, darunter Netze, die es können
+- **Suchen und filtern:** oben ein Suchfeld (Name, Beschreibung, Namen der Gruppen – bei MeshUp-Communitys auch Gruppen, in
+  denen man nicht ist) und ab zwei Communitys Chips „Alle“, „Ungelesen“ und – aus mehr als einer Quelle – „MeshUp“ und je Netz
+  einer, jeweils mit der Zahl der Communitys mit Ungelesenem. Gesucht wird ohne Groß/Klein, Akzente und Umlaute („sud“ findet
+  „Süd“, „strasse“ findet „Straße“ – so sucht jetzt auch die Chatliste nach Namen), Treffer sind hervorgehoben; passen Gruppen,
+  zeigt die Karte genau diese statt der neuesten. Darunter „Nachrichten in Communitys“ (ab zwei Zeichen); nichts gefunden:
+  „Filter zurücksetzen“. Aufgelöste MeshUp-Communitys stehen am Ende und zählen nicht als ungelesen. Ab acht Gruppen hat die
+  Seite einer Community ein eigenes Suchfeld. Am Computer gleich (Esc leert die Suche, Strg+F springt hinein, der Chip bleibt
+  gemerkt); nicht beigetretene Gruppen und die Nachrichtensuche nur in Communitys ab Funktionsstufe 57
+- **Seite einer Community:** Bild (antippen zeigt es groß), Name, Beschreibung, „Mitglieder“ und „Gruppen in dieser
+  Community“ – beigetretene und die übrigen mit Mitgliederzahl, „Beitreten“, wo das geht; nach dem Beitritt zu einer
+  Community öffnet sich ihre Seite. Admins fügen Gruppen hinzu (neu bzw. eigene vorhandene), entfernen sie aus der Community
+  und ändern unter „Community bearbeiten“ Name, Beschreibung und Bild
+- **Nur Admins senden:** In den Ankündigungen schreiben nur Admins; alle anderen sehen statt der Eingabe „Nur Admins können
+  Nachrichten senden“ und dürfen weiter reagieren und abstimmen. In jeder MeshUp-Gruppe lässt sich das in der Gruppeninfo
+  einschalten (siehe [Gruppen](#gruppen)), in Netz-Chats gilt, was das Netz erlaubt ([Schreibrechte](netze.md#schreibrechte))
+- **Keine Gruppenanrufe in Ankündigungen** (MeshUp): standardmäßig aus, Admins können sie in der Gruppeninfo einschalten
+  ([Gruppen](#gruppen))
+- **Reaktionen und Stimmen in Ankündigungen** (MeshUp): Mitglieder schicken ihre Reaktion bzw. Umfrage-Stimme nur an die
+  Admins; der Verfasser verteilt einen Stand mit Zählern ohne Namen („N weitere Mitglieder“, bis zu einer Minute verzögert),
+  Admins sehen weiter die Namen, die eigene Reaktion ist sofort da. Am Computer ebenso. Einzelheiten:
+  [MeshUp-Communitys](communities-meshup.md#nur-admins-senden), [Grenzen](grenzen.md)
+- **Kommentare in WhatsApp-Ankündigungsgruppen** (Bridge-Link 1.28, DB 54): In der Ankündigungsgruppe einer Community steht
+  ohne Admin-Rechte in der Haupt-Timeline weiter „Nur Admins …“, im Thread einer Ankündigung aber die Eingabe – die Antwort kommt
+  bei WhatsApp als Kommentar an. Am Computer ab Funktionsstufe 52
+- **MeshUp-Communitys** ohne Server (seit DB 50): „Neue Community“ legt die Community samt Ankündigungsgruppe an; Admins
+  erstellen Gruppen darin bzw. fügen eigene hinzu, bearbeiten Name, Beschreibung und Bild und laden per Link bzw. QR-Code
+  ein. Mitglieder sehen alle Gruppen der Community (auch nicht beigetretene mit Mitgliederzahl) und treten per Anfrage bei;
+  wer neu in eine Gruppe der Community kommt, kommt von selbst in die Ankündigungen. Wer Admin ist und welche Gruppen
+  dazugehören, steht in einem von den Admins signierten Stand. „Community verlassen“ (auf Wunsch samt Gruppen; die
+  Ankündigungen verlassen heißt ebenso); auf allen eigenen Geräten und am Computer ab Funktionsstufe 47. Vertrag:
+  [MeshUp-Communitys](communities-meshup.md)
+- **Communitys aus anderen Netzen** (über die eigene Bridge, Bridge-Link 1.23, `community.v1`, seit DB 49): WhatsApp-Communities
+  und Matrix-Spaces stehen im selben Reiter; als Admin anlegen, Gruppen hinzufügen und lösen, „Nur Admins dürfen senden“ bzw.
+  „… die Gruppeninfo ändern“ und Admins ernennen – angeboten wird nur, was das Netz kann (`caps.communityCmds`, Matrix-Spaces
+  können weniger als WhatsApp). Einer Gruppe einer WhatsApp-Community beitreten geht über die Bridge nicht („am Handy in
+  WhatsApp beitreten“). Am Computer ab Funktionsstufe 46. Vertrag: [communities.md](communities.md), Überblick unter
+  [Netze](netze.md#communitys)
+- **Mitglieder** (MeshUp, WhatsApp und Matrix-Spaces): „N Mitglieder“ auf der Seite der Community mit Admins und Moderatoren
+  oben (Kennzeichen „Admin“ bzw. „Moderator“; Moderatoren gibt es nur bei Matrix), „Alle ansehen“ mit Suche, Antippen öffnet
+  Nachricht bzw. Info; „Mitglieder einladen“ mit „Kontakte einladen“ (bei Netzen „Kontakte hinzufügen“) und „Einladungslink“
+  (QR-Code, teilen, bei WhatsApp und MeshUp zurücksetzbar) – bei Netzen über die Bridge (Bridge-Link 1.26, DB 52), am Computer
+  ab Funktionsstufe 50. Vertrag: [communities.md](communities.md#mitglieder-sehen-und-einladen-communitymembersv1),
+  [MeshUp-Communitys](communities-meshup.md#mitglieder)
+- **Einladungen als Anfrage** (MeshUp und Matrix-Spaces, seit DB 53): Wer eingeladen wird, sieht oben im Reiter
+  „Communitys“ eine Karte „Einladung zu …“ (Bild, von wem, Mitglieder, Beschreibung bzw. Netz) mit „Annehmen“ und
+  „Ablehnen“, dazu eine Benachrichtigung im Kanal „Einladungen“ (ebenfalls mit „Annehmen“ und „Ablehnen“) und am Computer
+  dieselbe Karte (ab Funktionsstufe 51). MeshUp: „Kontakte einladen“ schickt Einladungen statt direkt hinzuzufügen,
+  Eingeladene stehen mit „Eingeladen“ bzw. „Abgelehnt“ in der Mitgliederliste (zurückziehen möglich), Einladungen gelten
+  30 Tage und gleichen sich über die eigenen Geräte ab; Matrix: Die Bridge nimmt Einladungen in Spaces nicht mehr still an
+  (Bridge-Link 1.27). WhatsApp fügt ohne Zustimmung hinzu. Vertrag: [MeshUp-Communitys](communities-meshup.md#einladungen),
+  [communities.md](communities.md#einladungen-in-spaces-spaceinvitev1)
+- **Community löschen** (MeshUp, nur Admins, seit DB 55, am Computer ab Funktionsstufe 53): „Community löschen“ unten auf
+  der Seite der Community, mit Rückfrage, was passiert – die Community wird für alle aufgelöst, die Ankündigungen enden (niemand schreibt mehr, der Verlauf bleibt), die Gruppen
+  bleiben als normale Gruppen. Mitglieder sehen „Community wurde aufgelöst“ (Reiter, Seite, Ankündigungen) und nehmen sie mit
+  „Aus der Liste entfernen“ heraus. Ältere Versionen sehen die Community ohne Gruppen weiter. Vertrag:
+  [MeshUp-Communitys](communities-meshup.md#löschen)
+- **Aus Community entfernen** (Admins, am Computer ab Funktionsstufe 53): im Blatt eines Mitglieds mit Rückfrage – MeshUp
+  aus den Ankündigungen, auf Wunsch auch aus den Gruppen der Community, in denen man Admin ist, und mit Sperre; Matrix-Spaces aus dem Space (Stufe zum Entfernen,
+  Bridge-Link 1.29); WhatsApp-Communities nicht (kein belastbarer Weg über die Bridge – Mitglieder dort aus den einzelnen
+  Gruppen entfernen). Vertrag: [communities.md](communities.md#mitglieder-entfernen-bridge-link-129),
+  [MeshUp-Communitys](communities-meshup.md#mitglieder-entfernen)
+- **Bilder nicht beigetretener Gruppen** auf der Seite der Community: MeshUp als kleines Vorschaubild im Community-Stand, Matrix
+  laut `/hierarchy` über die Bridge (Bridge-Link 1.29); WhatsApp zeigt den Platzhalter
+- **Grenzen der MeshUp-Communitys:** höchstens 256 Mitglieder in der Ankündigungsgruppe und 50 Gruppen je Community – jede
+  Nachricht geht einzeln verschlüsselt an jedes Mitglied (für gerade nicht erreichbare lädt die App denselben Inhalt per
+  Sammel-Ablage nur einmal zum Mesh-Node hoch). Anonym beitreten geht nicht; Bilder nicht beigetretener Gruppen gibt es nur als kleines Vorschaubild, wenn ein
+  Admin der Community das Bild kennt; Löschen ist endgültig und braucht keine Zustimmung der übrigen Admins
+  ([alle Grenzen](communities-meshup.md#grenzen))
 
 ## Broadcast-Listen
 
@@ -860,6 +1014,10 @@ Zeichnen und Text setzen im Status-Editor geht nur hochkant (der Status ist hoch
   bei ihm bei einem Haken, Anrufe von ihm klingeln bei ihm einfach weiter. In gemeinsamen Gruppen sieht er weiter
   Namen und Nachrichten. Baut sein Handy in der Nähe selbst eine Verbindung auf (WLAN, Bluetooth), sieht er vor dem
   Trennen nur den Namen – die Info geht erst nach dem Erkennen hinaus und nur an wen sie sehen darf
+- **Blockieren in anderen Netzen** (WhatsApp, Signal, Telegram, LinkedIn über die eigene Bridge, Bridge-Link 1.21): im
+  Netz-Einzelchat über Menü bzw. Netz-Info, bei Telegram & Co. mit „Auch melden“; blockiert steht statt der Eingabe „Du hast
+  … blockiert“. Der Stand gleicht sich mit dem Netz ab (auch am Handy dort blockiert). Am Computer ab Funktionsstufe 42.
+  Dazu in „Neuer Chat“ die **Suche im Netz** (Telegram, LinkedIn, Discord): „Weitere Treffer in …“ unter den Kontakten
 - Linkvorschauen und Kartenausschnitte (OpenStreetMap) einzeln abschaltbar
 - Telefonnummer und E-Mail nur auf Wunsch: Sie bleiben auf dem Handy, der Mesh-Node bekommt nur
   langsame Prüfsummen (Argon2id); das Adressbuch wird nur gelesen, wenn man den Abgleich
@@ -913,19 +1071,19 @@ Zu finden unter Einstellungen > Speicher und Daten > Speicher verwalten – wie 
   und Hochladen, alte Exporte). Was gerade benutzt werden könnte, ist jünger und bleibt; Geteiltes,
   das noch gesendet wird, Koppeln und Nachladen der eigenen Geräte, Backups und Updates fasst die
   Seite nicht an
+- **Feed** als eigener Posten: was die Medien der Beiträge belegen und wie viel davon zu Beiträgen
+  anderer gehört. „Löschen“ entfernt die Beiträge anderer mit Fotos, Videos, GIFs oder Linkbildern von
+  diesem Gerät (sie kommen nicht von selbst wieder); eigene Beiträge und die Kommentare darunter
+  bleiben ([feeds.md](feeds.md#speicher-verwalten))
 - **Schnell trotz vieler Medien:** gezählt wird im Hintergrund aus der Datenbank (Dateien mit ihrer
   Größe von dort), Fotos und Sprachnachrichten über gemerkte Dateigrößen – gemessen wird nur, was neu
   ist. Das letzte Ergebnis steht beim Öffnen sofort da
 
 ## Am Computer (MeshUp Desktop)
 
-- **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
-  Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
-  Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy
-  sichtbar“ – nicht, wenn sie am Handy ausgeblendet sind. Ein offener Chat, der gesperrt wird, schließt
-
 Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschreibt
-[desktop/README.md](../desktop/README.md).
+[desktop/README.md](../desktop/README.md). Was eine neuere App auf dem Handy braucht, steht mit ihrer Funktionsstufe
+dabei (aktuell Stufe 57); mit älterer App ist es gesperrt und sagt warum.
 
 - Electron-App unter [`desktop/`](../desktop/): Handy unter „Verknüpfte Geräte" per QR-Code
   koppeln, dann fast alles wie am Handy: schreiben, antworten, reagieren, bearbeiten, löschen,
@@ -937,13 +1095,52 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   ansehen, liken, speichern und posten,
   Nachrichten markieren (Stern) und die markierten ansehen (Hauptmenü bzw. Chatinfo),
   Nachrichten anpinnen und lösen (Leiste oben im Chat); „Einmal ansehen“ erscheint nur als
-  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; Nachrichten planen
+  Platzhalter „Auf dem Handy öffnen“ – das Medium verlässt das Handy nicht; senden lässt es sich aus der
+  Sendeansicht (die Eins in der Bildunterschrift, ab Funktionsstufe 48 des Handys); Nachrichten planen
   (Rechtsklick auf Senden) und die geplanten bearbeiten, löschen oder sofort senden – auch Fotos,
   Videos und Dateien (Rechtsklick auf Senden im Sendedialog, ab Funktionsstufe 30 des Handys; in
   der Liste mit Vorschaubild, bearbeiten lassen sich Zeitpunkt und Bildunterschriften)
-- **Aufbau wie WhatsApp Web:** Leiste links mit Chats, Status, Anrufe, Einstellungen und Profil (im
+- **Chatliste wie in der App** (Funktionsstufe 44): Filter-Chips mit Zahlen und je Netz, „Archiviert“ oben mit eigener
+  Ansicht, „Archivieren“ bzw. „Aus dem Archiv holen“ im Menü zum Chat (⌄ bzw. Rechtsklick) mit „Rückgängig“, „+“ als Menü
+  (Neuer Chat, Gruppe, Broadcast). **Vorschau eines Chats:** kurz mit der Maus auf Profilbild, Name oder letzter Nachricht
+  verweilen zeigt die letzten Nachrichten neben der Zeile, ohne den Chat zu öffnen oder als gelesen zu markieren, darunter
+  „Chat öffnen“ (am Touchscreen langes Drücken aufs Bild); Uhrzeit, Zähler und ⌄ lösen sie nicht aus
+- **Eigene Listen** (Funktionsstufe 45) wie in der App: Chips nach „Gruppen“, „+“ öffnet „Neue Liste erstellen“ in der
+  Seitenleiste (Gruppenstil der Einstellungen, Emoji-Auswahl, Farbwahl, „Personen oder Gruppen hinzufügen“), Rechtsklick
+  bzw. langes Drücken auf eine Liste: „Liste bearbeiten“, „Nach links“/„Nach rechts“ (ab Funktionsstufe 53, Reihenfolge der
+  Chips auf allen eigenen Geräten) und „Liste löschen“, im Menü zum Chat (⌄ bzw. Rechtsklick, auch im Archiv) „Zu Liste
+  hinzufügen“ mit Häkchen. Die gewählte Liste merkt sich der Computer wie die übrigen Filter. Gespeichert wird auf dem
+  Handy; gesperrte Chats bleiben in ihren Listen, ohne dass der Computer sie sieht. Mit einer älteren App auf dem Handy:
+  keine Listen-Chips, „+“ gesperrt mit Hinweis
+- **Alle Filter-Chips ordnen** (ab Funktionsstufe 54 des Handys): die Chips in der Reihenfolge vom Handy – „Alle“ vorn,
+  dann „Ungelesen“, „Favoriten“, „Gruppen“ und die Listen gemischt, ausgeblendete nicht. „Nach links“/„Nach rechts“ am
+  Rechtsklick-Menü jedes dieser Chips (auch mit nur einer Liste), an „Ungelesen“/„Favoriten“/„Gruppen“ dazu „Ausblenden“;
+  ausgeblendete blendet das Menü der übrigen eingebauten bzw. von „Alle“ wieder ein. War ein ausgeblendeter Filter
+  gewählt, gilt „Alle“. Ab Funktionsstufe 55 gehören die Netz-Chips dazu: an ihrem Platz vom Handy, mit „Nach
+  links“/„Nach rechts“ und „Ausblenden“ (nur der Chip – die Chats bleiben unter „Alle“, Hinweis mit „Rückgängig“). Mit
+  einer Handy-App der Stufe 54 stehen die Netze fest hinten, mit Stufe 53 lassen sich nur die Listen untereinander ordnen
+- **Communitys** in der Leiste links nach „Anrufe“ (Netz-Communitys ab Funktionsstufe 46, MeshUp-Communitys ab 47):
+  Übersicht und Seite einer Community wie in der App, das Bild per Klick groß; Admins legen an, fügen Gruppen hinzu bzw.
+  entfernen sie und bearbeiten Name, Beschreibung und Bild. Mitglieder sehen und einladen ab Stufe 50, Einladungen als
+  Karte oben in der Leiste mit „Annehmen“/„Ablehnen“ und Zähler am Symbol ab Stufe 51, Community löschen, Mitglieder aus
+  der Community entfernen und Bilder nicht beigetretener Gruppen ab Stufe 53 (siehe [Communitys](#communitys)).
+  Reaktionen und Stimmen anderer in MeshUp-Ankündigungen zeigt er wie die App als „N weitere Mitglieder“
+- **Ohne Schreibrecht** (Funktionsstufe 49): In Netz-Chats, in denen das eigene Konto nicht schreiben darf, und in Gruppen,
+  in denen nur Admins senden, steht statt der Eingabe derselbe Hinweis wie in der App; in WhatsApp-Ankündigungsgruppen im
+  Thread einer Ankündigung die Eingabe für Kommentare (Funktionsstufe 52)
+- **WhatsApp-Einladungen und Einmal-Ansichten** (Funktionsstufe 52): Einladungen in Gruppen als Karte mit „Beitreten“,
+  „Gruppe beitreten“ unter Einladungslinks, Einmal-Ansichten aus WhatsApp als „Nur am Handy in WhatsApp zu öffnen“
+- **Status per Ziehen & Ablegen:** Fotos und Videos auf die Status-Übersicht ziehen („Fotos oder Videos hier ablegen für
+  einen neuen Status“) öffnet dieselbe Ansicht wie „Fotos & Videos“ – mehrere werden je ein eigener Status; andere Dateien
+  nicht. Ein offener Chat daneben nimmt Dateien weiter selbst an
+- **Gesperrte Chats** gibt es am Computer nicht: Das Handy lässt sie aus Chatliste, Suche,
+  Benachrichtigungen, markierten Nachrichten, Live-Standorten und Weiterleiten heraus (für jeden
+  Computer); ab Funktionsstufe 34 steht über der Chatliste „Gesperrte Chats sind nur auf dem Handy
+  sichtbar“ – nicht, wenn sie am Handy ausgeblendet sind. Ein offener Chat, der gesperrt wird, schließt sich
+- **Aufbau wie WhatsApp Web:** Leiste links mit Chats, Status, Anrufe, Communitys, Einstellungen und Profil (im
   Browser am Handy unten), Ladebildschirm beim Start, Farben und Schrift (Roboto) wie die App, am Computer eine
-  eigene Titelleiste im Design; **Einstellungen** (Design System/Hell/Dunkel als eigener Punkt oben, Benachrichtigungen mit bzw. ohne
+  eigene Titelleiste im Design, Auswahlfelder (etwa das Netz bei „Neue Community“) als Liste im Stil der Menüs statt der
+  Systemliste – hell wie dunkel lesbar, Tastatur wie gewohnt; **Einstellungen** (Design System/Hell/Dunkel als eigener Punkt oben, Benachrichtigungen mit bzw. ohne
   Vorschau, verknüpftes Handy, Tastaturkürzel), **eigenes Profil bearbeiten** (Name, Info, Profilbild),
   **Anrufliste** wie in der App und **Medien, Links und Doks** in der Kontakt- bzw. Gruppeninfo;
   **Neuer Chat** auch mit Kontakten aus WhatsApp; Fotos vor dem Senden **zuschneiden und drehen**, Videos mit eigenem Player und **Video-Editor
@@ -981,9 +1178,12 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   oder Netzwechsel verbinden in wenigen Sekunden neu (alle Adressen gleichzeitig). Solange der
   Computer erreichbar ist, hält ein Vordergrunddienst die Verbindung, auch im Standby und ohne
   Änderung an der Akku-Optimierung („Mit Computer verbunden“, kurz „Verbindet mit …“, dann ehrlich
-  „Computer … nicht erreichbar · zuletzt 14:52“). Mit Push schläft das Handy, wenn der Computer über
-  10 Minuten weg ist – kommt er wieder, weckt er es. Kennt er die aktuelle Push-Adresse noch nicht,
-  wartet das Handy höchstens 30 Minuten, und „Verknüpfte Geräte“ sagt, wie er sie bekommt; ohne Push
+  „Computer … nicht erreichbar · zuletzt 14:52“). Im Standby bleibt das Handy genau so lange wach,
+  wie am Computer etwas passiert (Anfrage, neue Nachricht, neu verbinden) – Antworten kommen nicht
+  erst mit dem nächsten Lebenszeichen an, und ein Browser-Tab im Hintergrund fällt nicht mehr aus
+  der Verbindung. Mit Push schläft das Handy, sobald der Computer
+  weg ist – kommt er wieder, weckt er es. Kennt er die aktuelle Push-Adresse noch nicht, sagt
+  „Verknüpfte Geräte“, wie er sie bekommt; ohne Push
   sucht der Dienst immer seltener, höchstens einen Tag lang. Am Computer gelesene Chats verschwinden
   aus den Benachrichtigungen des Handys
 - **Klare Hinweise:** veraltete App auf dem Handy (mit Link zur Nightly, gesperrte Knöpfe statt
@@ -1038,6 +1238,18 @@ Download, Starten, Updates und das Protokoll zwischen Handy und Computer beschre
   erreichbar: Die Apps nennen einander ihre Nodes (QR-Code, Profil, Gruppen), und wo es keinen
   gemeinsamen gibt, verbindet sich MeshUp bei Bedarf kurz als Gast mit dem Node des Kontakts
   („Nodes von Kontakten nutzen“, abschaltbar – der fremde Node sieht dabei die IP-Adresse)
+- **Proxy** (Einstellungen > Verbindungen > Proxy, je Gerät, nicht im Backup): SOCKS5 oder HTTP,
+  wahlweise mit Nutzername und Passwort; ein Link wie `socks5://nutzer:passwort@host:port` füllt
+  alle Felder. Darüber geht alles, was die App ins Internet schickt – Mesh-Nodes (auch die von
+  Kontakten), Netze über ihr Gateway samt Anmeldeseite, Linkvorschauen, Karten, App-Updates und
+  Weckrufe. Den Namen des Ziels löst der Proxy auf (kein DNS am Gerät, `.onion` geht über Tor –
+  Orbot: SOCKS5, 127.0.0.1, Port 9050). Ist der Proxy nicht erreichbar, geht nichts direkt
+  („Proxy nicht erreichbar“). Direkt bleiben WLAN, Bluetooth, der Computer im selben Netz und
+  Nodes mit lokaler IP-Adresse; Push über die ntfy-App bzw. Google und Links im Browser liegen
+  außerhalb von MeshUp. „Verbindung testen“ prüft den Weg zum Node, bevor man einschaltet. Am
+  Computer gibt es dieselbe Seite ([desktop/README.md](../desktop/README.md)), für Node und
+  Gateway die Option `--proxy` ([relay/README.md](../relay/README.md)), für die Bridges `proxy:`
+  in ihrer Config
 - **Netzwechsel in Sekunden:** Schaltet die Gegenseite WLAN oder Bluetooth ab, prüft MeshUp die
   alte Verbindung kurz per Ping und übernimmt den Tunnel über den Mesh-Node; nach einem
   Wechsel ins Mobilfunknetz verbindet sich die App sofort neu mit dem Node

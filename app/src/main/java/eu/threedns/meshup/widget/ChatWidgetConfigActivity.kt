@@ -70,6 +70,11 @@ class ChatWidgetConfigActivity : ComponentActivity() {
             finish()
             return
         }
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            finish()
+            return
+        }
         val container = (application as MeshUpApp).container
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle()
@@ -107,7 +112,7 @@ private fun ChatPicker(container: eu.threedns.meshup.AppContainer, onCancel: () 
     val targets = chats.filter { ShortcutPicks.eligible(it, blocked) }.map { row ->
         val group = row.conversation.type == eu.threedns.meshup.data.db.ConversationType.GROUP ||
             (row.conversation.type == eu.threedns.meshup.data.db.ConversationType.NETWORK && row.conversation.peerKey == null)
-        ChatTarget(row.conversation.id, row.title(), if (group) groupLabel else "", if (group) row.conversation.avatarPath else row.peerAvatar, group)
+        ChatTarget(row.conversation.id, row.title(), if (group) groupLabel else "", if (group) row.groupAvatar() else row.peerAvatar, group)
     }
     Scaffold(
         topBar = {

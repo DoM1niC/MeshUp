@@ -405,6 +405,48 @@ async function run(page, state, shots, reconnectOld) {
   m = await menu(page);
   check('… weiter unten öffnet es darüber, ganz im Fenster', m.bottom <= chevLow.top && m.top >= 8, `Pfeil oben ${Math.round(chevLow.top)}, Menü ${Math.round(m.top)}–${Math.round(m.bottom)}`);
   await page.key('Escape', 'Escape', 27);
+  await waitFor('Menü weg', () => page.eval("!document.querySelector('.menu.chat-list-menu')"), 2000);
+
+  // ------------------------------------------------------------ Vorschau beim Verweilen: Bild, Name, letzte Nachricht
+  const peekOf = () =>
+    page.eval(`(() => { const p = document.querySelector('.chat-peek:not(.leaving)'); if (!p) return null; const r = p.getBoundingClientRect(); return { chat: p.dataset.chat, left: r.left, top: r.top }; })()`);
+  const away = async () => {
+    const w = await page.eval('[innerWidth, innerHeight]');
+    await page.move(w[0] - 20, w[1] - 20);
+    await waitFor('Vorschau zu', async () => !(await peekOf()), 2000);
+  };
+  const hoverPeek = async (sel, chat) => {
+    const r = await rectOf(page, sel);
+    await page.move(Math.round(r.left + Math.min(20, r.width / 2)), Math.round(r.y));
+    await waitFor(`Vorschau ${chat}`, async () => (await peekOf())?.chat === chat, 3000);
+    return peekOf();
+  };
+  await away();
+  const peekFrom = state.rpcs.length;
+  let peek = await hoverPeek(`${rowSel('aa11')} .title`, 'aa11');
+  const lucasRow = await rectOf(page, rowSel('aa11'));
+  check('Verweilen auf dem Namen öffnet die Vorschau', peek?.chat === 'aa11');
+  check('… rechts neben der Zeile (nicht über dem Text)', peek.left >= lucasRow.right, `Zeile bis ${Math.round(lucasRow.right)}, Vorschau ab ${Math.round(peek.left)}`);
+  check('… liest nur („more“), kein „open“, kein „read“', !!lastRpc(state, 'more', peekFrom) && !lastRpc(state, 'open', peekFrom) && !lastRpc(state, 'read', peekFrom), state.rpcs.slice(peekFrom).map((r) => r.t).join(' '));
+  check('… der Chat öffnet dabei nicht', (await page.eval('S.open')) === null);
+  if (shots) await page.shot(shots, 'vorschau-am-namen');
+  await away();
+  check('Wegfahren schließt die Vorschau wieder', !(await peekOf()));
+  peek = await hoverPeek(`${rowSel('bb22')} .preview`, 'bb22');
+  const mamaRow = await rectOf(page, rowSel('bb22'));
+  check('Verweilen auf der letzten Nachricht öffnet sie ebenso, neben der Zeile', peek?.chat === 'bb22' && peek.left >= mamaRow.right, JSON.stringify(peek));
+  await away();
+  peek = await hoverPeek(`${rowSel('cc33')} .avatar-wrap`, 'cc33');
+  const stevenRow = await rectOf(page, rowSel('cc33'));
+  check('Am Profilbild weiter wie bisher (neben dem Bild)', peek?.chat === 'cc33' && peek.left < stevenRow.right, JSON.stringify(peek));
+  await away();
+  // Nur kurz drüber (unter der Wartezeit von 700 ms): keine Vorschau.
+  const quick = await rectOf(page, `${rowSel('dd44')} .title`);
+  await page.move(Math.round(quick.left + 20), Math.round(quick.y));
+  await sleep(250);
+  await page.move(Math.round(welcome.x), Math.round(welcome.y));
+  await sleep(900);
+  check('Nur kurz über den Namen gefahren: keine Vorschau', !(await peekOf()));
 
   // ------------------------------------------------------------ Tastatur
   await page.eval(`document.querySelector('${rowSel('dd44')}').focus()`);

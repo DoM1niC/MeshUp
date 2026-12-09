@@ -48,6 +48,7 @@ before(async () => {
   put('en/index.html', '<!doctype html><title>Home</title>');
   put('impressum.html', '<!doctype html><title>Impressum</title>');
   put('404.html', '<!doctype html><title>Nicht gefunden</title>');
+  put('post.html', '<!doctype html><title>Beitrag im Feed</title>');
   put('assets/css/site.css', CSS);
   put('assets/js/site.js', 'console.log(1);'.repeat(40));
   put('assets/img/a.webp', Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 '));
@@ -145,6 +146,16 @@ test('Cache-Control: ?v= unveränderlich, sonst ein Tag', async () => {
   assert.match(plain.headers['cache-control'], /max-age=86400/);
   const html = await request('GET', '/index.html?v=1');
   assert.equal(html.headers['cache-control'], 'no-cache', 'HTML nie unveränderlich');
+});
+
+test('Geteilter Feed-Beitrag /p/<Konto>/<ID> → Erklärseite, sonst 404', async () => {
+  const r = await request('GET', `/p/${'ab'.repeat(32)}/6f1c2d3e-0000-4000-8000-000000000001`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'text/html; charset=utf-8');
+  assert.match(r.body.toString(), /Beitrag im Feed/);
+  for (const p of ['/p/', '/p/kurz/x', `/p/${'ab'.repeat(32)}`, `/p/${'AB'.repeat(32)}/x`, `/p/${'ab'.repeat(32)}/x/y`]) {
+    assert.equal((await request('GET', p)).status, 404, p);
+  }
 });
 
 test('Unbekannte Adresse → 404 mit eigener Seite', async () => {

@@ -37,10 +37,10 @@
     <string name="home_filter_groups">Gruppen</string>
     <string name="home_search_messages">Nachrichten</string>
     <string name="home_footer_encrypted">Deine Nachrichten sind Ende-zu-Ende-verschlüsselt und laufen ohne Server</string>
-    <string name="home_typing">schreibt …</string>
-    <string name="home_someone_typing">jemand schreibt …</string>
-    <string name="home_recording">nimmt Sprachnachricht auf …</string>
-    <string name="home_someone_recording">jemand nimmt eine Sprachnachricht auf …</string>
+    <string name="home_typing">schreibt</string>
+    <string name="home_someone_typing">jemand schreibt</string>
+    <string name="home_recording">nimmt Sprachnachricht auf</string>
+    <string name="home_someone_recording">jemand nimmt eine Sprachnachricht auf</string>
     <string name="home_group">Gruppe</string>
     <string name="home_search_hint">Suchen …</string>
     <string name="home_clear">Leeren</string>
@@ -191,6 +191,10 @@
     <string name="contacts_name_in_group">Name in der Gruppe</string>
     <string name="contacts_join_hint">Ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind. Admins können Mitglieder entfernen oder sperren.</string>
     <string name="contacts_join">Beitreten</string>
+    <string name="contacts_join_conflict_title">Du bist schon in dieser Gruppe</string>
+    <string name="contacts_join_conflict_text">Du bist schon in einer Gruppe „%1$s“ mit derselben Kennung, aber wer diesen Link erstellt hat, ist dort weder Admin noch Moderator. Der Link kann alt sein – oder die Gruppe, in der du bist, ist nicht die aus dem Link. Wenn du neu beitrittst, verlässt du die bisherige Gruppe auf diesem Gerät.</string>
+    <string name="contacts_join_conflict_stay">Bei meiner Gruppe bleiben</string>
+    <string name="contacts_join_conflict_replace">Neu beitreten</string>
     <string name="contacts_start_call">Anruf starten</string>
     <string name="contacts_select_contact">Kontakt auswählen</string>
     <plurals name="contacts_count">

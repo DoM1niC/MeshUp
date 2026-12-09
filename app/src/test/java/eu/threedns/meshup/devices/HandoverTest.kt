@@ -166,6 +166,22 @@ class HandoverTest {
     }
 
     @Test
+    fun anAbortWithoutStateIsAcknowledgedOnlyOnceInAWhile() {
+        // Zwei Geräte ohne Stand quittierten einander sonst jeden ABORT endlos (ABORT und Rückfrage haben sich gekreuzt).
+        val acks = Handover.AbortAcks(windowMs = 1_000)
+        assertTrue(acks.allow("peer", "sid", 10_000))
+        assertFalse(acks.allow("peer", "sid", 10_001))
+        assertFalse(acks.allow("peer", "sid", 10_999))
+        // Ein anderer Versuch bzw. ein anderes Gerät ist davon unberührt.
+        assertTrue(acks.allow("peer", "other", 10_001))
+        assertTrue(acks.allow("peer2", "sid", 10_001))
+        // Nach der Frist wieder: Wer die Quittung verpasst hat, bekommt sie beim nächsten Verbinden.
+        assertTrue(acks.allow("peer", "sid", 11_000))
+        // Uhr zurückgestellt: nicht für immer gesperrt.
+        assertTrue(acks.allow("peer", "sid", 5_000))
+    }
+
+    @Test
     fun theTransferListIsAcceptedByContactsAndOtherSecondaries() {
         val v5 = verify(current())
         val v6 = verify(Handover.transferBody(current(), n.publicKey, fresh.publicKey, proof(fresh), 1)!!)

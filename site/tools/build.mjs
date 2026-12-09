@@ -40,7 +40,7 @@ const PAGES = [
 ];
 // Seiten ohne Bildschirmfotos, nur ?v= für CSS/JS. bridge.html: nicht verlinkte Seite für eine Anbindung an eine
 // MeshUp-Bridge (provision.js); ihr QR-Code kommt ungestempelt aus web/qrcode.js (MeshUp im Browser, eigener Build).
-const OTHER_PAGES = ['impressum.html', 'datenschutz.html', 'en/imprint.html', 'en/privacy.html', '404.html', 'bridge.html', 'en/bridge.html'];
+const OTHER_PAGES = ['impressum.html', 'datenschutz.html', 'en/imprint.html', 'en/privacy.html', '404.html', 'post.html', 'bridge.html', 'en/bridge.html'];
 
 const NAME_RE = /^(android|desktop)-([a-z0-9]+)-(dark|light)-(de|en)\.webp$/;
 

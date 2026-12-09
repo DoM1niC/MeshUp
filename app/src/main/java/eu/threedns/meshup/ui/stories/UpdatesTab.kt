@@ -93,6 +93,7 @@ import kotlin.math.min
 fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
     val nav = LocalNavigator.current
     val mine by vm.mine.collectAsStateWithLifecycle()
+    val storiesLoaded by vm.storiesLoaded.collectAsStateWithLifecycle()
     val sections by vm.sections.collectAsStateWithLifecycle()
     val people by vm.people.collectAsStateWithLifecycle()
     val networks by vm.storyNetworks.collectAsStateWithLifecycle()
@@ -190,14 +191,18 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
             item { SectionLabel(stringResource(R.string.story_recent)) }
             items(recent, key = { "r" + it.key }) { a ->
                 AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) {
-                    nav.open(StoryViewer(a.key, StoryLists.queueAfter(sections, a.key)))
+                    nav.open(StoryViewer(a.key, StoryLists.queueAfter(sections, a.key), before = StoryLists.queueBefore(recent.map { it.key }, a.key)))
                 }
             }
         }
         if (viewed.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.story_viewed)) }
             items(viewed, key = { "v" + it.key }) { a ->
-                AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) { nav.open(StoryViewer(a.key)) }
+                // Angesehene wie am Computer: weiter zum nächsten, zurück zum vorigen angesehenen.
+                AuthorRow(a, name(a.key), people[a.key]?.avatarPath, badge(a), onLongClick = { muteTarget = a }) {
+                    val keys = viewed.map { it.key }
+                    nav.open(StoryViewer(a.key, StoryLists.queueAfter(keys, a.key), before = StoryLists.queueBefore(keys, a.key)))
+                }
             }
         }
         // Stummgeschaltete: eingeklappt ganz unten; sie laufen nie automatisch nach den anderen.
@@ -209,7 +214,9 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                 }
             }
         }
-        if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty()) {
+        if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty() && !storiesLoaded) {
+            item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+        } else if (recent.isEmpty() && viewed.isEmpty() && sections.muted.isEmpty()) {
             item {
                 Text(
                     stringResource(R.string.story_empty),

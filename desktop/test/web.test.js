@@ -57,6 +57,16 @@ test('Entwürfe überstehen das Neuladen (localStorage), leere fallen weg', asyn
     b.delete('c1');
     await new Promise((r) => setTimeout(r, 350));
     assert.equal(new DraftMap().size, 0);
+    // Anderes Handy gekoppelt: alle Entwürfe sofort weg – auch ein Speichern, das noch wartet, schreibt sie nicht zurück.
+    const c = new DraftMap();
+    c.set('c9', 'vom alten Konto');
+    await new Promise((r) => setTimeout(r, 350));
+    c.set('c10', 'noch nicht gespeichert');
+    c.clear();
+    assert.equal(c.size, 0);
+    assert.equal(globalThis.localStorage.getItem('meshup.drafts'), null);
+    await new Promise((r) => setTimeout(r, 350));
+    assert.equal(new DraftMap().size, 0);
   } finally {
     delete globalThis.localStorage;
   }
@@ -94,6 +104,7 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
     }
   }
   assert.ok(!app.includes('// ---- src/renderer/callcodec.js ----'), 'callcodec.js nur einmal (eigene Datei)');
+  assert.ok(!app.includes('// ---- src/renderer/proxy.js ----') && !files.includes('proxy.js'), 'Proxy gibt es nur am Computer');
   assert.ok(!/node_modules\/qrcode\//.test(app) && fs.readFileSync(path.join(out, 'qrcode.js'), 'utf8').includes('MeshQrCode'), 'QR-Code nachgeladen');
   assert.ok(!/node_modules\/@noble\/curves\/(ed25519|abstract\/edwards|abstract\/frost)\.js/.test(app), 'nur X25519 aus @noble/curves');
   // Sticker (Stufe 35): Auswahl, Editor, ONNX Runtime, lottie-web und die Modelle nur nachgeladen, selbst gehostet.
@@ -111,6 +122,7 @@ test('Web-Build: alles selbst gehostet, keine Inline-Skripte, Oberfläche in der
   assert.ok(shell.includes('stickereditor.js') && shell.includes('stickers.css'), 'kleine Sticker-Teile offline da');
   assert.ok(!shell.some((f) => /\.(wasm|onnx)$|^vendor\//.test(f)), 'WASM, Modelle und fremde Bibliotheken nicht im Gerüst (nicht jeder braucht sie)');
   assert.ok(!sw.includes('__MESHUP_'), 'Platzhalter ersetzt');
+  assert.ok(sw.includes("addEventListener('notificationclick'") && sw.includes("t: 'meshup-feed-note'"), 'Knöpfe an Feed-Benachrichtigungen');
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));

@@ -29,6 +29,12 @@ class MediaPreparationService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem) startet die App den Dienst nie selbst – hierher
+        // kommt dann nur ein Neustart durch Android: beenden statt abstürzen.
+        if (!(application as MeshUpApp).ready) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val prep = (application as MeshUpApp).container.mediaPrep
         // Schon wieder fertig, bevor der Dienst lief: gleich wieder weg, ohne dass Android sie zeigt.
         val notification = prep.foregroundNotification(deferred = !prep.active.value)
@@ -68,7 +74,7 @@ class MediaPreparationService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        (application as MeshUpApp).container.mediaPrep.onServiceStopped()
+        (application as MeshUpApp).takeIf { it.ready }?.container?.mediaPrep?.onServiceStopped()
         super.onDestroy()
     }
 

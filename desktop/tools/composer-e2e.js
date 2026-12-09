@@ -1,12 +1,13 @@
 'use strict';
 
 /**
- * Ende-zu-Ende-Test des Knopfs rechts neben dem Eingabefeld am Computer ohne echtes Handy – wie bei Element X:
- * leer ein schlichtes Mikrofon, sobald Text da ist ein runder Senden-Knopf in der Akzentfarbe, der kurz aufploppt.
+ * Ende-zu-Ende-Test des Knopfs rechts neben dem Eingabefeld am Computer ohne echtes Handy – wie in der App (M3 Expressive):
+ * eine Fläche in der Akzentfarbe, leer mit Mikrofon als abgerundetes Quadrat, sobald Text da ist mit Senden als Kreis (die
+ * Form wechselt, das Senden-Symbol ploppt kurz auf).
  * Startet MeshUp unsichtbar (Mikrofon: Chromium-Attrappe) und koppelt ein simuliertes Handy (Beispieldaten aus
  * phone-sim.js). Geprüft wird über das DevTools-Protokoll:
  *
- *  - leer = Mikrofon ohne gefüllten Kreis (Klick nimmt auf), nur Leerzeichen und Zeilenumbrüche zählen als leer,
+ *  - leer = Mikrofon im abgerundeten Quadrat (Klick nimmt auf), nur Leerzeichen und Zeilenumbrüche zählen als leer,
  *  - Text tippen = Senden-Knopf mit Einblenden, Feld leeren = wieder Mikrofon, ohne dass sich etwas verschiebt,
  *  - von hier aus gesetzter Text schaltet genauso um: Emoji aus dem Feld (Klick sendet dann, statt aufzunehmen),
  *    Leeren nach dem Senden (mit Ausblenden), nicht gesendet (Text zurück), Entwurf beim Chatwechsel,
@@ -166,16 +167,22 @@ const STATE = `(() => {
   const cs = (el) => getComputedStyle(el);
   const shown = (el) => cs(el).visibility === 'visible' && cs(el).opacity !== '0' && !el.inert;
   const iconOf = (el) => Object.keys(ICONS).find((k) => ICONS[k] === el.querySelector('path')?.getAttribute('d')) || null;
-  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--accent); background: var(--text-2)' }));
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--accent); background: var(--text-2); border-color: var(--on-accent)' }));
   const accent = cs(probe).color;
   const text2 = cs(probe).backgroundColor;
+  const onAccent = cs(probe).borderTopColor;
   probe.remove();
+  // Die Fläche hinter beiden Knöpfen (::before), deren Form wechselt.
+  const plate = getComputedStyle(a, '::before');
   return {
     ready: a.classList.contains('ready'),
     mic: shown(mic),
     send: shown(send),
     hit: hit === mic ? 'mic' : hit === send ? 'send' : hit ? hit.className : null,
     micClass: mic.className,
+    plateBg: plate.backgroundColor,
+    plateRadius: plate.borderTopLeftRadius,
+    onAccent,
     micBg: cs(mic).backgroundColor,
     micColor: cs(mic).color,
     micIcon: iconOf(mic),
@@ -271,13 +278,13 @@ async function main() {
     await settle();
     const get = () => page.eval(STATE);
 
-    // ------------------------------------------------------------ Leer: schlichtes Mikrofon
+    // ------------------------------------------------------------ Leer: Mikrofon im abgerundeten Quadrat
     const empty = await get();
     check('Leer: Mikrofon sichtbar, Senden-Knopf nicht', empty.mic && !empty.send && !empty.ready && empty.hit === 'mic', JSON.stringify({ mic: empty.mic, send: empty.send, hit: empty.hit }));
     check(
-      '… ohne gefüllten Kreis, wie die anderen Symbol-Knöpfe',
-      empty.micClass.includes('icon-btn') && empty.micBg === 'rgba(0, 0, 0, 0)' && empty.micColor === empty.text2 && empty.micIcon === 'mic',
-      `${empty.micClass}, Hintergrund ${empty.micBg}, Farbe ${empty.micColor}`,
+      '… im abgerundeten Quadrat (16 px) in der Akzentfarbe wie in der App',
+      empty.plateBg === empty.accent && empty.plateRadius === '16px' && empty.micColor === empty.onAccent && empty.micIcon === 'mic',
+      `Fläche ${empty.plateBg} (${empty.plateRadius}), Symbol ${empty.micColor}`,
     );
     check('… Tooltip und aria-label „Sprachnachricht aufnehmen“', empty.micTitle === 'Sprachnachricht aufnehmen' && empty.micLabel === 'Sprachnachricht aufnehmen' && !empty.micDisabled);
     await page.shot(shots, 'eingabe-leer');
@@ -295,7 +302,7 @@ async function main() {
     let frames = await sampling;
     const typed = await get();
     check('Text getippt: Senden-Knopf statt Mikrofon', typed.send && !typed.mic && typed.ready && typed.hit === 'send', JSON.stringify({ mic: typed.mic, send: typed.send, hit: typed.hit }));
-    check('… rund in der Akzentfarbe mit Papierflieger', typed.sendRound && typed.sendBg === typed.accent && typed.sendIcon === 'send', `${typed.sendBg} (Akzent ${typed.accent})`);
+    check('… rund in der Akzentfarbe mit Papierflieger (die Fläche wird zum Kreis)', typed.sendRound && typed.plateBg === typed.accent && typed.plateRadius === '26px' && typed.sendColor === typed.onAccent && typed.sendIcon === 'send', `${typed.plateBg} ${typed.plateRadius} (Akzent ${typed.accent})`);
     check('… Tooltip und aria-label „Senden“', typed.sendTitle === 'Senden' && typed.sendLabel === 'Senden');
     check('… blendet ein und ploppt auf (Zwischenwerte)', between(frames, 'o', 0.05, 0.95) && between(frames, 's', 0.45, 0.98) && frames.at(-1).o === 1 && frames.at(-1).s === 1, brief(frames.slice(0, 12)));
     check('… nichts verschiebt sich (Platz und Eingabefeld gleich groß)', typed.slot === empty.slot && typed.box === empty.box, `${empty.slot} → ${typed.slot}, Feld ${empty.box} → ${typed.box}`);
@@ -388,7 +395,8 @@ async function main() {
     await settle();
     const edit = await get();
     check('Bearbeiten: Senden-Knopf mit Häkchen „Speichern“', edit.send && !edit.mic && edit.sendIcon === 'check' && edit.sendTitle === 'Speichern' && edit.sendLabel === 'Speichern' && edit.value === 'Bis morgen!');
-    check('… nichts verschiebt sich', edit.slot === empty.slot && edit.box === empty.box, `${edit.slot}, Feld ${edit.box}`);
+    // Beim Bearbeiten fehlt wie in der App der „+“-Knopf (44 px + 8 px Abstand) – das Feld wird um so viel breiter.
+    check('… der Knopf bleibt, wo er ist; ohne „+“ wird das Feld breiter', edit.slot === empty.slot && edit.box === empty.box + 52 && !(await page.eval(`document.querySelector('.compose-plus')`)), `${edit.slot}, Feld ${empty.box} → ${edit.box}`);
     // Hinweis „Nicht gesendet“ von eben nicht mit aufs Bild.
     await page.eval(`document.getElementById('toast').hidden = true`);
     await page.shot(shots, 'eingabe-bearbeiten');
@@ -430,12 +438,12 @@ async function main() {
     await waitFor('dunkel', () => page.eval(`matchMedia('(prefers-color-scheme: dark)').matches && !!document.getElementById('compose-action')`), 3000);
     await settle();
     const darkEmpty = await get();
-    check('Dunkel leer: Mikrofon ohne Kreis', darkEmpty.mic && darkEmpty.micBg === 'rgba(0, 0, 0, 0)' && darkEmpty.micColor === darkEmpty.text2, darkEmpty.micColor);
+    check('Dunkel leer: Mikrofon im Quadrat in der dunklen Akzentfarbe', darkEmpty.mic && darkEmpty.plateBg === darkEmpty.accent && darkEmpty.plateRadius === '16px' && darkEmpty.micColor === darkEmpty.onAccent, `${darkEmpty.plateBg} / ${darkEmpty.micColor}`);
     await page.shot(shots, 'eingabe-leer');
     await page.type('Hallo Lucas');
     await settle();
     const darkTyped = await get();
-    check('Dunkel mit Text: Senden-Knopf in der dunklen Akzentfarbe', darkTyped.send && darkTyped.sendBg === darkTyped.accent && darkTyped.accent === 'rgb(77, 166, 255)', `${darkTyped.sendBg} / ${darkTyped.sendColor}`);
+    check('Dunkel mit Text: Senden-Knopf in der dunklen Akzentfarbe', darkTyped.send && darkTyped.plateBg === darkTyped.accent && darkTyped.accent === 'rgb(77, 166, 255)', `${darkTyped.plateBg} / ${darkTyped.sendColor}`);
     await page.shot(shots, 'eingabe-text');
     // Hell/dunkel umschalten zeichnet alles neu – der getippte Text bleibt.
     await page.emulate({ dark: false });

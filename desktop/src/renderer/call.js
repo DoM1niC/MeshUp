@@ -214,6 +214,10 @@ async function startCall(chat, video, members = null) {
  */
 async function groupCallDialog(chat) {
   if (!chat?.group || callBusy() || !callsAvailable()) return;
+  if (groupCallsOff(chat)) {
+    toast(t('group_calls_off_hint'));
+    return;
+  }
   closeFloating();
   let info;
   try {
@@ -1257,6 +1261,8 @@ function callButtons(chat) {
   // Broadcast-Listen: keine Anrufe. Netz-Chats (über eine Bridge): nur Sprache, wenn das Handy sie anrufbar meldet.
   if (!chat || chat.broadcast) return [];
   if (chat.network) return netCallButtons(chat);
+  // Gruppenanrufe aus (Stufe 56, nur Admins schalten es um – in Ankündigungsgruppen zunächst aus): gar kein Knopf, auch für Admins.
+  if (groupCallsOff(chat)) return [];
   // App auf dem Handy zu alt für Anrufe am Computer: Knöpfe gesperrt, mit Erklärung im Tooltip.
   if (S.app?.connected && !canUse('calls')) {
     const locked = (name, label) => h('button', { class: 'icon-btn', title: lockTitle('calls', label), disabled: true }, callIcon(name));
@@ -1283,6 +1289,11 @@ function netCallButtons(chat) {
   const out = chat.canVideo === true ? [btn('video', t('call_start_net_video', { network }), true)] : [];
   out.push(btn('call', t('call_start_net', { network }), false));
   return out;
+}
+
+/** MeshUp-Gruppe mit Gruppenanrufen aus (callsOff an „chats“, Stufe 56)? Ältere Handys schicken es nicht – dann nein. */
+function groupCallsOff(chat) {
+  return !!chat?.group && !chat.network && chat.callsOff === true;
 }
 
 /** Lässt sich der Netz-Chat bzw. Anruf-Eintrag [x] von hier anrufen (canCall vom Handy, Stufe 25)? */

@@ -86,6 +86,14 @@ object GroupSync {
     const val BANNER = "g.banner"
     const val PIN = "g.pin"
     const val INVITE = "g.invite"
+
+    /** Format 2 (MeshUp-Communitys): Beschreibung, „nur Admins senden“, Community der Gruppe. */
+    const val DESCRIPTION = "g.desc"
+    const val ANNOUNCE = "g.announce"
+    const val COMMUNITY = "g.community"
+
+    /** Format 3: Gruppenanrufe erlaubt („1“) bzw. aus („0“). */
+    const val CALLS = "g.calls"
     private const val MEMBER = "g.m."
     private const val BAN = "g.b."
 
@@ -100,12 +108,14 @@ object GroupSync {
     /** Ein bekannter Eintragsname? */
     fun validItem(item: String): Boolean = when {
         item == NAME || item == AVATAR || item == BANNER || item == PIN || item == INVITE -> true
+        item == DESCRIPTION || item == ANNOUNCE || item == COMMUNITY || item == CALLS -> true
         item.startsWith(MEMBER) -> KEY.matches(item.removePrefix(MEMBER))
         item.startsWith(BAN) -> KEY.matches(item.removePrefix(BAN))
         else -> false
     }
 
-    data class Member(val name: String, val admin: Boolean, val anonymous: Boolean)
+    /** Mitglied im Abgleich; [moderator] = Moderator (Format 4) – Eintrag „o“, ältere Versionen lesen ihn als „m“. */
+    data class Member(val name: String, val admin: Boolean, val anonymous: Boolean, val moderator: Boolean = false)
 
     /** Gruppenstand ohne Version und ohne Bild-Bytes. Schlüssel als Hex. */
     data class State(
@@ -116,6 +126,12 @@ object GroupSync {
         val invite: String? = null,
         val members: Map<String, Member> = emptyMap(),
         val bans: Map<String, String> = emptyMap(),
+        /** Format 2; null = nicht gesetzt (bzw. von einer älteren Version). */
+        val description: String? = null,
+        val announce: Boolean? = null,
+        val communityId: String? = null,
+        /** Format 3: Gruppenanrufe erlaubt; null = nicht gesetzt (bzw. von einer älteren Version). */
+        val calls: Boolean? = null,
     ) {
         /**
          * Die Einträge mit ihrem Wert. Namen von Mitgliedern und Sperren zählen nicht als Widerspruch (sie kommen vom
@@ -128,7 +144,11 @@ object GroupSync {
             bannerHash?.let { map[BANNER] = it }
             pinAdminsOnly?.let { map[PIN] = if (it) "1" else "0" }
             invite?.let { map[INVITE] = it }
-            members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else "m") + (if (m.anonymous) "x" else "") }
+            description?.let { map[DESCRIPTION] = it }
+            announce?.let { map[ANNOUNCE] = if (it) "1" else "0" }
+            communityId?.let { map[COMMUNITY] = it }
+            calls?.let { map[CALLS] = if (it) "1" else "0" }
+            members.forEach { (key, m) -> map[member(key)] = (if (m.admin) "a" else if (m.moderator) "o" else "m") + (if (m.anonymous) "x" else "") }
             bans.keys.forEach { map[ban(it)] = "1" }
             return map
         }
@@ -145,7 +165,7 @@ object GroupSync {
             when {
                 item.startsWith(MEMBER) -> {
                     val key = item.removePrefix(MEMBER)
-                    members[key] = Member(nameOf(key), admin = value.startsWith("a"), anonymous = value.endsWith("x"))
+                    members[key] = Member(nameOf(key), admin = value.startsWith("a"), anonymous = value.endsWith("x"), moderator = value.startsWith("o"))
                 }
                 item.startsWith(BAN) -> item.removePrefix(BAN).let { bans[it] = nameOf(it) }
             }
@@ -158,6 +178,10 @@ object GroupSync {
             invite = values[INVITE],
             members = members,
             bans = bans,
+            description = values[DESCRIPTION],
+            announce = values[ANNOUNCE]?.let { it == "1" },
+            communityId = values[COMMUNITY],
+            calls = values[CALLS]?.let { it == "1" },
         )
     }
 

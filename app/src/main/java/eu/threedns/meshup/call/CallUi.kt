@@ -666,6 +666,7 @@ internal fun VideoCardControls(s: CallState, manager: CallManager, cameraOn: Boo
         onClick = manager::switchCamera,
     )
     CallControlsCard {
+        ZoomSteps(s, manager, cameraOn, Modifier.align(Alignment.CenterHorizontally))
         CallButtonRow {
             SpeakerButton(s, manager, Modifier.weight(1f))
             CameraButton(s, cameraOn, onCamera, Modifier.weight(1f))

@@ -73,7 +73,9 @@ fun LockedChatsScreen() {
     val nav = LocalNavigator.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val chats by container.repository.sharedChatList.collectAsStateWithLifecycle(emptyList())
+    // null = die Chatliste lädt noch: Ladeindikator statt „Keine gesperrten Chats“.
+    val loadedChats by container.repository.sharedChatList.collectAsStateWithLifecycle(null)
+    val chats = loadedChats.orEmpty()
     val locked = remember(chats) { chats.filter { it.conversation.locked } }
     val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
     val networkNames by container.networks.networkNames.collectAsStateWithLifecycle()
@@ -143,7 +145,9 @@ fun LockedChatsScreen() {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            if (locked.isEmpty()) {
+            if (locked.isEmpty() && loadedChats == null) {
+                item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+            } else if (locked.isEmpty()) {
                 item(key = "empty") {
                     Column(Modifier.fillMaxWidth().padding(24.dp)) {
                         Text(stringResource(R.string.chatlock_empty_title), style = MaterialTheme.typography.titleMedium)

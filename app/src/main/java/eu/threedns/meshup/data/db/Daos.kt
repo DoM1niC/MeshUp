@@ -47,7 +47,17 @@ data class ChatListRow(
     val unreadMention: Boolean = false,
     /** Letzte Nachricht steht in einem Thread: die Wurzel (data.Threads) – der Computer öffnet dann den Thread. */
     val lastThread: String? = null,
-)
+    /** Eigene Listen, in denen der Chat steht (IDs, durch Komma getrennt; data.ChatLists) – null = in keiner. */
+    val listIds: String? = null,
+    /** Ankündigungsgruppe ohne eigenes Bild: das ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    val communityAvatar: String? = null,
+) {
+    /** Die IDs aus [listIds]. */
+    fun lists(): List<String> = listIds?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+
+    /** Bild der Gruppe – eine Ankündigungsgruppe ohne eigenes zeigt das ihrer Community. */
+    fun groupAvatar(): String? = conversation.avatarPath ?: communityAvatar
+}
 
 /** Chat für App-Shortcuts und Direct Share ([ConversationDao.observeShortcutRows]) – ohne letzte Nachricht. */
 data class ShortcutRow(
@@ -58,7 +68,12 @@ data class ShortcutRow(
     val peerAvatar: String?,
     /** Gegenüber blockiert. */
     val peerBlocked: Boolean = false,
-)
+    /** Ankündigungsgruppe ohne eigenes Bild: das ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    val communityAvatar: String? = null,
+) {
+    /** Bild der Gruppe – eine Ankündigungsgruppe ohne eigenes zeigt das ihrer Community. */
+    fun groupAvatar(): String? = conversation.avatarPath ?: communityAvatar
+}
 
 @androidx.compose.runtime.Immutable
 data class MessageRow(
@@ -291,10 +306,20 @@ interface ContactDao {
 
 /**
  * Chats, die die Chatliste zeigt (Alias c): alle außer Netz-Chats, deren Bridge nicht (mehr) gekoppelt ist, sowie Status und
- * Spaces aus dem Netz.
+ * Spaces aus dem Netz – und außer MeshUp-Communitys (type 4, nur im Reiter „Communitys“).
  */
 private const val LISTED_CHAT =
-    "c.type != 3 OR (c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
+    "c.type NOT IN (3, 4) OR (c.type = 3 AND c.bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) AND (c.netKind IS NULL OR c.netKind NOT IN ('status', 'space')))"
+
+/**
+ * Bild der Community für ihre Ankündigungsgruppe (Alias c), solange die Gruppe kein eigenes hat – wie bei WhatsApp, wo die
+ * Ankündigungen das Community-Bild tragen. Netz: defaultSub bzw. Fähigkeiten „…+cag“ (networks.NetCommunity.isAnnouncement),
+ * Community = der Space [ConversationEntity.parentId]; MeshUp: Eintrag als Ankündigungsgruppe in community_groups. Sonst null.
+ */
+internal const val COMMUNITY_AVATAR =
+    "(SELECT pc.avatarPath FROM conversations pc WHERE c.avatarPath IS NULL AND pc.id = c.parentId AND (" +
+        "(c.type = 3 AND (c.netDefaultSub = 1 OR c.capabilities LIKE '%+cag\"%')) OR " +
+        "(c.type = 1 AND EXISTS (SELECT 1 FROM community_groups cg WHERE cg.groupId = c.id AND cg.communityId = c.parentId AND cg.announcement = 1))))"
 
 /** Abfrage der Chatliste ([ConversationDao.observeList], [ConversationDao.list]). */
 internal const val CHAT_LIST =
@@ -307,7 +332,9 @@ internal const val CHAT_LIST =
           f.name AS lastFileName, f.mime AS lastFileMime, f.fileId AS lastFileId, (f.complete OR f.own) AS lastFileReady, f.size AS lastFileSize,
           m.viewOnce AS lastViewOnce, m.radio AS lastRadio, m.videoNote AS lastVideoNote, m.sticker AS lastSticker, m.threadRootId AS lastThread,
           (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = c.id) AS memberCount,
-          EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention
+          EXISTS (SELECT 1 FROM messages um WHERE um.conversationId = c.id AND um.mentionsMe = 1 AND um.read = 0 AND um.outgoing = 0 AND um.deleted = 0) AS unreadMention,
+          (SELECT group_concat(lm.listId) FROM chat_list_members lm JOIN chat_lists cl ON cl.id = lm.listId WHERE lm.conversationId = c.id AND cl.deleted = 0) AS listIds,
+          """ + COMMUNITY_AVATAR + """ AS communityAvatar
         FROM conversations c
         LEFT JOIN messages m ON m.id = c.lastMessageId
         LEFT JOIN files f ON f.fileId = m.fileId
@@ -325,6 +352,18 @@ interface ConversationDao {
     @Query(CHAT_LIST)
     fun observeList(): Flow<List<ChatListRow>>
 
+    /** Chats, deren Community bzw. Space [parentId] ist (MeshUp-Communitys: Gruppen und Ankündigungsgruppe). */
+    @Query("SELECT * FROM conversations WHERE parentId = :parentId")
+    suspend fun childrenOf(parentId: String): List<ConversationEntity>
+
+    /** Ankündigungsgruppe [id] ohne eigenes Bild: das Bild ihrer Community ([COMMUNITY_AVATAR]); sonst null. */
+    @Query("SELECT " + COMMUNITY_AVATAR + " FROM conversations c WHERE c.id = :id")
+    suspend fun communityAvatar(id: String): String?
+
+    /** Wie [communityAvatar], beobachtet – für den Kopf des Chats. */
+    @Query("SELECT " + COMMUNITY_AVATAR + " FROM conversations c WHERE c.id = :id")
+    fun observeCommunityAvatar(id: String): Flow<String?>
+
     /** Wie [observeList], einmal – für die geteilte, gedrosselte Chatliste (data.ChatListSource), die selbst beobachtet. */
     @Query(CHAT_LIST)
     suspend fun list(): List<ChatListRow>
@@ -336,7 +375,8 @@ interface ConversationDao {
     @Query(
         """
         SELECT c.*, COALESCE(NULLIF(p.name, ''), xp.name) AS peerName, p.alias AS peerAlias,
-          COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, COALESCE(p.blocked, 0) AS peerBlocked
+          COALESCE(p.avatarPath, xp.avatarPath) AS peerAvatar, COALESCE(p.blocked, 0) AS peerBlocked,
+          """ + COMMUNITY_AVATAR + """ AS communityAvatar
         FROM conversations c
         LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN ext_contacts xp ON xp.id = c.peerKey
@@ -374,10 +414,10 @@ interface ConversationDao {
     suspend fun unreadTotal(): Int
 
     /**
-     * Ungelesene, nicht gesperrte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
-     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind.
+     * Ungelesene, nicht gesperrte und nicht archivierte Chats (Zahl am Reiter „Chats“) – gesperrte zählen nur am Eintrag
+     * „Gesperrte Chats“, der nichts verrät, solange sie ausgeblendet sind; archivierte am Eintrag „Archiviert“.
      */
-    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0")
+    @Query("SELECT COUNT(*) FROM conversations WHERE unreadCount > 0 AND locked = 0 AND archived = 0")
     fun observeUnreadChats(): Flow<Int>
 
     /**
@@ -435,6 +475,9 @@ interface ConversationDao {
     @Query("UPDATE conversations SET locked = :locked WHERE id = :id")
     suspend fun setLocked(id: String, locked: Boolean)
 
+    @Query("UPDATE conversations SET archived = :archived WHERE id = :id")
+    suspend fun setArchived(id: String, archived: Boolean)
+
     /**
      * Ist dieser Chat gesperrt? null = es gibt ihn (noch) nicht. Wer einen Chat zeigt oder aus der App hinausgibt (Export,
      * Teilen, Computer), fragt hier – und lässt ihn vorher entsperren (data.ChatLocks.isLocked).
@@ -461,6 +504,10 @@ interface ConversationDao {
     @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :me AND m.admin = 1 AND c.type = 1 AND c.active = 1 AND c.selfKey IS NULL ORDER BY c.title")
     fun observeAdminGroups(me: String): Flow<List<ConversationEntity>>
 
+    /** Wie [observeAdminGroups], einmal (MeshUp-Communitys: „Vorhandene Gruppe hinzufügen“). */
+    @Query("SELECT c.* FROM conversations c INNER JOIN group_members m ON m.groupId = c.id WHERE m.memberKey = :me AND m.admin = 1 AND c.type = 1 AND c.active = 1 AND c.selfKey IS NULL ORDER BY c.title")
+    suspend fun adminGroups(me: String): List<ConversationEntity>
+
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: String)
 }
@@ -473,12 +520,24 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId")
     suspend fun members(groupId: String): List<GroupMemberEntity>
 
+    /** Gruppen, in denen [me] Moderator ist (Format 4, kein Admin) – für „chats“ am Computer (Stufe 59). */
+    @Query("SELECT groupId FROM group_members WHERE memberKey = :me AND moderator = 1 AND admin = 0")
+    suspend fun moderatorGroups(me: String): List<String>
+
+    /** Gruppen mit mindestens einem Moderator (Hinweis „Nur Admins und Moderatoren …“ am Computer). */
+    @Query("SELECT DISTINCT groupId FROM group_members WHERE moderator = 1 AND admin = 0")
+    suspend fun groupsWithModerators(): List<String>
+
     /** Mitglieder aller Gruppen, in denen man mit der Hauptidentität noch ist – für die eigene Geräteliste (Mehrgeräte). */
     @Query(
         "SELECT DISTINCT memberKey FROM group_members WHERE anonymous = 0 AND groupId IN " +
             "(SELECT id FROM conversations WHERE type = 1 AND active = 1 AND selfKey IS NULL)",
     )
     suspend fun activeMemberKeys(): List<String>
+
+    /** Anonyme Mitglieder (Pseudonyme) aller Gruppen – Umschläge an sie bietet das Inventar überall an (mesh.InventoryRules). */
+    @Query("SELECT DISTINCT memberKey FROM group_members WHERE anonymous = 1")
+    suspend fun anonymousMemberKeys(): List<String>
 
     @Upsert
     suspend fun upsertAll(members: List<GroupMemberEntity>)
@@ -505,6 +564,10 @@ interface GroupDao {
     suspend fun deleteBan(groupId: String, memberKey: String)
 
     /** Vertrauensdaten der Gruppe (groups.GroupTrust) – null, solange keine gespeichert sind. */
+    /** Gruppen mit Vertrauensdaten (für die Rückfrage offener Aufnahmen, IncomingHandler.reaskAdmissions). */
+    @Query("SELECT groupId FROM group_trust")
+    suspend fun trustIds(): List<String>
+
     @Query("SELECT * FROM group_trust WHERE groupId = :groupId")
     suspend fun trust(groupId: String): GroupTrustEntity?
 
@@ -723,6 +786,10 @@ interface MessageDao {
     @Query("UPDATE messages SET text = :text, mediaDuration = :duration WHERE id = :id")
     suspend fun updateCall(id: String, text: String, duration: Int)
 
+    /** Anrufeintrag gilt als gelesen (der Anruf ist nicht mehr verpasst); liefert, ob er vorher ungelesen war. */
+    @Query("UPDATE messages SET read = 1 WHERE id = :id AND read = 0")
+    suspend fun setCallRead(id: String): Int
+
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND outgoing = 0 AND read = 0")
     suspend fun unread(conversationId: String): List<MessageEntity>
 
@@ -831,6 +898,16 @@ interface MessageDao {
 
     @Query("UPDATE messages SET linkUrl = NULL, linkTitle = NULL, linkDescription = NULL, linkImagePath = NULL WHERE id = :id")
     suspend fun clearLink(id: String)
+
+    /**
+     * Neues Medium einer Nachricht aus einem Netz-Chat (Payload.Edit mit Medium, Bridge-Link 1.22 editmedia.v1): Art, Foto bzw.
+     * Vorschau, Maße, Dauer, Datei-Angebot und GIF – nur, solange sie nicht gelöscht ist. Liefert die Anzahl geänderter Zeilen.
+     */
+    @Query(
+        "UPDATE messages SET kind = :kind, mediaPath = :mediaPath, mediaWidth = :width, mediaHeight = :height, mediaDuration = :duration, " +
+            "fileId = :fileId, gif = :gif WHERE id = :id AND deleted = 0",
+    )
+    suspend fun replaceMedia(id: String, kind: Int, mediaPath: String?, width: Int, height: Int, duration: Int, fileId: String?, gif: Boolean): Int
 
     @Query("UPDATE messages SET linkUrl = :url, linkTitle = :title, linkDescription = :description, linkImagePath = :imagePath WHERE id = :id")
     suspend fun setLink(id: String, url: String, title: String?, description: String?, imagePath: String?)
@@ -1175,6 +1252,25 @@ interface MessageDao {
     suspend fun searchAll(pattern: String, plain: String, loose: String): List<SearchHit>
 
     /**
+     * Wie [searchAll], nur in Chats einer Community (Ankündigungen und Gruppen – Netz-Space bzw. MeshUp-Community als
+     * parentId) – „Nachrichten in Communitys“ im Reiter Communitys.
+     */
+    @Query(
+        """
+        SELECT m.id, m.conversationId, m.text, m.kind, m.timestamp, m.outgoing, c.title, c.type, p.name AS peerName, p.alias AS peerAlias,
+          (SELECT COUNT(*) FROM group_members bm WHERE bm.groupId = m.conversationId) AS memberCount, m.threadRootId AS thread
+        FROM messages m
+        INNER JOIN conversations c ON c.id = m.conversationId
+        LEFT JOIN contacts p ON p.`key` = c.peerKey
+        WHERE m.deleted = 0 AND c.locked = 0 AND c.parentId IS NOT NULL
+          AND EXISTS (SELECT 1 FROM conversations pc WHERE pc.id = c.parentId AND (pc.type = 4 OR pc.netKind = 'space'))
+          AND """ + TEXT_MATCH + """
+        ORDER BY m.timestamp DESC LIMIT 100
+        """,
+    )
+    suspend fun searchCommunities(pattern: String, plain: String, loose: String): List<SearchHit>
+
+    /**
      * Fertige bzw. eigene .vcf- und .ics-Dateien (nach Endung bzw. Typ grob vorgewählt, bis [maxBytes]) – für die Suche
      * nach den Namen bzw. dem Titel darin (data.CardFileSearch); [conversationId] null = alle Chats außer den gesperrten. Neueste zuerst.
      */
@@ -1215,6 +1311,17 @@ interface ReactionDao {
 
     @Query("DELETE FROM reactions WHERE messageId IN (:ids)")
     suspend fun deleteForMessages(ids: List<String>)
+
+    /** Stand einer Ankündigung (data.Tallies): alle Reaktionen außer der eigenen [keep] weg – der Stand ersetzt sie. */
+    @Query("DELETE FROM reactions WHERE messageId = :messageId AND reactorKey != :keep")
+    suspend fun deleteOthers(messageId: String, keep: String)
+
+    @Upsert
+    suspend fun upsertAll(reactions: List<ReactionEntity>)
+
+    /** Zeit des zuletzt angenommenen Stands (Platzhalter „#t:…“, data.Tallies); null = keiner. */
+    @Query("SELECT MAX(at) FROM reactions WHERE messageId = :messageId AND reactorKey LIKE '#t:%'")
+    suspend fun tallyAt(messageId: String): Long?
 
     @Query("DELETE FROM reactions WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
     suspend fun deleteForConversation(conversationId: String)
@@ -1366,6 +1473,14 @@ interface PollDao {
     @Query("DELETE FROM poll_votes WHERE messageId = :messageId")
     suspend fun deleteVotes(messageId: String)
 
+    /** Stand einer Ankündigung (data.Tallies): alle Stimmen außer der eigenen [keep] weg – der Stand ersetzt sie. */
+    @Query("DELETE FROM poll_votes WHERE messageId = :messageId AND voterKey != :keep")
+    suspend fun deleteOtherVotes(messageId: String, keep: String)
+
+    /** Zeit des zuletzt angenommenen Stands (Platzhalter „#t:…“, data.Tallies); null = keiner. */
+    @Query("SELECT MAX(at) FROM poll_votes WHERE messageId = :messageId AND voterKey LIKE '#t:%'")
+    suspend fun tallyAt(messageId: String): Long?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVotes(votes: List<PollVoteEntity>)
 
@@ -1452,6 +1567,14 @@ interface ScheduledDao {
     /** Zeitpunkt der nächsten (für den Wecker); null = keine geplant. */
     @Query("SELECT MIN(sendAt) FROM scheduled_messages")
     suspend fun next(): Long?
+
+    /** Wie [next], ohne die Nachrichten [ids] – geplante Medien, die gerade rausgehen (ihre Zeile bleibt bis zum Ende stehen). */
+    @Query("SELECT MIN(sendAt) FROM scheduled_messages WHERE id NOT IN (:ids)")
+    suspend fun nextExcept(ids: List<String>): Long?
+
+    /** Medien einer geplanten Nachricht neu schreiben (Stand des Sendens) – nur, solange es die Zeile noch gibt. */
+    @Query("UPDATE scheduled_messages SET media = :media WHERE id = :id")
+    suspend fun setMedia(id: String, media: String): Int
 
     /** Liefert 1, wenn sie noch da war – so verschickt sie nur, wer sie zuerst entfernt. */
     @Query("DELETE FROM scheduled_messages WHERE id = :id")
@@ -1618,6 +1741,14 @@ interface ReceiptDao {
 
     @Query("DELETE FROM receipt_envelopes WHERE messageId IN (:ids)")
     suspend fun deleteDeviceEnvelopes(ids: List<String>)
+
+    /** „Chat leeren“: Zustellstände aller Nachrichten des Chats – vor dem Löschen der Nachrichten aufrufen. */
+    @Query("DELETE FROM receipts WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteForConversation(conversationId: String)
+
+    /** Wie [deleteForConversation] für die weiteren Umschläge an Geräte desselben Empfängers. */
+    @Query("DELETE FROM receipt_envelopes WHERE messageId IN (SELECT id FROM messages WHERE conversationId = :conversationId)")
+    suspend fun deleteDeviceEnvelopesForConversation(conversationId: String)
 
     /**
      * Zustellweg (Absenderseite): Umschlag [envelopeId] ging über [path] direkt an ein Gerät des Empfängers ([direct])
@@ -1854,6 +1985,10 @@ interface EnvelopeDao {
     @Query("SELECT id FROM envelopes WHERE tag = :tag AND expiresAt > :now ORDER BY createdAt")
     suspend fun idsForTag(tag: String, now: Long): List<String>
 
+    /** Größen zu [ids] (mesh.MeshEngine: Frame INVENTORY_SIZES) – die Spalte steht vor den Daten, gelesen wird nur der Anfang der Zeile. */
+    @Query("SELECT id, size FROM envelopes WHERE id IN (:ids)")
+    suspend fun sizes(ids: List<String>): List<EnvelopeSize>
+
     @Query("UPDATE envelopes SET transmitted = 1 WHERE id = :id")
     suspend fun markTransmitted(id: String)
 
@@ -1863,12 +1998,7 @@ interface EnvelopeDao {
      * ältesten zuerst. Nur an diese Geräte: Sonst füllten Umschläge an Kontakte ohne Postfach (ältere Versionen) die Liste.
      * „+storedAt“: sortiert nach dem abdeckenden Index statt über (own, storedAt, size) – der läse für jede Zeile die Daten mit.
      */
-    @Query(
-        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
-            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
-            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
-            "ORDER BY +storedAt LIMIT :limit",
-    )
+    @Query(EnvelopeSql.MAILBOX_CANDIDATES)
     suspend fun mailboxCandidates(now: Long, devices: List<String>, limit: Int): List<MailboxCandidate>
 
     /** Postfach-Stand eines eigenen Umschlags setzen (mesh.MailboxState). */
@@ -1905,7 +2035,7 @@ interface EnvelopeDao {
     fun observeOutboxCount(): Flow<Int>
 
     /**
-     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status und ohne „zuletzt online“-Hinweise
+     * Geräte, für die eigene, noch nicht zugestellte Umschläge warten – ohne Status, ohne Feed-Beiträge (data.Feeds.envelopeTag; was einen Hinweis auslöst, weckt: data.Feeds.noticeTag) und ohne „zuletzt online“-Hinweise
      * ([eu.threedns.meshup.data.Outbox.SEEN_TAG]): für sie weckt niemand per Push, und es wird kein Tunnel über einen
      * Mesh-Node angefragt. Mehrgeräte: je Gerät (deviceKey), ohne
      * Angabe das Konto selbst (D0 = A, ältere Umschläge). [PendingDevice.receiptOnly]: nur noch Bestätigungen
@@ -1914,14 +2044,7 @@ interface EnvelopeDao {
      * Für sie weckt die App nicht mehr und bleibt nicht wach. [PendingDevice.latest]: wann der neueste Inhalt (keine Bestätigung)
      * abgelegt wurde – Neues weckt gleich wieder.
      */
-    @Query(
-        "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
-            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
-            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
-            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
-            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
-            "GROUP BY COALESCE(deviceKey, recipientKey)",
-    )
+    @Query(EnvelopeSql.PENDING_DEVICES)
     fun observePendingDevices(): Flow<List<PendingDevice>>
 
     @Query("SELECT id FROM envelopes WHERE own = 0 ORDER BY storedAt LIMIT :limit")
@@ -1967,6 +2090,9 @@ interface EnvelopeDao {
     @Query("SELECT COUNT(*) FROM envelopes e WHERE e.own = 1 AND (e.messageId IS NULL OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = e.messageId))")
     fun observeOwnOtherCount(): Flow<Int>
 }
+
+/** Größe eines Umschlags im Speicher (EnvelopeDao.sizes). */
+data class EnvelopeSize(val id: String, val size: Int)
 
 /**
  * Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …),
@@ -2026,6 +2152,8 @@ data class CallRow(
     /** Anruf in einem Netz-Chat ([CallEntity.groupId]): das Netz („whatsapp“) und die Art des Chats (dm, group …). */
     val network: String? = null,
     val netKind: String? = null,
+    /** Gruppenanruf: In der Gruppe sind Gruppenanrufe inzwischen aus (ConversationEntity.callsOff) – dann ohne Rückruf-Knopf. */
+    val groupCallsOff: Boolean = false,
 )
 
 @Dao
@@ -2036,7 +2164,8 @@ interface CallDao {
     @Query(
         """
         SELECT c.*, COALESCE(p.name, x.name) AS name, p.alias AS alias, COALESCE(p.avatarPath, x.avatarPath) AS avatarPath,
-            g.title AS groupTitle, g.avatarPath AS groupAvatarPath, g.network AS network, g.netKind AS netKind
+            g.title AS groupTitle, g.avatarPath AS groupAvatarPath, g.network AS network, g.netKind AS netKind,
+            COALESCE(g.callsOff, 0) AS groupCallsOff
         FROM calls c LEFT JOIN contacts p ON p.`key` = c.peerKey
         LEFT JOIN ext_contacts x ON x.id = c.peerKey
         LEFT JOIN conversations g ON c.groupId IS NOT NULL AND g.id = c.groupId
@@ -2121,6 +2250,13 @@ interface FileDao {
 
     @Query("SELECT COALESCE(SUM(size * haveCount / chunkCount), 0) FROM files")
     fun observeStoredBytes(): Flow<Long>
+
+    /**
+     * Wie viele Dateien des Feeds (Videos, GIFs, Fotos in hoher Qualität; messageId „feed:…“) ganz vorliegen. Ändert sich die
+     * Zahl, ist eine fertig geworden (oder weg) – dann sagt das Handy es dem Computer (desktop.DesktopApi.pushFeed).
+     */
+    @Query("SELECT COUNT(*) FROM files WHERE messageId LIKE 'feed:%' AND complete = 1")
+    fun observeFeedComplete(): Flow<Int>
 
     /** Ablageorte aller Videos – für Backups ohne Videos. */
     @Query("SELECT path FROM files WHERE mime LIKE 'video/%'")
@@ -2383,6 +2519,29 @@ interface NetDao {
     @Query("SELECT * FROM conversations WHERE type = 3 AND bridgeKey = :bridgeKey")
     suspend fun chats(bridgeKey: String): List<ConversationEntity>
 
+    /**
+     * Communitys (Netz-Chats mit netKind „space“) gekoppelter Bridges – die Chatliste blendet sie aus, der Reiter „Communitys“
+     * und der Computer (Stufe 45) zeigen sie mit ihren Gruppen (parentId, networks.NetCommunity).
+     */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND netKind = 'space' AND bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) ORDER BY title COLLATE NOCASE")
+    fun observeSpaces(): Flow<List<ConversationEntity>>
+
+    /** Wie [observeSpaces], einmal. */
+    @Query("SELECT * FROM conversations WHERE type = 3 AND netKind = 'space' AND bridgeKey IN (SELECT `key` FROM bridges WHERE pairedAt > 0) ORDER BY title COLLATE NOCASE")
+    suspend fun spaces(): List<ConversationEntity>
+
+    /** „Nur Admins dürfen senden“ bzw. „… die Gruppeninfo ändern“ gleich nach der Antwort der Bridge (der NetChat bestätigt). */
+    @Query("UPDATE conversations SET netAnnounce = COALESCE(:announce, netAnnounce), netLocked = COALESCE(:locked, netLocked) WHERE id = :id")
+    suspend fun setCommunityFlags(id: String, announce: Boolean?, locked: Boolean?)
+
+    /** Name bzw. Beschreibung eines Netz-Chats gleich nach der Antwort der Bridge (null = so lassen). */
+    @Query("UPDATE conversations SET title = COALESCE(:title, title), netTopic = CASE WHEN :topic IS NULL THEN netTopic WHEN :topic = '' THEN NULL ELSE :topic END WHERE id = :id")
+    suspend fun setNetInfo(id: String, title: String?, topic: String?)
+
+    /** Gruppe aus ihrer Community genommen (community_unlink) – gleich, der NetChat bestätigt. */
+    @Query("UPDATE conversations SET parentId = :parentId WHERE id = :id")
+    suspend fun setParent(id: String, parentId: String?)
+
     /** Einzelchats in Netzen samt Name und Bild des Gegenübers – wen man über eine Bridge anrufen kann (Stufe 3). */
     @Query(
         "SELECT c.*, x.name AS peerName, x.avatarPath AS peerAvatarPath FROM conversations c " +
@@ -2525,9 +2684,17 @@ interface NetDao {
     @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id AND type = 3")
     suspend fun setChatAvatarPath(id: String, path: String?)
 
+    /** Netz-Einzelchat: Kontakt im Netz blockiert bzw. freigegeben (Antwort auf „block“, Bridge-Link 1.21). */
+    @Query("UPDATE conversations SET netBlocked = :blocked WHERE id = :id AND type = 3")
+    suspend fun setChatNetBlocked(id: String, blocked: Boolean)
+
     /** Vorschau eines Bildes, das ohne Vorschaubild kam und jetzt ganz da ist (Datei-Angebot aus einem Netz-Chat). */
     @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath IS NULL AND deleted = 0")
     suspend fun setPreviewPath(id: String, path: String): Int
+
+    /** Bessere Vorschau statt des kleinen Vorschaubilds des Netzes ([old]) – nur, solange es noch dasteht. */
+    @Query("UPDATE messages SET mediaPath = :path WHERE id = :id AND mediaPath = :old AND deleted = 0")
+    suspend fun replacePreviewPath(id: String, old: String, path: String): Int
 
     /** Einzelchat mit einem Kontakt im Netz (x:-ID), falls es ihn gibt. */
     @Query("SELECT * FROM conversations WHERE type = 3 AND peerKey = :peer LIMIT 1")
@@ -2551,7 +2718,42 @@ interface NetDao {
     /** Älteste Nachricht eines Chats (für „ältere nachladen“ beim Hochscrollen). */
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND kind != 2 ORDER BY timestamp ASC LIMIT 1")
     suspend fun oldest(conversationId: String): MessageEntity?
+
+    /** Lesestand von [readerKey] in der Netz-Gruppe [conversationId] (networks.NetReadMarks); null = noch keiner. */
+    @Query("SELECT * FROM net_read_marks WHERE conversationId = :conversationId AND readerKey = :readerKey")
+    suspend fun readMark(conversationId: String, readerKey: String): NetReadMarkEntity?
+
+    @Upsert
+    suspend fun upsertReadMark(mark: NetReadMarkEntity)
+
+    /**
+     * Lesestände einer Netz-Gruppe mit dem Namen des Lesers wie am Absender ([NetReadMarkRow]), zuletzt gelesen zuerst – nur an
+     * Nachrichten, die hier im Chat liegen (geleert bzw. gelöscht: keine Bilder mehr).
+     */
+    @Query(
+        """
+        SELECT k.messageId, k.readerKey, k.readAt, COALESCE(NULLIF(gm.name, ''), xc.name) AS name
+        FROM net_read_marks k
+        JOIN messages m ON m.id = k.messageId AND m.conversationId = k.conversationId
+        LEFT JOIN group_members gm ON gm.groupId = k.conversationId AND gm.memberKey = k.readerKey
+        LEFT JOIN ext_contacts xc ON xc.id = k.readerKey
+        WHERE k.conversationId = :conversationId
+        ORDER BY k.readAt DESC
+        """,
+    )
+    fun observeReadMarks(conversationId: String): Flow<List<NetReadMarkRow>>
+
+    @Query("DELETE FROM net_read_marks WHERE conversationId = :conversationId")
+    suspend fun deleteReadMarks(conversationId: String)
 }
+
+/** Lesestand eines Mitglieds an einer Nachricht ([NetDao.observeReadMarks]); [name] wie am Absender, null = unbekannt. */
+data class NetReadMarkRow(
+    val messageId: String,
+    val readerKey: String,
+    val readAt: Long,
+    val name: String?,
+)
 
 /** Eigene Sprachnachrichten einer Netz-Gruppe, die alle gehört haben ([ReceiptDao.observeNetHeardVoice]). */
 internal const val NET_HEARD_VOICE = """
@@ -2588,3 +2790,26 @@ internal const val LAST_HEARD_VOICE = """
         )
       END
 """
+
+/**
+ * Abfragen von [EnvelopeDao], die auch der Test (MailboxQueriesTest) gegen das echte Schema laufen lässt – an einer Stelle,
+ * damit beide nicht auseinanderlaufen.
+ */
+object EnvelopeSql {
+    /** [EnvelopeDao.mailboxCandidates]. */
+    const val MAILBOX_CANDIDATES =
+        "SELECT id, COALESCE(deviceKey, recipientKey) AS device, recipientKey, messageId, storedAt FROM envelopes " +
+            "WHERE own = 1 AND mailbox = 0 AND recipientKey IS NOT NULL AND expiresAt > :now " +
+            "AND (messageId IS NULL OR messageId NOT LIKE 'story:%') AND COALESCE(deviceKey, recipientKey) IN (:devices) " +
+            "ORDER BY +storedAt LIMIT :limit"
+
+    /** [EnvelopeDao.observePendingDevices]. */
+    const val PENDING_DEVICES =
+        "SELECT COALESCE(deviceKey, recipientKey) AS device, " +
+            "MIN(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 1 ELSE 0 END) AS receiptOnly, " +
+            "MAX(CASE WHEN messageId = '" + eu.threedns.meshup.data.Outbox.RECEIPT_TAG + "' OR mailbox = 1 THEN 0 ELSE storedAt END) AS latest " +
+            "FROM envelopes WHERE own = 1 AND recipientKey IS NOT NULL " +
+            "AND (messageId IS NULL OR (messageId NOT LIKE 'story:%' AND messageId NOT LIKE '" + eu.threedns.meshup.data.Feeds.QUIET_PREFIX + "%' " +
+            "AND messageId != '" + eu.threedns.meshup.data.Outbox.SEEN_TAG + "')) " +
+            "GROUP BY COALESCE(deviceKey, recipientKey)"
+}

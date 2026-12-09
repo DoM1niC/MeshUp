@@ -234,6 +234,8 @@ fun Avatar(
     colorKey: String? = null,
     icon: ImageVector? = null,
     initialsColors: Pair<Color, Color>? = null,
+    /** Form des Bilds – rund wie bei Kontakten, abgerundete Quadrate etwa für Communitys. */
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val load = rememberAvatarImage(path, px.coerceAtLeast(64))
@@ -244,7 +246,7 @@ fun Avatar(
     Box(
         modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(palette?.first ?: colors.avatarPlaceholder),
         contentAlignment = Alignment.Center,
     ) {

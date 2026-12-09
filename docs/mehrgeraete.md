@@ -14,6 +14,7 @@ Zurück zur [README](../README.md); die übrige Technik steht unter
 **Inhalt:** [Konto und Geräteliste](#konto-und-geräteliste) · [Koppeln](#koppeln) ·
 [Handy mit eigenem Konto hinzufügen](#handy-mit-eigenem-konto-hinzufügen) · [Lückenfüller](#lückenfüller) · [Nachrichten auf allen Geräten](#nachrichten-auf-allen-geräten) ·
 [Zustand abgleichen](#zustand-abgleichen-phase-4) · [Sticker](#sticker-pakete-und-favoriten) ·
+[Eigene Listen](#eigene-listen-der-chatliste) ·
 [Gruppen, Pseudonyme und Broadcast-Listen](#gruppen-pseudonyme-und-broadcast-listen-phase-7) ·
 [Hauptgerät übertragen oder ersetzen](#hauptgerät-übertragen-oder-ersetzen) · [Backups](#backups) ·
 [Anrufe auf mehreren Geräten](#anrufe-auf-mehreren-geräten)
@@ -32,6 +33,11 @@ Gruppen und Verlauf wie ein Backup, aber an den Geräteschlüssel verschlüsselt
 Kontoschlüssel – Texte und Vorschaubilder oder auch Fotos und Sprachnachrichten in voller Größe
 (Größe je Auswahl vorher, in voller Größe nur über WLAN oder Bluetooth; Videos und Dateien lädt das
 neue Gerät per P2P).
+
+Der Feed kommt mit derselben Datei: wem ich folge, wer mir folgt, Ausgeblendete, alle eigenen Beiträge
+samt Kommentaren und Reaktionen und die neuesten 100 Beiträge der Zeitleiste – deren Fotos immer wie
+sie sind (ihre Signatur gilt für genau diese Bytes), Videos per P2P. Einzelheiten in
+[feeds.md](feeds.md#mehrere-geräte).
 
 Bricht die Übertragung ab, setzt ein neuer Versuch hinter dem letzten geprüften Block fort (SHA-256
 je Block, Teilstand an Schnappschuss und Konto gebunden, nach 48 Stunden neu); Fotos lassen sich
@@ -86,7 +92,7 @@ Mesh-Node nur Text – vergleichen beide je Chat und Tag Anzahl und Prüfsumme d
 Zustand (90 bzw. 30 Tage, gesendet laut Absender), liefern Fehlendes gezielt nach (gedeckelt je
 Runde, höchstens alle sechs Stunden, die erste Runde nach dem Koppeln sofort, von Hand unter
 Verknüpfte Geräte), gleichen gelöscht, bearbeitet, gelesen, abgespielt und Häkchen nach vorn an und
-tauschen die logischen Uhren von Kontakten, Chats, Gruppenstand und Broadcast-Listen (nie anonyme
+tauschen die logischen Uhren von Kontakten, Chats, Gruppenstand, Broadcast-Listen und eigenen Listen (nie anonyme
 Gruppen), Einstellungen und Profil, wo sie abweichen. Nachgeliefertes behält seine Zeit und seinen
 Lesestand und benachrichtigt nie; „für mich gelöscht“ und geleerte Chats bleiben es.
 
@@ -110,11 +116,11 @@ verschwinden auf allen Geräten, auch wenn das „gelesen“ vor der Nachricht a
 letzten Mal eine Nachricht geweckt hat; die App räumt die Benachrichtigung dann still weg; ohne Lesebestätigungen schickt
 die App `net-read` mit `mirrorOnly` – das Gateway (Merkmal `readmirror.v1` im NetHello) gibt es dann nur an die eigenen
 Geräte weiter, nicht ins Netz) –, Kontakte mit
-Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, geleert und gelöscht, Nachrichtendauer,
+Alias, Blockierung und Löschen, angeheftet, stumm, Favorit, gesperrt, archiviert (seit DB 47), geleert und gelöscht, Nachrichtendauer,
 Profil, eigene Status samt Ansehen und Likes, Anrufliste (`own-call`, siehe
 [Anrufe](#anrufe-auf-mehreren-geräten); Löschen aus der Liste `own-call-delete`), Häkchen (✓✓ über gesammelte Quittungen) und die
-Konto-Einstellungen, die auch beim Koppeln mitkommen; je Wert gewinnt die letzte Änderung nach einer
-logischen Uhr.
+Konto-Einstellungen, die auch beim Koppeln mitkommen (dazu Reihenfolge und „ausgeblendet“ der eingebauten Filter- und der
+Netz-Chips, siehe [Eigene Listen](#eigene-listen-der-chatliste)); je Wert gewinnt die letzte Änderung nach einer logischen Uhr.
 
 Einen Live-Standort misst nur das Gerät, das ihn begonnen hat, die anderen zeigen ihn mit, „Beenden“
 geht von jedem. Je Gerät bleiben Transporte, Hintergrund und Push, Benachrichtigungston, Design,
@@ -145,6 +151,50 @@ benutzt“ bleibt je Gerät.
 - **Lückenfüller:** Die Uhren der Sammlung tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt über eine direkte
   Verbindung nach (Medien dann per `want`). Paketnachrichten im Verlauf (geteilte Pakete) liefert er nur direkt, nie über
   den Mesh-Node.
+
+## Eigene Listen der Chatliste
+
+Eigene Listen („Neue Liste“ über der Chatliste, seit DB 48, `data/ChatLists.kt`, Regeln in `devices/ChatListSync.kt`) sind auf allen
+eigenen Handys dieselben: Jede Änderung geht vollständig als `own-chat-list` (Name, Emoji, Farbe, Reihenfolge, die Chats
+darin, gelöscht) an die anderen Geräte. Je Eintrag – Name, Emoji, Farbe, Reihenfolge, je Chat „drin“ – gewinnt die letzte
+Änderung nach der logischen Uhr (`own_clocks`: `list:<ID>:l.name`, `…:l.m.<Chat>` usw.); benennt ein Gerät um, während das
+andere Chats hinzufügt, gilt beides. Gelöscht bleibt gelöscht (Grabstein in `chat_lists`), auch wenn eine ältere Änderung
+später ankommt. Chats stehen mit der ID darin, die auf allen eigenen Geräten gleich ist (Konto des Gegenübers, UUID einer
+Gruppe bzw. Broadcast-Liste, `x:`-ID eines Netz-Chats); kennt ein Gerät einen Chat (noch) nicht, bleibt er in der Liste und
+erscheint, sobald es ihn gibt. Wird ein Chat gelöscht, fällt er auf jedem Gerät aus allen Listen.
+
+- **Koppeln:** Tabellen `chat_lists`, `chat_list_members` und die Uhren kommen mit dem Schnappschuss.
+- **Lückenfüller:** Die Uhren der Listen tauscht er wie alle anderen; was ein Gerät verpasst hat, kommt als `own-chat-list`
+  nach. Ältere Versionen verwerfen den Typ still.
+- **Ordnen** („Listen ordnen“ in der App, „Nach links/rechts“ am Computer ab Stufe 53): `ChatListSync.reorder` gibt nur den
+  verschobenen Listen eine neue Reihenfolge (`l.pos`) – die längste schon richtige Folge bleibt, die übrigen bekommen eine Zahl
+  zwischen ihren Nachbarn, notfalls werden alle neu nummeriert. Je Liste gilt die spätere Änderung; ordnen zwei Geräte
+  gleichzeitig, steht jede Liste dort, wohin sie zuletzt geschoben wurde.
+- **Computer:** zeigen und ändern die Listen über das Handy (Stufe 45, `desktop/DesktopChatLists.kt`).
+- **Alle Filter-Chips** (`devices/ChatFilterOrder.kt`): „Ungelesen“, „Favoriten“ und „Gruppen“ stehen mit den Listen in einer
+  gemeinsamen Reihenfolge nach „Alle“ – eine Zahl für alle, sortiert wie `l.pos`. Die Listen behalten ihre Zahl in
+  `own-chat-list`; die der eingebauten (feste Schlüssel `@unread`, `@favorites`, `@groups`) und ob sie ausgeblendet sind,
+  gehen als Konto-Einstellung (`own-settings`, `data/AccountSync.kt`) mit eigener Uhr je Filter:
+  `setting:chatFilterPos:@unread` = Zahl, `setting:chatFilterHidden:@groups` = 0/1. Gewählt wurde der vorhandene
+  Einstellungs-Abgleich statt eines eigenen Typs: Er hat schon Uhr je Name, Lückenfüller und Koppeln (`AccountSettings`),
+  ältere Versionen überlesen unbekannte Namen, und eingebaute Filter sind keine Listen (keine Chats, nicht löschbar).
+  Ordnen gibt wie bisher nur den verschobenen Chips eine neue Zahl (`ChatListSync.reorder` über alle); hat niemand einen
+  eingebauten verschoben, gilt seine Standardzahl weit vor jeder Liste – so stehen sie ohne Abgleich wie bisher vorn.
+  Ältere Versionen ordnen nur die Listen untereinander; deren Reihenfolge bleibt überall gültig, die eingebauten
+  behalten ihre Zahl. Neue Listen kommen hinter alle Chips. Der Computer bekommt Reihenfolge und Ausgeblendetes ab Stufe 54
+  (`filters` an „chatLists“) und ändert sie über das Handy („chatFilterOrder“, „chatFilterHide“).
+- **Netz-Chips** (WhatsApp, Signal, Telegram, Matrix …) gehören zur selben Reihenfolge: fester Schlüssel je Netz
+  `@net:<Netz>` (die Netz-Kennung der Chats, etwa `@net:whatsapp`), abgeglichen wie die eingebauten –
+  `setting:chatFilterPos:@net:whatsapp` = Zahl, `setting:chatFilterHidden:@net:signal` = 0/1, beim Koppeln in
+  `AccountSettings` (höchstens 64 Netze). Anders als die eingebauten hat ein Netz keine Standardzahl: Ohne gespeicherte Zahl
+  steht es wie bisher hinter allen anderen (in der Reihenfolge, in der die Chatliste die Netze nennt), und nichts geht in
+  den Abgleich. Eine Zahl bekommt es erst, wenn es selbst verschoben wird – oder wenn etwas zwischen bzw. hinter die Netze
+  ohne Zahl rückt; dann bekommen diese alle zugleich ihre gedachte Zahl, damit sie so stehen bleiben. Einen Netz-Chip gibt
+  es nur, solange es Chats in dem Netz gibt; die Zahl eines Netzes ohne Chats bleibt gespeichert und gilt wieder, sobald
+  es Chats hat. Ausgeblendet verschwindet nur der Chip – die Chats bleiben unter „Alle“; ein gewählter ausgeblendeter
+  Netz-Chip gilt als „Alle“ (gemerkt bleibt er je Gerät). Ältere Versionen überlesen die Namen (unbekannter Schlüssel) und
+  zeigen die Netze hinten. Der Computer bekommt die Netz-Schlüssel ab Stufe 55 in `filters`; ein Computer der Stufe 54
+  überliest sie und schickt „chatFilterOrder“ ohne Netze – dann behalten die Netze ihren Platz.
 
 ## Gruppen, Pseudonyme und Broadcast-Listen (Phase 7)
 
@@ -191,7 +241,7 @@ Listenvergleich offen), verbindet sich nicht mehr und bietet „Daten löschen�
 ## Backups
 
 Backups je Gerät mit eigener Kennung im Dateinamen, auf Zweitgeräten ohne Kontoschlüssel; nach dem
-Koppeln ein Backup des Hauptgeräts.
+Koppeln ein Backup des Hauptgeräts. Der Feed ist ganz dabei ([feeds.md](feeds.md#backup)).
 
 ## Anrufe auf mehreren Geräten
 

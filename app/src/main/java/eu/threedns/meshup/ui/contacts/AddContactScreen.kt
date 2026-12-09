@@ -107,6 +107,7 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
     var tab by rememberSaveable { mutableStateOf(if (scan || verifyKey != null) 1 else 0) }
     var found by remember { mutableStateOf<FoundCard?>(null) }
     var foundInvite by remember { mutableStateOf<GroupInvite?>(null) }
+    var foundCommunity by remember { mutableStateOf<eu.threedns.meshup.contact.CommunityInvite?>(null) }
     var verifyResult by remember { mutableStateOf<Boolean?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -153,6 +154,7 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
                 ScanTab(
                     onCard = ::onCard,
                     onInvite = { if (verifyKey == null && foundInvite == null) foundInvite = it },
+                    onCommunity = { if (verifyKey == null && foundCommunity == null) foundCommunity = it },
                     onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                     allowPaste = verifyKey == null,
                 )
@@ -173,6 +175,13 @@ fun AddContactScreen(scan: Boolean, verifyKey: String?) {
             invite = invite,
             onDismiss = { foundInvite = null },
             onJoined = { id -> foundInvite = null; nav.openChat(id) },
+        )
+    }
+    foundCommunity?.let { invite ->
+        JoinCommunityDialog(
+            invite = invite,
+            onDismiss = { foundCommunity = null },
+            onJoined = { id -> foundCommunity = null; nav.openChat(id) },
         )
     }
     verifyResult?.let { ok ->
@@ -327,6 +336,7 @@ private fun MyCodeTab(onMessage: (String) -> Unit) {
 private fun ScanTab(
     onCard: (ContactCard, Boolean) -> Unit,
     onInvite: (GroupInvite) -> Unit,
+    onCommunity: (eu.threedns.meshup.contact.CommunityInvite) -> Unit,
     onMessage: (String) -> Unit,
     allowPaste: Boolean,
 ) {
@@ -375,10 +385,13 @@ private fun ScanTab(
                     }
                     val card = ContactCard.find(text)
                     val invite = GroupInvite.find(text)
+                    val community = eu.threedns.meshup.contact.CommunityInvite.find(text)
                     if (card != null) {
                         onCard(card, true)
                     } else if (invite != null) {
                         onInvite(invite)
+                    } else if (community != null) {
+                        onCommunity(community)
                     } else if (text != lastInvalid) {
                         lastInvalid = text
                         onMessage(notMeshUpCode)
@@ -417,9 +430,11 @@ private fun ScanTab(
                             }.orEmpty()
                             val card = ContactCard.find(text)
                             val invite = GroupInvite.find(text)
+                            val community = eu.threedns.meshup.contact.CommunityInvite.find(text)
                             when {
                                 card != null -> onCard(card, false)
                                 invite != null -> onInvite(invite)
+                                community != null -> onCommunity(community)
                                 else -> onMessage(noInvitation)
                             }
                         }
@@ -476,7 +491,11 @@ private fun NfcHint(status: NfcStatus, sharing: Boolean) {
             modifier = Modifier.weight(1f),
         )
         if (status == NfcStatus.DISABLED) {
-            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text(stringResource(R.string.contacts_turn_on)) }
+            TextButton(onClick = {
+                // Die NFC-Seite kann fehlen (so steht es in der Android-Doku): dann die Funk-Einstellungen – kein Absturz.
+                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } }
+            }) { Text(stringResource(R.string.contacts_turn_on)) }
         }
     }
 }

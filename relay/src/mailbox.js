@@ -23,19 +23,23 @@
  *   {t:"mbox-fetch", after?, afterAt?, ref}         abholen (ab dem Umschlag nach after, abgelegt um afterAt)
  *   {t:"mbox-ack", ids, ref}                        verarbeitet – sofort löschen
  *   {t:"mbox-put", id, label, token, env, wake?, slot?, ref}  Umschlag (Base64) ablegen
+ *   {t:"mbox-fan", blob?|blobId?, items:[{id, label, token, env, wake?}], ref}  Sammel-Ablage (Fähigkeit `fan`, siehe unten)
  * Node → Gerät:
  *   {t:"mbox-opened", ref, ok, count, bytes, wake, expires} bzw. {…, ok:false, error}
  *   {t:"mbox-closed", ref, removed}
- *   {t:"mbox-item", ref, id, at, env} … {t:"mbox-fetched", ref, count, more, busy?, retryAfter?}
+ *   {t:"mbox-item", ref, id, at, env, blob?} … {t:"mbox-fetched", ref, count, more, busy?, retryAfter?}
  *   {t:"mbox-acked", ref, removed}
  *   {t:"mbox-stored", ref, status, wake?, retryAfter?}  stored, duplicate, denied, gone, full, too-large, invalid, limited
+ *   {t:"mbox-fanned", ref, blob, status:[…], wake:[…], retryAfter?}  Sammel-Ablage: Blob (stored, duplicate, missing, unused,
+ *                                                   too-large, invalid, limited, full) und je Eintrag wie mbox-stored
  *   {t:"mbox-new", count}                           an den verbundenen Besitzer, sobald etwas abgelegt wurde
  *
  * Gespeichert (unter <data>/mailbox, Verzeichnisse 0700, Dateien 0600, atomar geschrieben):
  *   boxes.json        je Postfach: id, owner (HMAC), Schlüssel und Push-Adresse versiegelt (ohne Geheimnis des Nodes
  *                     nicht lesbar), gesperrte Kennungen, Ablauf (auf Tage gerundet, 30 Tage nach dem letzten Einrichten)
- *   <id>/<Umschlag-ID>.mbx  ein Umschlag: „MBX1“ | u16 Länge | Kopf (JSON: at, exp, from, wake, slot?) | Umschlag
+ *   <id>/<Umschlag-ID>.mbx  ein Umschlag: „MBX1“ | u16 Länge | Kopf (JSON: at, exp, from, wake, slot?, blob?) | Umschlag
  *                     from = HMAC(Geheimnis, id ‖ label), 8 Byte – nur für die Kontingente je Absender
+ *   blobs/<Blob-ID>.blob  Inhalt einer Sammel-Ablage, einmal für alle Einträge, die ihn nennen (gelöscht mit dem letzten)
  * Beim Start fallen Abgelaufenes, Unbekanntes und halb Geschriebenes weg. Protokolliert wird nichts mit Schlüsseln,
  * Kennungen oder Adressen.
  *
@@ -46,6 +50,17 @@
  * Plätze (`slot`, Fähigkeit `slots` in mbox): Ein Umschlag mit Platz ersetzt beim Ablegen den bisherigen desselben Absenders mit
  * demselben Platz – für Hinweise, von denen nur der neueste zählt („zuletzt online“, die App legt ihn bei jedem Schließen neu
  * ab). So füllen sie das Postfach nicht. Ältere Nodes kennen keine Plätze; die App legt solche Umschläge dort nicht ab.
+ *
+ * Sammel-Ablage (`fan`, docs/plan-sender-keys.md Etappe 1): Geht derselbe Inhalt an viele Geräte (Ankündigung, Gruppenstand),
+ * verschlüsselt die App ihn einmal mit einem Schlüssel nur für diese Nachricht (Blob) und lädt ihn einmal hoch; je Empfänger-Gerät
+ * kommt nur ein kleiner Umschlag mit, darin (Ende-zu-Ende) Schlüssel und Prüfsumme. Der Node legt jeden kleinen Umschlag wie mit
+ * mbox-put in sein Postfach (Token je Eintrag geprüft) und liefert den Blob beim Abholen mit (`blob` in mbox-item). Blob-ID =
+ * SHA-256(Blob)[0..16) – vom Node gerechnet, gleiche Blobs fallen zusammen. Weitere Anfragen mit demselben Blob dürfen statt
+ * der Daten nur `blobId` nennen (fehlt er, heißt es `missing`). Gespeichert wird der Blob einmal; er zählt einmal für das
+ * Kontingent der Adresse und den Gesamtspeicher, für jedes Postfach (und jeden Absender darin) aber mit – das Gerät muss ihn ja
+ * laden. Für die Ratenbremse zählt eine Sammel-Ablage wie eine Ablage je angefangene 32 Einträge. Der Node sieht dabei in
+ * einer Anfrage, in welche Postfächer eine Nachricht geht (nicht, wem sie gehören) – die App nutzt das nur mit eingeschaltetem
+ * Postfach und nur für Geräte, deren Hinweis es erlaubt.
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -60,6 +75,12 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const SLOT = /^[a-z]{1,16}$/;
 const ITEM_FILE = /^([0-9a-f]{32})\.mbx$/;
 const ITEM_MAGIC = Buffer.from('MBX1');
+const BLOB_FILE = /^([0-9a-f]{32})\.blob$/;
+const BLOB_DIR = 'blobs';
+/** Größte Steuernachricht einer Sammel-Ablage (Blob als Base64 samt Einträgen) – relay.js liest Nachrichten bis dahin. */
+const MAX_FAN_MESSAGE = 2 * 1024 * 1024;
+/** Einträge je angefangenem Block zählen für die Ratenbremse wie eine Ablage. */
+const FAN_ITEMS_PER_PUT = 32;
 const TOKEN_LABEL = Buffer.from('MeshUp-mailbox-token/1');
 const ID_LABEL = Buffer.from('MeshUp-id/1');
 /** version(1) | id(16) | tag(16) | ackHash(16) | createdAt(8) | expiresAt(8) | hops(1) – wie Envelope.kt. */
@@ -90,6 +111,9 @@ const DEFAULT_LIMITS = {
   fetchItems: 16, // je Abholung höchstens …
   fetchBytes: 1536 * 1024, // … und so viele Bytes (mindestens ein Umschlag)
   inFlightBytes: 16 * 1024 * 1024, // abgeholt, aber noch nicht an das Netz übergeben – alle zusammen
+  maxBlob: 768 * 1024, // Inhalt einer Sammel-Ablage (wie ein Umschlag)
+  fanItems: 1024, // Einträge je Sammel-Ablage
+  fanEnvelope: 16 * 1024, // ein kleiner Umschlag darin
 };
 
 const sha256 = (...parts) => {
@@ -135,19 +159,30 @@ async function writeAtomicAsync(file, data) {
   const tmp = `${file}.tmp`;
   const handle = await fs.promises.open(tmp, 'w', 0o600);
   try {
-    await handle.writeFile(data);
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(data);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.promises.rename(tmp, file);
+  } catch (e) {
+    // Halb Geschriebenes (Platte voll) nicht liegen lassen – es zählte nirgends mit.
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    throw e;
   }
-  await fs.promises.rename(tmp, file);
 }
 
-/** Kurze Gleitfenster-Grenze je Verbindung (Zeitstempel der letzten Minute). */
-function allow(times, limit, now) {
+/** Kurze Gleitfenster-Grenze je Verbindung (Zeitstempel der letzten Minute); [weight] Plätze auf einmal (Sammel-Ablage). */
+function allow(times, limit, now, weight = 1) {
   while (times.length && now - times[0] >= MINUTE_MS) times.shift();
-  if (times.length >= limit) return Math.max(1, Math.ceil((times[0] + MINUTE_MS - now) / 1000));
-  times.push(now);
+  if (times.length + weight > limit) {
+    // So viele müssen erst aus dem Fenster fallen; mehr als das ganze Fenster: eine Minute.
+    const free = times.length + weight - limit;
+    const at = free <= times.length ? times[free - 1] : now;
+    return Math.max(1, Math.ceil((at + MINUTE_MS - now) / 1000));
+  }
+  for (let i = 0; i < weight; i += 1) times.push(now);
   return 0;
 }
 
@@ -169,6 +204,8 @@ class Mailboxes {
     this.meter = meter;
     /** Abgelegte Bytes je Adresse (IPv6: /64) und Tag – nur im Speicher. */
     this.quota = new DailyQuota(this.limits.bytesPerIpPerDay, now);
+    /** Blobs der Sammel-Ablagen: Blob-ID → {size, refs, data?} (data nur ohne Ordner, Tests). */
+    this.blobs = new Map();
     /** id → Postfach {id, owner, key, push, revoked, expires, items: Map, bytes, senders: Map, wake} */
     this.boxes = new Map();
     this.byOwner = new Map(); // owner (HMAC) → id
@@ -179,14 +216,21 @@ class Mailboxes {
     this.total = 0; // belegte Bytes (Dateien), samt gerade geschriebener
     this.items = 0;
     this.inFlight = 0;
-    this.counts = { stored: 0, duplicate: 0, replaced: 0, rejected: 0, fetched: 0, pickedUp: 0, expired: 0, woken: 0 };
+    this.counts = { stored: 0, duplicate: 0, replaced: 0, rejected: 0, fetched: 0, pickedUp: 0, expired: 0, woken: 0, fanned: 0, fanItems: 0 };
     this.saveTimer = null;
     this.dirty = false;
   }
 
   /** Für Handshake-Nachricht 2 (`mbox`): Grenzen, die die App beim Ablegen braucht. */
   info() {
-    return { v: 1, max: this.limits.maxEnvelope, days: this.limits.days, wake: !!this.waker, slots: true };
+    return {
+      v: 1,
+      max: this.limits.maxEnvelope,
+      days: this.limits.days,
+      wake: !!this.waker,
+      slots: true,
+      fan: { v: 1, items: this.limits.fanItems, blob: this.limits.maxBlob, env: this.limits.fanEnvelope, message: MAX_FAN_MESSAGE },
+    };
   }
 
   /** Für die öffentliche Statistik: nur Gesamtwerte. */
@@ -196,7 +240,7 @@ class Mailboxes {
 
   /** Für den Status (nur localhost): Gesamtwerte und Zähler. */
   stats() {
-    return { boxes: this.boxes.size, items: this.items, bytes: this.total, ...this.counts };
+    return { boxes: this.boxes.size, items: this.items, bytes: this.total, blobs: this.blobs.size, ...this.counts };
   }
 
   // ---------------------------------------------------------------- Kryptografie
@@ -255,6 +299,10 @@ class Mailboxes {
     return path.join(this.dir, id, `${itemId}.mbx`);
   }
 
+  blobFile(blobId) {
+    return path.join(this.dir, BLOB_DIR, `${blobId}.blob`);
+  }
+
   /** Ablauf eines Postfachs: auf das nächste volle Tagesende (UTC) gerundet – verrät nicht, wann genau erneuert wurde. */
   boxExpiry() {
     return Math.ceil((this.now() + BOX_TTL_MS) / DAY_MS) * DAY_MS;
@@ -296,6 +344,19 @@ class Mailboxes {
       }
     }
     let removed = 0;
+    // Blobs der Sammel-Ablagen zuerst – die Einträge zählen danach ihre Verweise; ohne Verweis fallen sie weg.
+    const blobDir = path.join(this.dir, BLOB_DIR);
+    fs.mkdirSync(blobDir, { recursive: true, mode: 0o700 });
+    for (const f of fs.readdirSync(blobDir)) {
+      const m = BLOB_FILE.exec(f);
+      const size = m ? fs.statSync(path.join(blobDir, f)).size : 0;
+      if (!m || size <= 0) {
+        fs.rmSync(path.join(blobDir, f), { force: true });
+        continue;
+      }
+      this.blobs.set(m[1], { size, refs: 0 });
+      this.total += size;
+    }
     for (const entry of fs.readdirSync(this.dir, { withFileTypes: true })) {
       const full = path.join(this.dir, entry.name);
       if (entry.name === 'boxes.json.tmp') fs.rmSync(full, { force: true });
@@ -309,7 +370,7 @@ class Mailboxes {
       for (const f of fs.readdirSync(full)) {
         const m = ITEM_FILE.exec(f);
         const item = m ? this.readHeader(path.join(full, f), m[1], now) : null;
-        if (!item) {
+        if (!item || (item.blob && !this.blobs.has(item.blob))) {
           fs.rmSync(path.join(full, f), { force: true });
           removed += 1;
           continue;
@@ -317,6 +378,7 @@ class Mailboxes {
         this.addItem(box, item);
       }
     }
+    for (const [id, blob] of [...this.blobs]) if (!blob.refs) this.unrefBlob(id, true);
     if (removed) this.log(`Postfach: ${removed} abgelaufene bzw. unvollständige Dateien entfernt`);
     this.persist(true);
   }
@@ -335,7 +397,8 @@ class Mailboxes {
       const h = JSON.parse(json.toString('utf8'));
       if (!(h.exp > now) || !Number.isFinite(h.at) || typeof h.from !== 'string') return null;
       if (size - 6 - len < MIN_ENVELOPE) return null;
-      return { id, at: h.at, exp: h.exp, from: h.from, wake: !!h.wake, slot: typeof h.slot === 'string' && SLOT.test(h.slot) ? h.slot : null, size };
+      const blob = typeof h.blob === 'string' && HEX32.test(h.blob) ? h.blob : null;
+      return { id, at: h.at, exp: h.exp, from: h.from, wake: !!h.wake, slot: typeof h.slot === 'string' && SLOT.test(h.slot) ? h.slot : null, size, blob };
     } catch {
       return null;
     } finally {
@@ -343,33 +406,91 @@ class Mailboxes {
     }
   }
 
-  addItem(box, item) {
+  /** Was ein Eintrag das Postfach kostet: die Datei und – bei einer Sammel-Ablage – der Blob, den der Besitzer mit lädt. */
+  weightOf(item) {
+    return item.size + (item.blob ? this.blobs.get(item.blob)?.size || 0 : 0);
+  }
+
+  /** [global] = auch Gesamtwerte und Blob-Verweise zählen (nicht beim Umziehen eines Postfachs, siehe move). */
+  addItem(box, item, global = true) {
     box.items.set(item.id, item);
     box.lastAt = Math.max(box.lastAt, item.at);
-    box.bytes += item.size;
+    const weight = this.weightOf(item);
+    box.bytes += weight;
     const s = box.senders.get(item.from) || { n: 0, bytes: 0 };
     s.n += 1;
-    s.bytes += item.size;
+    s.bytes += weight;
     box.senders.set(item.from, s);
+    if (!global) return;
     this.total += item.size;
     this.items += 1;
+    if (item.blob) this.blobs.get(item.blob).refs += 1;
   }
 
   dropItem(box, id) {
     const item = box.items.get(id);
     if (!item) return null;
+    const weight = this.weightOf(item);
     box.items.delete(id);
-    box.bytes -= item.size;
+    box.bytes -= weight;
     const s = box.senders.get(item.from);
     if (s) {
       s.n -= 1;
-      s.bytes -= item.size;
+      s.bytes -= weight;
       if (s.n <= 0) box.senders.delete(item.from);
     }
     this.total -= item.size;
     this.items -= 1;
     if (this.dir) fs.promises.rm(this.itemFile(box.id, id), { force: true }).catch(() => {});
+    if (item.blob) this.unrefBlob(item.blob);
     return item;
+  }
+
+  /**
+   * Was für [box] gerade geschrieben wird (noch nicht in items): Anzahl und Gewicht, insgesamt und von Absender [from]. Ohne
+   * das sähen viele gleichzeitige Ablagen alle denselben Stand und kämen zusammen an den Grenzen je Postfach und Absender vorbei.
+   */
+  writingOf(box, from) {
+    const out = { n: 0, bytes: 0, fromN: 0, fromBytes: 0 };
+    if (!box.writing) return out;
+    for (const w of box.writing.values()) {
+      out.n += 1;
+      out.bytes += w.weight;
+      if (w.from === from) {
+        out.fromN += 1;
+        out.fromBytes += w.weight;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Dateien eines nicht übernommenen Umschlags entfernen – auch die halb geschriebene und auch dort, wohin das Postfach
+   * inzwischen umgezogen ist (move benennt den Ordner um, die Datei läge sonst ungezählt im neuen). Liegt dort inzwischen
+   * derselbe Umschlag gültig (noch einmal abgelegt), bleibt er.
+   */
+  discard(box, itemId) {
+    if (!this.dir) return;
+    for (let b = box; b; b = b.movedTo) {
+      const live = this.boxes.get(b.id);
+      if (live?.items.has(itemId) || live?.writing?.has(itemId)) continue;
+      const file = this.itemFile(b.id, itemId);
+      fs.promises.rm(file, { force: true }).catch(() => {});
+      fs.promises.rm(`${file}.tmp`, { force: true }).catch(() => {});
+    }
+  }
+
+  /** Ein Verweis auf einen Blob weniger; beim letzten (bzw. mit [force], ohne Verweis) fällt er weg. */
+  unrefBlob(blobId, force = false) {
+    const blob = this.blobs.get(blobId);
+    if (!blob) return;
+    if (!force) blob.refs -= 1;
+    if (blob.refs > 0) return;
+    // Gerade für eine Sammel-Ablage in Arbeit: die räumt danach selbst auf.
+    if (blob.writing) return;
+    this.blobs.delete(blobId);
+    this.total -= blob.size;
+    if (this.dir) fs.promises.rm(this.blobFile(blobId), { force: true }).catch(() => {});
   }
 
   dropBox(box) {
@@ -449,6 +570,15 @@ class Mailboxes {
           () => client.send({ t: 'mbox-stored', ref, status: 'invalid' }),
         );
         break;
+      case 'mbox-fan':
+        this.fan(client, m).then(
+          (r) => client.send({ t: 'mbox-fanned', ref, ...r }),
+          (e) => {
+            this.log(`Postfach: Sammel-Ablage gescheitert (${e?.code || e?.message})`);
+            client.send({ t: 'mbox-fanned', ref, blob: 'invalid', status: [], wake: [] });
+          },
+        );
+        break;
       default:
         break;
     }
@@ -460,13 +590,13 @@ class Mailboxes {
     for (const [id, c] of this.online) if (c === client) this.online.delete(id);
   }
 
-  rate(client, kind, limit) {
+  rate(client, kind, limit, weight = 1) {
     let r = this.rates.get(client);
     if (!r) {
       r = { put: [], fetch: [] };
       this.rates.set(client, r);
     }
-    return allow(r[kind], limit, this.now());
+    return allow(r[kind], limit, this.now(), weight);
   }
 
   /** Postfach einrichten bzw. erneuern; gehört es schon einem anderen Schlüssel, nicht. */
@@ -511,9 +641,10 @@ class Mailboxes {
         fs.mkdirSync(this.boxDir(to.id), { recursive: true, mode: 0o700 });
       }
     }
-    for (const item of from.items.values()) this.addItem(to, item);
-    this.total -= from.bytes;
-    this.items -= from.items.size;
+    // Gesamtwerte und Blob-Verweise bleiben – nur die Zuordnung zum Postfach wechselt.
+    for (const item of from.items.values()) this.addItem(to, item, false);
+    // Für Ablagen, die gerade noch in das alte Postfach schreiben (discard).
+    from.movedTo = to;
     this.boxes.delete(from.id);
     this.online.delete(from.id);
   }
@@ -546,9 +677,10 @@ class Mailboxes {
     const batch = [];
     let bytes = 0;
     for (let i = start; i < order.length && batch.length < this.limits.fetchItems; i += 1) {
-      if (batch.length && bytes + order[i].size > this.limits.fetchBytes) break;
+      const weight = this.weightOf(order[i]);
+      if (batch.length && bytes + weight > this.limits.fetchBytes) break;
       batch.push(order[i]);
-      bytes += order[i].size;
+      bytes += weight;
     }
     const more = start + batch.length < order.length;
     if (this.inFlight + bytes > this.limits.inFlightBytes) {
@@ -566,8 +698,16 @@ class Mailboxes {
       for (const item of batch) {
         const env = await this.readEnvelope(box, item);
         if (!env) continue;
+        // Sammel-Ablage: der Blob gleich mit – fehlt er, ist der Eintrag nutzlos und fällt weg.
+        const blob = item.blob ? await this.readBlob(item.blob) : null;
+        if (item.blob && !blob) {
+          if (box.items.get(item.id) === item) this.dropItem(box, item.id);
+          continue;
+        }
         outstanding += 1;
-        client.send({ t: 'mbox-item', ref, id: item.id, at: item.at, env: env.toString('base64') }, flushed);
+        const message = { t: 'mbox-item', ref, id: item.id, at: item.at, env: env.toString('base64') };
+        if (blob) message.blob = blob.toString('base64');
+        client.send(message, flushed);
         sent += 1;
       }
     } finally {
@@ -586,6 +726,18 @@ class Mailboxes {
       return raw.subarray(6 + len);
     } catch {
       if (box.items.get(item.id) === item) this.dropItem(box, item.id);
+      return null;
+    }
+  }
+
+  /** Blob einer Sammel-Ablage; null = fehlt (Datei weg). */
+  async readBlob(blobId) {
+    const blob = this.blobs.get(blobId);
+    if (!blob) return null;
+    if (!this.dir) return blob.data || null;
+    try {
+      return await fs.promises.readFile(this.blobFile(blobId));
+    } catch {
       return null;
     }
   }
@@ -647,11 +799,13 @@ class Mailboxes {
     // Was der neue Umschlag ersetzt (derselbe Absender, derselbe Platz), zählt für die Kontingente nicht mehr mit.
     const replaced = slot ? [...box.items.values()].filter((it) => it.from === from && it.slot === slot) : [];
     const freed = replaced.reduce((n, it) => n + it.size, 0);
+    // Was gerade noch geschrieben wird, zählt mit – sonst kämen viele Ablagen auf einmal an den Grenzen vorbei.
+    const busy = this.writingOf(box, from);
     if (
-      box.items.size - replaced.length + (box.writing?.size || 0) >= this.limits.boxItems ||
-      box.bytes - freed + size > this.limits.boxBytes ||
-      sender.n - replaced.length >= this.limits.senderItems ||
-      sender.bytes - freed + size > this.limits.senderBytes ||
+      box.items.size - replaced.length + busy.n >= this.limits.boxItems ||
+      box.bytes - freed + busy.bytes + size > this.limits.boxBytes ||
+      sender.n - replaced.length + busy.fromN >= this.limits.senderItems ||
+      sender.bytes - freed + busy.fromBytes + size > this.limits.senderBytes ||
       this.total - freed + size > this.limits.totalBytes
     ) {
       return reject('full');
@@ -659,8 +813,8 @@ class Mailboxes {
     if (this.quota.available(client.address) < size) return reject('limited', { retryAfter: this.quota.retryAfter(client.address) });
     this.quota.consume(client.address, size);
     const item = { id: parsed.id, at, exp, from, wake: m.wake !== false, slot, size };
-    box.writing = box.writing || new Set();
-    box.writing.add(item.id);
+    box.writing = box.writing || new Map();
+    box.writing.set(item.id, { from, weight: size });
     this.total += size;
     try {
       if (this.dir) {
@@ -673,14 +827,18 @@ class Mailboxes {
       }
     } catch (e) {
       this.log(`Postfach: Umschlag nicht gespeichert (${e.code || e.message})`);
+      box.writing.delete(item.id);
+      this.discard(box, item.id);
+      // Scheiterte es, weil das Postfach inzwischen weg oder umgezogen ist (Ordner fort), heißt das nicht „voll“.
+      if (this.boxes.get(box.id) !== box) return { status: 'gone' };
       return reject('full');
     } finally {
       this.total -= size;
       box.writing.delete(item.id);
     }
-    // Inzwischen gelöscht (Postfach geschlossen)? Dann die Datei wieder weg.
+    // Inzwischen gelöscht (Postfach geschlossen) oder umgezogen (neue Kennung)? Dann die Datei wieder weg.
     if (this.boxes.get(box.id) !== box) {
-      if (this.dir) fs.promises.rm(this.itemFile(box.id, item.id), { force: true }).catch(() => {});
+      this.discard(box, item.id);
       return { status: 'gone' };
     }
     this.addItem(box, item);
@@ -696,6 +854,201 @@ class Mailboxes {
     if (owner && !owner.closed) owner.send({ t: 'mbox-new', count: box.items.size });
     else if (item.wake) this.wakeOwner(box, false);
     return { status: 'stored', wake };
+  }
+
+  /**
+   * Sammel-Ablage: ein Blob (Daten in `blob` oder Verweis `blobId` auf einen schon gespeicherten) und je Empfänger-Gerät ein
+   * kleiner Umschlag mit Postfach, Label und Token – jeder Eintrag geprüft wie mbox-put. Liefert {blob, status, wake, retryAfter?}.
+   */
+  async fan(client, m) {
+    const items = Array.isArray(m.items) ? m.items : null;
+    const fail = (blob, extra = {}) => {
+      this.counts.rejected += 1;
+      return { blob, status: (items || []).map(() => blob), wake: (items || []).map(() => false), ...extra };
+    };
+    if (!items || !items.length || items.length > this.limits.fanItems) return fail('invalid');
+    const limited = this.rate(client, 'put', this.limits.putsPerMinute, Math.ceil(items.length / FAN_ITEMS_PER_PUT));
+    if (limited) return fail('limited', { retryAfter: limited });
+    const now = this.now();
+
+    // Blob: neu (Daten), schon da (gleiche Daten bzw. Verweis) oder fehlt.
+    let blobId;
+    let data = null;
+    if (typeof m.blob === 'string') {
+      if (m.blob.length > Math.ceil(this.limits.maxBlob / 3) * 4 + 4) return fail('too-large');
+      data = Buffer.from(m.blob, 'base64');
+      if (data.length > this.limits.maxBlob) return fail('too-large');
+      if (data.length < 17) return fail('invalid');
+      blobId = sha256(data).subarray(0, 16).toString('hex');
+    } else if (typeof m.blobId === 'string' && HEX32.test(m.blobId)) {
+      blobId = m.blobId;
+      if (!this.blobs.has(blobId)) return fail('missing');
+    } else {
+      return fail('invalid');
+    }
+    const known = this.blobs.get(blobId);
+    const blobSize = known ? known.size : data.length;
+
+    // Einträge prüfen wie mbox-put; der Blob zählt für jedes Postfach (und jeden Absender darin) mit.
+    const status = items.map(() => 'invalid');
+    const wakes = items.map(() => false);
+    const accepted = [];
+    const pending = new Map(); // Postfach → {ids, n, bytes, from: Map(from → {n, bytes})} dieser Anfrage
+    let fileBytes = 0;
+    for (let i = 0; i < items.length; i += 1) {
+      const it = items[i];
+      if (!it || typeof it.id !== 'string' || !HEX32.test(it.id) || typeof it.label !== 'string' || !HEX32.test(it.label) || typeof it.token !== 'string' || !HEX32.test(it.token) || typeof it.env !== 'string') continue;
+      const box = this.boxes.get(it.id);
+      if (!box || box.expires <= now) {
+        status[i] = 'gone';
+        continue;
+      }
+      if (box.revoked.has(it.label) || !crypto.timingSafeEqual(mailboxToken(box.key, Buffer.from(it.label, 'hex')), Buffer.from(it.token, 'hex'))) {
+        status[i] = 'denied';
+        continue;
+      }
+      if (it.env.length > Math.ceil(this.limits.fanEnvelope / 3) * 4 + 4) {
+        status[i] = 'too-large';
+        continue;
+      }
+      const env = Buffer.from(it.env, 'base64');
+      if (env.length > this.limits.fanEnvelope) {
+        status[i] = 'too-large';
+        continue;
+      }
+      const parsed = parseEnvelope(env, now);
+      if (!parsed) continue;
+      wakes[i] = !!(this.waker && box.push);
+      const here = pending.get(box) || { ids: new Set(), n: 0, bytes: 0, from: new Map() };
+      if (box.items.has(parsed.id) || box.writing?.has(parsed.id) || here.ids.has(parsed.id)) {
+        status[i] = 'duplicate';
+        this.counts.duplicate += 1;
+        continue;
+      }
+      const from = this.senderOf(box.id, it.label);
+      const exp = Math.min(parsed.expiresAt, now + this.limits.days * DAY_MS);
+      const at = Math.max(now, box.lastAt + 1);
+      const header = Buffer.from(JSON.stringify({ at, exp, from, wake: it.wake !== false, blob: blobId }));
+      const size = 6 + header.length + env.length;
+      const weight = size + blobSize;
+      const sender = box.senders.get(from) || { n: 0, bytes: 0 };
+      const mine = here.from.get(from) || { n: 0, bytes: 0 };
+      // Auch hier zählt mit, was andere Ablagen gerade noch in dieses Postfach schreiben.
+      const busy = this.writingOf(box, from);
+      if (
+        box.items.size + busy.n + here.n >= this.limits.boxItems ||
+        box.bytes + busy.bytes + here.bytes + weight > this.limits.boxBytes ||
+        sender.n + busy.fromN + mine.n >= this.limits.senderItems ||
+        sender.bytes + busy.fromBytes + mine.bytes + weight > this.limits.senderBytes
+      ) {
+        status[i] = 'full';
+        continue;
+      }
+      box.lastAt = at;
+      here.ids.add(parsed.id);
+      here.n += 1;
+      here.bytes += weight;
+      mine.n += 1;
+      mine.bytes += weight;
+      here.from.set(from, mine);
+      pending.set(box, here);
+      fileBytes += size;
+      accepted.push({ i, box, header, env, item: { id: parsed.id, at, exp, from, wake: it.wake !== false, slot: null, size, blob: blobId } });
+    }
+    if (!accepted.length) {
+      this.counts.rejected += 1;
+      return { blob: known ? 'duplicate' : 'unused', status, wake: wakes };
+    }
+    // Kontingente: der Blob einmal (Adresse, Gesamtspeicher), dazu die kleinen Umschläge.
+    const cost = (known ? 0 : blobSize) + fileBytes;
+    const rejectAll = (s, extra = {}) => {
+      for (const a of accepted) status[a.i] = s;
+      this.counts.rejected += 1;
+      return { blob: s, status, wake: wakes, ...extra };
+    };
+    if (this.total + cost > this.limits.totalBytes) return rejectAll('full');
+    if (this.quota.available(client.address) < cost) return rejectAll('limited', { retryAfter: this.quota.retryAfter(client.address) });
+    this.quota.consume(client.address, cost);
+
+    // Schreiben: erst der Blob (einmal), dann die Einträge. Solange geschrieben wird, fällt der Blob nicht weg.
+    const blob = known || { size: blobSize, refs: 0 };
+    blob.writing = (blob.writing || 0) + 1;
+    if (!known) {
+      this.blobs.set(blobId, blob);
+      this.total += blobSize;
+    }
+    for (const a of accepted) {
+      a.box.writing = a.box.writing || new Map();
+      a.box.writing.set(a.item.id, { from: a.item.from, weight: a.item.size + blobSize });
+    }
+    this.total += fileBytes;
+    const written = [];
+    const failed = [];
+    try {
+      if (!known) {
+        if (this.dir) await writeAtomicAsync(this.blobFile(blobId), data);
+        else blob.data = data;
+      }
+      // In kleinen Gruppen parallel – je Datei atomar wie mbox-put.
+      for (let k = 0; k < accepted.length; k += 16) {
+        const group = accepted.slice(k, k + 16);
+        const results = await Promise.allSettled(
+          group.map(async (a) => {
+            if (this.dir) {
+              const head = Buffer.alloc(6);
+              ITEM_MAGIC.copy(head, 0);
+              head.writeUInt16BE(a.header.length, 4);
+              await writeAtomicAsync(this.itemFile(a.box.id, a.item.id), Buffer.concat([head, a.header, a.env]));
+            } else {
+              a.item.env = a.env;
+            }
+          }),
+        );
+        results.forEach((r, j) => {
+          if (r.status === 'fulfilled') written.push(group[j]);
+          else {
+            status[group[j].i] = 'full';
+            failed.push(group[j]);
+          }
+        });
+      }
+    } catch (e) {
+      this.log(`Postfach: Blob nicht gespeichert (${e.code || e.message})`);
+      written.length = 0;
+      for (const a of accepted) status[a.i] = 'full';
+    } finally {
+      this.total -= fileBytes;
+      for (const a of accepted) a.box.writing.delete(a.item.id);
+      blob.writing -= 1;
+      if (!blob.writing) delete blob.writing;
+    }
+    for (const a of failed) this.discard(a.box, a.item.id);
+    let stored = 0;
+    const touched = new Set();
+    for (const a of written) {
+      // Inzwischen gelöscht (Postfach geschlossen) oder umgezogen (neue Kennung)? Dann die Datei wieder weg.
+      if (this.boxes.get(a.box.id) !== a.box) {
+        this.discard(a.box, a.item.id);
+        status[a.i] = 'gone';
+        continue;
+      }
+      this.addItem(a.box, a.item);
+      status[a.i] = 'stored';
+      stored += 1;
+      touched.add(a.box);
+    }
+    // Kein Eintrag geblieben (und keiner von früher): der Blob ist nutzlos.
+    if (!blob.refs) this.unrefBlob(blobId, true);
+    this.counts.stored += stored;
+    this.counts.fanned += 1;
+    this.counts.fanItems += stored;
+    if (stored) this.meter?.deposited(stored);
+    for (const box of touched) {
+      const owner = this.online.get(box.id);
+      if (owner && !owner.closed) owner.send({ t: 'mbox-new', count: box.items.size });
+      else if ([...box.items.values()].some((it) => it.blob === blobId && it.wake)) this.wakeOwner(box, false);
+    }
+    return { blob: known ? 'duplicate' : 'stored', status, wake: wakes };
   }
 
   // ---------------------------------------------------------------- Wecken und Aufräumen
@@ -747,4 +1100,4 @@ class Mailboxes {
   }
 }
 
-module.exports = { Mailboxes, mailboxToken, parseEnvelope, DEFAULT_LIMITS: { ...DEFAULT_LIMITS } };
+module.exports = { Mailboxes, mailboxToken, parseEnvelope, DEFAULT_LIMITS: { ...DEFAULT_LIMITS }, MAX_FAN_MESSAGE };

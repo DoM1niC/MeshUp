@@ -9,8 +9,9 @@
  *  - **Dauerhafte Nachrichten** (net.state, net.chat, net.ghost, net.event, net.receipt, net.ack, net.backfill …) tragen
  *    eine seq. Sie gehen der Reihe nach an onDurable; erst wenn das durch ist (das Gateway hat sie in seine
  *    Warteschlangen übernommen) und der Stand gespeichert ist, bestätigt ack{upTo} sie. seq ≤ lastSeq ist doppelt.
- *    Scheitert eine, kommt sie nach dem Neuverbinden wieder – außer sie passt nicht ins Format der App (CborError):
- *    Die wird übersprungen, sonst hielte sie den Link für immer an.
+ *    Scheitert eine, kommt sie nach dem Neuverbinden wieder – außer es liegt an ihrem Inhalt (unrecoverable): Sie passt
+ *    nicht ins Format der App (CborError), in keinen Umschlag (ProtocolError) oder trägt ein Feld in einer Form, mit der
+ *    die Verarbeitung nicht rechnet (TypeError, RangeError). Die wird übersprungen, sonst hielte sie den Link für immer an.
  *    Langsames (Medien holen) stößt onPrepare schon beim Eintreffen an – für höchstens LOOKAHEAD Nachrichten voraus;
  *    onDurable bekommt das Ergebnis. So hält ein Abruf (bis 25 s) nicht alle folgenden Ereignisse auf, die Zustellung
  *    bleibt trotzdem in Reihenfolge.
@@ -31,11 +32,12 @@
 const net = require('node:net');
 const { EventEmitter } = require('node:events');
 const cbor = require('../mesh/cbor');
+const { ProtocolError } = require('../mesh/envelope');
 const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 19;
+const MINOR = 30;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -61,11 +63,71 @@ const MINOR = 19;
  * setzt sie in Payload.Message.emojis bzw. Payload.Reaction.emojiImage). played.v1 seit 1.20 („abgespielt“ bei Sprachnachrichten
  * wie das blaue Mikrofon bei WhatsApp: net.receipt mit played und upTo = genau diese Nachricht; net.read mit played aus
  * MeshUp – nur an eine Bridge, die es nennt; gateway.js).
+ * block.v1 seit 1.21 (Kontakte im Netz blockieren: net.cmd block {chatId, block, reportSpam?} → {chatId, blocked}, Stand als
+ * net.chat blocked an Einzelchats; ob ein Netz es kann, sagen networks[].caps.block bzw. blockSpam) und search.v1 seit 1.21
+ * (Nutzer im Netz suchen: net.cmd search_users {network, login?, query} → {results[]} wie bei contacts; Netze mit
+ * networks[].caps.search). Beide Befehle dürfen bis 60 s dauern (bridges.js, COMMAND_TIMEOUTS).
+ * Bridge-Link 1.21: pollresults.v1 (Ergebnisse von Umfragen, deren Stimmen das Netz nicht einzeln liefert – Telegram:
+ * net.cmd poll_results, das Gateway ergänzt je Antwort den Index der Option; gateway.js, translate.pollResults) und
+ * viewonce.v1 (Einmal-Ansicht auch bei Signal und Telegram: NetContent.viewOnce samt viewLimit → Payload.Message.viewOnce,
+ * net.read mit opened aus MeshUp nur an eine Bridge, die es nennt, net.receipt mit opened als net-rr; gateway.js, translate.js).
+ * Bridge-Link 1.22: editmedia.v1 (eine Bearbeitung aus dem Netz ersetzt das Medium – WhatsApp reicht so die HD-Fassung eines
+ * Fotos bzw. Videos nach: NetContent edit mit media und hideEdited → Payload.Edit mit image bzw. file und hideEdited; media an
+ * einer Bearbeitung nimmt das Gateway nur von einer Bridge, die es nennt – gateway.js mediaPlan, translate.js).
+ * Bridge-Link 1.23: community.v1 (WhatsApp-Communities verwalten: net.chat announce, locked, defaultSub, selfAdmin →
+ * Payload.NetChat; net.cmd community_create, community_link, community_unlink, community_groups, community_join,
+ * group_settings, group_info, create_group mit parent, member mit promote/demote – nur an eine Bridge, die es nennt, bis 60 s;
+ * das Bild von group_info lädt das Gateway selbst hoch – bridges.js, gateway.js cmdGroupInfo, docs/communities.md).
+ * Bridge-Link 1.24: viewoncesend.v1 („Einmal ansehen“ aus MeshUp senden: Payload.Message.viewOnce → net.send mit dem Medium und
+ * viewOnce: true, nur an eine Bridge, die es nennt, in Netzen mit caps.viewOnceSend und der Art in caps.viewOnceKinds, nicht in
+ * Chats mit caps.viewOnceSend: false; Echo als Payload.Message.viewOnce – gateway.js netSend, translate.js viewOnceToContent,
+ * docs/viewonce-send.md).
+ * Bridge-Link 1.25: readonly.v1 (Schreibrechte: net.chat readOnly samt sendRole, sendLevel und ownLevel → Payload.NetChat;
+ * die App ersetzt die Eingabeleiste dann durch einen Hinweis – translate.js netChat, docs/netze.md).
+ * Bridge-Link 1.26: communitymembers.v1 (Mitglieder einer Community: net.chat des space mit members und memberCount der
+ * Community, members[].role moderator, net.cmd member mit invite am space und community_invite_link → {link, resettable,
+ * joinRule?} – beides nur an eine Bridge, die es nennt, bis 60 s; caps.communityMembers des Netzes; bridges.js chatFeature,
+ * docs/communities.md).
+ * Bridge-Link 1.27: spaceinvite.v1 (Einladungen in Spaces als Anfrage: net.chat der Einladung mit invite {by, byName, at} →
+ * Payload.NetChat.invite nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES, net.cmd community_invite_accept bzw.
+ * community_invite_decline nur an eine Bridge, die es nennt, bis 60 s; net.chat.gone erledigt sie – gateway.js, translate.js
+ * inviteOf, docs/communities.md).
+ * Bridge-Link 1.28: groupinvite.v1 (Einladungen in Gruppen als Karte: NetContent.groupInvite → Payload.Message.groupInvite samt
+ * Vorschaubild, text bleibt der Rückfall; net.cmd join_invite nur an eine Bridge, die es nennt, bis 60 s; caps.inviteLinks),
+ * viewonceunavailable.v1 (Einmal-Ansicht nur im Netz: notice mit kind view_once_unavailable, unverändert als NetNotice) und
+ * threadreplies.v1 (net.chat threadReplies → Payload.NetChat.threadReplies: in Threads darf man trotz readOnly antworten) –
+ * translate.js groupInviteInfo, netChat, docs/netze.md.
+ * Bridge-Link 1.29 (ohne eigenes Feature): net.cmd member mit kick am space (aus der Community entfernen – nur, wo
+ * caps.communityCmds „remove“ nennt; sonst antwortet die Bridge unsupported) und community_groups mit avatar (Medien-URI des
+ * Bilds einer nicht beigetretenen Gruppe – das Gateway merkt sich die Bridge dazu für NetCommand avatar, gateway.js requestVia;
+ * docs/communities.md „Mitglieder entfernen“, „Bilder nicht beigetretener Gruppen“).
+ * Bridge-Link 1.30 (ohne eigenes Feature): net.cmd member mit moderator bzw. unmoderator (Mitglied zum Moderator machen bzw. ihm
+ * die Rolle nehmen – in Gruppen und am space; braucht wie promote/demote community.v1, bis 60 s, bridges.js
+ * COMMUNITY_MEMBER_ACTIONS). Die App bietet es nur, wo caps.communityCmds beide Namen nennt (Matrix: Machtstufe 50); promote
+ * vergibt bei Matrix seitdem 100 (docs/communities.md „Moderatoren ernennen“).
  */
 const FEATURES = [
   'media.v1', 'backfill.v1', 'login.v1', 'cmd.v1', 'story.style', 'media.request', 'ghost.info', 'cmd.chat', 'status.v1', 'rich.v1', 'presence.v1',
   'status.own', 'favorites.v1', 'preview.v1', 'album.v1', 'call.v1', 'statuspreview.v1', 'cookielogin.v1', 'videonote.v1',
   'mentions.v1', 'member.v1', 'call.v2', 'sticker.v1', 'thread.v1', 'tenant.v1', 'emoji.v1', 'played.v1',
+  // Bridge-Link 1.21: Blockieren und Nutzersuche im Netz.
+  'block.v1', 'search.v1',
+  // Bridge-Link 1.21: Umfrageergebnisse und Einmal-Ansicht.
+  'pollresults.v1', 'viewonce.v1',
+  // Bridge-Link 1.22: neues Medium per Bearbeitung (WhatsApp-HD-Fassung).
+  'editmedia.v1',
+  // Bridge-Link 1.23: WhatsApp-Communities verwalten.
+  'community.v1',
+  // Bridge-Link 1.24: „Einmal ansehen“ senden.
+  'viewoncesend.v1',
+  // Bridge-Link 1.25: Schreibrechte je Chat.
+  'readonly.v1',
+  // Bridge-Link 1.26: Mitglieder einer Community sehen und einladen.
+  'communitymembers.v1',
+  // Bridge-Link 1.27: Einladungen in Spaces als Anfrage.
+  'spaceinvite.v1',
+  // Bridge-Link 1.28: Einladungen in Gruppen als Karte, Einmal-Ansicht nur im Netz, Kommentare in Ankündigungsgruppen.
+  'groupinvite.v1', 'viewonceunavailable.v1', 'threadreplies.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);
@@ -86,6 +148,15 @@ const ACK_DELAY_MS = 50;
  * aber noch nicht zugestellt. Begrenzt die gleichzeitigen Abrufe bei der Bridge und den Speicher für fertige Inline-Medien.
  */
 const LOOKAHEAD = 6;
+
+/**
+ * Liegt ein Fehler beim Verarbeiten am Inhalt der Nachricht selbst? Dann gelänge es auch beim nächsten Mal nicht:
+ * Pflichtfeld fehlt bzw. falscher Typ (CborError), zu groß für einen Umschlag (ProtocolError), ein Feld in unerwarteter
+ * Form – null in einer Liste, Zahl statt Text (TypeError, RangeError). Alles andere (Platte, Netz) kann vorübergehen.
+ */
+function unrecoverable(err) {
+  return err instanceof cbor.CborError || err instanceof ProtocolError || err instanceof TypeError || err instanceof RangeError;
+}
 
 class LinkError extends Error {
   constructor(error) {
@@ -343,9 +414,10 @@ class BridgeLink extends EventEmitter {
       try {
         await this.onDurable(job.msg, early);
       } catch (err) {
-        // Passt der Inhalt nicht ins Format der App (Pflichtfeld fehlt), gelänge es auch beim nächsten Mal nicht – die
-        // Nachricht hielte sonst alles danach für immer auf (Neuverbinden im Sekundentakt). Überspringen und melden.
-        if (!(err instanceof cbor.CborError)) throw err;
+        // Liegt es am Inhalt (Pflichtfeld fehlt, Feld in unerwarteter Form, zu groß für einen Umschlag), gelänge es auch
+        // beim nächsten Mal nicht – die Nachricht hielte sonst alles danach für immer auf (Neuverbinden im Sekundentakt).
+        // Überspringen und melden.
+        if (!unrecoverable(err)) throw err;
         this.log(`${this.tag}: ${job.msg.t} (seq ${job.seq}) übersprungen: ${err.message}`);
       }
       this.state.lastSeq = job.seq;

@@ -9,7 +9,7 @@
  *                     [--ws-port 47483] [--ws-host 127.0.0.1] [--ws-origins https://meshup.3xd.eu,http://localhost]
  *                     [--wake-hosts push-gateway.messenger.3dns.eu,ntfy.sh] [--fcm-hosts mesh-node1.3xd.eu]
  *                     [--stats-port 47484] [--stats-host 127.0.0.1] [--trusted-proxies 10.0.0.1,2002:dc3::1]
- *                     [--exempt-addresses 127.0.0.1,10.0.0.8]
+ *                     [--exempt-addresses 127.0.0.1,10.0.0.8] [--proxy socks5://127.0.0.1:9050]
  *                     [--mailbox off|on] [--mailbox-days 7] [--mailbox-mb 200] [--mailbox-box-mb 20] [--mailbox-box-items 300]
  *                     [--mailbox-sender-mb 8] [--mailbox-sender-items 100] [--mailbox-envelope-kb 768] [--mailbox-boxes 10000]
  *                     [--apns-port 47485] [--apns-host 127.0.0.1] [--apns-hosts mesh-node1.3xd.eu] [--apns-key <p8>]
@@ -48,6 +48,10 @@
  * gerade nicht erreichbare Empfänger ab, die sie beim nächsten Verbinden abholen; gespeichert unter data/mailbox, höchstens
  * --mailbox-days Tage und --mailbox-mb MB insgesamt. Standard aus: Wer den Node betreibt, entscheidet, ob er Nachrichten
  * (verschlüsselt) aufbewahrt – das gehört dann in seine Datenschutzerklärung, und der Platz muss da sein.
+ *
+ * Mit --proxy (bzw. MESHUP_RELAY_PROXY oder MESHUP_PROXY) gehen die Verbindungen, die der Node selbst aufbaut – Weckrufe an
+ * Push-Server und FCM bei Google –, über einen Proxy (socks5://[user:pass@]host:port oder http://…, proxy.js), ohne
+ * Rückfall auf direkt. Eingehende Verbindungen (Geräte, WebSocket, Caddy) betrifft das nicht.
  */
 const fs = require('node:fs');
 const http = require('node:http');
@@ -60,6 +64,7 @@ const { ApnsGateway, DEFAULT_TOPIC: APNS_TOPIC } = require('./apns');
 const { WakeProxy } = require('./wake');
 const { DEFAULT_ORIGINS } = require('./ws');
 const { NodeStats, StatsServer } = require('./stats');
+const { parseProxy, proxyFetch, proxyUrl } = require('./proxy');
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -147,14 +152,20 @@ if (process.argv.includes('--gateway')) {
     maxBoxes: Math.round(number('mailbox-boxes', 10000)),
   };
 
+  // Ausgehendes HTTP (Weckrufe an Push-Server, FCM bei Google) über einen Proxy: --proxy bzw. MESHUP_RELAY_PROXY oder
+  // MESHUP_PROXY (proxy.js). Ohne Rückfall auf direkt; eine falsche Angabe beendet den Start.
+  const proxy = parseProxy(arg('proxy', process.env.MESHUP_PROXY ?? null));
+  const outbound = proxy ? proxyFetch(proxy) : undefined;
+  if (proxy) console.log(`Ausgehendes HTTP (Weckrufe, FCM) über den Proxy ${proxyUrl(proxy)}`);
+
   // FCM zuerst: Weckrufe im Auftrag von Browsern gehen an die eigenen FCM-Adressen direkt (wake.js).
   const fcmPort = Number(arg('fcm-port', 0));
   // Caddy auf einem anderen Rechner (etwa dem Router): dessen X-Real-IP gilt für Weckrufe und WebSocket wie die von localhost.
   const trustedProxies = list('trusted-proxies');
   // Bridge-Gateway mit Mandanten (alle Instanzen von einer Adresse): ohne Grenzen je Adresse.
   const exemptAddresses = list('exempt-addresses');
-  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies, exemptAddresses }) : null;
-  // APNs für MeshUp auf dem iPhone: .p8-Schlüssel, Team-ID und Key-ID aus dem Apple-Entwicklerkonto (Kommandozeile bzw. Umgebung).
+  const fcm = fcmPort ? new FcmGateway({ credentialsFile: fcmCredentials(dataDir), log: (m) => console.log(m), trustedProxies, exemptAddresses, fetch: outbound }) : null;
+  // APNs für MeshUp auf dem iPhone (HTTP/2 direkt zu Apple, nicht über --proxy): .p8-Schlüssel, Team-ID und Key-ID aus dem Apple-Entwicklerkonto (Kommandozeile bzw. Umgebung).
   const apnsPort = Number(arg('apns-port', 0));
   const apns = apnsPort
     ? new ApnsGateway({
@@ -168,7 +179,7 @@ if (process.argv.includes('--gateway')) {
         exemptAddresses,
       })
     : null;
-  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns });
+  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns, fetch: outbound });
 
   // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
   const statsPort = Number(arg('stats-port', 0));
@@ -258,6 +269,7 @@ if (process.argv.includes('--gateway')) {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ name, ...relay.stats(), ...(fcm ? { fcm: fcm.stats() } : {}), ...(apns ? { apns: apns.stats() } : {}) }));
       })
+      .on('error', (e) => console.error(`Status-Listener: ${e.code || e.message}`))
       .listen(statusPort, '127.0.0.1');
   }
   const stop = () => {

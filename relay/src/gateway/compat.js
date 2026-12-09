@@ -156,6 +156,8 @@ class Compat {
     const wake = !ev.fromMe;
     switch (c.type) {
       case 'edit': {
+        // Nachgereicht (editmedia.v1, etwa die HD-Fassung eines Fotos) zu einer Nachricht, die hier nie ankam: nichts zu zeigen.
+        if (c.hideEdited && !this.data.events[c.id]) return;
         if (this.data.events[c.id]) {
           this.deliverCompat({ $type: 'edit', id: c.id, text: this.line(ev, chat, c.text ?? ''), editedAt: c.editedAt || ev.at }, { wake: false });
         } else {

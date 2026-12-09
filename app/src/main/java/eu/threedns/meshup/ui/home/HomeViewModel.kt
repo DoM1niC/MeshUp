@@ -23,9 +23,13 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     /** Geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – dieselbe Abfrage wie Widgets und Computer. */
     val chats: StateFlow<List<ChatListRow>> = stateOf(c.repository.sharedChatList, emptyList())
+
+    /** Hat die Datenbank schon geantwortet? Vorher zeigen die Reiter den Ladeindikator statt „noch keine …“. */
+    val chatsLoaded: StateFlow<Boolean> = stateOf(c.repository.sharedChatList.map { true }, false)
     val contacts: StateFlow<Map<String, ContactEntity>> =
         stateOf(c.repository.allContacts().map { list -> list.associateBy { it.key } }, emptyMap())
     val calls = stateOf(c.db.calls().observeAll(), emptyList())
+    val callsLoaded: StateFlow<Boolean> = stateOf(c.db.calls().observeAll().map { true }, false)
     val peers: StateFlow<List<ConnectedPeer>> = c.engine.peers
     val typing = c.engine.typing
 
@@ -79,6 +83,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
 
     fun setFavorite(ids: Collection<String>, favorite: Boolean) = viewModelScope.launch {
         ids.forEach { c.repository.setFavorite(it, favorite) }
+    }
+
+    /** Archivieren bzw. zurückholen (ChatRepository.setArchived). */
+    fun setArchived(ids: Collection<String>, archived: Boolean) = viewModelScope.launch {
+        ids.forEach { c.repository.setArchived(it, archived) }
     }
 
     fun delete(ids: Collection<String>) = viewModelScope.launch {

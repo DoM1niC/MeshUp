@@ -52,7 +52,11 @@ data class PairTimeouts(
 
 /** Gemeinsames beider Seiten: Ereignisse sammeln, auf eine Nachricht warten, abbrechen. */
 abstract class PairingSession(protected val timeouts: PairTimeouts) {
-    protected val events = Channel<PairEvent>(Channel.UNLIMITED)
+    /** Wartende Nachrichten und Datenstücke (ohne [PairEvent.Down]) – begrenzt auf [MAX_QUEUED]. */
+    private val queued = java.util.concurrent.atomic.AtomicInteger()
+
+    // Unbegrenzt nur für [PairEvent.Down] (Abbruch geht nie verloren); alles andere begrenzt [deliver] auf [MAX_QUEUED].
+    protected val events = Channel<PairEvent>(Channel.UNLIMITED, onUndeliveredElement = { if (it !is PairEvent.Down) queued.decrementAndGet() })
 
     @Volatile
     private var cancelled = false
@@ -63,10 +67,29 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
     /** Von außen beendet ([cancel]). */
     protected val isCancelled: Boolean get() = cancelled
 
-    /** Von der Verbindung (Netzwerk-Thread): blockiert nie. */
+    /**
+     * Von der Verbindung (Netzwerk-Thread): blockiert nie. Nur, was zu diesem Ablauf gehört ([expects]), und nie mehr als
+     * [MAX_QUEUED] auf einmal: Solange niemand liest (Rückfrage, Datei wird gebaut), füllte sonst jedes verbundene Gerät den
+     * Speicher. Was darüber hinausgeht, fällt weg – beim Übertragen fordert die Gegenseite es neu an (Lücke).
+     */
     fun deliver(event: PairEvent) {
+        if (event is PairEvent.Down) {
+            events.trySend(event)
+            return
+        }
+        if (!expects(event)) return
+        if (queued.incrementAndGet() > MAX_QUEUED) {
+            queued.decrementAndGet()
+            return
+        }
         events.trySend(event)
     }
+
+    /** Gehört [event] (Nachricht oder Datenstück) zu diesem Ablauf? Sonst wird es gar nicht erst eingereiht. */
+    protected open fun expects(event: PairEvent): Boolean = true
+
+    /** Nächstes Ereignis aus der Warteschlange. */
+    protected suspend fun nextEvent(): PairEvent = events.receive().also { if (it !is PairEvent.Down) queued.decrementAndGet() }
 
     /**
      * Von der Oberfläche: Kopplung beenden, die Gegenseite bekommt CANCEL. [keep] = nur unterbrechen
@@ -94,7 +117,7 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
         while (true) {
             val left = (deadline - System.nanoTime()) / 1_000_000
             if (left <= 0) throw PairFailure(PairProtocol.Reason.TIMEOUT)
-            val event = withTimeoutOrNull(left) { events.receive() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
+            val event = withTimeoutOrNull(left) { nextEvent() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
             checkDown(event, peer)
             intercept(event)
             if (event !is PairEvent.Message || event.peer != peer) continue
@@ -157,7 +180,7 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
                 if (!link.sendData(sent, buffer, n)) throw PairFailure(PairProtocol.Reason.DISCONNECTED)
                 sent += n
             }
-            val event = withTimeoutOrNull(timeouts.resend) { events.receive() }
+            val event = withTimeoutOrNull(timeouts.resend) { nextEvent() }
             if (event == null) {
                 if ((System.nanoTime() - lastProgress) / 1_000_000 > timeouts.stall) throw PairFailure(PairProtocol.Reason.TIMEOUT)
                 sent = acked
@@ -198,7 +221,7 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
         while (!link.direct) {
             val left = (deadline - System.nanoTime()) / 1_000_000
             if (left <= 0) throw PairFailure(PairProtocol.Reason.RELAY_ONLY)
-            val event = withTimeoutOrNull(minOf(left, DIRECT_POLL_MS)) { events.receive() } ?: continue
+            val event = withTimeoutOrNull(minOf(left, DIRECT_POLL_MS)) { nextEvent() } ?: continue
             checkDown(event, peer)
             if (event is PairEvent.Message && event.peer == peer && event.message.t == PairProtocol.Type.CANCEL) {
                 throw PairFailure(event.message.reason, fromPeer = true)
@@ -221,7 +244,7 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
         var gapReported = -1L
         onProgress(at, size)
         while (at < size) {
-            val event = withTimeoutOrNull(timeouts.stall) { events.receive() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
+            val event = withTimeoutOrNull(timeouts.stall) { nextEvent() } ?: throw PairFailure(PairProtocol.Reason.TIMEOUT)
             checkDown(event, peer)
             intercept(event)
             if (event.peer != peer) continue
@@ -278,6 +301,9 @@ abstract class PairingSession(protected val timeouts: PairTimeouts) {
 
     private companion object {
         const val CANCEL_PEER = ""
+
+        /** Übertragen wird im Fenster von [PairProtocol.WINDOW] Stücken – das hier ist reichlich darüber (höchstens rund 8 MB). */
+        const val MAX_QUEUED = 256
         const val DIRECT_POLL_MS = 500L
     }
 }
@@ -362,6 +388,9 @@ class PairingPrimary(
     private val _state = MutableStateFlow<State>(State.Authenticating)
     val state: StateFlow<State> = _state.asStateFlow()
     private val peer = code.deviceKey
+
+    /** Nur vom neuen Gerät aus dem Code – andere Verbundene haben mit dieser Kopplung nichts zu tun. */
+    override fun expects(event: PairEvent): Boolean = event.peer == peer
 
     /** Läuft die ganze Kopplung; Ergebnis steht dann auch in [state]. */
     suspend fun run(): State {
@@ -534,6 +563,13 @@ class PairingSecondary(
     var peer: String? = null
         private set
 
+    /**
+     * Vor dem HELLO kennt das neue Gerät sein Gegenüber noch nicht: bis dahin nur HELLO (von jedem – geprüft wird es mit dem
+     * Geheimnis), danach alles vom Hauptgerät; ein HELLO zählt weiter (neuer Anlauf, [intercept]).
+     */
+    override fun expects(event: PairEvent): Boolean =
+        event.peer == peer || (event is PairEvent.Message && event.message.t == PairProtocol.Type.HELLO)
+
     private data class Hello(val peer: String, val account: String, val accountName: String)
 
     /** Ein neues gültiges HELLO mitten in einem Versuch: Das Hauptgerät hat neu angesetzt. */
@@ -639,7 +675,7 @@ class PairingSecondary(
     /** Wartet auf ein gültiges HELLO; ungültige werden still übergangen. */
     private suspend fun awaitHello(): Hello {
         while (true) {
-            val event = events.receive()
+            val event = nextEvent()
             checkDown(event, peer = "-")
             if (event is PairEvent.Message) validHello(event)?.let { return it }
         }

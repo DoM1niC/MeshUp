@@ -115,4 +115,32 @@ class LinkTimingTest {
         assertTrue(0.toString(16).padStart(64, '0') !in kept)
         assertTrue((DoneSyncMarks.MAX_PEERS + 9).toString(16).padStart(64, '0') in kept)
     }
+
+    @Test
+    fun aLargeFrameOnItsWayOutPostponesTheClose() {
+        // Nie ein Stück gesendet: nichts schiebt auf.
+        assertEquals(false, LinkTiming.writing(t0, lastChunkSent = 0))
+        // Eben ging ein Stück hinaus: Das PING wartet noch dahinter.
+        assertEquals(true, LinkTiming.writing(t0 + 1_000, lastChunkSent = t0))
+        // Das Schreiben stockt seit der Antwortfrist (Sendepuffer voll, Gegenseite tot): nicht länger warten.
+        assertEquals(false, LinkTiming.writing(t0 + LinkTiming.REPLY_MS, lastChunkSent = t0))
+    }
+
+    @Test
+    fun inboundHandshakesAreLimitedInTotalAndPerAddress() {
+        val gate = HandshakeGate(max = 3, maxPerHost = 2)
+        assertTrue(gate.enter("10.0.0.1"))
+        assertTrue(gate.enter("10.0.0.1"))
+        assertEquals("dritte von derselben Adresse", false, gate.enter("10.0.0.1"))
+        // Ohne Adresse (Bluetooth, Tunnel über den Mesh-Node) zählt nur die Gesamtzahl.
+        assertTrue(gate.enter(null))
+        assertEquals("insgesamt voll", false, gate.enter("10.0.0.2"))
+        assertEquals(false, gate.enter(null))
+        // Ein abgewiesener Versuch belegt nichts: Nach einem Ende ist genau ein Platz frei.
+        gate.leave("10.0.0.1")
+        assertTrue(gate.enter("10.0.0.2"))
+        assertEquals(false, gate.enter("10.0.0.1"))
+        gate.leave(null)
+        assertTrue(gate.enter("10.0.0.1"))
+    }
 }

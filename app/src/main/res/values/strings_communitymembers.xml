@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Members of a community: view and invite (docs/communities.md "Mitglieder sehen und einladen", Bridge-Link 1.26). -->
+<resources>
+    <plurals name="community_members_count">
+        <item quantity="one">%1$d member</item>
+        <item quantity="other">%1$d members</item>
+    </plurals>
+    <string name="community_members">Members</string>
+    <string name="community_members_all">View all</string>
+    <string name="community_members_search">Search members</string>
+    <string name="community_members_none">No members known yet</string>
+    <string name="community_members_partial">%1$s only lists some of the members here – the bridge needs an update.</string>
+    <string name="community_member_admin">Admin</string>
+    <string name="community_member_moderator">Moderator</string>
+    <string name="community_member_invited">Invited</string>
+    <string name="community_member_anonymous">Anonymous member</string>
+    <string name="community_member_chat_failed">Couldn’t open a chat with %1$s</string>
+    <string name="community_invite_section">Invite members</string>
+    <string name="community_invite_contacts">Add contacts</string>
+    <string name="community_invite_contacts_sub">They get an invitation they can accept or decline</string>
+    <string name="community_invite_contacts_net_sub">From your %1$s contacts</string>
+    <string name="community_invite_link">Invite link</string>
+    <string name="community_invite_link_sub">Share a link or QR code</string>
+    <string name="community_invite_link_text">Anyone with this link can join the community.</string>
+    <string name="community_invite_link_invite_only">Only people who have been invited can join via this link.</string>
+    <string name="community_invite_link_failed">Invite link not available: %1$s</string>
+    <string name="community_invite_link_copied">Invite link copied</string>
+    <string name="community_invite_admins_only">Only admins of the community can invite members.</string>
+</resources>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Proxy (net.NetProxy, Settings → Connections → Proxy): English (default). German in values-de. -->
+<resources>
+    <string name="proxy_title">Proxy</string>
+    <string name="desktop_error_proxy_local_only">With a proxy, the computer only connects on the same network or via the mesh node</string>
+    <string name="proxy_row_off">Off – connections go straight to the internet</string>
+    <string name="proxy_row_on">On · %1$s</string>
+    <string name="proxy_use">Use proxy</string>
+    <string name="proxy_use_on">Everything to the internet goes through %1$s</string>
+    <string name="proxy_use_off">Connections go straight to the internet</string>
+    <string name="proxy_use_missing">Enter a proxy server first</string>
+    <string name="proxy_status">Mesh node</string>
+    <string name="proxy_status_connecting">Connecting through the proxy …</string>
+    <string name="proxy_server_group">Proxy server</string>
+    <string name="proxy_server">Server</string>
+    <string name="proxy_server_none">Not set</string>
+    <string name="proxy_auth">Login</string>
+    <string name="proxy_auth_none">No login</string>
+    <string name="proxy_auth_user">As %1$s</string>
+    <string name="proxy_test">Test connection</string>
+    <string name="proxy_test_summary">Through the proxy to the mesh node %1$s</string>
+    <string name="proxy_test_running">Checking …</string>
+    <string name="proxy_test_ok">Works: the proxy reaches %1$s (%2$d ms)</string>
+    <string name="proxy_test_unreachable">Proxy not reachable – check server and port</string>
+    <string name="proxy_test_auth_required">The proxy requires a login</string>
+    <string name="proxy_test_auth_failed">User name or password rejected</string>
+    <string name="proxy_test_target">The proxy can\'t get through to the node: %1$s</string>
+    <string name="proxy_test_protocol">Unexpected answer – is the type right (SOCKS5 or HTTP)?</string>
+    <string name="proxy_remove">Remove proxy</string>
+    <string name="proxy_remove_summary">Delete server and login</string>
+    <string name="proxy_type_socks">SOCKS5</string>
+    <string name="proxy_type_http">HTTP</string>
+    <string name="proxy_host">Server</string>
+    <string name="proxy_host_hint">Name or IP address – or paste a link like socks5://…</string>
+    <string name="proxy_port">Port</string>
+    <string name="proxy_user">User name (optional)</string>
+    <string name="proxy_password">Password (optional)</string>
+    <string name="proxy_password_show">Show password</string>
+    <string name="proxy_password_hide">Hide password</string>
+    <string name="proxy_save">Save</string>
+    <string name="proxy_credential_invalid">At most 255 bytes, no control characters</string>
+    <string name="proxy_scope_group">What goes through the proxy</string>
+    <string name="proxy_scope_via">Through the proxy: mesh nodes (including your contacts\' nodes), networks like WhatsApp including the sign-in page, link previews, maps, app updates and wake-ups sent to contacts. The proxy resolves names – .onion addresses work over Tor.</string>
+    <string name="proxy_scope_direct">Wi-Fi, Bluetooth, computers on the same network and nodes with a local address stay direct. If the proxy can\'t be reached, none of this bypasses it to the internet.</string>
+    <string name="proxy_scope_outside">Not through this proxy: push via the ntfy app or Google, and links that open in the browser.</string>
+    <string name="proxy_tor_hint">Tor with Orbot: SOCKS5, server 127.0.0.1, port 9050.</string>
+    <string name="proxy_webview_unsupported">This device\'s WebView can\'t use a proxy. While the proxy is on, signing in here only works by hand (cookies).</string>
+    <string name="proxy_webview_socks_auth">The sign-in page only supports SOCKS5 without a password. Use an HTTP proxy or a SOCKS5 proxy without login – or sign in by hand (cookies).</string>
+    <string name="proxy_webview_failed">Couldn\'t set up the proxy for the sign-in page.</string>
+    <string name="mesh_relay_proxy_failed">Proxy not reachable</string>
+</resources>

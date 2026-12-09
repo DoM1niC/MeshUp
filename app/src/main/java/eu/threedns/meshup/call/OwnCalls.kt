@@ -75,6 +75,13 @@ object OwnCalls {
         merge(local, call) ?: local?.takeIf { sameCall(it, call) } ?: call
 
     /**
+     * Zählt der Eintrag des Anrufs im Chat als ungelesen? Nur ein verpasster eingehender – er soll wie eine ungelesene
+     * Nachricht am Chat stehen, bis jemand den Chat öffnet. Geführte, abgelehnte (das war eine Entscheidung) und eigene
+     * Anrufe nie.
+     */
+    fun unread(call: CallEntity): Boolean = !call.outgoing && call.status == CallStatus.MISSED
+
+    /**
      * Stand vorher [before] als verpasst in der Liste und jetzt nicht mehr ([after], etwa auf einem anderen eigenen Gerät
      * beigetreten)? Dann muss „Verpasster Anruf“ weg.
      */

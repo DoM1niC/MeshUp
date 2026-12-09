@@ -189,7 +189,8 @@ fun WallpaperSection(settings: AppSettings, scope: CoroutineScope) {
     val s = container.settings
     val picker = rememberImagePicker { _, bitmap ->
         scope.launch {
-            val path = withContext(Dispatchers.IO) { container.media.saveWallpaper(bitmap) }
+            // Schreiben kann scheitern (Speicher voll) – kein Absturz; der bisherige Hintergrund ist dann schon gelöscht: Standard.
+            val path = withContext(Dispatchers.IO) { runCatching { container.media.saveWallpaper(bitmap) }.getOrNull() }
             s.setWallpaper(path)
         }
     }

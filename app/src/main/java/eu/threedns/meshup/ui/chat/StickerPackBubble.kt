@@ -76,7 +76,7 @@ internal fun StickerPackContent(row: MessageRow, file: FileStatus?, actions: Bub
         if (busy || added) return@add
         if (!ready) {
             pending = true
-            m.fileId?.let { id -> scope.launch { runCatching { container.transfers.startDownload(id) } } }
+            scope.launch { runCatching { container.transfers.startDownload(m.fileId) } }
             return@add
         }
         busy = true
@@ -94,7 +94,7 @@ internal fun StickerPackContent(row: MessageRow, file: FileStatus?, actions: Bub
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 8.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

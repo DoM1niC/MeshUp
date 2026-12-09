@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom lists in the chat list (data.ChatLists) – chips like WhatsApp's "New list", only in MeshUp. -->
+<resources>
+    <string name="chatlists_new">New list</string>
+    <string name="chatlists_create_title">Create new list</string>
+    <string name="chatlists_edit_title">Edit list</string>
+    <string name="chatlists_name">List name</string>
+    <string name="chatlists_emoji">Choose emoji</string>
+    <string name="chatlists_emoji_remove">Remove emoji</string>
+    <string name="chatlists_color">Color</string>
+    <string name="chatlists_color_green">Green</string>
+    <string name="chatlists_color_teal">Teal</string>
+    <string name="chatlists_color_blue">Blue</string>
+    <string name="chatlists_color_indigo">Indigo</string>
+    <string name="chatlists_color_purple">Purple</string>
+    <string name="chatlists_color_pink">Pink</string>
+    <string name="chatlists_color_red">Red</string>
+    <string name="chatlists_color_orange">Orange</string>
+    <string name="chatlists_color_amber">Amber</string>
+    <string name="chatlists_color_brown">Brown</string>
+    <string name="chatlists_suggestions">Suggestions</string>
+    <string name="chatlists_sugg_family">Family</string>
+    <string name="chatlists_sugg_friends">Friends</string>
+    <string name="chatlists_sugg_work">Work</string>
+    <string name="chatlists_sugg_important">Important</string>
+    <string name="chatlists_sugg_later">Read later</string>
+    <string name="chatlists_sugg_club">Club</string>
+    <string name="chatlists_sugg_neighbors">Neighbors</string>
+    <string name="chatlists_sugg_school">School</string>
+    <string name="chatlists_included">Included</string>
+    <string name="chatlists_add_chats">Add people or groups</string>
+    <string name="chatlists_remove_chat">Remove %1$s</string>
+    <string name="chatlists_create">Create list</string>
+    <string name="chatlists_save">Save</string>
+    <string name="chatlists_delete">Delete list</string>
+    <string name="chatlists_delete_title">Delete “%1$s”?</string>
+    <string name="chatlists_delete_text">The chats stay – only the list goes, on all your phones and computers.</string>
+    <string name="chatlists_deleted">List deleted</string>
+    <string name="chatlists_cancel">Cancel</string>
+    <string name="chatlists_hint">Lists only exist in MeshUp – on all your phones and computers, never in other networks.</string>
+    <string name="chatlists_add_to_list">Add to list</string>
+    <string name="chatlists_no_lists">No lists yet</string>
+    <string name="chatlists_pick_search">Search chats</string>
+    <string name="chatlists_pick_done">Done</string>
+    <plurals name="chatlists_pick_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <string name="chatlists_pick_none">No chats found</string>
+    <string name="chatlists_kind_group">Group</string>
+    <string name="chatlists_kind_broadcast">Broadcast list</string>
+    <string name="chatlists_kind_net">via %1$s</string>
+    <string name="chatlists_kind_net_group">Group via %1$s</string>
+    <string name="chatlists_empty">No chats in this list yet</string>
+    <string name="chatlists_added">Added to “%1$s”</string>
+    <string name="chatlists_removed">Removed from “%1$s”</string>
+    <string name="desktop_error_list_not_found">This list no longer exists</string>
+    <string name="chatlists_order">Reorder lists</string>
+    <string name="chatlists_order_hint">Drag a filter, network or list by its handle to where you want it; the eye hides Unread, Favorites, Groups or a network. For a network only the chip goes away – its chats stay under “All”. “All” always comes first. Order and hidden filters apply on all your phones and on your computer.</string>
+    <string name="chatlists_order_handle">Move %1$s</string>
+    <string name="chatlists_order_up">Move up</string>
+    <string name="chatlists_order_down">Move down</string>
+    <string name="chatlists_order_preset">Preset</string>
+    <string name="chatlists_order_hidden">Hidden</string>
+    <string name="chatlists_order_show">Show “%1$s”</string>
+    <string name="chatlists_hide">Hide</string>
+    <string name="chatlists_order_network">Network</string>
+    <string name="chatlists_order_net_hidden">Hidden – chats stay in “All”</string>
+    <string name="chatlists_hidden_done">“%1$s” hidden</string>
+    <string name="chatlists_hidden_net_done">“%1$s” hidden – its chats stay under “All”</string>
+    <string name="chatlists_chip_menu">Options</string>
+    <plurals name="chatlists_order_count">
+        <item quantity="one">%d chat</item>
+        <item quantity="other">%d chats</item>
+    </plurals>
+    <plurals name="chatlists_order_net_count">
+        <item quantity="one">Network · %d chat</item>
+        <item quantity="other">Network · %d chats</item>
+    </plurals>
+</resources>

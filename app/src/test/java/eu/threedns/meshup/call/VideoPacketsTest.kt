@@ -201,6 +201,21 @@ class VideoPacketsTest {
         assertFalse(VideoPackets.isNewer(last, 0))
     }
 
+    /** Erneut beigetreten: Der Absender zählt wieder ab 0 – ohne [VideoReassembler.restart] fiele alles als „älter“ weg. */
+    @Test
+    fun restartAcceptsSequenceFromZeroAgain() {
+        assertNotNull(feed(VideoPackets.split(frame(500, keyframe = true))))
+        assertNotNull(feed(VideoPackets.split(frame(501))))
+        // Ohne Neubeginn: Nummern unter dem alten Stand gelten als schon gezeigt.
+        assertNull(feed(VideoPackets.split(frame(0, keyframe = true))))
+        reassembler.restart()
+        // Erst mit einem Schlüsselbild weiter, ohne dass gleich eines angefordert wird.
+        assertFalse(reassembler.takeKeyframeRequest())
+        assertNull(feed(VideoPackets.split(frame(1))))
+        assertEquals(2L, feed(VideoPackets.split(frame(2, keyframe = true)))!!.seq)
+        assertEquals(3L, feed(VideoPackets.split(frame(3)))!!.seq)
+    }
+
     @Test
     fun resetWaitsForKeyframeWithoutAsking() {
         assertNotNull(feed(VideoPackets.split(frame(0, keyframe = true))))

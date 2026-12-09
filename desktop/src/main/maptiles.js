@@ -74,6 +74,12 @@ class TileCache {
     }
   }
 
+  /** Alle Kacheln löschen (abgemeldet, anderes Handy): Welche hier liegen, verrät, wo das bisherige Konto hingesehen hat. */
+  async clear() {
+    this.pending.clear();
+    await fsp.rm(this.dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+
   /** Kacheln, die [pruneAfterMs] lang nicht neu geholt wurden, löschen. */
   async prune() {
     const limit = this.now() - this.pruneAfterMs;

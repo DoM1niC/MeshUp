@@ -38,6 +38,10 @@ class SimDevice extends EventEmitter {
     this.pending = new Map(); // eigene Umschlag-ID → Bytes, bis zur Quittung (wie die App: neu bei jeder Verbindung)
     this.received = new Set();
     this.relay = null;
+    /** Nach close(): Tunnel, die noch im Aufbau waren (Handshake lief), gleich wieder schließen – siehe attach. */
+    this.closed = false;
+    /** Rohe Sockets, deren Handshake noch läuft (close() bricht sie ab). */
+    this.opening = new Set();
     /** false: Umschläge annehmen, aber nicht quittieren (wie eine App, deren Verarbeitung scheitert). */
     this.acking = true;
   }
@@ -52,15 +56,17 @@ class SimDevice extends EventEmitter {
 
   /** Am Mesh-Node anmelden und watch schicken (wie RelayTransport). */
   async connectRelay(port, watch) {
+    this.closed = false;
     this.relay = await RelayClient.connect({ host: '127.0.0.1', port, identity: this.keys });
-    this.relay.on('incoming', async (m) => {
-      const socket = await this.relay.openData(m.token);
-      this.attach(socket, false).catch(() => {});
-    });
-    this.relay.on('ready', async (m) => {
-      const socket = await this.relay.openData(m.token);
-      this.attach(socket, true).catch(() => {});
-    });
+    const relay = this.relay;
+    // Tunnel öffnen; scheitert das (Node bzw. Gerät inzwischen geschlossen), bleibt es still wie in der App.
+    const open = (m, initiator) =>
+      relay
+        .openData(m.token)
+        .then((socket) => this.attach(socket, initiator))
+        .catch(() => {});
+    relay.on('incoming', (m) => open(m, false));
+    relay.on('ready', (m) => open(m, true));
     const online = this.relay.next('online');
     this.relay.send({ t: 'watch', keys: watch });
     await Promise.race([online, new Promise((_, j) => setTimeout(() => j(new Error(`${this.name}: kein online`)), 4000).unref())]);
@@ -74,6 +80,7 @@ class SimDevice extends EventEmitter {
 
   /** Direkt über TCP (LAN, feste Adresse). */
   async connectLan(port) {
+    this.closed = false;
     const socket = net.connect(port, '127.0.0.1');
     await new Promise((r, j) => {
       socket.once('connect', r);
@@ -83,7 +90,24 @@ class SimDevice extends EventEmitter {
   }
 
   async attach(socket, initiator, kind = 'relay') {
-    const link = await SecureLink.handshake(socket, { identity: this.keys, hello: this.hello(), initiator });
+    // Bauen Gerät und Gateway zugleich einen Tunnel auf, kann einer noch im Handshake sein, wenn der Test das Gerät schon
+    // schließt (unter Last häufiger). Er darf danach nicht als Verbindung weiterleben – das Gateway hielte das Gerät sonst
+    // für verbunden.
+    if (this.closed) {
+      socket.destroy();
+      throw new Error(`${this.name}: geschlossen`);
+    }
+    this.opening.add(socket);
+    let link;
+    try {
+      link = await SecureLink.handshake(socket, { identity: this.keys, hello: this.hello(), initiator });
+    } finally {
+      this.opening.delete(socket);
+    }
+    if (this.closed) {
+      link.close();
+      throw new Error(`${this.name}: geschlossen`);
+    }
     link.medium = kind === 'lan' ? 2 : 0;
     link.seq = this.linkSeq = (this.linkSeq || 0) + 1;
     this.links.add(link);
@@ -240,6 +264,8 @@ class SimDevice extends EventEmitter {
   }
 
   close() {
+    this.closed = true;
+    for (const s of this.opening) s.destroy();
     for (const l of this.links) l.close();
     this.relay?.close();
   }

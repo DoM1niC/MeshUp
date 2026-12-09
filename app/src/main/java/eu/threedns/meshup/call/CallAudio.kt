@@ -57,6 +57,12 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
         _speaking.value = emptySet()
     }
 
+    /** Aufnahme (neu) beginnen, falls sie nicht läuft – etwa weil das Mikrofon beim Start noch nicht erlaubt war. */
+    fun ensureCapture() {
+        if (!running || captureThread?.isAlive == true) return
+        captureThread = thread(name = "call-capture", priority = Thread.MAX_PRIORITY) { capture() }
+    }
+
     /** Ein Tonpaket von [from]; kommt im Netzwerk-Thread – beim Wechsel der Verbindung kurz von zweien. */
     fun receive(from: String, packet: ByteArray) {
         if (!running) return
@@ -81,11 +87,17 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
             record.startRecording()
             while (running) {
                 var read = 0
+                var idle = false
                 while (read < FRAME && running) {
                     val n = record.read(buffer, read, FRAME - read)
-                    if (n <= 0) break
+                    if (n <= 0) {
+                        idle = true
+                        break
+                    }
                     read += n
                 }
+                // Das Mikrofon liefert gerade nichts (Fehler, Audiodienst neu gestartet): nicht ohne Pause im Kreis laufen.
+                if (idle && running) Thread.sleep(IDLE_MS)
                 if (read < FRAME || muted) continue
                 if (!AudioStream.isQuiet(buffer)) selfLevelAt = SystemClock.elapsedRealtime()
                 val block = Adpcm.encode(buffer, FRAME, state)
@@ -104,24 +116,30 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
     }
 
     private fun playback() {
-        val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .build(),
-            )
-            .setBufferSizeInBytes(maxOf(minBuf, FRAME * 2 * 3))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+        // Lässt sich die Wiedergabe nicht öffnen, endet nur dieser Thread – unbehandelt risse es die App mit.
+        val track = try {
+            val minBuf = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build(),
+                )
+                .setBufferSizeInBytes(maxOf(minBuf, FRAME * 2 * 3))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: Exception) {
+            Log.e(TAG, "Wiedergabe nicht möglich", e)
+            return
+        }
         val mix = IntArray(FRAME)
         val out = ShortArray(FRAME)
         var speakingAt = 0L
@@ -190,6 +208,9 @@ class CallAudio(private val send: (ByteArray) -> Unit) {
 
         /** So lange wartet die Wiedergabe mit nur einem Absender auf einen verspäteten Block. */
         private const val WAIT_MS = 30L
+
+        /** Pause, wenn das Mikrofon nichts liefert. */
+        private const val IDLE_MS = 20L
         private const val SPEAKING_INTERVAL_MS = 150L
         private const val SPEAKING_HOLD_MS = 400L
         private const val STATS_INTERVAL_MS = 10_000L

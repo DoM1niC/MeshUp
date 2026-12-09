@@ -64,7 +64,7 @@ object Cards {
 
     /** Art nach dem Inhalt: beginnt der Text mit BEGIN:VCARD bzw. BEGIN:VCALENDAR (Leerzeilen davor zählen nicht)? */
     fun kindOfText(text: String): Int? {
-        val head = text.removePrefix("﻿").trimStart().take(20).uppercase(Locale.ROOT)
+        val head = text.removePrefix("\uFEFF").trimStart().take(20).uppercase(Locale.ROOT)
         return when {
             head.startsWith("BEGIN:VCARD") -> MessageKind.CONTACT
             head.startsWith("BEGIN:VCALENDAR") || head.startsWith("BEGIN:VEVENT") -> MessageKind.EVENT
@@ -88,15 +88,18 @@ object Cards {
 
     private fun contactsFromText(text: String, max: Int): Prepared? {
         if (bytes(text) > max) return null
-        val cards = VCard.parse(text)
+        // Fremder Text: nicht lesbar = keine Karte, nie eine Ausnahme im Empfang.
+        val cards = runCatching { VCard.parse(text) }.getOrNull().orEmpty()
         if (cards.isEmpty()) return null
         return Prepared(MessageKind.CONTACT, text, contactSummary(cards))
     }
 
     private fun eventFromText(text: String, max: Int, windowsZone: (String) -> String?): Prepared? {
         if (bytes(text) > max) return null
-        val event = ICal.parse(text, windowsZone).singleOrNull() ?: return null
-        return Prepared(MessageKind.EVENT, text, eventSummary(event))
+        return runCatching {
+            val event = ICal.parse(text, windowsZone).singleOrNull() ?: return null
+            Prepared(MessageKind.EVENT, text, eventSummary(event))
+        }.getOrNull()
     }
 
     /** Namen der Kontakte, je Zeile einer – für Suche, Chatliste, Zitate. */

@@ -31,6 +31,12 @@ data class ScheduledMedia(
     /** „Einmal ansehen“ – nur ein einzelnes Foto oder Video, ohne Bildunterschrift. */
     val viewOnce: Boolean = false,
     val parts: List<Part> = emptyList(),
+    /**
+     * Wie oft das Senden schon begonnen hat (ScheduledMessages.sendMedia zählt vor jedem Versuch hoch). Die Zeile bleibt bis
+     * zum Ende des Sendens stehen; endet der Prozess mittendrin, zeigt das beim nächsten Start, dass schon ein Versuch lief
+     * ([retryable]).
+     */
+    val attempts: Int = 0,
 ) {
     @Serializable
     data class Part(
@@ -111,6 +117,15 @@ data class ScheduledMedia(
         }
     }
 
+    /**
+     * Darf (noch) von selbst gesendet werden? Nach [MAX_ATTEMPTS] begonnenen Versuchen nicht mehr – dann stehen die übrigen
+     * Teile als „nicht gesendet“ im Chat, statt bei jedem Start erneut etwas anzustoßen, das den Prozess womöglich beendet.
+     */
+    val retryable: Boolean get() = attempts < MAX_ATTEMPTS
+
+    /** Ohne die Teile mit diesen Dateinamen ([Part.file]) – was schon im Chat steht, geht nach einem Abbruch nicht noch einmal. */
+    fun without(files: Set<String>): ScheduledMedia = copy(parts = parts.filterNot { it.file in files })
+
     /** Erste Bildunterschrift (für Liste und Computer); null = keine. */
     val firstCaption: String? get() = parts.firstNotNullOfOrNull { it.caption?.ifBlank { null } }
 
@@ -139,6 +154,9 @@ data class ScheduledMedia(
 
         /** Höchstens so viele Teile (wie MAX_ALBUM_ITEMS im Sendedialog). */
         const val MAX_PARTS = 30
+
+        /** So oft wird das Senden von selbst begonnen (der zweite Versuch nach einem Ende des Prozesses mittendrin). */
+        const val MAX_ATTEMPTS = 2
 
         private val json = Json { ignoreUnknownKeys = true }
 

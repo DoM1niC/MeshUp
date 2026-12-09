@@ -85,8 +85,9 @@ class DesktopLevel36Test {
         assertTrue(api.contains("endsAt, threadOf(request))"))
         assertTrue(api.contains("stickerStore().send(chat, id, request.str(\"replyTo\"), threadOf(request))"))
         assertTrue(api.contains("store.send(chat, s.id, request.str(\"replyTo\"), threadOf(request))"))
-        assertTrue(api.contains("sendItems(chat, job, items, quality, request.str(\"replyTo\"), keep, batch, threadOf(request))"))
-        assertTrue(api.contains("scheduler.scheduleFiles(chat, items, quality, request.str(\"replyTo\"), at, threadOf(request))"))
+        // Seit Stufe 48 dahinter noch „Einmal ansehen“ (DesktopLevel48Test).
+        assertTrue(api.contains("sendItems(chat, job, items, quality, request.str(\"replyTo\"), keep, batch, threadOf(request), viewOnce)"))
+        assertTrue(api.contains("scheduler.scheduleFiles(chat, parts, quality, request.str(\"replyTo\"), at, threadOf(request), viewOnce = viewOnce)"))
         assertTrue(api.contains("waveform, request.str(\"replyTo\"), thread = threadOf(request))"))
         // „read“ mit root bzw. main; open liest ab Stufe 36 nur die Haupt-Timeline.
         val read = api.substringAfter("\"read\" -> {").substringBefore("\"played\" -> {")

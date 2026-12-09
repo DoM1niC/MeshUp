@@ -13,8 +13,8 @@
  * Bild, Datei und Sprachnachricht (Menü „Speichern unter …“, Ogg/Opus aus ffmpeg) herunterladen, eingefügte PNG senden
  * (eigene Blase zeigt das Bild – auch in „Original“, wo das Handy eine Datei mit Vorschaubild anlegt; der Sendedialog
  * öffnet jedes Mal mit der Vorauswahl aus dem Profil des Handys), „Bild kopieren“ im Vollbild bei einem Foto als Datei
- * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille,
- * Foto füllt die Blase bis auf 3 px, Zuschneiden vor dem Senden (1:1 → 48 × 48 hochgeladen), Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
+ * (die Datei bzw. das Vorschaubild – die Zwischenablage ist in der Seite ersetzt), Zeit auf hellem Foto auf dunkler Pille
+ * (Nachrichteninfo; im Verlauf darunter), Foto ohne Text randlos in der Blase, Zuschneiden vor dem Senden (1:1 → 48 × 48 hochgeladen), Benachrichtigung, Weckruf über den Node, Neuladen → Verbindung wieder da
  * (ohne Geheimnis), zweiter Tab („hier verwenden“), Abmelden (Handy erfährt es, alles gelöscht, neuer Schlüssel). Immer
  * im hellen Schema, auch wenn das System dunkel ist (Bildschirmfotos vergleichbar).
  */
@@ -209,23 +209,33 @@ async function main() {
     conn.send({ t: 'event', e: 'messages', chat: 'web1', messages: webMessages });
     await waitFor('Empfangene Nachricht', () => page.eval(`document.querySelector('#messages')?.textContent.includes('Antwort vom Handy 📱') || [...document.querySelectorAll('.msg')].some((m) => m.textContent.includes('Antwort vom Handy 📱'))`));
     check('Empfangen: Nachricht vom Handy erscheint', true);
+    // Im Verlauf stehen Zeit und Häkchen wie in der App unter der Gruppe; auf dem Foto nur noch in der Nachrichteninfo
+    // (MessagePreview) – dort weiß auf dunkler Pille, lesbar auch auf einem weißen Foto.
     const onWhite = await waitFor('weißes Foto geladen', () => page.eval(`(() => {
       const row = document.querySelector('.msg[data-id="white1"]');
       const img = row?.querySelector('.image img');
-      const meta = row?.querySelector('.meta.on-image');
-      if (!img?.naturalWidth || !meta) return null;
-      const st = getComputedStyle(meta);
-      return { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, radius: st.borderRadius };
+      if (!img?.naturalWidth) return null;
+      const preview = document.body.appendChild(infoPreviewEl(msgById('white1')));
+      const meta = preview.querySelector('.meta.on-image');
+      const st = meta && getComputedStyle(meta);
+      const out = meta ? { bg: st.backgroundColor, color: st.color, tick: getComputedStyle(meta.querySelector('.tick')).color, below: row.querySelector('.meta-below .meta')?.textContent || null, onImage: !!row.querySelector('.meta.on-image') } : null;
+      preview.remove();
+      return out;
     })()`), 10000).catch(() => null);
-    check('Zeit auf weißem Foto: weiß auf dunkler Pille (0,55), gelesen hellblau', onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)', JSON.stringify(onWhite));
-    // Das Foto füllt die Blase bis auf 3 px ringsum wie in der App (vorher blieben rechts 14 und unten 10 px leere Blase).
+    check(
+      'Zeit auf weißem Foto (Nachrichteninfo): weiß auf dunkler Pille (0,55), gelesen hellblau – im Verlauf unter der Blase',
+      onWhite?.bg === 'rgba(0, 0, 0, 0.55)' && onWhite.color === 'rgb(255, 255, 255)' && onWhite.tick === 'rgb(128, 191, 255)' && !onWhite.onImage && /\d:\d\d/.test(onWhite.below || ''),
+      JSON.stringify(onWhite),
+    );
+    // Foto ohne Text randlos wie in der App: Die Blase schneidet es in ihre Form (vorher 3 px Rand ringsum).
     const inset = await page.eval(`(() => {
       const row = document.querySelector('.msg[data-id="white1"]');
-      const b = row.querySelector('.bubble').getBoundingClientRect();
+      const bubble = row.querySelector('.bubble');
+      const b = bubble.getBoundingClientRect();
       const i = row.querySelector('.image').getBoundingClientRect();
-      return [i.left - b.left, b.right - i.right, i.top - b.top, b.bottom - i.bottom].map((v) => Math.round(v * 10) / 10);
+      return { edges: [i.left - b.left, b.right - i.right, i.top - b.top, b.bottom - i.bottom].map((v) => Math.round(v * 10) / 10), edge: bubble.classList.contains('edge'), clip: getComputedStyle(bubble).overflow, radius: getComputedStyle(bubble).borderTopLeftRadius };
     })()`);
-    check('Foto füllt die Blase: ringsum 3 px', inset.every((v) => v === 3), JSON.stringify(inset));
+    check('Foto ohne Text: randlos in der Form der Blase', inset.edges.every((v) => v === 0) && inset.edge && inset.clip === 'hidden' && inset.radius === '20px', JSON.stringify(inset));
     await page.eval(`document.querySelector('.msg[data-id="white1"]')?.scrollIntoView({ block: 'center' })`);
     await page.shot(shots && path.join(shots, 'web-3-chat.png'));
 
@@ -246,6 +256,21 @@ async function main() {
       return { ok: false, overlay: o ? o.className + ' ' + o.textContent.slice(0, 80) : null, imgs: [...document.querySelectorAll('img')].slice(-3).map((x) => x.src.slice(0, 30) + ' ' + x.naturalWidth) };
     })()`);
     check('Bild aus der Zwischenablage: Vorschau im Sendedialog', pasted.ok, JSON.stringify(pasted));
+    // Im offenen Sendedialog noch einmal Strg+V: weiteres Bild als zweiter Teil (wie „+“); Text landet in der Bildunterschrift.
+    const pastedMore = await page.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 40; c.height = 40;
+      const g = c.getContext('2d'); g.fillStyle = '#3a3'; g.fillRect(0, 0, 40, 40);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      const cap = document.querySelector('.send-dialog .sd-caption'); cap.focus();
+      cap.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      for (let n = 0; n < 40 && document.querySelectorAll('.send-dialog .sd-thumb').length < 2; n++) await new Promise((r) => setTimeout(r, 100));
+      const thumbs = [...document.querySelectorAll('.send-dialog .sd-thumb')];
+      const text = new DataTransfer(); text.setData('text/plain', 'Hallo');
+      const notHandled = document.querySelector('.send-dialog .sd-caption').dispatchEvent(new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true }));
+      return { thumbs: thumbs.length, second: thumbs[1]?.classList.contains('on') || false, textPasteFree: notHandled, after: document.querySelectorAll('.send-dialog .sd-thumb').length };
+    })()`);
+    check('Sendedialog: Strg+V hängt ein weiteres Bild an (2 Teile, das neue gewählt), Text bleibt Text', pastedMore.thumbs === 2 && pastedMore.second && pastedMore.textPasteFree && pastedMore.after === 2, JSON.stringify(pastedMore));
     await page.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await waitFor('Sendedialog zu', () => page.eval(`!document.querySelector('.overlay:not(.leaving)')`), 3000);
     // Im Dateimanager kopierte Datei: nur file://-Adresse in der Zwischenablage – Hinweis statt still nichts.

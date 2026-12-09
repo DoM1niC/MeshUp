@@ -75,7 +75,6 @@ import eu.threedns.meshup.files.TransferInfo
 import eu.threedns.meshup.ui.components.rememberLocalImage
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
-import java.util.Locale
 
 /**
  * Musik und andere Tondateien im Chat: Cover (aus den Tags, sonst eine Note in der Akzentfarbe), Titel und Interpret
@@ -326,8 +325,9 @@ private fun SmallAction(icon: ImageVector, description: String, tint: Color, onC
 /** Geschwindigkeit wie bei Sprachnachrichten: antippen schaltet 1× → 1,5× → 2×. */
 @Composable
 private fun SpeedChip(speed: Float, meta: Color, onClick: () -> Unit) {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val label = when (speed) {
-        1.5f -> "%.1f×".format(Locale.getDefault(), speed)
+        1.5f -> "%.1f×".format(locale, speed)
         2f -> "2×"
         else -> "1×"
     }

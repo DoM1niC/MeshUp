@@ -6,7 +6,7 @@
  * spielt das Video direkt in der Blase ab (das Seitenverhältnis der Blase bleibt) – mit eigener
  * schlanker Leiste: Play/Pause, Fortschritt zum Spulen, Zeit, Ton, Vollbild. Vollbild übergibt den
  * laufenden Spieler an die Vollbildansicht (media.js), dort geht es an derselben Stelle weiter und
- * auf Wunsch ins echte Vollbild; beim Schließen kehrt er in die Blase zurück.
+ * auf Wunsch ins echte Vollbild; beim Schließen kehrt er angehalten in die Blase zurück.
  *
  * Geladen wird im Hauptprozess (files.js, MediaStreams): Die Adresse spielt ab, sobald die ersten
  * Stücke vom Handy da sind, Spulen holt die Stelle vor; der Ring zeigt, wie weit die Datei ist, das ✕
@@ -695,18 +695,18 @@ function viewerVideo(m) {
 }
 
 /**
- * Vollbildansicht schließt oder blättert weiter: Spieler zurück in seine Blase (keepPlaying: läuft dort
- * weiter wie zuvor, sonst angehalten) oder aufgeben, wenn es dort keine gibt (Album, nicht geladen).
+ * Vollbildansicht schließt oder blättert weiter: Das Video hält an – immer, auch wenn es aus der Blase kam (sonst
+ * liefe es nach dem Schließen unsichtbar weiter). Der Spieler geht angehalten zurück in seine Blase oder wird
+ * aufgegeben, wenn es dort keine gibt (Album, nicht geladen).
  */
-function leaveViewerVideo(keepPlaying) {
+function leaveViewerVideo() {
   const p = VP.viewer;
   if (!p) return;
   VP.viewer = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  if (!keepPlaying) {
-    p.wantPlay = false;
-    p.video.pause();
-  }
+  p.wantPlay = false;
+  p.autoPaused = false;
+  p.video.pause();
   const slot = document.querySelector(`#messages .image.video[data-vid="${CSS.escape(p.id)}"]`);
   if (p.dead || !slot || slot === p.box || p.state === 'idle') {
     destroyPlayer(p);

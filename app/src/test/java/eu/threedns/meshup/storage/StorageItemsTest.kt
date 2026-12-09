@@ -1,6 +1,7 @@
 package eu.threedns.meshup.storage
 
 import eu.threedns.meshup.data.ResourceTexts
+import eu.threedns.meshup.data.db.FeedMediaRow
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.StorageRow
@@ -142,6 +143,93 @@ class StorageItemsTest {
         assertEquals(300_000L + 20_008_000L + 900L + 1_000L, report.mediaBytes)
         assertEquals(StorageGroup(1, 20_000_000L), report.large)
         assertEquals(StorageGroup(1, 300_000L), report.forwarded)
+    }
+
+    // ---------------------------------------------------------------- Feed
+
+    private fun feedRow(
+        author: String,
+        mediaPath: String? = null,
+        linkImagePath: String? = null,
+        moreMedia: String? = null,
+        fileId: String? = null,
+        fileBytes: Long? = null,
+        replyAuthor: String? = null,
+    ) = FeedMediaRow(author, replyAuthor, mediaPath, linkImagePath, moreMedia, fileId, fileBytes)
+
+    @Test
+    fun feedCountsEveryFileOnceAndKnowsWhatDeletingFrees() {
+        val feedSizes = mapOf(
+            "/f/media/own.jpg" to 100_000L,
+            "/f/media/a.jpg" to 200_000L,
+            "/f/media/a-2.jpg" to 150_000L,
+            "/f/media/a-3.jpg" to 50_000L,
+            "/f/media/a_link.jpg" to 5_000L,
+            "/f/media/v_thumb.jpg" to 8_000L,
+            "/f/media/b_thumb.jpg" to 8_000L,
+            "/f/media/c.jpg" to 30_000L,
+        )
+        val rows = listOf(
+            feedRow("me", mediaPath = "/f/media/own.jpg"),
+            // Fremder Beitrag mit drei Fotos und Linkbild.
+            feedRow("anna", mediaPath = "/f/media/a.jpg", moreMedia = "/f/media/a-2.jpg|800|600\n/f/media/a-3.jpg|800|600", linkImagePath = "/f/media/a_link.jpg"),
+            // Fremdes Video, noch nicht geladen (fehlende Datei zählt 0) und eines, das ganz hier liegt.
+            feedRow("anna", fileId = "f0", fileBytes = null),
+            feedRow("anna", mediaPath = "/f/media/v_thumb.jpg", fileId = "f1", fileBytes = 9_000_000),
+            // Dasselbe Video, von mir geteilt: Die Datei bleibt beim Löschen, das eigene Vorschaubild auch.
+            feedRow("ben", mediaPath = "/f/media/b_thumb.jpg", fileId = "f2", fileBytes = 4_000_000),
+            feedRow("me", mediaPath = "/f/media/b_thumb.jpg", fileId = "f2", fileBytes = 4_000_000),
+            // Kommentar unter einem eigenen Beitrag gehört zu den eigenen.
+            feedRow("anna", mediaPath = "/f/media/c.jpg", replyAuthor = "me"),
+        )
+        val usage = StorageItems.feed(rows, "me") { feedSizes[it] ?: 0 }
+        assertEquals(100_000L + 405_000L + 8_000L + 9_000_000L + 8_000L + 4_000_000L + 30_000L, usage.bytes)
+        assertEquals(405_000L + 8_000L + 9_000_000L + 8_000L, usage.foreignBytes)
+        assertEquals(4, usage.foreignPosts)
+        assertEquals(FeedUsage(), StorageItems.feed(emptyList(), "me", size = size))
+    }
+
+    @Test
+    fun feedCountsPhotoFilesInHighQuality() {
+        val a = "0a".repeat(16)
+        val b = "0b".repeat(16)
+        val c = "0c".repeat(16)
+        val previews = mapOf("/f/media/a.jpg" to 40_000L, "/f/media/a-2.jpg" to 50_000L, "/f/media/s.jpg" to 30_000L)
+        val rows = listOf(
+            // Fremder Beitrag mit zwei Fotos in hoher Qualität: die Vorschauen und, was von den Dateien hier liegt.
+            feedRow("anna", mediaPath = "/f/media/a.jpg", moreMedia = "/f/media/a-2.jpg|800|600").copy(photoFiles = "$a\n$b"),
+            // Derselbe Beitrag, von mir geteilt (eigene Kopien der Vorschauen, dieselben Dateien): Die Dateien bleiben beim Löschen.
+            feedRow("ben", mediaPath = "/f/media/s.jpg").copy(photoFiles = c),
+            feedRow("me", mediaPath = "/f/media/s.jpg").copy(photoFiles = c),
+        )
+        val bytes = mapOf(a to 400_000L, b to 100_000L, c to 300_000L)
+        val usage = StorageItems.feed(rows, "me", bytes) { previews[it] ?: 0 }
+        assertEquals(90_000L + 500_000L + 30_000L + 300_000L, usage.bytes)
+        // Frei werden die fremden Vorschauen und die Dateien, an denen kein eigener Beitrag hängt.
+        assertEquals(90_000L + 500_000L + 30_000L, usage.foreignBytes)
+        // Ohne Angabe zu den Dateien (noch nichts geladen) zählen nur die Vorschauen.
+        assertEquals(120_000L, StorageItems.feed(rows, "me") { previews[it] ?: 0 }.bytes)
+    }
+
+    @Test
+    fun feedIsPartOfTheMedia() {
+        val items = listOf(StorageItems.of(row("m1", "c1", mediaPath = "/f/media/a.jpg"), size))
+        val feed = FeedUsage(bytes = 70_000, foreignBytes = 50_000, foreignPosts = 2)
+        val report = StorageItems.summarize(items, scannedAt = 5, storyBytes = 1_000, feed = feed)
+        assertEquals(300_000L + 1_000L + 70_000L, report.mediaBytes)
+        assertEquals(feed, report.feed)
+        // Ohne Feed (auch: gemerkte Zählung einer älteren Version) bleibt alles wie bisher.
+        assertEquals(FeedUsage(), StorageItems.summarize(items, scannedAt = 5).feed)
+        assertEquals(300_000L, StorageItems.summarize(items, scannedAt = 5).mediaBytes)
+    }
+
+    @Test
+    fun ownPostsAndCommentsBelowThemAreNotForeign() {
+        assertFalse(StorageItems.foreignFeedPost("me", null, "me"))
+        assertFalse(StorageItems.foreignFeedPost("anna", "me", "me"))
+        assertFalse(StorageItems.foreignFeedPost("me", "anna", "me"))
+        assertTrue(StorageItems.foreignFeedPost("anna", null, "me"))
+        assertTrue(StorageItems.foreignFeedPost("ben", "anna", "me"))
     }
 
     @Test

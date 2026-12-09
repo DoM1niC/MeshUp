@@ -102,6 +102,12 @@ class LocalFiles {
     return `${SCHEME}://f/${token}`;
   }
 
+  /** Alle Kennungen vergessen (abgemeldet, anderes Handy): Was die Oberfläche noch an Adressen hält, führt nirgends mehr hin. */
+  clear() {
+    this.paths.clear();
+    this.tokens.clear();
+  }
+
   /** Beschreibung für die Oberfläche; null, wenn es keine lesbare Datei ist. */
   async describe(file) {
     try {
@@ -176,31 +182,72 @@ async function download(session, ref, target, onProgress) {
   const tmp = `${target}.part`;
   const fh = await fsp.open(tmp, 'w');
   let received = 0;
+  let complete = false;
   try {
     let next = 0;
+    let failed = false;
     const worker = async () => {
-      while (next < info.chunks) {
+      while (next < info.chunks && !failed) {
         const index = next++;
-        const r = await session.request('fileChunk', { ...ref, index }, TRANSFER_TIMEOUT_MS);
-        const data = Buffer.from(r.data, 'base64');
-        await fh.write(data, 0, data.length, index * info.chunkSize);
-        received += data.length;
+        try {
+          const r = await session.request('fileChunk', { ...ref, index }, TRANSFER_TIMEOUT_MS);
+          const data = Buffer.from(r.data, 'base64');
+          await fh.write(data, 0, data.length, index * info.chunkSize);
+          received += data.length;
+        } catch (e) {
+          // Die anderen holen nichts mehr nach – die Datei ist ohnehin verloren.
+          failed = true;
+          throw e;
+        }
         onProgress?.(received, info.size);
       }
     };
     await Promise.all(Array.from({ length: Math.min(PARALLEL_CHUNKS, Math.max(1, info.chunks)) }, worker));
+    complete = received === info.size;
   } finally {
     await fh.close();
+    // Gescheitert (Verbindung weg, Handy antwortet nicht) oder unvollständig: Die halbe Datei bleibt nicht liegen – sie
+    // steht bei „Speichern unter“ sonst als „….part“ im Ordner des Nutzers.
+    if (!complete) await fsp.rm(tmp, { force: true }).catch(() => {});
   }
-  if (received !== info.size) {
-    await fsp.rm(tmp, { force: true });
-    throw new Error('Datei unvollständig');
-  }
+  if (!complete) throw new Error('Datei unvollständig');
   await fsp.rename(tmp, target);
   return info;
 }
 
 const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED' });
+
+/**
+ * Dateiname vom Handy (letztlich vom Absender) als ein einzelner, harmloser Name im Zielordner: ohne Trenner und
+ * Steuerzeichen, höchstens 120 Zeichen. Ein Name nur aus Punkten („.“, „..“) wäre kein Name, sondern der Ordner selbst bzw.
+ * der darüber – dann „file“.
+ */
+function safeFileName(name) {
+  const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
+  return !safe || /^\.+$/.test(safe) ? 'file' : safe;
+}
+
+/**
+ * Endungen, bei denen „Öffnen“ mit der Standard-App des Systems etwas ausführt, statt es anzuzeigen: Programme, Skripte,
+ * Verknüpfungen, Installationspakete und Abbilder (Windows, macOS, Linux). Solche Dateien kommen von Fremden („Rechnung.pdf.exe“)
+ * – MeshUp startet sie nicht per Klick; speichern lassen sie sich weiter.
+ */
+const RUNS_ON_OPEN = new Set(
+  (
+    'exe com scr pif bat cmd msi msp mst msix msixbundle appx appxbundle appinstaller ps1 ps1xml ps2 ps2xml psc1 psc2 psm1 psd1 ' +
+    'vb vbs vbe js jse ws wsf wsc wsh hta cpl msc lnk url scf inf reg jar jnlp dll sys ocx drv application gadget appref-ms ' +
+    'settingcontent-ms diagcab diagcfg chm hlp ade adp mde mdt bas isp its ins website library-ms search-ms searchconnector-ms ' +
+    'xll wll iso img vhd vhdx ' +
+    'app command tool terminal action workflow scpt scptd applescript pkg mpkg dmg inetloc webloc fileloc prefpane kext service ' +
+    'desktop sh bash zsh csh ksh fish run bin out elf appimage deb rpm flatpakref snap py pyc pyo pyw pyz pl rb php'
+  ).split(' '),
+);
+
+/** Würde das System diese Datei beim „Öffnen“ ausführen? Nach der Endung – Windows übergeht Punkte und Leerzeichen am Ende. */
+function runsOnOpen(name) {
+  const m = /\.([^./\\]+)$/.exec(String(name || '').replace(/[\s.]+$/u, ''));
+  return !!m && RUNS_ON_OPEN.has(m[1].toLowerCase());
+}
 
 /**
  * Datei einer Nachricht vom Handy nach target, in Stücken wie download() – aber schon während des
@@ -536,6 +583,8 @@ class MediaStreams {
       await session.request('download', ref).catch(() => {});
       if (!wait) throw Object.assign(new Error('incomplete'), { code: 'FILE_INCOMPLETE', info });
     }
+    // Inzwischen vergessen (reset: abgemeldet, anderes Handy): nichts mehr auf die Platte.
+    if (this.running.get(target) !== entry) throw cancelled();
     const dl = new MediaDownload(session, ref, target, info, { ...this.options, wait: !info.complete });
     dl.token = crypto.randomBytes(12).toString('hex');
     this.tokens.set(dl.token, dl);
@@ -554,6 +603,16 @@ class MediaStreams {
     );
     await dl.start();
     return dl;
+  }
+
+  /**
+   * Abgemeldet bzw. anderes Handy: laufende Übertragungen abbrechen (ihre halben Dateien gehen weg) und alle Adressen
+   * (meshup-media://s/…) vergessen – auch die fertiger Dateien des bisherigen Kontos.
+   */
+  reset() {
+    for (const dl of this.tokens.values()) dl.cancel();
+    this.tokens.clear();
+    this.running.clear();
   }
 
   /** Läuft für diese Datei gerade eine Übertragung? */
@@ -590,6 +649,30 @@ class MediaStreams {
   }
 }
 
+const TRASH = '.trash-';
+
+/** Ordner sofort zur Seite räumen und dann löschen (siehe MediaCache.clear); geht das Umbenennen nicht, an Ort und Stelle. */
+async function clearDir(dir) {
+  const trash = `${dir}${TRASH}${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  let target = trash;
+  try {
+    fs.renameSync(dir, trash);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    target = dir;
+  }
+  await fsp.rm(target, { recursive: true, force: true, maxRetries: 3 });
+}
+
+/** Zur Seite geräumte Ordner („<dir>.trash-…“) löschen, die ein früherer Lauf nicht mehr geschafft hat. */
+async function sweepTrash(dir) {
+  const parent = path.dirname(dir);
+  const prefix = `${path.basename(dir)}${TRASH}`;
+  for (const name of await fsp.readdir(parent).catch(() => [])) {
+    if (name.startsWith(prefix)) await fsp.rm(path.join(parent, name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /** Zwischenspeicher für geladene Dateien (zum Abspielen und Öffnen), höchstens CACHE_LIMIT. */
 class MediaCache {
   constructor(dir) {
@@ -598,8 +681,7 @@ class MediaCache {
 
   file(ref, name) {
     const key = crypto.createHash('sha256').update(JSON.stringify(ref)).digest('hex').slice(0, 24);
-    const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
-    return path.join(this.dir, key, safe);
+    return path.join(this.dir, key, safeFileName(name));
   }
 
   async has(file) {
@@ -608,6 +690,19 @@ class MediaCache {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Alles löschen (abgemeldet, anderes Handy gekoppelt): Der Ordner wird sofort zur Seite geräumt (umbenannt) – ab da findet
+   * niemand mehr etwas darin, und Neues landet in einem frischen –, dann gelöscht. Liefert, wenn er weg ist.
+   */
+  async clear() {
+    await clearDir(this.dir);
+  }
+
+  /** Reste eines unterbrochenen clear() (MeshUp beendet, während gelöscht wurde) beim Start wegräumen. */
+  sweepTrash() {
+    return sweepTrash(this.dir);
   }
 
   /** Älteste Einträge löschen, bis der Speicher wieder unter der Grenze liegt; keep: Ordner, die bleiben. */
@@ -649,9 +744,9 @@ class MediaCache {
  * Sticker (Stufe 35): „media“ mit sticker: true (das Medium einer Nachricht) und „stickerMedia“ mit der SHA-256 des Stickers
  * (sticker), auch als Standbild (still).
  */
-const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia', 'customEmoji']);
+const CACHEABLE = new Set(['media', 'avatar', 'storyMedia', 'stickerMedia', 'customEmoji', 'feedMedia']);
 /** Nur diese Angaben (keine Kartenausschnitte: die hängen an Position und Einstellungen des Handys). */
-const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still', 'emoji']);
+const CACHEABLE_PARAMS = new Set(['message', 'thumb', 'link', 'cover', 'preview', 'avatarId', 'story', 'sticker', 'still', 'emoji', 'image']);
 /** Kennung eines Stickers bzw. eines eigenen Emojis eines Netzes (Stufe 41) auf dem Handy: SHA-256 seines Inhalts – nie für einen anderen. */
 const STICKER_ID = /^[0-9a-f]{64}$/i;
 /**
@@ -659,6 +754,12 @@ const STICKER_ID = /^[0-9a-f]{64}$/i;
  * (MediaFiles.saveAvatar: „<besitzer>_<12 hex>.jpg“) bzw. einmalig (Link-Bilder „…-<12 hex>_link.jpg“).
  */
 const STABLE_AVATAR = /(_[0-9a-f]{12}\.(jpe?g|png|webp)|-[0-9a-f]{12}_link\.jpg)$/i;
+
+/**
+ * Bilder des Feeds (Stufe 62, „feedMedia“ mit image): Kennung = Dateiname auf dem Handy mit einmaligem Zusatz
+ * (MediaFiles.unique: „…-<12 hex>.jpg“, auch „_thumb“ und „_link“) – nie für ein anderes Bild.
+ */
+const STABLE_FEED_IMAGE = /-[0-9a-f]{12}(_thumb|_link)?\.jpg$/i;
 
 /** Dateiendung zum MIME-Typ – der Dateiname bestimmt, als was meshup-media: die Datei ausliefert. */
 function extOf(mime) {
@@ -679,6 +780,14 @@ class CachedRequests {
     this.request = request;
     this.scope = scope;
     this.running = new Map();
+    /** Zählt reset(): Eine Antwort, die erst danach kommt, gehört zum vorigen Konto und landet nicht mehr auf der Platte. */
+    this.generation = 0;
+  }
+
+  /** Abgemeldet bzw. anderes Handy: Was noch unterwegs ist, wird verworfen statt gespeichert. */
+  reset() {
+    this.generation++;
+    this.running.clear();
   }
 
   /** Schlüssel im Zwischenspeicher; null, wenn die Anfrage nicht auf die Platte darf. */
@@ -693,6 +802,8 @@ class CachedRequests {
     if (!Object.keys(clean).length) return null;
     if (t === 'avatar' && !STABLE_AVATAR.test(String(clean.avatarId || ''))) return null;
     if (t === 'stickerMedia' && !STICKER_ID.test(String(clean.sticker || ''))) return null;
+    if (t === 'feedMedia' && !STABLE_FEED_IMAGE.test(String(clean.image || ''))) return null;
+    if (t !== 'feedMedia' && 'image' in clean) return null;
     if (t === 'customEmoji' && !STICKER_ID.test(String(clean.emoji || ''))) return null;
     return { cached: t, scope: String(this.scope() || ''), ...clean };
   }
@@ -708,19 +819,28 @@ class CachedRequests {
     const ref = this.ref(t, params);
     if (!ref) throw Object.assign(new Error('Nicht zwischenspeicherbar'), { code: 'BAD_REQUEST' });
     const dir = path.dirname(this.cache.file(ref, 'media'));
-    const hit = await this.find(dir);
-    if (hit) return hit;
+    // Die Suche gehört zur Anfrage: Mit ihrem veralteten „nichts da“ fragte eine gleiche Anfrage sonst noch einmal das Handy.
     let job = this.running.get(dir);
     if (!job) {
+      const generation = this.generation;
+      const current = () => {
+        if (generation !== this.generation) throw cancelled();
+      };
       job = (async () => {
+        const hit = await this.find(dir);
+        current();
+        if (hit) return hit;
         const r = await this.request(t, params);
+        current();
         const data = Buffer.from(String(r?.data || ''), 'base64');
         const file = path.join(dir, `media.${extOf(r?.mime)}`);
         await fsp.mkdir(dir, { recursive: true });
         await fsp.writeFile(`${file}.part`, data);
         await fsp.rename(`${file}.part`, file);
         return file;
-      })().finally(() => this.running.delete(dir));
+      })().finally(() => {
+        if (this.running.get(dir) === job) this.running.delete(dir);
+      });
       this.running.set(dir, job);
     }
     return job;
@@ -817,6 +937,10 @@ module.exports = {
   registerScheme,
   LocalFiles,
   MediaCache,
+  clearDir,
+  sweepTrash,
+  safeFileName,
+  runsOnOpen,
   CachedRequests,
   extOf,
   MediaDownload,

@@ -8,7 +8,8 @@
  *   pairing.json      laufende Kopplung (nur Prüfsumme des Geheimnisses, Ablauf, Fehlversuche)
  *   state.json        Spiegel der Chats/Ghosts/Logins, hello je Bridge (GatewayState; dazu eine Kopie von hot.json und
  *                     links.json, Stand beim Schreiben – so liest ein älteres Gateway nach dem Zurückrollen alles wie früher)
- *   hot.json          offene Sendungen, zurückgehaltene Quittungen, Umfragen, Kompatibilitätsmodus (oft geändert, klein)
+ *   hot.json          offene Sendungen, zurückgehaltene Quittungen, Umfragen, Kompatibilitätsmodus (oft geändert, klein);
+ *                     vor der Quittung eines Umschlags, der sie ändert, dauerhaft geschrieben (commitHot, mit fsync)
  *   links.json        je Bridge Instanz und letzte seq (vor jeder Bestätigung an die Bridge geschrieben, winzig)
  *   seen.json         zugestellte Umschläge an B (ID → Quittungsgeheimnis) für doppelt Ankommendes, 14 Tage
  *   sent-media/       eigene Sendungen mit Medium, je Sendung eine Datei (SentMediaStore), 3 Tage
@@ -55,6 +56,34 @@ function writeTextAtomic(file, text) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, { mode: 0o600 });
   fs.renameSync(tmp, file);
+}
+
+/**
+ * Atomar und dauerhaft schreiben, ohne die Ereignisschleife anzuhalten: temporäre Datei, fsync, rename, fsync des
+ * Verzeichnisses. Für das, was vor einer Quittung auf der Platte stehen muss (GatewayState.commitHot) – nicht für alles:
+ * Ein fsync kostet Millisekunden. Eigener Name der temporären Datei, damit ein gleichzeitiges writeTextAtomic nicht stört.
+ */
+async function writeTextDurable(file, text) {
+  const tmp = `${file}.${process.pid}.commit.tmp`;
+  const fh = await fs.promises.open(tmp, 'w', 0o600);
+  try {
+    await fh.writeFile(text);
+    await fh.sync();
+  } finally {
+    await fh.close();
+  }
+  await fs.promises.rename(tmp, file);
+  // Das Verzeichnis: sonst kann nach einem Stromausfall noch der alte Name gelten. Kann ein Dateisystem das nicht, bleibt es dabei.
+  try {
+    const dir = await fs.promises.open(path.dirname(file), 'r');
+    try {
+      await dir.sync();
+    } finally {
+      await dir.close();
+    }
+  } catch {
+    // egal
+  }
 }
 
 /** Änderungszeit einer Datei in ms oder null (fehlt). */
@@ -144,6 +173,10 @@ class GatewayState {
     this.delayMs = delayMs;
     this.timer = null;
     this.dirty = { mirror: false, hot: false };
+    /** commitHot: laufendes Schreiben, das nächste (wartet auf das laufende) und Zähler der Schreibvorgänge aus flush. */
+    this.hotWriting = null;
+    this.hotNext = null;
+    this.hotFlushes = 0;
     /** links.json ist neuer als die Kopie in state.json (beim Beenden nachziehen, fürs Zurückrollen). */
     this.linksAhead = false;
     let stateAt = mtimeOf(this.file);
@@ -209,11 +242,56 @@ class GatewayState {
     this.timer = null;
     if (this.dirty.hot) {
       this.dirty.hot = false;
-      const hot = {};
-      for (const k of HOT_KEYS) if (this.data[k] !== undefined) hot[k] = this.data[k];
-      writeQuietly(this.hotFile, hot);
+      this.hotFlushes++;
+      writeQuietly(this.hotFile, this.hotData());
     }
     if (this.dirty.mirror) this.writeMirror();
+  }
+
+  hotData() {
+    const hot = {};
+    for (const k of HOT_KEYS) if (this.data[k] !== undefined) hot[k] = this.data[k];
+    return hot;
+  }
+
+  /**
+   * Der heiße Zustand von jetzt steht dauerhaft in hot.json (fsync), sobald das Promise erfüllt ist – für Quittungen an die
+   * Geräte: Was quittiert wird (eine Sendung in der Ausgangsliste), steht vorher auf der Platte. Geschrieben wird asynchron
+   * (kein Stocken im Anruf) und gebündelt: Alle Aufrufe, während ein Schreiben läuft, teilen sich das nächste; jedes Promise
+   * gilt erst nach einem Schreiben, das nach seinem Aufruf begann. Nichts geändert und nichts unterwegs: sofort. Scheitert
+   * das Schreiben, scheitert das Promise (nicht quittieren) und die Änderung steht wieder zum Schreiben an.
+   */
+  commitHot() {
+    if (!this.dirty.hot) return this.hotNext || this.hotWriting || Promise.resolve();
+    this.hotNext ??= (this.hotWriting || Promise.resolve())
+      .catch(() => {})
+      .then(() => {
+        this.hotNext = null;
+        this.hotWriting = this.writeHot().finally(() => {
+          this.hotWriting = null;
+        });
+        return this.hotWriting;
+      });
+    return this.hotNext;
+  }
+
+  async writeHot() {
+    this.dirty.hot = false;
+    const flushes = this.hotFlushes;
+    try {
+      await this.writeDurable(this.hotFile, JSON.stringify(this.hotData()));
+    } catch (err) {
+      // Steht weiter an (flush versucht es wieder).
+      this.save('hot');
+      throw err;
+    }
+    // Schrieb flush währenddessen einen neueren Stand, hat ihn das rename eben mit dem älteren überdeckt: gleich noch einmal.
+    if (this.hotFlushes !== flushes) writeQuietly(this.hotFile, this.hotData());
+  }
+
+  /** Eine Datei dauerhaft schreiben (Tests ersetzen es: Verzögerung, Fehler). */
+  writeDurable(file, text) {
+    return writeTextDurable(file, text);
   }
 
   writeMirror() {
@@ -347,4 +425,4 @@ class SentMediaStore {
   }
 }
 
-module.exports = { ensureDir, readJson, writeJsonAtomic, writeTextAtomic, JsonFile, GatewayState, HOT_KEYS, loadIdentity, SeenStore, SentMediaStore };
+module.exports = { ensureDir, readJson, writeJsonAtomic, writeTextAtomic, writeTextDurable, JsonFile, GatewayState, HOT_KEYS, loadIdentity, SeenStore, SentMediaStore };

@@ -3,6 +3,8 @@ package eu.threedns.meshup.call
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.media.projection.MediaProjectionManager
@@ -42,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -139,8 +142,9 @@ class RepoCallDirectory(
 
 /**
  * [CallPlatform] der App: Benachrichtigungen, Vordergrunddienst, Tonweg, Töne, Mikrofon, Kamera und Bildschirm – und die
- * Anmeldung der Anrufe bei Android ([SystemCalls]). Den Tonweg führt Android, sobald der Anruf dort angemeldet ist; bis dahin
- * und ohne Anmeldung der [AudioRouter]. Die Anrufansicht sieht davon nur [route] und [routes].
+ * Anmeldung der Anrufe bei Android ([SystemCalls]). Den Tonweg führt Android, sobald der Anruf dort angemeldet ist; ohne
+ * Anmeldung der [AudioRouter]. Steht die Anmeldung noch aus oder läuft sie, wartet der Tonweg auf ihr Ergebnis – nie beide
+ * nebeneinander. Die Anrufansicht sieht davon nur [route] und [routes].
  */
 class AndroidCallPlatform(
     private val context: Context,
@@ -152,6 +156,10 @@ class AndroidCallPlatform(
     private val screenLock = ProximityScreenLock(context)
     private val ringbackTone = RingbackTone()
     private var beeper: ToneGenerator? = null
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+
+    /** Audiofokus des Anrufs, solange der AudioRouter den Tonweg führt – mit Anmeldung bei Android holt ihn Telecom. */
+    private var focus: AudioFocusRequest? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _route = MutableStateFlow(AudioRoute.EARPIECE)
@@ -163,13 +171,19 @@ class AndroidCallPlatform(
     /** Gewünschter Tonweg: anfangs der vom CallManager, dann die Wahl in der Anrufansicht – geht beim Wechsel mit. */
     private var chosen: AudioRoute? = null
 
-    /** Angemeldeter Anruf, über den der Tonweg gerade läuft; null = AudioRouter. */
+    /** Angemeldeter Anruf, über den der Tonweg gerade läuft; null = AudioRouter (bzw. noch keiner, siehe [own]). */
     private var system: SystemCalls.Session? = null
+
+    /** Der AudioRouter führt den Tonweg. Weder er noch [system]: Die Anmeldung bei Android läuft noch. */
+    private var own = false
+
+    /** Frist, in der die Anmeldung bei Android beginnen darf, bevor der AudioRouter den Tonweg nimmt ([startRouting]). */
+    private var grace: Job? = null
     private var mirror: Job? = null
 
     init {
-        // Android führt den Anruf jetzt (bzw. nicht mehr): Tonweg dorthin bzw. zurück zum AudioRouter.
-        scope.launch { systemCalls.ready.collect { onSystemSession(it) } }
+        // Android führt den Anruf jetzt (bzw. nicht mehr, bzw. die Anmeldung ist gescheitert): Tonweg dorthin bzw. zum AudioRouter.
+        scope.launch { combine(systemCalls.ready, systemCalls.pending) { _, _ -> }.collect { onSystemChange() } }
     }
 
     override fun text(id: Int, vararg args: Any): String = Strings.get(id, *args)
@@ -201,7 +215,25 @@ class AndroidCallPlatform(
         routing = true
         chosen = preferred
         val session = systemCalls.ready.value
-        if (session != null) routeViaSystem(session) else routeViaRouter()
+        grace?.cancel()
+        grace = null
+        when {
+            session != null -> routeViaSystem(session)
+            own -> routeViaRouter()
+            // Die Anmeldung läuft oder beginnt gleich (ausgehend erst, wenn der Name da ist – einen Augenblick nach dem Tonweg):
+            // Android übernimmt mit ihr Modus und Gerät. Finge der AudioRouter jetzt an und gäbe gleich wieder ab, käme er Android
+            // in die Quere – mit Headset baute er sogar dessen Verbindung auf und wieder ab. Eingehend ist längst angemeldet.
+            systemCalls.pending.value -> Log.i(TAG, "Tonweg wartet auf die Anmeldung bei Android")
+            systemCalls.available -> {
+                Log.i(TAG, "Tonweg wartet auf die Anmeldung bei Android")
+                grace = scope.launch {
+                    delay(SYSTEM_GRACE_MS)
+                    grace = null
+                    onSystemChange()
+                }
+            }
+            else -> routeViaRouter()
+        }
         // Bis der Gesprächston läuft, hält die (stille) Wiedergabe Kommunikationsmodus und Tonweg – siehe RingbackTone.
         ringbackTone.start()
     }
@@ -212,8 +244,15 @@ class AndroidCallPlatform(
         mirror?.cancel()
         mirror = null
         system = null
+        own = false
+        grace?.cancel()
+        grace = null
+        // Der nächste Anruf beginnt nicht mit dem Stand dieses Anrufs (etwa „Lautsprecher“), bis sein Tonweg feststeht.
+        _route.value = AudioRoute.EARPIECE
+        _routes.value = emptyList()
         ringbackTone.stop()
         router.stop()
+        abandonFocus()
         beeper?.release()
         beeper = null
     }
@@ -226,15 +265,29 @@ class AndroidCallPlatform(
 
     override fun headsetConnected() = router.headsetConnected()
 
-    private fun onSystemSession(session: SystemCalls.Session?) {
-        if (!routing || session === system) return
-        if (session != null) routeViaSystem(session) else routeViaRouter()
+    private fun onSystemChange() {
+        if (!routing) return
+        val session = systemCalls.ready.value
+        when {
+            session != null -> if (session !== system) routeViaSystem(session)
+            // Noch unterwegs: weiter warten (bzw. der AudioRouter führt schon, weil die Anmeldung erst danach begann).
+            systemCalls.pending.value -> Unit
+            // Sie beginnt gleich ([grace]).
+            grace != null -> Unit
+            // Nicht (mehr) angemeldet, gescheitert oder gar nicht erst begonnen: selbst führen.
+            !own -> routeViaRouter()
+        }
     }
 
     /** Android führt den Tonweg: den eigenen abgeben (Modus, Gerät) und Androids Stand anzeigen. */
     private fun routeViaSystem(session: SystemCalls.Session) {
         system = session
+        own = false
+        grace?.cancel()
+        grace = null
         router.stop()
+        // Ab jetzt hält Android den Fokus für den Anruf.
+        abandonFocus()
         mirror?.cancel()
         mirror = scope.launch {
             combine(session.endpoint, session.endpoints) { endpoint, list -> endpoint to list }.collect { (endpoint, list) ->
@@ -250,6 +303,9 @@ class AndroidCallPlatform(
     private fun routeViaRouter() {
         val wasSystem = system != null
         system = null
+        own = true
+        grace?.cancel()
+        grace = null
         mirror?.cancel()
         mirror = scope.launch {
             combine(router.current, router.available) { current, list -> current to list }.collect { (current, list) ->
@@ -258,6 +314,32 @@ class AndroidCallPlatform(
             }
         }
         router.start(chosen ?: if (wasSystem) _route.value else null)
+        requestFocus()
+    }
+
+    /**
+     * Ohne Anmeldung bei Android (Gerät ohne Telecom, Anmeldung gescheitert) meldet niemand den Anruf als Tonquelle an:
+     * Musik – auch die aus MeshUp – liefe im Gespräch weiter. Vorübergehender Fokus hält sie an; danach spielt sie weiter.
+     */
+    private fun requestFocus() {
+        if (focus != null) return
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            // Der Anruf läuft weiter, auch wenn eine andere App den Fokus nimmt.
+            .setOnAudioFocusChangeListener { }
+            .build()
+        focus = request
+        runCatching { audioManager.requestAudioFocus(request) }.onFailure { Log.w(TAG, "Audiofokus: ${it.message}") }
+    }
+
+    private fun abandonFocus() {
+        focus?.let { request -> runCatching { audioManager.abandonAudioFocusRequest(request) } }
+        focus = null
     }
 
     override fun startSystemCall(call: SystemCall, events: SystemCallEvents) = systemCalls.start(call, events)
@@ -292,6 +374,11 @@ class AndroidCallPlatform(
         runCatching { vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180), -1)) }
     }
 
+    override fun answerInCallScreen() {
+        runCatching { context.startActivity(CallActivity.intent(context, CallActivity.ACTION_ANSWER)) }
+            .onFailure { Log.w(TAG, "Anrufansicht nicht zu öffnen: ${it.message}") }
+    }
+
     override fun newAudio(send: (ByteArray) -> Unit): CallAudio {
         // Ab jetzt hält der Gesprächston den Modus; seine Wiedergabe soll den Weg für Sprache bekommen, nicht das Freizeichen.
         ringbackTone.stop()
@@ -315,6 +402,12 @@ class AndroidCallPlatform(
 
     private companion object {
         const val TAG = "CallManager"
+
+        /**
+         * So lange darf die Anmeldung bei Android nach dem Beginn des Tonwegs auf sich warten lassen (Name aus den Kontakten,
+         * erster Kontakt zu Telecom) – auf dem A063 rund 60 ms. Danach führt der AudioRouter, bis sie doch noch kommt.
+         */
+        const val SYSTEM_GRACE_MS = 800L
 
         /** Anklopf-Ton, wenn das Gegenüber zu Video wechseln möchte. */
         const val VIDEO_REQUEST_ALERT_MS = 700

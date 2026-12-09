@@ -92,6 +92,8 @@ import java.time.ZoneOffset
 @Composable
 fun ShareEventScreen(conversationId: String, thread: String? = null) {
     val context = LocalContext.current
+    // Texte über LocalResources: folgt Änderungen der Konfiguration (Sprache), anders als context.getString.
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val activity = LocalActivity.current
     val nav = LocalNavigator.current
     val container = LocalContainer.current
@@ -143,11 +145,11 @@ fun ShareEventScreen(conversationId: String, thread: String? = null) {
             onSend = { event ->
                 val prepared = Cards.prepareEvent(event)
                 if (prepared == null) {
-                    Toast.makeText(context, context.getString(R.string.card_too_large), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, resources.getString(R.string.card_too_large), Toast.LENGTH_LONG).show()
                 } else {
                     container.appScope.launch {
                         val id = container.repository.sendCard(conversationId, prepared, thread = thread)
-                        if (id == null) withContext(Dispatchers.Main) { Toast.makeText(context, context.getString(R.string.card_send_failed), Toast.LENGTH_SHORT).show() }
+                        if (id == null) withContext(Dispatchers.Main) { Toast.makeText(context, resources.getString(R.string.card_send_failed), Toast.LENGTH_SHORT).show() }
                     }
                     nav.back()
                 }

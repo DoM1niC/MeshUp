@@ -111,3 +111,19 @@ function dump(n) {
   const key = `${n.tag}${n.className ? `.${n.className.split(' ').join('.')}` : ''}${n.attrs['data-mention'] && n.attrs.role === 'link' ? `[${n.attrs['data-mention']}]` : ''}`;
   return { [key]: n.children.map(dump) };
 }
+
+test('Senden gescheitert: Der Text kommt zurück, ohne zu ersetzen, was inzwischen im Feld steht', () => {
+  const at = { id: 'k1', start: 6, length: 5 };
+  // Leeres Feld (oder nur Leerraum): wie bisher der gescheiterte Text samt Erwähnungen.
+  assert.deepEqual(M.restored('Hallo @Anna!', [at], '', []), { text: 'Hallo @Anna!', mentions: [at] });
+  assert.deepEqual(M.restored('Hallo @Anna!', [at], '  \n', []), { text: 'Hallo @Anna!', mentions: [at] });
+  assert.deepEqual(M.restored('Hallo', [], 'Hallo', []), { text: 'Hallo', mentions: [] }, 'steht er schon da, nicht doppelt');
+  // Inzwischen weitergeschrieben: der gescheiterte davor in eigener Zeile, die Erwähnungen des Neuen rücken mit.
+  const r = M.restored('Hallo @Anna!', [at], 'und @Ben auch', [{ id: 'k2', start: 4, length: 4 }]);
+  assert.equal(r.text, 'Hallo @Anna!\nund @Ben auch');
+  assert.deepEqual(r.mentions, [at, { id: 'k2', start: 17, length: 4 }]);
+  for (const m of r.mentions) assert.equal(r.text[m.start], '@');
+  assert.equal(r.text.slice(17, 21), '@Ben');
+  // Ohne Erwähnungen und mit fehlenden Angaben.
+  assert.deepEqual(M.restored('a', null, 'b', undefined), { text: 'a\nb', mentions: [] });
+});

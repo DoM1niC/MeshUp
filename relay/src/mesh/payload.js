@@ -65,8 +65,24 @@ const CLASSES = {
     f('audio', 'media', null),
     f('audioDurationMs', 'int', 0),
     f('file', 'FileOffer', null),
+    // Netz-Chats (viewonce.v1): wie oft bzw. wie lange nach dem Öffnen laut Netz (NetContent.viewLimit) – nur zur Anzeige.
+    f('limitCount', 'int', 0),
+    f('limitMs', 'long', 0),
   ],
   LocationRequestInfo: [f('until', 'long')],
+  // Einladung in eine Gruppe bzw. Community eines Netzes (Payload.Message.groupInvite, GroupInviteInfo in Payload.kt; Bridge-Link
+  // 1.28 groupinvite.v1): JID und Code nur zum Weiterreichen an join_invite, Ablauf (ms, 0 = unbekannt), Name, Einladender,
+  // Community, Text des Einladenden, Vorschaubild der Gruppe.
+  GroupInviteInfo: [
+    f('jid', 'string'),
+    f('code', 'string'),
+    f('expiresAt', 'long', 0),
+    f('name', 'string', null),
+    f('inviter', 'string', null),
+    f('parent', 'bool', false),
+    f('caption', 'string', null),
+    f('thumbnail', 'media', null),
+  ],
   // Sticker (Payload.Message.sticker, StickerInfo in Payload.kt): das Medium reist wie ein Foto (image) bzw. als
   // Datei-Angebot (file). id = SHA-256 des Mediums als Hex (null = unbekannt, etwa ein Angebot aus dem Netz, das das
   // Gateway nicht geholt hat); lottie = Datei-Angebot mit application/x-lottie+json; label = Beschreibung für Screenreader
@@ -107,6 +123,8 @@ const CLASSES = {
   // Quelle eines Cookie-Login-Felds: type cookie, local_storage, request_header, request_body oder special.
   NetLoginSource: [f('type', 'string'), f('name', 'string'), f('cookieDomain', 'string', null), f('requestUrlRegex', 'string', null)],
   NetMember: [f('id', 'string'), f('name', 'string', null), f('membership', 'string', 'join'), f('role', 'string', null)],
+  // Einladung in einen Space (Payload.NetInvite, Bridge-Link 1.27 spaceinvite.v1): wer (Ghost-ID), sein Name, wann.
+  NetInvite: [f('by', 'string', null), f('byName', 'string', null), f('at', 'long', 0)],
   NetUserLocal: [
     f('pinned', 'bool', false),
     f('archived', 'bool', false),
@@ -223,6 +241,8 @@ const PAYLOADS = {
     f('replyFallback', 'bool', false),
     // Eigene Emoji eines Netzes als Bild im Text (emoji.v1); ältere Apps überlesen das Feld und zeigen „:name:“.
     f('emojis', 'list:CustomEmoji', []),
+    // Einladung in eine Gruppe eines Netzes als Karte (groupinvite.v1); ältere Apps überlesen das Feld und zeigen text.
+    f('groupInvite', 'GroupInviteInfo', null),
   ],
   read: [f('ids', 'list:string'), f('at', 'long')],
   profile: [
@@ -236,7 +256,20 @@ const PAYLOADS = {
     f('viaDirectory', 'bool', false),
   ],
   delete: [f('ids', 'list:string')],
-  edit: [f('id', 'string'), f('text', 'string'), f('editedAt', 'long'), f('mentions', 'list:Mention', []), f('emojis', 'list:CustomEmoji', [])],
+  // Seit editmedia.v1 (Bridge-Link 1.22, nur vom Gateway): neues Medium der Nachricht (image bzw. file, wie an msg) und hideEdited
+  // (nicht „bearbeitet“, etwa die HD-Fassung eines WhatsApp-Fotos). Ältere Apps überlesen die Felder.
+  edit: [
+    f('id', 'string'),
+    f('text', 'string'),
+    f('editedAt', 'long'),
+    f('mentions', 'list:Mention', []),
+    f('emojis', 'list:CustomEmoji', []),
+    f('image', 'media', null),
+    f('imageWidth', 'int', 0),
+    f('imageHeight', 'int', 0),
+    f('file', 'FileOffer', null),
+    f('hideEdited', 'bool', false),
+  ],
   // emojiImage (emoji.v1): Die Reaktion ist ein eigenes Emoji eines Netzes – emoji ist sein Kurzname, das das Bild.
   react: [f('messageId', 'string'), f('emoji', 'string'), f('groupId', 'string', null), f('at', 'long'), f('emojiImage', 'media', null)],
   vote: [f('pollId', 'string'), f('choices', 'list:int'), f('groupId', 'string', null), f('at', 'long')],
@@ -338,6 +371,24 @@ const PAYLOADS = {
     f('userLocal', 'NetUserLocal', null),
     // Seit Bridge-Link 1.14: Zahl aller Mitglieder, wenn members gekürzt ist (0 = keine Angabe).
     f('memberCount', 'int', 0),
+    // Seit Bridge-Link 1.21 (block.v1): Kontakt des Einzelchats im Netz blockiert.
+    f('blocked', 'bool', false),
+    // Seit Bridge-Link 1.23 (community.v1, docs/communities.md): nur Admins senden, Info nur für Admins, Ankündigungsgruppe,
+    // ich bin Admin.
+    f('announce', 'bool', false),
+    f('locked', 'bool', false),
+    f('defaultSub', 'bool', false),
+    f('selfAdmin', 'bool', false),
+    // Seit Bridge-Link 1.25 (readonly.v1, docs/netze.md): darf ich hier nicht schreiben (null = unbekannt), wer darf (admin,
+    // moderator) und bei Matrix die nötige und die eigene Stufe.
+    f('readOnly', 'bool', null),
+    f('sendRole', 'string', null),
+    f('sendLevel', 'int', null),
+    f('ownLevel', 'int', null),
+    // Seit Bridge-Link 1.27 (spaceinvite.v1, docs/communities.md): Einladung in einen Space – eine Anfrage, keine Community.
+    f('invite', 'NetInvite', null),
+    // Seit Bridge-Link 1.28 (threadreplies.v1, docs/netze.md): in Threads darf ich trotz readOnly antworten (Kommentare).
+    f('threadReplies', 'bool', false),
   ],
   'net-chat-gone': [f('chatId', 'string'), f('reason', 'string', null)],
   'net-ghost': [
@@ -354,7 +405,8 @@ const PAYLOADS = {
     f('infoAt', 'long', 0),
   ],
   'net-ev': null, // = CLASSES.NetEvent, unten
-  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false), f('played', 'bool', false)],
+  // opened (viewonce.v1, Bridge-Link 1.21): genau die Einmal-Ansicht upTo wurde geöffnet.
+  'net-rr': [f('chatId', 'string'), f('reader', 'string'), f('upTo', 'string'), f('at', 'long', 0), f('delivered', 'bool', false), f('played', 'bool', false), f('opened', 'bool', false)],
   'net-ack': [
     f('chatId', 'string'),
     f('ok', 'bool'),
@@ -367,7 +419,8 @@ const PAYLOADS = {
   'net-bf': [f('chatId', 'string'), f('events', 'list:NetEvent', []), f('forward', 'bool', false), f('more', 'bool', false)],
   'net-send': [f('chatId', 'string'), f('txn', 'string'), f('inner', 'bytes'), f('login', 'string', null)],
   // mirrorOnly (Merkmal readmirror.v1 des Gateways): nur an die anderen eigenen Geräte, keine Lesebestätigung ins Netz.
-  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false), f('played', 'bool', false)],
+  // opened (viewonce.v1): genau die Einmal-Ansicht eventId wurde geöffnet.
+  'net-read': [f('chatId', 'string'), f('eventId', 'string'), f('at', 'long', 0), f('mirrorOnly', 'bool', false), f('played', 'bool', false), f('opened', 'bool', false)],
   'net-cmd': [f('id', 'string'), f('cmd', 'string'), f('args', 'string', null)],
   'net-result': [f('id', 'string'), f('ok', 'bool'), f('error', 'NetError', null), f('data', 'string', null)],
   'net-sync': [f('active', 'bool'), f('chats', 'int', 0), f('chatsDone', 'int', 0), f('messages', 'long', 0), f('at', 'long', 0)],

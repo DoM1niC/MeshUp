@@ -1,6 +1,6 @@
 'use strict';
 /* global api, S, h, icon, t, duration, loadMedia, lazyImage, setImageSource, phoneProgress, fetchToPhone, pauseVideos, pauseMusic,
-   senderEl, reactionsEl, noteHeadEl, broadcastMark, statusTick, fmtTime, MeshVideoNoteState, MeshVideoState */
+   senderEl, noteHeadEl, pillMetaEl, MeshVideoNoteState, MeshVideoState */
 
 /*
  * Videonotizen im Chat wie in der App: ein großer Kreis ohne Blase, mit dünnem Rand in der Blasenfarbe, unten mittig die
@@ -23,18 +23,12 @@ const NOTE_SCROLL_MS = 220;
 /** player: das eine <video>; shares: sichtbare Notizen (id → { box, share }); failed: ließen sich nicht abspielen. */
 const VN = { player: null, observer: null, root: null, shares: new Map(), failed: new Set(), want: null, scrolling: false, scrollTimer: 0, frame: 0 };
 
-/** Videonotiz als Zeile: Absender (Gruppen), Weitergeleitet bzw. Zitat, Kreis, Uhrzeit und Haken, Reaktionen. */
+/**
+ * Videonotiz: Absender (Gruppen), Weitergeleitet bzw. Zitat, Kreis, Uhrzeit und Haken als Pille – im Verlauf stehen Zeit
+ * und Haken unter der Gruppe (app.js pillMetaEl), die Reaktionen hängt messageRow an.
+ */
 function videoNoteEl(m, showSender) {
-  const col = h('div', { class: 'note-col' });
-  if (showSender) col.append(senderEl(m));
-  const head = noteHeadEl(m);
-  if (head) col.append(head);
-  col.append(noteBox(m));
-  const star = m.starred ? h('span', { class: 'star', title: t('starred') }, icon('star')) : null;
-  col.append(h('div', { class: 'note-meta-row' }, h('span', { class: 'emoji-meta' }, star, broadcastMark(m), fmtTime.format(m.time), m.outgoing ? statusTick(m) : null)));
-  const reactions = reactionsEl(m);
-  if (reactions) col.append(reactions);
-  return col;
+  return h('div', { class: 'note-col' }, showSender ? senderEl(m) : null, noteHeadEl(m), noteBox(m), pillMetaEl(m));
 }
 
 /** Der Kreis: der, in dem gerade gespielt wird, oder ein neuer mit Vorschaubild. */

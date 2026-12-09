@@ -168,7 +168,7 @@ fun RelayInfoSheet(onDismiss: () -> Unit) {
                 PendingChatRow(
                     chat = chat,
                     title = title,
-                    avatar = if (row != null && group) row.conversation.avatarPath else row?.peerAvatar,
+                    avatar = if (row != null && group) row.groupAvatar() else row?.peerAvatar,
                     group = group,
                     // Einzelchat: der Name im Grund ist der des Chats; in Gruppen der des Mitglieds.
                     nameOf = { key -> if (row?.conversation?.type == ConversationType.DIRECT) title else names[key] ?: ChatRepository.fallbackName(key) },

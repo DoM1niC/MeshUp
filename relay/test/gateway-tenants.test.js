@@ -213,7 +213,7 @@ test('Ohne tenant.v1 bei den Bridges: alles wie bisher – keine tenant.*-Anfrag
   const ctx = await setup(t, { tenants: null, signal: null });
   const { wa, sig, gw, tm } = ctx;
   const hello = wa.hellos.at(-1);
-  assert.equal(hello.minor, 19);
+  assert.equal(hello.minor, 30);
   assert.ok(hello.features.includes('tenant.v1'), 'das Gateway nennt es immer');
   assert.equal(gw.bridges.get('main').link.tenants, null);
   assert.deepEqual(tm.capacity(), { open: true, free: 0, max: 15, networks: [] });
@@ -691,8 +691,10 @@ test('Abgleich nach Neustart: unbekannte bzw. dort nicht angelegte löschen, feh
   assert.deepEqual(sig.tenantDeletes, [{ id: keep.id, logout: true }]);
   await until(() => wa.tenants.has(lost.id), 4000, 'Fehlender neu angelegt');
   assert.deepEqual([wa.tenantCreates, sig.tenantCreates], [[lost.id], []], 'nur der fehlende');
+  // Die FakeBridge kennt den Mandanten schon, sobald tenant.create bei ihr ankommt; den neuen Token trägt das Gateway erst
+  // mit der Antwort ein (relink) – unter Last kann dazwischen Zeit vergehen. Auf den Zustand des Gateways warten.
   const entry = ctx.tm.tenants[lost.id];
-  assert.notEqual(entry.bridges.main.token, oldToken);
+  await until(() => entry.bridges.main?.token && entry.bridges.main.token !== oldToken, 4000, 'Neuer Token in der Registry');
   const again = ctx.tm.gateway(lost.id);
   await until(() => again.bridges.get('main').connected, 6000, 'Link mit neuem Token');
   assert.equal(wa.tenants.get(lost.id).child.hellos.at(-1).token, entry.bridges.main.token);

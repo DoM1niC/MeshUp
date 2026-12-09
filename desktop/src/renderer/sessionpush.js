@@ -2,7 +2,7 @@
 
 /*
  * Was das Handy nach dem Verbinden von selbst schickt (DesktopBridge.run: Chatliste, Anrufliste ab Stufe 16, Live-Standorte
- * ab 24, Notrufe, Anmeldungen in Netzen ab 27), muss die Oberfläche nicht noch einmal anfragen – bisher tat sie es für
+ * ab 24, Notrufe, Anmeldungen in Netzen ab 27, eigene Listen ab 45, Feed ab 62), muss die Oberfläche nicht noch einmal anfragen – bisher tat sie es für
  * jedes davon zusätzlich, Notrufe und Anmeldungen sogar bei jeder Änderung des Zustands.
  *
  * Angefragt wird nur noch, wenn das Ereignis ausbleibt: Hat die Oberfläche den Beginn der Sitzung selbst gesehen
@@ -20,7 +20,7 @@
   /** So lange auf ein Ereignis des Handys warten, bevor doch angefragt wird. */
   const WAIT_MS = 2500;
   /** Ereignisse, die das Handy beim Verbinden selbst schickt. */
-  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins']);
+  const PUSHED = new Set(['chats', 'calls', 'liveMap', 'sos', 'netLogins', 'chatLists', 'communityInvites', 'feed']);
 
   class SessionPush {
     constructor({ waitMs = WAIT_MS, timers = globalThis } = {}) {

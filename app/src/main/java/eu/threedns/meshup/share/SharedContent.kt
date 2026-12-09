@@ -128,6 +128,14 @@ object ShareRules {
         return named.take(120 - keep.length) + keep
     }
 
+    /**
+     * Ist das Bild in ClipData nur das Vorschaubild fürs Teilen-Menü? Apps, die einen Link teilen (Typ „text/…“ mit Text),
+     * hängen dort ein Miniaturbild an, das Android über der Auswahl zeigt – gemeint ist nur der Link, nicht ein Foto dazu.
+     * Die Linkvorschau im Chat zeigt ohnehin ein Bild. Echte Anhänge kommen über EXTRA_STREAM bzw. ohne Text.
+     */
+    fun clipIsPreview(intentType: String?, hasText: Boolean): Boolean =
+        hasText && intentType?.trim()?.startsWith("text/", ignoreCase = true) == true
+
     /** Nur Inhalte über einen ContentProvider: „file://“ könnte auf eigene, private Dateien zeigen. */
     fun acceptsScheme(scheme: String?): Boolean = scheme.equals("content", ignoreCase = true)
 }

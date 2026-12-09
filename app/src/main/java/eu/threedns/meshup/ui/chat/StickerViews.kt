@@ -107,7 +107,7 @@ internal fun isSticker(m: MessageEntity): Boolean =
  * gekommene lädt die Blase von selbst, sobald sie zu sehen ist ([autoLoad]) – bis dahin das Standbild.
  */
 @Composable
-internal fun StickerBubble(row: MessageRow, showSender: Boolean, myKey: String, actions: BubbleActions, file: FileStatus?, autoLoad: Boolean = true) {
+internal fun StickerBubble(row: MessageRow, myKey: String, actions: BubbleActions, file: FileStatus?, autoLoad: Boolean = true) {
     val m = row.message
     val info = rememberStickerInfo(m)
     val colors = MeshTheme.chat
@@ -123,22 +123,7 @@ internal fun StickerBubble(row: MessageRow, showSender: Boolean, myKey: String, 
     val label = info?.label ?: Stickers.label(info, stringResource(R.string.sticker_label))
     Column(
         horizontalAlignment = if (m.outgoing) Alignment.End else Alignment.Start,
-        modifier = Modifier.padding(start = if (m.outgoing) 0.dp else TailSize, end = if (m.outgoing) TailSize else 0.dp),
     ) {
-        if (showSender && !m.outgoing) {
-            Text(
-                row.senderName ?: ("~" + m.senderKey.take(8)),
-                color = senderColor(m.senderKey, colors.senderNames),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(bottom = 2.dp)
-                    .background(chip, RoundedCornerShape(BubbleRadius))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
         if (m.forwarded || m.quoteId != null) {
             Column(
                 Modifier
@@ -148,7 +133,7 @@ internal fun StickerBubble(row: MessageRow, showSender: Boolean, myKey: String, 
                     .padding(3.dp),
             ) {
                 if (m.forwarded) ForwardedLabel()
-                if (m.quoteId != null) Quote(row, myKey, m.outgoing, actions.onQuote)
+                if (m.quoteId != null) Quote(row, myKey, actions.onQuote)
             }
         }
         Box(

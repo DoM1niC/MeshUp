@@ -81,6 +81,18 @@ class OwnSync(
     private val netStory: suspend (Payload.OwnNetStory) -> Unit = {},
     /** Eigene Sticker-Sammlung von einem anderen eigenen Gerät (data.StickerSync.apply; [String] = dessen Geräteschlüssel). */
     private val stickers: suspend (String, Payload.OwnStickers) -> Unit = { _, _ -> },
+    /** Eigene Listen der Chatliste (data.ChatLists, Payload.OwnChatList). */
+    private val chatList: suspend (Payload.OwnChatList) -> Unit = {},
+    /** MeshUp-Communitys: Stand einer Community von einem eigenen Gerät (data.MeshCommunities.onUpdate). */
+    private val community: suspend (Payload.CommunityUpdate) -> Unit = {},
+    /** Ein eigenes Gerät hat Gruppe [String] verlassen – war es die Ankündigungsgruppe einer Community, ist die hier auch weg. */
+    private val groupLeft: suspend (String) -> Unit = {},
+    /** Einladung in eine Community, die ein eigenes Gerät an [String] (den Eingeladenen) schickte (data.CommunityInvites.ownSent). */
+    private val communityInvite: suspend (String?, Payload.Message) -> Unit = { _, _ -> },
+    /** Auf einem eigenen Gerät angenommen, abgelehnt bzw. zurückgezogen (data.CommunityInvites.onAnswer). */
+    private val communityInviteAnswer: suspend (Payload.CommunityInviteAnswer) -> Unit = {},
+    /** Feed (data.FeedRepository): eigener Beitrag, Löschen, Folgen ([String] = das Konto) bzw. Herz von einem eigenen Gerät. */
+    private val feed: suspend (String?, Payload) -> Unit = { _, _ -> },
 ) {
     private val messages = db.messages()
     private val conversations = db.conversations()
@@ -145,7 +157,12 @@ class OwnSync(
     ) {
         if (self != myKey && !eu.threedns.meshup.devices.PseudonymRules.mirrorable(inner)) return
         when (inner) {
-            is Payload.Message -> mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
+            // Einladung in eine Community: keine Nachricht im Chat, sondern „Eingeladen“ (data.CommunityInvites).
+            is Payload.Message -> if (inner.communityInvite != null && self == myKey && inner.groupId == null) {
+                communityInvite(chat, inner)
+            } else {
+                mirrorMessage(fromDevice, chat, inner, relayed, self, broadcast)
+            }
             is Payload.Edit -> mirrorEdit(inner)
             is Payload.Delete -> mirrorDelete(inner)
             is Payload.DeleteForMe -> repo.deleteForMe(inner.ids.take(MAX_IDS), sync = false, remember = true)
@@ -178,6 +195,13 @@ class OwnSync(
             // Phase 7
             is Payload.OwnGroup -> ownGroup(inner)
             is Payload.OwnBroadcast -> applyBroadcast(inner)
+            // Eigene Listen der Chatliste – nur mit dem Konto, nie unter einem Pseudonym.
+            is Payload.OwnChatList -> if (self == myKey) chatList(inner)
+            // MeshUp-Communitys – nur mit dem Konto.
+            is Payload.CommunityUpdate -> if (self == myKey) community(inner)
+            is Payload.CommunityInviteAnswer -> if (self == myKey) communityInviteAnswer(inner)
+            // Feed – nur mit dem Konto.
+            is Payload.FeedPost, is Payload.FeedDelete, is Payload.FeedFollow, is Payload.FeedLike, is Payload.FeedVote, is Payload.FeedPollEnd, is Payload.FeedOwn, is Payload.FeedEdit -> if (self == myKey) feed(chat, inner)
             else -> Unit
         }
     }
@@ -662,6 +686,7 @@ class OwnSync(
         db.groups().delete(conv.id, self)
         conversations.upsert(conv.copy(active = false, inviteSecret = null))
         repo.addSystemMessage(conv.id, Strings.get(R.string.data_sys_group_left_you))
+        if (self == myKey) groupLeft(conv.id)
     }
 
     /**

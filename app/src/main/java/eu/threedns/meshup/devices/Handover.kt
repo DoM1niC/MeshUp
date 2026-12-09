@@ -197,4 +197,29 @@ object Handover {
             else -> Reply.NONE
         }
     }
+
+    /**
+     * Bremse für die Quittung eines ABORT ohne eigenen Stand ([newReply] ohne Kopie): Haben beide Geräte keinen Stand mehr
+     * (etwa wenn sich ABORT und Rückfrage beim Verbinden gekreuzt haben), quittierten sie einander sonst endlos. Je Gerät und
+     * Versuch gibt es die Quittung deshalb höchstens einmal je [windowMs] – wer sie verpasst hat, bekommt sie beim nächsten
+     * Verbinden danach. Nicht threadsicher (der HandoverManager ruft unter seiner Sperre).
+     */
+    class AbortAcks(private val windowMs: Long = ABORT_ACK_MS) {
+        private val last = HashMap<String, Long>()
+
+        /** Darf der ABORT von [peer] zu Versuch [sid] (hex) jetzt ([now], ms) quittiert werden? Merkt sich die Quittung. */
+        fun allow(peer: String, sid: String, now: Long): Boolean {
+            last.values.removeAll { now - it !in 0 until windowMs }
+            val key = "$peer/$sid"
+            if (key in last) return false
+            // Fremde Geräte können beliebige Versuche nennen: nie mehr als ein paar merken – dann lieber gar nicht quittieren.
+            if (last.size >= MAX_ABORT_ACKS) return false
+            last[key] = now
+            return true
+        }
+    }
+
+    /** Eine Quittung ohne Stand je Gerät und Versuch höchstens so oft ([AbortAcks]). */
+    const val ABORT_ACK_MS = 60_000L
+    private const val MAX_ABORT_ACKS = 64
 }

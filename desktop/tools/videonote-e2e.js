@@ -319,19 +319,21 @@ async function run(page, { shots, files }) {
     const n1 = document.querySelector('#messages [data-vnote="n1"]');
     const circle = getComputedStyle(n1.querySelector('.vnote')).borderRadius;
     const bubble = !!n1.closest('.bubble');
-    const meta = document.querySelector('#messages .msg[data-id="n2"] .note-meta-row .emoji-meta');
-    return { notes, asVideo, circle, bubble, meta: meta ? meta.textContent : null, tick: !!meta?.querySelector('.tick') };
+    // Wie in der App steht die Zeit im Verlauf unter der Gruppe (keine Pille am Kreis).
+    const meta = document.querySelector('#messages .msg[data-id="n2"] .meta-below .meta');
+    const pill = !!document.querySelector('#messages .msg[data-id="n2"] .note-meta-row');
+    return { notes, asVideo, circle, bubble, meta: meta ? meta.textContent : null, tick: !!meta?.querySelector('.tick'), pill };
   })()`);
   check('Videonotizen rund ohne Blase', look.notes.length === 4 && look.circle === '50%' && !look.bubble, look.notes.join(', '));
   check('Video ohne Kennzeichen bleibt ein Video', look.asVideo.includes('vold') && !look.asVideo.some((id) => look.notes.includes(id)), look.asVideo.join(', '));
-  check('Uhrzeit und Haken als Pille unter dem Kreis', /\d{1,2}:\d{2}/.test(look.meta || '') && look.tick, `„${look.meta}“`);
+  check('Uhrzeit und Haken unter dem Kreis (wie unter jeder Gruppe)', /\d{1,2}:\d{2}/.test(look.meta || '') && look.tick && !look.pill, `„${look.meta}“`);
   const quote = await page.eval(`(() => {
     const q = document.querySelector('#messages .msg[data-id="r1"] .quote');
     return { text: q.querySelector('.q-text').textContent, round: !!q.querySelector('.q-thumb.round'), play: !!q.querySelector('.q-thumb .icon') };
   })()`);
-  check('Zitat: „📹 Videonotiz“ mit rundem Vorschaubild', quote.text === '📹 Videonotiz' && quote.round && !quote.play, `„${quote.text}“`);
+  check('Zitat: „Videonotiz“ mit rundem Vorschaubild (ohne Emoji)', quote.text === 'Videonotiz' && quote.round && !quote.play, `„${quote.text}“`);
   const head = await page.eval(`(() => { const h = document.querySelector('#messages .msg[data-id="n2"] .note-head .quote .q-text'); return h ? h.textContent : null; })()`);
-  check('Antwort-Videonotiz zeigt das Zitat über dem Kreis', head === '📹 Videonotiz', `„${head}“`);
+  check('Antwort-Videonotiz zeigt das Zitat über dem Kreis', head === 'Videonotiz', `„${head}“`);
   const fwd = await page.eval(`!!document.querySelector('#messages .msg[data-id="nfwd"] .note-head .forwarded')`);
   check('Weitergeleitete Videonotiz: „Weitergeleitet“ über dem Kreis', fwd);
 

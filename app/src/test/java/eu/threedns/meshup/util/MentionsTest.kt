@@ -171,6 +171,27 @@ class MentionsTest {
         assertEquals(Mentions.MAX, Mentions.clean(many, "@a ".repeat(150)).size)
     }
 
+    /** start und length kommen aus dem Netz: „start + length“ darf nicht überlaufen und nichts darf werfen. */
+    @Test
+    fun rangesThatOverflowAreDroppedWithoutThrowing() {
+        val text = " @a und @Bea"
+        val huge = Mention(Mention.ALL, 1, Int.MAX_VALUE)
+        val far = Mention("x", Int.MAX_VALUE, 2)
+        val good = Mention("b", 8, 4)
+        assertEquals(Int.MAX_VALUE, huge.end)
+        assertEquals(Int.MAX_VALUE, far.end)
+        assertEquals(listOf(good), Mentions.clean(listOf(huge, far, good), text))
+        assertEquals(emptyList<Mention>(), Mentions.clean(listOf(Mention("x", Int.MAX_VALUE, Int.MAX_VALUE), Mention("y", 1, -5)), text))
+        // Auch ungeprüft (etwa aus der Datenbank einer älteren Version) wirft die Anzeige nicht und zeigt den Text wie gesendet.
+        val shown = Mentions.display(text, listOf(huge, far, Mention("z", 1, 0), Mention("n", 1, -3), good)) { "Name" }
+        assertEquals(" @a und @Name", shown.text)
+        assertEquals(listOf(Mention("b", 8, 5)), shown.mentions)
+        assertEquals(text, Mentions.display(text, listOf(huge, far)) { null }.text)
+        // Tippen neben einem solchen Bereich wirft ebenfalls nicht.
+        assertEquals(" @a und @Bea!", Mentions.edit(text, "$text!", listOf(huge, far)).text)
+        assertNull(Mentions.query(text, 3, listOf(huge)))
+    }
+
     @Test
     fun encodeAndDecodeForTheDatabase() {
         assertNull(Mentions.encode(emptyList()))

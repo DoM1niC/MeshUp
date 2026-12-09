@@ -121,15 +121,18 @@ class OwnState(
         muted: Boolean? = null,
         favorite: Boolean? = null,
         locked: Boolean? = null,
+        archived: Boolean? = null,
     ) {
         if (!hasOthers()) return
         val conv = conversations.get(conversationId) ?: return
         if (conv.type == ConversationType.NETWORK) {
-            if (favorite != null || locked != null) send(conv.id, events.chat(conv.id, favorite = favorite, locked = locked))
+            if (favorite != null || locked != null || archived != null) {
+                send(conv.id, events.chat(conv.id, favorite = favorite, locked = locked, archived = archived))
+            }
             return
         }
         val chat = syncChatOf(conv) ?: return
-        send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite, locked = locked))
+        send(chat, events.chat(chat, pinned = pinned, muted = muted, favorite = favorite, locked = locked, archived = archived))
     }
 
     /** Chat hier geleert bzw. gelöscht; [upTo] = neueste Nachricht, die auch die anderen Geräte haben, vor dem Leeren. */
@@ -202,8 +205,18 @@ class OwnState(
             if (settingsJob?.isActive == true) return
             settingsJob = scope.launch {
                 delay(SETTINGS_DELAY_MS)
-                val keys = synchronized(pendingSettings) { pendingSettings.toList().also { pendingSettings.clear() } }
-                send(null, events.settings(settings.settings.value, keys))
+                // Bis nichts mehr wartet: Was sich während des Versiegelns ändert, fände sonst einen noch laufenden Job vor,
+                // startete keinen neuen – und bliebe liegen, bis irgendwann die nächste Einstellung geändert wird.
+                while (true) {
+                    val keys = synchronized(pendingSettings) {
+                        pendingSettings.toList().also {
+                            pendingSettings.clear()
+                            if (it.isEmpty()) settingsJob = null
+                        }
+                    }
+                    if (keys.isEmpty()) break
+                    send(null, events.settings(settings.settings.value, keys))
+                }
             }
         }
     }
@@ -363,6 +376,7 @@ class OwnState(
             val update = OwnStateRules.chatUpdate(e.copy(pinned = null, muted = null, cleared = 0), clocks) ?: return
             update.favorite?.let { conversations.setFavorite(conv.id, it) }
             update.locked?.let { applyLocked(conv.id, it) }
+            update.archived?.let { conversations.setArchived(conv.id, it) }
             clocks.set(update.items, e.at)
             return
         }
@@ -372,6 +386,7 @@ class OwnState(
         update.muted?.let { conversations.setMuted(conv.id, it) }
         update.favorite?.let { conversations.setFavorite(conv.id, it) }
         update.locked?.let { applyLocked(conv.id, it) }
+        update.archived?.let { conversations.setArchived(conv.id, it) }
         clocks.set(update.items, e.at)
         if (update.clear) clearUpTo(conv, e, update.delete)
         Log.i(TAG, "Chat ${conv.id.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}${if (update.delete) " (gelöscht)" else ""}")

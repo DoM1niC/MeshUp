@@ -56,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -96,12 +98,19 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import eu.threedns.meshup.R
 import eu.threedns.meshup.util.Strings
+import kotlinx.coroutines.launch
 
-private enum class ChatFilter(@StringRes val label: Int) {
-    ALL(R.string.home_filter_all),
-    UNREAD(R.string.home_filter_unread),
-    FAVORITES(R.string.home_filter_favorites),
-    GROUPS(R.string.home_filter_groups),
+/** Filter über der Chatliste; [key] = Schlüssel des sortierbaren Chips (devices.ChatFilterOrder), „Alle“ steht immer vorn. */
+internal enum class ChatFilter(@StringRes val label: Int, val key: String?) {
+    ALL(R.string.home_filter_all, null),
+    UNREAD(R.string.home_filter_unread, eu.threedns.meshup.devices.ChatFilterOrder.UNREAD),
+    FAVORITES(R.string.home_filter_favorites, eu.threedns.meshup.devices.ChatFilterOrder.FAVORITES),
+    GROUPS(R.string.home_filter_groups, eu.threedns.meshup.devices.ChatFilterOrder.GROUPS),
+    ;
+
+    companion object {
+        fun ofKey(key: String): ChatFilter? = entries.firstOrNull { it.key == key }
+    }
 }
 
 /**
@@ -114,18 +123,35 @@ private class ChatFilterPrefs(context: android.content.Context) {
     val filter: ChatFilter get() = ChatFilter.entries.firstOrNull { it.name == prefs.getString(FILTER, null) } ?: ChatFilter.ALL
     val network: String? get() = prefs.getString(NETWORK, null)
 
-    fun save(filter: ChatFilter, network: String?) = prefs.edit().putString(FILTER, filter.name).putString(NETWORK, network).apply()
+    /** Gewählte eigene Liste (data.ChatLists) – gilt statt des Filters, solange es sie gibt. */
+    val list: String? get() = prefs.getString(LIST, null)
+
+    fun save(filter: ChatFilter, network: String?, list: String? = null) =
+        prefs.edit().putString(FILTER, filter.name).putString(NETWORK, network).putString(LIST, list).apply()
 
     private companion object {
         const val FILTER = "filter"
         const val NETWORK = "network"
+        const val LIST = "list"
     }
 }
 
 @Composable
-fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String) -> Unit) {
+fun ChatsTab(
+    vm: HomeViewModel,
+    selection: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    /** Archivieren bzw. zurückholen – mit „Rückgängig“ in der Snackbar des Startbildschirms. */
+    onArchive: (Set<String>, Boolean) -> Unit,
+    /**
+     * Filter-Chip ausgeblendet (Name, Netz-Chip?, Rückgängig) – Hinweis in der Snackbar des Startbildschirms; beim Netz-Chip mit
+     * dem Zusatz, dass seine Chats unter „Alle“ bleiben.
+     */
+    onChipHidden: (String, Boolean, () -> Unit) -> Unit = { _, _, _ -> },
+) {
     val nav = LocalNavigator.current
     val chats by vm.chats.collectAsStateWithLifecycle()
+    val chatsLoaded by vm.chatsLoaded.collectAsStateWithLifecycle()
     val typing by vm.typing.collectAsStateWithLifecycle()
     val presence by vm.presence.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -137,29 +163,66 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     var filter by rememberSaveable { mutableStateOf(ChatFilter.ALL) }
     // Netze über eine Bridge: Filter je Netz (nur wenn eine Bridge gekoppelt ist und es Netz-Chats gibt).
     var netFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    // Eigene Listen (data.ChatLists): ein Chip je Liste nach „Gruppen“; die gewählte gilt statt des Filters.
+    var listFilter by rememberSaveable { mutableStateOf<String?>(null) }
     // Gemerkter Filter: einmal im Hintergrund gelesen; bis dahin bleibt die Liste leer (sie lädt beim Start ohnehin noch).
     var filterLoaded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (filterLoaded) return@LaunchedEffect
-        val (f, n) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { filterPrefs.filter to filterPrefs.network }
+        val (f, n, l) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Triple(filterPrefs.filter, filterPrefs.network, filterPrefs.list) }
         filter = f
         netFilter = n
+        listFilter = l
         filterLoaded = true
     }
-    // Heutiger Tag: Um Mitternacht wird aus der Uhrzeit „Gestern“.
-    val today = eu.threedns.meshup.ui.components.rememberToday()
+    val listsSource = eu.threedns.meshup.ui.nav.LocalContainer.current.chatLists
+    val chatLists by remember(listsSource) { listsSource.lists }.collectAsStateWithLifecycle(null)
+    // Gemerkte Liste gilt nur, solange es sie gibt – gelöscht (auch anderswo) fällt die Auswahl auf „Alle“ zurück.
+    val activeList = listFilter?.takeIf { id -> chatLists?.any { it.id == id } == true }
+    // Netze mit Chats: je ein Chip (WhatsApp, Signal …).
     val chatNetworks by vm.chatNetworks.collectAsStateWithLifecycle()
     val networkNames by vm.networkNames.collectAsStateWithLifecycle()
+    // Alle Chips nach „Alle“ in einer Reihenfolge wie bei WhatsApp (devices.ChatFilterOrder): eingebaute, Netze und eigene
+    // Listen, ausgeblendete eingebaute und Netze nicht. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er).
+    val hiddenFilters = settings.chatFiltersHidden
+    val chipOrder = remember(chatLists, settings.chatFilterPositions, hiddenFilters, chatNetworks) {
+        val order = eu.threedns.meshup.devices.ChatFilterOrder.order(chatLists.orEmpty().map { it.id to it.position }, settings.chatFilterPositions, chatNetworks)
+        eu.threedns.meshup.devices.ChatFilterOrder.visible(order, hiddenFilters)
+    }
+    // Ausgeblendeter gewählter Netz-Chip: „Alle“ (nicht der Filter darunter); nur der Chip ist weg, die Chats stehen unter „Alle“.
+    val netHidden = netFilter?.let { eu.threedns.meshup.devices.ChatFilterOrder.netKey(it) in hiddenFilters } == true
+    val shownFilter = filter.takeIf { !netHidden && eu.threedns.meshup.devices.ChatFilterOrder.effective(it.key, hiddenFilters) != null } ?: ChatFilter.ALL
+    val listsById = remember(chatLists) { chatLists.orEmpty().associateBy { it.id } }
+    val chipScope = androidx.compose.runtime.rememberCoroutineScope()
+    var deleteList by remember { mutableStateOf<eu.threedns.meshup.data.db.ChatListEntity?>(null) }
+    // Heutiger Tag: Um Mitternacht wird aus der Uhrzeit „Gestern“.
+    val today = eu.threedns.meshup.ui.components.rememberToday()
     val netTyping by vm.netTyping.collectAsStateWithLifecycle()
     val netPresence by vm.netPresence.collectAsStateWithLifecycle()
     // Gemerkter Netz-Filter gilt erst, wenn das Netz (wieder) Chats hat – die Liste ist beim Start kurz leer, deshalb nicht
-    // vergessen, nur nicht anwenden.
-    val activeNet = netFilter?.takeIf { it in chatNetworks }
+    // vergessen, nur nicht anwenden. Ausgeblendet gilt er nicht (gemerkt bleibt er).
+    val activeNet = netFilter?.takeIf { it in chatNetworks && !netHidden }.takeIf { activeList == null }
     fun choose(f: ChatFilter, network: String?) {
         filter = f
         netFilter = network
+        listFilter = null
         filterLoaded = true
         filterPrefs.save(f, network)
+    }
+    /** Liste wählen (ein zweites Antippen nimmt sie zurück); darunter gilt dann „Alle“. */
+    fun chooseList(id: String?) {
+        filter = ChatFilter.ALL
+        netFilter = null
+        listFilter = id
+        filterLoaded = true
+        filterPrefs.save(ChatFilter.ALL, null, id)
+    }
+    // Eben erstellte Liste (ChatListEditScreen) gleich wählen.
+    val requested by ChatListRequests.select.collectAsStateWithLifecycle()
+    LaunchedEffect(requested) {
+        val id = requested ?: return@LaunchedEffect
+        ChatListRequests.select.value = null
+        chooseList(id)
     }
     val hits by vm.messageHits.collectAsStateWithLifecycle()
     LaunchedEffect(query) { vm.messageQuery.value = query }
@@ -168,6 +231,15 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     val lockState by container.chatLocks.state.collectAsStateWithLifecycle()
     val lockActions = eu.threedns.meshup.ui.chatlock.rememberChatLockActions()
     val lockedRows = remember(chats) { chats.filter { it.conversation.locked } }
+    // Archivierte (wie bei WhatsApp): nicht in der Liste, sondern unter „Archiviert“ – die Suche findet sie trotzdem.
+    val archivedRows = remember(chats) { chats.filter { it.conversation.archived && !it.conversation.locked } }
+    // Zahlen an den Filter-Chips: ungelesene Chats insgesamt und je Netz (ohne gesperrte und archivierte).
+    val unreadCounts = remember(chats) {
+        val open = chats.filter { it.conversation.unreadCount > 0 && !it.conversation.locked && !it.conversation.archived }
+        open.size to open.filter { it.conversation.type == ConversationType.NETWORK }.groupingBy { it.conversation.network.orEmpty() }.eachCount()
+    }
+    // Vorschau eines Chats (langes Drücken aufs Profilbild).
+    var peek by remember { mutableStateOf<ChatListRow?>(null) }
     val codeHit = eu.threedns.meshup.ui.chatlock.rememberSecretCodeHit(query, lockState.hidden)
     // Zurück (auch die Wischgeste) beendet die Suche, statt die App zu verlassen: Text weg, Feld ohne Fokus, Tastatur zu.
     var searchFocused by remember { mutableStateOf(false) }
@@ -182,22 +254,24 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
     LaunchedEffect(imeVisible) { if (!imeVisible && searchFocused && query.isEmpty()) focusManager.clearFocus() }
 
     // Nur neu filtern, wenn sich Liste, Filter oder Suche ändern – nicht bei jeder Neuzusammensetzung (etwa „schreibt …“).
-    val visible = remember(chats, filter, activeNet, query, filterLoaded) {
+    val visible = remember(chats, shownFilter, activeNet, activeList, listFilter, chatLists == null, query, filterLoaded) {
         val q = query.trim()
-        if (!filterLoaded) {
+        // Gemerkte Liste, aber die Listen sind noch nicht geladen: kurz nichts statt aller Chats.
+        if (!filterLoaded || (listFilter != null && chatLists == null)) {
             emptyList()
         } else {
             chats.filter { row ->
                 if (row.conversation.locked) return@filter false
-                val matchesFilter = activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (filter) {
+                if (row.conversation.archived && q.isEmpty()) return@filter false
+                val matchesFilter = if (activeList != null) activeList in row.lists() else activeNet?.let { n -> row.conversation.type == ConversationType.NETWORK && row.conversation.network == n } ?: when (shownFilter) {
                     ChatFilter.ALL -> true
                     ChatFilter.UNREAD -> row.conversation.unreadCount > 0
                     ChatFilter.FAVORITES -> row.conversation.favorite
                     ChatFilter.GROUPS -> row.conversation.type == ConversationType.GROUP ||
                         (row.conversation.type == ConversationType.NETWORK && row.conversation.peerKey == null)
                 }
-                // Die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
-                matchesFilter && (q.isEmpty() || row.title().contains(q, ignoreCase = true) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
+                // Namen gefaltet („sud“ findet „Süd“, util.TextFold); die Vorschau zählt auch ohne Markierungen („fett“ findet „*fett*“).
+                matchesFilter && (q.isEmpty() || eu.threedns.meshup.util.TextFold.contains(row.title(), q) || row.lastText?.let { eu.threedns.meshup.util.TextFormat.matches(it, q) } == true)
             }
         }
     }
@@ -208,13 +282,22 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Alle Chips auf einer Linie, auch eigene mit anderer Höhe als die FilterChips.
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 4.dp),
             ) {
-                items(ChatFilter.entries) { f ->
+                // „Alle“ immer vorn (M3 Expressive: gewählt mit Haken).
+                item(key = "all") {
+                    val on = shownFilter == ChatFilter.ALL && activeNet == null && activeList == null
                     FilterChip(
-                        selected = filter == f && activeNet == null,
-                        onClick = { choose(f, null) },
-                        label = { Text(stringResource(f.label)) },
+                        selected = on,
+                        onClick = { choose(ChatFilter.ALL, null) },
+                        label = { Text(stringResource(ChatFilter.ALL.label)) },
+                        leadingIcon = if (on) {
+                            { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }
+                        } else {
+                            null
+                        },
                         shape = RoundedCornerShape(50),
                         border = null,
                         colors = FilterChipDefaults.filterChipColors(
@@ -224,21 +307,55 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                         ),
                     )
                 }
-                items(chatNetworks) { n ->
-                    FilterChip(
-                        selected = activeNet == n,
-                        onClick = { choose(filter, if (activeNet == n) null else n) },
-                        label = { Text(networkNames[n] ?: n.replaceFirstChar { it.titlecase() }) },
-                        leadingIcon = { Icon(Icons.Outlined.Hub, null, Modifier.size(16.dp)) },
-                        shape = RoundedCornerShape(50),
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    )
+                // Danach „Ungelesen“, „Favoriten“, „Gruppen“, die Netze und die eigenen Listen in ihrer gemeinsamen Reihenfolge.
+                // Langes Drücken: „Listen ordnen“ (bei eingebauten und Netzen dazu „Ausblenden“, bei Listen bearbeiten und löschen).
+                items(chipOrder, key = { "chip-$it" }) { key ->
+                    val builtin = ChatFilter.ofKey(key)
+                    val network = eu.threedns.meshup.devices.ChatFilterOrder.networkOf(key)
+                    if (builtin != null) {
+                        // „Ungelesen“ mit der Zahl.
+                        val count = if (builtin == ChatFilter.UNREAD) unreadCounts.first else 0
+                        val name = stringResource(builtin.label)
+                        BuiltinFilterChip(
+                            label = if (count > 0) "$name $count" else name,
+                            selected = shownFilter == builtin && activeNet == null && activeList == null,
+                            onClick = { choose(builtin, null) },
+                            onOrder = { nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
+                            onHide = {
+                                chipScope.launch { listsSource.setFilterHidden(key, true) }
+                                onChipHidden(name, false) { chipScope.launch { listsSource.setFilterHidden(key, false) } }
+                            },
+                        )
+                    } else if (network != null) {
+                        // Netz-Chip mit der Zahl seiner ungelesenen Chats; neutrales Symbol (keine fremden Logos).
+                        val count = unreadCounts.second[network] ?: 0
+                        val name = networkNames[network] ?: network.replaceFirstChar { it.titlecase() }
+                        BuiltinFilterChip(
+                            label = if (count > 0) "$name $count" else name,
+                            selected = activeNet == network,
+                            onClick = { choose(shownFilter, if (activeNet == network) null else network) },
+                            onOrder = { nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
+                            onHide = {
+                                chipScope.launch { listsSource.setFilterHidden(key, true) }
+                                onChipHidden(name, true) { chipScope.launch { listsSource.setFilterHidden(key, false) } }
+                            },
+                            icon = Icons.Outlined.Hub,
+                        )
+                    } else {
+                        listsById[key]?.let { l ->
+                            ChatListChip(
+                                l,
+                                selected = activeList == l.id,
+                                onClick = { chooseList(if (activeList == l.id) null else l.id) },
+                                onEdit = { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit(l.id)) },
+                                onDelete = { deleteList = l },
+                                onOrder = { nav.open(eu.threedns.meshup.ui.nav.ChatListOrder) },
+                            )
+                        }
+                    }
                 }
+                // „+“: „Neue Liste erstellen“.
+                item(key = "new-list") { NewChatListChip { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit()) } }
             }
         }
         if (query.isBlank()) item(key = "update") { eu.threedns.meshup.ui.update.UpdateBanner() }
@@ -257,35 +374,71 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
                     nav.open(eu.threedns.meshup.ui.nav.LockedChats)
                 }
             }
-        } else if (query.isBlank() && lockedRows.isNotEmpty() && !lockState.hidden && activeNet == null && filter == ChatFilter.ALL) {
+        } else if (query.isBlank() && lockedRows.isNotEmpty() && !lockState.hidden && activeNet == null && activeList == null && shownFilter == ChatFilter.ALL) {
             item(key = "locked") {
                 eu.threedns.meshup.ui.chatlock.LockedChatsEntry(lockedRows.count { it.conversation.unreadCount > 0 }) {
                     lockActions.unlock { nav.open(eu.threedns.meshup.ui.nav.LockedChats) }
                 }
             }
         }
-        if (chats.size == lockedRows.size) {
+        if (query.isBlank() && archivedRows.isNotEmpty() && activeNet == null && activeList == null && shownFilter == ChatFilter.ALL) {
+            item(key = "archived") {
+                ArchivedEntry(archivedRows.size, archivedRows.count { it.conversation.unreadCount > 0 }) {
+                    nav.open(eu.threedns.meshup.ui.nav.ArchivedChats)
+                }
+            }
+        }
+        if (chats.size == lockedRows.size && !chatsLoaded) {
+            // Noch am Laden: Ladeindikator statt „Noch keine Chats“, das sonst kurz aufblitzt.
+            item(key = "loading") { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
+        } else if (chats.size == lockedRows.size) {
             item(key = "empty") { EmptyChats { nav.open(AddContact(scan = true)) } }
+        } else if (activeList != null && query.isBlank() && visible.isEmpty()) {
+            // Gewählte Liste ohne Chats: gleich zum Hinzufügen.
+            item(key = "list-empty") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.chatlists_empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.FilledTonalButton(onClick = { nav.open(eu.threedns.meshup.ui.nav.ChatListEdit(activeList)) }) {
+                        Text(stringResource(R.string.chatlists_add_chats))
+                    }
+                }
+            }
         }
         items(visible, key = { it.conversation.id }) { row ->
+            val typingRes = typingText(row, typing, netTyping)
             val id = row.conversation.id
-            ChatRow(
-                row = row,
-                // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
-                storyRing = row.conversation.peerKey?.let { storyRings[it] },
-                onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
-                // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“; bei Netz-Einzelchats der
-                // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
-                online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
-                    eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
-                typing = typingText(row, typing, netTyping)?.let { stringResource(it) },
-                network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
-                voiceHeard = row.conversation.lastMessageId in voiceHeard,
-                selected = id in selection,
-                today = today,
-                onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
-                onLongClick = { onToggleSelect(id) },
-            )
+            val unread = row.conversation.unreadCount > 0
+            // Wischen: nach rechts gelesen/ungelesen (Broadcast-Listen nur gelesen), nach links archivieren bzw. zurückholen.
+            SwipeChatRow(
+                unread = unread,
+                archived = row.conversation.archived,
+                enabled = selection.isEmpty(),
+                canToggleRead = unread || row.conversation.type != ConversationType.BROADCAST,
+                onToggleRead = { if (unread) vm.markRead(setOf(id)) else vm.markUnread(setOf(id)) },
+                onArchive = { onArchive(setOf(id), !row.conversation.archived) },
+            ) {
+                ChatRow(
+                    row = row,
+                    // Ring wie bei Instagram, solange der Kontakt Status hat; Tippen aufs Bild öffnet sie.
+                    storyRing = row.conversation.peerKey?.let { storyRings[it] },
+                    onStory = { row.conversation.peerKey?.let { nav.open(StoryViewer(it)) } },
+                    // Grüner Punkt = App gerade geöffnet (sofern geteilt), nicht bloß „in Reichweite“; bei Netz-Einzelchats der
+                    // Online-Status laut Bridge, mit denselben Regeln wie im Chat (NetPresenceRules).
+                    online = eu.threedns.meshup.ui.components.PresenceText.isOnline(row.conversation.peerKey, presence, settings) ||
+                        eu.threedns.meshup.networks.NetPresenceRules.isOnline(row.conversation.peerKey?.let { netPresence[it] }, settings),
+                    typing = typingRes?.let { stringResource(it) },
+                    recording = typingRes == R.string.home_recording || typingRes == R.string.home_someone_recording,
+                    network = row.conversation.network?.takeIf { row.conversation.type == ConversationType.NETWORK }?.let { n -> networkNames[n] ?: n.replaceFirstChar { it.titlecase() } },
+                    voiceHeard = row.conversation.lastMessageId in voiceHeard,
+                    selected = id in selection,
+                    selecting = selection.isNotEmpty(),
+                    today = today,
+                    onClick = { if (selection.isNotEmpty()) onToggleSelect(id) else nav.open(Chat(id)) },
+                    onLongClick = { onToggleSelect(id) },
+                    onPeek = { peek = row },
+                )
+            }
         }
         if (query.isNotBlank() && hits.isNotEmpty()) {
             item(key = "hits-title") {
@@ -319,9 +472,13 @@ fun ChatsTab(vm: HomeViewModel, selection: Set<String>, onToggleSelect: (String)
             }
         }
     }
+    peek?.let { row ->
+        ChatPeekDialog(row, onOpen = { peek = null; nav.open(Chat(row.conversation.id)) }, onDismiss = { peek = null })
+    }
+    deleteList?.let { l -> DeleteChatListDialog(l, onDismiss = { deleteList = null }) }
 }
 
-/** Text-Ressource für „schreibt …“ bzw. „nimmt Sprachnachricht auf …“ in der Chatliste oder null. */
+/** Text-Ressource für „schreibt“ bzw. „nimmt Sprachnachricht auf“ in der Chatliste (ohne „…“ – davor hüpfen die Punkte) oder null. */
 @StringRes
 private fun typingText(row: ChatListRow, typing: Map<String, TypingState>, netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing>): Int? {
     val c = row.conversation
@@ -357,8 +514,9 @@ fun ChatListRow.title(): String = when (conversation.type) {
         ?: ChatRepository.fallbackName(conversation.peerKey ?: "")
 }
 
+/** Suchfeld als Pille oben in einer Liste (Chats, Communitys); [hint] = Platzhalter. */
 @Composable
-private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (String) -> Unit) {
+internal fun SearchPill(query: String, onFocus: (Boolean) -> Unit, hint: String = stringResource(R.string.home_search_hint), onChange: (String) -> Unit) {
     Row(
         Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -371,7 +529,7 @@ private fun SearchPill(query: String, onFocus: (Boolean) -> Unit, onChange: (Str
         Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(stringResource(R.string.home_search_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 value = query,
                 onValueChange = onChange,
@@ -404,6 +562,8 @@ internal fun ChatRow(
     onStory: () -> Unit,
     online: Boolean,
     typing: String?,
+    /** Das Gegenüber nimmt auf (statt zu tippen): pulsierendes Mikro vor den Punkten. */
+    recording: Boolean = false,
     /** Netz-Chat über eine Bridge: Name des Netzes für die Plakette „über …“; sonst null. */
     network: String? = null,
     /** Letzte Nachricht ist eine eigene Sprachnachricht, die alle abgespielt haben – das Mikrofon davor blau. */
@@ -413,6 +573,10 @@ internal fun ChatRow(
     today: Long,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** Auswahl läuft: Antippen des Profilbilds wählt aus wie die Zeile. */
+    selecting: Boolean = false,
+    /** Langes Drücken aufs Profilbild: Vorschau des Chats (ChatPeekDialog); null = keine. */
+    onPeek: (() -> Unit)? = null,
 ) {
     val c = row.conversation
     val colors = MeshTheme.chat
@@ -425,14 +589,27 @@ internal fun ChatRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val group = c.type == ConversationType.GROUP || (network != null && c.peerKey == null)
+        val ringed = storyRing != null && !group && c.type != ConversationType.BROADCAST
         Box {
-            val group = c.type == ConversationType.GROUP || (network != null && c.peerKey == null)
-            if (c.type == ConversationType.BROADCAST) {
-                Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
-            } else if (storyRing != null && !group) {
-                StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing, AvatarList, onClick = onStory.takeIf { !selected })
-            } else {
-                Avatar(if (group) c.avatarPath else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+            // Profilbild: Antippen öffnet den Status (mit Ring) bzw. den Chat, langes Drücken die Vorschau. Nur das Bild ist rund
+            // zugeschnitten – die Plaketten an seinen Ecken (Haken, Online-Punkt, Netz) bleiben ganz.
+            Box(
+                if (onPeek != null) {
+                    Modifier
+                        .clip(CircleShape)
+                        .combinedClickable(onClick = { if (ringed && !selecting) onStory() else onClick() }, onLongClick = onPeek)
+                } else {
+                    Modifier
+                },
+            ) {
+                if (c.type == ConversationType.BROADCAST) {
+                    Avatar(null, AvatarList, icon = Icons.Filled.Campaign)
+                } else if (ringed) {
+                    StoryRingAvatar(row.peerAvatar, row.title(), c.id, storyRing.orEmpty(), AvatarList, onClick = onStory.takeIf { !selected && onPeek == null })
+                } else {
+                    Avatar(if (group) row.groupAvatar() else row.peerAvatar, AvatarList, group = group, name = row.title(), colorKey = c.id)
+                }
             }
             if (selected) {
                 Icon(
@@ -453,6 +630,8 @@ internal fun ChatRow(
                         .background(colors.online, CircleShape),
                 )
             }
+            // Netz-Chat: kleines Netz-Symbol statt der Plakette „über …“ neben dem Namen.
+            if (network != null) NetAvatarBadge(network, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -466,8 +645,6 @@ internal fun ChatRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    // Plakette „über WhatsApp“ mit neutralem Symbol (kein Logo des Netzes).
-                    if (network != null) eu.threedns.meshup.ui.networks.NetBadge(network, Modifier.padding(start = 6.dp, end = 4.dp))
                 }
                 val time = c.lastActivity.takeIf { row.lastKind != null } ?: 0
                 Text(
@@ -481,6 +658,8 @@ internal fun ChatRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (typing != null) {
+                        if (recording) eu.threedns.meshup.ui.components.RecordingMic(Modifier.padding(end = 4.dp))
+                        TypingDots(colors.unreadBadge)
                         Text(typing, color = colors.unreadBadge, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
                     } else {
                         Preview(row, voiceHeard)
@@ -524,6 +703,10 @@ internal fun ChatRow(
         }
     }
 }
+
+/** Vorschau der letzten Nachricht wie in der Chatliste – auch für den Reiter „Communitys“ (ui.communities). */
+@Composable
+internal fun ChatListPreview(row: ChatListRow, voiceHeard: Boolean = false) = Preview(row, voiceHeard)
 
 @Composable
 private fun Preview(row: ChatListRow, voiceHeard: Boolean) {
@@ -608,6 +791,8 @@ private fun Preview(row: ChatListRow, voiceHeard: Boolean) {
         // Kontakte und Termine: Name bzw. „Max und 2 weitere“, Titel.
         row.lastKind == MessageKind.CONTACT || row.lastKind == MessageKind.EVENT ->
             eu.threedns.meshup.cards.Cards.label(row.lastKind, row.lastText, eu.threedns.meshup.ui.chat.rememberTexts()).orEmpty()
+        // Geteilter Feed-Beitrag: nicht der lange Link, sondern was es ist.
+        row.lastText?.trim()?.let { eu.threedns.meshup.data.Feeds.parseShareUrl(it) } != null -> stringResource(R.string.feed_shared_label)
         else -> row.lastText ?: ""
     }
     // Text und Bildunterschriften wie bei WhatsApp formatiert (ohne Markierungen).
@@ -639,9 +824,9 @@ private fun EmptyChats(onAdd: () -> Unit) {
     }
 }
 
-/** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum. */
+/** Treffer der Nachrichtensuche: Chat, Ausschnitt mit Hervorhebung, Datum (auch im Reiter Communitys). */
 @Composable
-private fun SearchHitRow(hit: SearchHit, query: String, today: Long, onClick: () -> Unit) {
+internal fun SearchHitRow(hit: SearchHit, query: String, today: Long, onClick: () -> Unit) {
     val title = when {
         hit.type == ConversationType.GROUP -> hit.title ?: stringResource(R.string.home_group)
         hit.type == ConversationType.BROADCAST -> eu.threedns.meshup.data.Broadcasts.title(hit.title, hit.memberCount)

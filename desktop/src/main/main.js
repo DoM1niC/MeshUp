@@ -26,6 +26,7 @@ const { SosBridge } = require('./sos');
 const { NotificationIcons } = require('./notifyicon');
 const { ChatNotifications } = require('./chatnotes');
 const { PhoneWaker, validEndpoint } = require('./wake');
+const { ProxyNet } = require('./proxynet');
 const { TEXTS } = require('../shared/texts');
 const { isOutdated, UPDATE_URL } = require('../renderer/phonecompat');
 
@@ -69,6 +70,10 @@ const local = new files.LocalFiles();
 let cache;
 let streams;
 let tiles;
+/** Bilder vom Handy auf der Platte (files.CachedRequests, wireFiles). */
+let images;
+/** Schlüssel des Handys, dessen Inhalte dieser Lauf gerade zeigt bzw. zwischengespeichert hat (null = keins) – siehe forgetAccount. */
+let accountKey = null;
 let tray = null;
 let quitting = false;
 /** Autostart (autostart.js): {atLogin, startHidden()}. */
@@ -91,7 +96,10 @@ let link = { state: 'waiting', since: Date.now() };
 /** Ein anderes Handy versucht sich zu verbinden (abgewiesen): {key, name, at}. */
 let otherPhone = null;
 const rejectLog = new Map();
-const waker = new PhoneWaker();
+/** Proxy (Einstellungen → Proxy, proxynet.js) – steht, bevor irgendetwas ins Netz geht (start). */
+let proxyNet = null;
+// Weckrufe über den Proxy, wenn er an ist (vor start() gibt es keine – dann scheitert der Aufruf, statt direkt zu gehen).
+const waker = new PhoneWaker({ fetch: (url, init) => proxyNet.fetch(url, init) });
 let wakeTimer = null;
 
 /** So lange heißt es nach dem Verlust „verbinde neu …“, danach wieder „Warte auf …“. */
@@ -289,6 +297,13 @@ function createNotification(options, chat) {
       on: (event, fn) => handlers.set(event, fn),
       show() {
         const entry = { title: options.title, body: options.body, chat, icon: 'app' };
+        // Knöpfe (Feed): ihre Beschriftungen, und ob es eine Direktantwort gibt. MESHUP_NOTIFY_PRESS=<Nummer> drückt den Knopf gleich.
+        if (options.actions) {
+          entry.actions = options.actions.map((a) => a.text);
+          entry.hasReply = !!options.hasReply;
+          const press = process.env.MESHUP_NOTIFY_PRESS;
+          if (press != null && press !== '') setTimeout(() => handlers.get('action')?.({ actionIndex: Number(press) }, Number(press)), 50);
+        }
         if (options.icon && options.icon !== ICON && typeof options.icon.toPNG === 'function') {
           const file = `${NOTIFY_LOG}.${++notesLogged}.png`;
           fs.writeFileSync(file, options.icon.toPNG());
@@ -373,6 +388,30 @@ function openExternal(url) {
   } catch {
     // keine gültige Adresse
   }
+}
+
+/**
+ * Abgemeldet (hier oder vom Handy aus) bzw. ein anderes Handy gekoppelt: Nichts vom bisherigen Konto bleibt sichtbar oder
+ * abrufbar. Hier im Hauptprozess: Benachrichtigungen und Zähler weg, Profilbilder der Benachrichtigungen, laufende
+ * Übertragungen, alle meshup-media:-Adressen, der Zwischenspeicher auf der Platte (Fotos, Profilbilder, Dateien – wird sofort
+ * zur Seite geräumt, dann gelöscht) und die Kartenkacheln. Die Oberfläche wird neu geladen – das ist ihr Anfangszustand: Was
+ * sie und ihre Teile im Speicher halten (Chats, Verlauf, Status, Kontakte, Anrufliste, Suche, Entwürfe, offene Dialoge,
+ * Betrachter, Sendeansicht, geladene Bilder), ist damit auf einmal weg, ohne dass ein Teil vergessen werden kann. Was sie
+ * kontobezogen dauerhaft merkt (localStorage), räumt sie beim Laden selbst weg (renderer/app.js noteAccount).
+ * Dasselbe Handy, das nur neu verbindet, löst das nie aus (start: 'paired' nur bei anderem Schlüssel).
+ */
+function forgetAccount() {
+  chatNotes?.closeAll();
+  setBadge(0);
+  icons?.clear();
+  calls?.reset();
+  sos?.known.clear();
+  streams?.reset();
+  images?.reset();
+  local.clear();
+  cache?.clear().catch((e) => console.warn('Zwischenspeicher nicht gelöscht:', e?.message || e));
+  tiles?.clear().catch((e) => console.warn('Kartenkacheln nicht gelöscht:', e?.message || e));
+  if (win && !win.isDestroyed()) win.webContents.reload();
 }
 
 function wireSession(session) {
@@ -491,13 +530,25 @@ async function cached(ref, name) {
 }
 
 function safeName(name) {
-  return String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
+  return files.safeFileName(name);
 }
 
+/**
+ * Zuletzt über „Speichern unter“ geschriebene Dateien – nur die zeigt „show-file“ im Dateimanager (die Oberfläche kann so
+ * keinen beliebigen Pfad öffnen lassen).
+ */
+const savedPaths = new Set();
+
 /** „Speichern unter“ in „Downloads“; in Tests (MESHUP_SAVE_DIR) ohne Dialog gleich in diesen Ordner. */
-function saveDialog(name) {
-  if (SAVE_DIR) return Promise.resolve({ canceled: false, filePath: path.join(SAVE_DIR, safeName(name)) });
-  return dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+async function saveDialog(name) {
+  const r = SAVE_DIR
+    ? { canceled: false, filePath: path.join(SAVE_DIR, safeName(name)) }
+    : await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safeName(name)) });
+  if (!r.canceled && r.filePath) {
+    savedPaths.add(r.filePath);
+    if (savedPaths.size > 50) savedPaths.delete(savedPaths.values().next().value);
+  }
+  return r;
 }
 
 /** Datei mit der Standard-App öffnen; in Tests (MESHUP_OPEN_LOG) nur aufschreiben. */
@@ -519,6 +570,13 @@ function trimOf(it) {
   const s = Number(it?.trimStartMs);
   const e = Number(it?.trimEndMs);
   return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
+}
+
+/** Umfrage an einem Feed-Beitrag (Stufe 65: poll {options, days}) – nur eine Liste von Texten; die Regeln prüft das Handy. */
+function feedPollOf(poll) {
+  const options = Array.isArray(poll?.options) ? poll.options.filter((o) => typeof o === 'string').slice(0, 6) : [];
+  // Stufe 66: multi = Mehrfachauswahl – nur genannt, wenn sie an ist.
+  return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0, ...(poll.multi === true ? { multi: true } : {}) } } : {};
 }
 
 /** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
@@ -569,10 +627,12 @@ function wireWindow() {
 
 function wireFiles() {
   cache = new files.MediaCache(files.cacheDir());
+  // Reste eines Löschens (forgetAccount), das ein früherer Lauf nicht mehr beendet hat.
+  cache.sweepTrash().catch(() => {});
   cache.prune().catch(() => {});
   streams = new files.MediaStreams(cache, transferEvent);
   // Bilder vom Handy auf der Platte statt als Blob in der Oberfläche (renderer/mediaload.js) – je gekoppeltem Handy.
-  const images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
+  images = new files.CachedRequests(cache, { request: (t, params) => phone().request(t, params), scope: () => store.phone?.key || '' });
   handle('media-cached', async (_e, t, params) => {
     // Nicht zwischenspeicherbar (Kennung ohne Prüfsumme, unbekannte Angaben): wie bisher als Bytes für einen Blob.
     if (!images.ref(String(t), params)) {
@@ -601,7 +661,8 @@ function wireFiles() {
   handle('copy-text', (_e, text) => clipboard.writeText(String(text ?? '')));
 
   // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
-  handle('send-media', async (_e, { chat, items, quality, replyTo, at, thread }) => {
+  // viewOnce (Stufe 48): „Einmal ansehen“.
+  handle('send-media', async (_e, { chat, items, quality, replyTo, at, thread, viewOnce }) => {
     const session = phone();
     const list = (Array.isArray(items) ? items : []).slice(0, 30);
     const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -619,8 +680,10 @@ function wireFiles() {
     }
     transferEvent({ chat, kind: 'upload', done: true });
     const inThread = thread ? { thread: String(thread) } : {};
-    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
-    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
+    // viewOnce (Stufe 48): „Einmal ansehen“ für genau ein Foto bzw. Video – ältere Handys überlesen es.
+    const once = viewOnce === true ? { viewOnce: true } : {};
+    if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded, at });
+    return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded });
   });
   handle('send-voice', async (_e, { chat, bytes, durationMs, waveform, replyTo, thread }) => {
     const session = phone();
@@ -638,6 +701,39 @@ function wireFiles() {
     // mit dem Ereignis „stories“). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Text, Emojis, Sticker und
     // Zeichnungen vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
     return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
+  });
+  // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar. Ein Video
+  // wandelt das Handy erst um (bis zu 5 Minuten warten; bricht die Verbindung vorher ab, wird der Beitrag trotzdem fertig).
+  // Stufe 63: mentions (Erwähnungen im Text) und trimStartMs/trimEndMs (Abschnitt eines Videos) gehen mit – ältere Handys
+  // überlesen sie, die Oberfläche schickt sie dann gar nicht erst.
+  // Feed, Stufe 64: QR-Code zu einem Text (der „Folge mir“-Link) als SVG-Adresse – eigener Zwischenspeicher, damit der zum
+  // Koppeln (qrSvg) bleibt.
+  handle('text-qr', async (_e, text) => {
+    const value = String(text ?? '').slice(0, 2000);
+    if (!value) throw new Error('Kein Text');
+    const svg = await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+  // Stufe 65: poll = Umfrage am Beitrag; mit at wird der Beitrag für diesen Zeitpunkt geplant („schedule“) statt gepostet.
+  handle('feed-post', async (_e, { text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at, scheduled }) => {
+    const session = phone();
+    const items = (Array.isArray(list) ? list : []).slice(0, 4);
+    const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
+    const uploads = [];
+    let done = 0;
+    for (const it of items) {
+      const file = it.token ? local.path(it.token) : null;
+      const base = done;
+      const r = await files.upload(session, file ? { path: file, name: it.name } : { bytes: it.bytes, name: it.name || 'feed.jpg' }, (sent) => transferEvent({ feed: true, kind: 'upload', sent: base + sent, total }));
+      done += r.size;
+      uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
+    }
+    transferEvent({ feed: true, kind: 'upload', done: true });
+    const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };
+    // Stufe 66: mit scheduled ersetzen die Uploads die Medien dieses geplanten Beitrags („editScheduled“).
+    if (at != null && scheduled) return session.request('feed', { action: 'editScheduled', scheduled: String(scheduled), text: text || null, at: Number(at), uploads, ...more }, 300000);
+    if (at != null) return session.request('feed', { action: 'schedule', text: text || null, at: Number(at), uploads, ...more }, 300000);
+    return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...more }, 300000);
   });
   // Bytes einer ausgewählten Datei zum Bearbeiten (Zuschneiden vor dem Senden): Bilder aus meshup-media: darf die
   // Oberfläche nicht ins Canvas lesen (fremder Ursprung) – so kommen sie als Bytes. Höchstens 64 MB.
@@ -696,7 +792,12 @@ function wireFiles() {
     return { url: streams.url(dl), size: dl.size, received: dl.received, complete: dl.state === 'complete' };
   });
   handle('media-cancel', (_e, ref, name) => streams.cancel(ref, name));
-  handle('open-file', async (_e, ref, name) => openPath(await cached(ref, name)));
+  // Programme, Skripte, Verknüpfungen und Installationspakete startet ein Klick in MeshUp nicht (files.runsOnOpen) – die Datei
+  // kommt von Fremden und trüge hier nicht einmal den Herkunftsvermerk eines Downloads. Speichern geht weiter.
+  handle('open-file', async (_e, ref, name) => {
+    if (files.runsOnOpen(files.safeFileName(name))) throw Object.assign(new Error(texts.FILE_UNSAFE), { code: 'FILE_UNSAFE' });
+    await openPath(await cached(ref, name));
+  });
   // cacheName: unter diesem Namen schon geladen (Status-Video zum Abspielen) – gespeichert wird es unter name.
   handle('save-file', async (_e, ref, name, cacheName) => {
     const r = await saveDialog(name);
@@ -706,8 +807,14 @@ function wireFiles() {
     if ((await cache.has(file)) || streams.isRunning(ref, source)) {
       await fsp.copyFile(await cached(ref, source), r.filePath);
     } else {
-      await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
-      transferEvent({ ref, kind: 'download', done: true });
+      // Auch gescheitert (Verbindung weg) endet die Übertragung für die Oberfläche – ihr Balken an der Nachricht bliebe sonst stehen.
+      let failed = true;
+      try {
+        await files.download(phone(), ref, r.filePath, (received, total) => transferEvent({ ref, kind: 'download', received, total }));
+        failed = false;
+      } finally {
+        transferEvent({ ref, kind: 'download', done: true, ...(failed ? { failed: true } : {}) });
+      }
     }
     return r.filePath;
   });
@@ -728,7 +835,7 @@ function wireFiles() {
     await openPath(file);
   });
   ipcMain.on('show-file', (_e, file) => {
-    if (typeof file === 'string' && file) shell.showItemInFolder(file);
+    if (typeof file === 'string' && savedPaths.has(file)) shell.showItemInFolder(file);
   });
 
   // Mikrofon für Sprachnachrichten und Anrufe, Kamera und Bildschirm für Videoanrufe – nur für die
@@ -742,10 +849,12 @@ function wireFiles() {
     const types = mediaTypes(details);
     // Standort nur für den eigenen Punkt auf der Karte (map.js) – er bleibt auf dem Computer.
     if (permission === 'geolocation' || permission === 'speaker-selection') return callback(ownUi(wc, details?.requestingUrl));
+    // Echtes Vollbild eines Videos (video.js) – ohne das bleibt der Vollbild-Knopf ohne Wirkung.
+    if (permission === 'fullscreen') return callback(ownUi(wc, details?.requestingUrl || wc?.getURL()));
     callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
   });
   electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
-    if (permission === 'geolocation' || permission === 'speaker-selection') return ownUi(wc, details?.requestingUrl || origin);
+    if (permission === 'geolocation' || permission === 'speaker-selection' || permission === 'fullscreen') return ownUi(wc, details?.requestingUrl || origin);
     return permission === 'media' && ownUi(wc, details?.requestingUrl || origin) && cameraOrMic([details?.mediaType]);
   });
 }
@@ -771,9 +880,23 @@ function wireScreenShare() {
   ipcMain.on('screen-picked', (_e, id, source) => screens.answer(Number(id), source));
 }
 
+/** Einstellungen → Proxy (renderer/proxy.js): Zustand, Speichern (gilt sofort), Verbindung zum Node testen. */
+function wireProxy() {
+  ipcMain.handle('proxy:state', () => proxyNet.state());
+  ipcMain.handle('proxy:set', (_e, settings) => proxyNet.set(settings || {}));
+  ipcMain.handle('proxy:test', (_e, settings) => proxyNet.test(settings || {}));
+}
+
 async function start() {
   texts = /^de(-|$)/i.test(app.getLocale()) ? TEXTS.de : TEXTS.en;
   store = new Store(app.getPath('userData'), codec());
+  // Proxy vor allem, was ins Netz geht (Node, Weckrufe, Fenster, Updates): Sitzungen umgestellt, bevor es losgeht.
+  proxyNet = new ProxyNet({ store, node: RELAY, log: (m) => console.log(m) });
+  await proxyNet.attach({ app, session: electronSession });
+  // Weg geändert: Die Verbindung zum Mesh-Node und ihre Tunnel laufen noch auf dem alten – sofort zu, nicht erst, wenn
+  // Chromium umgestellt ist (proxynet.js reroute); sie bauen sich auf dem neuen Weg neu auf.
+  proxyNet.on('route', () => server?.reconnectRelay());
+  proxyNet.on('change', (st) => win?.webContents.send('proxy:state', st));
   // AppImage unter Linux: Eintrag im App-Menü, damit Dock und Fenster zusammenfinden (abschaltbar).
   // Früh, damit die Arbeitsfläche die Datei schon kennt, wenn das Fenster erscheint.
   startDesktopEntry({ store, icon: ICON, svg: ICON_SVG });
@@ -781,7 +904,7 @@ async function start() {
   autostart = startAutostart({ store, canHide: () => !!tray || process.platform === 'darwin' });
   const identity = store.identity();
   const extra = (process.env.MESHUP_EXTRA_ADDR || '').split(',').map((s) => s.trim()).filter(Boolean);
-  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY });
+  server = new DesktopServer({ identity, store, name: desktopName(), port: Number(process.env.MESHUP_PORT || 47475), extraAddresses: extra, appVersion: app.getVersion(), relay: RELAY, dialNode: (host, port) => proxyNet.dial(host, port) });
   // Profilbilder in Benachrichtigungen: rund ausgeschnitten vom Handy, sonst das Symbol von MeshUp.
   icons = new NotificationIcons({ nativeImage, request: (avatarId) => server.session?.request('avatar', { avatarId }), fallback: ICON });
   chatNotes = new ChatNotifications({ create: createNotification });
@@ -800,6 +923,12 @@ async function start() {
   server.on('pairing', (p) => {
     if (process.env.MESHUP_PRINT_PAIRING) console.log(`PAIRING ${p.uri}`);
     pushState();
+  });
+  // Neu gekoppelt (vor dem ersten Ereignis der neuen Sitzung): Ist es ein anderes Handy als bisher, bleibt vom alten nichts.
+  accountKey = store.phone?.key || null;
+  server.on('paired', (session) => {
+    if (accountKey && accountKey !== session.phoneKey) forgetAccount();
+    accountKey = session.phoneKey;
   });
   server.on('session', (session) => {
     link = { state: 'connected', since: Date.now() };
@@ -847,7 +976,11 @@ async function start() {
     if (server.session) server.session.probe();
     else wakeSoon(3000, true);
   });
-  server.on('unlinked', (session) => console.log(`${session.phoneName || 'Das Handy'} hat diesen Computer abgemeldet`));
+  server.on('unlinked', (session) => {
+    console.log(`${session.phoneName || 'Das Handy'} hat diesen Computer abgemeldet`);
+    accountKey = null;
+    forgetAccount();
+  });
   mdns = advertise({
     name: `MeshUp ${os.hostname().replace(/\.local$/, '')}`,
     port: server.port,
@@ -870,7 +1003,9 @@ async function start() {
   });
   ipcMain.handle('unlink', async () => {
     server.unlink({ notify: true });
-    await pushState();
+    accountKey = null;
+    // Lädt die Oberfläche neu (Anfangszustand) – sie holt sich den Zustand dann selbst.
+    forgetAccount();
   });
   ipcMain.handle('refresh-pairing', async () => {
     server.rotateSecret();
@@ -883,6 +1018,44 @@ async function start() {
   });
   ipcMain.on('open-external', (_e, url) => openExternal(String(url)));
   ipcMain.on('notify', async (_e, n) => {
+    // Feed (Stufe 63, renderer/feed.js onFeedNotice): je Beitrag und Art eine Benachrichtigung (tag), die nächste ersetzt sie;
+    // der Klick öffnet den Beitrag bzw. den Feed des Kontos (feed: {author, id} | {key} – die Oberfläche prüft es).
+    if (n && n.feed && typeof n.feed === 'object' && n.tag) {
+      const tag = String(n.tag).slice(0, 200);
+      const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+      const ticket = chatNotes.begin(tag, null);
+      const icon = await icons.get(n.avatarId);
+      // Knöpfe „Gefällt mir“ und „Antworten“ (Kommentar, Antwort, Erwähnung): Knöpfe kennen macOS, Windows und Linux (dort nur,
+      // wenn der Benachrichtigungsdienst sie anbietet), die Direktantwort nur macOS und Windows – unter Linux öffnet
+      // „Antworten“ den Beitrag. Die Oberfläche prüft, was zurückkommt (feedlogic.js noticeAction).
+      const act = n.act && typeof n.act === 'object' ? n.act : null;
+      const label = (v, fallback) => String(act?.labels?.[v] || fallback).slice(0, 40);
+      const inline = process.platform === 'darwin' || process.platform === 'win32';
+      const extra = !act
+        ? {}
+        : {
+            actions: [{ type: 'button', text: label('like', 'Like') }, ...(inline ? [] : [{ type: 'button', text: label('reply', 'Reply') }])],
+            ...(inline ? { hasReply: true, replyPlaceholder: label('hint', 'Reply') } : {}),
+          };
+      const note = chatNotes.show(tag, ticket, { title: String(n.title || 'MeshUp'), body: String(n.body || ''), icon, silent: !!n.silent, ...extra }, () => {
+        showWindow();
+        win.webContents.send('open-feed', target);
+      });
+      if (note && act) {
+        const done = (action, show) => {
+          chatNotes.close(tag);
+          if (show) showWindow();
+          win.webContents.send('feed-note-action', { action, target });
+        };
+        note.on('action', (e, index) => {
+          const i = Number(e?.actionIndex ?? index);
+          if (i === 0) done({ kind: 'like', like: act.like }, false);
+          else done({ kind: 'reply', text: '', send: act.send }, true);
+        });
+        note.on('reply', (e, reply) => done({ kind: 'reply', text: String(e?.reply ?? reply ?? ''), send: act.send }, false));
+      }
+      return;
+    }
     if (!n || !n.chat) return;
     const chat = String(n.chat);
     // Nachricht in einem Thread (Stufe 36): Der Klick öffnet ihn ({chat, thread} statt der Chat-ID).
@@ -910,6 +1083,7 @@ async function start() {
     else chatNotes.close(String(chat));
   });
   ipcMain.on('badge', (_e, count) => setBadge(count));
+  wireProxy();
   wireFiles();
   wireWindow();
   wireScreenShare();
@@ -919,7 +1093,7 @@ async function start() {
   } else {
     Menu.setApplicationMenu(null);
   }
-  startUpdater(() => win);
+  startUpdater(() => win, { loginFor: (authInfo) => proxyNet.loginFor(authInfo) });
   createWindow();
   createTray();
 }
@@ -952,5 +1126,6 @@ if (!app.requestSingleInstanceLock()) {
     tray = null;
     server?.stop();
     mdns?.stop();
+    proxyNet?.stop();
   });
 }

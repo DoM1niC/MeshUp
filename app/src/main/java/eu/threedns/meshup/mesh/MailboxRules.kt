@@ -50,10 +50,10 @@ object MailboxKeys {
     /** Ablage-Token zu [label] (16 Byte). */
     fun token(boxKey: ByteArray, label: ByteArray): ByteArray = Crypto.hmacSha256(boxKey, TOKEN, label).copyOf(16)
 
-    /** Hinweis für Kontakt [contact] auf das Postfach an [node]. */
+    /** Hinweis für Kontakt [contact] auf das Postfach an [node] – diese Version nimmt dort auch Sammel-Ablagen an. */
     fun hint(master: ByteArray, node: String, nodeKey: ByteArray, contact: ByteArray): MailboxHint {
         val label = label(master, nodeKey, contact)
-        return MailboxHint(node, boxId(master, nodeKey), label, token(boxKey(master, nodeKey), label))
+        return MailboxHint(node, boxId(master, nodeKey), label, token(boxKey(master, nodeKey), label), shared = true)
     }
 }
 
@@ -76,7 +76,7 @@ object MailboxRules {
 
     /** Ein Postfach eines Gegenübers, alles als Hex (Kennung, Label, Token je 16 Byte). */
     @Serializable
-    data class Hint(val node: String, val id: String, val label: String, val token: String)
+    data class Hint(val node: String, val id: String, val label: String, val token: String, val shared: Boolean = false)
 
     private val json = Json { ignoreUnknownKeys = true }
     private val HEX32 = Regex("^[0-9a-f]{32}$")
@@ -84,7 +84,7 @@ object MailboxRules {
     /** Gültige Hinweise: Node wie [NodeHints.normalize], Kennung, Label und Token je 16 Byte; je Node einer, höchstens [NodeHints.MAX]. */
     fun cleanHints(hints: List<MailboxHint>): List<Hint> = hints.asSequence()
         .filter { it.id.size == 16 && it.label.size == 16 && it.token.size == 16 }
-        .mapNotNull { h -> NodeHints.normalize(h.node)?.let { Hint(it, h.id.toHex(), h.label.toHex(), h.token.toHex()) } }
+        .mapNotNull { h -> NodeHints.normalize(h.node)?.let { Hint(it, h.id.toHex(), h.label.toHex(), h.token.toHex(), h.shared) } }
         .distinctBy { it.node }
         .take(NodeHints.MAX)
         .toList()
@@ -97,10 +97,14 @@ object MailboxRules {
             .filter { HEX32.matches(it.id) && HEX32.matches(it.label) && HEX32.matches(it.token) && it.node.isNotBlank() }
     }
 
-    /** Ist [c] jetzt dran? [linked] = gerade direkt verbundene Geräte, [beforeSleep] = die App schläft gleich ein. */
-    fun due(c: MailboxCandidate, linked: Set<String>, now: Long, beforeSleep: Boolean): Boolean {
+    /**
+     * Ist [c] jetzt dran? [linked] = gerade direkt verbundene Geräte, [beforeSleep] = die App schläft gleich ein, [shared] = geht
+     * per Sammel-Ablage (mesh.FanOut): sofort – der Empfänger hört am Node „neu“ und holt gleich ab, statt dass ein Tunnel je
+     * Gerät den ganzen Inhalt trägt.
+     */
+    fun due(c: MailboxCandidate, linked: Set<String>, now: Long, beforeSleep: Boolean, shared: Boolean = false): Boolean {
         if (c.device in linked) return false
-        if (beforeSleep) return true
+        if (beforeSleep || shared) return true
         val delay = if (c.messageId == Outbox.RECEIPT_TAG || c.messageId == Outbox.SEEN_TAG) RECEIPT_DELAY_MS else CONTENT_DELAY_MS
         return now - c.storedAt >= delay
     }
@@ -108,8 +112,13 @@ object MailboxRules {
     /** Das erste Postfach des Geräts an einem verbundenen Node, der eins anbietet; null = gerade keins erreichbar. */
     fun target(hints: List<Hint>, connected: Set<String>): Hint? = hints.firstOrNull { it.node in connected }
 
-    /** Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie (wie push.WakeWait). */
-    fun wakes(messageId: String?): Boolean = messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG
+    /**
+     * Soll der Node den Empfänger wecken? Für Bestätigungen und „zuletzt online“ nie (wie push.WakeWait) – und nicht für
+     * Beiträge im Feed ([eu.threedns.meshup.data.Feeds.QUIET_PREFIX]): Sonst weckte jeder Beitrag alle Follower. Was im Feed
+     * einen Hinweis auslöst, weckt (data.Feeds.noticeTag).
+     */
+    fun wakes(messageId: String?): Boolean =
+        messageId != Outbox.RECEIPT_TAG && messageId != Outbox.SEEN_TAG && messageId?.startsWith(eu.threedns.meshup.data.Feeds.QUIET_PREFIX) != true
 
     /**
      * Platz im Postfach (relay/src/mailbox.js, `slot`): Ein Umschlag mit Platz ersetzt dort den bisherigen desselben Absenders –
@@ -149,8 +158,12 @@ object MailboxRules {
      * Fingerabdruck der eigenen Postfächer ([boxes]: Node → Kennung) samt Schalter – ändert er sich, bekommen die Kontakte
      * einen neuen Hinweis ([eu.threedns.meshup.mesh.protocol.Payload.Nodes]).
      */
-    fun fingerprint(enabled: Boolean, boxes: Map<String, String>): String =
-        if (!enabled) "off" else boxes.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+    fun fingerprint(enabled: Boolean, boxes: Map<String, String>): String = when {
+        !enabled -> "off"
+        boxes.isEmpty() -> ""
+        // „shared;“: Seit den Sammel-Ablagen nennen die Hinweise MailboxHint.shared – einmal neu an alle, die sie schon hatten.
+        else -> "shared;" + boxes.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
+    }
 
     /** Darf der Node an diese Push-Adresse wecken? [hosts] wie im Handshake des Nodes (`wake.hosts`, „host“ bzw. „host:port“). */
     fun pushAllowed(push: String?, hosts: Set<String>): Boolean {

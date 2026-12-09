@@ -205,6 +205,7 @@
     <string name="desktop_error_net_setting">Not applied in the network – please try again later</string>
     <!-- Medien eines Chats, Anrufliste und Profil am Computer (Funktionsstufe 16) -->
     <string name="desktop_error_bad_request">Invalid request</string>
+    <string name="desktop_error_view_once">View once doesn’t work here – only for a single photo or video, and in chats in other networks only where the network supports it</string>
     <string name="desktop_error_name_empty">The name can\'t be empty</string>
     <string name="desktop_error_start_failed">Couldn\'t start the chat</string>
     <!-- Mitglieder einer Netz-Gruppe am Computer verwalten (Funktionsstufe 22) -->
@@ -249,4 +250,13 @@
     <string name="data_video_note">Video note</string>
     <string name="notif_video_note_duration">Video note (%1$s)</string>
     <string name="data_error_video_note_unreadable">Couldn’t read the video note</string>
+    <!-- Moderators in groups (docs/gruppen-moderatoren.md) -->
+    <string name="data_sys_moderator_on_you">You made %1$s a moderator</string>
+    <string name="data_sys_moderator_off_you">You dismissed %1$s as moderator</string>
+    <string name="data_sys_moderator_on">%1$s made %2$s a moderator</string>
+    <string name="data_sys_moderator_off">%1$s dismissed %2$s as moderator</string>
+    <string name="data_sys_moderator_on_me">%1$s made you a moderator</string>
+    <string name="data_sys_moderator_off_me">%1$s dismissed you as moderator</string>
+    <string name="data_sys_member_unbanned">%1$s unbanned %2$s</string>
+    <string name="data_sys_members_banned">%1$s banned %2$s</string>
 </resources>

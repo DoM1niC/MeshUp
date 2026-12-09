@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“, data.CommunityInvites). -->
+<resources>
+    <string name="community_invites_section">Einladungen</string>
+    <string name="community_invites_title">Einladung zu %1$s</string>
+    <string name="community_invites_from">von %1$s</string>
+    <string name="community_invites_accept">Annehmen</string>
+    <string name="community_invites_decline">Ablehnen</string>
+    <string name="community_invites_accepted">Beitritt angefragt – wartet auf %1$s</string>
+    <string name="community_invites_accepted_net">Wird beigetreten …</string>
+    <string name="community_invites_gone">Diese Einladung gilt nicht mehr</string>
+    <string name="community_invites_failed">Hat nicht geklappt – bitte noch einmal versuchen</string>
+    <string name="community_invites_declined_done">Einladung abgelehnt</string>
+    <string name="community_invites_none_sent">Alle Gewählten sind schon Mitglied oder eingeladen</string>
+    <plurals name="community_invites_sent">
+        <item quantity="one">%1$d Einladung gesendet</item>
+        <item quantity="other">%1$d Einladungen gesendet</item>
+    </plurals>
+    <string name="community_invite_sent_to">Einladung an %1$s gesendet</string>
+    <string name="community_invite_contacts_mesh">Kontakte einladen</string>
+    <string name="community_member_declined">Abgelehnt</string>
+    <string name="community_invite_revoke">Einladung zurückziehen</string>
+    <string name="community_invite_hide">Aus der Liste entfernen</string>
+    <!-- Text für ältere MeshUp-Versionen, die die Einladung als Nachricht zeigen: %1$s = Community, %2$s = Link. -->
+    <string name="community_invite_message">Ich lade dich in meine MeshUp-Community „%1$s“ ein. Zum Beitreten den Link öffnen:\n%2$s</string>
+    <string name="notif_channel_invites">Einladungen</string>
+    <string name="notif_channel_invites_desc">Einladungen zu Communitys</string>
+    <string name="notif_invite_text">%1$s lädt dich ein</string>
+    <string name="notif_invite_hidden">Neue Einladung</string>
+    <string name="notif_invite_hidden_text">Zum Ansehen MeshUp öffnen</string>
+</resources>

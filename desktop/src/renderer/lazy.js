@@ -1,8 +1,8 @@
 'use strict';
 
 /*
- * Teile der Oberfläche, die erst bei Bedarf da sein müssen: Emoji-Daten (Auswahl, „:“-Vorschläge), Ton und Bild der Anrufe
- * und die Karte. Am Computer lädt index.html alles gleich (lokale Dateien) – dann ist jedes Teil sofort bereit. Im Browser
+ * Teile der Oberfläche, die erst bei Bedarf da sein müssen: Emoji-Daten (Auswahl, „:“-Vorschläge), Ton und Bild der Anrufe,
+ * die Karte und der Status-Editor. Am Computer lädt index.html alles gleich (lokale Dateien) – dann ist jedes Teil sofort bereit. Im Browser
  * (tools/build-web.js) stehen sie nicht in app.js, sondern in eigenen Dateien, die hier beim ersten Gebrauch nachkommen;
  * so bleibt der Start klein. Gleiches Teil zugleich nur einmal; schlägt das Laden fehl, versucht es der nächste Gebrauch neu.
  *
@@ -11,7 +11,7 @@
  *   MeshLazy.run('map', fn)          → fn gleich (wenn da) bzw. nach dem Laden; Fehler landen in der Konsole
  */
 const MeshLazy = (() => {
-  /* global MeshEmojiData, MeshCallCodec, MeshCallAudio, MeshVideoCall, MapView, MeshStickerView, MeshStickerPanel, MeshStickerEditor */
+  /* global MeshEmojiData, MeshCallCodec, MeshCallAudio, MeshVideoCall, MapView, MeshStickerView, MeshStickerPanel, MeshStickerEditor, MeshStoryEditor */
   /** Sticker: auch am Computer erst bei Bedarf (nicht in index.html), .css wird Stylesheet. */
   const STICKERS = ['stickerview.js', 'stickertexts.js', 'stickers.css', 'stickermask.js'];
   /** Teil → Dateien (der Reihe nach) und woran man erkennt, dass es da ist. */
@@ -22,6 +22,8 @@ const MeshLazy = (() => {
       ready: () => typeof MeshCallCodec !== 'undefined' && typeof MeshCallAudio !== 'undefined' && typeof MeshVideoCall !== 'undefined',
     },
     map: { files: ['mapview.js'], ready: () => typeof MapView === 'function' },
+    // Status-Editor (sendview.js): am Computer gleich da (index.html), im Browser erst beim ersten Status.
+    storyEditor: { files: ['storyedit.js'], ready: () => typeof MeshStoryEditor !== 'undefined' },
     stickerView: { files: STICKERS.slice(0, 1), ready: () => typeof MeshStickerView !== 'undefined' },
     stickers: { files: [...STICKERS, 'stickerpanel.js'], ready: () => typeof MeshStickerPanel !== 'undefined' },
     stickerEditor: { files: [...STICKERS, 'stickereditor.js'], ready: () => typeof MeshStickerEditor !== 'undefined' },

@@ -56,7 +56,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * 14. Menü zum Chat in der Chatliste ([DesktopChatActions], desktop/src/renderer/chatmenu.js): `{t: "chatUnread", chat,
  *     unread}` markiert als ungelesen (Zähler mindestens 1, bis der Chat gelesen wird) bzw. als gelesen – Netz-Chats auch
  *     im Netz (NetCommand „mark_unread“); `{t: "netArchive", chat, archived}` archiviert einen Netz-Chat im Netz bzw. holt
- *     ihn zurück (MeshUp selbst kennt kein Archiv). Netz-Chats tragen in der Chatliste `netArchived`. Fehler
+ *     ihn zurück (damals kannte MeshUp selbst kein Archiv – das eigene kam mit Stufe 44, siehe dort). Netz-Chats tragen
+ *     in der Chatliste `netArchived`. Fehler
  *     CHAT_NOT_ALLOWED (falsche Art Chat) bzw. NET_SETTING (im Netz nicht übernommen). Stumm, Anheften, Favorit, Leeren,
  *     Löschen, Blockieren und Verlassen laufen wie bisher über „chatSet“, „clearChat“, „deleteChat“, „block“, „group“.
  * 15. Weiterleiten auch an Kontakte ohne Chat, wie in der App: `{t: "forwardTargets", query}` liefert die Auswahl
@@ -274,13 +275,184 @@ import kotlinx.serialization.json.JsonPrimitive
  *     „:name:“; `id` = SHA-256 des Bildes), Reaktionen der Nachricht und „reactors“ `image` (= `id`; `emoji` ist dann der
  *     Kurzname); `{t: "customEmoji", emoji: id}` → `{mime, data}` liefert das Bild (PNG, GIF, WebP bzw. JPEG). Ältere Computer
  *     überlesen die Felder und zeigen den Kurznamen; ältere Handys schicken keine (phonecompat.js, Funktion `customEmoji`).
+ *     Ohne neue Stufe (nur ein Feld): In Matrix-Gruppen (networks.NetReadMarks) trägt jede Nachricht, bis zu der jemand
+ *     gelesen hat, `readers` = `[{key, name, avatarId, at}]` (zuletzt gelesen zuerst, Bild per „avatar“) – der Computer zeigt
+ *     die Profilbilder darunter wie Element und „Gelesen von N Personen“ beim Klick. Ändert sich ein Lesestand, kommen die
+ *     betroffenen Nachrichten neu („messages“). Ältere Computer überlesen es, ältere Handys schicken keins.
+ * 42. Kontakte im Netz blockieren und Nutzer im Netz suchen ([DesktopNetBlock], Bridge-Link 1.21 block.v1 und search.v1):
+ *     Netz-Einzelchats tragen in „chats“ und „chatInfo“ `netBlocked` (Kontakt im Netz blockiert; an anderen Chats null),
+ *     `netCaps` dazu `block` (Blockieren anbieten), `blockSpam` („Auch melden“) und `noUnblock` (Freigeben nicht anbieten);
+ *     „chatInfo“ eines Netz-Chats trägt dazu `netCaps` wie die Chatliste. `{t: "netBlock", chat, block, reportSpam?}` →
+ *     `{blocked}` bzw. `{pending: true}` (die Bridge braucht länger als 15 s – es läuft weiter, der Stand kommt mit „chats“);
+ *     Fehler BAD_REQUEST, CHAT_NOT_FOUND, NOT_ALLOWED (nicht angeboten: kein Netz-Einzelchat, ohne `block`, Freigeben mit
+ *     `noUnblock`, Melden ohne `blockSpam`), NET_SETTING (mit der Meldung der Bridge). `{t: "netSearch", query, network?}` →
+ *     `{query, networks: [{network, label, targets, loading?, error?}]}` – je Netz mit Suche (verbundener Login, Bridge mit
+ *     search.v1, caps.search; `network` = ID bzw. Name schränkt ein) die Treffer der Bridge als Ziele wie in „forwardTargets“
+ *     (`{id, title, subtitle, avatarId, group, broadcast, netLabel, favorite, newChat, bot}`; `id` = Chat-ID, wenn es den
+ *     Einzelchat gibt, sonst die x:-ID des Kontakts). „startTarget“ nimmt diese IDs an (create_dm mit der Ghost-ID, höchstens
+ *     15 s). Unter 2 Zeichen fragt das Handy die Bridge nicht (`targets` leer – so erfährt der Computer, wo sich suchen
+ *     lässt); `loading: true` = die Bridge antwortet noch, gleich noch einmal fragen. Ältere Handys kennen die Anfragen nicht –
+ *     der Computer bietet beides erst ab dieser Stufe an (phonecompat.js, Funktionen `netBlock` und `netSearch`).
+ * 43. Umfrageergebnisse über die Bridge ([DesktopNetPolls], Bridge-Link 1.21 pollresults.v1 – Telegram, wo Stimmen nicht einzeln
+ *     kommen; networks.NetPollResults): In Netz-Chats, deren Netz `pollResults` meldet, trägt das Umfrage-JSON `netResults: true`
+ *     (Zahlen über die Bridge, Wählende ohne Namen) und mit Ergebnis `results` = `{closed, totalVoters, answers: [{index, voters,
+ *     chosen}]}` (`index` = Stelle in `options`, ohne Zeitpunkt – gleiche Zahlen ändern die Nachricht nicht); `voters`, je Antwort `count` und `mine`
+ *     kommen schon aus dem Ergebnis, `recent` ist leer – ältere Computer zeigen so die richtigen Zahlen. „votes“ liefert für
+ *     solche Umfragen je Antwort `count` (neu) und leere `voters`, dazu `netResults` und `results` (das Handy fragt vorher sofort
+ *     nach, höchstens 4 s). `{t: "pollResults", message, force?}` → `{results}` (bzw. `results: null`): beim Anzeigen
+ *     nachfragen – das Handy fragt die Bridge höchstens alle 30 s je Umfrage (mit `force` sofort, etwa nach einer Stimme), neue
+ *     Zahlen kommen dann auch mit „messages“. Das Handy fragt selbst nach, wenn es die Nachrichtenliste schickt, und ~2 s nach
+ *     einer eigenen Stimme. Ältere Handys schicken kein `netResults` (phonecompat.js, Funktion `netPollResults`).
+ *     Einmal-Ansicht aus Signal und Telegram (viewonce.v1): ohne neue Felder – solche Nachrichten tragen wie bei MeshUp-Kontakten
+ *     `viewOnce` {kind, opened, ms}, geöffnet wird nur am Handy (ein großes Foto als Datei-Angebot hat `kind: "photo"`).
+ * 44. Chats archivieren (wie bei WhatsApp, conversations.archived): Chats in „chats“ tragen `archived`; „chatSet“ nimmt
+ *     `archived` (true/false) an wie `pinned`, `muted` und `favorite`. Archivierte stehen nicht in der Liste, sondern unter
+ *     „Archiviert“ oben; sie bleiben archiviert, auch wenn Neues kommt, und zählen nicht zu den Ungelesenen am Reiter. Ältere
+ *     Handys schicken kein `archived` – der Computer bietet Archivieren erst ab dieser Stufe an (phonecompat.js, `archive`).
+ * 45. Eigene Listen der Chatliste wie „Neue Liste“ bei WhatsApp ([DesktopChatLists], data.ChatLists – nur in MeshUp, auf allen
+ *     eigenen Handys gleich): Chats in „chats“ tragen `lists` (IDs der Listen, in denen sie stehen; fehlt = in keiner).
+ *     `{t: "chatLists"}` → `{lists: [{id, name, emoji, color, chats}]}` in der Reihenfolge der Chips (`emoji` null = keins,
+ *     `color` einer der festen Namen aus devices.ChatListSync.COLORS, `chats` ohne gesperrte), Ereignis „chatLists“ mit
+ *     `lists` gleich beim Verbinden und bei jeder Änderung (nur an Computer ab dieser Stufe). `{t: "chatListSet", list?, name,
+ *     emoji?, color?, chats?}` → `{list}` legt an (ohne `list` = ID der Liste; `id` ist die der Anfrage) bzw. ändert – `chats` = genau diese Chats, fehlt = unverändert; was
+ *     der Computer nicht sieht (gesperrte Chats), bleibt darin. `{t: "chatListDelete", list}` → `{}`, `{t: "chatListAdd", list,
+ *     chat, on}` → `{}` („Zu Liste hinzufügen“ im Menü zum Chat). Fehler NAME_EMPTY, LIST_NOT_FOUND, BAD_REQUEST,
+ *     CHAT_NOT_FOUND. Ältere Handys kennen die Anfragen nicht – der Computer zeigt Listen erst ab dieser Stufe und sperrt „+“
+ *     (phonecompat.js, Funktion `chatLists`).
+ * 46. Communitys wie der Reiter „Communitys“ der App ([DesktopCommunities], networks.NetCommunity, community.v1): Ein Computer ab
+ *     dieser Stufe bekommt in „chats“ auch die Communitys selbst (netKind „space“, ohne letzte Nachricht – seine Chatliste
+ *     blendet sie aus); Netz-Chats tragen `parent`, `announce`, `locked`, `defaultSub`, `selfAdmin`, `topic`, netCaps
+ *     `community`. „chatInfo“ einer Netz-Gruppe nennt `topic`, `community` {id, title} und `groupSettings` {announce, locked,
+ *     canChange, canAnnounce}, memberActions dazu `promote`/`demote` („netMember“). `{t: "community", action, …}` mit networks, create,
+ *     groups, join, link, unlink, linkable, contacts, createGroup, settings, info (Felder in [DesktopCommunities], länger als 15 s mit `pending`). Ältere
+ *     Handys kennen nichts davon – der Computer zeigt die Leiste „Communitys“ dann gesperrt (phonecompat.js, `communities`).
+ * 47. MeshUp-Communitys ohne Bridge ([DesktopCommunities], data.MeshCommunities, docs/communities-meshup.md): „chats“ trägt
+ *     für Computer ab dieser Stufe auch die MeshUp-Communitys (`community: true`, `selfAdmin`, `topic`) und an MeshUp-Gruppen
+ *     `parent`, `announce` (nur Admins senden), `defaultSub` (Ankündigungsgruppe), `selfAdmin`, `topic`; „chatInfo“ einer
+ *     MeshUp-Gruppe `topic`, `community` und `groupSettings` (`canLock: false`); netCaps der Netz-Chats `communityCmds`
+ *     (was das Netz an Community-Befehlen kann; fehlt = alles außer community_join). „community“ mit einer MeshUp-Community
+ *     als `chat` bzw. `create` mit `mesh: true` geht ohne Bridge; neu `invite`, `inviteReset` (→ {link, text}) und `leave`
+ *     {chat, groups}; `networks` nennt MeshUp zuerst (`mesh: true`); `settings` auch für gewöhnliche MeshUp-Gruppen. Ältere
+ *     Handys: nur Netz-Communitys, MeshUp gesperrt (phonecompat.js, `meshCommunities`).
+ * 48. „Einmal ansehen“ vom Computer senden ([DesktopViewOnce], sendview.js) – in MeshUp-Chats und, wo Bridge und Netz es
+ *     annehmen (Bridge-Link 1.24, viewoncesend.v1), in Netz-Chats: „sendMedia“ und „scheduleMedia“ nehmen `viewOnce: true` für
+ *     genau ein Foto bzw. Video (ohne Bildunterschrift, Fotos nie im Original); sonst Fehler VIEW_ONCE, gesendet wird nichts.
+ *     netCaps der Netz-Chats tragen `viewOnce` (true/false) und, wenn es geht, `viewOnceKinds` (["image", "video", "voice"]).
+ *     Die eigene Einmal-Ansicht kommt wie bisher mit `viewOnce` {kind, opened, ms}. Ältere Handys überlesen `viewOnce` – der
+ *     Computer bietet den Schalter erst ab dieser Stufe an (phonecompat.js, `viewOnceSend`).
+ * 49. Schreibrechte in Netz-Chats ([DesktopWriteAccess], networks.NetWriteAccess, Bridge-Link 1.25 readonly.v1): Netz-Chats in
+ *     „chats“ tragen `readOnly` (true = statt der Eingabe ein Hinweis) und dann `writeNotice` ("admins", "moderators", "level",
+ *     "denied"), bei "level" dazu `sendLevel` und `ownLevel` (Matrix). Das Handy entscheidet – auch für Bridges ohne readOnly
+ *     (dann wie community.v1). Ältere Handys schicken kein `readOnly`; der Computer bleibt bei `announce`/`selfAdmin`
+ *     (phonecompat.js, `writeNotice`).
+ * 50. Mitglieder einer Community sehen und einladen ([DesktopCommunities], networks.CommunityMembers, Bridge-Link 1.26
+ *     communitymembers.v1; MeshUp: die Mitglieder der Ankündigungsgruppe): „community“ mit `members` (→ {members: [{key, name,
+ *     role, mine, invited, anonymous, avatarId}], count, partial, canInvite, canInviteLink}), `addMembers` {chat, members}
+ *     (→ {added, failed}), `inviteLink` {chat, reset?} (→ {link, resettable, joinRule, text}) und `memberChat` {chat, member}
+ *     (→ {chat}); `contacts` bei Netzen auch für Nicht-Admins, wo das Netz Einladen zulässt (Matrix). Ältere Handys: keine
+ *     Mitglieder auf der Seite der Community (phonecompat.js, `communityMembers`).
+ * 51. Einladungen zu Communitys als Anfrage ([DesktopCommunityInvites], data.CommunityInvites; Netz: Bridge-Link 1.27
+ *     spaceinvite.v1): Ereignis „communityInvites“ {invites: [{id, community, name, description, avatarId, members, from,
+ *     fromName, network, state}]} (auch als „community“ `invites`), „community“ `inviteAnswer` {invite, accept} und
+ *     `inviteRevoke` {chat, member}; `members` einer
+ *     MeshUp-Community nennt die eigenen Einladungen (`invited`, `declined`), `addMembers` schickt dort Einladungen (→ {added,
+ *     invited, failed}). Ältere Handys: keine Einladungen in der Leiste (phonecompat.js, `communityInvites`).
+ * 52. WhatsApp-Erweiterungen aus Bridge-Link 1.28 ([DesktopNetInvites]): Nachrichten mit `netInvite` {name, parent, caption,
+ *     expiresAt, expired, joinable, image} (Einladung in eine Gruppe als Karte; Bild über „media“ {message, thumb: true}) bzw.
+ *     `viewOnceElsewhere` (Einmal-Ansicht nur am Handy); „joinInvite“ {message} bzw. {chat, link} (→ {chat} bzw. {pending});
+ *     netCaps `joinInvite` und `inviteLinks`; Netz-Chats mit `threadReplies` (im Thread die Eingabe trotz `readOnly`). Ältere
+ *     Handys: nichts davon, der Computer zeigt den Text (phonecompat.js, `netInvites`).
+ * 53. Lücken bei Listen und Communitys: „chatListOrder“ {lists} ordnet die eigenen Listen ([DesktopChatLists]; Menü am Chip
+ *     „Nach links/rechts“); MeshUp-Community löschen („community“ `dissolve` {chat}, `dismiss` {chat}; Communitys in „chats“ mit
+ *     `dissolved`), Mitglieder aus einer Community entfernen („community“ `removeInfo` {chat, member} → {groups, ban},
+ *     `removeMember` {chat, member, groups?, ban?} → {removed}; `members` mit `canRemove` – MeshUp, bei Netzen laut
+ *     `communityCmds` `remove`, Bridge-Link 1.29), Bilder nicht beigetretener Gruppen in `groups` (`avatarId`)
+ *     ([DesktopCommunities]). Ältere Handys: nichts davon (phonecompat.js, `chatListOrder`, `communityDissolve`,
+ *     `communityRemove`, `communityGroupAvatars`).
+ * 54. Alle Filter-Chips sortierbar wie bei WhatsApp ([DesktopChatLists], devices.ChatFilterOrder): „chatLists“ und das Ereignis
+ *     tragen `filters` {order, hidden} – „Ungelesen“, „Favoriten“, „Gruppen“ (`@unread`, `@favorites`, `@groups`) und die
+ *     Listen in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute; „chatFilterOrder“ {order} ordnet alle gemeinsam,
+ *     „chatFilterHide“ {filter, hidden} blendet einen eingebauten aus bzw. ein. Ältere Handys: nur die Listen lassen sich
+ *     ordnen (Stufe 53), die eingebauten stehen vorn (phonecompat.js, `chatFilters`).
+ * 55. Netz-Chips (WhatsApp, Signal …) gehören zur Reihenfolge der Filter-Chips ([DesktopChatLists], devices.ChatFilterOrder):
+ *     `filters.order` nennt sie mit festem Schlüssel `@net:<Netz>` an ihrem Platz, `filters.hidden` auch ausgeblendete Netze;
+ *     „chatFilterOrder“ ordnet sie mit, „chatFilterHide“ blendet auch einen Netz-Chip aus (nur den Chip, die Chats bleiben
+ *     unter „Alle“). Ältere Handys: die Netze fest hinter den Listen (phonecompat.js, `chatNetFilters`); ältere Computer
+ *     überlesen die Netz-Schlüssel, die Netze behalten dann ihren Platz.
+ * 56. Gruppenanrufe ein/aus in MeshUp-Gruppen (Format 3 des Gruppenstands, data.ChatRepository.setGroupCalls): MeshUp-Gruppen in
+ *     „chats“ tragen `callsOff` ([DesktopCommunities.meshGroupFields]) – dann kein Gruppenanruf-Knopf (auch nicht für Admins);
+ *     „chatInfo“ nennt in `groupSettings` zusätzlich `calls` (erlaubt) und `canCalls`; „community“ [DesktopCommunities.SETTINGS]
+ *     nimmt für MeshUp-Gruppen `calls` (true/false, nur Admins) neben bzw. statt `announce`. Ein Gruppenanruf in einer Gruppe mit
+ *     Gruppenanrufen aus scheitert mit der Meldung des Handys. Ältere Handys: kein Schalter, Knöpfe wie bisher (phonecompat.js,
+ *     `groupCalls`).
+ * 57. Suche in den Communitys (docs/communities.md „Suchen und filtern“): MeshUp-Communitys in „chats“ tragen `groupNames`
+ *     ([{id, name}] – Gruppen laut Community-Stand, in denen ich nicht bin, [DesktopCommunities.meshCommunityFields]), damit die
+ *     Suche sie findet; „search“ nimmt `communities: true` (nur Chats einer Community – „Nachrichten in Communitys“). Ältere
+ *     Handys: ohne nicht beigetretene Gruppen, die Nachrichten-Treffer filtert der Computer aus der allgemeinen Suche
+ *     (phonecompat.js, `communitySearch`).
+ * 58. Admins einer Community ernennen bzw. absetzen (Netz und MeshUp): „community“ [DesktopCommunities.MEMBERS] trägt je Mitglied
+ *     `roles` (["promote"], ["demote"] bzw. beides bei Matrix-Moderatoren – leer, wo ich es nicht darf), [DesktopCommunities
+ *     .MEMBER_ROLE] `{chat, member, admin}` → `{}` bzw. `{pending: true}` setzt es (MeshUp über die Ankündigungsgruppe, Netz per
+ *     „member“ promote/demote am Space). Ältere Handys: kein Eintrag im Menü (phonecompat.js, `communityRoles`).
+ * 59. Moderatoren in MeshUp-Gruppen (docs/gruppen-moderatoren.md, Format 4): „chatInfo“ einer Gruppe trägt `moderator` (ich),
+ *     `canModerators` (ich darf ernennen) und je Mitglied `moderator`; „group“ `moderator` {chat, key, moderator} ernennt bzw.
+ *     setzt ab, „group“ `ban`/`unban` {chat, key} sperrt (und entfernt) bzw. gibt frei – Admins und Moderatoren, die in
+ *     „chatInfo“ dazu `banned` ([{key, name}]) bekommen. Moderatoren nutzen „group“ `add`/`remove`/`ban`/`unban` (das Handy
+ *     schickt dann eine Moderations-Aktion). MeshUp-Gruppen in
+ *     „chats“ tragen `selfModerator` und bei „Nur Admins senden“ `readOnly`/`writeNotice` („moderators“, sobald es welche gibt).
+ *     Ältere Handys: nichts davon (phonecompat.js, `groupModerators`).
+ * 60. Moderatoren in Netz-Gruppen und -Communitys (Bridge-Link 1.30, nur wo `caps.communityCmds` „moderator“ nennt – Matrix):
+ *     „chatInfo“ einer Netz-Gruppe nennt in `memberActions` dazu `moderator`/`unmoderator` und an Mitgliedern `moderator: true`
+ *     („Moderator“ statt „Admin“); [DesktopNetMembers.MEMBER] nimmt die Aktionen. „community“ [DesktopCommunities.MEMBERS] nennt
+ *     sie in `roles`, [DesktopCommunities.MEMBER_ROLE] nimmt `{chat, member, moderator}` (Netz-Communitys). Ältere Handys: ohne
+ *     Moderatoren-Einträge (phonecompat.js, `netModerators`).
+ * 61. Textstatus schreiben wie in der App (panels.js textStatusDialog): „storyPost“ mit `text` nimmt `textScale` (Schriftgröße relativ zur
+ *     automatischen, wie per Pinch im Editor; [eu.threedns.meshup.data.Stories.textScale] begrenzt sie). Keine neue Anfrage;
+ *     ältere Computer schicken keine – dann die automatische Größe (phonecompat.js, `storyTextScale`).
+ * 62. Feed am Computer wie in der App ([DesktopFeeds], docs/feeds.md): `{t: "feed", action, …}` mit timeline, author, post,
+ *     people, send, react, boost, delete, follow, removeFollower, mute, share, likers, seen (Felder dort); Bilder der Beiträge
+ *     per `{t: "feedMedia", image}`, das Video eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`;
+ *     Ereignis „feed“ {new} beim Verbinden und bei jeder Änderung. Ältere Handys: Leiste „Feed“ gesperrt, geteilte Beiträge
+ *     im Chat bleiben Link und Linkvorschau (phonecompat.js, `feed`).
+ * 63. Feed wie in der App seit Stufe 62 ([DesktopFeeds.EXTRAS_API]): „feed“ mit `edit` `{post, text, mentions}` (eigenen Beitrag bzw.
+ *     Kommentar bearbeiten; am Beitrag `canEdit`, `editedAt`) und `mentionable` (wen ich erwähnen kann); `send` nimmt
+ *     `mentions`, für ein Video `trimStartMs`/`trimEndMs` und eine einzelne GIF-Datei (am Beitrag `gif` statt `video`, die
+ *     Datei per „fileInfo“/„fileChunk“ mit `feed`); am Beitrag `mentions`; Ereignis „feedNotice“ `{kind, key, name, avatarId,
+ *     author, post, text, others}` (neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung; später auch `accepted` = meine
+ *     Folge-Anfrage wurde angenommen – Computer, die die Art nicht kennen, überlesen sie) für Benachrichtigungen am Computer;
+ *     bei Kommentar, Antwort und Erwähnung auch `item` = ID des Kommentars bzw. Beitrags von `key` (für die Knöpfe „Gefällt
+ *     mir“/„Antworten“ der Benachrichtigung: „react“ auf ihn bzw. „send“ mit `reply`/`quote`).
+ *     Ältere Handys: ohne Bearbeiten, Erwähnungen, Zuschneiden und Hinweise, ein GIF geht als Foto (phonecompat.js,
+ *     `feedEdit`, `feedMentions`, `feedTrim`, `feedGif`, `feedNotices`); ältere Computer überlesen die Felder.
+ * 64. Feed – was die App schon konnte ([DesktopFeeds.MORE_API]): „feed“ mit `answerRequest` `{key, accept}` (Folge-Anfrage;
+ *     `people` nennt `requests`, Personen `requestAt`), `followLink` (→ `link`, Kontaktkarte mit f=1), `prefs`/`setPrefs`
+ *     (Aufbewahrung, Videos automatisch, Benachrichtigungen je Art), `draft`/`saveDraft` (Entwurf des Handys), `block` `{key}`;
+ *     `timeline` nimmt `query` (Suche – `tag` und `query` fragen die Datenbank), `boost` nimmt `comment` (am Beitrag `comment`);
+ *     am Video `ready`/`size`, an `timeline`/`author`/`post` `autoplay` (Video läuft in der Karte) und `requests` (Zahl).
+ *     Ältere Handys: nichts davon (phonecompat.js, `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`,
+ *     `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder.
+ * 65. Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität ([DesktopFeeds.PLAN_API]): am Beitrag `poll` `{options,
+ *     endsAt, counts, total, myVote, ended}`, „feed“ mit `vote` `{author, post, option}` (null nimmt die Stimme zurück), `send`
+ *     nimmt `poll` `{options, days}`; `schedule` `{text, at, uploads, mentions, poll, trimStartMs, trimEndMs}` (→ `scheduled`),
+ *     `scheduled` (Liste, auch an `author` beim eigenen Konto, mit `exactAlarms`), `cancelScheduled`/`postScheduled`
+ *     `{scheduled}`; `prefs`/`setPrefs` kennen `hqPhotos`, an Fotos `full` `{ready, size}` – die Datei per
+ *     „fileInfo“/„fileChunk“/„download“ mit `feed` und `photo` (Nummer des Fotos). Ältere Handys: nichts davon (phonecompat.js,
+ *     `feedPolls`, `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder (Umfrage als Text, Foto als Vorschau).
+ * 66. Feed – was die App seit Stufe 65 dazubekam ([DesktopFeeds.POLLS_API]): Mehrfachauswahl (`poll` nennt `multi`, `myVotes`,
+ *     `voters`, `closedAt`, `own`; `vote` nimmt `options: [Nummern]` als ganze Stimme, `poll` an `send`/`schedule` nimmt
+ *     `multi`), `endPoll` `{post}` (→ `ended`; nur der Verfasser), `voters` `{post}` (→ `options: [{text, voters: [{key, name,
+ *     avatarId, at}]}]`, `voters`, `multi`; nur der Verfasser), `editScheduled` `{scheduled, text, at, mentions, poll, media:
+ *     "keep" | "none", uploads, trimStartMs, trimEndMs}` (→ `scheduled`; ein geplanter Beitrag nennt dazu `pollMulti`,
+ *     `mentions`, `trimStartMs`/`trimEndMs`). Das Ereignis „feed“ kommt auch, wenn eine Datei des Feeds am Handy fertig geladen
+ *     ist. Ältere Handys: nichts davon (phonecompat.js, `feedPollMulti`, `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`,
+ *     `feedFileReady`); ältere Computer überlesen die Felder (Mehrfachauswahl sieht dort wie eine Einfachauswahl aus).
  *
  * Hello (dritte Handshake-Nachricht): `{name, secret|null, version: 1, calls: 1, api, appVersion, push}`.
  * Ältere Computer lesen nur name, secret und calls. Ein Computer ab Stufe 4 schickt vor dem Schließen
  * `{t: "rejected", reason}`, wenn er dieses Handy nicht (mehr) kennt; ältere schließen einfach.
  */
 internal object DesktopProtocol {
-    const val API_LEVEL = 41
+    const val API_LEVEL = 66
     const val VERSION = 1
     const val CALLS = 1
 
@@ -477,14 +649,26 @@ internal class DesktopRejected(val reason: String) : java.io.IOException("Abgewi
  * auch ältere) geht raus, wenn wir [pingAfterMs] lang nichts gesendet oder nichts bekommen haben.
  * Große eigene Sendungen verlängern die Frist: Die Antwort steht dort hinter unseren Daten (gerechnet
  * mit [minRate] Byte/s). [probe] verlangt eine schnelle Antwort, etwa wenn die App in den Vordergrund kommt.
+ *
+ * Nach [deadAfterMs] Stille wird nicht gleich getrennt, sondern erst nachgefragt ([Action.PROBE], Antwort binnen
+ * [replyMs]): Im Standby stimmt die Stille oft nicht. Zeitgeber laufen im Tiefschlaf nicht, die Prüfung kommt dann spät –
+ * und ein Browser-Tab im Hintergrund pingt nur noch einmal je Minute (gedrosselte Zeitgeber), antwortet aber sofort.
  */
 internal class LinkLiveness(
     private val pingAfterMs: Long,
     private val deadAfterMs: Long,
     now: Long,
     private val minRate: Long = MIN_RATE,
+    private val replyMs: Long = REPLY_MS,
 ) {
-    enum class Action { NONE, PING, DEAD }
+    enum class Action {
+        NONE,
+        PING,
+
+        /** Zu lange still: Ping senden und [replyMs] wach auf die Antwort warten – erst danach [DEAD]. */
+        PROBE,
+        DEAD,
+    }
 
     private var lastReceived = now
     private var lastSent = now
@@ -527,7 +711,13 @@ internal class LinkLiveness(
         val backlog = backlogMs()
         return when {
             probeUntil != 0L && now >= probeUntil + backlog -> Action.DEAD
-            now - lastReceived >= deadAfterMs + backlog -> Action.DEAD
+            now - lastReceived >= deadAfterMs + backlog -> {
+                // Eine laufende Nachfrage entscheidet (oben); sonst jetzt nachfragen.
+                if (probeUntil != 0L) return Action.NONE
+                // Der Rückstau steckt schon in der Frist, die eben ablief – nicht noch einmal aufschlagen.
+                probeUntil = now + replyMs - backlog
+                Action.PROBE
+            }
             now - lastSent >= pingAfterMs -> Action.PING
             now - lastReceived >= pingAfterMs && now - lastPing >= pingAfterMs -> Action.PING
             else -> Action.NONE
@@ -538,8 +728,9 @@ internal class LinkLiveness(
     @Synchronized
     fun nextCheckIn(now: Long): Long {
         val backlog = backlogMs()
-        var next = minOf(lastReceived + deadAfterMs + backlog, lastSent + pingAfterMs, maxOf(lastReceived, lastPing) + pingAfterMs)
-        if (probeUntil != 0L) next = minOf(next, probeUntil + backlog)
+        var next = minOf(lastSent + pingAfterMs, maxOf(lastReceived, lastPing) + pingAfterMs)
+        // Läuft eine Nachfrage, entscheidet ihre Frist – die Stille selbst ist dann schon gemeldet.
+        next = minOf(next, if (probeUntil != 0L) probeUntil + backlog else lastReceived + deadAfterMs + backlog)
         return (next - now).coerceAtLeast(0)
     }
 
@@ -547,6 +738,9 @@ internal class LinkLiveness(
 
     companion object {
         const val MIN_RATE = 32L * 1024
+
+        /** Antwortfrist auf die Nachfrage nach langer Stille – großzügig für Mobilfunk und den Weg über den Mesh-Node. */
+        const val REPLY_MS = 5_000L
     }
 }
 

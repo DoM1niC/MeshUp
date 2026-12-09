@@ -141,9 +141,31 @@ class LinkTimingTest {
         l.pinged(50_000)
         l.sent(50_000, 20)
         assertEquals(LinkLiveness.Action.NONE, l.check(60_039))
-        assertEquals(LinkLiveness.Action.DEAD, l.check(60_040))
-        l.received(60_050)
-        assertEquals(LinkLiveness.Action.NONE, l.check(60_051))
+        // Nicht gleich trennen: erst nachfragen, 5 s Antwortfrist.
+        assertEquals(LinkLiveness.Action.PROBE, l.check(60_040))
+        assertEquals("nur eine Nachfrage", LinkLiveness.Action.NONE, l.check(60_041))
+        assertEquals("die Schleife wacht zur Frist auf", 4_999L, l.nextCheckIn(60_041))
+        assertEquals(LinkLiveness.Action.NONE, l.check(65_039))
+        assertEquals(LinkLiveness.Action.DEAD, l.check(65_040))
+        l.received(65_050)
+        assertEquals(LinkLiveness.Action.NONE, l.check(65_051))
+    }
+
+    @Test
+    fun silenceAfterDeepSleepIsAskedAboutNotTrusted() {
+        // Standby: Die Prüfung kommt spät (Zeitgeber standen), der Browser-Tab im Hintergrund pingt nur einmal je Minute.
+        val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0)
+        assertEquals(LinkLiveness.Action.PROBE, l.check(600_000))
+        l.pinged(600_000)
+        l.sent(600_000, 12)
+        // Der Computer antwortet sofort: Die Verbindung bleibt.
+        l.received(600_300)
+        assertEquals(LinkLiveness.Action.NONE, l.check(606_000))
+        assertEquals(LinkLiveness.Action.NONE, l.check(620_000))
+        // Die nächste lange Stille: wieder nachfragen – ohne Antwort ist er weg.
+        assertEquals(LinkLiveness.Action.PROBE, l.check(700_000))
+        assertEquals(LinkLiveness.Action.NONE, l.check(704_999))
+        assertEquals(LinkLiveness.Action.DEAD, l.check(705_000))
     }
 
     @Test
@@ -168,8 +190,10 @@ class LinkTimingTest {
     fun bigSendsExtendTheDeadlineProbesShortenIt() {
         val l = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0, minRate = 32 * 1024)
         l.sent(0, 4 * 1024 * 1024) // 4 MiB zum Computer: 128 s bei 32 KiB/s
-        assertTrue(l.check(100_000) != LinkLiveness.Action.DEAD)
-        assertEquals(LinkLiveness.Action.DEAD, l.check(188_000))
+        assertEquals(LinkLiveness.Action.PING, l.check(100_000))
+        assertEquals(LinkLiveness.Action.PROBE, l.check(188_000))
+        assertEquals(LinkLiveness.Action.NONE, l.check(192_999))
+        assertEquals(LinkLiveness.Action.DEAD, l.check(193_000))
 
         val p = LinkLiveness(pingAfterMs = 25_000, deadAfterMs = 60_000, now = 0)
         p.probe(1_000, 4_000)

@@ -80,9 +80,9 @@ meldet dafür die Adresse `https://mesh-node1.3xd.eu/fcm/<FCM-Token>`. Einrichte
    Nightly-CI baut so ohne weiteres Secret. Optional den API-Schlüssel in der Google-Cloud-Konsole
    auf die beiden Paketnamen und die Signaturzertifikate beschränken.
 3. Projekteinstellungen > Dienstkonten > „Neuen privaten Schlüssel generieren“: Diese JSON ist
-   geheim – **nie committen**. Auf dem Router als `/etc/credstore/meshup-fcm.json` (root, 0600)
-   ablegen, den Node aktualisieren und die Caddy-Route einrichten
-   ([Schritte](../relay/README.md#einrichten-auf-dem-router)).
+   geheim – **nie committen**. Auf dem Host des Mesh-Nodes (messenger) als `/etc/credstore/meshup-fcm.json`
+   (root, 0600) ablegen, den Node aktualisieren und auf dem Router die Caddy-Route einrichten
+   ([Schritte](../relay/README.md#einrichten-node-auf-messenger-caddy-auf-dem-router)).
 4. Ohne diese Dateien: Der Build läuft für alle Varianten (das Google-Services-Plugin wird nicht
    genutzt; die App liest die JSON selbst). Fehlt die Datei oder darin der Paketname einer Variante,
    gibt es dort kein FCM – keine Frage, kein Schalter; der Node antwortet mit 503. Ohne

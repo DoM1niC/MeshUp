@@ -1,7 +1,7 @@
 'use strict';
 /* global api, S, h, setChildren, icon, t, toast, errorText, closeFloating, KIND, loadMedia, bytes, duration, renderComposer, renderMessages, fmtTime, senderOf, overlayRoot, MeshVoiceWave,
    videoTransfer, viewerVideo, leaveViewerVideo, toggleViewerVideo, videoEscape, MeshVoiceLimits, currentChat, MeshMusicInfo, MeshMotion, setImageSource,
-   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow */
+   MeshEmoticons, MeshImageFile, MeshNetCaps, MeshAudioDevices, isSticker, viewMessages, threadParams, threadRootNow, MeshDelivery */
 
 /*
  * Medien am Computer: Fotos, Videos und Dateien senden (Auswahl, Ziehen & Ablegen, Einfügen aus der
@@ -178,6 +178,71 @@ function setSending(chat, value) {
 }
 
 /**
+ * Verbindung zum Handy weg bzw. neu aufgebaut: Was unterwegs war, endet hier – das „fertig“ des Handys (Ereignis „progress“)
+ * kam sonst nie an, und die Karte „Wird vorbereitet …“ blieb in dem Chat für immer stehen. Rechnet das Handy noch um, meldet
+ * es sich nach dem Verbinden mit dem nächsten Fortschritt wieder.
+ */
+function clearSending() {
+  if (!S.sending.size) return;
+  S.sending.clear();
+  renderSendingCard();
+}
+
+/**
+ * Sprachnachricht ans Handy (v: {chat, bytes, durationMs, waveform, replyTo, thread?} wie api.sendVoice). Scheitert das
+ * Senden (Handy weg, antwortet nicht), bleibt die Aufnahme hier liegen (S.failedVoice, je Chat der Reihe nach) – die Karte über
+ * der Eingabe bietet „Erneut senden“ und „Löschen“ (renderSendingCard). Vorher war sie nach dem Hinweis einfach weg.
+ * true = gesendet.
+ */
+async function sendVoiceMessage(v) {
+  setSending(v.chat, { label: t('sending_voice'), progress: 0.5 });
+  let sent = false;
+  try {
+    await api.sendVoice(v);
+    sent = true;
+  } catch (err) {
+    S.failedVoice.set(v.chat, MeshDelivery.keepFailed(S.failedVoice.get(v.chat), v));
+    toast(t('send_failed', { error: errorText(err) }));
+  } finally {
+    setSending(v.chat, null);
+  }
+  return sent;
+}
+
+/** Liegen gebliebene Sprachnachricht des Chats noch einmal senden bzw. verwerfen (Knöpfe der Karte). */
+function retryFailedVoice(chat) {
+  const { first, rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (!first) return;
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  sendVoiceMessage(first);
+}
+
+function discardFailedVoice(chat) {
+  const { rest } = MeshDelivery.takeFailed(S.failedVoice.get(chat));
+  if (rest.length) S.failedVoice.set(chat, rest);
+  else S.failedVoice.delete(chat);
+  if (chat === S.open) renderSendingCard();
+}
+
+/** Karte „nicht gesendet“ für die älteste liegen gebliebene Sprachnachricht des Chats: Dauer, „Erneut senden“, „Löschen“. */
+function failedVoiceCard(chat, list) {
+  const v = list[0];
+  const more = list.length > 1 ? ` (${list.length})` : '';
+  return h(
+    'div',
+    { class: 'sc-text sc-failed', role: 'status' },
+    h('span', { class: 'sc-failed-label' }, `${t('voice_message', { duration: duration(v.durationMs) })}${more} – ${t('not_sent')}`),
+    h(
+      'span',
+      { class: 'sc-actions' },
+      h('button', { class: 'link-btn', type: 'button', disabled: !S.app?.connected, onclick: () => retryFailedVoice(chat) }, t('retry')),
+      h('button', { class: 'link-btn', type: 'button', onclick: () => discardFailedVoice(chat) }, t('delete')),
+    ),
+  );
+}
+
+/**
  * Die Karte blendet ein und am Ende wieder aus (motion.js). Solange sie steht, werden nur Text und Balken nachgezogen –
  * so gleitet der Balken (vorher wurde er bei jedem Schritt neu gebaut und sprang).
  */
@@ -186,6 +251,13 @@ function renderSendingCard() {
   if (!box) return;
   const s = S.open && S.sending.get(S.open);
   if (!s) {
+    // Nichts unterwegs, aber eine Sprachnachricht dieses Chats ging nicht hinaus: Sie wartet hier auf „Erneut senden“.
+    const failed = S.open && S.failedVoice.get(S.open);
+    if (failed?.length) {
+      box.replaceChildren(failedVoiceCard(S.open, failed));
+      MeshMotion.show(box);
+      return;
+    }
     MeshMotion.hide(box, () => box.replaceChildren());
     return;
   }
@@ -208,6 +280,11 @@ function onTransfer(ev) {
   if (ev.kind === 'upload' && ev.chat) {
     if (ev.done) setSending(ev.chat, { label: t('preparing'), progress: 0 });
     else if (ev.total > 0) setSending(ev.chat, { label: t('uploading'), progress: ev.sent / ev.total });
+    return;
+  }
+  // Datei eines Beitrags im Feed (feed.js): Fortschritt am Knopf „laden“ in der Karte.
+  if (ev.kind === 'download' && ev.ref?.feed) {
+    onFeedTransfer(ev);
     return;
   }
   if (ev.kind === 'download' && ev.ref) {
@@ -344,7 +421,7 @@ function galleryItems() {
 
 /**
  * Vollbild zum Durchblättern; Videos spielen darin mit derselben Leiste wie in der Blase (video.js) –
- * kommt eins aus der Blase, läuft es an derselben Stelle weiter und beim Schließen dort weiter.
+ * kommt eins aus der Blase, läuft es an derselben Stelle weiter; beim Schließen kehrt es angehalten dorthin zurück.
  */
 function openViewer(messageId, source = null) {
   closeFloating();
@@ -364,8 +441,13 @@ function openViewer(messageId, source = null) {
   const next = h('button', { class: 'v-nav next', title: t('next'), onclick: (e) => { e.stopPropagation(); go(1); } }, icon('right'));
   const overlay = h('div', { class: 'viewer', onclick: (e) => { if (e.target === overlay || e.target === body) close(); } }, h('div', { class: 'v-head' }, info, tools), body, prev, next);
 
+  /** Videos eigener Einträge (custom, etwa aus dem Feed) anhalten – abgehängt liefe ihr Ton sonst weiter. */
+  const pauseCustom = () => body.querySelectorAll('video.v-custom').forEach((v) => v.pause());
+
   function close() {
-    leaveViewerVideo(true);
+    // Schließen (✕, Klick daneben, Escape, „Im Chat zeigen“) hält das Video immer an – nichts läuft unsichtbar weiter.
+    leaveViewerVideo();
+    pauseCustom();
     overlay.remove();
     document.removeEventListener('keydown', onKey, true);
   }
@@ -403,9 +485,36 @@ function openViewer(messageId, source = null) {
     current = list[index];
     const m = current;
     // Weitergeblättert: ein Video von vorhin hält an (und geht zurück in seine Blase).
-    leaveViewerVideo(false);
+    leaveViewerVideo();
+    pauseCustom();
     prev.hidden = index === 0;
     next.hidden = index === list.length - 1;
+    // Eigener Eintrag statt einer Nachricht (Feed, feed.js): custom = {title, time, load() → Adresse | video() → Element |
+    // view(still) → Element (Foto, das sich selbst füllt – etwa erst Vorschau, dann die volle Datei; still() = wird noch
+    // gezeigt), save(), copy()} – dieselbe Ansicht, dasselbe Blättern.
+    if (m.custom) {
+      const c = m.custom;
+      const run = (fn, done) => () => Promise.resolve().then(fn).then(() => done && toast(done)).catch((err) => toast(errorText(err)));
+      setChildren(info, h('b', {}, c.title || ''), c.time ? h('span', {}, chatTime(c.time)) : null);
+      setChildren(
+        tools,
+        c.copy ? h('button', { class: 'icon-btn', title: t('copy_image'), onclick: run(c.copy, t('image_copied')) }, icon('copy')) : null,
+        c.save ? h('button', { class: 'icon-btn', title: t('save_as'), onclick: run(c.save) }, icon('download')) : null,
+        h('button', { class: 'icon-btn', title: t('close'), onclick: close }, icon('close')),
+      );
+      if (c.video) {
+        body.replaceChildren(c.video());
+        return;
+      }
+      if (c.view) {
+        body.replaceChildren(c.view(() => current === m));
+        return;
+      }
+      const img = h('img', { alt: '' });
+      body.replaceChildren(img);
+      c.load().then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      return;
+    }
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
     const save = h('button', { class: 'icon-btn', title: t('save_as'), onclick: () => saveMessageFile(m) }, icon('download'));
     const imageFile = MeshImageFile.showsAsImage(m);
@@ -557,19 +666,14 @@ async function startRecording() {
     const blob = new Blob(chunks, { type: 'audio/webm' });
     const data = new Uint8Array(await blob.arrayBuffer());
     setSending(chat, { label: t('sending_voice'), progress: 0.5 });
-    try {
-      // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
-      const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0))) || MeshVoiceWave.fromFrames(rec.frames);
-      // Im Thread aufgenommen (Stufe 36): thread mit.
-      await api.sendVoice({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
-      if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
-      renderComposer();
-      if (rec.full) toast(t('voice_limit_sent'));
-    } catch (err) {
-      toast(t('send_failed', { error: errorText(err) }));
-    } finally {
-      setSending(chat, null);
-    }
+    // Wellenform aus der fertigen Aufnahme (genau wie in der App), sonst aus den Live-Pegeln.
+    const wave = (await MeshVoiceWave.analyzeAudio(data.buffer.slice(0)).catch(() => null)) || MeshVoiceWave.fromFrames(rec.frames);
+    // Im Thread aufgenommen (Stufe 36): thread mit. Scheitert das Senden, bleibt die Aufnahme liegen (sendVoiceMessage).
+    const sent = await sendVoiceMessage({ chat, bytes: data, durationMs: Math.min(ms, limit.ms), waveform: MeshVoiceWave.toBase64(wave), replyTo: rec.replyTo, ...threadParams(rec.thread) });
+    if (!sent) return;
+    if (S.replyTo?.id === rec.replyTo) S.replyTo = null;
+    renderComposer();
+    if (rec.full) toast(t('voice_limit_sent'));
   };
   const perFrame = Math.min(samples.length, Math.round((ctx.sampleRate * MeshVoiceWave.FRAME_MS) / 1000));
   rec.timer = setInterval(() => {
@@ -650,12 +754,22 @@ function stopRecording(cancel) {
   if (rec.recorder.state !== 'inactive') rec.recorder.stop();
 }
 
+/**
+ * Aufnahmeleiste wie in der App: im Feld der Papierkorb, direkt dahinter (ohne Einzug) der blinkende rote Punkt mit der
+ * Dauer und die mitlaufende Wellenform; rechts Senden im Kreis.
+ */
 function recordingBar() {
   return h(
     'div',
     { class: 'compose-row recording' },
-    h('button', { class: 'icon-btn', title: t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
-    h('div', { class: 'rec-box' }, h('span', { class: 'rec-dot' }), h('span', { id: 'rec-time' }, '0:00'), h('canvas', { id: 'rec-wave', class: 'rec-wave' })),
-    h('button', { class: 'send', title: t('send'), onclick: () => stopRecording(false) }, icon('send')),
+    h(
+      'div',
+      { class: 'rec-box' },
+      h('button', { class: 'icon-btn', title: t('cancel'), 'aria-label': t('cancel'), onclick: () => stopRecording(true) }, icon('delete')),
+      h('span', { class: 'rec-dot', 'aria-hidden': 'true' }),
+      h('span', { id: 'rec-time' }, '0:00'),
+      h('canvas', { id: 'rec-wave', class: 'rec-wave' }),
+    ),
+    h('button', { class: 'send', title: t('send'), 'aria-label': t('send'), onclick: () => stopRecording(false) }, icon('send')),
   );
 }

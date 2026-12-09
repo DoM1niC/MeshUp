@@ -114,7 +114,6 @@ internal fun ThreadSummaryChip(
     thread: ThreadSummaryRow,
     sender: String,
     avatarPath: String?,
-    outgoing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -124,8 +123,8 @@ internal fun ThreadSummaryChip(
     Column(
         modifier
             .widthIn(min = 200.dp, max = 320.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (outgoing) colors.bubbleOut else colors.bubbleIn)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.dateChip)
             .clickable(onClick = onClick, onClickLabel = stringResource(R.string.thread_open))
             .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 8.dp),
     ) {
@@ -156,7 +155,7 @@ internal fun ThreadSummaryChip(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(Format.listTime(thread.lastAt), color = if (outgoing) colors.metaOut else colors.metaIn, fontSize = 11.5.sp, maxLines = 1)
+            Text(Format.listTime(thread.lastAt), color = colors.metaIn, fontSize = 11.5.sp, maxLines = 1)
         }
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +261,7 @@ fun ThreadsScreen(conversationId: String) {
                 onSelect = { filter = it },
             )
             when {
-                threads == null -> Unit
+                threads == null -> eu.threedns.meshup.ui.components.LoadingPlaceholder()
                 shown.isEmpty() -> Text(
                     stringResource(if (filter == 0) R.string.threads_empty else R.string.threads_empty_mine),
                     style = MaterialTheme.typography.bodyLarge,

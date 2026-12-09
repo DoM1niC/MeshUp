@@ -154,7 +154,7 @@ fun StarredMessagesScreen(conversationId: String?) {
         },
     ) { padding ->
         when {
-            rows == null -> Box(Modifier.padding(padding).fillMaxSize())
+            rows == null -> Box(Modifier.padding(padding).fillMaxSize()) { eu.threedns.meshup.ui.components.LoadingPlaceholder() }
             rows.isEmpty() -> EmptyStarred(Modifier.padding(padding))
             else -> LazyColumn(
                 Modifier.padding(padding).fillMaxSize(),

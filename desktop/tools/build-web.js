@@ -5,7 +5,7 @@
  * und Hauptprozess die Browser-Seite aus src/web (window.meshup):
  *
  *   npm run build:web                       → ../site/web
- *   node tools/build-web.js [--out <Ordner>] [--relay wss://mesh-node1.3xd.eu/ws] [--minify] [--no-precompress]
+ *   node tools/build-web.js [--out <Ordner>] [--relay wss://mesh-node1.3xd.eu/ws] [--minify] [--keep-comments] [--no-precompress]
  *
  * Ausgabe (alles selbst gehostet, keine fremden Ressourcen, keine Inline-Skripte – passt zur strengen CSP aus
  * site/web/README.md):
@@ -18,7 +18,9 @@
  *   Freistellen (models/, aus src/renderer) und die fremden Bibliotheken unter vendor/ (tools/vendor.js: ONNX Runtime Web samt
  *   WASM-Datei, lottie-web – aus node_modules). Die großen davon (WASM, Modell) stehen nicht im Gerüst des Service Workers:
  *   Sie kommen erst beim ersten „Freistellen“ und dann aus dem Cache des Browsers; die WASM-Datei liegt vorkomprimiert daneben.
- * Lesbar, nicht verkleinert (der Code lässt sich prüfen); --minify verkleinert nur den gebündelten Teil.
+ * Lesbar, nicht verkleinert (der Code lässt sich prüfen): Die Oberfläche (src/renderer, auch die nachgeladenen Teile) kommt ohne
+ * Kommentare, aber mit allen Namen und lesbar formatiert (esbuild ohne Verkleinern, [stripComments]) – die Kommentare stehen im
+ * Quelltext; das spart gut 30 % (komprimiert). --keep-comments lässt sie drin, --minify verkleinert nur den gebündelten Teil.
  * site/web/README.md bleibt stehen, alles andere im Zielordner wird ersetzt.
  */
 const fs = require('node:fs');
@@ -52,6 +54,8 @@ const LAZY = {
   'emojidata.js': ['emojidata.js'],
   'callmedia.js': ['callaudio.js', 'callvideo.js'],
   'mapview.js': ['mapmath.js', 'map.js'],
+  // Status-Editor (Text, Emojis, Sticker, Zeichnen auf dem Bild): erst beim ersten Status aus der Sendeansicht (sendview.js).
+  'storyedit.js': ['storylayers.js', 'storyeditor.js'],
   // Sticker: stehen nicht in index.html, auch Electron lädt sie erst bei Bedarf – je Datei ein Teil gleichen Namens.
   'stickerview.js': ['stickerview.js'],
   'stickertexts.js': ['stickertexts.js'],
@@ -63,15 +67,25 @@ const LAZY = {
 const LAZY_STYLES = ['stickers.css'];
 /** Modelle zum Freistellen aus src/renderer/models (stickermask.js MODELS) – groß, nicht im Gerüst. */
 const MODELS = 'models';
-/** Nicht in app.js: die nachgeladenen Teile und callcodec.js (eigene Datei). */
-const NOT_IN_APP = new Set(['callcodec.js', ...Object.values(LAZY).flat()]);
+/** Nur am Computer (brauchen den Hauptprozess, im Browser gibt es sie nicht): Einstellungen → Proxy. */
+const DESKTOP_ONLY = ['proxy.js'];
+/** Nicht in app.js: die nachgeladenen Teile, callcodec.js (eigene Datei) und was es nur am Computer gibt. */
+const NOT_IN_APP = new Set(['callcodec.js', ...Object.values(LAZY).flat(), ...DESKTOP_ONLY]);
 
 /** Skripte der Oberfläche, die in app.js stehen (ohne die nachgeladenen). */
 function appScripts() {
   return rendererScripts().filter((f) => !NOT_IN_APP.has(f));
 }
 
-const section = (f) => `\n// ---- src/renderer/${f} ----\n${fs.readFileSync(path.join(RENDERER, f), 'utf8')}`;
+const section = (f, code = fs.readFileSync(path.join(RENDERER, f), 'utf8')) => `\n// ---- src/renderer/${f} ----\n${code}`;
+
+/**
+ * Kommentare weg, sonst unverändert lesbar: esbuild formatiert neu, benennt nichts um und verkleinert nicht. Rechtliche
+ * Hinweise (/*! … *\/) bleiben. Skripte bleiben Skripte (keine Hülle) – die Funktionen der Dateien sind weiter global.
+ */
+async function stripComments(code) {
+  return (await esbuild.transform(code, { legalComments: 'inline', target: ['es2022'], charset: 'utf8' })).code;
+}
 
 /** Binärdatei (WASM) als .br (Brotli 9 – Stufe 11 bräuchte 20 s für kaum weniger) und .gz daneben. */
 function precompressBinary(file) {
@@ -95,7 +109,7 @@ function version() {
  * out: Zielordner; precompress: .br/.gz neben die Text-Dateien legen (site/tools/precompress.cjs) – der Server liefert sie
  * dann, statt beim ersten Abruf nach jedem Neustart selbst zu komprimieren. Die Tests bauen ohne (schneller).
  */
-async function build({ out, relay, minify = false, quiet = false, precompress = false }) {
+async function build({ out, relay, minify = false, quiet = false, precompress = false, keepComments = false }) {
   const ver = version();
   const bundle = await esbuild.build({
     entryPoints: [path.join(WEB, 'main.js')],
@@ -125,7 +139,10 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
     minify,
     logLevel: 'warning',
   });
-  const renderer = appScripts().map(section).join('\n');
+  // Jede Datei für sich (wie Electron sie lädt), davor ihre Abschnittsmarke – die bleibt, auch ohne die übrigen Kommentare.
+  const sections = async (list) =>
+    (await Promise.all(list.map(async (f) => section(f, keepComments ? undefined : await stripComments(fs.readFileSync(path.join(RENDERER, f), 'utf8')))))).join('\n');
+  const renderer = await sections(appScripts());
   const files = new Map();
   files.set(
     'app.js',
@@ -149,7 +166,7 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
     if (/\.wasm$/.test(dest)) large.push(dest);
   }
   // Nachgeladene Teile (renderer/lazy.js) und die QR-Code-Bibliothek (nur zum Koppeln).
-  for (const [name, parts] of Object.entries(LAZY)) files.set(name, `/*! MeshUp im Browser ${ver} – nachgeladen */\n${parts.map(section).join('\n')}\n`);
+  for (const [name, parts] of Object.entries(LAZY)) files.set(name, `/*! MeshUp im Browser ${ver} – nachgeladen */\n${await sections(parts)}\n`);
   files.set('qrcode.js', `/*! MeshUp im Browser ${ver} – QR-Code (nachgeladen) */\n${qr.outputFiles[0].text}`);
   files.set('index.html', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8').replace(/%VERSION%/g, ver));
   files.set('manifest.webmanifest', fs.readFileSync(path.join(WEB, 'manifest.webmanifest'), 'utf8'));
@@ -208,10 +225,11 @@ if (require.main === module) {
     relay: arg('relay', 'wss://mesh-node1.3xd.eu/ws'),
     minify: process.argv.includes('--minify'),
     precompress: !process.argv.includes('--no-precompress'),
+    keepComments: process.argv.includes('--keep-comments'),
   }).catch((e) => {
     console.error(e.message || e);
     process.exit(1);
   });
 }
 
-module.exports = { build, rendererScripts, appScripts, LAZY, LAZY_STYLES };
+module.exports = { build, rendererScripts, appScripts, LAZY, LAZY_STYLES, DESKTOP_ONLY };

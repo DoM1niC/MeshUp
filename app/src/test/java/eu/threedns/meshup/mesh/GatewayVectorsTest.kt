@@ -380,6 +380,108 @@ class GatewayVectorsTest {
                 ),
             ),
         )
+        // Bridge-Link 1.21: Kontakt des Einzelchats im Netz blockiert (block.v1), Entsperren geht dort nicht (no_unblock).
+        add(
+            payload(
+                "net-chat-blocked",
+                Payload.NetChat(
+                    chatId = "!tgdm:bridge.meshup.invalid",
+                    network = "telegram",
+                    kind = "dm",
+                    login = "tg-login-1",
+                    name = "Eva",
+                    dmWith = "@telegram_4711:bridge.meshup.invalid",
+                    caps = """{"no_unblock":true,"reply":2}""",
+                    blocked = true,
+                ),
+            ),
+        )
+        // Bridge-Link 1.25: Schreibrechte (readonly.v1) – Matrix-Raum mit Schreibstufe 50, ich 0 (Admins und Moderatoren), und
+        // eine WhatsApp-Gruppe mit „nur Admins senden“; readOnly false steht da, wo die Bridge es weiß.
+        add(
+            payload(
+                "net-chat-readonly",
+                Payload.NetChat(
+                    chatId = "!ankuendigungen:bridge.meshup.invalid",
+                    network = "matrix",
+                    kind = "group",
+                    login = "mx-login-1",
+                    name = "Ankündigungen",
+                    announce = true,
+                    readOnly = true,
+                    sendRole = "moderator",
+                    sendLevel = 50,
+                    ownLevel = 0,
+                ),
+            ),
+        )
+        add(
+            payload(
+                "net-chat-readonly-admins",
+                Payload.NetChat(
+                    chatId = "!familie:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "group",
+                    name = "Familie",
+                    announce = true,
+                    readOnly = true,
+                    sendRole = "admin",
+                ),
+            ),
+        )
+        add(payload("net-chat-readonly-false", Payload.NetChat(chatId = "!dm:bridge.meshup.invalid", network = "matrix", kind = "dm", readOnly = false)))
+        // Bridge-Link 1.27: Einladung in einen Space (spaceinvite.v1) – eine Anfrage, keine Community.
+        add(
+            payload(
+                "net-chat-invite",
+                Payload.NetChat(
+                    chatId = "invite:@dominic:example.org|!rust:example.org",
+                    network = "matrix",
+                    kind = "space",
+                    login = "@dominic:example.org",
+                    remoteId = "!rust:example.org",
+                    name = "Rust-Treff",
+                    invite = eu.threedns.meshup.mesh.protocol.NetInvite(by = "@matrix_bob=3aexample.org:bridge.meshup.invalid", byName = "Bob", at = 1762650000000),
+                ),
+            ),
+        )
+        // Bridge-Link 1.28: Kommentare in der Ankündigungsgruppe (threadreplies.v1) – readOnly, aber Antworten im Thread erlaubt.
+        add(
+            payload(
+                "net-chat-thread-replies",
+                Payload.NetChat(
+                    chatId = "!cag:bridge.meshup.invalid",
+                    network = "whatsapp",
+                    kind = "group",
+                    name = "Sportverein",
+                    announce = true,
+                    defaultSub = true,
+                    readOnly = true,
+                    sendRole = "admin",
+                    threadReplies = true,
+                ),
+            ),
+        )
+        // Bridge-Link 1.28: Einladung in eine WhatsApp-Gruppe als Karte (groupinvite.v1) – text bleibt der Hinweis der Bridge.
+        add(
+            payload(
+                "msg-group-invite",
+                Payload.Message(
+                    id = "\$ZWlubGFkdW5nLWdydXBwZQ:bridge.meshup.invalid",
+                    sentAt = t0,
+                    text = "This invitation to join \"Wandergruppe\" expires at 2026-11-16 10:00:00 +0000 UTC.",
+                    groupInvite = eu.threedns.meshup.mesh.protocol.GroupInviteInfo(
+                        jid = "120363401234567890@g.us",
+                        code = "AbCdEfGh1234",
+                        expiresAt = 1795255200000,
+                        name = "Wandergruppe",
+                        inviter = "227100908883975@lid",
+                        caption = "Wir wandern am Samstag!",
+                        thumbnail = byteArrayOf(-1, -40, -1, -32, 0, 16),
+                    ),
+                ),
+            ),
+        )
         add(payload("net-chat-gone", Payload.NetChatGone("!9BGcOc0OXeaev9XHH6v4rg:bridge.meshup.invalid", "deleted")))
         add(payload("net-ghost", Payload.NetGhost("@whatsapp_lid-227100908883975:bridge.meshup.invalid", "whatsapp", "Dominic", identifiers = listOf("tel:+491701234567"))))
         val event = Payload.NetEvent(
@@ -532,6 +634,27 @@ class GatewayVectorsTest {
         )
         add(payload("edit-net-emojis", Payload.Edit("\$emo:bridge.meshup.invalid", ":steamsad: schade", t0 + 62_000, emojis = listOf(CustomEmoji(0, 10, ":steamsad:", emojiPng)))))
         add(payload("react-net-emoji", Payload.Reaction("\$emo:bridge.meshup.invalid", ":steamhappy:", at = t0 + 4, emojiImage = emojiPng)))
+        // Bridge-Link 1.22 (editmedia.v1): die HD-Fassung eines WhatsApp-Fotos als Bearbeitung – klein in der Nachricht, groß als
+        // Angebot auf Abruf (ohne Prüfsummen, mit Vorschaubild); nachgereicht, also nicht „bearbeitet“.
+        add(
+            payload(
+                "edit-net-hd-image",
+                Payload.Edit("\$hd:bridge.meshup.invalid", "👌👌👌", t0 + 63_000, image = byteArrayOf(-1, -40, -1, -32, 0, 16, -1, -39), imageWidth = 1600, imageHeight = 1200, hideEdited = true),
+            ),
+        )
+        val hdOffer = FileOffer(
+            fileId = ByteArray(16) { (it * 5).toByte() },
+            name = "image.jpg",
+            mime = "image/jpeg",
+            size = 1_843_276,
+            chunkSize = 262_144,
+            key = ByteArray(32) { (it * 13).toByte() },
+            hashes = ByteArray(0),
+            thumbnail = byteArrayOf(-1, -40, -1, -39),
+            width = 4000,
+            height = 3000,
+        )
+        add(payload("edit-net-hd-file", Payload.Edit("\$hd:bridge.meshup.invalid", "", t0 + 64_000, file = hdOffer, hideEdited = true)))
     }
 
     private fun hellos(): JsonArray = buildJsonArray {

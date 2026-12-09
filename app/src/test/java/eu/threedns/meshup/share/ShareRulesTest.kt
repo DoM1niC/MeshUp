@@ -96,4 +96,15 @@ class ShareRulesTest {
         assertFalse(ShareRules.acceptsScheme("http"))
         assertFalse(ShareRules.acceptsScheme(null))
     }
+
+    @Test
+    fun linkShareIgnoresPreviewImage() {
+        // Link mit Vorschaubild in ClipData (z. B. Airbnb): nur der Text zählt.
+        assertTrue(ShareRules.clipIsPreview("text/plain", hasText = true))
+        assertTrue(ShareRules.clipIsPreview("TEXT/html", hasText = true))
+        // Datei nur in ClipData, ohne Text oder mit eigenem Typ: bleibt ein Anhang.
+        assertFalse(ShareRules.clipIsPreview("text/plain", hasText = false))
+        assertFalse(ShareRules.clipIsPreview("image/jpeg", hasText = true))
+        assertFalse(ShareRules.clipIsPreview(null, hasText = true))
+    }
 }

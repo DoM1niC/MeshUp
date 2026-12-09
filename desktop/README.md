@@ -1,5 +1,7 @@
 # MeshUp am Computer
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Electron-App, mit der man MeshUp am Computer nutzt – wie WhatsApp am Computer, aber ohne
 Server. Die Chats bleiben auf dem Handy. Der Computer lauscht im lokalen Netz, das Handy
 verbindet sich Ende-zu-Ende-verschlüsselt (Noise) und erledigt alles über dieselben Wege wie
@@ -60,7 +62,7 @@ Was geht:
   spielt in der Blase ab (das Seitenverhältnis bleibt) mit eigener schlanker Leiste – Play/Pause,
   Spulen per Klick oder Ziehen, Zeit, Ton an/aus und Vollbild: Das übergibt an die Vollbildansicht,
   dort läuft das Video an derselben Stelle weiter (und auf Wunsch im echten Vollbild); beim Schließen
-  geht es in der Blase weiter. Noch nicht geladene Videos streamen: Der Ladekreis zeigt den
+  (✕, Klick daneben, Escape) hält es an und steht an der Stelle in der Blase. Noch nicht geladene Videos streamen: Der Ladekreis zeigt den
   Fortschritt, abgespielt wird, sobald die ersten Stücke vom Handy da sind, Spulen holt die Stelle vor,
   ✕ bricht ab. Hat das Handy das Video selbst noch nicht, lädt es es, und der Computer wartet darauf.
   Danach liegt es im Zwischenspeicher und spielt auch ohne Handy. Es läuft immer nur ein Video mit Ton
@@ -122,12 +124,146 @@ Was geht:
   stummschalten, anheften, als gelesen bzw. ungelesen markieren, Favorit, blockieren, Gruppe
   verlassen, leeren, löschen (mit Rückfrage); bei Chats über eine Bridge nur, was dorthin geht
   (dazu „Archivieren“ im anderen Netz). Ungelesen und Archivieren brauchen Stufe 14 auf dem Handy
+- **Chatliste wie in der App** (Handy ab Stufe 44, `src/renderer/chatlist.js`): Filter-Chips mit Haken und Zahlen, dazu je
+  Netz ein Chip; „Archiviert“ oben mit eigener Ansicht („Archivierte Chats bleiben archiviert, auch wenn neue Nachrichten
+  kommen“), „Archivieren“ bzw. „Aus dem Archiv holen“ im Menü zum Chat mit „Rückgängig“ – in MeshUp, auch bei Netz-Chats,
+  unabhängig von „In … archivieren“ im Netz; „+“ als Menü (Neuer Chat, Gruppe, Broadcast)
+- **Vorschau eines Chats** wie in der App (`src/renderer/app.js`): Kurz mit der Maus auf Profilbild, Name oder letzter
+  Nachricht verweilen zeigt die letzten Nachrichten als kleine Blasen neben der Zeile, ohne den Chat zu öffnen – „more“ liest
+  nur, nichts gilt als gelesen, der offene Chat am Handy bleibt; darunter „Chat öffnen“. Am Touchscreen langes Drücken aufs
+  Bild; Uhrzeit, Zähler und ⌄ lösen sie nicht aus
+- **Eigene Listen** (Handy ab Stufe 45, `src/renderer/chatlists.js`): nach „Gruppen“ ein Chip je Liste (Emoji, Listenfarbe),
+  am Ende „+“ für „Neue Liste erstellen“ in der Seitenleiste (Name mit Emoji, zehn Farben, Vorschläge, „Personen oder
+  Gruppen hinzufügen“); Rechtsklick bzw. langes Drücken auf eine Liste: bearbeiten bzw. löschen, „Zu Liste hinzufügen“ im
+  Menü zum Chat (ordnen ab Stufe 53, alle Filter-Chips ab Stufe 54, auch die Netz-Chips ab Stufe 55 – siehe unten).
+  Gespeichert auf dem Handy und auf allen
+  eigenen Handys gleich ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste))
 - **Markierte Nachrichten:** Stern im Nachrichtenmenü setzen oder entfernen; alle markierten über
   das Menü ⋮, die eines Chats in der Chatinfo – ein Klick springt zur Nachricht
 - **Angepinnte Nachrichten:** Leiste oben im Chat (Klick springt hin, × löst), anpinnen für
   24 Stunden, 7 oder 30 Tage und lösen im Nachrichtenmenü – erlaubt ist, was das Handy erlaubt
 - **Einmal ansehen:** nur ein Platzhalter („Foto“ mit der Eins, „Auf dem Handy öffnen“ bzw.
-  „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus
+  „Geöffnet“); das Handy liefert solche Medien gar nicht erst an den Computer aus. Senden geht ab
+  Funktionsstufe 48 des Handys aus der Sendeansicht: die Eins rechts in der Bildunterschrift (ein
+  einzelnes Foto bzw. Video, ohne Bildunterschrift, nie im Original) – in Netz-Chats nur, wo `netCaps.viewOnce`
+  es erlaubt (`viewOnceKinds`, Bridge-Link 1.24 `viewoncesend.v1`); `viewOnce: true` an „sendMedia“/„scheduleMedia“
+- **Ohne Schreibrecht:** In Netz-Chats, in denen das eigene Konto nicht schreiben darf, steht statt der Eingabe derselbe
+  Hinweis wie in der App – „Nur Admins können Nachrichten senden“, „Nur Admins und Moderatoren …“, bei Matrix „Schreiben
+  erst ab Stufe … – du hast …“, sonst „Du darfst in diesem Chat nicht schreiben“ (ab Funktionsstufe 49 des Handys:
+  `readOnly`, `writeNotice`, `sendLevel`, `ownLevel` an „chats“; Bridge-Link 1.25 `readonly.v1`). Ältere Handys: wie
+  bisher „Nur Admins …“ in Gruppen mit `announce`
+- **Communitys** (ab Funktionsstufe 46 des Handys, MeshUp-Communitys ab 47, `src/renderer/communities.js`): Leiste
+  „Communitys“ nach „Anrufe“ mit Übersicht wie in der App (je Community Kopf mit eckigem Bild, „Ankündigungen“, bis zu drei
+  Gruppen, „Alle ansehen“) und der Seite einer Community (Beschreibung, alle Gruppen, Klick aufs Bild zeigt es groß wie ein
+  Profilbild). „Neue Community“ oben und im Menü ⋮ – zuerst MeshUp, darunter Netze, die es können; Admins fügen Gruppen
+  hinzu (neu mit Kontakten bzw. vorhanden), entfernen sie und bearbeiten Bild, Name und Beschreibung. In Gruppen, in denen
+  nur Admins senden, steht statt der Eingabe der Hinweis; die Gruppeninfo hat die Schalter und am Mitglied „Zum Admin
+  machen“/„Als Admin entfernen“. Ältere Handys: Leiste gesperrt bzw. ohne MeshUp-Communitys
+- **Mitglieder einer Community** (ab Funktionsstufe 50 des Handys, `src/renderer/communities.js`): auf der Seite der
+  Community „Mitglieder einladen“ (Kontakte hinzufügen, Einladungslink kopieren bzw. zurücksetzen – nur, was das Netz
+  kann) und „N Mitglieder“ mit Kennzeichen „Admin“/„Moderator“ und „Alle ansehen“ mit Suche; Klick auf ein Mitglied →
+  „Nachricht an …“ bzw. „Info anzeigen“. MeshUp-, WhatsApp- und Matrix-Communitys (Bridge-Link 1.26
+  `communitymembers.v1`); „community“ mit `members`, `addMembers`, `inviteLink`, `memberChat`
+- **Einladungen zu Communitys** (ab Funktionsstufe 51 des Handys, `src/renderer/communities.js`): oben in der Leiste
+  „Communitys“ je Einladung eine Karte „Einladung zu {Community}“ mit „Ablehnen“/„Annehmen“ (MeshUp und Matrix-Spaces,
+  Bridge-Link 1.27), Zähler am Symbol; „Kontakte einladen“ einer MeshUp-Community schickt Einladungen, Eingeladene stehen mit
+  „Eingeladen“/„Abgelehnt“ in den Mitgliedern (Menü: zurückziehen bzw. ausblenden). Ereignis „communityInvites“, „community“
+  mit `invites`, `inviteAnswer`, `inviteRevoke`
+- **WhatsApp-Einladungen, Einmalansicht und Kommentare** (ab Funktionsstufe 52 des Handys, `src/renderer/netinvite.js`,
+  Bridge-Link 1.28): Einladung in eine WhatsApp-Gruppe bzw. -Community als Karte (Bild der Gruppe, Name, „Einladung zur
+  WhatsApp-Gruppe“, Text, „Gültig bis …“, „Beitreten“ – öffnet danach den Chat; abgelaufene und eigene gesperrt), unter
+  eingehenden Nachrichten mit Einladungslink „Gruppe beitreten“ („joinInvite“ {message} bzw. {chat, link}); Einmal-Ansichten,
+  die WhatsApp nur ans Handy schickt, als Zeile „Einmalansicht – Nur am Handy in WhatsApp zu öffnen“ bzw. „Von einem anderen
+  Gerät gesendet“; in der Ankündigungsgruppe einer Community ohne Admin-Rechte im Thread die Eingabe (Kommentare,
+  `threadReplies`), in der Haupt-Timeline weiter „Nur Admins …“. Prüfung: `tools/netinvite-e2e.js`
+- **Lücken bei Listen und Communitys** (ab Funktionsstufe 53 des Handys, `src/renderer/chatlists.js`, `communities.js`):
+  „Nach links“/„Nach rechts“ am Listen-Chip („chatListOrder“); MeshUp-Community löschen („Community löschen“ mit Rückfrage,
+  „community“ `dissolve`; aufgelöst: Hinweis und „Aus der Liste entfernen“, `dismiss`); am Mitglied „Aus Community entfernen“
+  (`removeInfo`, `removeMember` – MeshUp, bei Netzen nur mit `remove` in `communityCmds`, Bridge-Link 1.29); Bilder nicht
+  beigetretener Gruppen (`avatarId` an `groups`). E2E: `tools/lists-e2e.js`, `tools/mesh-community-e2e.js`,
+  `tools/community-e2e.js`
+- **Alle Filter-Chips ordnen** wie bei WhatsApp (ab Funktionsstufe 54 des Handys, `src/renderer/chatlists.js`,
+  `chatlist.js`): „chatLists“ und das Ereignis tragen `filters` {order, hidden} – „Ungelesen“, „Favoriten“, „Gruppen“
+  (`@unread`, `@favorites`, `@groups`) und die Listen in einer Reihenfolge nach „Alle“, ausgeblendete eingebaute. Die Chips
+  stehen in dieser Reihenfolge; Rechtsklick auf jeden außer „Alle“: „Nach links“/„Nach rechts“ („chatFilterOrder“ {order}
+  mit allen Schlüsseln), an eingebauten „Ausblenden“ („chatFilterHide“ {filter, hidden}); deren Menü und das von „Alle“
+  blenden Ausgeblendete wieder ein. Ein ausgeblendeter gewählter Filter gilt als „Alle“ (gemerkt bleibt er). Handys der
+  Stufe 53 schicken keine `filters`: eingebaute vorn, nur Listen ordnen („chatListOrder“). E2E: `tools/lists-e2e.js`
+- **Netz-Chips ordnen und ausblenden** (ab Funktionsstufe 55 des Handys, Funktion `chatNetFilters`): `filters.order` nennt
+  auch die Netze mit Chats (fester Schlüssel `@net:<Netz>`, etwa `@net:whatsapp`) an ihrem Platz, `filters.hidden` auch
+  ausgeblendete Netze. Der Computer stellt seine Netz-Chips (Netze mit Chats in der Liste) dorthin; ein Netz ohne Platz
+  steht wie bisher hinten. Rechtsklick auf einen Netz-Chip: „Nach links“/„Nach rechts“ (dieselbe „chatFilterOrder“ mit
+  den Netz-Schlüsseln) und „Ausblenden“ („chatFilterHide“ {filter: „@net:…“}) – nur der Chip geht, die Chats bleiben unter
+  „Alle“ (Hinweis mit „Rückgängig“); „Alle“ und die Menüs der übrigen blenden ihn wieder ein. Ein gewählter ausgeblendeter
+  Netz-Chip gilt als „Alle“ (gemerkt bleibt er); ein gemerkter Netz-Chip gilt wie bisher nur, solange das Netz Chats hat.
+  Keine neue Anfrage. Mit Handy-Stufe 54 stehen die Netze fest hinter den Listen, ohne Menü; ein Computer der Stufe 54
+  überliest die Netz-Schlüssel, das Handy lässt die Netze dann an ihrem Platz. E2E: `tools/lists-e2e.js` (Stufe 54 und 55)
+- **Gruppenanrufe ein/aus** (ab Funktionsstufe 56 des Handys, Funktion `groupCalls`): MeshUp-Gruppen in „chats“ tragen
+  `callsOff` – dann kein Gruppenanruf-Knopf im Chatkopf (auch für Admins) und kein „Erneut anrufen“ in der Anrufliste.
+  Admins sehen in der Gruppeninfo unter „Gruppeneinstellungen“ den Schalter „Gruppenanrufe“ (auch in Ankündigungsgruppen,
+  dort zunächst aus; „chatInfo“ `groupSettings.calls`/`canCalls`, „community“ `settings {chat, calls}`). Ältere Handys: kein
+  Schalter, Knöpfe wie bisher. E2E: `tools/mesh-community-e2e.js`
+- **Suche in den Communitys** (Übersicht ohne neue Stufe; ab Funktionsstufe 57 des Handys, Funktion `communitySearch`, auch
+  nicht beigetretene Gruppen und Nachrichten nur aus Community-Chats): Suchfeld und Chips „Alle“, „Ungelesen“, „MeshUp“ und je
+  Netz einer (mit Zahl der Communitys mit Ungelesenem; der Chip bleibt in localStorage gemerkt), gefaltet gesucht
+  (`textfold.js`: „sud“ findet „Süd“ – auch die Namenssuche der Chatliste), Treffer in Namen hervorgehoben, passende Gruppen
+  statt der neuesten in der Karte, „Nachrichten in Communitys“ („search“ mit `communities: true`), „Filter zurücksetzen“, Esc
+  leert die Suche, Strg+F springt hinein; aufgelöste MeshUp-Communitys am Ende. Ab acht Gruppen hat die Seite einer Community
+  ein Suchfeld. MeshUp-Communitys tragen ab Stufe 57 `groupNames` (`[{id, name}]`). E2E: `tools/mesh-community-e2e.js`
+- **Feed** (ab Funktionsstufe 62 des Handys, `src/renderer/feed.js`, Regeln in `feedlogic.js`; [Feed](../docs/feeds.md#computer-und-web-stufe-62)):
+  Leiste „Feed“ nach „Status“ (Zahl neuer Beiträge) mit der Zeitleiste wie in der App – oben „Was gibt’s Neues?“ und die
+  Hashtag-Chips als Filter, Beiträge als Karten: Fotos im Raster (1–4, Klick → Vollbild zum Durchblättern), Video mit Abspielknopf
+  und Länge, Linkkarte, Reaktions-Chips, Herz und Schnellauswahl (Rechtsklick aufs Herz bzw. Smiley, „+“ = alle Emoji),
+  Kommentieren, „Im Feed teilen“, „In Chat teilen“ (Auswahl wie beim Weiterleiten), ⋮ mit „Reaktionen“, „Löschen“ (auch fremde
+  Kommentare unter eigenen Beiträgen) und „Beiträge von … ausblenden“. Seiten: Beitrag mit Kommentaren (Antworten mit Bezug,
+  Enter sendet, Fotos bzw. Video über das Bild-Symbol oder Einfügen), Feed eines Kontos (Folgen/Angefragt/Folge ich, ausblenden,
+  Chat öffnen), Personen (Folge ich · Follower · Kontakte, ⋮ → Ausgeblendete und „Wer darf mir folgen“, Follower entfernen), Hashtag; Esc führt eine Seite
+  zurück. „Neuer Beitrag“ als Dialog: Text (2000 Zeichen), bis zu vier Fotos oder ein Video per Auswahl, Ablegen (auch auf die
+  Zeitleiste) oder Einfügen – Fotos verkleinert das Handy, ein Video wandelt es um (der Dialog wartet nicht darauf). Im Chat
+  wird eine Nachricht, deren Link ein geteilter Beitrag ist, zur Karte „Beitrag im Feed“ (Klick öffnet ihn im Feed), das Menü
+  einer Nachricht bietet „Im Feed posten“ (Text, bis zu vier Fotos eines Albums, ein Video), die Info eines Kontakts zeigt
+  „Feed“ mit „Folgen“ und seinen drei neuesten Beiträgen. Der Computer hält nichts selbst: Jede Seite fragt das Handy („feed“
+  mit `action`), das Ereignis „feed“ sagt, wann neu zu holen ist. Ältere Handys: Leiste gesperrt, geteilte Beiträge bleiben
+  Link und Linkvorschau (phonecompat.js, `feed`). **Ab Stufe 63** wie in der App seither: eigene Beiträge und Kommentare
+  **bearbeiten** (⋮ → „Bearbeiten“, an der Karte „· bearbeitet“; Fotos, Video und Bezug bleiben, Erwähnungen wandern mit),
+  **GIFs** posten (eine Datei allein, unverändert) und in der Karte in Schleife abspielen (Klick → Vollbild), ein **Video vor
+  dem Posten zuschneiden** (Schere an der Vorschau, derselbe Editor wie beim Status, höchstens 3 Minuten), **Follower
+  erwähnen** („@“ schlägt sie vor – im Dialog und im Kommentarfeld; im Text hervorgehoben, ein Klick öffnet den Feed des
+  Kontos) und **Benachrichtigungen** zu neuen Followern, Folgeanfragen, Kommentaren, Antworten, Reaktionen und
+  Erwähnungen (Ereignis „feedNotice“; wofür, bestimmen die Schalter des Handys unter Feed → Einstellungen, ob und mit Text
+  die Einstellungen → Benachrichtigungen dieses Computers; je Beitrag und Art eine, ein
+  Klick öffnet den Beitrag bzw. den Feed des Kontos; nicht, während der Feed offen und vorn ist; nur was während der
+  Verbindung geschieht). Handys mit Stufe 62: nichts davon, ein GIF geht als Foto (phonecompat.js `feedEdit`, `feedMentions`,
+  `feedGif`, `feedTrim`, `feedNotices`). **Ab Stufe 64**, was die App schon konnte: **Folge-Anfragen** annehmen bzw.
+  ablehnen (Personen → Follower, obenan; Zahl am Reiter und an „Personen“; die Benachrichtigung „… möchte dir folgen“ führt
+  dorthin), der **„Folge mir“-Link** im eigenen Feed (QR-Code, Link kopieren), **Suche** über der Zeitleiste (am Handy
+  gesucht, Escape leert), **Feed-Einstellungen** des Handys (Zahnrad: wer mir folgen darf, Aufbewahrung, Videos automatisch,
+  Benachrichtigungen je Art), **Teilen mit Kommentar** (Feld im Dialog, an der Karte über dem Original), der **Entwurf** des
+  Handys in „Neuer Beitrag“ (lädt, speichert beim Tippen und Schließen, Posten leert), **„… blockieren“** am Beitrag (mit
+  Rückfrage) und **Videos in der Karte** (am Handy fertig geladen und „automatisch abspielen“ an: stumm in Schleife, bis
+  20 MB; Klick → Player mit Ton). Handys mit Stufe 63: nichts davon (phonecompat.js `feedRequests`, `feedFollowLink`,
+  `feedSearch`, `feedSettings`, `feedBoostComment`, `feedDraft`, `feedBlock`, `feedInlineVideo`). **Ab Stufe 65:**
+  **Umfragen** (in der Karte je Antwort eine Zeile mit Balken, Prozent und Zahl; abstimmen, ändern, noch einmal anklicken
+  nimmt die Stimme zurück, „Umfrage beendet“ sperrt – auch an geteilten Abbildern; in „Neuer Beitrag“ das Umfrage-Symbol:
+  2 bis 6 Antworten, Laufzeit 1/3/7 Tage oder ohne Ende, die Frage ist der Text), **geplante Beiträge** (Uhr in „Neuer
+  Beitrag“ → „Später posten“: in 1 Stunde, heute 20 Uhr, morgen 8 Uhr, in 24 Stunden oder Datum und Uhrzeit mit dem Dialog
+  der geplanten Nachrichten; Text, Fotos, Video bzw. GIF, Umfrage – das Handy kopiert die Uploads und postet zum Zeitpunkt,
+  auch ohne Computer; im eigenen Feed die Liste „Geplant“ mit Zeit, Vorschaubild, „Jetzt posten“ und „Löschen“) und **Fotos
+  in hoher Qualität** (Schalter unter Feed-Einstellungen → Medien mit demselben Hinweis wie in der App; beim Posten vom
+  Computer gilt die Einstellung des Handys; Karte und Vollbild zeigen die volle Datei, sobald das Handy sie hat – in der
+  Karte von selbst bis 8 MB –, sonst die Vorschau mit „Vorschau“ an der Kachel bzw. „Volle Qualität lädt …“ im Vollbild,
+  das das Laden am Handy anstößt). Handys mit Stufe 64: nichts davon – eine Umfrage steht als Text da, ein Foto als
+  Vorschau (phonecompat.js `feedPolls`, `feedSchedule`, `feedHqPhotos`). **Ab Stufe 66**, was die App seither dazubekam:
+  **Mehrfachauswahl** (eckige Kästchen, jede Antwort schaltet für sich um, Anteile bezogen auf alle, die abgestimmt
+  haben, „N Personen haben abgestimmt“; Schalter „Mehrfachauswahl“ beim Verfassen und Planen), die eigene **Umfrage
+  vorzeitig beenden** (⋮ → „Umfrage beenden“, mit Rückfrage), **„Stimmen ansehen“** (⋮ bzw. ein Klick auf die Zahl der
+  Stimmen: je Antwort die Namen – nur der Verfasser) und **geplante Beiträge bearbeiten** („Bearbeiten“ in der Liste
+  „Geplant“: Text, Erwähnungen, Umfrage, Zeitpunkt; die Kopien der Fotos bzw. des Videos am Handy bleiben, fallen weg
+  oder werden durch neue Dateien ersetzt – einzelne Fotos entfernen geht nur in der App). Handys mit Stufe 65: nichts
+  davon (phonecompat.js `feedPollMulti`, `feedPollEnd`, `feedPollVoters`, `feedScheduleEdit`). **Große Dateien:** Was die
+  Karte nicht von selbst lädt (Foto in hoher Qualität über 8 MB, Video über 20 MB, ein Foto, dessen volle Datei das
+  Handy selbst noch nicht hat), trägt einen Knopf mit der Größe bzw. die Marke „HD“ – ein Klick lädt es mit Fortschritt
+  in die Karte. E2E: `tools/feed-e2e.js`, im Browser `tools/feed-web-e2e.js`
 - **Geplante Nachrichten:** Rechtsklick auf Senden → „Senden planen“ (Datum und Uhrzeit); über dem
   Eingabefeld „Geplant: n“, rechts die Liste zum Bearbeiten, Löschen und sofort Senden. Gesendet
   wird vom Handy zum Zeitpunkt – auch wenn der Computer dann aus ist
@@ -158,7 +294,11 @@ Was geht:
   App einen Ring mit „Wird hochgeladen … %“ bzw. „Wird gesendet … %“. Lädt ein Foto-Status noch, steht die Zeit still
   (Ladekreis, nach 6 s „Dein Handy braucht etwas länger …“); schlägt es fehl, „Erneut versuchen“. Das nächste Foto lädt
   schon vorher. Die Übersicht wie in der App: ein Bogen je Status ums Profilbild (ungesehene im Farbverlauf, gesehene
-  grau), Chips „Alle“, „MeshUp“ und je Netz, sobald Status aus einem anderen Netz da sind
+  grau), Chips „Alle“, „MeshUp“ und je Netz, sobald Status aus einem anderen Netz da sind. **Ziehen & Ablegen:** Fotos und
+  Videos auf die Status-Übersicht (bzw. die leere Seite daneben, solange kein Chat offen ist) ziehen zeigt „Fotos oder
+  Videos hier ablegen für einen neuen Status“ und öffnet beim Ablegen dieselbe Ansicht wie „Fotos & Videos“ (mehrere werden
+  je ein Status, Videos ab Stufe 18); andere Dateien nur mit dem Hinweis „Nur Fotos und Videos können ein Status werden“.
+  Ein offener Chat daneben nimmt Dateien weiter selbst an
 - **Status-Editor wie in der App** (Handy ab Stufe 40, `renderer/storyeditor.js`, Maße in `renderer/storylayers.js`):
   Foto- und Video-Status schwarz und groß, oben rechts runde Werkzeuge – **Emojis und Sticker** (Reiter „Sticker“ wählt aus
   der eigenen Sammlung), **Text** (Farben, Größe am Regler links, „A“: Umrandung in drei Stärken oder Hintergrund, Farbe
@@ -211,13 +351,18 @@ Was geht:
 - **Veraltete App auf dem Handy:** klarer Hinweis mit Link zur Nightly, nicht verfügbare Knöpfe
   sind gesperrt und sagen warum; **anderes Handy:** dezenter Hinweis und „Neu koppeln“
 - **Aufbau wie WhatsApp Web** (`renderer/nav.js`): links eine Leiste mit Chats (Zahl der Chats mit Ungelesenem),
-  Status (Punkt bei neuen) und Anrufe (Zahl neuer verpasster), unten Einstellungen und das eigene Profilbild – im
+  Status (Punkt bei neuen), Feed (Punkt bei neuen Beiträgen), Anrufe (Zahl neuer verpasster) und Communitys (Zahl offener
+  Einladungen), unten Einstellungen
+  und das eigene Profilbild – im
   schmalen Fenster wird sie zur Leiste unten wie in der App. Beim Start ein **Ladebildschirm** (`renderer/boot.js`:
   Logo, „Deine Chats werden geladen …“ bzw. „Verbinde mit …“, Fortschritt, „Ende-zu-Ende-verschlüsselt“), bis die
   Chatliste vom Handy da ist – höchstens 9 s, dann erklärt der Hinweis links, worauf MeshUp wartet. Farben wie die App
   (`ui/theme/Theme.kt`, hell und dunkel), Schrift Roboto wie die App (mitgeliefert in `renderer/fonts/`, siehe
   Lizenzhinweise). Am Computer eine **eigene Titelleiste** im Design (`renderer/titlebar.js`): Logo, Name und runde
-  Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems)
+  Knöpfe zum Minimieren, Maximieren und Schließen (am Mac die Ampel des Systems). **Auswahlfelder** (etwa das Netz bei
+  „Neue Community“, das Ziel im Sticker-Editor) zeichnet MeshUp selbst statt der Systemliste von `<select>`
+  (`renderer/meshselect.js`): Feld wie die Eingabefelder, Liste im Stil der Menüs mit Haken am gewählten Eintrag, auch über
+  Dialogen, hell wie dunkel lesbar; Tastatur wie bei `<select>` (Pfeile, Pos1/Ende, Enter, Escape schließt nur die Liste)
 - **Einstellungen** (Leiste links): **Design** als eigener Punkt oben (System, Hell, Dunkel – darunter steht, was
   gerade gilt; bis 2026-10 unter „Chats“), Emoticons → Emojis, Animationen; Benachrichtigungen an
   bzw. aus und mit bzw. ohne Text der Nachricht (im Browser dazu die Erlaubnis der Seite); das verknüpfte Handy (neu
@@ -256,7 +401,9 @@ Nach jedem Push auf `main` gebaut, zusammen mit der APK im Release
 [`nightly`](https://git.3dns.eu/dom1nic/meshup/releases/tag/nightly):
 
 - **Linux:** [meshup-desktop-nightly-x86_64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-x86_64.AppImage)
-  – ausführbar machen (`chmod +x meshup-desktop-nightly-x86_64.AppImage`) und starten; beim
+  bzw. für ARM (arm64/aarch64, etwa Raspberry Pi 4/5 oder Snapdragon-Laptops)
+  [meshup-desktop-nightly-arm64.AppImage](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-arm64.AppImage)
+  – ausführbar machen (`chmod +x meshup-desktop-nightly-*.AppImage`) und starten; beim
   ersten Start trägt sie sich ins App-Menü ein (siehe [Linux: AppImage im App-Menü und Dock](#linux-appimage-im-app-menü-und-dock))
 - **Windows:** [meshup-desktop-nightly-setup.exe](https://git.3dns.eu/dom1nic/meshup/releases/download/nightly/meshup-desktop-nightly-setup.exe)
   – nicht signiert, daher fragt SmartScreen beim ersten Mal nach („Weitere Informationen“ →
@@ -363,12 +510,34 @@ entfernt, sieht das auch hier.
 - Zum Testen: `MESHUP_AUTOSTART_TEST=1` mit eigenem, absolutem `XDG_CONFIG_HOME` und `MESHUP_AUTOSTART_EXEC=<Pfad>`
   (Linux, auch ohne Paket und in unsichtbaren Läufen).
 
+## Proxy
+
+Einstellungen → **Proxy** (nur am Computer, nicht im Browser): Schalter „Proxy verwenden“, Art **SOCKS5** oder **HTTP**
+(CONNECT), Server, Port, optional Nutzername und Passwort, „Verbindung testen“ (meldet sich über den Proxy am Mesh-Node an –
+mit einem Wegwerf-Schlüssel, so antwortet sicher der Node). Für Tor: SOCKS5, `127.0.0.1`, Port 9050 (Tor Browser 9150).
+Gespeichert in `proxy.json` im Datenordner (0600), das Passwort mit dem Schlüsselbund des Systems verschlüsselt, wo möglich.
+
+- **Was darüber geht:** alles, was MeshUp an diesem Computer selbst ins Internet schickt – die Verbindung zum Mesh-Node
+  („Computer unterwegs“, Steuer- und Datenverbindungen), Weckrufe ans Handy, Updates (electron-updater), und was Chromium
+  sonst lädt. Das Ziel geht als Name an den Proxy (SOCKS5 Adressart 3 bzw. `CONNECT host:port`): kein DNS am Computer.
+- **Direkt bleibt:** das Handy im selben WLAN (es verbindet sich zu uns; mDNS), Loopback und Links, die im Browser des
+  Systems aufgehen.
+- **Fail-closed:** Ist der Proxy an, gibt es keinen Rückfall auf direkt – ist er nicht erreichbar (oder die Angabe
+  unvollständig), geht nichts raus. Umschalten gilt sofort: Verbindungen zum Node und Tunnel gehen zu und bauen sich auf
+  dem neuen Weg neu auf.
+- **Aufbau:** `src/main/proxy.js` ist eine wörtliche Kopie von `relay/src/proxy.js` (SOCKS5 nach RFC 1928/1929, HTTP
+  CONNECT, fetch über den Proxy; `test/proxy.test.js` hält beide gleich). `src/main/proxynet.js` hält Einstellung und Wege:
+  Node.js im Hauptprozess direkt über `proxy.js`; Chromium kann SOCKS5 nicht mit Anmeldung, deshalb zeigen alle Sitzungen
+  (auch die von electron-updater und Abrufe ohne Sitzung, `app.setProxy`) auf einen Weiterleiter auf `127.0.0.1:<zufällig>`,
+  der über `proxy.js` tunnelt. Er verlangt zufällige Zugangsdaten, die nur MeshUp kennt (Ereignis `login`) – andere
+  Programme am Rechner nutzen ihn nicht als offenen Zugang zum Proxy. Seite: `src/renderer/proxy.js`.
+
 ## Automatische Updates
 
 Die AppImage, die Windows-Installation und die Mac-App aktualisieren sich selbst (`src/main/updater.js`,
 electron-updater). Kurz nach dem Start und danach alle vier Stunden – nach einem Fehler schon
-nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml`,
-`latest.yml` bzw. `latest-mac.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
+nach einer halben Stunde, nach dem Aufwachen sofort – liest MeshUp `latest-linux.yml` (auf arm64
+`latest-linux-arm64.yml`), `latest.yml` bzw. `latest-mac.yml` aus dem Release `nightly`. Ist dort eine höhere Version, lädt sie im Hintergrund
 (die AppImage holt nur die geänderten Blöcke) und oben in der Chatliste bzw. über der
 Kopplungskarte steht „Update bereit“. **Neu starten** installiert sofort, sonst geschieht es
 beim nächsten Beenden („MeshUp beenden“ am Symbol im Infobereich – Schließen des Fensters
@@ -730,6 +899,7 @@ lokalen Netz nicht findet. Ein Schalter in der Oberfläche fehlt noch.
 npm test                                   # Noise, Kopplung, RPC, Updater, App-Menü und Autostart unter Linux (.desktop-Datei, Escaping, Idempotenz), Anruf-Formate und Wellenform gegen die App, Notrufe, Video-Streaming, geteilter Protokoll-Code (Node und Browser), Web-Build, kein „null“ als Text in der Oberfläche, Emoji-Suche und „:“-Muster
 npm run build:web                          # MeshUp im Browser bauen (→ ../site/web)
 node tools/web-e2e.js --shots /tmp/shots   # MeshUp im Browser Ende zu Ende: lokaler Mesh-Node, Seite mit CSP, simuliertes Handy über den Node
+node tools/proxy-e2e.js [--shots <Ordner>]  # Proxy: Node und Chromium nur über einen Test-SOCKS5-Proxy, Einstellungen → Proxy, testen, aus/an (Ports 47627, 9485, 9486)
 node tools/web-live.js                     # eigener Mesh-Node + Seite zum Ausprobieren mit echtem Handy (Emulator: Mesh-Node 10.0.2.2:47580)
 node tools/serve.js --addr 10.0.2.2:47475  # Server ohne Fenster, z. B. für den Android-Emulator
 node tools/phone-sim.js '<Kopplungs-Link>' # simuliertes Handy mit Beispielchats und Umfragen
@@ -751,6 +921,8 @@ node tools/poll-e2e.js --dir "$PWD/build-test/poll" --shots build-test/shots  # 
 node tools/locreq-e2e.js --dir "$PWD/build-test/locreq" --shots build-test/shots  # Live-Standort anfragen: teilen, auf dem Handy bestätigen, ablehnen, Ablauf, ältere App (Ports 47547, 9405)
 node tools/notify-e2e.js --dir "$PWD/build-test/notify" --shots build-test/shots  # Benachrichtigungen mit rundem Profilbild, kein Rückstau, je Nachricht eine, am Handy gelesen → geschlossen und Zähler 0, blaue Haken eigener Nachrichten (Ports 47525, 9383)
 node tools/story-e2e.js --dir "$PWD/build-test/story" --shots build-test/shots  # Status-Zitat öffnet den Status (Ports 47565, 9423)
+node tools/feed-e2e.js --dir "$PWD/build-test/feed" --shots build-test/shots  # Feed (Stufen 62 bis 66): Zeitleiste, Karten, Reaktionen, Kommentare mit Bezug und Foto, Hashtags, Personen, Posten, Teilen, Karte im Chat, Bearbeiten, Erwähnen, GIF, Video zuschneiden (braucht ffmpeg), Benachrichtigungen, Suche, Folge-Anfragen, „Folge mir“-Link, Einstellungen, Teilen mit Kommentar, Entwurf, Blockieren, Video in der Karte, Umfragen, „Später posten“ und „Geplant“, Fotos in hoher Qualität, Mehrfachauswahl, Stimmen ansehen, Umfrage beenden, geplanten Beitrag bearbeiten, große Dateien auf Klick, ältere App (Ports 47562, 9562)
+node tools/feed-web-e2e.js --dir "$PWD/build-test/feed-web" --shots build-test/shots  # Feed im Browser: Web-Build unter der CSP über einen lokalen Mesh-Node – Bilder, Posten mit Foto, Video, Karte im Chat, Bearbeiten, Erwähnen, GIF, Zuschneiden (braucht ffmpeg), Benachrichtigung, Video in der Karte, Suche, QR-Code zum „Folge mir“-Link, Einstellungen, Entwurf, Blockieren, Folge-Anfrage, Umfrage, Planen mit Foto, Foto in hoher Qualität als Blob, Mehrfachauswahl, Stimmen ansehen, Umfrage beenden, geplanten Beitrag mit neuer Datei bearbeiten, großes Foto auf Klick (Ports 47492, 9392; frischer --dir, sonst ist der Browser schon gekoppelt)
 node tools/story-media-e2e.js --dir "$PWD/build-test/story-media" --shots build-test/shots  # Status: Ton und Speichern; lesbar auf Hellem – weißes Foto und Video mit Verlauf und Schatten, helle Textstatus mit dunkler Schrift und dunklen Symbolen (Ports 47512, 9512)
 node tools/story-editor-e2e.js --dir "$PWD/build-test/story-editor" --shots build-test/shots  # Status-Editor (Stufe 40): Text mit Hervorhebung, Emoji, Sticker, Zeichnen, Ziehen/Mausrad/Griffe, Tastatur, Video, overlays/strokes an storyPost, Stufe 39 gesperrt; Übersicht mit Ringen und Chips, Betrachter – Bilder hell/dunkel (Ports 47647, 9647)
 node tools/card-e2e.js --dir "$PWD/build-test/card" --shots build-test/shots  # Kontakte und Termine als Karten, speichern, öffnen (Ports 47555, 9413)
@@ -1030,6 +1202,69 @@ Gleich wie in der Android-App (`desktop/DesktopLink.kt`, `DesktopBridge.kt`):
     bleiben; mit anders angezeigten Namen rücken die Bereiche mit), groß wie Emoji-only und in Reaktionen; fehlt das Bild,
     steht wieder der Kurzname da. Ältere Handys schicken nichts davon, ältere Computer überlesen die Felder (Funktion
     `customEmoji` in `phonecompat.js`)
+  - Stufen 42–55 (aktuell 55, `DesktopProtocol.API_LEVEL` bzw. `API_LEVEL` in `phonecompat.js`) stehen bei ihrer Funktion:
+    42 Blockieren und Nutzersuche im Netz, 43 Umfrageergebnisse über die Bridge, 46 Netz-Communitys, 48 „Einmal ansehen“
+    senden, 49 Schreibrechte, 50 Mitglieder einer Community, 51 Einladungen zu Communitys, 52 WhatsApp-Einladungen,
+    Einmal-Ansicht nur am Handy und Kommentare – alle in [Netze › Computer](../docs/netze.md#computer); 44 Chatliste im
+    M3-Stil und Archiv (`archived` an „chats“, „chatSet“ mit `archived`), 45 eigene Listen, 53 Listen ordnen, 54 alle
+    Filter-Chips ordnen bzw. ausblenden und 55 auch die Netz-Chips
+    ([Mehrgeräte](../docs/mehrgeraete.md#eigene-listen-der-chatliste)), 47 MeshUp-Communitys
+    ([MeshUp-Communitys](../docs/communities-meshup.md#computer-stufe-47)), 53 außerdem Community löschen, aus der Community
+    entfernen und Bilder nicht beigetretener Gruppen ([Löschen](../docs/communities-meshup.md#löschen),
+    [Mitglieder entfernen](../docs/communities-meshup.md#mitglieder-entfernen)); zusammengefasst auch oben unter „Was geht“
+  - Stufe 62: Feed – `{t: "feed", action, …}` mit `timeline` (`limit`, `beforeAt`, `beforeId`, `tag` →
+    `{posts, more, tags, new}`), `author` (`key` → `{person, posts, more, followers, following}`), `post` (`author`, `post` →
+    `{found, post, replies}` bzw. `{found: false, person}`), `people` (→ `{following, followers, suggestions, muted}`), `send`
+    (`text`, `uploads: [{upload, size, mime}]`, `reply`, `quote` → `{post}`; bis zu vier Fotos oder ein Video, vorher per
+    „upload“), `react` (`emoji` bzw. null), `boost`, `delete` (`post`, mit `author` ein fremder Kommentar unter einem eigenen
+    Beitrag), `follow` (`key`, `follow`), `removeFollower`, `mute` (`key`, `muted`), `share` (`targets` wie „forward“),
+    `likers`, `seen`, `policy` (wer darf mir folgen: `everyone`/`contacts`); Bilder per `{t: "feedMedia", image}` (am Computer auf der Platte gemerkt, `main/files.js`), das Video
+    eines Beitrags per „fileInfo“/„fileChunk“/„download“ mit `feed: "<Konto>/<ID>"`; Ereignis „feed“ `{new}` beim Verbinden
+    und bei jeder Änderung. Felder der Beiträge und Personen in `DesktopFeeds.kt`; siehe [Feed](../docs/feeds.md#computer-und-web-stufe-62)
+  - Stufe 63: Feed wie in der App seit Stufe 62 – keine neue Anfrage, nur Aktionen und Felder von „feed“: `edit`
+    (`post`, `text`, `mentions` → `{}`; eigener Beitrag bzw. Kommentar, kein geteiltes Abbild – sonst NOT_ALLOWED, ohne Text und ohne
+    Medien NO_TEXT) und `mentionable` (→ `{people}`: meine Follower); `send` nimmt `mentions: [{id, start, length}]`
+    (erwähnt bleibt, wer mir folgt), für ein Video `trimStartMs`/`trimEndMs` (höchstens 3 Minuten, sonst
+    BAD_REQUEST) und eine einzelne GIF-Datei (`mime` image/gif bzw. am Kopf erkannt – unverändert als Datei). Am Beitrag
+    dazu `canEdit`, `editedAt` (0 = nie), `mentions` und `gif: {w, h, thumbId, size} | null` (statt `video`; das erste Bild
+    steht zusätzlich in `images`, damit Computer mit Stufe 62 ein Standbild zeigen; die Datei per „fileInfo“/„fileChunk“ mit
+    `feed`). Ereignis „feedNotice“ `{kind: follow|request|comment|answer|reaction|mention, key, name, avatarId, author, post, text, others}`
+    nur an Computer ab Stufe 63 und nur während der Verbindung. Ältere Handys: der Computer bietet nichts davon an
+    (phonecompat.js `feedEdit`, `feedMentions`, `feedGif`, `feedTrim`, `feedNotices`)
+  - Stufe 64: Feed – was die App schon konnte, wieder nur Aktionen und Felder von „feed“: `answerRequest`
+    (`key`, `accept` → `{}`; `people` nennt dazu `requests`, Personen `requestAt`, `timeline` und der eigene `author` die Zahl
+    `requests`), `followLink` (→ `{link}`: Kontaktkarte mit `f=1`), `prefs` und `setPrefs` (`keepDays`, `autoplayVideos`,
+    `notifyFollowers`, `notifyComments`, `notifyReactions`, `notifyMentions` → `{prefs, keepChoices, policy}`; `keepDays` nur
+    aus `keepChoices`, sonst BAD_REQUEST), `draft` (→ `{text}`) und `saveDraft` (`text`), `block` (`key`; das eigene Konto
+    NOT_ALLOWED). `timeline` nimmt `query` (Suche im Text; `tag` und `query` fragt das Handy in der Datenbank ab), `boost`
+    nimmt `comment` (am Beitrag `comment`). Am `video` eines Beitrags `ready` und `size`, an `timeline`/`author`/`post`
+    `autoplay`; das Ereignis „feed“ kommt auch bei geänderten Einstellungen. Der QR-Code zum Link entsteht am Computer
+    (`text-qr` im Hauptprozess, im Browser `textQr` mit der nachgeladenen Bibliothek). Ältere Handys: der Computer bietet
+    nichts davon an (phonecompat.js `feedRequests`, `feedFollowLink`, `feedSearch`, `feedSettings`, `feedBoostComment`,
+    `feedDraft`, `feedBlock`, `feedInlineVideo`); ältere Computer überlesen die Felder
+  - Stufe 65: Feed – Umfragen, geplante Beiträge, Fotos in hoher Qualität, wieder nur Aktionen und Felder von
+    „feed“: am Beitrag `poll` (`{options, endsAt, counts, total, myVote, ended}`, `myVote` −1 = keine Stimme), `vote`
+    (`author`, `post`, `option` – `null` nimmt die Stimme zurück → `{changed}`; ohne Umfrage NOT_ALLOWED), `send` nimmt
+    `poll` (`{options, days}`: 2 bis 6 Antworten, `days` 1, 3, 7 oder 0 = ohne Ende; nur mit Text, nicht an Kommentaren);
+    `schedule` (`text`, `at`, `uploads`, `mentions`, `poll`, `trimStartMs`/`trimEndMs` → `{scheduled}`), `scheduled`
+    (→ `{scheduled: [{id, at, text, images, video, gif, poll, pollDays, thumbId, failed}], exactAlarms}` – dieselbe Liste
+    nennt `author` beim eigenen Konto), `cancelScheduled` und `postScheduled` (`scheduled`); `prefs`/`setPrefs` kennen
+    `hqPhotos`; an jedem Foto `full` (`{ready, size}` – die Datei in voller Qualität, per „fileInfo“/„fileChunk“/„download“
+    mit `feed: "<Konto>/<ID>"` und `photo: <Nummer ab 0>`). Das Ereignis „feed“ kommt auch bei geänderten geplanten
+    Beiträgen. Mit Fotos bzw. Video lädt der Computer erst hoch (`feed-post` im Hauptprozess, im Browser `feedPost`: mit
+    `at` wird geplant statt gepostet). Ältere Handys: der Computer bietet nichts davon an (phonecompat.js `feedPolls`,
+    `feedSchedule`, `feedHqPhotos`); ältere Computer überlesen die Felder
+  - Stufe 66 (aktuell): Feed – Mehrfachauswahl, Umfrage beenden, Stimmen ansehen, geplante Beiträge bearbeiten, wieder nur
+    Aktionen und Felder von „feed“: `poll` nennt dazu `multi`, `myVotes`, `voters` (wie viele abgestimmt haben), `closedAt`
+    und `own`; `vote` nimmt `options` (Liste der gewählten Antworten als ganze Stimme, leer nimmt sie zurück – `option` gilt
+    weiter), `poll` an `send`/`schedule` nimmt `multi`; `endPoll` (`post` → `{ended}`) und `voters` (`post` → `{options:
+    [{text, voters: [{key, name, avatarId, at}]}], voters, multi}`) nur am eigenen Beitrag mit Umfrage (sonst
+    NOT_ALLOWED); `editScheduled` (`scheduled`, `text`, `at`, `mentions`, `poll`, `media: "keep" | "none"`, `uploads`,
+    `trimStartMs`/`trimEndMs` → `{scheduled}`: ohne `uploads` an Ort und Stelle, mit `uploads` ersetzt ein neuer Plan den
+    alten – `feed-post` im Hauptprozess bzw. `feedPost` im Browser nehmen dafür `scheduled`); ein geplanter Beitrag nennt
+    `pollMulti`, `mentions`, `trimStartMs`/`trimEndMs`. Das Ereignis „feed“ kommt auch, wenn eine Datei des Feeds am Handy
+    fertig geladen ist. Ältere Handys: der Computer bietet nichts davon an (phonecompat.js `feedPollMulti`, `feedPollEnd`,
+    `feedPollVoters`, `feedScheduleEdit`, `feedFileReady`); ältere Computer überlesen die Felder
   - Was das Handy nach dem Verbinden selbst schickt (`chats`, `calls`, `liveMap`, `sos`, `netLogins`), fragt der Computer
     nicht noch einmal an – nur, wenn es binnen 2,5 s ausbleibt bzw. die Oberfläche mitten in der Sitzung geladen wurde
     (`renderer/sessionpush.js`)
@@ -1054,12 +1289,34 @@ eine ältere Gegenstelle nicht schickt, wird erschlossen.
   etwas und trennt nach 20 s bzw. 45 s ohne alles vom Handy; das Handy pingt nach 25 s Stille und
   trennt nach 60 s. Große eigene Sendungen verlängern die Frist (gerechnet mit 32 KiB/s), denn die
   Antwort steht hinter den Daten. Nach dem Ruhezustand, beim Holen des Fensters und bei Anfragen
-  nach mehr als 5 s Stille fragt der Computer nach (Antwort binnen 6 s).
+  nach mehr als 5 s Stille fragt der Computer nach (Antwort binnen 6 s). **Stille allein trennt nicht
+  mehr, wenn die eigene Uhr nicht lief:** Kommt die Prüfung am Computer mehr als 5 s zu spät (Browser
+  drosseln die Zeitgeber eines Tabs im Hintergrund auf einen je Minute, im Ruhezustand stehen sie),
+  fragt er nach und trennt erst, wenn darauf bis zur nächsten Prüfung nichts kam – vorher fiel ein
+  Tab im Hintergrund bei schlafendem Handy etwa jede Minute aus der Verbindung. Das Handy fragt nach
+  60 s Stille ebenfalls erst nach (`LinkLiveness.Action.PROBE`, Antwort binnen 5 s).
 - **Schneller Reconnect** (Handy): Kommt die App in den Vordergrund, geht der Bildschirm an,
   wechselt das Netz oder kommt ein Weckruf, verbindet es sofort neu bzw. prüft die Verbindung
   (Antwort binnen 4 s); die Wartezeit fängt dann wieder bei 2 s an, die mDNS-Suche startet neu.
   Alle bekannten Adressen werden gleichzeitig angewählt (leicht versetzt), der Handshake läuft nur
   über die erste, die antwortet.
+- **Im Standby flott** (Handy, `LinkAwake.kt`): Im Doze laufen Zeitgeber nicht, und ein Paket weckt die
+  CPU nur für einen Augenblick. Ein Partial-WakeLock („MeshUp:desktop“) hält sie deshalb wach, solange
+  die Verbindung etwas zu tun hat – und nur dann: bis eine Anfrage beantwortet ist und 3 s danach
+  (Folgeanfragen), 1 s je Ereignis an den Computer (sammeln, senden), beim Verbinden, in kurzen
+  Pausen bis 5 s (neu verbinden nach einem Abriss, die ersten Fehlversuche) und während einer
+  Nachfrage. Ein verbundener, unbenutzter Computer hält das Handy nicht wach; sein Ping kostet wie
+  bisher nur die Zeit bis zum Pong. Vorher kamen Antworten und neue Nachrichten im Standby oft erst
+  mit dem nächsten Ping an (bis 25 s), und aus einer Sekunde Wartezeit wurden Minuten.
+- **Sitzungsende ohne Hängen** (Handy): Vorbei ist eine Sitzung, sobald die Leitung zu ist – jede
+  ihrer Aufgaben, die scheitert, schließt sie sofort. Auf das Aufräumen wartet die Schleife höchstens
+  2 s, dann verbindet sie neu. Vorher wartete sie ohne Frist: Hing eine Anfrage des Computers fest,
+  galt er weiter als „verbunden“, und bis zum Neustart der App gab es keinen neuen Versuch.
+- **Anklopfen am Mesh-Node** (Browser): Ist das Handy am Node, aber nicht verbunden, schickt die Seite
+  ihr `watch` erneut (sichtbar: beim Zurückkommen und jede Minute). Der Node meldet sie dem Handy dann
+  noch einmal als erreichbar, und das Handy verbindet sofort bzw. prüft eine Sitzung, die es noch für
+  offen hält (`RelayTransport.linkAnnounced`) – jede Meldung zählt, nicht nur der Wechsel von „weg“ zu
+  „da“. Ältere Apps übergehen die wiederholte Meldung.
 - **Im Standby verbunden** (Handy): Solange ein Computer verbunden ist, hält der Vordergrunddienst
   (`MeshService`, Typ connectedDevice) die App wach – auch im Push-Modus und ohne „Im Hintergrund
   erreichbar“, nach dem Neustart des Handys ebenso. Ein Vordergrunddienst darf auch im Doze ins Netz;

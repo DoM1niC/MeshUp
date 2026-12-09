@@ -167,6 +167,9 @@ function chooseEncoding(header) {
   return 'identity';
 }
 
+/** Link eines geteilten Feed-Beitrags: /p/<Konto, 64 Hex>/<ID>. */
+const FEED_POST_PATH = /^\/p\/[0-9a-f]{64}\/[A-Za-z0-9-]{1,64}$/;
+
 /** Pfad aus der Anfrage-URL in eine Datei unter root übersetzen; null = abweisen. */
 function resolveRequestPath(root, rawPath) {
   let decoded;
@@ -442,6 +445,17 @@ function createServer(options = {}) {
       res.end('Methode nicht erlaubt\n');
       ctx.status = 405;
       return;
+    }
+
+    // Geteilter Feed-Beitrag (App: data.Feeds.shareUrl, /p/<Konto>/<ID>): Die App öffnet solche Links selbst; wer ohne sie
+    // hier landet, bekommt die Erklärseite – der Beitrag selbst liegt nie auf dem Server.
+    if (FEED_POST_PATH.test(rawPath)) {
+      const page = await locate({ abs: path.join(root, 'post.html'), trailingSlash: false });
+      if (page && !page.redirect) {
+        ctx.decodedPath = '/post.html';
+        await send(req, res, page, 200, query, ctx);
+        return;
+      }
     }
 
     const resolved = resolveRequestPath(root, rawPath);

@@ -102,6 +102,9 @@ sealed interface AppEvent {
     data class CallBack(val conversationId: String, val video: Boolean, val group: Boolean) : AppEvent
     data class ContactLink(val card: ContactCard, val verified: Boolean) : AppEvent
     data class JoinLink(val invite: GroupInvite) : AppEvent
+
+    /** Community-Link (meshup://community?…, MeshUp-Communitys). */
+    data class CommunityLink(val invite: eu.threedns.meshup.contact.CommunityInvite) : AppEvent
     data class DesktopLink(val uri: String) : AppEvent
 
     /** Kopplungslink einer Bridge (meshup://bridge?…) – „Verbundene Netze“. */
@@ -120,11 +123,17 @@ sealed interface AppEvent {
     data object NewChat : AppEvent
     data object NewStatus : AppEvent
 
+    /** Benachrichtigung aus dem Feed: den Beitrag [postId] von [author] bzw. – ohne Beitrag – den Feed des Kontos. */
+    data class OpenFeed(val author: String, val postId: String?, val item: String? = null, val itemAuthor: String? = null) : AppEvent
+
     /** Benachrichtigung „… hat dich in einem Status erwähnt“: diesen Status im Betrachter. */
     data class OpenStory(val authorKey: String, val storyId: String) : AppEvent
 
     /** Dienst-Benachrichtigung mit „Nachrichten für andere“ angetippt: „In der Nähe“ mit dem Erklärblatt. */
     data object RelayInfo : AppEvent
+
+    /** Benachrichtigung einer Einladung zu einer Community angetippt: der Reiter „Communitys“ mit den Einladungen oben. */
+    data object OpenCommunities : AppEvent
 }
 
 class MainActivity : ComponentActivity() {
@@ -203,6 +212,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Lautstärketasten auch an die Oberfläche melden (etwa „lauter“ hebt im Status die Stummschaltung auf) – ohne sie zu verbrauchen. */
+    // Lint (RestrictedApi): ComponentActivity.dispatchKeyEvent ist für Bibliotheken gedacht – hier nur überschrieben und weitergereicht.
+    @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         eu.threedns.meshup.ui.components.VolumeKeys.dispatch(event)
         return super.dispatchKeyEvent(event)
@@ -249,8 +260,17 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         intent ?: return
         when (intent.action) {
-            Notifier.ACTION_OPEN_CHAT -> intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
-                events.trySend(AppEvent.OpenChat(it, intent.getStringExtra(Notifier.EXTRA_THREAD), intent.getStringExtra(Notifier.EXTRA_MESSAGE)))
+            // Nicht beim Wiederöffnen aus „Zuletzt verwendet“: Der Chat von damals ginge sonst erneut auf und gälte als gelesen.
+            Notifier.ACTION_OPEN_CHAT -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                intent.getStringExtra(Notifier.EXTRA_CONVERSATION)?.let {
+                    events.trySend(AppEvent.OpenChat(it, intent.getStringExtra(Notifier.EXTRA_THREAD), intent.getStringExtra(Notifier.EXTRA_MESSAGE)))
+                }
+            }
+            Notifier.ACTION_OPEN_FEED -> {
+                val author = intent.getStringExtra(Notifier.EXTRA_FEED_AUTHOR) ?: return
+                if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(
+                    AppEvent.OpenFeed(author, intent.getStringExtra(Notifier.EXTRA_FEED_POST), intent.getStringExtra(Notifier.EXTRA_FEED_ITEM), intent.getStringExtra(Notifier.EXTRA_FEED_ITEM_AUTHOR)),
+                )
             }
             Notifier.ACTION_OPEN_STORY -> {
                 val author = intent.getStringExtra(Notifier.EXTRA_STORY_AUTHOR) ?: return
@@ -276,6 +296,7 @@ class MainActivity : ComponentActivity() {
             }
             eu.threedns.meshup.backup.BackupNotifications.ACTION_OPEN_BACKUP ->
                 if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenBackup)
+            Notifier.ACTION_OPEN_COMMUNITIES -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) events.trySend(AppEvent.OpenCommunities)
             ACTION_SOS -> events.trySend(AppEvent.OpenSos)
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> shareKeyOf(intent)?.let { events.trySend(AppEvent.Share(it)) }
             ACTION_NEW_CHAT -> events.trySend(AppEvent.NewChat)
@@ -301,6 +322,10 @@ class MainActivity : ComponentActivity() {
                 }
                 GroupInvite.parse(data)?.let {
                     events.trySend(AppEvent.JoinLink(it))
+                    return
+                }
+                eu.threedns.meshup.contact.CommunityInvite.parse(data)?.let {
+                    events.trySend(AppEvent.CommunityLink(it))
                     return
                 }
                 val card = ContactCard.parse(data) ?: return
@@ -355,6 +380,7 @@ private fun AppRoot(
     val navigator = remember(backStack) { Navigator(backStack, onExit) }
     var pendingCard by remember { mutableStateOf<AppEvent.ContactLink?>(null) }
     var pendingInvite by remember { mutableStateOf<GroupInvite?>(null) }
+    var pendingCommunity by remember { mutableStateOf<eu.threedns.meshup.contact.CommunityInvite?>(null) }
 
     CompositionLocalProvider(LocalNavigator provides navigator) {
         // Widget-Knopf „Status“: gleich die Kamera, danach der Status-Editor.
@@ -372,9 +398,12 @@ private fun AppRoot(
                     }
                     is AppEvent.ContactLink -> pendingCard = event
                     is AppEvent.JoinLink -> pendingInvite = event.invite
+                    is AppEvent.CommunityLink -> pendingCommunity = event.invite
                     is AppEvent.DesktopLink -> navigator.open(LinkedDevices(event.uri))
                     is AppEvent.BridgeLink -> navigator.open(eu.threedns.meshup.ui.nav.Networks(event.uri))
                     AppEvent.OpenBackup -> if (backStack.lastOrNull() !is eu.threedns.meshup.ui.nav.Backup) navigator.open(eu.threedns.meshup.ui.nav.Backup())
+                    is AppEvent.OpenFeed -> event.postId?.let { navigator.openFeedThread(event.author, it, event.item, event.itemAuthor) }
+                        ?: navigator.open(eu.threedns.meshup.ui.nav.FeedProfile(event.author))
                     is AppEvent.OpenStory -> navigator.open(eu.threedns.meshup.ui.nav.StoryViewer(event.authorKey, storyId = event.storyId))
                     AppEvent.OpenSos -> if (backStack.lastOrNull() != eu.threedns.meshup.ui.nav.Sos) navigator.open(eu.threedns.meshup.ui.nav.Sos)
                     is AppEvent.Share -> navigator.open(event.key)
@@ -389,6 +418,10 @@ private fun AppRoot(
                     AppEvent.RelayInfo -> {
                         navigator.resetTo(Home)
                         eu.threedns.meshup.ui.home.HomeRequests.relayInfo.value = true
+                    }
+                    AppEvent.OpenCommunities -> {
+                        navigator.resetTo(Home)
+                        eu.threedns.meshup.ui.home.HomeRequests.communities.value = true
                     }
                 }
             }
@@ -429,10 +462,13 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.ChatThreads> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ThreadsScreen(it.conversationId) } }
                     entry<ContactInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.key) { ContactInfoScreen(it.key) } }
                     entry<GroupInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.groupId) { GroupInfoScreen(it.groupId) } }
+                    entry<eu.threedns.meshup.ui.nav.ArchivedChats> { eu.threedns.meshup.ui.home.ArchivedChatsScreen() }
+                    entry<eu.threedns.meshup.ui.nav.ChatListEdit> { eu.threedns.meshup.ui.home.ChatListEditScreen(it.listId, it.preselect) }
+                    entry<eu.threedns.meshup.ui.nav.ChatListOrder> { eu.threedns.meshup.ui.home.ChatListOrderScreen() }
                     entry<eu.threedns.meshup.ui.nav.LockedChats> { eu.threedns.meshup.ui.chatlock.ChatLockGate(null) { eu.threedns.meshup.ui.chatlock.LockedChatsScreen() } }
                     entry<eu.threedns.meshup.ui.nav.ChatWallpaper> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.ChatWallpaperScreen(it.conversationId, it.title) } }
                     entry<NewChat> { NewChatScreen(it.forCall) }
-                    entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected) }
+                    entry<SelectMembers> { SelectMembersScreen(it.addToGroup, it.preselected, it.community) }
                     entry<eu.threedns.meshup.ui.nav.NewBroadcast> { eu.threedns.meshup.ui.broadcast.NewBroadcastScreen(it.editId) }
                     entry<eu.threedns.meshup.ui.nav.BroadcastInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.broadcastId) { eu.threedns.meshup.ui.broadcast.BroadcastInfoScreen(it.broadcastId) } }
                     entry<AddContact> { AddContactScreen(it.scan, it.verifyKey) }
@@ -459,9 +495,16 @@ private fun AppRoot(
                     }
                     entry<eu.threedns.meshup.ui.nav.MessageInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MessageInfoScreen(it.conversationId, it.messageId) } }
                     entry<eu.threedns.meshup.ui.nav.MediaViewer> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.chat.MediaViewerScreen(it.conversationId, it.messageId) } }
-                    entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.StoryViewer> { eu.threedns.meshup.ui.stories.StoryViewerScreen(it.authorKey, it.queue, it.storyId, it.before) }
                     entry<eu.threedns.meshup.ui.nav.StoryShare> { eu.threedns.meshup.ui.stories.StoryShareScreen(it.storyId) }
                     entry<eu.threedns.meshup.ui.nav.StoryForward> { eu.threedns.meshup.ui.stories.StoryForwardScreen(it.storyId) }
+                    entry<eu.threedns.meshup.ui.nav.FeedCompose> { eu.threedns.meshup.ui.feed.FeedComposeScreen(it) }
+                    entry<eu.threedns.meshup.ui.nav.FeedThread> { eu.threedns.meshup.ui.feed.FeedThreadScreen(it.author, it.id) }
+                    entry<eu.threedns.meshup.ui.nav.FeedProfile> { eu.threedns.meshup.ui.feed.FeedProfileScreen(it.key) }
+                    entry<eu.threedns.meshup.ui.nav.FeedPeople> { eu.threedns.meshup.ui.feed.FeedPeopleScreen() }
+                    entry<eu.threedns.meshup.ui.nav.FeedSettings> { eu.threedns.meshup.ui.feed.FeedSettingsScreen() }
+                    entry<eu.threedns.meshup.ui.nav.FeedTag> { eu.threedns.meshup.ui.feed.FeedTagScreen(it.tag) }
+                    entry<eu.threedns.meshup.ui.nav.FeedImageViewer> { eu.threedns.meshup.ui.feed.FeedImageViewerScreen(it.paths, it.start, it.title, it.files) }
                     entry<eu.threedns.meshup.ui.nav.StoryCollage> { eu.threedns.meshup.ui.stories.StoryCollageScreen(it.uris) }
                     entry<eu.threedns.meshup.ui.nav.StoryEditor> { eu.threedns.meshup.ui.stories.StoryEditorScreen(it.uri, it.video, it.queue, it.caption) }
                     entry<eu.threedns.meshup.ui.nav.TextStory> { eu.threedns.meshup.ui.stories.TextStoryScreen(it.text) }
@@ -475,6 +518,12 @@ private fun AppRoot(
                     entry<eu.threedns.meshup.ui.nav.NetLogin> { eu.threedns.meshup.ui.networks.NetLoginScreen(it.bridgeKey, it.network, it.flow, it.override) }
                     entry<eu.threedns.meshup.ui.nav.NetInfo> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.id) { eu.threedns.meshup.ui.networks.NetInfoScreen(it.id) } }
                     entry<eu.threedns.meshup.ui.nav.NetAddMembers> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.chatId) { eu.threedns.meshup.ui.networks.NetAddMembersScreen(it.chatId) } }
+                    // Communitys (ui.communities): Seite, neue Community, Gruppen hinzufügen bzw. neu erstellen.
+                    entry<eu.threedns.meshup.ui.nav.Community> { eu.threedns.meshup.ui.communities.CommunityScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.NewCommunity> { eu.threedns.meshup.ui.communities.NewCommunityScreen() }
+                    entry<eu.threedns.meshup.ui.nav.CommunityAddGroups> { eu.threedns.meshup.ui.communities.CommunityAddGroupsScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.CommunityMembers> { eu.threedns.meshup.ui.communities.CommunityMembersScreen(it.id) }
+                    entry<eu.threedns.meshup.ui.nav.NewCommunityGroup> { eu.threedns.meshup.ui.communities.NewCommunityGroupScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.LinkAccount> { eu.threedns.meshup.ui.onboarding.LinkAccountScreen(it.start) }
                     entry<eu.threedns.meshup.ui.nav.AccountTransfer> { eu.threedns.meshup.ui.settings.AccountTransferScreen(it.restoreOnly) }
                     entry<eu.threedns.meshup.ui.nav.Backup> { eu.threedns.meshup.ui.settings.BackupScreen(it.restoreOnly) }
@@ -509,6 +558,17 @@ private fun AppRoot(
                 },
             )
         }
+        pendingCommunity?.let { invite ->
+            eu.threedns.meshup.ui.contacts.JoinCommunityDialog(
+                invite = invite,
+                onDismiss = { pendingCommunity = null },
+                onJoined = { id ->
+                    pendingCommunity = null
+                    navigator.openChat(id)
+                },
+            )
+        }
+        val appContainer = eu.threedns.meshup.ui.nav.LocalContainer.current
         pendingCard?.let { event ->
             ConfirmContactDialog(
                 card = event.card,
@@ -516,7 +576,13 @@ private fun AppRoot(
                 onDismiss = { pendingCard = null },
                 onOpened = { id ->
                     pendingCard = null
-                    navigator.openChat(id)
+                    if (event.card.follow) {
+                        // „Folge mir“-Link: gleich folgen und seinen Feed zeigen statt den Chat.
+                        appContainer.appScope.launch { runCatching { appContainer.feeds.follow(event.card.key) } }
+                        navigator.open(eu.threedns.meshup.ui.nav.FeedProfile(event.card.key))
+                    } else {
+                        navigator.openChat(id)
+                    }
                 },
             )
         }

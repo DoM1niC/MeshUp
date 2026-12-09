@@ -67,7 +67,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import eu.threedns.meshup.ui.components.MeshDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -199,7 +199,7 @@ import kotlinx.coroutines.withContext
  * vorn ist (die App nicht im Vordergrund), hält der Status an und läuft danach weiter.
  */
 @Composable
-fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null) {
+fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? = null, before: List<String> = emptyList()) {
     // Schwarzer Bildschirm: helle Symbole in den Systemleisten, auch im hellen Design.
     LightSystemBarIcons()
     val container = LocalContainer.current
@@ -218,6 +218,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
 
     var author by rememberSaveable { mutableStateOf(authorKey) }
     var remaining by rememberSaveable { mutableStateOf(queue) }
+    // Wer davor kam (in der Liste davor bzw. schon gezeigt): „Zurück“ auf dem ersten Status führt dorthin ([StoryAuthors]).
+    var past by rememberSaveable { mutableStateOf(before) }
+    // Zurück zum vorigen Verfasser: dort beim letzten Status beginnen (nicht beim ersten ungesehenen).
+    var startAtEnd by rememberSaveable { mutableStateOf(false) }
     val loaded = all
     val list = remember(loaded, author) { loaded.orEmpty().filter { it.authorKey == author }.sortedBy { it.createdAt } }
     val own = author == vm.myKey
@@ -229,7 +233,8 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     LaunchedEffect(loaded != null, author) {
         if (loaded != null && index < 0) {
             val unseen = if (own) OwnStorySeen.firstUnseen(list, ownSeen.upTo) else firstUnseen(list)
-            index = StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, unseen)
+            index = if (startAtEnd) list.lastIndex.coerceAtLeast(0) else StoryQuotes.startIndex(list, storyId.takeIf { author == authorKey }, unseen)
+            startAtEnd = false
         }
     }
     if (loaded == null || index < 0) {
@@ -237,7 +242,10 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
         return
     }
     if (list.isEmpty()) {
-        LaunchedEffect(Unit) { nav.back() }
+        // Nur, solange der Betrachter oben liegt: Nach „Löschen“ des letzten Status ist er schon unterwegs nach draußen (die
+        // Liste leert sich erst danach) – ein zweites „zurück“ nähme sonst auch den Bildschirm darunter mit (etwa den Chat).
+        val top = nav.backStack.lastOrNull()
+        LaunchedEffect(top) { if (top is eu.threedns.meshup.ui.nav.StoryViewer) nav.back() }
         Box(Modifier.fillMaxSize().background(Color.Black))
         return
     }
@@ -275,19 +283,33 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
     if (chrome.light) DarkSystemBarIcons()
     val shadow = chrome.textShadow()
 
+    fun go(to: StoryAuthors) {
+        author = to.current
+        past = to.past
+        remaining = to.next
+    }
+
     fun next() {
         when {
             index < list.lastIndex -> index++
-            remaining.isNotEmpty() -> {
-                author = remaining.first()
-                remaining = remaining.drop(1)
-            }
-            else -> nav.back()
+            else -> StoryAuthors(author, past, remaining).forward()?.let(::go) ?: nav.back()
         }
     }
 
+    // Auf dem ersten Status zum vorigen Verfasser (dort beim letzten) – wer inzwischen keine Status mehr hat, fällt weg.
     fun previous() {
-        if (index > 0) index-- else scope.launch { progress.snapTo(0f) }
+        if (index > 0) {
+            index--
+            return
+        }
+        val authorsWithStories = loaded.orEmpty().mapTo(HashSet()) { it.authorKey }
+        val back = StoryAuthors(author, past, remaining).backward { it in authorsWithStories }
+        if (back != null) {
+            startAtEnd = true
+            go(back)
+        } else {
+            scope.launch { progress.snapTo(0f) }
+        }
     }
 
     // Finger gehoben: das Foto federt in die ganze Ansicht zurück, danach läuft der Status weiter.
@@ -619,7 +641,7 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { ChromeIcon(Icons.Filled.MoreVert, stringResource(R.string.story_menu), chrome) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    MeshDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         // Speichern und als Foto bzw. Video weiterleiten: eigene immer, fremde nur, wenn der Verfasser es erlaubt.
                         if (Stories.canCopy(current, vm.myKey)) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.story_save)) }, onClick = { save(current) })
@@ -715,7 +737,6 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                     liked = likedNow,
                     chrome = chrome,
                     emoticons = settings.emoticons,
-                    enterToSend = settings.enterToSend,
                     // Status aus einem anderen Netz: kein Herz – das Netz kennt keine Reaktionen auf Status.
                     canLike = current.network == null,
                     onLike = { vm.setLiked(current.id, !likedNow) },
@@ -887,9 +908,9 @@ private fun Modifier.pinchToZoom(
 }
 
 /**
- * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Mit
- * [enterToSend] („Enter zum Senden“) sendet Enter wie im Chat – die Senden-Taste der Bildschirmtastatur und Enter einer
- * Hardware-Tastatur (Umschalt+Enter bricht um, Strg+Enter sendet immer). Feld und Herz halbdurchsichtig
+ * Antwortfeld fremder Status; rechts daneben wie bei WhatsApp das Herz ([canLike]), beim Schreiben „Senden“. Enter sendet
+ * hier immer, unabhängig von „Enter zum Senden“ (Antworten sind kurz, im Web-Client ebenso) – die Senden-Taste der
+ * Bildschirmtastatur und Enter einer Hardware-Tastatur (Umschalt+Enter bricht um). Feld und Herz halbdurchsichtig
  * mit Rand in den Farben von [chrome] – auf hellem wie dunklem Grund zu sehen.
  */
 @Composable
@@ -897,7 +918,6 @@ private fun ReplyBar(
     liked: Boolean,
     chrome: StoryChrome,
     emoticons: Boolean,
-    enterToSend: Boolean,
     canLike: Boolean,
     onLike: () -> Unit,
     onFocus: (Boolean) -> Unit,
@@ -914,7 +934,7 @@ private fun ReplyBar(
         onSend(typing.finish())
         typing.set("")
     }
-    val enterKeys = eu.threedns.meshup.ui.chat.rememberEnterKeyHandler(typing, enterToSend) { send() }
+    val enterKeys = eu.threedns.meshup.ui.chat.rememberEnterKeyHandler(typing, enterToSend = true) { send() }
     Row(
         Modifier
             .fillMaxWidth()
@@ -937,9 +957,9 @@ private fun ReplyBar(
                 cursorBrush = SolidColor(chrome.content),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                    imeAction = ImeAction.Send,
                 ),
-                onKeyboardAction = if (enterToSend) KeyboardActionHandler { send() } else null,
+                onKeyboardAction = KeyboardActionHandler { send() },
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                 modifier = Modifier
                     .fillMaxWidth()

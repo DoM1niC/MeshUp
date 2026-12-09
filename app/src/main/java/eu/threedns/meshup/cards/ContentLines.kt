@@ -39,7 +39,7 @@ internal object ContentLines {
     fun unfold(text: String, quotedPrintable: Boolean): List<String> {
         val out = ArrayList<String>()
         var softBreak = false
-        for (raw in text.removePrefix("﻿").split("\r\n", "\n", "\r")) {
+        for (raw in text.removePrefix("\uFEFF").split("\r\n", "\n", "\r")) {
             if (out.size >= MAX_LINES) break
             val last = out.lastIndex
             when {
@@ -241,7 +241,7 @@ internal object ContentLines {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(java.nio.ByteBuffer.wrap(bytes))
             .toString()
-            .removePrefix("﻿")
+            .removePrefix("\uFEFF")
     } catch (e: CharacterCodingException) {
         String(bytes, runCatching { Charset.forName("windows-1252") }.getOrDefault(Charsets.ISO_8859_1))
     }

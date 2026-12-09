@@ -166,6 +166,9 @@
     <string name="net_home_footer">MeshUp-Nachrichten sind Ende-zu-Ende-verschlüsselt; Chats über deine Bridge bis zur Bridge</string>
     <string name="net_chat_notice">Über %1$s: Die MeshUp-Verschlüsselung reicht bis zu deiner Bridge. Tippe für Details.</string>
     <string name="net_channel_read_only">Kanal – nur lesen</string>
+    <!-- Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess) statt der Eingabeleiste; „Nur Admins …“ ist community_admins_only_notice. -->
+    <string name="net_write_mods_only">Nur Admins und Moderatoren können Nachrichten senden</string>
+    <string name="net_write_denied">Kein Recht, hier zu schreiben</string>
     <string name="net_info_contact">Kontaktinfo</string>
     <string name="net_info_group">Gruppeninfo</string>
     <plurals name="net_info_members">
@@ -251,4 +254,23 @@
     <string name="net_live_location_blocked">Geht in %1$s-Chats nicht: Das Netz nimmt Live-Standorte nur vom Handy an. Sende stattdessen den aktuellen Standort.</string>
     <string name="net_fallback_name">der App des Netzes</string>
     <string name="net_vote_failed">Stimme im Netz nicht übernommen: %1$s</string>
+    <!-- Bridge-Link 1.28: Einladungen in Gruppen als Karte (groupinvite.v1), Einmal-Ansicht nur am Handy (viewonceunavailable.v1) -->
+    <string name="net_invite_group">Einladung zur %1$s-Gruppe</string>
+    <string name="net_invite_community">Einladung zur %1$s-Community</string>
+    <string name="net_invite_network_fallback">Netz</string>
+    <string name="net_invite_unnamed">Gruppe</string>
+    <string name="net_invite_until">Gültig bis %1$s</string>
+    <string name="net_invite_expired">Abgelaufen – bitte um eine neue Einladung</string>
+    <string name="net_invite_expired_button">Abgelaufen</string>
+    <string name="net_invite_own">Deine Einladung</string>
+    <string name="net_invite_join">Beitreten</string>
+    <string name="net_invite_joining">Trete bei …</string>
+    <string name="net_invite_link_join">Gruppe beitreten</string>
+    <string name="net_invite_pending">Beitrittsanfrage gestellt – ein Admin muss dich freigeben.</string>
+    <string name="net_invite_unsupported">Beitreten aus MeshUp geht mit dieser Bridge nicht – bitte in %1$s am Handy beitreten.</string>
+    <string name="net_vo_elsewhere">Einmalansicht – nur am Handy in %1$s zu öffnen</string>
+    <string name="net_vo_elsewhere_own">Einmalansicht von einem anderen Gerät gesendet</string>
+    <string name="net_vo_elsewhere_title">Einmalansicht</string>
+    <string name="net_vo_elsewhere_sub">Nur am Handy in %1$s zu öffnen</string>
+    <string name="net_vo_elsewhere_sub_own">Von einem anderen Gerät gesendet</string>
 </resources>

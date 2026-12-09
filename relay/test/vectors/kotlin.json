@@ -2050,6 +2050,123 @@
             }
         },
         {
+            "name": "net-chat-blocked",
+            "hex": "9f686e65742d63686174bf66636861744964781b217467646d3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b6874656c656772616d646b696e6462646d656c6f67696e6a74672d6c6f67696e2d31646e616d656345766166646d5769746878244074656c656772616d5f343731313a6272696467652e6d65736875702e696e76616c69646463617073781d7b226e6f5f756e626c6f636b223a747275652c227265706c79223a327d67626c6f636b6564f5ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!tgdm:bridge.meshup.invalid",
+                "network": "telegram",
+                "kind": "dm",
+                "login": "tg-login-1",
+                "name": "Eva",
+                "dmWith": "@telegram_4711:bridge.meshup.invalid",
+                "caps": "{\"no_unblock\":true,\"reply\":2}",
+                "blocked": true
+            }
+        },
+        {
+            "name": "net-chat-readonly",
+            "hex": "9f686e65742d63686174bf66636861744964782521616e6b75656e646967756e67656e3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b666d6174726978646b696e646567726f7570656c6f67696e6a6d782d6c6f67696e2d31646e616d656e416e6bc3bc6e646967756e67656e68616e6e6f756e6365f568726561644f6e6c79f56873656e64526f6c65696d6f64657261746f726973656e644c6576656c1832686f776e4c6576656c00ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!ankuendigungen:bridge.meshup.invalid",
+                "network": "matrix",
+                "kind": "group",
+                "login": "mx-login-1",
+                "name": "Ankündigungen",
+                "announce": true,
+                "readOnly": true,
+                "sendRole": "moderator",
+                "sendLevel": 50,
+                "ownLevel": 0
+            }
+        },
+        {
+            "name": "net-chat-readonly-admins",
+            "hex": "9f686e65742d63686174bf66636861744964781e2166616d696c69653a6272696467652e6d65736875702e696e76616c6964676e6574776f726b687768617473617070646b696e646567726f7570646e616d656746616d696c696568616e6e6f756e6365f568726561644f6e6c79f56873656e64526f6c656561646d696effff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!familie:bridge.meshup.invalid",
+                "network": "whatsapp",
+                "kind": "group",
+                "name": "Familie",
+                "announce": true,
+                "readOnly": true,
+                "sendRole": "admin"
+            }
+        },
+        {
+            "name": "net-chat-readonly-false",
+            "hex": "9f686e65742d63686174bf66636861744964781921646d3a6272696467652e6d65736875702e696e76616c6964676e6574776f726b666d6174726978646b696e6462646d68726561644f6e6c79f4ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!dm:bridge.meshup.invalid",
+                "network": "matrix",
+                "kind": "dm",
+                "readOnly": false
+            }
+        },
+        {
+            "name": "net-chat-invite",
+            "hex": "9f686e65742d63686174bf66636861744964782d696e766974653a40646f6d696e69633a6578616d706c652e6f72677c21727573743a6578616d706c652e6f7267676e6574776f726b666d6174726978646b696e64657370616365656c6f67696e7440646f6d696e69633a6578616d706c652e6f72676872656d6f746549647121727573743a6578616d706c652e6f7267646e616d656a527573742d547265666666696e76697465bf626279782f406d61747269785f626f623d33616578616d706c652e6f72673a6272696467652e6d65736875702e696e76616c69646662794e616d6563426f626261741b0000019a66208a80ffffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "invite:@dominic:example.org|!rust:example.org",
+                "network": "matrix",
+                "kind": "space",
+                "login": "@dominic:example.org",
+                "remoteId": "!rust:example.org",
+                "name": "Rust-Treff",
+                "invite": {
+                    "by": "@matrix_bob=3aexample.org:bridge.meshup.invalid",
+                    "byName": "Bob",
+                    "at": 1762650000000
+                }
+            }
+        },
+        {
+            "name": "net-chat-thread-replies",
+            "hex": "9f686e65742d63686174bf66636861744964781a216361673a6272696467652e6d65736875702e696e76616c6964676e6574776f726b687768617473617070646b696e646567726f7570646e616d656b53706f727476657265696e68616e6e6f756e6365f56a64656661756c74537562f568726561644f6e6c79f56873656e64526f6c656561646d696e6d7468726561645265706c696573f5ffff",
+            "json": {
+                "#type": "net-chat",
+                "chatId": "!cag:bridge.meshup.invalid",
+                "network": "whatsapp",
+                "kind": "group",
+                "name": "Sportverein",
+                "announce": true,
+                "defaultSub": true,
+                "readOnly": true,
+                "sendRole": "admin",
+                "threadReplies": true
+            }
+        },
+        {
+            "name": "msg-group-invite",
+            "hex": "9f636d7367bf626964782d245a576c756247466b6457356e4c576479645842775a513a6272696467652e6d65736875702e696e76616c69646673656e7441741b000001a1054b8dc0647465787478505468697320696e7669746174696f6e20746f206a6f696e202257616e64657267727570706522206578706972657320617420323032362d31312d31362031303a30303a3030202b30303030205554432e6b67726f7570496e76697465bf636a69647731323033363334303132333435363738393040672e757364636f64656c416243644566476831323334696578706972657341741b000001a1fd8c6900646e616d656c57616e64657267727570706567696e766974657273323237313030393038383833393735406c69646763617074696f6e775769722077616e6465726e20616d2053616d7374616721697468756d626e61696c9f20382720381f0010ffffffff",
+            "json": {
+                "#type": "msg",
+                "id": "$ZWlubGFkdW5nLWdydXBwZQ:bridge.meshup.invalid",
+                "sentAt": 1791090200000,
+                "text": "This invitation to join \"Wandergruppe\" expires at 2026-11-16 10:00:00 +0000 UTC.",
+                "groupInvite": {
+                    "jid": "120363401234567890@g.us",
+                    "code": "AbCdEfGh1234",
+                    "expiresAt": 1795255200000,
+                    "name": "Wandergruppe",
+                    "inviter": "227100908883975@lid",
+                    "caption": "Wir wandern am Samstag!",
+                    "thumbnail": [
+                        -1,
+                        -40,
+                        -1,
+                        -32,
+                        0,
+                        16
+                    ]
+                }
+            }
+        },
+        {
             "name": "net-chat-gone",
             "hex": "9f6d6e65742d636861742d676f6e65bf66636861744964782d21394247634f63304f58656165763958484836763472673a6272696467652e6d65736875702e696e76616c696466726561736f6e6764656c65746564ffff",
             "json": {
@@ -5006,6 +5123,107 @@
                     0,
                     13
                 ]
+            }
+        },
+        {
+            "name": "edit-net-hd-image",
+            "hex": "9f6465646974bf62696478192468643a6272696467652e6d65736875702e696e76616c696464746578746cf09f918cf09f918cf09f918c6865646974656441741b000001a1054c83d865696d6167659f20382720381f0010203826ff6a696d61676557696474681906406b696d6167654865696768741904b06a68696465456469746564f5ffff",
+            "json": {
+                "#type": "edit",
+                "id": "$hd:bridge.meshup.invalid",
+                "text": "👌👌👌",
+                "editedAt": 1791090263000,
+                "image": [
+                    -1,
+                    -40,
+                    -1,
+                    -32,
+                    0,
+                    16,
+                    -1,
+                    -39
+                ],
+                "imageWidth": 1600,
+                "imageHeight": 1200,
+                "hideEdited": true
+            }
+        },
+        {
+            "name": "edit-net-hd-file",
+            "hex": "9f6465646974bf62696478192468643a6272696467652e6d65736875702e696e76616c69646474657874606865646974656441741b000001a1054c87c06466696c65bf6666696c6549649f00050a0f141819181e18231828182d18321837183c18411846184bff646e616d6569696d6167652e6a7067646d696d656a696d6167652f6a7065676473697a651a001c204c696368756e6b53697a651a00040000636b65799f000d181a182718341841184e185b18681875387d3870386338563849383c382f382235280411181e182b183818451852185f186c18793879386cff666861736865739fff697468756d626e61696c9f203827203826ff657769647468190fa066686569676874190bb8ff6a68696465456469746564f5ffff",
+            "json": {
+                "#type": "edit",
+                "id": "$hd:bridge.meshup.invalid",
+                "text": "",
+                "editedAt": 1791090264000,
+                "file": {
+                    "fileId": [
+                        0,
+                        5,
+                        10,
+                        15,
+                        20,
+                        25,
+                        30,
+                        35,
+                        40,
+                        45,
+                        50,
+                        55,
+                        60,
+                        65,
+                        70,
+                        75
+                    ],
+                    "name": "image.jpg",
+                    "mime": "image/jpeg",
+                    "size": 1843276,
+                    "chunkSize": 262144,
+                    "key": [
+                        0,
+                        13,
+                        26,
+                        39,
+                        52,
+                        65,
+                        78,
+                        91,
+                        104,
+                        117,
+                        -126,
+                        -113,
+                        -100,
+                        -87,
+                        -74,
+                        -61,
+                        -48,
+                        -35,
+                        -22,
+                        -9,
+                        4,
+                        17,
+                        30,
+                        43,
+                        56,
+                        69,
+                        82,
+                        95,
+                        108,
+                        121,
+                        -122,
+                        -109
+                    ],
+                    "hashes": [],
+                    "thumbnail": [
+                        -1,
+                        -40,
+                        -1,
+                        -39
+                    ],
+                    "width": 4000,
+                    "height": 3000
+                },
+                "hideEdited": true
             }
         }
     ],

@@ -342,7 +342,7 @@ async function menuToggles(page) {
   const buttons = {
     '⋮ der Chatliste': [".side-head .icon-btn:last-child", '.menu.main-menu'],
     '⋮ im Gesprächskopf': ['#conv-menu', '.menu.chat-menu'],
-    'Anhang': [".compose-box .icon-btn[title='Anhängen']", '.menu.attach-menu'],
+    'Anhang': [".compose-plus[title='Anhängen']", '.menu.attach-menu'],
   };
   await page.eval("document.querySelector('#chat-list .chat-row').click()");
   await waitFor('offener Chat', () => page.eval("!!document.querySelector('#conv-menu') && !!document.querySelector('.compose-box')"));

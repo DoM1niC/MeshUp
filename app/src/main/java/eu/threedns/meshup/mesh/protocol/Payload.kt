@@ -102,6 +102,25 @@ sealed class Payload {
          * Netz-Chats); die App schickt es nie. Leer = keine, wird dann nicht kodiert (dieselben Bytes wie bisher).
          */
         val emojis: List<CustomEmoji> = emptyList(),
+        /**
+         * Einladung in eine MeshUp-Community (docs/communities-meshup.md „Einladungen“, data.CommunityInvites): Der Empfänger
+         * sieht sie als Anfrage im Reiter „Communitys“ statt als Nachricht. [text] ist der Hinweis für ältere Versionen samt
+         * Community-Link – sie überlesen das Feld und zeigen eine gewöhnliche Textnachricht (wer Communitys kennt, kann den Link
+         * öffnen). Nur in Einzelchats zwischen Hauptidentitäten.
+         */
+        val communityInvite: CommunityInvitation? = null,
+        /**
+         * Einladung in eine Gruppe bzw. Community eines Netzes (Bridge-Link 1.28, groupinvite.v1, networks.NetGroupInvites): Die App
+         * zeigt eine Karte mit „Beitreten“ (net-cmd join_invite). [text] ist der Hinweis der Bridge für ältere Versionen – sie
+         * überlesen das Feld. Nur vom Gateway (aus Netz-Chats); die App schickt es nie.
+         */
+        val groupInvite: GroupInviteInfo? = null,
+        /**
+         * Ankündigungsgruppe (docs/plan-sender-keys.md Etappe 2, data.Tallies): Der Verfasser (Admin) sammelt Reaktionen und Stimmen
+         * zu dieser Nachricht und verteilt den Stand ([Tally]) – Mitglieder schicken sie dann nur an die Admins. false = wie bisher
+         * an alle; ältere Versionen überlesen das Feld.
+         */
+        val tally: Boolean = false,
     ) : Payload()
 
     /** Lesebestätigung. Zustellbestätigungen laufen über die Umschlag-Quittung (DONE). */
@@ -226,9 +245,110 @@ sealed class Payload {
          * mit signierter ID. Ältere Versionen überlesen das Feld; ohne es bleibt der Stand bei ihnen gültig wie bisher.
          */
         val auth: GroupAuthInfo? = null,
+        // ---- Format 2 (docs/communities-meshup.md, [GroupStateCodec.body2]): signiert mit [GroupAuthInfo.sig2]. Ältere Versionen
+        // überlesen die Felder; ihre eigenen Stände tragen sie nicht ([announce] null) – dann bleibt hier alles, wie es ist.
+        /** Beschreibung der Gruppe (höchstens [GroupStateCodec.MAX_DESCRIPTION] Zeichen); null = keine. */
+        val description: String? = null,
+        /**
+         * Nur Admins dürfen senden. Neue Versionen schicken es immer (true/false); null = Stand einer älteren Version: Dann
+         * bleiben [description], [announce] und [communityId] beim Empfänger, wie sie sind.
+         */
+        val announce: Boolean? = null,
+        /** Community, zu der die Gruppe gehört ([CommunityUpdate.communityId]); null = keine. */
+        val communityId: String? = null,
+        /**
+         * Nicht Teil der Signatur der Gruppe: der Community-Stand (selbst signiert), beigelegt für neue Mitglieder – so kennen
+         * sie die Community, bevor ihr eigener Stand kommt (groups.CommunityRules, Einführung über eine Gruppe).
+         */
+        val community: CommunityUpdate? = null,
+        // ---- Format 3 ([GroupStateCodec.body3]): signiert mit [GroupAuthInfo.sig3]; ältere Versionen überlesen es.
+        /**
+         * Gruppenanrufe erlaubt (true) bzw. aus (false – niemand startet in der Gruppe einen Gruppenanruf; Standard in
+         * Ankündigungsgruppen). Neue Versionen schicken es immer; null = Stand einer älteren Version: Dann bleibt es beim
+         * Empfänger, wie es ist.
+         */
+        val calls: Boolean? = null,
+        // ---- Format 4 ([GroupStateCodec.body4]): signiert mit [GroupAuthInfo.sig4]; ältere Versionen überlesen es.
+        /**
+         * Moderatoren der Gruppe (docs/gruppen-moderatoren.md): Mitglieder, die normale Mitglieder entfernen, sperren, entsperren
+         * und hinzufügen, fremde Nachrichten für alle löschen und in „Nur Admins senden“ schreiben dürfen – mit eigenen,
+         * signierten Moderations-Aktionen ([GroupModeration]), nie mit einem eigenen Gruppenstand. Keine Admins. Neue Versionen
+         * schicken die Liste immer (auch leer); null = Stand einer älteren Version: Dann bleibt sie beim Empfänger, wie sie ist.
+         */
+        val moderators: List<ByteArray>? = null,
     ) : Payload()
 
-    /** Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. */
+    /**
+     * Moderations-Aktion in einer Gruppe mit signierter ID (docs/gruppen-moderatoren.md, [GroupStateCodec.moderationMessage],
+     * groups.GroupModRules): Moderator [by] (selbst bzw. mit Gerät [signer] samt Geräteliste in [lists]) entfernt Mitglieder
+     * ([remove]), sperrt ([ban] – entfernt dabei) bzw. entsperrt ([unban]) und nimmt Mitglieder auf ([add]). Nur normale
+     * Mitglieder – nie Admins oder Moderatoren; nichts sonst am Stand. Empfänger, die die Gruppe kennen, prüfen gegen ihren
+     * zuletzt angenommenen Stand und übernehmen nur Mitglieder und Sperren mit Version [version]; [base] = Version des
+     * Admin-Stands, auf dem die Aktion aufsetzt.
+     *
+     * Neue Mitglieder kennen die Gruppe noch nicht: Sie bekommen [state] beigelegt – den zuletzt angenommenen, von einem Admin
+     * signierten Stand (mit Kette bis zum Gründer, ohne Einladungsgeheimnis; Bilder nur für sie), der [by] als Moderator nennt.
+     * Admin-Geräte, die eine Aktion übernehmen, setzen danach einen neuen signierten Stand mit dem Ergebnis – so holen auch
+     * ältere Versionen auf, die den Typ nicht kennen und ihn still verwerfen.
+     */
+    @Serializable
+    @SerialName("groupmod")
+    data class GroupModeration(
+        val groupId: String,
+        val base: Long,
+        val version: Long,
+        val remove: List<ByteArray> = emptyList(),
+        val ban: List<GroupMember> = emptyList(),
+        val unban: List<ByteArray> = emptyList(),
+        val add: List<GroupMember> = emptyList(),
+        /** Wer von [add] anonym (mit Pseudonym, über den Einladungslink) beitritt – wie [GroupUpdate.anonymous]. */
+        val anonymous: List<ByteArray> = emptyList(),
+        @ByteString val by: ByteArray,
+        @ByteString val signer: ByteArray? = null,
+        @ByteString val sig: ByteArray,
+        val lists: List<SignedDeviceList> = emptyList(),
+        val state: GroupUpdate? = null,
+        /** Nur für Moderatoren unter den Empfängern: Einladungsgeheimnis (wie [GroupUpdate.invite] für Admins). */
+        @ByteString val invite: ByteArray? = null,
+    ) : Payload()
+
+    /**
+     * Stand einer MeshUp-Community (docs/communities-meshup.md): signiert wie ein Gruppenstand ([CommunityCodec], groups.GroupAuth),
+     * an alle Mitglieder ihrer Ankündigungsgruppe [announcement]. [groups] = verknüpfte Gruppen ohne die Ankündigungsgruppe – so
+     * sehen Mitglieder auch Gruppen, in denen sie nicht sind, und wissen, an welche Admins eine Beitrittsanfrage geht. Bild wie
+     * bei Gruppen: Hash immer, Bytes nur bei Änderung und für neue Mitglieder. Ältere Versionen kennen den Typ nicht und verwerfen
+     * ihn still.
+     *
+     * Format 2 (seit DB 55, [CommunityCodec.stateMessage2], zweite Signatur [GroupAuthInfo.sig2]): [dissolved] – ein Admin hat die
+     * Community aufgelöst (endgültig: danach nimmt kein Gerät mehr einen Stand an; die Ankündigungsgruppe endet, die Gruppen
+     * bleiben als gewöhnliche Gruppen) – und je Gruppe [CommunityGroupInfo.avatarHash] (Vorschaubild für Mitglieder, die nicht in
+     * der Gruppe sind). Versionen davor prüfen nur [GroupAuthInfo.sig] über Format 1 und überlesen beides.
+     */
+    @Serializable
+    @SerialName("community")
+    data class CommunityUpdate(
+        val communityId: String,
+        val name: String,
+        val version: Long,
+        /** Admins der Community (Schlüssel und Name, ohne Nodes). */
+        val admins: List<GroupMember>,
+        /** ID der Ankündigungsgruppe (eine Gruppe mit signierter ID und [GroupUpdate.announce]). */
+        val announcement: String,
+        val groups: List<CommunityGroupInfo> = emptyList(),
+        val description: String? = null,
+        val avatarHash: ByteArray? = null,
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+        val auth: GroupAuthInfo? = null,
+        /** Format 2: aufgelöst (docs/communities-meshup.md „Löschen“) – ohne Gruppen, endgültig. */
+        val dissolved: Boolean = false,
+    ) : Payload()
+
+    /**
+     * Bitte um Aufnahme über einen Einladungslink — geht an einen Admin. Über eine Community (docs/communities-meshup.md):
+     * [community] = deren ID, [secret] leer und [proof] = signierter Stand einer Gruppe der Community, der den Anfragenden nennt
+     * (Ankündigungsgruppe bzw. eine verknüpfte Gruppe, ohne Bilder und Geheimnis). Ältere Admins überlesen beides und lehnen
+     * das leere Geheimnis ab.
+     */
     @Serializable
     @SerialName("join")
     data class JoinRequest(
@@ -236,6 +356,21 @@ sealed class Payload {
         val secret: ByteArray,
         val name: String,
         val anonymous: Boolean,
+        val community: String? = null,
+        val proof: GroupUpdate? = null,
+        /**
+         * Angenommene Einladung in eine MeshUp-Community ([CommunityInvitation.id]): Der Einladende nimmt auch dann auf, wenn das
+         * Geheimnis inzwischen nicht mehr gilt („Link zurücksetzen“), solange die Einladung bei ihm offen ist. Ältere überlesen es.
+         */
+        val invite: String? = null,
+        /**
+         * Rückfrage nach einer Aufnahme durch einen Moderator (docs/gruppen-moderatoren.md, groups.GroupModRules.confirm):
+         * [via] = dieser Moderator, [secret] leer, ohne [community]. Der Neue kennt die Gruppe nur aus dem Stand, den der
+         * Moderator beilegte – der kann alt sein. Ein Admin antwortet mit dem geltenden Stand (der Neue ist bei ihm Mitglied),
+         * mit [JoinRejected.NOT_CONFIRMED] (der Aufnehmende ist bei ihm kein Moderator) oder gar nicht (die Aktion kam bei ihm
+         * noch nicht an). Ältere überlesen das Feld und lehnen das leere Geheimnis ab – das überliest der Neue.
+         */
+        @ByteString val via: ByteArray? = null,
     ) : Payload()
 
     /** Antwort des Admins auf eine abgelehnte Beitrittsanfrage. */
@@ -245,6 +380,34 @@ sealed class Payload {
         companion object {
             const val INVALID_LINK = 1
             const val BANNED = 2
+
+            /** Ankündigungsgruppe einer Community voll (groups.CommunityRules.MAX_MEMBERS). Ältere zeigen „ungültiger Link“. */
+            const val FULL = 3
+
+            /** Über die Community: nicht nachweisbar Mitglied (bzw. die Community ist dem Admin unbekannt). */
+            const val NOT_IN_COMMUNITY = 4
+
+            /**
+             * Auf eine Rückfrage ([JoinRequest.via]): Die Aufnahme durch diesen Moderator gilt beim Admin nicht (er ist dort
+             * kein Moderator, bzw. der Anfragende ist gesperrt). Ältere erwarten die Antwort nicht und überlesen sie.
+             */
+            const val NOT_CONFIRMED = 5
+        }
+    }
+
+    /**
+     * Antwort auf eine Einladung in eine MeshUp-Community ([Message.communityInvite], data.CommunityInvites): [id] = die
+     * Einladung, [answer] = [DECLINED] (vom Eingeladenen an den Einladenden), [REVOKED] (vom Einladenden an den Eingeladenen)
+     * bzw. – nur an die eigenen Geräte im Abgleich – auch [ACCEPTED]. Angenommen wird eine Einladung mit der
+     * Beitrittsanfrage ([JoinRequest.invite]), nicht hiermit. Ältere Versionen kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("community-invite-answer")
+    data class CommunityInviteAnswer(val id: String, val communityId: String, val answer: Int, val at: Long) : Payload() {
+        companion object {
+            const val ACCEPTED = 1
+            const val DECLINED = 2
+            const val REVOKED = 3
         }
     }
 
@@ -261,6 +424,11 @@ sealed class Payload {
      * Eigene Nachricht nachträglich geändert („Bearbeitet“). [editedAt] in der Uhr des Absenders. [mentions] wie bei
      * [Message.mentions], bezogen auf den neuen [text]; die bisherigen gelten nicht mehr. [emojis] ebenso wie
      * [Message.emojis] (nur vom Gateway): Eine Bearbeitung ersetzt die eigenen Emoji der Nachricht, leer = keine mehr.
+     *
+     * Neues Medium (nur vom Gateway, Netz-Chats; Bridge-Link 1.22, editmedia.v1): [image] mit Maßen bzw. [file] ersetzen das
+     * Foto, Video bzw. die Datei der Nachricht – so reicht WhatsApp die HD-Fassung nach, so wird ein Platzhalter zur später
+     * entschlüsselten Nachricht. [hideEdited]: nicht „bearbeitet“ zeigen (das Netz reicht nur etwas nach). Ältere Versionen
+     * überlesen die Felder.
      */
     @Serializable
     @SerialName("edit")
@@ -270,7 +438,15 @@ sealed class Payload {
         val editedAt: Long,
         val mentions: List<Mention> = emptyList(),
         val emojis: List<CustomEmoji> = emptyList(),
-    ) : Payload()
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+        val imageWidth: Int = 0,
+        val imageHeight: Int = 0,
+        val file: FileOffer? = null,
+        val hideEdited: Boolean = false,
+    ) : Payload() {
+        /** Bringt die Bearbeitung ein neues Medium mit? */
+        val hasMedia: Boolean get() = image != null || file != null
+    }
 
     /**
      * Linkvorschau, die erst nach dem Senden fertig wurde, für die eigene Textnachricht [id] – gilt nur,
@@ -397,6 +573,158 @@ sealed class Payload {
     @Serializable
     @SerialName("story-delete")
     data class StoryDelete(val ids: List<String>) : Payload()
+
+    // Feed (docs/feeds.md, data.FeedRepository): Beiträge an alle, die einem folgen – unabhängig vom Chat. Ältere Versionen
+    // kennen die Typen nicht und verwerfen sie still (die Quittung kommt trotzdem).
+
+    /**
+     * Beitrag im Feed, vom Verfasser an seine Follower (und die anderen eigenen Geräte). [reply] = Kommentar zu diesem Beitrag
+     * (geht zusätzlich an dessen Verfasser, der ihn an seine Follower weiterreicht – dann mit [author] = dem eigentlichen
+     * Verfasser). [boost] = „im Feed geteilt“: der fremde Beitrag als Abbild, der äußere Beitrag hat dann keinen eigenen Inhalt.
+     * [sentAt] ist die Uhr des Verfassers; Empfänger begrenzen sie auf ihre Empfangszeit.
+     */
+    @Serializable
+    @SerialName("feed-post")
+    data class FeedPost(
+        val id: String,
+        val sentAt: Long,
+        val text: String? = null,
+        /** Foto (JPEG). */
+        @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+        val width: Int = 0,
+        val height: Int = 0,
+        /** Linkvorschau zum ersten Link im Text, vom Verfasser erzeugt wie an Nachrichten. */
+        val link: LinkPreviewInfo? = null,
+        val reply: FeedRef? = null,
+        val boost: FeedBoost? = null,
+        /** Weitere Fotos nach [image] (zusammen höchstens data.Feeds.MAX_IMAGES; alle müssen mit in den Umschlag passen). */
+        val images: List<FeedImage> = emptyList(),
+        /** Video: nur das Manifest (mit Vorschaubild, Maßen und Dauer), die Blöcke kommen P2P – wie beim Status. Dann ohne Fotos. */
+        val file: FileOffer? = null,
+        /** Nur beim Weiterreichen eines Kommentars durch den Verfasser des kommentierten Beitrags: wer ihn schrieb. */
+        val author: FeedAuthor? = null,
+        /** Signatur des Verfassers (data.FeedAuth) – Pflicht, sobald jemand anderes den Beitrag weiterreicht oder teilt. */
+        val auth: FeedSignature? = null,
+        /**
+         * Erwähnte Follower in [text] wie [Message.mentions]: [Mention.id] = Konto, Bereich samt „@“. Erwähnen lässt sich nur,
+         * wer den Beitrag ohnehin bekommt; wer erwähnt ist, bekommt eine Benachrichtigung. Nicht signiert (der Name steht im Text).
+         */
+        val mentions: List<Mention> = emptyList(),
+        /**
+         * Antwort auf einen Kommentar: der Kommentar, auf den dieser antwortet. Nur zusammen mit [reply] – der Kommentar hängt
+         * weiter am Beitrag (so bleibt die Zustellung dieselbe), gezeigt wird er mit dem Bezug darüber.
+         */
+        val quote: FeedRef? = null,
+        /** Umfrage am Beitrag (die Frage ist [text]); signiert. Ältere Versionen überlesen sie und zeigen nur den Text. */
+        val poll: FeedPoll? = null,
+        /**
+         * „Fotos in hoher Qualität“: je Foto ([image], dann [images]) ein Datei-Angebot in derselben Reihenfolge – die Fotos im
+         * Umschlag sind dann nur Vorschauen, die volle Datei kommt P2P wie ein Video. Signiert (Prüfsumme je Angebot). Leer =
+         * die Fotos im Umschlag sind alles; ältere Versionen überlesen das Feld und behalten die Vorschauen.
+         */
+        val photos: List<FileOffer> = emptyList(),
+    ) : Payload()
+
+    /**
+     * Folgen ([follow]) bzw. nicht mehr folgen – an das Konto, dessen Feed gemeint ist. [at] = Uhr der Änderung, die letzte
+     * gewinnt. Im Abgleich zwischen den eigenen Geräten ([Own], Chat = das Konto) heißt es: „ich folge … (nicht mehr)“.
+     */
+    @Serializable
+    @SerialName("feed-follow")
+    data class FeedFollow(val follow: Boolean, val at: Long) : Payload()
+
+    /**
+     * Antwort auf [FeedFollow] mit follow = true: angenommen ([at] daraus). Danach kommen die letzten Beiträge nach.
+     * [approved] = von Hand bestätigt (Folgen nur nach Bestätigung) – nur dann gibt es beim Anfragenden einen Hinweis.
+     */
+    @Serializable
+    @SerialName("feed-followed")
+    data class FeedFollowed(val at: Long, val approved: Boolean = false) : Payload()
+
+    /**
+     * Reaktion auf Beitrag [id] von [author] (Konto, Hex) – an den Verfasser: [liked] = gesetzt bzw. zurückgenommen, [emoji] =
+     * womit (null = Herz). Je Konto gilt eine Reaktion; die letzte Änderung nach [at] (Uhr des Reagierenden) gewinnt. Im
+     * Abgleich zwischen den eigenen Geräten: meine eigene Reaktion.
+     */
+    @Serializable
+    @SerialName("feed-like")
+    data class FeedLike(val author: String, val id: String, val at: Long, val liked: Boolean, val emoji: String? = null) : Payload()
+
+    /**
+     * Stimme in der Umfrage am Beitrag [id] von [author] (Konto, Hex) – nur an den Verfasser: [option] = Nummer der Antwort
+     * (ab 0), −1 = Stimme zurückgenommen. Je Konto gilt eine Stimme; die letzte Änderung nach [at] (Uhr des Abstimmenden)
+     * gewinnt. Der Verfasser zählt und verteilt nur die Zahlen ([FeedStats.votes]). Im Abgleich zwischen den eigenen Geräten:
+     * meine eigene Stimme. Bei Mehrfachauswahl ([FeedPoll.multi]) nennt [options] alle gewählten Antworten ([option] ist dann
+     * die erste davon bzw. −1); die Stimme ersetzt die bisherige als Ganzes.
+     */
+    @Serializable
+    @SerialName("feed-vote")
+    data class FeedVote(val author: String, val id: String, val option: Int, val at: Long, val options: List<Int> = emptyList()) : Payload()
+
+    /**
+     * Umfrage am eigenen Beitrag [id] vorzeitig beendet – an alle Follower (und die eigenen Geräte): Ab jetzt gilt der Stand als
+     * Endstand, Stimmen nimmt der Verfasser nicht mehr an. [at] = Uhr des Verfassers. Ältere Versionen verwerfen den Typ still;
+     * bei ihnen läuft die Umfrage dem Anschein nach weiter, ihre Stimmen zählen aber nicht mehr.
+     */
+    @Serializable
+    @SerialName("feed-poll-end")
+    data class FeedPollEnd(val id: String, val at: Long) : Payload()
+
+    /** Eigene Beiträge gelöscht – an alle Follower. Weitergereichte Kommentare löscht auch, wer sie weitergereicht hat. */
+    @Serializable
+    @SerialName("feed-delete")
+    data class FeedDelete(val ids: List<String>) : Payload()
+
+    /**
+     * Text eines eigenen Beitrags bzw. Kommentars [id] geändert – an alle, die ihn bekommen haben. Fotos, Video und Bezug
+     * bleiben; [auth] ist die neue Signatur des Verfassers über den Beitrag mit dem neuen [text] (data.FeedAuth). Die spätere
+     * Änderung nach [at] gewinnt. [author]: nur beim Weiterreichen einer Kommentar-Änderung durch den Verfasser des
+     * kommentierten Beitrags – wer den Kommentar schrieb; dann gilt die Änderung nur mit gültiger Signatur.
+     */
+    @Serializable
+    @SerialName("feed-edit")
+    data class FeedEdit(
+        val id: String,
+        val text: String? = null,
+        val at: Long,
+        val auth: FeedSignature? = null,
+        val author: String? = null,
+        /** Erwähnungen im neuen [text] (wie [FeedPost.mentions]). */
+        val mentions: List<Mention> = emptyList(),
+    ) : Payload()
+
+    /**
+     * Nur im Abgleich zwischen den eigenen Geräten ([Own]): Beiträge des Kontos (Chat im Abgleich) im eigenen Feed ausgeblendet
+     * bzw. wieder gezeigt ([muted] gesetzt) – oder der Feed bis [seenAt] angesehen (Punkt am Reiter). Kontakte schicken das nie.
+     */
+    @Serializable
+    @SerialName("feed-own")
+    data class FeedOwn(
+        val muted: Boolean? = null,
+        val seenAt: Long = 0,
+        /** Folge-Anfrage des Kontos anderswo angenommen (true) bzw. abgelehnt oder der Follower entfernt (false). */
+        val follower: Boolean? = null,
+    ) : Payload()
+
+    /**
+     * Stand eines eigenen Beitrags an die Follower: wie vielen er gefällt und wie viele Kommentare er hat – damit alle
+     * dieselben Zahlen sehen, ohne dass jemand erfährt, wem er gefällt (das weiß nur der Verfasser).
+     */
+    @Serializable
+    @SerialName("feed-stats")
+    data class FeedStats(
+        val id: String,
+        /** Reaktionen insgesamt. */
+        val likes: Int,
+        val replies: Int,
+        val at: Long,
+        /** Reaktionen je Emoji, häufigste zuerst; leer bei älteren Ständen (dann zählen alle als Herz). */
+        val reactions: List<FeedReactionCount> = emptyList(),
+        /** Umfrage: Stimmen je Antwort in der Reihenfolge der Antworten; leer = kein Stand dazu (keine Umfrage bzw. ältere Version). */
+        val votes: List<Int> = emptyList(),
+        /** Umfrage: wie viele Konten abgestimmt haben – bei Mehrfachauswahl die Basis der Anteile; 0 = nicht genannt. */
+        val voters: Int = 0,
+    ) : Payload()
 
     /**
      * Selbstlöschende Nachrichten an/aus; in Gruppen nur von Admins. [at] = logische Uhr der Änderung (Mehrgeräte
@@ -537,6 +865,46 @@ sealed class Payload {
     @Serializable
     @SerialName("route")
     data class Route(val entries: List<RouteInfo>) : Payload()
+
+    /**
+     * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1, mesh.SharedContent): Derselbe Inhalt an viele Geräte liegt **einmal**
+     * verschlüsselt als Blob im Postfach des Mesh-Nodes; dieser kleine Inhalt im Umschlag an dieses Gerät nennt die Blob-ID
+     * ([blob], SHA-256 des Blobs, 16 Byte), seinen Schlüssel ([key], 32 Byte, gilt nur für diesen Blob) und die Größe. Der Blob
+     * kommt beim Abholen mit dem Umschlag (mbox-item.blob); sein Inhalt gilt als vom Absender dieses Umschlags – wie die Hülle
+     * selbst nie verschachtelt.
+     *
+     * [replaces] und [ack]: Der Absender hat denselben Inhalt auch als gewöhnlichen Umschlag an dieses Gerät im Postausgang (die
+     * Wahrheit, falls die Sammel-Ablage verloren geht) – dessen ID und Quittungsgeheimnis. Der Empfänger merkt ihn sich als
+     * zugestellt (Grabstein mit Geheimnis: kommt er später doch direkt, geht nur die Quittung zurück) und meldet ihn im
+     * Zustellweg mit diesem Geheimnis – so verwirft ihn der Absender wie nach jeder Quittung (✓✓). Nur an Geräte, deren
+     * Postfach-Hinweis [MailboxHint.shared] nennt; ältere Versionen sehen es nie (sie verwürfen es still und quittierten).
+     */
+    /**
+     * Stand der Reaktionen und Stimmen zu Nachricht [messageId] in Ankündigungsgruppe [groupId] (docs/plan-sender-keys.md Etappe 2,
+     * data.Tallies): vom Verfasser (Admin) gesammelt und entprellt an alle Mitglieder – Zähler je Emoji ([reactions]), je Antwort
+     * einer Umfrage ([votes]) und die Zahl der Abstimmenden ([voters]), ohne Namen. [at] in der Uhr des Verfassers ordnet Stände.
+     * Ersetzt beim Empfänger die Reaktionen bzw. Stimmen der anderen. Ältere Versionen verwerfen den Typ still.
+     */
+    @Serializable
+    @SerialName("tally")
+    data class Tally(
+        val messageId: String,
+        val groupId: String,
+        val at: Long,
+        val reactions: List<TallyCount> = emptyList(),
+        val votes: List<Int> = emptyList(),
+        val voters: Int = 0,
+    ) : Payload()
+
+    @Serializable
+    @SerialName("shared")
+    data class Shared(
+        @ByteString val blob: ByteArray,
+        @ByteString val key: ByteArray,
+        val size: Int,
+        @ByteString val replaces: ByteArray? = null,
+        @ByteString val ack: ByteArray? = null,
+    ) : Payload()
 
     /**
      * Mehrgeräte Phase 3: Abgleich zwischen den eigenen Geräten. Gilt nur von Geräten der eigenen aktuellen Liste – nie
@@ -721,6 +1089,8 @@ sealed class Payload {
         val upTo: String? = null,
         val deleted: Boolean = false,
         val locked: Boolean? = null,
+        /** Archiviert (seit DB 47); ältere Versionen kennen das Feld nicht und lassen es aus. */
+        val archived: Boolean? = null,
     ) : Payload()
 
     /** Mehrgeräte Phase 4, nur in [Own]: geänderte Konto-Einstellungen (data.AccountSync), je Eintrag mit eigener Uhr. */
@@ -770,6 +1140,27 @@ sealed class Payload {
         val id: String,
         val name: String = "",
         val recipients: List<GroupMember> = emptyList(),
+        val clocks: List<OwnClockInfo> = emptyList(),
+        val createdAt: Long = 0,
+    ) : Payload()
+
+    /**
+     * Nur in [Own]: eigene Liste der Chatliste [id] („Eigene Listen“, data.ChatLists) auf einem anderen eigenen Gerät angelegt,
+     * geändert bzw. gelöscht – vollständig: [name], [emoji] ("" = keins), [color] (devices.ChatListSync.COLORS), [position]
+     * (Reihenfolge der Chips), [chats] (Chat-IDs wie auf allen eigenen Geräten: Konto, Gruppen- bzw. Listen-UUID, `x:`-ID eines
+     * Netz-Chats) und die logische Uhr je Eintrag ([clocks], siehe devices.ChatListSync). [deleted] = gelöscht (dann ohne
+     * Chats). Listen gelten nur in MeshUp, nie in einem Netz. Ältere eigene Geräte kennen den Typ nicht und verwerfen ihn still.
+     */
+    @Serializable
+    @SerialName("own-chat-list")
+    data class OwnChatList(
+        val id: String,
+        val name: String = "",
+        val emoji: String = "",
+        val color: String = "",
+        val position: Long = 0,
+        val chats: List<String> = emptyList(),
+        val deleted: Boolean = false,
         val clocks: List<OwnClockInfo> = emptyList(),
         val createdAt: Long = 0,
     ) : Payload()
@@ -909,7 +1300,19 @@ sealed class Payload {
      * Bridge → Geräte: vollständiger Stand eines Chats ([kind]: dm, group, status, channel, space). [caps] = Fähigkeiten des
      * Chats (Auszug aus den RoomFeatures der Bridge) als JSON-Text, [disappearingMs] = Timer (0 = aus). [memberCount] = Zahl
      * aller Mitglieder (Bridge-Link 1.14), wenn [members] gekürzt ist (große Gruppen: höchstens 1000, Admins und Aktive
-     * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld.
+     * zuerst); 0 = keine Angabe, dann zählt die Liste. Ältere Versionen überlesen das Feld. [blocked] (Bridge-Link 1.21,
+     * block.v1): Der Kontakt dieses Einzelchats ist im Netz blockiert (false = nicht bzw. unbekannt).
+     *
+     * Communitys (community.v1, networks.NetCommunity): Eine Community ist ein Chat mit [kind] „space“ ([topic] = ihre
+     * Beschreibung), ihre Gruppen tragen [parent]. [announce] = nur Admins dürfen senden, [locked] = nur Admins ändern Name,
+     * Beschreibung und Bild, [defaultSub] = die Ankündigungsgruppe ihrer Community, [selfAdmin] = ich bin Admin (beim Space:
+     * Admin der Community). Alle optional, ohne Angabe false.
+     *
+     * Schreibrechte (Bridge-Link 1.25, readonly.v1, networks.NetWriteAccess): [readOnly] = das eigene Konto darf hier keine
+     * Nachrichten senden (true bzw. false; null = unbekannt, ältere Bridge – dann gilt [announce]/[selfAdmin]). Nur bei
+     * readOnly true wegen der Stufen: [sendRole] = wer schreiben darf („admin“ bzw. „moderator“), bei Matrix dazu [sendLevel]
+     * (nötige Stufe) und [ownLevel] (eigene Stufe). Neue Felder stehen am Ende (kotlinx liest nach Namen, das Gateway schreibt in
+     * dieser Reihenfolge).
      */
     @Serializable
     @SerialName("net-chat")
@@ -929,6 +1332,26 @@ sealed class Payload {
         val disappearingMs: Long = 0,
         val userLocal: NetUserLocal? = null,
         val memberCount: Int = 0,
+        val blocked: Boolean = false,
+        val announce: Boolean = false,
+        val locked: Boolean = false,
+        val defaultSub: Boolean = false,
+        val selfAdmin: Boolean = false,
+        val readOnly: Boolean? = null,
+        val sendRole: String? = null,
+        val sendLevel: Int? = null,
+        val ownLevel: Int? = null,
+        /**
+         * Einladung in einen Space (Bridge-Link 1.27, spaceinvite.v1, data.CommunityInvites): kein Chat, sondern eine Anfrage im
+         * Reiter „Communitys“; [chatId] ist die ID der Einladung (nach dem Annehmen kommt der Space als eigener Chat, die Einladung
+         * geht mit NetChatGone). Das Gateway schickt sie nur an Geräte mit Hello.FEATURE_COMMUNITY_INVITES.
+         */
+        val invite: NetInvite? = null,
+        /**
+         * In Threads darf ich trotz [readOnly] antworten (Bridge-Link 1.28, threadreplies.v1, networks.NetWriteAccess): Kommentare in
+         * der Ankündigungsgruppe einer WhatsApp-Community. Nur zusammen mit readOnly true.
+         */
+        val threadReplies: Boolean = false,
     ) : Payload()
 
     /** Bridge → Geräte: Chat entfernt. */
@@ -986,6 +1409,8 @@ sealed class Payload {
     /**
      * Bridge → Geräte: [reader] hat bis [upTo] gelesen bzw. es wurde zugestellt ([delivered]). [played] (Bridge-Link 1.20,
      * played.v1): genau die Sprachnachricht [upTo] wurde abgespielt – nicht alle davor; ältere Apps nehmen es als „gelesen“.
+     * [opened] (Bridge-Link 1.21, viewonce.v1): genau die Einmal-Ansicht [upTo] wurde geöffnet (vom Besitzer: am Handy im Netz
+     * bzw. auf einem anderen eigenen Gerät).
      */
     @Serializable
     @SerialName("net-rr")
@@ -996,6 +1421,7 @@ sealed class Payload {
         val at: Long = 0,
         val delivered: Boolean = false,
         val played: Boolean = false,
+        val opened: Boolean = false,
     ) : Payload()
 
     /**
@@ -1040,11 +1466,12 @@ sealed class Payload {
     /**
      * Gerät → Bridge: gelesen bis [eventId]; das Gateway spiegelt es als [NetReceipt] an die anderen Geräte. [mirrorOnly]
      * (nur mit dem Merkmal `readmirror.v1` des Gateways): ohne Lesebestätigung ins Netz, nur an die eigenen Geräte. [played]
-     * (nur mit played.v1): genau die Sprachnachricht [eventId] wurde abgespielt.
+     * (nur mit played.v1): genau die Sprachnachricht [eventId] wurde abgespielt. [opened] (nur mit viewonce.v1): genau die
+     * Einmal-Ansicht [eventId] wurde geöffnet.
      */
     @Serializable
     @SerialName("net-read")
-    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false, val played: Boolean = false) : Payload()
+    data class NetRead(val chatId: String, val eventId: String, val at: Long = 0, val mirrorOnly: Boolean = false, val played: Boolean = false, val opened: Boolean = false) : Payload()
 
     /**
      * Gerät → Bridge: Verwaltungsbefehl ([cmd] etwa contacts, resolve_identifier, create_dm, create_group, leave), [args]
@@ -1145,6 +1572,13 @@ data class NetLoginFieldSource(
 /** Mitglied eines Netz-Chats ([membership] join, invite, leave …; [role] admin, member). */
 @Serializable
 data class NetMember(val id: String, val name: String? = null, val membership: String = "join", val role: String? = null)
+
+/**
+ * Einladung in einen Space ([Payload.NetChat.invite], Bridge-Link 1.27): [by] = Ghost-ID des Einladenden (fehlt, wenn unbekannt),
+ * [byName] = sein Name laut Netz, [at] = wann eingeladen (0 = unbekannt).
+ */
+@Serializable
+data class NetInvite(val by: String? = null, val byName: String? = null, val at: Long = 0)
 
 /**
  * Nutzerbezogener Stand eines Netz-Chats; [mutedUntil] -1 = für immer. [favorite] (Bridge-Link 1.6, favorites.v1): steht in
@@ -1368,6 +1802,11 @@ data class MailboxHint(
     @ByteString val id: ByteArray,
     @ByteString val label: ByteArray,
     @ByteString val token: ByteArray,
+    /**
+     * Dieses Gerät nimmt in diesem Postfach Sammel-Ablagen an ([Payload.Shared], Blob beim Abholen) – nur dann legt der Absender
+     * dort per mbox-fan ab. Ältere Versionen nennen es nicht (false) und bekommen weiter gewöhnliche Umschläge.
+     */
+    val shared: Boolean = false,
 )
 
 /** Medium einer „Einmal ansehen“-Nachricht: genau eins von Foto, Sprachnachricht oder Video (Manifest ohne Vorschaubild). */
@@ -1382,6 +1821,12 @@ data class ViewOnceMedia(
     val audioDurationMs: Int = 0,
     /** Video: nur das Manifest, die Blöcke kommen P2P. */
     val file: FileOffer? = null,
+    /**
+     * Netz-Chats (Bridge-Link 1.21, viewonce.v1, NetContent.viewLimit): wie oft bzw. wie lange nach dem Öffnen das Netz es
+     * zeigt (0 = keine Angabe) – nur zur Anzeige; geöffnet wird in MeshUp immer genau einmal.
+     */
+    val limitCount: Int = 0,
+    val limitMs: Long = 0,
 )
 
 /**
@@ -1419,6 +1864,100 @@ data class CustomEmoji(
     val name: String,
     @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
     val animated: Boolean = false,
+)
+
+/**
+ * Einladung in eine Gruppe bzw. Community eines Netzes ([Payload.Message.groupInvite], Bridge-Link 1.28 groupinvite.v1): [jid] und
+ * [code] nur zum Weiterreichen an join_invite, [expiresAt] Ablauf (ms, 0 = unbekannt), [name] der Gruppe, [inviter] = Kennung des
+ * Einladenden im Netz, [parent] = Community, [caption] = Text des Einladenden, [thumbnail] = kleines Bild der Gruppe.
+ */
+@Serializable
+data class GroupInviteInfo(
+    val jid: String,
+    val code: String,
+    val expiresAt: Long = 0,
+    val name: String? = null,
+    val inviter: String? = null,
+    val parent: Boolean = false,
+    val caption: String? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val thumbnail: ByteArray? = null,
+) {
+    // Von Hand: [thumbnail] ist ein Array (nach Inhalt vergleichen).
+    override fun equals(other: Any?): Boolean = other is GroupInviteInfo && jid == other.jid && code == other.code &&
+        expiresAt == other.expiresAt && name == other.name && inviter == other.inviter && parent == other.parent &&
+        caption == other.caption && thumbnail.contentEquals(other.thumbnail)
+
+    override fun hashCode(): Int = listOf(jid, code, expiresAt, name, inviter, parent, caption).hashCode() * 31 + thumbnail.contentHashCode()
+}
+
+/** Verweis auf einen Beitrag im Feed: Konto des Verfassers (Hex) und seine ID. */
+@Serializable
+data class FeedRef(val author: String, val id: String)
+
+/**
+ * Signatur an einem Feed-Beitrag (data.FeedAuth): [sig] vom Konto des Verfassers – oder von einem seiner Geräte ([signer]),
+ * dann mit dessen vom Konto signierter Geräteliste ([list]).
+ */
+@Serializable
+data class FeedSignature(
+    @ByteString val sig: ByteArray,
+    @ByteString val signer: ByteArray? = null,
+    val list: SignedDeviceList? = null,
+)
+
+/**
+ * Umfrage an einem Feed-Beitrag ([Payload.FeedPost.poll]): 2 bis 6 Antworten, eine Stimme je Konto. [endsAt] = Ende nach der
+ * Uhr des Verfassers (0 = ohne Ende); danach nimmt er keine Stimmen mehr an. [multi] = Mehrfachauswahl: Eine Stimme darf
+ * mehrere Antworten nennen. [closedAt] = vom Verfasser vorzeitig beendet ([Payload.FeedPollEnd]; 0 = nicht) – als einziges
+ * Feld nicht signiert, weil es sich nach dem Posten ändert; wer es fälscht, hält höchstens jemanden vom Abstimmen ab.
+ */
+@Serializable
+data class FeedPoll(val options: List<String>, val endsAt: Long = 0, val multi: Boolean = false, val closedAt: Long = 0)
+
+/** Ein weiteres Foto (JPEG) eines Beitrags ([Payload.FeedPost.images]). */
+@Serializable
+data class FeedImage(
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val bytes: ByteArray,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+/** Zahl der Reaktionen mit [emoji] an einem Beitrag ([Payload.FeedStats.reactions]). */
+@Serializable
+data class FeedReactionCount(val emoji: String, val count: Int)
+
+/** Verfasser eines weitergereichten Kommentars ([Payload.FeedPost.author]): Konto (Hex) und Name, wie ihn der Weiterreichende kennt. */
+@Serializable
+data class FeedAuthor(
+    val key: String,
+    val name: String = "",
+    /** Kleines Profilbild (JPEG), wie es der Weiterreichende kennt – für Empfänger, bei denen der Verfasser kein Kontakt ist. */
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+)
+
+/** Im Feed geteilter Beitrag ([Payload.FeedPost.boost]) als Abbild: Verfasser, Zeit und Inhalt des Originals. */
+@Serializable
+data class FeedBoost(
+    val author: String,
+    val name: String = "",
+    val id: String,
+    val sentAt: Long,
+    val text: String? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val image: ByteArray? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val link: LinkPreviewInfo? = null,
+    val images: List<FeedImage> = emptyList(),
+    /** Video des Originals als Manifest – die Blöcke hält, wer teilt (und der Verfasser). */
+    val file: FileOffer? = null,
+    /** Signatur des Verfassers des Originals über dessen Felder (data.FeedAuth) – ohne gültige nimmt niemand das Abbild an. */
+    val auth: FeedSignature? = null,
+    /** Kleines Profilbild des Verfassers (JPEG), wie es der Teilende kennt – für Empfänger, bei denen er kein Kontakt ist. */
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+    /** Umfrage des Originals ([Payload.FeedPost.poll]) – Stimmen gehen an dessen Verfasser. */
+    val poll: FeedPoll? = null,
+    /** Datei-Angebote der Fotos des Originals ([Payload.FeedPost.photos]) – die Dateien hält, wer teilt (und der Verfasser). */
+    val photos: List<FileOffer> = emptyList(),
 )
 
 @Serializable
@@ -1487,6 +2026,10 @@ data class PollInfo(
 @Serializable
 data class PollVoteInfo(@ByteString val voter: ByteArray, val choices: List<Int>, val at: Long)
 
+/** Ein Zähler im Stand einer Ankündigung ([Payload.Tally]): so viele haben mit [emoji] reagiert. */
+@Serializable
+data class TallyCount(val emoji: String, val n: Int)
+
 @Serializable
 data class GroupMember(
     val key: ByteArray,
@@ -1496,6 +2039,42 @@ data class GroupMember(
      * ([eu.threedns.meshup.mesh.NodeHints]). Nie für anonyme Mitglieder.
      */
     val nodes: List<String> = emptyList(),
+)
+
+/**
+ * Eine Gruppe im Community-Stand ([Payload.CommunityUpdate.groups]): so, wie der Community-Admin sie zuletzt kannte – [admins]
+ * bekommen Beitrittsanfragen über die Community, [members] = Zahl der Mitglieder (0 = unbekannt). Format 2: [avatarHash] =
+ * Prüfsumme (MediaFiles.avatarHash, 16 Byte) eines kleinen Vorschaubilds der Gruppe (JPEG, höchstens
+ * [CommunityCodec.MAX_GROUP_THUMB_BYTES]) für Mitglieder, die nicht in der Gruppe sind; [avatar] = die Bytes dazu, nur bei Änderung
+ * und für neue Mitglieder (wie das Bild der Community; nicht signiert, geprüft über den Hash).
+ */
+@Serializable
+data class CommunityGroupInfo(
+    val groupId: String,
+    val name: String,
+    val admins: List<ByteArray> = emptyList(),
+    val members: Int = 0,
+    val avatarHash: ByteArray? = null,
+    @ByteString @Serializable(with = MediaBytesSerializer::class) val avatar: ByteArray? = null,
+)
+
+/**
+ * Einladung in eine MeshUp-Community ([Payload.Message.communityInvite], docs/communities-meshup.md „Einladungen“): trägt, was der
+ * Community-Link trägt (Community [communityId], Ankündigungsgruppe [announcement], deren Einladungsgeheimnis [secret]; Admin ist
+ * der Absender), dazu zum Anzeigen und als Nachweis den signierten Stand der Community [state] (mit Bild) und die Zahl der
+ * Mitglieder laut Absender ([members], unsigniert, 0 = unbekannt). Gültig nur, wenn [state] gültig signiert ist (Kette bis zum
+ * Gründer) und den Absender als Admin nennt; [until] = Ablauf in der Uhr des Absenders (beim Empfänger zählt die Restlaufzeit ab
+ * Empfang). Im Abgleich der eigenen Geräte des Einladenden fehlen [state] und [secret].
+ */
+@Serializable
+data class CommunityInvitation(
+    val id: String,
+    val communityId: String,
+    val announcement: String,
+    @ByteString val secret: ByteArray? = null,
+    val until: Long,
+    val state: Payload.CommunityUpdate? = null,
+    val members: Int = 0,
 )
 
 /** Manifest einer großen Datei: wer es hat, kann die Blöcke anfordern und entschlüsseln. */
@@ -1619,9 +2198,42 @@ data class Hello(
          */
         const val FEATURE_GROUP_SIGNATURES = 256
 
+        /**
+         * MeshUp-Communitys (docs/communities-meshup.md): versteht Format 2 des Gruppenstands ([GroupAuthInfo.sig2] –
+         * Beschreibung, „nur Admins senden“, Community-Bezug), [Payload.CommunityUpdate], Community-Links und Beitrittsanfragen
+         * über eine Community ([Payload.JoinRequest.community]). Ältere Versionen sehen Ankündigungsgruppe und Gruppen der
+         * Community als gewöhnliche Gruppen.
+         */
+        const val FEATURE_COMMUNITIES = 512
+
+        /**
+         * Einladungen zu Communitys als Anfrage (docs/communities-meshup.md „Einladungen“): versteht
+         * [Payload.Message.communityInvite], [Payload.CommunityInviteAnswer] und [Payload.JoinRequest.invite] – und Einladungen in
+         * Matrix-Spaces über eine Bridge (Payload.NetChat.invite, Bridge-Link 1.27): Das Gateway schickt sie nur an Geräte mit
+         * diesem Merkmal. Ältere Versionen sehen eine MeshUp-Einladung als Textnachricht mit dem Community-Link.
+         */
+        const val FEATURE_COMMUNITY_INVITES = 1024
+
+        /**
+         * Sammel-Ablage (docs/plan-sender-keys.md Etappe 1): versteht [Payload.Shared] samt Blob aus dem Postfach. Maßgeblich für den
+         * Absender ist der Postfach-Hinweis des Geräts ([MailboxHint.shared]) – das Merkmal im Hello sagt es zusätzlich.
+         */
+        const val FEATURE_SHARED_CONTENT = 2048
+
+        /**
+         * Reaktionen und Stimmen in Ankündigungsgruppen (docs/plan-sender-keys.md Etappe 2): Als Admin markiert diese Version ihre
+         * Nachrichten ([Payload.Message.tally]) und verteilt den Stand ([Payload.Tally]); als Mitglied schickt sie an Verfasser mit
+         * diesem Merkmal nur an die Admins. Gelernt auch aus markierten Nachrichten (ohne direkte Verbindung).
+         */
+        const val FEATURE_ANNOUNCE_TALLY = 4096
+
+        /** Feed (docs/feeds.md): versteht [Payload.FeedPost], Folgen, „Gefällt mir“ und Kommentare. */
+        const val FEATURE_FEEDS = 8192
+
         /** Was diese Version kann – im Hello und in den Mehrgeräte-Hüllen. */
         const val FEATURES = FEATURE_DEVICE_LISTS or FEATURE_MULTI_DEVICE or FEATURE_DEVICE_SYNC or FEATURE_DEVICE_CALLS or FEATURE_DEVICE_GROUPS or
-            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES
+            FEATURE_NETWORKS or FEATURE_NET_CALLS or FEATURE_NET_BATCH or FEATURE_GROUP_SIGNATURES or FEATURE_COMMUNITIES or
+            FEATURE_COMMUNITY_INVITES or FEATURE_SHARED_CONTENT or FEATURE_ANNOUNCE_TALLY or FEATURE_FEEDS
     }
 }
 
@@ -1634,7 +2246,8 @@ data class Hello(
  */
 @Serializable
 data class Mention(val id: String, val start: Int, val length: Int) {
-    val end: Int get() = start + length
+    /** Ende des Bereichs – ohne Überlauf: [start] und [length] kommen aus dem Netz (Int.MAX_VALUE ergäbe sonst ein negatives Ende). */
+    val end: Int get() = (start.toLong() + length).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 
     companion object {
         /** „@alle“: erwähnt jedes Mitglied – jede/r bekommt die Benachrichtigung wie bei einer persönlichen Erwähnung. */

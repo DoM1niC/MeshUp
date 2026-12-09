@@ -410,7 +410,9 @@ async function main() {
         const r = document.querySelector('.voice[data-voice-id="' + id + '"] ' + sel).getBoundingClientRect();
         return { x: r.x, r: r.right, y: r.y, b: r.bottom };
       };
-      const parts = (id) => ({ play: box(id, '.play'), wave: box(id, '.wave'), mic: box(id, '.v-mic'), dur: box(id, '.dur'), meta: box(id, '.v-foot .meta') });
+      const parts = (id) => ({ play: box(id, '.play'), wave: box(id, '.wave'), mic: box(id, '.v-mic'), dur: box(id, '.dur') });
+      // Zeit und Häkchen stehen wie in der App unter der Blase (bzw. der Gruppe), nicht mehr in der Sprachnachricht.
+      const metaBelow = (id) => !!document.querySelector('.msg[data-id="' + id + '"] .meta-below .meta') && !document.querySelector('.voice[data-voice-id="' + id + '"] .meta');
       return {
         widths: ['v-new', 'v-old', 'v-out'].map((id) => document.querySelector('.msg[data-id="' + id + '"] .bubble').getBoundingClientRect().width),
         out: parts('v-out'),
@@ -418,17 +420,28 @@ async function main() {
         photos: document.querySelectorAll('.voice .avatar').length,
         voices: document.querySelectorAll('.voice').length,
         knob: !!document.querySelector('.voice .knob'),
-        button: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
-        speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).display,
+        button: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).color,
+        buttonBg: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).backgroundColor,
+        buttonRadius: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .play')).borderTopLeftRadius,
+        below: ['v-new', 'v-out'].every(metaBelow),
+        speed: getComputedStyle(document.querySelector('.voice[data-voice-id="v-old"] .speed')).visibility,
         state: [document.querySelector('.voice[data-voice-id="v-new"] .v-mic').getAttribute('aria-label'), document.querySelector('.voice[data-voice-id="v-out"] .v-mic').getAttribute('aria-label')],
       };
     })()`);
     check('Blase kompakt (260–310 px)', layout.widths.every((w) => w >= 260 && w <= 310), layout.widths.map((w) => w.toFixed(0)).join(', '));
     const { out, inc } = layout;
     check('Eigene wie fremde: Abspielknopf, daneben die Wellenform', out.play.r <= out.wave.x + 1 && inc.play.r <= inc.wave.x + 1);
-    check('Darunter Mikrofon und Dauer links (unter der Wellenform), Uhrzeit und Haken rechts', out.mic.y >= out.wave.b - 2 && Math.abs(out.mic.x - out.wave.x) < 2 && out.dur.x >= out.mic.r && out.meta.r > out.dur.r && Math.abs(out.meta.r - out.wave.r) < 3);
+    check(
+      'Rechts neben der Wellenform Mikrofon und Dauer, Uhrzeit und Haken unter der Blase',
+      [out, inc].every((p) => p.mic.x >= p.wave.r - 1 && p.mic.y < p.wave.b && p.mic.b > p.wave.y && p.dur.x >= p.mic.r) && layout.below,
+      JSON.stringify({ wave: out.wave, mic: out.mic, dur: out.dur, below: layout.below }),
+    );
     check('Kein Profilbild an Sprachnachrichten', layout.photos === 0, `${layout.photos} bei ${layout.voices}`);
-    check('Gefüllter Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen', layout.button === 'rgb(0, 120, 212)' && !layout.knob && layout.speed === 'none', layout.button);
+    check(
+      'Tonaler runder Abspielknopf, kein Punkt auf der Wellenform, Tempo-Pille erst beim Abspielen',
+      layout.button === 'rgb(0, 120, 212)' && layout.buttonBg !== layout.button && layout.buttonRadius === '20px' && !layout.knob && layout.speed === 'hidden',
+      `${layout.button} auf ${layout.buttonBg}, ${layout.buttonRadius}`,
+    );
     const mics = { neu: await micColor('v-new'), gehört: await micColor('v-old'), abgespielt: await micColor('v-out'), offen: await micColor('v-fail') };
     check(
       'Mikrofon: grün ungehört, blau abgespielt (auch eigene), grau bei eigenen ohne Abspielen',
@@ -451,9 +464,24 @@ async function main() {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
       const r = el.querySelector('.speed').getBoundingClientRect();
       const wave = el.querySelector('.wave').getBoundingClientRect();
-      return [getComputedStyle(el.querySelector('.speed')).display, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
+      return [getComputedStyle(el.querySelector('.speed')).visibility, r.x >= wave.right && r.y < wave.bottom && r.bottom > wave.y];
     })()`);
-    check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] !== 'none' && pill[1], JSON.stringify(pill));
+    check('Tempo-Pille beim Abspielen rechts neben der Wellenform', pill[0] === 'visible' && pill[1], JSON.stringify(pill));
+    // Die Pille fährt auf, die Wellenform rückt zusammen – mit weniger Strichen, keiner ragt unter die Pille.
+    await sleep(400);
+    const fit = await page.eval(`(() => {
+      const el = document.querySelector('.voice[data-voice-id="v-new"]');
+      const wave = el.querySelector('.wave').getBoundingClientRect();
+      const bars = [...el.querySelectorAll('.wave-bars:not(.fill) i')];
+      const pill = el.querySelector('.speed').getBoundingClientRect();
+      return { count: bars.length, right: Math.max(...bars.map((b) => b.getBoundingClientRect().right)), wave: wave.right, pill: pill.left, width: pill.width };
+    })()`);
+    check('… Striche bleiben in der Wellenform (weniger, nicht unter der Pille)', fit.right <= fit.wave + 0.5 && fit.right <= fit.pill && fit.width > 30, JSON.stringify(fit));
+    await page.shot(shots, 'abspielen');
+    await page.shot(shots, 'abspielen', true);
+    await sleep(300);
+    const shape = await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .play')).borderTopLeftRadius`);
+    check('… der Abspielknopf wird beim Abspielen zum abgerundeten Quadrat', shape === '12px', shape);
     await sleep(800);
     const frames = await page.eval(`new Promise((resolve) => {
       const el = document.querySelector('.voice[data-voice-id="v-new"]');
@@ -508,8 +536,40 @@ async function main() {
     check('„played“ nur einmal und nur für die ungehörte', JSON.stringify(played) === '["v-new"]' && !(await unplayed('v-new')), JSON.stringify(played));
     check(
       '… angehalten ohne Tempo-Pille',
-      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).display === 'none'`),
+      await page.eval(`getComputedStyle(document.querySelector('.voice[data-voice-id="v-new"] .speed')).visibility === 'hidden'`),
     );
+
+    // ---------------------------------------------------------------- Weiterspielen (voicechain.js)
+    // Wie in der App und bei WhatsApp: am Ende die direkt folgende desselben Absenders, gehört oder nicht – die eigene Antwort
+    // dazwischen (v-out) beendet die Kette. Jeweils kurz vor das Ende springen, statt die ganze Aufnahme abzuwarten.
+    const playingIds = () => page.eval(`[...document.querySelectorAll('.voice.playing')].map((el) => el.dataset.voiceId)`);
+    const isPlaying = (id) => page.eval(`!!document.querySelector('.voice[data-voice-id="${id}"].playing')`);
+    const toEnd = () =>
+      page.eval(`(() => {
+        const a = S.audio?.el;
+        if (!a) return false;
+        a.currentTime = Math.max(0, (Number.isFinite(a.duration) && a.duration > 0 ? a.duration : ${ms / 1000}) - 0.2);
+        return true;
+      })()`);
+    const playsNext = (id) => waitFor(`weiter mit ${id}`, () => isPlaying(id), 5000).then(() => true, () => false);
+    await page.click('.voice[data-voice-id="v-old"] .play');
+    await waitFor('v-old spielt', () => isPlaying('v-old'), 5000);
+    await sleep(300);
+    await toEnd();
+    check('Weiterspielen: danach die folgende desselben Absenders (schon gehört)', await playsNext('v-none'), JSON.stringify(await playingIds()));
+    await sleep(300);
+    await toEnd();
+    await waitFor('v-none zu Ende', () => page.eval(`!document.querySelector('.voice.playing')`), 5000).catch(() => false);
+    await sleep(1500);
+    check('… die eigene Antwort danach spielt nicht von selbst', (await playingIds()).length === 0 && (await page.eval(`!S.audio`)), JSON.stringify(await playingIds()));
+    await page.click('.voice[data-voice-id="v-out"] .play');
+    await waitFor('v-out spielt', () => isPlaying('v-out'), 5000);
+    await sleep(300);
+    await toEnd();
+    check('… eigene Sprachnachrichten am Stück ebenso', await playsNext('v-fail'), JSON.stringify(await playingIds()));
+    await page.click('.voice[data-voice-id="v-fail"] .play');
+    await waitFor('angehalten', () => page.eval(`!document.querySelector('.voice.playing')`), 3000);
+    check('„played“ weiterhin nur für die ungehörte', JSON.stringify(played) === '["v-new"]', JSON.stringify(played));
 
     // ---------------------------------------------------------------- Gruppe
     await page.eval(`openChat('grp1')`);

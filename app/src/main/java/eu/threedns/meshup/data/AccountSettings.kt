@@ -40,4 +40,10 @@ data class AccountSettings(
      * Kontakte das Hauptgerät wecken (siehe AppSettings.primaryPushEndpoint).
      */
     val pushEndpoint: String? = null,
+    /**
+     * Filter-Chips der Chatliste (devices.ChatFilterOrder): Reihenfolge der eingebauten und Netze („@net:whatsapp“) und
+     * ausgeblendete – ältere Geräte lassen die Netze beim Einlesen weg.
+     */
+    val chatFilterPositions: Map<String, Long> = emptyMap(),
+    val chatFiltersHidden: Set<String> = emptySet(),
 )

@@ -114,4 +114,29 @@ class NotificationRefreshTest {
         // Höchstens die neuesten.
         assertEquals(listOf("c", "ich1"), NotificationRefresh.replied(listOf("a", "b", "c"), "ich1", 2))
     }
+
+    @Test
+    fun readingAChatNeitherRingsAgainNorRemovesTheNotificationBeingAnswered() {
+        // Gelesen (nichts Ungelesenes, kein Hinweis): nichts Neues – die gemeinsamen Benachrichtigungen bleiben still.
+        assertEquals(true, NotificationRefresh.nothingNew(0, force = false))
+        // Neue Nachricht bzw. erzwungener Hinweis („… hat dich zur Gruppe hinzugefügt“): meldet sich wie bisher.
+        assertEquals(false, NotificationRefresh.nothingNew(2, force = false))
+        assertEquals(false, NotificationRefresh.nothingNew(0, force = true))
+        // Gelesen: Benachrichtigung weg – außer es wird gerade aus ihr geantwortet (Netz-Chats), dann bleibt sie für die Antwort.
+        assertEquals(true, NotificationRefresh.removeWhenRead(replying = false))
+        assertEquals(false, NotificationRefresh.removeWhenRead(replying = true))
+    }
+
+    @Test
+    fun aDismissedNotificationIsGoneEvenWhileJustPosted() {
+        val settling = { id: Int -> id == 1 || id == 2 }
+        // Eben gesendet und vom System noch nicht gemeldet: zählt als gezeigt.
+        assertEquals(emptyList<Int>(), NotificationRefresh.gone(listOf(1, 2), active = emptySet(), dismissed = emptySet(), settling))
+        // Weggewischt: sofort weg – keine stille Auffrischung holt sie zurück.
+        assertEquals(listOf(1), NotificationRefresh.gone(listOf(1, 2), active = emptySet(), dismissed = setOf(1), settling))
+        // Ohne Schonfrist zählt nur, was das System zeigt.
+        assertEquals(listOf(3), NotificationRefresh.gone(listOf(3, 4), active = setOf(4), dismissed = emptySet(), settling))
+        // Nach dem Wegwischen neu gekommen und gezeigt: nicht weg.
+        assertEquals(emptyList<Int>(), NotificationRefresh.gone(listOf(1), active = setOf(1), dismissed = setOf(1), settling))
+    }
 }

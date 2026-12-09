@@ -34,6 +34,8 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.DynamicFeed
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.BatteryAlert
@@ -169,6 +171,9 @@ object SettingsPages {
     const val APPEARANCE = "darstellung"
     const val NOTIFICATIONS = "benachrichtigungen"
     const val CONNECTIONS = "verbindungen"
+
+    /** Unterseite von [CONNECTIONS]. */
+    const val PROXY = "proxy"
     const val STORAGE = "speicher"
     const val ADVANCED = "erweitert"
     const val HELP = "hilfe"
@@ -269,6 +274,7 @@ fun SettingsPageScreen(page: String) {
             SettingsPages.APPEARANCE -> R.string.settings_appearance
             SettingsPages.NOTIFICATIONS -> R.string.settings_notifications
             SettingsPages.CONNECTIONS -> R.string.settings_connections
+            SettingsPages.PROXY -> R.string.proxy_title
             SettingsPages.STORAGE -> R.string.settings_storage
             SettingsPages.ADVANCED -> R.string.settings_advanced
             else -> R.string.settings_help
@@ -295,6 +301,7 @@ fun SettingsPageScreen(page: String) {
                 SettingsPages.APPEARANCE -> AppearancePage()
                 SettingsPages.NOTIFICATIONS -> NotificationsPage()
                 SettingsPages.CONNECTIONS -> ConnectionsPage()
+                SettingsPages.PROXY -> ProxyPage()
                 SettingsPages.STORAGE -> StoragePage()
                 SettingsPages.ADVANCED -> AdvancedPage()
                 else -> HelpPage()
@@ -555,6 +562,8 @@ private fun NotificationsPage() {
     val icons = mapOf(
         Notifier.CHANNEL_NETWORKS to Icons.Outlined.Hub,
         Notifier.CHANNEL_REACTIONS to Icons.Outlined.AddReaction,
+        Notifier.CHANNEL_INVITES to Icons.Outlined.GroupAdd,
+        Notifier.CHANNEL_FEED to Icons.Outlined.DynamicFeed,
         Notifier.CHANNEL_CALLS to Icons.Outlined.Call,
         Notifier.CHANNEL_MISSED to Icons.AutoMirrored.Outlined.PhoneMissed,
         Notifier.CHANNEL_ONGOING_CALL to Icons.Outlined.PhoneInTalk,
@@ -716,6 +725,11 @@ private fun ConnectionsPage() {
                 scope.launch { s.setMailboxEnabled(it) }
             }
         }
+    }
+    // Proxy (net.NetProxy): für alles ins Internet – Nodes, Netze, Vorschauen, Karten, Updates.
+    SettingsGroup {
+        val nav = LocalNavigator.current
+        ProxyRow { nav.open(SettingsPage(SettingsPages.PROXY)) }
     }
     if (addNode) {
         AddMeshNodeDialog(

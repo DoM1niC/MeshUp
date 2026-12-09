@@ -85,10 +85,24 @@ class RadioAudio(private val context: Context) {
             record.startRecording()
             while (capturing) {
                 var read = 0
+                var failed = 0
                 while (read < FRAME && capturing) {
                     val n = record.read(buffer, read, FRAME - read)
-                    if (n <= 0) break
+                    if (n < 0) {
+                        failed = n
+                        break
+                    }
+                    if (n == 0) {
+                        // Gerade nichts da (Mikrofon kurz entzogen): warten statt mit höchster Priorität im Kreis zu laufen.
+                        Thread.sleep(EMPTY_READ_WAIT_MS)
+                        continue
+                    }
                     read += n
+                }
+                if (failed < 0) {
+                    // Fehler des Mikrofons (etwa ERROR_DEAD_OBJECT): Er bleibt – Aufnahme beenden, was bis hier kam, zählt.
+                    Log.w(TAG, "Mikrofon liefert nichts mehr (Fehler $failed) – Aufnahme beendet")
+                    break
                 }
                 if (read < FRAME) {
                     if (!capturing) break
@@ -274,6 +288,9 @@ class RadioAudio(private val context: Context) {
         private const val JITTER_MAX_FRAMES = 25
         private const val WAIT_MS = 30L
         private const val STOP_WAIT_MS = 600L
+
+        /** Liefert das Mikrofon gerade nichts: so lange bis zum nächsten Leseversuch. */
+        private const val EMPTY_READ_WAIT_MS = 5L
 
         private val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)

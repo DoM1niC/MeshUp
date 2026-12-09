@@ -1,98 +1,46 @@
-/*! MeshUp im Browser 0.1.0+2007be23 – nachgeladen */
+/*! MeshUp im Browser 0.1.0+2d569c3c – nachgeladen */
 
 // ---- src/renderer/stickermask.js ----
-'use strict';
-
-/*
- * Sticker am Computer – das Rechnen ohne Fenster (Pixel, Masken, Suche); die Oberfläche dazu steht in stickereditor.js
- * und stickerpanel.js:
- *
- *   MODELS, AUTO     – die Modelle zum Freistellen (Dateien, Eingaben, Ausgabe) und die Schritte der Automatik. NUR HIER
- *                      einstellen – Vor- und Nachverarbeitung lesen alles daraus.
- *   inputTensor      – Pixel (size × size, RGBA) → Eingabe eines Modells (Float32, NCHW; bei MagicTouch mit Tipp-Ebene)
- *   maskOf           – Ausgabe → Maske 0…1
- *   resizeMask       – Maske bilinear auf eine andere Größe (Bild, Vergleich)
- *   alphaOf          – Maske → Deckkraft 0…255 (Rauschen am Rand weg, EDGE)
- *   autoMask         – „Freistellen“: U²-Netp findet die Motive, MagicTouch schneidet jedes an seinen Saatpunkten aus
- *   parts, seedPoints, iou, dilate – die Schritte dazu
- *   components       – zusammenhängende Flächen (8er-Nachbarschaft)
- *   bounds, place    – Motiv im Bild finden und in 512 × 512 mit kleinem Rand einpassen
- *   outline          – weißer Rand (Sticker-Look) über den Abstand zum Motiv (Felzenszwalb)
- *   brush, stroke    – Radierer und Wiederherstellen mit weicher Kante
- *   searchStickers   – Sticker nach Emoji bzw. Suchwort (über die Emoji-Suche)
- *   createParams     – Angaben für „stickerCreate“
- *
- * Läuft in der Oberfläche (window.MeshStickerMask, kommt mit Auswahl bzw. Editor nach – renderer/lazy.js) und unter Node
- * (test/stickermask.test.js).
- */
-(function (root, factory) {
+"use strict";
+(function(root, factory) {
   const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (typeof module === "object" && module.exports) module.exports = api;
   else root.MeshStickerMask = api;
 })(globalThis, () => {
-  /**
-   * Modelle (beide Apache-2.0, nach ONNX konvertiert, Gewichte FP16, gerechnet in FP32 – Hinweise in desktop/README.md):
-   *  - saliency: U²-Netp (xuebinqin/U-2-Net) – das auffällige Motiv. Ganzes Bild auf 320 × 320 gestreckt (geglättet
-   *    verkleinert), RGB/255, dann (x − mean)/std, NCHW; Ausgabe „mask“ 1 × 1 × 320 × 320, schon 0…1 (Sigmoid).
-   *  - touch: MediaPipe MagicTouch – das Motiv an einem Punkt. 1 × 4 × 512 × 512: RGB/255 ohne Normierung, vierte Ebene die
-   *    Tipp-Vorlage (0, im Kreis mit Radius prior um den Tipp 1); Ausgabe „mask“ 1 × 1 × 512 × 512, Wahrscheinlichkeit.
-   */
   const MODELS = Object.freeze({
     saliency: Object.freeze({
-      file: 'models/u2netp_320_fp16w.onnx',
+      file: "models/u2netp_320_fp16w.onnx",
       size: 320,
       scale: 255,
       mean: Object.freeze([0.485, 0.456, 0.406]),
       std: Object.freeze([0.229, 0.224, 0.225]),
       prior: 0,
-      output: 0,
+      output: 0
     }),
     touch: Object.freeze({
-      file: 'models/magic_touch_512.onnx',
+      file: "models/magic_touch_512.onnx",
       size: 512,
       scale: 255,
       mean: Object.freeze([0, 0, 0]),
       std: Object.freeze([1, 1, 1]),
       prior: 5,
-      output: 0,
-    }),
+      output: 0
+    })
   });
-  /** Deckkraft wächst zwischen diesen Werten der Maske linear von 0 auf 255 (darunter bzw. darüber ganz). */
   const EDGE = Object.freeze([0.04, 0.96]);
-
-  /**
-   * „Freistellen“ ohne Tipp (wie die Referenz der App, auto_pipeline_reference.py): Maske von U²-Netp über threshold in
-   * Flächen; behalten, was mindestens minArea des Bildes und relArea der größten hat, höchstens maxParts. Je Fläche bis zu
-   * seeds Saatpunkte (nacheinander die Mitte – Maximum der Abstandstransformation, der Bildrand zählt als Hintergrund –,
-   * danach ein Kreis mit seedRadius · √Fläche gesperrt), je Punkt MagicTouch; die Maske mit der besten Überdeckung (IoU)
-   * mit der Fläche gilt. Unter minIou die Maske von U²-Netp in der um dilate Pixel vergrößerten Fläche. Alles zusammen:
-   * je Pixel das Maximum.
-   */
   const AUTO = Object.freeze({ threshold: 0.5, minArea: 0.02, relArea: 0.15, maxParts: 3, seeds: 3, seedRadius: 0.35, minIou: 0.5, dilate: 3 });
-
-  /** Fertiger Sticker: 512 × 512 mit Durchsichtigkeit, Motiv mit kleinem Rand eingepasst, höchstens 100 KiB. */
   const SIDE = 512;
   const MARGIN = 16;
   const MAX_BYTES = 100 * 1024;
-  /** Qualitäten für WebP, bis es passt (canvas.toBlob). */
   const WEBP_QUALITIES = Object.freeze([0.92, 0.85, 0.78, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2]);
-  /** Längste Seite, in der der Editor rechnet – für 512 × 512 reicht das, und Pinsel und Flächen bleiben flott. */
   const WORK_SIDE = 1024;
-  /** Ab dieser Deckkraft gehört ein Pixel zu einem Motiv (Flächen, Umriss). */
   const SOLID = 32;
-  /** Weißer Rand im fertigen Sticker (Pixel bei 512 × 512). */
   const OUTLINE = 9;
-
-  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-
-  /**
-   * Pixel (RGBA, model.size², ganzes Bild gestreckt, Durchsichtiges auf Weiß – stickereditor.js) → Eingabe des Modells
-   * (NCHW). tap {x, y} (0…1 im Bild): die Tipp-Vorlage als weitere Ebene (nur MagicTouch).
-   */
+  const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
   function inputTensor(rgba, model, tap = null) {
     const size = model.size;
     const n = size * size;
-    if (!rgba || rgba.length < n * 4) throw new Error('Pixel fehlen');
+    if (!rgba || rgba.length < n * 4) throw new Error("Pixel fehlen");
     const out = new Float32Array((model.prior ? 4 : 3) * n);
     for (let c = 0; c < 3; c++) {
       const mean = model.mean[c];
@@ -100,7 +48,6 @@
       for (let i = 0; i < n; i++) out[c * n + i] = (rgba[i * 4 + c] / model.scale - mean) / std;
     }
     if (model.prior && tap) {
-      // Gefüllter Kreis um den Tipp (Pixelmitten im Abstand ≤ prior) wie ImageDraw.ellipse in der Referenz.
       const cx = tap.x * size;
       const cy = tap.y * size;
       const r = model.prior;
@@ -112,15 +59,11 @@
     }
     return out;
   }
-
-  /** Ausgabe des Modells (eine Ebene) → Maske 0…1 (beide Modelle liefern schon Wahrscheinlichkeiten). */
   function maskOf(data) {
     const out = new Float32Array(data.length);
     for (let i = 0; i < data.length; i++) out[i] = clamp01(data[i]);
     return out;
   }
-
-  /** Maske (sw × sh) bilinear auf dw × dh (Pixelmitten wie beim Skalieren eines Bildes). */
   function resizeMask(src, sw, sh, dw, dh) {
     const out = new Float32Array(dw * dh);
     const kx = sw / dw;
@@ -142,19 +85,12 @@
     }
     return out;
   }
-
-  /** Maske 0…1 → Deckkraft 0…255: unter edge[0] durchsichtig, über edge[1] deckend, dazwischen linear. */
   function alphaOf(mask, edge = EDGE) {
     const [lo, hi] = edge;
     const out = new Uint8ClampedArray(mask.length);
     for (let i = 0; i < mask.length; i++) out[i] = Math.round(clamp01((mask[i] - lo) / (hi - lo)) * 255);
     return out;
   }
-
-  /**
-   * Zusammenhängende Flächen ab dem Wert min (8er-Nachbarschaft): labels je Pixel (0 = keine), count Flächen, sizes[label]
-   * Pixel je Fläche.
-   */
   function components(values, w, h, min = SOLID) {
     const labels = new Int32Array(w * h);
     const sizes = [0];
@@ -177,7 +113,7 @@
           if (ny < 0 || ny >= h) continue;
           for (let dx = -1; dx <= 1; dx++) {
             const nx = px + dx;
-            if ((!dx && !dy) || nx < 0 || nx >= w) continue;
+            if (!dx && !dy || nx < 0 || nx >= w) continue;
             const q = ny * w + nx;
             if (labels[q] || values[q] < min) continue;
             labels[q] = count;
@@ -189,8 +125,6 @@
     }
     return { labels, count, sizes };
   }
-
-  /** Kleinstes Rechteck um alles ab der Deckkraft min innerhalb von rect (ganze Pixel); null = nichts zu sehen. */
   function bounds(alpha, w, h, min = 8, rect = { x: 0, y: 0, w, h }) {
     let x0 = Infinity;
     let y0 = Infinity;
@@ -207,8 +141,6 @@
     }
     return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
-
-  /** Rechteck b eingepasst in side × side mit margin Rand ringsum, mittig: Maßstab und Lage. */
   function place(b, side = SIDE, margin = MARGIN) {
     const room = side - 2 * margin;
     const scale = Math.min(room / b.w, room / b.h);
@@ -216,10 +148,7 @@
     const h = b.h * scale;
     return { scale, x: (side - w) / 2, y: (side - h) / 2, w, h };
   }
-
   const FAR = 1e20;
-
-  /** Eine Zeile der Abstandstransformation (Felzenszwalb & Huttenlocher): f → d, quadrierte Abstände. */
   function edt1d(f, n, d, v, z) {
     let k = 0;
     v[0] = 0;
@@ -242,8 +171,6 @@
       d[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
     }
   }
-
-  /** Quadrierter Abstand jedes Pixels zum nächsten ab dem Wert min (0 = selbst so weit). */
   function distance2(values, w, h, min = 128) {
     const grid = new Float64Array(w * h);
     for (let i = 0; i < grid.length; i++) grid[i] = values[i] >= min ? 0 : FAR;
@@ -264,22 +191,12 @@
     }
     return grid;
   }
-
-  /**
-   * Weißer Rand um das Motiv: Deckkraft der Fläche bis radius Pixel um alles Deckende (geglättet), Motiv eingeschlossen.
-   * Im Editor darunter weiß gemalt, darüber das Motiv.
-   */
   function outline(alpha, w, h, radius = OUTLINE) {
     const d2 = distance2(alpha, w, h);
     const out = new Uint8ClampedArray(w * h);
     for (let i = 0; i < out.length; i++) out[i] = Math.round(clamp01(radius + 0.5 - Math.sqrt(d2[i])) * 255);
     return out;
   }
-
-  /**
-   * Pinsel bei (x, y) mit Radius r: erase macht durchsichtig, sonst kommt base (die Deckkraft des Originals) zurück.
-   * Weiche Kante über ein Pixel. Ändert alpha selbst; liefert, ob sich etwas geändert hat.
-   */
   function brush(alpha, base, w, h, x, y, r, erase) {
     let changed = false;
     const x0 = Math.max(0, Math.floor(x - r - 1));
@@ -302,19 +219,13 @@
     }
     return changed;
   }
-
-  /** Strich von (ax, ay) nach (bx, by): Pinsel in kleinen Abständen, damit schnelle Bewegungen keine Lücken lassen. */
   function stroke(alpha, base, w, h, ax, ay, bx, by, r, erase) {
     const len = Math.hypot(bx - ax, by - ay);
     const steps = Math.max(1, Math.ceil(len / Math.max(1, r / 3)));
     let changed = false;
-    for (let s = 1; s <= steps; s++) changed = brush(alpha, base, w, h, ax + ((bx - ax) * s) / steps, ay + ((by - ay) * s) / steps, r, erase) || changed;
+    for (let s = 1; s <= steps; s++) changed = brush(alpha, base, w, h, ax + (bx - ax) * s / steps, ay + (by - ay) * s / steps, r, erase) || changed;
     return changed;
   }
-
-  // ------------------------------------------------------------------ Freistellen ohne Tipp (AUTO)
-
-  /** Flächen der Maske p (size²) über auto.threshold, groß genug (AUTO), größte zuerst: [{mask: Uint8Array 0/1, area}]. */
   function parts(p, size, auto = AUTO) {
     const bin = new Uint8Array(size * size);
     for (let i = 0; i < bin.length; i++) bin[i] = p[i] > auto.threshold ? 1 : 0;
@@ -322,20 +233,12 @@
     if (!count) return [];
     const order = Array.from({ length: count }, (_, i) => i + 1).sort((a, b) => sizes[b] - sizes[a]);
     const min = Math.max(auto.minArea * size * size, auto.relArea * sizes[order[0]]);
-    return order
-      .filter((l) => sizes[l] >= min)
-      .slice(0, auto.maxParts)
-      .map((l) => {
-        const mask = new Uint8Array(size * size);
-        for (let i = 0; i < mask.length; i++) if (labels[i] === l) mask[i] = 1;
-        return { mask, area: sizes[l] };
-      });
+    return order.filter((l) => sizes[l] >= min).slice(0, auto.maxParts).map((l) => {
+      const mask = new Uint8Array(size * size);
+      for (let i = 0; i < mask.length; i++) if (labels[i] === l) mask[i] = 1;
+      return { mask, area: sizes[l] };
+    });
   }
-
-  /**
-   * Saatpunkte einer Fläche (mask 0/1, w × h): nacheinander der Punkt, der am weitesten vom Hintergrund liegt (der Bildrand
-   * zählt als Hintergrund); danach ein Kreis mit radius · √Fläche gesperrt. [{x, y}] als Anteile 0…1 (Pixelmitte).
-   */
   function seedPoints(mask, w, h, count = AUTO.seeds, radius = AUTO.seedRadius) {
     const pw = w + 2;
     const ph = h + 2;
@@ -370,8 +273,6 @@
     }
     return out;
   }
-
-  /** Überdeckung (Schnitt durch Vereinigung) zweier Masken 0/1 gleicher Größe. */
   function iou(a, b) {
     let both = 0;
     let any = 0;
@@ -381,8 +282,6 @@
     }
     return both / Math.max(any, 1);
   }
-
-  /** Maske 0/1 um times Pixel wachsen lassen (Kreuz – wie binary_dilation mit Standardstruktur). */
   function dilate(mask, w, h, times = AUTO.dilate) {
     let cur = mask;
     for (let k = 0; k < times; k++) {
@@ -391,19 +290,13 @@
         for (let x = 0; x < w; x++) {
           const i = y * w + x;
           if (cur[i]) continue;
-          if ((x > 0 && cur[i - 1]) || (x < w - 1 && cur[i + 1]) || (y > 0 && cur[i - w]) || (y < h - 1 && cur[i + w])) next[i] = 1;
+          if (x > 0 && cur[i - 1] || x < w - 1 && cur[i + 1] || y > 0 && cur[i - w] || y < h - 1 && cur[i + w]) next[i] = 1;
         }
       }
       cur = next;
     }
     return cur;
   }
-
-  /**
-   * „Freistellen“: p = Maske von U²-Netp (saliency.size²); touch(seed) → Promise der Maske von MagicTouch (touch.size²) an
-   * einem Saatpunkt – null, wenn MagicTouch nicht da ist (dann nur U²-Netp in den Flächen). Liefert {mask, size, parts}:
-   * die Maske 0…1 (size²) und je Fläche, was sie bestimmt hat ({seed, iou, used: 'touch' | 'saliency'}).
-   */
   async function autoMask(p, touch, auto = AUTO) {
     const S = MODELS.saliency.size;
     const T = MODELS.touch.size;
@@ -429,51 +322,36 @@
           }
         }
       }
-      let used = 'touch';
+      let used = "touch";
       if (!best || bestIou < auto.minIou) {
         const grown = dilate(part.mask, S, S, auto.dilate);
         const limited = new Float32Array(S * S);
         for (let i = 0; i < limited.length; i++) limited[i] = grown[i] ? p[i] : 0;
         best = resizeMask(limited, S, S, T, T);
-        used = 'saliency';
+        used = "saliency";
       }
       for (let i = 0; i < acc.length; i++) if (best[i] > acc[i]) acc[i] = best[i];
       report.push({ seed: bestSeed, iou: Math.max(0, bestIou), used });
     }
     return { mask: acc, size: T, parts: report };
   }
-
-  // ------------------------------------------------------------------ Suche
-
-  /** Emoji ohne Varianten-Wähler und Hautfarbe – „❤️“ findet „❤“, „👍🏽“ findet „👍“. */
   function bareEmoji(s) {
-    return String(s || '').replace(/[︎️]|\uD83C[\uDFFB-\uDFFF]/g, '');
+    return String(s || "").replace(/[︎️]|\uD83C[\uDFFB-\uDFFF]/g, "");
   }
-
   const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-
-  /** Steht im Suchwort ein Emoji? Dann wird danach gesucht, sonst nach Wörtern (emojiSearch). */
   function hasEmoji(s) {
-    return EMOJI_RE.test(String(s || ''));
+    return EMOJI_RE.test(String(s || ""));
   }
-
-  /**
-   * Sticker zu einer Suche, ohne doppelte: query mit Emoji – Sticker mit diesem Emoji; sonst Wörter über emojiSearch(query)
-   * → passende Emojis (meist Treffer der Emoji-Suche, das Beste zuerst). lists: Listen von Stickern {id, emoji} in der
-   * Reihenfolge, in der sie zählen (Zuletzt, Favoriten, Pakete).
-   */
   function searchStickers(lists, query, emojiSearch = () => []) {
-    const q = String(query || '').trim();
+    const q = String(query || "").trim();
     if (!q) return [];
-    const wanted = hasEmoji(q)
-      ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(q)].map((x) => bareEmoji(x.segment)).filter((x) => hasEmoji(x))
-      : emojiSearch(q).map(bareEmoji).filter(Boolean);
+    const wanted = hasEmoji(q) ? [...new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(q)].map((x) => bareEmoji(x.segment)).filter((x) => hasEmoji(x)) : emojiSearch(q).map(bareEmoji).filter(Boolean);
     if (!wanted.length) return [];
     const rank = (s) => {
       const own = bareEmoji(s.emoji);
       return own ? wanted.findIndex((e) => own.includes(e)) : -1;
     };
-    const seen = new Set();
+    const seen = /* @__PURE__ */ new Set();
     const hits = [];
     for (const list of lists) {
       for (const s of list || []) {
@@ -486,13 +364,8 @@
     }
     return hits.sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.s);
   }
-
-  /**
-   * Am Computer erstellter Sticker → Angaben für „stickerCreate“: nur Gesetztes, Texte gekürzt. Ohne pack/newPack und ohne fav
-   * legt das Handy ihn in die Favoriten; send = gleich in diesen Chat senden (replyTo und thread – Stufe 36 – nur dann).
-   */
   function createParams({ upload, size, name, emoji, pack, newPack, fav, send, replyTo, thread } = {}) {
-    const p = { upload: String(upload), ...(Number(size) > 0 ? { size: Number(size) } : {}), name: String(name || 'sticker.webp').slice(0, 200) };
+    const p = { upload: String(upload), ...Number(size) > 0 ? { size: Number(size) } : {}, name: String(name || "sticker.webp").slice(0, 200) };
     if (emoji) p.emoji = String(emoji).slice(0, 32);
     if (pack) p.pack = String(pack);
     else if (newPack && String(newPack).trim()) p.newPack = String(newPack).trim().slice(0, 64);
@@ -504,12 +377,9 @@
     }
     return p;
   }
-
-  /** Gzip (etwa Telegram-Sticker, .tgs) – Lottie dann erst entpacken. */
   function isGzip(bytes) {
-    return !!bytes && bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+    return !!bytes && bytes.length > 2 && bytes[0] === 31 && bytes[1] === 139;
   }
-
   return Object.freeze({
     MODELS,
     AUTO,
@@ -541,7 +411,7 @@
     hasEmoji,
     searchStickers,
     createParams,
-    isGzip,
+    isGzip
   });
 });
 

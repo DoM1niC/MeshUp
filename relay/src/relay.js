@@ -42,7 +42,8 @@
  *   Node → Gerät: {t:"woken", ref, status, retryAfter?}
  *
  *   Postfach (nur wenn features "mbox" enthält, siehe mailbox.js): Umschläge für gerade nicht erreichbare Empfänger
- *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put.
+ *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put; mit Fähigkeit `fan` (mbox.fan) auch
+ *   Sammel-Ablagen (mbox-fan: ein Blob, viele Postfächer).
  *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
@@ -57,14 +58,17 @@ const { EventEmitter } = require('node:events');
 const { HandshakeState, EMPTY } = require('./noise');
 const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
 const { WsServer } = require('./ws');
-const { Mailboxes } = require('./mailbox');
+const { Mailboxes, MAX_FAN_MESSAGE } = require('./mailbox');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
 const PROLOGUE = Buffer.from('MeshUp-relay/1');
 const CHUNK = 60000;
-// Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum.
-const MAX_MESSAGE = 1280 * 1024;
+// Postfach: ein Umschlag bis 768 KiB als Base64 (1 MiB) samt JSON drumherum; eine Sammel-Ablage (Blob samt Einträgen) bis 2 MiB.
+const MAX_MESSAGE = Math.max(1280 * 1024, MAX_FAN_MESSAGE);
+// Stücke je Nachricht: Alle Absender teilen zu 60000 Byte (gut 35 Stücke). Ohne Grenze hielte der Node beliebig viele leere
+// oder winzige Stücke einer nie beendeten Nachricht im Speicher – die Größe allein zählt die nicht.
+const MAX_PARTS = 1024;
 const HANDSHAKE_TIMEOUT_MS = 10000;
 const IDLE_TIMEOUT_MS = 90000;
 const PING_INTERVAL_MS = 30000;
@@ -75,6 +79,8 @@ const TOKEN_TTL_MS = 20000;
 const UNAVAILABLE_MIN_MS = 150;
 const UNAVAILABLE_JITTER_MS = 350;
 const DATA_IDLE_TIMEOUT_MS = 180000;
+// ref einer Tunnelanfrage: geht an den Anfragenden zurück und liegt bis dahin beim Token – nur Zahl oder kurzer Text.
+const MAX_REF_LENGTH = 64;
 const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
 const DEFAULT_LIMITS = {
@@ -90,6 +96,12 @@ const DEFAULT_LIMITS = {
   connectsPerMinute: 120,
   // Offene Tunnel-Token (angefragt, Datenverbindungen noch nicht beide da) je Adresse (IPv6: /64) der Anfragenden.
   pendingPerIp: 64,
+  // Protokollkennung und Anmeldung (bzw. Token einer Datenverbindung) müssen in dieser Zeit da sein – eine feste Frist,
+  // kein Leerlauf-Limit: Wer alle paar Sekunden ein Byte schickt, hielte die Verbindung sonst beliebig lange offen.
+  handshakeTimeoutMs: HANDSHAKE_TIMEOUT_MS,
+  // So viel darf auf einer Steuerverbindung höchstens ungesendet liegen (eine Abholung aus dem Postfach sind gut 2 MiB).
+  // Wer mehr auflaufen lässt, liest nicht – die Verbindung wird getrennt, statt dass der Node unbegrenzt puffert.
+  maxBacklog: 8 * 1024 * 1024,
   // Verzeichnis
   dirRequestsPerMinute: 20, // je Verbindung, alle Verzeichnis-Anfragen zusammen
   dirLookupIds: 1000, // höchstens so viele Kennungen je Anfrage
@@ -228,6 +240,12 @@ class Client {
       if (onFlushed) process.nextTick(onFlushed);
       return;
     }
+    // Liest die Gegenseite nicht (schickt aber weiter Anfragen), staut sich nichts unbegrenzt bei uns auf.
+    if (this.socket.writableLength > this.relay.limits.maxBacklog) {
+      this.socket.destroy();
+      if (onFlushed) process.nextTick(onFlushed);
+      return;
+    }
     try {
       const bytes = Buffer.from(JSON.stringify(message));
       let offset = 0;
@@ -256,6 +274,7 @@ class Client {
         if (plain.length === 0) throw new Error('Leeres Stück');
         size += plain.length - 1;
         if (size > MAX_MESSAGE) throw new Error('Nachricht zu groß');
+        if (parts.length >= MAX_PARTS) throw new Error('Nachricht in zu vielen Stücken');
         parts.push(plain.subarray(1));
         if (plain[0] & 1) break;
       }
@@ -414,6 +433,8 @@ class Relay extends EventEmitter {
         resolve();
       });
     });
+    // Fehler beim Annehmen (etwa keine freien Dateinummern mehr) beenden sonst den ganzen Prozess.
+    server.on('error', (e) => this.log(`Fehler am Listener: ${e.code || e.message}`));
     this.servers.push(server);
     return server.address().port;
   }
@@ -458,9 +479,13 @@ class Relay extends EventEmitter {
     socket.setTimeout(HANDSHAKE_TIMEOUT_MS);
     socket.once('timeout', () => socket.destroy());
     socket.on('error', () => {});
+    // Feste Frist bis zur Anmeldung bzw. zum Token – das Leerlauf-Limit oben beginnt mit jedem Byte neu.
+    const deadline = setTimeout(() => socket.destroy(), this.limits.handshakeTimeoutMs);
+    deadline.unref?.();
+    socket.once('close', () => clearTimeout(deadline));
     const reader = new Reader(socket);
     const magic = await reader.read(5);
-    if (magic.equals(MAGIC_DATA)) return this.acceptData(socket, reader);
+    if (magic.equals(MAGIC_DATA)) return this.acceptData(socket, reader, deadline);
     if (!magic.equals(MAGIC_CONTROL)) throw new Error('Unbekanntes Protokoll');
     if (this.clients.size >= this.limits.maxClients) throw new Error('Node voll');
 
@@ -470,6 +495,7 @@ class Relay extends EventEmitter {
     hs.readMessage(await reader.readFrame());
     const key = hs.remoteStaticKey.toString('hex');
     socket.removeAllListeners('timeout');
+    clearTimeout(deadline);
 
     const client = new Client(this, socket, reader, hs.split(), key, browser);
     // Ein Gerät, eine Steuerverbindung: eine ältere wird ersetzt.
@@ -539,7 +565,8 @@ class Relay extends EventEmitter {
         break;
       }
       case 'connect': {
-        const ref = m.ref;
+        // Nur Zahl oder kurzer Text (die Apps zählen hoch): ref liegt bis zu 20 s beim Token und geht ein- bis zweimal zurück.
+        const ref = typeof m.ref === 'number' || (typeof m.ref === 'string' && m.ref.length <= MAX_REF_LENGTH) ? m.ref : undefined;
         const askedAt = Date.now();
         const target = typeof m.key === 'string' ? this.clients.get(m.key) : null;
         if (
@@ -595,6 +622,7 @@ class Relay extends EventEmitter {
       case 'mbox-fetch':
       case 'mbox-ack':
       case 'mbox-put':
+      case 'mbox-fan':
         // Inhalte, Kennungen und Absender protokolliert das Postfach nicht.
         if (this.mailbox) this.mailbox.handle(client, m);
         break;
@@ -720,11 +748,12 @@ class Relay extends EventEmitter {
     }
   }
 
-  async acceptData(socket, reader) {
+  async acceptData(socket, reader, deadline = null) {
     const token = (await reader.read(16)).toString('hex');
     const p = this.pending.get(token);
     if (!p || p.expires < Date.now() || p.sockets.length >= 2) throw new Error('Unbekanntes Token');
     socket.removeAllListeners('timeout');
+    clearTimeout(deadline);
     const rest = reader.detach(socket);
     p.sockets.push({ socket, rest });
     if (p.gated && !p.accepted) {
@@ -736,6 +765,13 @@ class Relay extends EventEmitter {
     if (p.sockets.length < 2) return;
     this.dropPending(token);
     const [x, y] = p.sockets;
+    // Die erste Datenverbindung ist inzwischen weg (etwa ein Browser, der die Seite schloss): Die zweite hinge sonst ohne
+    // Gegenüber bis zum Leerlauf-Limit, und der Tunnel zählte so lange mit.
+    if (x.socket.destroyed || y.socket.destroyed) {
+      x.socket.destroy();
+      y.socket.destroy();
+      return;
+    }
     this.pipe(x, y, p.a, p.b);
   }
 

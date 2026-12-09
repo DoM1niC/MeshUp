@@ -120,6 +120,8 @@ import java.text.Normalizer
 @Composable
 fun ShareContactsScreen(conversationId: String, thread: String? = null) {
     val context = LocalContext.current
+    // Texte über LocalResources: folgt Änderungen der Konfiguration (Sprache), anders als context.getString.
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val activity = LocalActivity.current
     val nav = LocalNavigator.current
     val container = LocalContainer.current
@@ -177,12 +179,12 @@ fun ShareContactsScreen(conversationId: String, thread: String? = null) {
             onSend = { chosen ->
                 val prepared = Cards.prepareContacts(chosen)
                 if (prepared == null) {
-                    Toast.makeText(context, context.getString(R.string.card_too_large), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, resources.getString(R.string.card_too_large), Toast.LENGTH_LONG).show()
                 } else {
                     // Im App-Bereich: Das Senden läuft weiter, auch wenn der Bildschirm schon zu ist.
                     container.appScope.launch {
                         val id = container.repository.sendCard(conversationId, prepared, thread = thread)
-                        if (id == null) withContext(Dispatchers.Main) { Toast.makeText(context, context.getString(R.string.card_send_failed), Toast.LENGTH_SHORT).show() }
+                        if (id == null) withContext(Dispatchers.Main) { Toast.makeText(context, resources.getString(R.string.card_send_failed), Toast.LENGTH_SHORT).show() }
                     }
                     nav.back()
                 }
@@ -237,7 +239,7 @@ fun ShareContactsScreen(conversationId: String, thread: String? = null) {
                 onButton = ::ask,
                 modifier = Modifier.padding(padding),
             ) {
-                OutlinedButton(onClick = { runCatching { picker.launch(Unit) }.onFailure { Toast.makeText(context, context.getString(R.string.card_no_app), Toast.LENGTH_SHORT).show() } }) {
+                OutlinedButton(onClick = { runCatching { picker.launch(Unit) }.onFailure { Toast.makeText(context, resources.getString(R.string.card_no_app), Toast.LENGTH_SHORT).show() } }) {
                     Text(stringResource(R.string.card_contacts_system_picker))
                 }
                 Text(

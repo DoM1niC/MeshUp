@@ -46,7 +46,7 @@ object CutoutModels {
         val dir = dir(context).apply { mkdirs() }
         val target = File(dir, MAGIC_TOUCH_FILE)
         val tmp = File(dir, "$MAGIC_TOUCH_FILE.part")
-        val connection = URL(MAGIC_TOUCH_URL).openConnection() as HttpURLConnection
+        val connection = eu.threedns.meshup.net.NetProxy.open(URL(MAGIC_TOUCH_URL)) as HttpURLConnection
         try {
             connection.connectTimeout = CONNECT_TIMEOUT_MS
             connection.readTimeout = READ_TIMEOUT_MS

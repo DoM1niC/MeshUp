@@ -101,11 +101,14 @@ class Session {
 class Peers extends EventEmitter {
   /**
    * @param {{identity, hello: () => object, nodes?: string[], listen?: string|null, shouldConnect: (key: string) => boolean,
-   *          watchKeys: () => string[], log?: Function, dial?: Function}} o
+   *          watchKeys: () => string[], log?: Function, dial?: ((host: string, port: number) => Promise<import('node:net').Socket>)|null}} o
    *   hello: eigenes Hello (Name, relay: false, features); shouldConnect: Tunnel zu diesem Gerät anfragen?
+   *   dial: Verbindung zum Node selbst aufbauen (über einen Proxy, proxy.js) – für die Steuer- und alle Datenverbindungen;
+   *   ohne: direkt per TCP. LAN-Verbindungen (listen) sind immer direkt.
    */
-  constructor({ identity, hello, nodes = [], listen = null, shouldConnect, watchKeys, log = () => {} }) {
+  constructor({ identity, hello, nodes = [], listen = null, shouldConnect, watchKeys, log = () => {}, dial = null }) {
     super();
+    this.dial = dial;
     this.identity = identity;
     this.myKey = identity.publicKey.toString('hex');
     this.hello = hello;
@@ -133,6 +136,9 @@ class Peers extends EventEmitter {
         this.server.once('error', reject);
         this.server.listen({ host, port }, () => {
           this.server.off('error', reject);
+          // Fehler im Betrieb (etwa keine Dateideskriptoren mehr beim Annehmen): melden – ohne Listener beendete ein
+          // 'error' des Servers den Prozess.
+          this.server.on('error', (err) => this.log(`LAN-Server: ${err.message}`));
           resolve();
         });
       });
@@ -159,7 +165,7 @@ class Peers extends EventEmitter {
     while (!this.stopped) {
       let client;
       try {
-        client = await RelayClient.connect({ host, port, identity: this.identity });
+        client = await RelayClient.connect({ host, port, identity: this.identity, dial: this.dial ? () => this.dial(host, port) : null });
       } catch (err) {
         this.log(`Mesh-Node ${node} nicht erreichbar: ${err.message}`);
         await new Promise((r) => setTimeout(r, backoff).unref?.());

@@ -1,6 +1,7 @@
 'use strict';
 /* global floatTop, api, S, CL, ICONS, h, icon, t, toast, errorText, closeFloating, placeNear, canUse, lockTitle, dialog, openChat, closeChat,
-   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread */
+   openPanel, blockDialog, renderChatList, renderMessages, updateConversationHead, MeshPhoneCompat, MeshChatMenu, MeshThreads, closeThread,
+   netBlockDialog, openAddToListMenu, addChatListIcons */
 
 /*
  * Menü zu einem Chat in der Chatliste – wie bei WhatsApp am Computer: Rechtsklick auf die Zeile (an der Maus), der Pfeil
@@ -9,11 +10,14 @@
  * Chat, Netz-Info):
  *
  *  - überall: Info, anheften, Favorit, Chat leeren und löschen; außer bei Broadcast-Listen (dort kommt nichts herein)
- *    auch stumm und als gelesen bzw. ungelesen markieren,
+ *    auch stumm und als gelesen bzw. ungelesen markieren; ab Stufe 44 archivieren bzw. aus dem Archiv holen (in MeshUp, wie
+ *    in der App – danach „Chat archiviert“ mit „Rückgängig“),
  *  - Einzelchats: Kontakt blockieren; aktive Gruppen: verlassen – Löschen verlässt sie wie in der App mit,
  *  - Netz-Chats (Plakette „über …“): nur, was über die Bridge geht – stumm, anheften, ungelesen und archivieren gehen ins
- *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Blockieren und
- *    Verlassen kann die App dort nicht.
+ *    Netz (archiviert ist der Chat nur dort, MeshUp zeigt ihn weiter), leeren und löschen nur in MeshUp; Verlassen kann die
+ *    App dort nicht. Netz-Einzelchats lassen sich ab Stufe 42 im Netz blockieren bzw. freigeben, wo die Bridge es anbietet
+ *    (netCaps.block; Freigeben nicht mit netCaps.noUnblock – netblock.js),
+ *  - ab Stufe 45 bei jeder Art Chat „Zu Liste hinzufügen“ (eigene Listen, chatlists.js): die Listen mit Häkchen und „Neue Liste“.
  *
  * Was eine neuere App auf dem Handy braucht (Stufe 14: ungelesen, archivieren), steht ausgegraut mit Hinweis da; „Als
  * gelesen markieren“ geht auf älteren Handys über „read“. Nach einer Aktion wird nur die Zeile auf den neuen Stand
@@ -37,14 +41,17 @@
   /**
    * Einträge für Chat c (wie aus der Chatliste vom Handy), in dieser Reihenfolge – je {id, label (Schlüssel in i18n.js),
    * params, icon, feature (nötige Funktion der App auf dem Handy, phonecompat.js; null = jede), danger, confirm (mit
-   * Rückfrage), sep (Trennlinie davor)}.
+   * Rückfrage), sep (Trennlinie davor)}. archive: Das Handy kann Chats archivieren (Stufe 44) – sonst fehlt der Eintrag.
+   * lists: Das Handy kennt eigene Listen (Stufe 45) – dann „Zu Liste hinzufügen“ nach dem Favoriten.
    */
-  function entries(c) {
+  function entries(c, { archive = false, lists = false } = {}) {
     const kind = kindOf(c);
     const net = kind === 'netDirect' || kind === 'netGroup';
     const out = [];
     const add = (id, label, iconName, feature, extra = {}) => out.push({ id, label, params: null, icon: iconName, feature, danger: false, confirm: false, sep: false, ...extra });
     add('info', INFO[kind], 'info', 'manage');
+    // Stufe 44: in MeshUp archivieren wie in der App (auch Netz-Chats – unabhängig vom Archiv im Netz darunter).
+    if (archive) add(c.archived ? 'unarchiveChat' : 'archiveChat', c.archived ? 'cm_unarchive' : 'cm_archive', c.archived ? 'unarchive' : 'archive', 'archive');
     // Archiv gibt es nur im anderen Netz (MeshUp zeigt den Chat trotzdem in der Liste).
     if (net) add(c.netArchived ? 'unarchive' : 'archive', c.netArchived ? 'cm_net_unarchive' : 'cm_net_archive', c.netArchived ? 'unarchive' : 'archive', 'netArchive', { params: { name: c.netLabel || c.network } });
     if (kind !== 'broadcast') add(c.muted ? 'unmute' : 'mute', c.muted ? 'cm_unmute' : 'cm_mute', c.muted ? 'volume' : 'muted', 'manage');
@@ -54,10 +61,16 @@
       else add('unread', 'cm_mark_unread', 'markUnread', 'markUnread');
     }
     add(c.favorite ? 'unfavorite' : 'favorite', c.favorite ? 'remove_favorite' : 'add_favorite', c.favorite ? 'star' : 'starOutline', 'manage');
+    if (lists) add('addToList', 'list_add_to', 'listAdd', 'chatLists');
     // Gefährliches unten, abgesetzt.
     const first = out.length;
     const danger = { danger: true, confirm: true };
     if (kind === 'direct' && c.peerKey) add(c.blocked ? 'unblock' : 'block', c.blocked ? 'cm_unblock' : 'cm_block', 'block', 'contacts', { confirm: true, danger: !c.blocked });
+    // Netz-Einzelchat (Stufe 42): im Netz blockieren bzw. freigeben – nur, wo die Bridge es anbietet.
+    const caps = c.netCaps && typeof c.netCaps === 'object' ? c.netCaps : {};
+    if (kind === 'netDirect' && caps.block === true && (!c.netBlocked || caps.noUnblock !== true)) {
+      add(c.netBlocked ? 'netUnblock' : 'netBlock', c.netBlocked ? 'cm_unblock' : 'cm_block', 'block', 'netBlock', { confirm: true, danger: !c.netBlocked });
+    }
     if (kind === 'group' && c.active) add('leave', 'leave_group', 'exit', 'groups', danger);
     add('clear', 'clear_chat', 'clear', 'manage', danger);
     let del = 'delete_chat';
@@ -160,9 +173,12 @@ function openChatListMenu(id, { anchor = null, point = null, keyboard = false, t
   const c = S.chats.find((x) => x.id === id);
   if (!c) return;
   addChatMenuIcons();
+  addChatListIcons();
   const connected = !!S.app?.connected;
   const items = [];
-  for (const en of MeshChatMenu.entries(c)) {
+  const level = S.app?.phoneApi ?? 0;
+  const options = { archive: canUse('archive') && level >= MeshPhoneCompat.FEATURE_LEVEL.archive, lists: canUse('chatLists') && level >= MeshPhoneCompat.FEATURE_LEVEL.chatLists };
+  for (const en of MeshChatMenu.entries(c, options)) {
     if (en.sep) items.push(h('div', { class: 'menu-sep', role: 'separator' }));
     items.push(chatMenuItem(c, en, connected));
   }
@@ -207,9 +223,11 @@ function chatMenuItem(c, en, connected) {
       'data-action': en.id,
       disabled: !connected || locked,
       title,
-      onclick: () => {
+      onclick: (e) => {
+        // „Zu Liste hinzufügen“ öffnet an derselben Stelle ein zweites Menü.
+        const r = e.currentTarget.closest('.menu')?.getBoundingClientRect();
         closeFloating();
-        runChatAction(c.id, en);
+        runChatAction(c.id, en, r ? { x: r.left, y: r.top } : null);
       },
     },
     icon(en.icon),
@@ -257,6 +275,21 @@ function patchChat(id, fields, { resort = false } = {}) {
   if (S.open === id) updateConversationHead();
 }
 
+/**
+ * Archivieren bzw. aus dem Archiv holen (Stufe 44, „chatSet“ mit archived) – danach wie die Snackbar der App „Chat archiviert“
+ * mit „Rückgängig“ (undo: false beim Rückgängigmachen selbst). Die Zeile wandert gleich (patchChat), der Stand vom Handy folgt.
+ */
+function setChatArchived(id, archived, { undo = true } = {}) {
+  return api.rpc('chatSet', { chat: id, archived }).then(
+    () => {
+      patchChat(id, { archived });
+      if (!undo) return;
+      toast(t(archived ? 'archived_done' : 'unarchived_done'), { action: { label: t('undo'), run: () => setChatArchived(id, !archived, { undo: false }) } });
+    },
+    (e) => toast(errorText(e)),
+  );
+}
+
 /** Chat weg (gelöscht): Ist er offen, schließt das Gespräch und die leere Ansicht erscheint; die Zeile geht. */
 function chatRemoved(id) {
   if (S.open === id) closeChat();
@@ -268,7 +301,7 @@ function chatRemoved(id) {
 }
 
 /** Was ein Eintrag tut – über dieselben Anfragen wie das ⋮-Menü im Chat bzw. (Stufe 14) chatUnread und netArchive. */
-function runChatAction(id, en) {
+function runChatAction(id, en, at = null) {
   const c = S.chats.find((x) => x.id === id);
   if (!c) return;
   const name = c.netLabel || c.network;
@@ -304,6 +337,12 @@ function runChatAction(id, en) {
       const archived = en.id === 'archive';
       return rpc('netArchive', { archived }, () => patchChat(id, { netArchived: archived }));
     }
+    case 'archiveChat':
+    case 'unarchiveChat':
+      return setChatArchived(id, en.id === 'archiveChat');
+    case 'addToList':
+      // Stufe 45 (chatlists.js): die Listen mit Häkchen, dazu „Neue Liste“.
+      return openAddToListMenu(id, at);
     case 'read':
       // Die Benachrichtigung zum Chat ist damit erledigt.
       S.notifier.opened(id);
@@ -319,6 +358,10 @@ function runChatAction(id, en) {
     case 'block':
     case 'unblock':
       return blockDialog(c, () => patchChat(id, { blocked: en.id === 'block' }));
+    case 'netBlock':
+    case 'netUnblock':
+      // Stufe 42 (netblock.js): mit Rückfrage, in Netzen mit blockSpam „Auch melden“; den Stand trägt es selbst nach.
+      return netBlockDialog(c);
     case 'leave':
       return confirm(t('leave_group_title', { name: c.title }), t('leave_group_text'), t('leave_group'), () => rpc('group', { action: 'leave' }, () => patchChat(id, { active: false })));
     case 'clear':

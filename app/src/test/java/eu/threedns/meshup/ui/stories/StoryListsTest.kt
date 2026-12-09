@@ -103,4 +103,38 @@ class StoryListsTest {
         val muted = StoryLists.rings(all, visible, muted = setOf(ben, carl), now = now)
         assertEquals(setOf(anna, dora), muted.keys)
     }
+
+    @Test
+    fun neighboursInTheList() {
+        val keys = listOf("a", "b", "c", "d")
+        assertEquals(listOf("a", "b"), StoryLists.queueBefore(keys, "c"))
+        assertEquals(listOf("d"), StoryLists.queueAfter(keys, "c"))
+        assertEquals(emptyList<String>(), StoryLists.queueBefore(keys, "a"))
+        assertEquals(emptyList<String>(), StoryLists.queueAfter(keys, "d"))
+        assertEquals("nicht in der Liste", emptyList<String>(), StoryLists.queueBefore(keys, "x"))
+        assertEquals(emptyList<String>(), StoryLists.queueAfter(keys, "x"))
+    }
+
+    @Test
+    fun backToThePreviousAuthorAndForwardAgain() {
+        // Geöffnet bei „c“ (davor „a“, „b“, danach „d“).
+        val start = StoryAuthors("c", past = listOf("a", "b"), next = listOf("d"))
+        val back = start.backward { true }!!
+        assertEquals(StoryAuthors("b", listOf("a"), listOf("c", "d")), back)
+        // Und wieder vor: „c“ kommt zurück, die Reihenfolge bleibt.
+        assertEquals(start, back.forward())
+        // Weiter von „c“: „b“ wandert nach hinten in die Vergangenheit.
+        assertEquals(StoryAuthors("d", listOf("a", "b", "c"), emptyList()), start.forward())
+        assertEquals(null, StoryAuthors("d", listOf("a"), emptyList()).forward())
+    }
+
+    @Test
+    fun backSkipsAuthorsWithoutStories() {
+        val start = StoryAuthors("c", past = listOf("a", "b"), next = emptyList())
+        // „b“ hat inzwischen keine Status mehr: zurück zu „a“, „b“ fällt weg.
+        assertEquals(StoryAuthors("a", emptyList(), listOf("c")), start.backward { it != "b" })
+        // Niemand davor: null (der erste Status beginnt von vorn).
+        assertEquals(null, start.backward { false })
+        assertEquals(null, StoryAuthors("a", emptyList(), listOf("b")).backward { true })
+    }
 }

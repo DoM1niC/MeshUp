@@ -55,7 +55,9 @@ object Mentions {
         if (mentions.isEmpty() || text.isNullOrEmpty()) return emptyList()
         val out = ArrayList<Mention>()
         for (m in mentions.sortedBy { it.start }) {
-            if (m.id.isEmpty() || m.id.length > MAX_ID || m.start < 0 || m.length < 2 || m.end > text.length || text[m.start] != '@') continue
+            if (m.id.isEmpty() || m.id.length > MAX_ID || m.start < 0 || m.length < 2) continue
+            // Ohne Addition: start und length kommen aus dem Netz, „start + length“ könnte überlaufen.
+            if (m.start >= text.length || m.length > text.length - m.start || text[m.start] != '@') continue
             if (out.isNotEmpty() && m.start < out.last().end) continue
             out += m
             if (out.size >= max) break
@@ -220,7 +222,8 @@ object Mentions {
         val shown = ArrayList<Mention>(mentions.size)
         var pos = 0
         for (m in mentions.sortedBy { it.start }) {
-            if (m.start < pos || m.end > text.length) continue
+            // Auch ungeprüfte Bereiche (leer, rückwärts, übergelaufen) dürfen hier nichts werfen.
+            if (m.start < pos || m.length <= 0 || m.start >= text.length || m.length > text.length - m.start) continue
             out.append(text, pos, m.start)
             val name = nameOf(m.id)?.let(::label)?.takeIf { n -> n.none { it == '\n' || it in TextFormat.MARK_CHARS } }
             val piece = name?.let { "@$it" } ?: text.substring(m.start, m.end)

@@ -13,7 +13,8 @@ import eu.threedns.meshup.MeshUpApp
  */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val updater = (context.applicationContext as MeshUpApp).container.updater
+        // Ohne Container (eigene Identität unlesbar, MeshUpApp.identityProblem): nichts tun statt abstürzen.
+        val updater = (context.applicationContext as MeshUpApp).takeIf { it.ready }?.container?.updater ?: return
         when (intent.action) {
             ACTION_INSTALL_STATUS -> updater.onInstallStatus(
                 intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE),

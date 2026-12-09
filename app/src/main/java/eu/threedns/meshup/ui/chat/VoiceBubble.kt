@@ -19,7 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
@@ -42,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,7 +68,7 @@ private const val VoiceWidthShare = 0.7f
 private val VoiceMinWidth = 220.dp
 private val VoiceMaxWidth = 360.dp
 
-private val PlaySize = 42.dp
+private val PlaySize = 44.dp
 
 /**
  * Abstand vom Abspielknopf zum Rand der Blase (deren 3 dp Innenabstand plus [PlayEdge]) und zur Wellenform – gleich
@@ -143,12 +143,20 @@ internal fun VoiceContent(
         else -> null
     }
 
+    val time = when {
+        pending && downloading -> transferText(file, transfer)
+        pending && file != null && !file.complete -> Format.duration(m.mediaDuration) + " · " +
+            stringResource(R.string.voicefile_tap_to_load, Format.bytes(file.size))
+        mine != null && mine.started -> Format.duration(mine.second * 1000)
+        else -> Format.duration(m.mediaDuration)
+    }
+    // Eine Zeile (M3 Expressive): Knopf, Wellenform, rechts Dauer mit Mikrofon (abgespielt?) bzw. beim Abspielen das Tempo.
     Column(
         Modifier
             // Mindestens die Wunschbreite; ist die Blase breiter (langer Absendername), füllt sie aus.
             .widthIn(min = width)
             .fillMaxWidth()
-            .padding(start = PlayEdge, end = PlayEdge, top = 4.dp),
+            .padding(start = PlayEdge, end = PlayEdge, top = 6.dp, bottom = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -164,7 +172,7 @@ internal fun VoiceContent(
                     CircularWavyProgressIndicator(color = accent, modifier = Modifier.size(34.dp))
                 }
                 else -> PlayButton(
-                    icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    playing = playing,
                     description = stringResource(if (playing) R.string.chat_pause else R.string.chat_play),
                     container = accent,
                     tint = onAccent,
@@ -186,50 +194,41 @@ internal fun VoiceContent(
                     .weight(1f)
                     .height(30.dp),
             )
-            // Tempo-Pille rechts neben der Wellenform, nur während der Wiedergabe; die Wellenform rückt dafür zusammen.
+            Spacer(Modifier.width(8.dp))
+            // Tempo-Pille nur während der Wiedergabe; die Wellenform rückt dafür zusammen.
             AnimatedVisibility(
                 visible = playing,
                 enter = expandHorizontally(expandFrom = Alignment.Start) + fadeIn(),
                 exit = shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut(),
             ) {
                 Row {
-                    Spacer(Modifier.width(8.dp))
                     SpeedPill(speed, accent, actions.onSpeed)
+                    Spacer(Modifier.width(8.dp))
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (m.radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic,
+                        state,
+                        tint = badge,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(time, fontSize = 12.sp, color = meta, maxLines = 1)
+                }
+                if (m.radio || mine?.earpiece == true) {
+                    Text(
+                        stringResource(if (m.radio) R.string.radio_badge else R.string.chat_earpiece),
+                        fontSize = 11.sp,
+                        color = meta,
+                        maxLines = 1,
+                    )
                 }
             }
         }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = PlaySize + PlayGap, top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val time = when {
-                pending && downloading -> transferText(file, transfer)
-                pending && file != null && !file.complete -> Format.duration(m.mediaDuration) + " · " +
-                    stringResource(R.string.voicefile_tap_to_load, Format.bytes(file.size))
-                mine != null && mine.started -> Format.duration(mine.second * 1000)
-                else -> Format.duration(m.mediaDuration)
-            }
-            Icon(
-                if (m.radio) Icons.Outlined.SettingsInputAntenna else Icons.Filled.Mic,
-                state,
-                tint = badge,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                if (m.radio) time + " · " + stringResource(R.string.radio_badge) else time,
-                fontSize = 11.sp,
-                color = meta,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            if (mine?.earpiece == true) {
-                Text(stringResource(R.string.chat_earpiece), fontSize = 11.sp, color = meta, modifier = Modifier.padding(end = 8.dp))
-            }
-            MessageMeta(row)
-        }
+        // Nachrichteninfo: Zeit und Haken in der Blase (im Chat stehen sie darunter, MessageMeta zeigt dann nichts).
+        Box(Modifier.align(Alignment.End)) { MessageMeta(row) }
     }
 }
 
@@ -275,18 +274,19 @@ private fun SpeedPill(speed: Float, accent: Color, onSpeed: () -> Unit) {
     }
 }
 
-/** Abspielen/Anhalten: runder gefüllter Knopf in [container], das Symbol in [tint]. */
+/** Abspielen/Anhalten: gefüllter Knopf in [container] – rund, beim Abspielen ein abgerundetes Quadrat (M3 Expressive). */
 @Composable
-private fun PlayButton(icon: ImageVector, description: String, container: Color, tint: Color, onClick: () -> Unit) {
+private fun PlayButton(playing: Boolean, description: String, container: Color, tint: Color, onClick: () -> Unit) {
+    val corner by animateDpAsState(if (playing) 14.dp else PlaySize / 2, MaterialTheme.motionScheme.fastSpatialSpec(), label = "playShape")
     Box(
         Modifier
             .size(PlaySize)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(corner))
             .background(container)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = tint, modifier = Modifier.size(26.dp))
+        Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, description, tint = tint, modifier = Modifier.size(26.dp))
     }
 }
 

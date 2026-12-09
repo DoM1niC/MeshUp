@@ -265,6 +265,46 @@ test('Stufe 29: Erwähnungen in Bildunterschriften – nur ein Feld an „sendMe
   assert.ok(!Object.values(C.REQUEST_LEVEL).includes(29), 'keine neue Anfrage');
 });
 
+test('Stufe 48: „Einmal ansehen“ senden – nur ein Feld an „sendMedia“/„scheduleMedia“, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 48);
+  assert.equal(C.FEATURE_LEVEL.viewOnceSend, 48);
+  assert.ok(!C.supports(47, 'viewOnceSend'), 'ältere Handys überlesen viewOnce – kein Schalter');
+  assert.ok(C.supports(48, 'viewOnceSend'));
+  assert.equal(C.requiredLevel('sendMedia'), 2);
+  assert.equal(C.requiredLevel('scheduleMedia'), 30);
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(48), 'keine neue Anfrage');
+});
+
+test('Stufe 56: Gruppenanrufe ein/aus – callsOff an „chats“, Schalter nur mit neuem Handy', () => {
+  assert.ok(C.API_LEVEL >= 56);
+  assert.equal(C.FEATURE_LEVEL.groupCalls, 56);
+  assert.ok(!C.supports(55, 'groupCalls'), 'ältere Handys kennen settings {calls} nicht – kein Schalter');
+  assert.ok(C.supports(56, 'groupCalls'));
+});
+
+test('Stufe 57: Suche in den Communitys – nicht beigetretene Gruppen, Nachrichten nur aus Community-Chats', () => {
+  assert.ok(C.API_LEVEL >= 57);
+  assert.equal(C.FEATURE_LEVEL.communitySearch, 57);
+  assert.ok(!C.supports(56, 'communitySearch'), 'ältere Handys schicken kein groupNames');
+  assert.ok(C.supports(57, 'communitySearch'));
+});
+
+test('Stufe 59: Moderatoren in MeshUp-Gruppen – ernennen, Mitglieder verwalten', () => {
+  assert.ok(C.API_LEVEL >= 59);
+  assert.equal(C.FEATURE_LEVEL.groupModerators, 59);
+  assert.ok(!C.supports(58, 'groupModerators'), 'ältere Handys kennen „group“ moderator nicht');
+  assert.ok(C.supports(59, 'groupModerators'));
+});
+
+test('Stufe 61: Schriftgröße eines Textstatus – nur ein Feld an „storyPost“, keine neue Anfrage', () => {
+  assert.ok(C.API_LEVEL >= 61);
+  assert.equal(C.FEATURE_LEVEL.storyTextScale, 61);
+  assert.ok(!C.supports(60, 'storyTextScale'), 'ältere Handys überlesen textScale – keine Größenwahl');
+  assert.ok(C.supports(61, 'storyTextScale'));
+  assert.equal(C.requiredLevel('storyPost'), 2);
+  assert.ok(!Object.values(C.REQUEST_LEVEL).includes(61), 'keine neue Anfrage');
+});
+
 test('Veraltet ist, was eine Funktion dieses Computers nicht kann', () => {
   assert.equal(C.NEEDED, 3);
   assert.ok(C.isOutdated(1));

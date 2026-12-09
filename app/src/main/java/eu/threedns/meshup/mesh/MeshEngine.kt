@@ -103,6 +103,12 @@ interface MeshCallbacks {
     suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int)
     suspend fun onEnvelopeDelivered(envelopeId: String)
     suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
+
+    /**
+     * Schlüssel anonymer Gruppenmitglieder (Pseudonyme), deren Gerät wir nicht kennen – nur Umschläge an sie bietet das Inventar
+     * über Verbindungen an, die nicht in der Nähe sind ([InventoryRules]).
+     */
+    suspend fun hiddenRecipients(): Set<String> = emptySet()
 }
 
 /**
@@ -138,6 +144,8 @@ data class EnvelopeArrival(
     val expiresAt: Long = 0,
     val mailbox: Boolean = false,
     val ack: ByteArray? = null,
+    /** Sammel-Ablage: der Blob, der mit dem Umschlag aus dem Postfach kam (Payload.Shared, mesh.SharedContent). */
+    val blob: ByteArray? = null,
 )
 
 /** Was mit einem Umschlag aus dem Postfach geschieht ([MeshEngine.receiveFromMailbox]): bestätigen (der Node löscht) oder liegen lassen. */
@@ -284,6 +292,14 @@ class MeshEngine(
      * Tunneln (der Mesh-Node erlaubt 64) Schreiben und Lebenszeichen auf Dispatchers.IO nie verhungern.
      */
     private val readers = Dispatchers.IO.limitedParallelism(READER_THREADS)
+
+    /**
+     * Auch der Handshake liest blockierend – auf einer eigenen Sicht, damit Verbindungen, die nur öffnen und schweigen, nie
+     * alle Threads von Dispatchers.IO belegen (dort laufen Schreiben, Lebenszeichen und die übrige App). Eingehende sind
+     * zusätzlich begrenzt ([inboundHandshakes]), so bleibt immer Platz für die, die wir selbst aufbauen.
+     */
+    private val handshakes = Dispatchers.IO.limitedParallelism(HANDSHAKE_THREADS)
+    private val inboundHandshakes = HandshakeGate(MAX_INBOUND_HANDSHAKES, MAX_INBOUND_HANDSHAKES_PER_HOST)
     private val envelopes = db.envelopes()
     private val tombstones = db.tombstones()
 
@@ -305,6 +321,34 @@ class MeshEngine(
     }
 
     private val sessions = ConcurrentHashMap<Long, Session>()
+
+    /** Tags der Pseudonyme anderer ([MeshCallbacks.hiddenRecipients]) samt Zeitpunkt – höchstens alle [HIDDEN_TAGS_MS] neu gelesen. */
+    @Volatile
+    private var hiddenTagsCache: Pair<Long, Set<String>> = 0L to emptySet()
+
+    private suspend fun hiddenTags(): Set<String> {
+        val (at, tags) = hiddenTagsCache
+        val now = clock()
+        if (at != 0L && now - at < HIDDEN_TAGS_MS) return tags
+        val fresh = runCatching { callbacks.hiddenRecipients() }.getOrDefault(emptySet())
+            .mapNotNullTo(HashSet()) { key -> runCatching { EnvelopeCrypto.tagFor(key.hexToBytes()).toHex() }.getOrNull() }
+        hiddenTagsCache = now to fresh
+        return fresh
+    }
+
+    /** Ist das Gegenüber ein eigenes Gerät (gleiches Konto)? Dann bekommt es im Inventar alles Eigene ([InventoryRules]). */
+    private fun ownDevice(s: Session): Boolean = s.key != myKey && accountOf(s.key) == accountOf(myKey)
+
+    /** Fremde Bytes des Tarnabrufs über Verbindungen, die nicht in der Nähe sind ([CoverRules.Budget]). */
+    private val coverBudget = CoverRules.Budget()
+
+    /** Eben per Sammel-Ablage abgelegt (mesh.FanStore.recentlyFanned): vorerst nicht über einen Tunnel. Setzt der AppContainer. */
+    @Volatile
+    var deferRemote: (String) -> Boolean = { false }
+
+    /** Läuft das Standardnetz gerade über eine getaktete Verbindung (Mobilfunk)? Setzt der AppContainer. */
+    @Volatile
+    var metered: () -> Boolean = { false }
 
     /** Nur zur Tarnung angeforderte, verworfene Umschläge — nicht erneut holen. */
     private val coverSeen: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -532,6 +576,15 @@ class MeshEngine(
             result?.complete(null)
             return
         }
+        // Eingehend: nur begrenzt viele Handshakes zugleich, im WLAN auch je Adresse – der Rest wird gleich geschlossen (die
+        // Gegenseite versucht es wieder). Über einen Mesh-Node kommen alle Tunnel von dessen Adresse: dort nur die Gesamtzahl.
+        val gateHost = if (kind == TransportKind.LAN) stream.remoteHost else null
+        if (!initiator && !inboundHandshakes.enter(gateHost)) {
+            Log.d(TAG, "Zu viele eingehende Handshakes – ${stream.description} abgewiesen")
+            runCatching { stream.close() }
+            result?.complete(null)
+            return
+        }
         // Blockierendes I/O lässt sich nur durch Schließen abbrechen.
         val watchdog = scope.launch {
             delay(HANDSHAKE_TIMEOUT_MS)
@@ -540,7 +593,7 @@ class MeshEngine(
         val link = try {
             // Als Antwortender wissen wir noch nicht, wer verbindet: ohne Info (sie folgt per ABOUT, nur an wen sie sehen darf).
             val hello = callbacks.currentHello().let { if (initiator) it else it.copy(about = "", aboutHidden = true) }
-            runInterruptible {
+            runInterruptible(handshakes) {
                 SecureLink.handshake(stream, device, hello, initiator) { remote ->
                     refuses(remote.toHex()).also { if (it) noteRefused(remote.toHex(), remote, stream, kind) }
                 }
@@ -552,6 +605,7 @@ class MeshEngine(
             return
         } finally {
             watchdog.cancel()
+            if (!initiator) inboundHandshakes.leave(gateHost)
         }
 
         val key = link.remoteKey.toHex()
@@ -879,11 +933,21 @@ class MeshEngine(
             ),
         )
 
+        /** Größen angebotener Umschläge (FrameType.INVENTORY_SIZES) – für den Tarnabruf mit Grenzen ([CoverRules]). */
+        val offeredSizes: MutableMap<String, Int> = Collections.synchronizedMap(
+            object : LinkedHashMap<String, Int>(64, 0.75f, false) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?) = size > SIZES_MAX
+            },
+        )
+
         /** Zeiten der Lebenszeichen auf [clock] (läuft im Tiefschlaf weiter, springt nicht mit der Uhrzeit). */
         @Volatile var lastReceived = clock()
 
         /** Wann zuletzt etwas auf die Leitung ging (auch PING und PONG). */
         @Volatile var lastSent = clock()
+
+        /** Wann zuletzt ein Stück eines großen Frames hinausging ([SecureLink.onChunkSent]); 0 = nie. */
+        @Volatile var lastChunkSent = 0L
 
         /** Wann zuletzt ein PING rausging (Lebenszeichen, Nachfrage). */
         @Volatile var lastPing = 0L
@@ -988,6 +1052,10 @@ class MeshEngine(
 
     private suspend fun run(s: Session) {
         if (inCall(s)) s.link.setRealtime(true)
+        // Ein großer Frame über eine langsame Leitung braucht länger als die Antwortfrist: Jedes angekommene (geprüfte) Stück
+        // ist ein Lebenszeichen der Gegenseite, jedes hinausgegangene schiebt das Trennen auf (das PING wartet dahinter).
+        s.link.onChunkReceived = { s.lastReceived = clock() }
+        s.link.onChunkSent = { s.lastChunkSent = clock() }
         val writer = scope.launch {
             // Video und der übrige Verkehr wechseln sich ab, damit keiner den anderen aushungert.
             var videoTurn = true
@@ -1056,8 +1124,12 @@ class MeshEngine(
                 val call = inCall(s)
                 val dead = if (call) minOf(LinkTiming.CALL_DEAD_MS, profile.deadAfterMs) else profile.deadAfterMs
                 val state = LinkTiming.State(s.lastReceived, s.lastSent, s.lastPing, s.quietProbeAt)
+                // Die Nachfrage wartet noch hinter einem großen Frame, der gerade hinausgeht: nicht trennen, solange er vorankommt.
+                var writing = false
                 when (LinkTiming.check(now, state, profile, pinger, dead)) {
-                    LinkTiming.Action.CLOSE -> {
+                    LinkTiming.Action.CLOSE -> if (LinkTiming.writing(now, s.lastChunkSent)) {
+                        writing = true
+                    } else {
                         Log.i(TAG, "${s.shortId} antwortet nach Stille nicht (${s.kind.label}) — Verbindung getrennt")
                         s.close()
                         break
@@ -1078,11 +1150,17 @@ class MeshEngine(
                     continue
                 }
                 s.callWatchSince = 0
+                if (writing) {
+                    // Die Frist der Nachfrage ist schon um (nextCheck läge in der Vergangenheit): in festen Schritten wieder prüfen.
+                    s.awaitPoke(WRITING_TICK_MS)
+                    continue
+                }
                 // Umschläge gesendet, seitdem aber nichts gehört: nachfragen, statt bis zum Keepalive
                 // ins Leere zu schreiben. Danach übernimmt der Mesh-Node oder ein Push weckt.
                 val sent = s.lastEnvelopeSent
                 if (sent > s.lastReceived && now - sent > SEND_PROBE_MS) {
-                    if (!isAlive(s)) {
+                    // Auch hier: Geht gerade der nächste große Frame hinaus, wartet das PING dahinter – dann weiter nachfragen.
+                    if (!isAlive(s) && !LinkTiming.writing(clock(), s.lastChunkSent)) {
                         Log.i(TAG, "${s.shortId} antwortet nicht mehr (${s.kind.label}) — Verbindung getrennt")
                         s.close()
                         break
@@ -1160,14 +1238,25 @@ class MeshEngine(
         callbacks.presenceFor(s.key)?.let { s.send(FrameType.PRESENCE, Codec.cbor.encodeToByteArray(PresenceSignal.serializer(), it)) }
         if (!s.link.initiator) s.send(FrameType.ABOUT, Codec.cbor.encodeToByteArray(AboutSignal.serializer(), callbacks.aboutFor(s.key)))
         val now = System.currentTimeMillis()
-        // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar.
-        val direct = envelopes.idsForTag(s.tag, now).take(DIRECT_PUSH_LIMIT).toSet()
+        // 1. Was direkt an die Gegenseite adressiert ist — begrenzt, der Rest kommt über das Inventar. Über den Mesh-Node nicht, was
+        //    eben per Sammel-Ablage ins Postfach ging (der Empfänger holt es gerade dort, mesh.FanStore) – sonst trüge der Tunnel
+        //    den ganzen Inhalt doch noch einmal.
+        val direct = envelopes.idsForTag(s.tag, now).let { ids -> if (s.kind.nearby) ids else ids.filterNot(deferRemote) }
+            .take(DIRECT_PUSH_LIMIT).toSet()
         direct.forEach { sendEnvelope(s, it) }
         // 2. Inventar: Weiterleitende holen sich alles, die anderen nur, was an eines
         //    ihrer Pseudonyme geht (das können wir ihnen nicht ansehen). Fremde Umschläge (zum Weiterreichen) nur an
-        //    Geräte in der Nähe – über den Mesh-Node zöge das sonst den ganzen Speicher für andere durchs Mobilnetz.
-        val entries = envelopes.headers(now).filter { it.id !in direct && it.receivedFrom != s.key && (it.own || s.kind.nearby) }
+        //    Geräte in der Nähe – über den Mesh-Node zöge das sonst den ganzen Speicher für andere durchs Mobilnetz. Dort
+        //    auch von den eigenen nur die an Pseudonyme (bzw. an ein eigenes Gerät alles): Sonst bekäme jeder Tunnel einer
+        //    Gruppennachricht die Köpfe aller anderen Empfänger – N² Einträge (InventoryRules).
+        val hidden = if (s.kind.nearby) emptySet() else hiddenTags()
+        val mine = ownDevice(s)
+        val entries = envelopes.headers(now).filter {
+            it.id !in direct && it.receivedFrom != s.key && InventoryRules.offer(it.own, it.tag, s.kind.nearby, mine, hidden)
+        }
         entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
+            // Nicht in der Nähe: erst die Größen – wer Pseudonyme hat, holt im Mobilfunk zur Tarnung nur Kleines (CoverRules).
+            if (!s.kind.nearby) sizesFrame(chunk.map { it.id })?.let { s.send(FrameType.INVENTORY_SIZES, it) }
             s.send(FrameType.INVENTORY, packInventory(chunk.map { it.id to it.tag }))
         }
         // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann – nur, was seit dem letzten Abgleich
@@ -1199,6 +1288,7 @@ class MeshEngine(
             FrameType.PONG -> Unit
             FrameType.ENVELOPE -> handleEnvelope(s, frame.body)
             FrameType.INVENTORY -> handleInventory(s, frame.body)
+            FrameType.INVENTORY_SIZES -> unpackSizes(frame.body).forEach { (id, size) -> s.offeredSizes[id] = size }
             FrameType.WANT -> unpackIds(frame.body).distinct().take(MAX_WANT).forEach { id ->
                 if (id !in s.known) sendEnvelope(s, id)
             }
@@ -1286,12 +1376,19 @@ class MeshEngine(
             have += envelopes.existingIds(chunk)
             have += tombstones.existingIds(chunk)
         }
-        // Mit Pseudonymen alles anfordern wie ein Weiterleitender: sonst verriete die
-        // Auswahl, welche Pseudonym-Tags zu diesem Gerät gehören.
-        val wantAll = relayAllowed(s) || ownTags.size > 1
-        val want = entries.filter { (id, tag) ->
-            id !in have && id !in coverSeen && (ownTags.containsKey(tag) || wantAll)
-        }.map { it.first }
+        val fresh = entries.filter { (id, _) -> id !in have && id !in coverSeen }
+        val want = when {
+            // Weiterleitende holen alles; in der Nähe mit Pseudonymen ebenso (Tarnung wie bisher).
+            relayAllowed(s) || (s.kind.nearby && ownTags.size > 1) -> fresh.map { it.first }
+            // Ohne Pseudonyme bzw. von einem eigenen Gerät (es kennt sie ohnehin): nur, was an uns geht.
+            s.kind.nearby || ownTags.size <= 1 || ownDevice(s) -> fresh.filter { ownTags.containsKey(it.second) }.map { it.first }
+            // Über den Mesh-Node mit Pseudonymen: Tarnabruf mit Grenzen – einheitlich für eigene und fremde Pseudonym-Tags.
+            else -> {
+                val isMetered = runCatching { metered() }.getOrDefault(true)
+                val offers = fresh.map { (id, tag) -> CoverRules.Offer(id, tag, s.offeredSizes[id]) }
+                CoverRules.select(offers, setOf(myTag), cover = true, metered = isMetered, budgetLeft = coverBudget.left(isMetered, System.currentTimeMillis()))
+            }
+        }
         if (want.isNotEmpty()) s.send(FrameType.WANT, packIds(want.take(MAX_WANT)))
     }
 
@@ -1368,6 +1465,8 @@ class MeshEngine(
                 // Nur zur Tarnung angefordert (siehe handleInventory): verwerfen, nicht erneut holen.
                 if (coverSeen.size > COVER_SEEN_MAX) coverSeen.clear()
                 coverSeen += id
+                // Über den Mesh-Node zählt es gegen das Tagesbudget des Tarnabrufs (CoverRules).
+                if (!s.kind.nearby) coverBudget.spend(runCatching { metered() }.getOrDefault(true), bytes.size, now)
                 return
             }
             if (envelope.hops >= MAX_HOPS) return
@@ -1433,7 +1532,7 @@ class MeshEngine(
      * öffnen, verarbeiten, quittieren (DONE an alle verbundenen Geräte; dem Absender bringt der Zustellweg die Quittung mit).
      * Liegen bleibt er nur, wenn die Verarbeitung gerade nicht geht ([MailboxIntake.HELD]).
      */
-    suspend fun receiveFromMailbox(bytes: ByteArray): MailboxIntake {
+    suspend fun receiveFromMailbox(bytes: ByteArray, blob: ByteArray? = null): MailboxIntake {
         val envelope = runCatching { Envelope.decode(bytes) }.getOrNull() ?: return MailboxIntake.INVALID
         val id = envelope.id.toHex()
         val now = System.currentTimeMillis()
@@ -1451,7 +1550,7 @@ class MeshEngine(
             val senderDevice = opened.senderKey.toHex()
             val arrival = EnvelopeArrival(
                 id, TransportKind.RELAY, fromSender = false, hops = envelope.hops, expiresAt = envelope.expiresAt,
-                mailbox = true, ack = opened.ackSecret,
+                mailbox = true, ack = opened.ackSecret, blob = blob,
             )
             val processed = runCatching { callbacks.onEnvelopeOpened(senderDevice, opened.payload, owner.publicKey.toHex(), arrival) }
             if (processed.isFailure) {
@@ -1484,7 +1583,8 @@ class MeshEngine(
             if (s === exclude || entity.id in s.known) continue
             if (s.tag == entity.tag) {
                 sendEnvelope(s, entity.id)
-            } else if (entity.own || s.kind.nearby) {
+            } else if (InventoryRules.offer(entity.own, entity.tag, s.kind.nearby, ownDevice(s), if (s.kind.nearby) emptySet() else hiddenTags())) {
+                if (!s.kind.nearby) s.send(FrameType.INVENTORY_SIZES, packSizes(listOf(entity.id to entity.size)))
                 s.send(FrameType.INVENTORY, packInventory(listOf(entity.id to entity.tag)))
             }
         }
@@ -1654,6 +1754,11 @@ class MeshEngine(
         sessions.values.filter { it.key == key }.forEach { it.close() }
     }
 
+    /** Alle Verbindungen eines Wegs trennen – etwa die Tunnel über Mesh-Nodes nach einem Proxy-Wechsel; sie bauen sich neu auf. */
+    fun disconnectKind(kind: TransportKind) {
+        sessions.values.filter { it.kind == kind }.forEach { it.close() }
+    }
+
     /**
      * Konto [account] gerade blockiert: Verbindungen zu seinen Geräten trennen – auch zu einem, dessen Liste wir nicht kennen,
      * das sich im Hello aber zu ihm zählt. Vorher noch Profil und Online-Status, wie er sie jetzt sehen darf (ohne Bild und
@@ -1774,6 +1879,29 @@ class MeshEngine(
         }
     }
 
+    /** Größen zu [ids] aus dem Speicher (die Spalte steht vor den Daten, das Lesen bleibt billig); null = keine. */
+    private suspend fun sizesFrame(ids: List<String>): ByteArray? {
+        val sizes = ids.chunked(SQL_CHUNK).flatMap { envelopes.sizes(it) }
+        return if (sizes.isEmpty()) null else packSizes(sizes.map { it.id to it.size })
+    }
+
+    private fun packSizes(entries: List<Pair<String, Int>>): ByteArray {
+        val buf = ByteBuffer.allocate(entries.size * 20)
+        entries.forEach { (id, size) ->
+            buf.put(id.hexToBytes())
+            buf.putInt(size)
+        }
+        return buf.array()
+    }
+
+    private fun unpackSizes(body: ByteArray): List<Pair<String, Int>> {
+        val buf = ByteBuffer.wrap(body)
+        return List(body.size / 20) {
+            val id = ByteArray(16).also { buf.get(it) }.toHex()
+            id to buf.getInt().coerceIn(0, Envelope.MAX_SIZE)
+        }
+    }
+
     private fun packIds(ids: List<String>): ByteArray {
         val buf = ByteBuffer.allocate(ids.size * 16)
         ids.forEach { buf.put(it.hexToBytes()) }
@@ -1819,6 +1947,16 @@ class MeshEngine(
         /** Threads für das blockierende Lesen (siehe [readers]) – mehr als Tunnel am Mesh-Node erlaubt sind. */
         private const val READER_THREADS = 256
 
+        /** Threads für blockierende Handshakes ([handshakes]) – doppelt so viele, wie eingehend zugleich laufen dürfen. */
+        private const val HANDSHAKE_THREADS = 64
+
+        /** Eingehende Handshakes zugleich: insgesamt und je WLAN-Adresse (zwei Profile auf einem Gerät teilen sich eine). */
+        private const val MAX_INBOUND_HANDSHAKES = 32
+        private const val MAX_INBOUND_HANDSHAKES_PER_HOST = 6
+
+        /** Solange ein großer Frame hinausgeht und die Nachfrage dahinter wartet: so oft wieder prüfen. */
+        private const val WRITING_TICK_MS = 1_000L
+
         /** So viel Tiefschlaf seit der letzten Prüfung gilt als „das Handy hat geschlafen“ (nur fürs Log). */
         private const val SLEEP_GAP_MS = 5_000L
 
@@ -1858,6 +1996,12 @@ class MeshEngine(
         private const val PSEUDONYM_DONE_DELAY_MS = 20_000L
         private const val PSEUDONYM_DONE_JITTER_MS = 70_000
         private const val COVER_SEEN_MAX = 20_000
+
+        /** So viele Größen angebotener Umschläge merkt sich eine Verbindung ([Session.offeredSizes]). */
+        private const val SIZES_MAX = 5_000
+
+        /** So lange gelten die Tags der Pseudonyme anderer ([hiddenTags]) – neue anonyme Mitglieder kommen danach dazu. */
+        private const val HIDDEN_TAGS_MS = 30_000L
         private const val INVENTORY_CHUNK = 1000
         private const val DONE_SYNC_LIMIT = 5000
         private const val SQL_CHUNK = 500

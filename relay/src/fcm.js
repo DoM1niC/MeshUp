@@ -452,6 +452,8 @@ class FcmGateway {
         resolve();
       });
     });
+    // Fehler beim Annehmen (etwa keine freien Dateinummern mehr) beenden sonst den ganzen Prozess.
+    server.on('error', (e) => this.logError(`FCM: Fehler am Listener (${e.code || e.message})`));
     this.servers.push(server);
     return server.address().port;
   }

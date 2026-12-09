@@ -18,6 +18,8 @@ const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x55, 0x01]); // „MSHU“ 1
 const PROLOGUE = Buffer.from('MeshUp-link/1');
 const CHUNK = 60000;
 const MAX_FRAME = 768 * 1024 + 64 * 1024;
+/** Stücke je Frame: Alle Absender teilen zu 60000 Byte (höchstens 14). Sonst hielten leere Stücke ohne Ende den Speicher. */
+const MAX_PARTS = 1024;
 const HANDSHAKE_TIMEOUT_MS = 20000;
 
 /** Frame-Typen wie FrameType in SecureLink.kt (soweit das Gateway sie braucht oder kennt). */
@@ -140,6 +142,7 @@ class SecureLink extends EventEmitter {
             if (plain.length === 0) throw new Error('Leeres Stück');
             size += plain.length - 1;
             if (size > MAX_FRAME) throw new Error('Frame zu groß');
+            if (parts.length >= MAX_PARTS) throw new Error('Frame in zu vielen Stücken');
             parts.push(plain.subarray(1));
             if (plain[0] & 1) break;
           }

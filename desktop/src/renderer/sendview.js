@@ -3,7 +3,7 @@
    setSending, previewEl, attachment, MeshEmoticons, MeshImageFile, openEmojiPanel, insertIntoField, loadStories,
    storyPrivacyDialog, storyPrivacyLabel, QUALITIES, MAX_ATTACH, setToggle, MeshMentions, attachMentionSuggest,
    setFieldMentions, fieldMentions, mentionChatOf, placeNear, scheduleDialog, scheduledLabel, scheduledMediaLabel, threadParams, threadRootNow,
-   MeshStoryEditor */
+   MeshStoryEditor, fromFileList, copiedFilePaths, MeshNetCaps, MeshLazy */
 
 /*
  * Fotos, Videos und Dateien vor dem Senden – bzw. Fotos und Videos für einen Status – wie bei WhatsApp Web: oben die
@@ -22,6 +22,9 @@
  * Bildunterschrift an „sendMedia“ – erst ab Stufe 29 des Handys (captionMentions), ältere senden nur den Text.
  * Rechtsklick auf Senden (wie im Eingabefeld): „Senden planen“ – dieselben Teile samt Bildunterschriften, Qualität und
  * Zuschnitt gehen zum gewählten Zeitpunkt vom Handy raus („scheduleMedia“, ab Stufe 30 des Handys; ältere: kein Menü).
+ * „Einmal ansehen“ wie in der App (ab Stufe 48 des Handys): die Eins rechts in der Bildunterschrift, nur für ein einzelnes
+ * Foto oder Video und nur, wo der Chat es annimmt (MeshNetCaps.viewOnce – Netz-Chats laut netCaps.viewOnce). An ist sie
+ * ohne Bildunterschrift, mit Hinweis darüber, Fotos nie im Original; „sendMedia“/„scheduleMedia“ bekommen viewOnce: true.
  *
  * Für einen Status sieht die Ansicht aus wie der Status-Editor der App (ui/stories/StoryEditorScreen.kt): schwarz, das Teil
  * groß in der Mitte, oben links Schließen und rechts runde Werkzeuge (Zuschneiden bzw. Video zuschneiden, Emojis und Sticker,
@@ -47,9 +50,18 @@ const FULL_CROP = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
  * Ansicht öffnen. items: Anhänge (attachment in media.js); status: für einen Status statt den offenen Chat (nur Fotos und
  * Videos, jedes wird ein eigener Status); alsoNet: Vorauswahl „auch ins Netz“.
  */
-function openSendView({ items: initial, status = false, alsoNet } = {}) {
+function openSendView({ items: initial, status = false, alsoNet, editorTried = false } = {}) {
   const chat = status ? null : S.open;
   if (!status && !chat) return;
+  // Im Browser kommt der Status-Editor erst beim ersten Status nach (lazy.js „storyEditor“) – schlägt das fehl (offline), geht
+  // der Status ohne Editor.
+  if (status && !editorTried && !MeshLazy.ready('storyEditor')) {
+    MeshLazy.load('storyEditor')
+      .catch((e) => console.warn(e?.message || e))
+      .finally(() => openSendView({ items: initial, status, alsoNet, editorTried: true }));
+    return;
+  }
+  const storyEditor = typeof MeshStoryEditor !== 'undefined' ? MeshStoryEditor : null;
   closeFloating();
   document.querySelector('.send-dialog')?.closeView?.();
   document.querySelector('.send-dialog')?.remove();
@@ -64,6 +76,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
   let player = null; // eigener Player der Vorschau (videotrim.js)
   let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
+  let viewOnce = false; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
   const replyTo = status ? null : S.replyTo?.id || null;
@@ -105,6 +118,17 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     if (document.querySelector('.emoji-panel:not(.leaving)')) return closeFloating();
     openEmojiPanel({ anchor: emojiBtn, keepOpen: true, onPick: (emoji) => insertIntoField(caption, emoji), onClose: () => caption.focus() });
   };
+  // „Einmal ansehen“ (Stufe 48): die Eins wie im Sendedialog der App, an = gefüllt in der Akzentfarbe.
+  const voBtn = h('button', { class: 'icon-btn sd-vo', type: 'button', role: 'switch', 'aria-checked': 'false', hidden: true }, h('span', { class: 'vo-icon' }, '1'));
+  voBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (!viewOnceOffered()) return;
+    leave();
+    viewOnce = !viewOnce;
+    // Wie in der App: „Einmal ansehen“-Fotos nie im Original.
+    if (viewOnceOn() && quality === 'original' && isImage(items[0])) quality = 'high';
+    render();
+  };
   const head = h('div', { class: 'sd-head' });
   const strip = h('div', { class: 'sd-strip' });
   const sendBtn = h(
@@ -120,7 +144,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     'div',
     { class: 'sd-bottom' },
     note,
-    h('div', { class: 'sd-capbox' }, caption, emojiBtn),
+    h('div', { class: 'sd-capbox' }, caption, emojiBtn, voBtn),
     h('div', { class: 'sd-row' }, audience, strip, h('div', { class: 'sd-send' }, counter, sendBtn)),
   );
   const overlay = h('div', { class: `send-dialog${status ? ' sd-status' : ''}`, role: 'dialog', 'aria-label': t(status ? 'status' : 'send') }, head, stage, bottom);
@@ -132,17 +156,29 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       if (e.target instanceof Element && e.target.closest('.ste-text')) return;
       pasteStatusImage(e, (file) => {
         const keep = items[index].caption || caption.value;
-        items[index] = { ...attachment(file), caption: keep, story: items[index].story };
+        const old = items[index];
+        items[index] = { ...attachment(file), caption: keep, story: old.story };
         render();
+        // Erst nach dem Zeichnen: Bis dahin zeigt die Ansicht noch das bisherige Bild.
+        release(old);
       });
     });
+  } else {
+    overlay.addEventListener('paste', (e) => pasteMore(e));
   }
 
   /** Bildunterschrift des gezeigten Teils abschließen (Emoticons am Ende ersetzen), bevor ein anderer Teil kommt. */
   function leave() {
     if (!items[index]) return;
+    // „Einmal ansehen“: Das Feld ist leer und gesperrt – die Bildunterschrift bleibt für „aus“ gemerkt.
+    if (viewOnceOn()) return;
     items[index].caption = MeshEmoticons.finishField(caption);
     items[index].mentions = fieldMentions(caption);
+  }
+
+  /** Eigene blob:-Adressen eines Teils freigeben (imagefile.js ownedBlobUrls) – er wird nicht mehr gezeigt. */
+  function release(item) {
+    for (const url of MeshImageFile.ownedBlobUrls(item)) URL.revokeObjectURL(url);
   }
 
   function close() {
@@ -154,6 +190,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     window.removeEventListener('resize', place);
     document.removeEventListener('keydown', onKey, true);
     overlay.remove();
+    // Gesendet wird aus Bytes bzw. Kennungen (submit) – die Vorschau-Adressen braucht danach niemand mehr.
+    items.forEach(release);
   }
   overlay.closeView = close;
 
@@ -188,6 +226,25 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
 
   const isImage = (it) => it.as === 'image' && !!it.url;
   const isVideo = (it) => it.as === 'video' && !!it.url;
+  /** „Einmal ansehen“ anbieten: Chat (nicht Status), Handy ab Stufe 48, genau ein Foto bzw. Video, das der Chat so annimmt. */
+  const viewOnceOffered = () => !status && canUse('viewOnceSend') && items.length === 1 && MeshNetCaps.viewOnce(chatObj(), items[0].as);
+  const viewOnceOn = () => viewOnce && viewOnceOffered();
+
+  /** Schalter und Bildunterschrift je nach „Einmal ansehen“: an = ohne Bildunterschrift (wie in der App). */
+  function renderViewOnce() {
+    const offered = viewOnceOffered();
+    const on = offered && viewOnce;
+    voBtn.hidden = !offered;
+    voBtn.classList.toggle('on', on);
+    voBtn.setAttribute('aria-checked', String(on));
+    const label = t(on ? 'vo_toggle_on' : 'vo_toggle_off');
+    voBtn.title = label;
+    voBtn.setAttribute('aria-label', label);
+    caption.disabled = on;
+    caption.placeholder = on ? t('vo_caption_off') : t('add_caption');
+    if (on) caption.value = '';
+    emojiBtn.hidden = on;
+  }
 
   /** Werkzeugleiste oben – beim Zuschneiden die des Editors. */
   function renderHead() {
@@ -254,7 +311,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
         'div',
         { class: 'sd-right' },
         // Qualität wie in der App (vier Stufen; Fotos in „Original“ gehen als Datei).
-        visual ? h('div', { class: 'sd-quality', role: 'radiogroup', 'aria-label': t('quality') }, QUALITIES.map((q) => h('button', { class: q === quality ? 'on' : '', role: 'radio', 'aria-checked': String(q === quality), title: t(`quality_${q}`), onclick: () => { quality = q; renderHead(); } }, t(`quality_${q}`)))) : null,
+        // „Einmal ansehen“-Fotos nie im Original (wie in der App) – die Stufe ist dann gesperrt.
+        visual ? h('div', { class: 'sd-quality', role: 'radiogroup', 'aria-label': t('quality') }, QUALITIES.map((q) => h('button', { class: q === quality ? 'on' : '', role: 'radio', 'aria-checked': String(q === quality), title: t(`quality_${q}`), disabled: q === 'original' && viewOnceOn() && isImage(item), onclick: () => { quality = q; renderHead(); } }, t(`quality_${q}`)))) : null,
         h('button', { class: 'icon-btn', title: t('remove'), 'aria-label': t('remove'), onclick: () => removeItem(index) }, icon('delete')),
       ),
     );
@@ -301,10 +359,13 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
           const p = player;
           p.video.muted = true;
           p.video.play().catch(() => {});
-          editor = MeshStoryEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
         }
-      } else if (status && isImage(item)) {
-        editor = MeshStoryEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
+        if (status && storyEditor) {
+          const p = player;
+          editor = storyEditor.attach({ item, media: { frame: p.el.querySelector('.lp-frame'), video: p.video }, host: overlay, onMode, onChange: () => renderHead(), onEmptyClick: () => p.video.click() });
+        }
+      } else if (status && storyEditor && isImage(item)) {
+        editor = storyEditor.attach({ item, media: { img: previewEl(item, true) }, host: overlay, onMode, onChange: () => renderHead() });
         stage.replaceChildren(editor.el);
       } else {
         stage.replaceChildren(previewEl(item, true));
@@ -313,6 +374,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     }
     caption.value = item.caption || '';
     setFieldMentions(caption, item.mentions);
+    renderViewOnce();
     counter.textContent = items.length > 1 ? String(items.length) : '';
     paintNote(item, null);
     renderAudience();
@@ -346,29 +408,72 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
   function paintNote(item, lengthMs) {
     const long = status && isVideo(item) && !item.trim && (lengthMs == null ? item.durationMs : lengthMs) > storyMax();
     if (lengthMs != null) item.durationMs = lengthMs;
-    note.hidden = !long;
-    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : '';
+    // „Einmal ansehen“ (Stufe 48): der Hinweis der App über der Bildunterschrift.
+    const once = !long && viewOnceOn();
+    note.hidden = !long && !once;
+    note.textContent = long ? t(canUse('videoTrim') ? 'status_video_trim_pick' : 'status_video_trim', { count: Math.round(storyMax() / 1000) }) : once ? t('vo_send_hint') : '';
   }
 
   function removeItem(i) {
     if (i === index) leave();
-    items.splice(i, 1);
+    items.splice(i, 1).forEach(release);
     if (i < index) index--;
+    render();
+  }
+
+  /** Status: nur Fotos und Videos; im Chat Dokumente nur zu Dokumenten (sind alle Teile Dokumente, kommen weitere so dazu). */
+  function docsOnly() {
+    return !status && items.every((it) => it.as === 'file');
+  }
+
+  /** Dateien als weitere Teile anhängen (höchstens MAX_ATTACH) und die letzte zeigen. */
+  function addFiles(files) {
+    const docs = docsOnly();
+    let added = 0;
+    for (const f of files.filter((x) => !status || /^(image|video)\//.test(x.mime))) {
+      if (items.length >= MAX_ATTACH) break;
+      items.push(attachment(f, docs));
+      added++;
+    }
+    if (!added) return;
+    index = items.length - 1;
     render();
   }
 
   async function addMore() {
     leave();
     try {
-      // Status: nur Fotos und Videos; im Chat Dokumente nur zu Dokumenten.
-      const docs = !status && items.every((it) => it.as === 'file');
-      const files = (await api.pickFiles({ media: !docs })).filter((f) => !status || /^(image|video)\//.test(f.mime));
-      for (const f of files) if (items.length < MAX_ATTACH) items.push(attachment(f, docs));
-      index = items.length - 1;
-      render();
+      addFiles(await api.pickFiles({ media: !docsOnly() }));
     } catch (err) {
       toast(errorText(err));
     }
+  }
+
+  /**
+   * Chat: Strg+V hängt Dateien bzw. ein Bild aus der Zwischenablage als weitere Teile an – wie „+“ und wie im Eingabefeld
+   * (media.js onPaste): Dateien aus dem Ereignis, sonst die Zwischenablage der Desktop-App (im Dateimanager kopiert,
+   * Bildschirmfoto). Text bleibt Text und landet in der Bildunterschrift. Während des Zuschneidens nicht.
+   */
+  function pasteMore(e) {
+    if (crop) return;
+    const list = e.clipboardData?.files;
+    const text = e.clipboardData?.getData('text/plain') || '';
+    const copied = copiedFilePaths(e.clipboardData?.getData('text/uri-list') || '', text);
+    if (!list?.length && text && !copied) return;
+    e.preventDefault();
+    e.stopPropagation();
+    leave();
+    (async () => {
+      if (list?.length) return addFiles(await fromFileList(list));
+      const clip = (await api.clipboardFiles?.()) || {};
+      if (clip.files?.length) return addFiles(clip.files);
+      if (clip.image) {
+        const data = new Uint8Array(clip.image);
+        const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+        return addFiles([{ bytes: data, name: `${t('pasted_image')}.png`, size: data.length, mime: 'image/png', url }]);
+      }
+      if (copied) toast(t(S.app?.web ? 'paste_files_browser' : 'paste_files_failed'));
+    })().catch((err) => toast(errorText(err)));
   }
 
   // ---------------------------------------------------------------- Zuschneiden
@@ -433,6 +538,8 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     // trimStartMs/trimEndMs (Stufe 19): den Abschnitt schneidet das Handy beim Umrechnen heraus; mentions (Stufe 29) nur, wo
     // man jemanden erwähnen kann.
     const mentions = !status && !!mentionChatOf(chatObj()) && canUse('captionMentions');
+    // „Einmal ansehen“ (Stufe 48): ohne Bildunterschrift, das Handy sendet Fotos dann nie im Original.
+    const once = viewOnceOn();
     const list = items.map((it) => ({
       token: it.token,
       bytes: it.bytes,
@@ -440,10 +547,10 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
       size: it.size,
       mime: it.mime,
       as: it.as,
-      ...MeshMentions.captionFields(it.caption, mentions ? it.mentions : null),
+      ...(once ? {} : MeshMentions.captionFields(it.caption, mentions ? it.mentions : null)),
       ...(it.trim ? { trimStartMs: it.trim.startMs, trimEndMs: it.trim.endMs } : {}),
       // Stufe 40: Text, Emojis, Sticker und Zeichnungen vom Status-Editor – eingebrannt auf dem Handy.
-      ...(status ? MeshStoryEditor.requestOf(it) : {}),
+      ...(status && storyEditor ? storyEditor.requestOf(it) : {}),
     }));
     close();
     if (status) return postStatuses(list, net);
@@ -451,7 +558,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
     renderComposer();
     setSending(chat, { label: t('uploading'), progress: 0 });
     try {
-      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}) });
+      await api.sendMedia({ chat, items: list, quality, replyTo, ...threadParams(thread), ...(at ? { at } : {}), ...(once ? { viewOnce: true } : {}) });
       // Geplant: Fortschritt gibt es vom Handy keinen mehr – das Hochladen ist fertig.
       if (at) {
         setSending(chat, null);
@@ -479,7 +586,7 @@ function openSendView({ items: initial, status = false, alsoNet } = {}) {
             leave();
             scheduleDialog({
               title: t('schedule_send'),
-              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name }))),
+              text: scheduledMediaLabel(items.map((it) => ({ kind: it.as, name: it.name })), viewOnceOn()),
               confirm: t('sched_confirm'),
               onConfirm: (at) => submit(at),
             });
@@ -531,6 +638,13 @@ function onStoryTransfer(ev) {
 function onStoryUploadEvent(progress) {
   SP.phone = typeof progress === 'number' ? progress : null;
   if (SP.phone == null && !SP.posting) loadStories();
+  paintStoryProgress();
+}
+
+/** Verbindung zum Handy weg bzw. neu: Vom Vorbereiten dort kommt kein „fertig“ mehr – der Ring bliebe sonst stehen. */
+function storyProgressLost() {
+  if (SP.phone == null) return;
+  SP.phone = null;
   paintStoryProgress();
 }
 

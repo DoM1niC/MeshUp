@@ -205,8 +205,10 @@ test('Online-Status: Wer sich (wieder) verbindet, bekommt die frischen bekannten
   const fromAgain = presenceFrames(again);
   t.after(() => again.close());
   await online(again);
-  await until(() => fromAgain.length === 1, 3000, 'bekannter Stand nach dem Verbinden');
-  assert.deepEqual(fromAgain[0], { ghostId, online: true, lastSeen: 0, at: 1791090700000, status: null, activity: null });
+  // Bauen Gerät und Gateway zugleich einen Tunnel auf (beide Seiten dürfen das), kommt der Stand womöglich über beide
+  // Verbindungen – die App nimmt ihn dann einfach noch einmal. Mindestens einmal und jedes Mal derselbe.
+  await until(() => fromAgain.length >= 1, 3000, 'bekannter Stand nach dem Verbinden');
+  for (const p of fromAgain) assert.deepEqual(p, { ghostId, online: true, lastSeen: 0, at: 1791090700000, status: null, activity: null });
   // Zu alt (über 10 min): nicht mehr.
   ctx.clock.offset = 11 * 60 * 1000;
   again.close();

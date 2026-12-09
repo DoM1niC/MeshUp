@@ -29,6 +29,7 @@ import eu.threedns.meshup.data.MentionPeople
 import eu.threedns.meshup.data.MentionPerson
 import eu.threedns.meshup.data.Pins
 import eu.threedns.meshup.data.Polls
+import eu.threedns.meshup.data.Tallies
 import eu.threedns.meshup.data.ScheduledFiles
 import eu.threedns.meshup.data.ScheduledMedia
 import eu.threedns.meshup.data.Scheduling
@@ -37,6 +38,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.ViewOnce
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.choiceSet
+import eu.threedns.meshup.networks.NetPollResults
 import eu.threedns.meshup.data.displayName
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.CallRow
@@ -75,6 +77,7 @@ import eu.threedns.meshup.files.withWhiteBackground
 import eu.threedns.meshup.location.StaticMap
 import eu.threedns.meshup.mesh.MeshEngine
 import eu.threedns.meshup.mesh.protocol.AlbumInfo
+import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.Mention
 import eu.threedns.meshup.ui.components.PresenceText
 import eu.threedns.meshup.networks.NetAvatars
@@ -107,12 +110,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
@@ -154,6 +161,10 @@ internal class DesktopApi(
     private val netBook: eu.threedns.meshup.networks.NetContactBook?,
     /** Sticker-Sammlung des Handys (Stufe 35, [DesktopStickers]); null = keine (Tests). */
     private val stickers: eu.threedns.meshup.data.StickerStore? = null,
+    /** Eigene Listen der Chatliste (Stufe 45, [DesktopChatLists]); null = keine (Tests). */
+    private val chatLists: eu.threedns.meshup.data.ChatLists? = null,
+    /** Feed (Stufe 62, [DesktopFeeds]); null = keiner (Tests). */
+    private val feeds: eu.threedns.meshup.data.FeedRepository? = null,
     /** Ereignis an alle verbundenen Computer. */
     private val broadcast: suspend (JsonObject) -> Unit,
 ) {
@@ -179,6 +190,9 @@ internal class DesktopApi(
     /** Länge von Videos vom Computer – für den Zuschnitt (Stufe 19, [DesktopVideoTrim]). */
     private val compressor by lazy { MediaCompressor(context) }
     private val calls = DesktopCalls(context, callManager, repo, scope)
+
+    /** Stufe 42: Suchen im Netz (laufende und gemerkte Suchen, startbare Treffer – [DesktopNetSearch]). */
+    private val netSearches = DesktopNetSearch(scope)
     private val ongoingGroupCalls = callManager.ongoingGroupCalls
     private val staticMap by lazy { StaticMap(context) }
     private val videoAudio = VideoAudio(transfers, scope)
@@ -202,6 +216,8 @@ internal class DesktopApi(
     suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject {
         val locked = db.conversations().lockedIds().toHashSet()
         if (DesktopChatLocks.touches(request, locked) { repo.getMessage(it)?.conversationId }) fail(R.string.desktop_error_chat_not_found)
+        // Auch eine geplante Nachricht in einem (inzwischen) gesperrten Chat: nicht ändern, löschen oder senden.
+        if (locked.isNotEmpty() && request.str("scheduled")?.let { scheduler.conversationOf(it) } in locked) fail(R.string.desktop_error_chat_not_found)
         val response = dispatch(session, scope, request)
         if (locked.isEmpty()) return response
         return DesktopChatLocks.response(request.str("t"), response, locked) ?: fail(R.string.desktop_error_phone_only)
@@ -213,8 +229,11 @@ internal class DesktopApi(
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
         // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
         // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
-        "open" -> open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
-        "close" -> {
+        // Der Reihe nach je Verbindung: Zwei schnelle „open“ (bzw. „open“ und „close“) ließen sonst einen Beobachter übrig.
+        "open" -> openLock(session).withLock {
+            open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
+        }
+        "close" -> openLock(session).withLock {
             session.openJob?.cancel()
             obj()
         }
@@ -284,24 +303,35 @@ internal class DesktopApi(
         }
         DesktopScheduledMedia.REQUEST -> scheduleMedia(request)
         "scheduledEdit" -> {
+            val scheduled = scheduledOf(request)
             val at = request.long("at") ?: fail(R.string.sched_error_time)
+            // Geht gerade raus (geplante Medien stehen bis zum Ende in der Datenbank, ScheduledMessages.isSending): nichts mehr zu
+            // ändern – nicht „Zeitpunkt ungültig“.
+            if (scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
             // Geplante Medien (Stufe 30): Bildunterschriften je Teil, auch leer.
             val captions = DesktopScheduledMedia.captions(request)
             val ok = if (captions != null) {
-                scheduler.updateMedia(scheduledOf(request), captions, at)
+                scheduler.updateMedia(scheduled, captions, at)
             } else {
                 val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
-                scheduler.update(scheduledOf(request), text, at)
+                scheduler.update(scheduled, text, at)
             }
+            // Inzwischen doch begonnen (zwischen Prüfung und Ändern): ebenso.
+            if (!ok && scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
             if (!ok) fail(R.string.sched_error_time)
             obj()
         }
         "scheduledDelete" -> {
-            scheduler.delete(scheduledOf(request))
+            val scheduled = scheduledOf(request)
+            // Geht gerade raus: ScheduledMessages.delete täte nichts – der Computer hielte sie sonst für gelöscht, und sie käme doch an.
+            if (scheduler.isSending(scheduled)) fail(R.string.desktop_error_not_allowed)
+            scheduler.delete(scheduled)
             obj()
         }
         "scheduledSend" -> {
-            if (!scheduler.sendNow(scheduledOf(request))) fail(R.string.desktop_error_send_failed)
+            val scheduled = scheduledOf(request)
+            // Geht schon raus (Wecker bzw. ein zweiter Klick): Das ist, was „Jetzt senden“ will – kein Fehler.
+            if (!scheduler.sendNow(scheduled) && !scheduler.isSending(scheduled)) fail(R.string.desktop_error_send_failed)
             obj()
         }
         "read" -> {
@@ -415,6 +445,8 @@ internal class DesktopApi(
         }
         "info" -> messageInfo(session, messageOf(request))
         "votes" -> pollVoters(session, messageOf(request))
+        // Stufe 43: Ergebnis einer Netz-Umfrage bei der Bridge nachfragen (DesktopNetPolls).
+        DesktopNetPolls.REQUEST -> netPollResults(messageOf(request), request.bool("force") == true)
         "reactors" -> reactors(messageOf(request))
         "typing" -> typing(chatOf(request), request.bool("typing") == true, request.bool("recording") == true)
         // Stufe 13: Der Computer schaut in einen Netz-Chat (Fenster fokussiert) bzw. nicht mehr – Online-Status im Netz.
@@ -423,6 +455,30 @@ internal class DesktopApi(
             obj()
         }
         "chatSet" -> chatSet(request)
+        // Stufe 45: eigene Listen der Chatliste (DesktopChatLists, data.ChatLists) – wie die Chips über der Chatliste der App.
+        DesktopChatLists.REQUEST -> obj("lists" to chatListsJson(), "filters" to chatFiltersJson())
+        DesktopChatLists.SET -> chatListSet(request)
+        DesktopChatLists.DELETE -> {
+            if (!chatListsOrFail().delete(request.str(DesktopChatLists.FIELD) ?: fail(R.string.desktop_error_bad_request))) fail(R.string.desktop_error_list_not_found)
+            obj()
+        }
+        DesktopChatLists.ADD -> chatListAdd(request)
+        // Stufe 53: Reihenfolge der Listen („Nach links/rechts“ am Chip).
+        DesktopChatLists.ORDER -> {
+            chatListsOrFail().reorder(DesktopChatLists.order(request) ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
+        // Stufe 54: alle Filter-Chips gemeinsam ordnen, eingebaute aus- bzw. einblenden (devices.ChatFilterOrder); seit Stufe 55
+        // auch die Netz-Chips („@net:whatsapp“ – ausgeblendet nur der Chip, die Chats bleiben unter „Alle“).
+        DesktopChatLists.FILTER_ORDER -> {
+            chatListsOrFail().reorderFilters(DesktopChatLists.filterOrder(request) ?: fail(R.string.desktop_error_bad_request))
+            obj()
+        }
+        DesktopChatLists.FILTER_HIDE -> {
+            val (filter, hidden) = DesktopChatLists.filterHide(request) ?: fail(R.string.desktop_error_bad_request)
+            chatListsOrFail().setFilterHidden(filter, hidden)
+            obj()
+        }
         // Stufe 14: Menü zum Chat in der Chatliste (DesktopChatActions).
         DesktopChatActions.UNREAD -> markUnread(request)
         DesktopChatActions.NET_ARCHIVE -> netArchive(request)
@@ -498,8 +554,10 @@ internal class DesktopApi(
         // Stufe 31: Kontaktanfrage an ein Gruppenmitglied, das kein gespeicherter Kontakt ist (DesktopContactRequest).
         DesktopContactRequest.REQUEST -> contactRequest(request)
         // Stufe 36: Threads (DesktopThreads, data.Threads) – ein offener Thread je Verbindung neben dem offenen Chat.
-        DesktopThreads.THREAD -> thread(session, scope, request)
-        DesktopThreads.CLOSE -> {
+        // Der Reihe nach je Verbindung wie „open“/„close“: Ein „threadClose“, während „thread“ noch liest (Thread geöffnet und
+        // gleich wieder geschlossen), fände sonst nichts zu beenden – der Beobachter bliebe bis zum nächsten Thread übrig.
+        DesktopThreads.THREAD -> threadLock(session).withLock { thread(session, scope, request) }
+        DesktopThreads.CLOSE -> threadLock(session).withLock {
             threadJobs.remove(session)?.cancel()
             obj()
         }
@@ -523,7 +581,17 @@ internal class DesktopApi(
         // Stufe 22: Mitglieder einer Netz-Gruppe verwalten (DesktopNetMembers).
         DesktopNetMembers.MEMBER -> netMember(request)
         DesktopNetMembers.CANDIDATES -> netMemberCandidates(session, request)
-        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callCamera", "callSignal",
+        // Stufe 42: Kontakte im Netz blockieren, Nutzer im Netz suchen (DesktopNetBlock, Bridge-Link 1.21).
+        DesktopNetBlock.BLOCK -> netBlock(request)
+        // Stufe 52: einer Gruppe per Einladung bzw. Einladungslink beitreten (DesktopNetInvites).
+        DesktopNetInvites.JOIN -> joinInvite(request)
+        DesktopNetBlock.SEARCH -> netSearch(session, request)
+        // Stufe 46: Communitys (DesktopCommunities, community.v1).
+        DesktopCommunities.REQUEST -> community(session, request)
+        // Stufe 62: Feed (DesktopFeeds) – Beiträge, Kommentare, Reaktionen, Folgen; Bilder dazu per „feedMedia“.
+        DesktopFeeds.REQUEST -> feed(session, request)
+        DesktopFeeds.MEDIA -> media(session.pathOf(request.str("image")), "image/jpeg")
+        "callStart", "callAccept", "callDecline", "callHangUp", "callJoin", "callTake", "callTransfer", "callMute", "callResume", "callCamera", "callSignal",
         "callVideoRequest", "callVideoAnswer" ->
             calls.handle(session, request)
         "sosAlerts" -> obj("alerts" to sosJson(session, sos.incoming().first()))
@@ -667,11 +735,96 @@ internal class DesktopApi(
         val id = request.str("target")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
         val picker = forwardPicker("")
         val ids = DesktopProtocol.forwardIds(listOf(id), picker.all.map { it.id })
+        // Stufe 42: ein Treffer der Suche im Netz, den das Handy genannt hat („netSearch“) – bestehender Chat bzw. create_dm.
+        if (ids.isEmpty()) netSearches.offered(id)?.let { return startSearchHit(it) }
         if (ids.isEmpty()) fail(R.string.desktop_error_chat_not_found)
         val resolved = PickerSources.resolve(repo, db, ids, picker.all)
         resolved.conversations.firstOrNull()?.let { return obj("chat" to it) }
         val reason = resolved.failed.firstOrNull()?.reason?.takeIf { it.isNotBlank() }
         throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), reason ?: Strings.get(R.string.desktop_error_start_failed))
+    }
+
+    /** Stufe 42: Chat mit einem Treffer der Suche im Netz (Networks.startChatWithHit, höchstens 15 s wie beim Weiterleiten). */
+    private suspend fun startSearchHit(o: DesktopNetSearch.Offered): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_start_failed)
+        val chat = networks.startChatWithHit(o.bridgeKey, o.network, o.hit, timeoutMs = eu.threedns.meshup.networks.Networks.PICKER_START_TIMEOUT_MS).getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_start_failed), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_start_failed))
+        }
+        return obj("chat" to chat)
+    }
+
+    /**
+     * Stufe 52 ([DesktopNetInvites.JOIN]): mit der Einladung der Nachricht `message` bzw. dem Einladungslink `link` im Chat `chat`
+     * beitreten – derselbe Weg wie in der App (Networks.joinInvite). Nur, wo die App „Beitreten“ anbietet (NOT_ALLOWED).
+     */
+    private suspend fun joinInvite(request: JsonObject): JsonObject {
+        val networks = repo.networks ?: fail(R.string.desktop_error_not_allowed)
+        val link = request.str("link")?.trim()?.takeIf { it.isNotEmpty() }
+        val result = if (link == null) {
+            val m = repo.getMessage(messageOf(request))?.takeIf { !it.deleted } ?: fail(R.string.desktop_error_message_not_found)
+            val invite = eu.threedns.meshup.networks.NetGroupInvites.decode(m.netInvite) ?: fail(R.string.desktop_error_bad_request)
+            if (!eu.threedns.meshup.networks.NetGroupInvites.joinable(invite, m.outgoing, System.currentTimeMillis())) fail(R.string.desktop_error_not_allowed)
+            val conv = repo.getConversation(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+            networks.joinInvite(conv, invite)
+        } else {
+            val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+            if (eu.threedns.meshup.networks.NetGroupInvites.inviteLinkIn(link, networks.inviteLinkPrefixes(conv)) != link) fail(R.string.desktop_error_not_allowed)
+            networks.joinInvite(conv, null, link)
+        }
+        val chat = result.getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+        }
+        return DesktopNetInvites.result(chat)
+    }
+
+    /**
+     * Stufe 42 ([DesktopNetBlock.BLOCK]): Kontakt eines Netz-Einzelchats im Netz blockieren bzw. freigeben – derselbe Weg wie in
+     * der App (Networks.setNetBlocked). Nur, was die App dort auch anbietet (NOT_ALLOWED); dauert es länger als
+     * [DesktopNetBlock.WAIT_MS], läuft es weiter und die Antwort sagt `pending`.
+     */
+    private suspend fun netBlock(request: JsonObject): JsonObject {
+        val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK } ?: fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        val wish = DesktopNetBlock.request(request) ?: fail(R.string.desktop_error_bad_request)
+        if (!DesktopNetBlock.allowed(networks.blockOptions(conv), wish)) fail(R.string.desktop_error_not_allowed)
+        val result = withTimeoutOrNull(DesktopNetBlock.WAIT_MS) { networks.setNetBlocked(conv, wish.block, wish.reportSpam) } ?: return obj("pending" to true)
+        val blocked = result.getOrElse {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+        }
+        return obj("blocked" to blocked)
+    }
+
+    /**
+     * Stufe 42 ([DesktopNetBlock.SEARCH]): Nutzer im Netz suchen wie in „Neuer Chat“ der App – je Netz mit Suche (verbundener
+     * Login einer gekoppelten Bridge mit search.v1, Netz mit caps.search) die Treffer als Ziele wie in „forwardTargets“.
+     */
+    private suspend fun netSearch(session: Session, request: JsonObject): JsonObject {
+        val networks = repo.networks ?: return obj("query" to "", "networks" to JsonArray(emptyList()))
+        val query = eu.threedns.meshup.networks.NetSearch.clean(request.str("query"))
+        val bridges = db.net().observeBridges().first().filter { it.pairedAt > 0 }.associateBy { it.key }
+        val logins = db.net().observeLogins().first().filter { it.bridgeKey in bridges && it.state == "CONNECTED" }.distinctBy { it.bridgeKey to it.network }
+        val entries = logins.mapNotNull { l ->
+            val bridge = bridges.getValue(l.bridgeKey)
+            val label = networks.displayName(l.network)
+            if (!networks.searchable(bridge, l.network) || !DesktopNetBlock.wanted(request, l.network, label)) return@mapNotNull null
+            if (query == null) return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = false, error = null)
+            val result = netSearches.search(l.bridgeKey, l.network, query, DesktopNetBlock.SEARCH_WAIT_MS) { networks.searchUsers(l.bridgeKey, l.network, query) }
+                ?: return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = true, error = null)
+            val hits = result.getOrElse { return@mapNotNull netSearchEntry(l.network, label, emptyList(), loading = false, error = it.message?.takeIf { m -> m.isNotBlank() } ?: Strings.get(R.string.net_error_unknown)) }
+            val people = db.net().extContacts(hits.map { networks.searchHitId(l.bridgeKey, l.network, it) }).associateBy { it.id }
+            val targets = hits.map { h ->
+                val person = networks.searchHitId(l.bridgeKey, l.network, h)
+                // Bestehender Einzelchat: dessen ID (wie in „forwardTargets“), sonst der Kontakt – „startTarget“ legt ihn an.
+                val chat = h.chatId?.let { eu.threedns.meshup.networks.NetIds.chat(l.bridgeKey, it) }?.takeIf { repo.getConversation(it) != null }
+                    ?: db.net().chatWith(person)?.id
+                val id = chat ?: person
+                netSearches.offer(id, l.bridgeKey, l.network, h)
+                people[person]?.let { networks.ensureShownAvatar(it) }
+                DesktopNetBlock.target(id, h, label, people[person]?.avatarPath?.let(session::register), hasChat = chat != null)
+            }
+            netSearchEntry(l.network, label, targets, loading = false, error = null)
+        }
+        return obj("query" to query.orEmpty(), "networks" to JsonArray(entries))
     }
 
     /**
@@ -694,6 +847,8 @@ internal class DesktopApi(
 
     /** Verbindung weg: Lief ein Anruf dort, geht er auf dem Handy weiter; in Netz-Chats schaut er nicht mehr hin. */
     fun sessionClosed(session: Session) {
+        openLocks.remove(session)
+        threadLocks.remove(session)
         threadJobs.remove(session)?.cancel()
         calls.sessionClosed(session)
         repo.networks?.watch(watchSource(session), null)
@@ -819,6 +974,8 @@ internal class DesktopApi(
         val store = stickerStore()
         val upload = uploadIdOf(request)
         val file = uploadedFile(upload, request.long("size"))
+        // Größe vor dem Einlesen prüfen: Eine riesige Datei im Speicher beendete sonst die App.
+        if (file.length() > MAX_STICKER_SOURCE) fail(R.string.desktop_error_file_too_large)
         val raw = withContext(Dispatchers.IO) { file.readBytes().also { File(uploadDir, upload).deleteRecursively() } }
         val normalized = withContext(Dispatchers.Default) { eu.threedns.meshup.files.StickerImages.normalize(raw) } ?: fail(R.string.desktop_error_image)
         val packId = request.str("pack") ?: request.str("newPack")?.trim()?.takeIf { it.isNotEmpty() }?.let { store.createPack(it).id }
@@ -827,6 +984,70 @@ internal class DesktopApi(
             store.send(chat, s.id, request.str("replyTo"), threadOf(request)) ?: fail(R.string.desktop_error_send_failed)
         }
         return obj("sticker" to s.id)
+    }
+
+    // ---------------------------------------------------------------- Eigene Listen (Stufe 45)
+
+    private fun chatListsOrFail(): eu.threedns.meshup.data.ChatLists = chatLists ?: fail(R.string.desktop_error_unknown_request)
+
+    /** Chats, die der Computer sieht: die Chatliste ohne gesperrte ([DesktopChatLocks]). */
+    private suspend fun desktopChatIds(): Set<String> = repo.chatList().first().filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }
+
+    private suspend fun chatListsJson(): JsonArray {
+        val lists = chatListsOrFail()
+        return DesktopChatLists.json(lists.all(), db.chatLists().members(), desktopChatIds())
+    }
+
+    /** Stufe 54: Reihenfolge aller sortierbaren Filter-Chips und die ausgeblendeten eingebauten (seit Stufe 55 auch die Netze). */
+    private suspend fun chatFiltersJson(): JsonObject {
+        val lists = chatListsOrFail()
+        return DesktopChatLists.filtersJson(lists.filterOrder.first(), lists.hiddenFilters.first())
+    }
+
+    /**
+     * Stufe 45: Liste anlegen (ohne `list`) bzw. ändern – Name, Emoji, Farbe und auf Wunsch genau diese Chats. Was der Computer
+     * nicht sieht (gesperrte Chats, solche, die es hier noch nicht gibt), bleibt in der Liste (devices.ChatListSync.keepHidden).
+     */
+    private suspend fun chatListSet(request: JsonObject): JsonObject {
+        val lists = chatListsOrFail()
+        val wish = DesktopChatLists.wish(request) ?: fail(R.string.desktop_error_bad_request)
+        if (eu.threedns.meshup.devices.ChatListSync.cleanName(wish.name).isEmpty()) fail(R.string.desktop_error_name_empty)
+        val shown = desktopChatIds()
+        val chats = wish.chats?.filter { it in shown }
+        if (wish.id == null) {
+            val id = lists.create(wish.name, wish.emoji, wish.color, chats.orEmpty()) ?: fail(R.string.desktop_error_not_allowed)
+            return obj(DesktopChatLists.FIELD to id)
+        }
+        val current = lists.get(wish.id) ?: fail(R.string.desktop_error_list_not_found)
+        val ok = lists.update(wish.id, wish.name, wish.emoji, wish.color ?: current.color, chats ?: lists.chats(wish.id), shown = shown.takeIf { chats != null })
+        if (!ok) fail(R.string.desktop_error_list_not_found)
+        return obj(DesktopChatLists.FIELD to wish.id)
+    }
+
+    /** Stufe 45: „Zu Liste hinzufügen“ im Menü zum Chat – einen Chat aufnehmen bzw. herausnehmen. */
+    private suspend fun chatListAdd(request: JsonObject): JsonObject {
+        val lists = chatListsOrFail()
+        val (id, chat, on) = DesktopChatLists.add(request) ?: fail(R.string.desktop_error_bad_request)
+        if (chat !in desktopChatIds()) fail(R.string.desktop_error_chat_not_found)
+        if (!lists.setChats(id, listOf(chat), on)) fail(R.string.desktop_error_list_not_found)
+        return obj()
+    }
+
+    /**
+     * Stufe 45: Listen an den Computer – gleich beim Verbinden und bei jeder Änderung (auch wenn ein Chat dazukommt oder geht);
+     * seit Stufe 54 mit `filters` (Reihenfolge aller Filter-Chips, ausgeblendete eingebaute; seit Stufe 55 mit den Netz-Chips).
+     */
+    suspend fun pushChatLists(session: Session) {
+        val lists = chatLists ?: return
+        val filters = combine(lists.filterOrder, lists.hiddenFilters) { order, hidden -> order to hidden }
+        combine(lists.lists, lists.members, repo.sharedChatList, filters) { l, m, rows, f -> Triple(l, m, rows) to f }
+            .paced()
+            .map { (t, f) ->
+                val (l, m, rows) = t
+                DesktopChatLists.json(l, m, rows.filter { !it.conversation.locked }.mapTo(HashSet()) { it.conversation.id }) to DesktopChatLists.filtersJson(f.first, f.second)
+            }
+            .distinctUntilChanged()
+            .collect { (l, f) -> session.send(event(DesktopChatLists.EVENT, "lists" to l, "filters" to f)) }
     }
 
     // ---------------------------------------------------------------- Ereignisse
@@ -842,8 +1063,15 @@ internal class DesktopApi(
         var lastHint: Boolean? = null
         val lockPrefs = eu.threedns.meshup.lock.ChatLockPrefs.get(context).state
         // Die geteilte, gedrosselte Chatliste (ChatRepository.sharedChatList) – keine eigene Abfrage je Computer.
+        // Stufe 45: Name, Bild und Beschreibung der Communitys (nicht in der Chatliste) – nur für Computer, die sie bekommen.
+        val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().observeSpaces() else flowOf(emptyList())
+        // Stufe 47: MeshUp-Communitys samt ihren Gruppen und Admins.
+        val meshCommunities = repo.communities?.takeIf { DesktopCommunities.wantedMesh(session.remoteApiLevel) }
+            ?.let { m -> combine(m.observeCommunities(), m.observeGroups()) { _, _ -> Unit } } ?: flowOf(Unit)
         combine(repo.sharedChatList, engine.presence, engine.typing, settings.settings, ongoingGroupCalls) { _, _, _, _, _ -> Unit }
             .combine(netLive) { _, _ -> Unit }
+            .combine(spaces) { _, _ -> Unit }
+            .combine(meshCommunities) { _, _ -> Unit }
             .combine(lockPrefs) { _, _ -> Unit }
             .paced()
             .collect {
@@ -1020,8 +1248,19 @@ internal class DesktopApi(
      */
     private suspend fun chatsJson(session: Session): Pair<JsonArray, Boolean> {
         val all = repo.chatList().first()
-        val rows = all.filter { !it.conversation.locked }
-        val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - rows.size, eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
+        // Stufe 45: auch die Communitys selbst (DesktopCommunities) – die Chatliste des Computers blendet sie aus.
+        val spaces = if (DesktopCommunities.wanted(session.remoteApiLevel)) db.net().spaces().filter { !it.locked }.map(DesktopCommunities::spaceRow) else emptyList()
+        // Stufe 47: auch die MeshUp-Communitys (DesktopCommunities.meshCommunityFields) – nicht in der Chatliste des Computers.
+        val meshCommunities = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) repo.communities?.observeCommunities()?.first().orEmpty().filter { !it.locked } else emptyList()
+        val meshInfo = if (DesktopCommunities.wantedMesh(session.remoteApiLevel)) {
+            // Stufe 57: dazu die Gruppen, in denen ich nicht bin (Suche am Computer).
+            val chats = if (DesktopCommunities.wantedSearch(session.remoteApiLevel)) all.associate { it.conversation.id to it.conversation } else null
+            meshInfoOf(meshCommunities, chats)
+        } else {
+            DesktopCommunities.MeshInfo.NONE
+        }
+        val rows = all.filter { !it.conversation.locked } + spaces + meshCommunities.map(DesktopCommunities::spaceRow)
+        val hint = eu.threedns.meshup.data.ChatLocks.desktopHint(all.size - (rows.size - meshCommunities.size), eu.threedns.meshup.lock.ChatLockPrefs.get(context).state.value.hidden)
         val typing = engine.typing.value
         val keys = rows.mapNotNull { it.conversation.peerKey }
         // Broadcast-Listen: Empfänger für den Untertitel („Anna, Ben, Carl“).
@@ -1039,6 +1278,9 @@ internal class DesktopApi(
         val netPresence = repo.networks?.presence?.value.orEmpty()
         val online = keys.filter { PresenceText.isOnline(it, presence, s) || eu.threedns.meshup.networks.NetPresenceRules.isOnline(netPresence[it], s) }.toSet()
         val admin = repo.adminGroups().first().mapTo(HashSet()) { it.id }
+        // Stufe 59: Moderatoren in MeshUp-Gruppen (Format 4).
+        val moderated = db.groups().moderatorGroups(repo.myKey).toHashSet()
+        val withModerators = db.groups().groupsWithModerators().toHashSet()
         // Wer in einer Gruppe tippt, tippt nicht im Einzelchat (wie in der Chatliste der App).
         val typingPeers = typing.filterValues { it.groupId == null }.keys
         val typingGroups = typing.values.mapNotNull { it.groupId }.toSet()
@@ -1055,9 +1297,28 @@ internal class DesktopApi(
         val netCaps = netCapsJson(rows.map { it.conversation })
         return JsonArray(
             rows.map {
-                chatJson(session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping, netCaps[it.conversation.id])
+                chatJson(
+                    session, it, contacts, status + recipientLines + netStatus, online, typingPeers, typingGroups, recording, admin, fileLines[it.conversation.id], netTyping,
+                    netCaps[it.conversation.id], meshInfo.copy(moderatorOf = moderated, withModerators = withModerators),
+                )
             },
         ) to hint
+    }
+
+    /**
+     * Stufe 47: Gruppen der MeshUp-Communitys [communities] (DesktopCommunities.MeshInfo); mit [chats] (Stufe 57, die Chats hier)
+     * dazu je Community die Gruppen, in denen ich nicht bin.
+     */
+    private suspend fun meshInfoOf(communities: List<ConversationEntity>, chats: Map<String, ConversationEntity>? = null): DesktopCommunities.MeshInfo {
+        val mesh = repo.communities ?: return DesktopCommunities.MeshInfo.NONE
+        val ids = communities.map { it.id }.toSet()
+        val entries = db.communities().allGroups().filter { it.communityId in ids }
+        return DesktopCommunities.MeshInfo(
+            communityOf = entries.associate { it.groupId to it.communityId },
+            announcements = entries.filter { it.announcement }.map { it.groupId }.toSet(),
+            adminOf = ids.filter { mesh.isAdmin(it) }.toSet(),
+            unjoined = chats?.let { eu.threedns.meshup.networks.CommunityFilter.unjoined(entries, it) }.orEmpty(),
+        )
     }
 
     /**
@@ -1073,10 +1334,26 @@ internal class DesktopApi(
         val bridges = db.net().bridges().associateBy { it.key }
         return meshUp + net.associate { c ->
             val cards = c.bridgeKey?.let { bridges[it] }?.let { networks.cardsAllowed(it, c) } == true
-            val flags = eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network).flags(cards).toMutableMap()
+            val chatCaps = eu.threedns.meshup.networks.NetCaps.parse(c.capabilities, c.network)
+            val flags = chatCaps.flags(cards).toMutableMap()
             // Wie in der App (ChatRepository.threadsAllowed): Kanäle nie.
             flags["thread"] = repo.threadsAllowed(c)
-            c.id to JsonObject(flags.mapValues { JsonPrimitive(it.value) })
+            // Stufe 42: Blockieren im Netz (block, blockSpam, noUnblock – DesktopNetBlock.capsFields).
+            flags += DesktopNetBlock.capsFields(networks.blockOptions(c, c.bridgeKey?.let { bridges[it] }), chatCaps)
+            // Stufe 46: Die Bridge kann Communitys verwalten (community.v1) – sonst bietet der Computer nur die Anzeige.
+            flags["community"] = networks.supportsCommunities(c.bridgeKey?.let { bridges[it] }, c.network)
+            // Stufe 47: was das Netz dabei kann (caps.communityCmds); fehlt = alles außer community_join.
+            val cmds = networks.communityCommands(c.bridgeKey?.let { bridges[it] }, c.network)
+            val json = flags.mapValues<String, Boolean, kotlinx.serialization.json.JsonElement> { JsonPrimitive(it.value) } +
+                listOfNotNull(cmds?.let { "communityCmds" to JsonArray(it.sorted().map { cmd -> JsonPrimitive(cmd) }) }) +
+                // Stufe 48: „Einmal ansehen“ senden (viewoncesend.v1) – viewOnce und viewOnceKinds (DesktopViewOnce.capsFields).
+                DesktopViewOnce.capsFields(networks.viewOnceKinds(c.bridgeKey?.let { bridges[it] }, c)) +
+                // Stufe 52: Beitreten per Einladung bzw. Einladungslink (groupinvite.v1, DesktopNetInvites.capsFields).
+                DesktopNetInvites.capsFields(
+                    networks.canJoinInvites(c.bridgeKey?.let { bridges[it] }, c),
+                    networks.inviteLinkPrefixes(c.bridgeKey?.let { bridges[it] }, c),
+                )
+            c.id to JsonObject(json)
         }
     }
 
@@ -1107,7 +1384,7 @@ internal class DesktopApi(
         val status = ext?.takeIf { allowed }?.let { eu.threedns.meshup.ui.chat.netPresenceLine(p, it, s, networks?.livePresence(it.bridgeKey, it.network) == true) }
         return arrayOf(
             "about" to about,
-            "aboutAt" to (if (about != null) ext?.aboutAt ?: 0L else 0L),
+            "aboutAt" to (if (about != null) ext.aboutAt else 0L),
             "lastSeen" to (if (allowed) 0L else ext?.lastSeen ?: 0L),
             "status" to status?.takeIf { it.isNotEmpty() },
         )
@@ -1129,13 +1406,18 @@ internal class DesktopApi(
         netTyping: Map<String, eu.threedns.meshup.networks.Networks.Typing> = emptyMap(),
         /** Netz-Chat: was das Netz kann ([netCapsJson]); null = MeshUp-Chat. */
         netCaps: JsonObject? = null,
+        /** Stufe 47: MeshUp-Communitys (Gruppen, Ankündigungen, Admins). */
+        meshInfo: DesktopCommunities.MeshInfo = DesktopCommunities.MeshInfo.NONE,
     ): JsonObject {
         val c = row.conversation
         // Netz-Chat über eine Bridge (Stufe 10): Gruppen wie Gruppen, Einzelchats ohne MeshUp-Kontakt dahinter.
         val network = c.type == ConversationType.NETWORK
         val group = c.type == ConversationType.GROUP || (network && c.peerKey == null)
         val broadcast = c.type == ConversationType.BROADCAST
+        // Stufe 47: MeshUp-Community (kein Chat – die Leiste „Communitys“ zeigt sie).
+        val meshCommunity = c.type == ConversationType.COMMUNITY
         val title = when {
+            meshCommunity -> c.title?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.community_title)
             network -> c.title?.takeIf { it.isNotBlank() } ?: row.peerName?.takeIf { it.isNotBlank() && !group }
                 ?: Strings.get(if (group) R.string.data_group else R.string.net_unknown_contact)
             group -> c.title ?: Strings.get(R.string.data_group)
@@ -1149,7 +1431,7 @@ internal class DesktopApi(
             "group" to group,
             // Broadcast-Liste: Megafon, Untertitel = Empfänger (in „status“), keine Anrufe und Reaktionen.
             "broadcast" to broadcast,
-            "avatarId" to (if (group) c.avatarPath else row.peerAvatar)?.let(session::register),
+            "avatarId" to (if (group || meshCommunity) row.groupAvatar() else row.peerAvatar)?.let(session::register),
             "lastText" to previewText(row, fileLine),
             "lastKind" to row.lastKind,
             "lastOutgoing" to row.lastOutgoing,
@@ -1163,6 +1445,10 @@ internal class DesktopApi(
             "muted" to c.muted,
             "pinned" to c.pinned,
             "favorite" to c.favorite,
+            // Stufe 44: archiviert (steht am Computer unter „Archiviert“ statt in der Liste).
+            "archived" to c.archived,
+            // Stufe 45: eigene Listen, in denen der Chat steht (DesktopChatLists) – fehlt, wenn in keiner.
+            "lists" to row.lists().takeIf { it.isNotEmpty() }?.let { ids -> JsonArray(ids.sorted().map { JsonPrimitive(it) }) },
             "online" to (!group && c.peerKey in online),
             "status" to when {
                 group -> null
@@ -1182,6 +1468,18 @@ internal class DesktopApi(
             "netKind" to c.netKind?.takeIf { network },
             // Stufe 14: im Netz archiviert (Menü der Chatliste); MeshUp zeigt den Chat trotzdem.
             "netArchived" to (if (network) c.netArchived else null),
+            // Stufe 42: Kontakt des Netz-Einzelchats im Netz blockiert (DesktopNetBlock); an anderen Chats null.
+            "netBlocked" to (if (network && !group) c.netBlocked else null),
+            // Stufe 46: Communitys – Community der Gruppe, nur Admins senden bzw. ändern, Ankündigungen, Admin, Beschreibung.
+            *DesktopCommunities.chatFields(c, network),
+            // Stufe 49: Schreibrechte im Netz-Chat – Hinweis statt Eingabe, wie die App entscheidet (DesktopWriteAccess).
+            *DesktopWriteAccess.chatFields(c, network),
+            // Stufe 47: MeshUp-Communitys und ihre Gruppen (an Netz-Chats nichts davon).
+            *when {
+                meshCommunity -> DesktopCommunities.meshCommunityFields(c, meshInfo)
+                c.type == ConversationType.GROUP && DesktopCommunities.wantedMesh(session.remoteApiLevel) -> DesktopCommunities.meshGroupFields(c, meshInfo, c.id in admin, c.id in meshInfo.moderatorOf, c.id in meshInfo.withModerators)
+                else -> emptyArray()
+            },
             // Ohne neue Stufe: was das Netz kann (Antworten, Reaktionen, Medien, Umfragen …; desktop/src/renderer/netcaps.js).
             "netCaps" to netCaps,
             // Stufe 25: aus MeshUp anrufbar (WhatsApp-Einzelchat über eine Bridge mit Anrufen, nur Sprache).
@@ -1236,6 +1534,11 @@ internal class DesktopApi(
      * Nachrichten eines Chats für [session], neueste zuerst: ab Stufe 36 nur die Haupt-Timeline (data.Threads, Wurzeln mit
      * `threadInfo`), für ältere Computer wie bisher alle samt Thread-Antworten.
      */
+    /** „open“ und „close“ einer Verbindung laufen nacheinander – jede Anfrage hat sonst ihre eigene Coroutine. */
+    private val openLocks = ConcurrentHashMap<Session, Mutex>()
+
+    private fun openLock(session: Session): Mutex = openLocks.computeIfAbsent(session) { Mutex() }
+
     private fun timelineOf(session: Session, chat: String, limit: Int): kotlinx.coroutines.flow.Flow<List<MessageRow>> =
         if (DesktopThreads.wanted(session.remoteApiLevel)) repo.mainMessages(chat, limit) else repo.messages(chat, limit)
 
@@ -1261,8 +1564,12 @@ internal class DesktopApi(
                     db.files().observeForConversation(conv.id),
                     repo.polls(conv.id),
                     repo.pollVotes(conv.id),
+                    // Stufe 43: neues Umfrageergebnis über die Bridge (pollresults.v1).
+                    repo.networks?.pollResults ?: flowOf(Unit),
                     repo.pinned(conv.id),
                     repo.conversation(conv.id),
+                    // Matrix-Gruppen: jemand hat weitergelesen (die Profilbilder wandern zur neuen Nachricht).
+                    repo.readMarks(conv.id),
                     // Eine eigene Sprachnachricht wurde abgespielt (nur die Quittung ändert sich).
                     repo.heardVoice(conv.id),
                     scheduler.observe(conv.id),
@@ -1333,8 +1640,23 @@ internal class DesktopApi(
 
     private suspend fun more(session: Session, chat: String, before: Long, limit: Int): JsonObject {
         val n = limit.coerceIn(1, MAX_LIMIT)
-        val rows = timelineOf(session, chat, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        val rows = olderThan(before, n) { timelineOf(session, chat, it) }
         return obj("chat" to chat, "messages" to messagesJson(session, chat, rows))
+    }
+
+    /**
+     * Die [n] Nachrichten vor [before] aus einer Timeline, die [load] mit den neuesten soundso vielen liefert. Reicht das
+     * Fenster nicht bis dorthin (langer Chat, weit zurückgeblättert oder per Sprung dort gelandet), wird es verdoppelt – sonst
+     * endete das Zurückblättern am Computer nach den ersten [MAX_LIMIT] * 4 Nachrichten mit einer leeren Liste.
+     */
+    private suspend fun olderThan(before: Long, n: Int, load: (Int) -> kotlinx.coroutines.flow.Flow<List<MessageRow>>): List<MessageRow> {
+        var limit = MAX_LIMIT * 4
+        while (true) {
+            val all = load(limit).first()
+            val rows = all.filter { it.message.timestamp < before }
+            if (rows.size >= n || all.size < limit || limit >= MAX_SCAN) return rows.take(n)
+            limit = (limit * 2).coerceAtMost(MAX_SCAN)
+        }
     }
 
     /**
@@ -1355,6 +1677,11 @@ internal class DesktopApi(
 
     /** Der offene Thread je Verbindung (neben dem offenen Chat, [Session.openJob]); ein neuer „thread“ ersetzt den alten. */
     private val threadJobs = ConcurrentHashMap<Session, Job>()
+
+    /** „thread“ und „threadClose“ einer Verbindung laufen nacheinander (wie [openLocks]). */
+    private val threadLocks = ConcurrentHashMap<Session, Mutex>()
+
+    private fun threadLock(session: Session): Mutex = threadLocks.computeIfAbsent(session) { Mutex() }
 
     /** Wurzel (Nachrichten-JSON bzw. null = unbekannt) und Antworten (chronologisch, die neuesten [limit]) eines Threads. */
     private suspend fun threadSnapshot(session: Session, chat: String, root: String, limit: Int): Pair<JsonObject?, JsonArray> {
@@ -1387,6 +1714,7 @@ internal class DesktopApi(
                     db.files().observeForConversation(conv.id),
                     repo.polls(conv.id),
                     repo.pollVotes(conv.id),
+                    repo.networks?.pollResults ?: flowOf(Unit),
                     repo.pinned(conv.id),
                     repo.heardVoice(conv.id),
                     videoAudio.changes,
@@ -1429,7 +1757,7 @@ internal class DesktopApi(
         val root = request.str("root")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_message_missing)
         val n = (request.int("limit") ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT)
         val before = request.long("before") ?: Long.MAX_VALUE
-        val rows = repo.threadMessages(chat, root, MAX_LIMIT * 4).first().filter { it.message.timestamp < before }.take(n)
+        val rows = olderThan(before, n) { repo.threadMessages(chat, root, it) }
         return obj("chat" to chat, "root" to root, "messages" to messagesJson(session, chat, rows))
     }
 
@@ -1484,7 +1812,8 @@ internal class DesktopApi(
         val me = conv?.let { repo.selfOf(it) }
         // Wer in den gezeigten Umfragen abgestimmt hat: für die Profilbilder neben den Antworten.
         val shown = rows.mapTo(HashSet()) { it.message.id }
-        val people = pollPeople(session, conv, votes.filterKeys { it in shown }.values.flatten().filter { it.choices.isNotEmpty() }.map { it.voterKey })
+        // Platzhalter aus dem Stand einer Ankündigung (data.Tallies) zählen mit, haben aber kein Gesicht.
+        val people = pollPeople(session, conv, votes.filterKeys { it in shown }.values.flatten().filter { it.choices.isNotEmpty() && !Tallies.isSynthetic(it.voterKey) }.map { it.voterKey })
         val now = System.currentTimeMillis()
         // Fehlt einer Sprachnachricht die Wellenform, rechnet das Handy sie nach; sie kommt mit der nächsten Liste.
         repo.voiceWaves.requestAll(rows.map { it.message })
@@ -1528,6 +1857,14 @@ internal class DesktopApi(
                 packCards[m.id] = DesktopStickers.packJson(card.name, card.count, card.publisher, card.previews.size, store.hasPack(card.id), ready)
             }
         }
+        // Matrix-Gruppen: wer bis zu welcher Nachricht gelesen hat (ohne neue Stufe, ältere Computer überlesen `readers`).
+        val readers = if (group) readersOf(session, chat, rows) else emptyMap()
+        // Stufe 43: Netz-Umfragen mit Ergebnissen über die Bridge (pollresults.v1, DesktopNetPolls) – beim Anzeigen nachfragen
+        // (höchstens alle 30 s je Umfrage), Zahlen aus dem zuletzt geholten Ergebnis.
+        val netPolls = repo.networks?.takeIf { it.hasPollResults(conv) }?.let { net ->
+            rows.filter { it.message.kind == MessageKind.POLL && !it.message.deleted }.forEach { net.refreshPollResults(chat, it.message.id) }
+            net.pollResults.value
+        }
         // Kontakte und Termine (Karten-Nachrichten, .vcf-/.ics-Dateien): fertig gelesen für den Computer.
         val cards = HashMap<String, JsonObject>()
         val cardTexts = HashMap<String, String>()
@@ -1535,6 +1872,17 @@ internal class DesktopApi(
             val m = row.message
             DesktopCards.forMessage(m, m.fileId?.let { files[it] }, transfers)?.let { cards[m.id] = it }
             DesktopCards.fallbackText(m)?.let { cardTexts[m.id] = it }
+        }
+        // Moderation (docs/gruppen-moderatoren.md): fremde Nachrichten als Admin bzw. Moderator einer MeshUp-Gruppe für alle löschen –
+        // als `canRevoke` (wie eigene; „delete“ mit everyone prüft am Handy noch einmal, ChatRepository.moderateDelete).
+        val moderation = conv?.takeIf { it.type == ConversationType.GROUP && it.active }?.let { c ->
+            val members = db.groups().members(c.id)
+            val self = members.firstOrNull { it.memberKey == repo.selfOf(c) }
+            when {
+                self?.admin == true -> emptySet<String>()
+                self?.moderator == true && GroupStateCodec.isSignedId(c.id) -> members.filter { it.admin || it.moderator }.mapTo(HashSet()) { it.memberKey }
+                else -> null
+            }
         }
         // Die Liste kommt neueste zuerst; der Chat am Computer will sie chronologisch („Medien, Links und Doks“ nicht).
         return JsonArray(
@@ -1555,7 +1903,23 @@ internal class DesktopApi(
                 val threadFields = DesktopThreads.messageFields(m.threadRootId, m.replyFallback, threadInfo[m.id])
                 // Stufe 39: Karte eines geteilten Sticker-Pakets (ältere Computer zeigen den Text).
                 val packFields = packCards[m.id]?.let { mapOf("stickerPack" to it) }.orEmpty()
-                if (threadFields.isEmpty() && packFields.isEmpty()) json else JsonObject(json + threadFields + packFields)
+                val readerFields = readers[m.id]?.let { mapOf("readers" to it) }.orEmpty()
+                // Stufe 43: Umfrage mit Ergebnis über die Bridge (ältere Computer sehen die Zahlen in den bekannten Feldern).
+                val pollFields = (json["poll"] as? JsonObject)?.takeIf { netPolls != null }?.let { p ->
+                    val result = netPolls?.get(m.id)
+                    val own = votes[m.id].orEmpty().firstOrNull { v -> v.voterKey == me }
+                    mapOf("poll" to DesktopNetPolls.bubble(p, result, result?.let { r -> NetPollResults.view(r, own?.choiceSet(), own?.at ?: 0L) }))
+                }.orEmpty()
+                val revokeFields = if (moderation != null && !m.outgoing && !m.deleted && m.kind != MessageKind.SYSTEM && m.kind != MessageKind.CALL && m.senderKey !in moderation) {
+                    mapOf("canRevoke" to JsonPrimitive(true))
+                } else {
+                    emptyMap()
+                }
+                if (threadFields.isEmpty() && packFields.isEmpty() && readerFields.isEmpty() && pollFields.isEmpty() && revokeFields.isEmpty()) {
+                    json
+                } else {
+                    JsonObject(json + threadFields + packFields + readerFields + pollFields + revokeFields)
+                }
             },
         )
     }
@@ -1604,6 +1968,9 @@ internal class DesktopApi(
         val file = m.fileId?.let { files[it] }?.takeIf { viewOnce == null }
         return obj(
             "id" to m.id,
+            // Netz-Chat: ursprüngliche Kennung der eigenen Sendung, solange die Bridge sie umbenannt hat (Networks.rekey) – die
+            // Zeile im Verlauf bleibt so dieselbe. Ältere Computer überlesen es.
+            "txn" to m.netTxn?.takeIf { it != m.id },
             "outgoing" to m.outgoing,
             "sender" to sender,
             "senderKey" to m.senderKey,
@@ -1626,6 +1993,8 @@ internal class DesktopApi(
             "broadcast" to Broadcasts.isCopy(m),
             "system" to (m.kind == MessageKind.SYSTEM),
             "viewOnce" to viewOnce?.let { obj("kind" to it.name.lowercase(Locale.ROOT), "opened" to (m.viewedAt > 0), "ms" to m.mediaDuration) },
+            // Stufe 52: Einladung in eine Gruppe als Karte, Einmal-Ansicht nur am Handy (DesktopNetInvites; ältere zeigen text).
+            *DesktopNetInvites.messageFields(m, now),
             "image" to if (m.kind == MessageKind.IMAGE && m.mediaPath != null && viewOnce == null) obj("w" to m.mediaWidth, "h" to m.mediaHeight) else null,
             // Stufe 35: Sticker (ältere Computer sehen das Foto bzw. die Datei).
             "sticker" to m.sticker?.takeIf { viewOnce == null && !m.deleted }?.let(Stickers::decode)?.let { info ->
@@ -1770,7 +2139,7 @@ internal class DesktopApi(
                         "text" to text,
                         "count" to tally[i].size,
                         "mine" to (i in mine),
-                        "recent" to JsonArray(tally[i].take(3).mapNotNull { people[it.voterKey] }),
+                        "recent" to JsonArray(tally[i].filter { !Tallies.isSynthetic(it.voterKey) }.take(3).mapNotNull { people[it.voterKey] }),
                     )
                 },
             ),
@@ -2099,6 +2468,8 @@ internal class DesktopApi(
     }
 
     private suspend fun media(path: String?, mime: String): JsonObject = withContext(Dispatchers.IO) {
+        // Größe vor dem Einlesen prüfen: Eine riesige Datei im Speicher beendete sonst die App.
+        if (path != null && File(path).length() > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
         val bytes = path?.let { runCatching { File(it).readBytes() }.getOrNull() } ?: fail(R.string.desktop_error_file_missing)
         if (bytes.size > MAX_MEDIA) fail(R.string.desktop_error_file_too_large)
         obj("mime" to mime, "data" to b64(bytes))
@@ -2172,6 +2543,7 @@ internal class DesktopApi(
         }
         if (items.isEmpty()) fail(R.string.desktop_error_upload)
         val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
+        val viewOnce = viewOnceOf(request, chat, items.map { it.kind })
         val job = UUID.randomUUID().toString()
         scope.launch {
             var error: String? = null
@@ -2182,10 +2554,10 @@ internal class DesktopApi(
                 // hier oft aus dem Hintergrund, ob Android den Dienst dann zulässt, siehe MediaPreparation.
                 if (quality == MediaQuality.ORIGINAL || items.any { it.kind != "image" }) {
                     repo.preparation.batch(PreparationProgress.Kind.MEDIA, chat, items.size) { batch ->
-                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch, threadOf(request))
+                        sendItems(chat, job, items, quality, request.str("replyTo"), keep, batch, threadOf(request), viewOnce)
                     }
                 } else {
-                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null, threadOf(request))
+                    sendItems(chat, job, items, quality, request.str("replyTo"), keep, null, threadOf(request), viewOnce)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2215,6 +2587,8 @@ internal class DesktopApi(
         batch: PreparationJobs.Batch?,
         /** Im Thread mit dieser Wurzel (Stufe 36) – alle Teile. */
         thread: String? = null,
+        /** „Einmal ansehen“ (Stufe 48, [DesktopViewOnce]): genau ein Foto bzw. Video, ohne Bildunterschrift, Fotos nie im Original. */
+        viewOnce: Boolean = false,
     ) {
         val visual = items.filter { it.kind == "image" || it.kind == "video" }
         val docs = items.filter { it !in visual }
@@ -2241,6 +2615,14 @@ internal class DesktopApi(
                 val messageId = UUID.randomUUID().toString()
                 val id = try {
                     when {
+                        viewOnce && item.kind == "video" -> repo.sendVideo(
+                            chat, uri, quality, null, reply, null, null, viewOnce = true, messageId = messageId, clip = item.clip, thread = thread,
+                        ) { label, p ->
+                            progress(chat, job, "$step · $label", (index + p) / total)
+                        }
+                        viewOnce && item.kind == "image" -> repo.sendImage(
+                            chat, uri, null, reply, if (quality == MediaQuality.ORIGINAL) MediaQuality.HIGH else quality, viewOnce = true, messageId = messageId, thread = thread,
+                        )
                         item.kind == "video" -> repo.sendVideo(
                             chat, uri, quality, item.caption, reply, album, time, messageId = messageId, clip = item.clip, mentions = item.mentions, thread = thread,
                         ) { label, p ->
@@ -2322,8 +2704,11 @@ internal class DesktopApi(
         }
         if (items.isEmpty() || items.size > ScheduledMedia.MAX_PARTS) fail(R.string.desktop_error_upload)
         val quality = MediaQuality.entries[DesktopProtocol.qualityOrdinal(request.str("quality"))]
+        // Stufe 48: „Einmal ansehen“ wie bei „sendMedia“ – gespeichert ohne Bildunterschrift (ScheduledMedia.steps).
+        val viewOnce = viewOnceOf(request, chat, items.map { (_, src) -> src.kind })
+        val parts = if (viewOnce) items.map { (file, src) -> file to src.copy(caption = null, mentions = null) } else items
         val id = try {
-            scheduler.scheduleFiles(chat, items, quality, request.str("replyTo"), at, threadOf(request))
+            scheduler.scheduleFiles(chat, parts, quality, request.str("replyTo"), at, threadOf(request), viewOnce = viewOnce)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2333,6 +2718,22 @@ internal class DesktopApi(
         if (id == null) fail(R.string.sched_error_time)
         items.forEach { (file, _) -> file.parentFile?.takeIf { it.exists() && it.list().isNullOrEmpty() }?.delete() }
         return obj("scheduled" to id)
+    }
+
+    /**
+     * „Einmal ansehen“ an „sendMedia“/„scheduleMedia“ (Stufe 48, [DesktopViewOnce.choice]): [kinds] = `as` der Teile. Im
+     * Netz-Chat nur, was Bridge und Netz annehmen (Networks.viewOnceKinds) – sonst VIEW_ONCE, gesendet wird nichts.
+     */
+    private suspend fun viewOnceOf(request: JsonObject, chat: String, kinds: List<String>): Boolean {
+        val wanted = request.bool("viewOnce") == true
+        if (!wanted) return false
+        val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
+        val chatKinds = if (conv.type == ConversationType.NETWORK) repo.networks?.viewOnceKinds(conv).orEmpty() else null
+        return when (DesktopViewOnce.choice(wanted, kinds, chatKinds)) {
+            DesktopViewOnce.Choice.OFF -> false
+            DesktopViewOnce.Choice.ON -> true
+            DesktopViewOnce.Choice.REFUSED -> fail(R.string.desktop_error_view_once)
+        }
     }
 
     /** Fortschritt an die Computer – höchstens alle 300 ms je Auftrag. */
@@ -2503,12 +2904,18 @@ internal class DesktopApi(
         val votes = repo.pollVotes(m.conversationId).first().filter { it.messageId == messageId }
         val options = poll.optionList()
         val tally = Polls.tally(options.size, votes)
-        val people = pollPeople(session, repo.getConversation(m.conversationId), tally.flatten().map { it.voterKey })
+        val people = pollPeople(session, repo.getConversation(m.conversationId), tally.flatten().map { it.voterKey }.filterNot(Tallies::isSynthetic))
         val list = options.mapIndexed { i, text ->
-            val voters = tally[i].map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
-            obj("text" to text, "voters" to JsonArray(voters))
+            // Ankündigungsgruppe (data.Tallies): Stimmen der anderen nur als Zahl – „others“ (ältere Computer zählen voters bzw. count).
+            val (named, others) = tally[i].partition { !Tallies.isSynthetic(it.voterKey) }
+            val voters = named.map { v -> JsonObject(people.getValue(v.voterKey) + ("at" to JsonPrimitive(v.at))) }
+            if (others.isEmpty()) {
+                obj("text" to text, "voters" to JsonArray(voters))
+            } else {
+                obj("text" to text, "voters" to JsonArray(voters), "count" to tally[i].size, "others" to others.size)
+            }
         }
-        return obj(
+        val json = obj(
             "question" to m.text,
             "multiple" to poll.multiple,
             "options" to JsonArray(list),
@@ -2517,17 +2924,45 @@ internal class DesktopApi(
             // Netz-Chats: Umfragen lassen sich dort nicht beenden.
             "canClose" to (Polls.canClose(m.outgoing, m.deleted, poll.closedAt) && !eu.threedns.meshup.networks.NetIds.isExternal(m.conversationId)),
         )
+        // Stufe 43: Netz-Umfrage mit Ergebnis über die Bridge – erst sofort nachfragen (kurz), dann Zahlen ohne Wählende.
+        val net = repo.networks ?: return json
+        val conv = repo.getConversation(m.conversationId)
+        if (conv == null || !net.hasPollResults(conv)) return json
+        val result = withTimeoutOrNull(DesktopNetPolls.DETAILS_WAIT_MS) { net.fetchPollResults(conv, m.id, force = true) } ?: net.pollResults.value[m.id]
+        val own = votes.firstOrNull { it.voterKey == repo.selfOf(conv) }
+        return DesktopNetPolls.details(json, result, result?.let { NetPollResults.view(it, own?.choiceSet(), own?.at ?: 0L) })
+    }
+
+    /** Stufe 43: Ergebnis einer Netz-Umfrage bei der Bridge nachfragen (höchstens alle 30 s, mit [force] sofort) → `{results}`. */
+    private suspend fun netPollResults(messageId: String, force: Boolean): JsonObject {
+        val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
+        val conv = repo.getConversation(m.conversationId) ?: fail(R.string.desktop_error_message_not_found)
+        val net = repo.networks
+        val result = if (net != null && net.hasPollResults(conv)) net.fetchPollResults(conv, m.id, force) else null
+        return obj("results" to result?.let { DesktopNetPolls.results(it) })
     }
 
     private suspend fun reactors(messageId: String): JsonObject {
         val m = repo.getMessage(messageId) ?: fail(R.string.desktop_error_message_not_found)
-        val list = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }.map { r ->
+        val all = repo.reactions(m.conversationId).first().filter { it.messageId == messageId }.sortedBy { it.at }
+        // Ankündigungsgruppe (data.Tallies): Reaktionen der anderen kommen nur als Zähler – je Emoji ein Eintrag „N weitere
+        // Mitglieder“ mit others (ältere Computer zeigen den Namen samt Emoji, neuere ohne Profilbild).
+        val (others, named) = all.partition { Tallies.isSynthetic(it.reactorKey) }
+        val list = named.map { r ->
             obj(
                 "key" to r.reactorKey,
                 "name" to repo.displayName(r.reactorKey),
                 "emoji" to r.emoji,
                 "mine" to repo.identities.isMine(r.reactorKey),
                 "image" to DesktopCustomEmojis.reactionImage(r.emojiImage),
+            )
+        } + others.groupBy { it.emoji }.map { (emoji, rows) ->
+            obj(
+                "key" to Tallies.PREFIX + emoji,
+                "name" to Strings.plural(R.plurals.chat_reactions_others, rows.size, rows.size),
+                "emoji" to emoji,
+                "mine" to false,
+                "others" to rows.size,
             )
         }
         return obj("reactions" to JsonArray(list))
@@ -2559,6 +2994,7 @@ internal class DesktopApi(
         request.bool("pinned")?.let { repo.setPinned(chat, it) }
         request.bool("muted")?.let { repo.setMuted(chat, it) }
         request.bool("favorite")?.let { repo.setFavorite(chat, it) }
+        request.bool("archived")?.let { repo.setArchived(chat, it) }
         request.long("disappearing")?.let {
             if (it !in ChatRepository.TIMER_OPTIONS) fail(R.string.desktop_error_not_allowed)
             repo.setDisappearing(chat, it)
@@ -2619,12 +3055,24 @@ internal class DesktopApi(
             return obj(
                 "group" to true,
                 "title" to (conv.title ?: Strings.get(R.string.data_group)),
-                "avatarId" to conv.avatarPath?.let(session::register),
+                // Ankündigungsgruppe ohne eigenes Bild: das der Community (wie in der Chatliste).
+                "avatarId" to (conv.avatarPath ?: db.conversations().communityAvatar(conv.id))?.let(session::register),
                 "bannerId" to conv.bannerPath?.let(session::register),
                 "active" to conv.active,
                 "admin" to repo.isAdmin(conv.id),
+                // Stufe 59 (Format 4): Moderator – verwaltet normale Mitglieder; Admins ernennen Moderatoren (nur signierte Gruppen).
+                "moderator" to repo.isModerator(conv.id),
+                "canModerators" to (conv.active && repo.isAdmin(conv.id) && GroupStateCodec.isSignedId(conv.id)),
+                // Stufe 59: Gesperrte (nur für Admins und Moderatoren – sie dürfen freigeben) für „Gesperrt (N)“ mit „Freigeben“.
+                *(if (repo.canModerate(conv.id)) {
+                    arrayOf("banned" to JsonArray(db.groups().bans(conv.id).map { b -> obj("key" to b.memberKey, "name" to b.name.ifBlank { ChatRepository.fallbackName(b.memberKey) }) }))
+                } else {
+                    emptyArray()
+                }),
                 "anonymous" to (conv.selfKey != null),
                 "disappearing" to conv.disappearingMs,
+                // Stufe 47: Beschreibung, Community der Gruppe und „nur Admins senden“ (MeshUp-Communitys).
+                *meshGroupInfoFields(conv),
                 "members" to JsonArray(
                     members.map { mm ->
                         val c = contacts[mm.memberKey]
@@ -2633,6 +3081,7 @@ internal class DesktopApi(
                             "name" to (c?.alias?.takeIf { it.isNotBlank() } ?: c?.name?.takeIf { it.isNotBlank() } ?: mm.name),
                             "about" to c?.about,
                             "admin" to mm.admin,
+                            "moderator" to (mm.moderator && !mm.admin),
                             "anonymous" to mm.anonymous,
                             "me" to repo.identities.isMine(mm.memberKey),
                             "avatarId" to c?.avatarPath?.let(session::register),
@@ -2654,7 +3103,8 @@ internal class DesktopApi(
      */
     private suspend fun contactInfo(session: Session, key: String, dm: ConversationEntity?, fallbackName: String? = null): JsonObject {
         val c = repo.getContact(key)
-        val groups = repo.commonGroups(key).first()
+        // Ohne gesperrte Gruppen ([DesktopChatLocks]) – Name und Bild stünden sonst unter „Gemeinsame Gruppen“.
+        val groups = repo.commonGroups(key).first().filter { !it.locked }
         return obj(
             "group" to false,
             "key" to key,
@@ -2713,7 +3163,7 @@ internal class DesktopApi(
         val phones = ext?.let { repo.networks?.identifiersOf(it) }.orEmpty().filter { it.startsWith("tel:") }
             .map { n -> runCatching { android.telephony.PhoneNumberUtils.formatNumber(n.removePrefix("tel:"), Locale.getDefault().country) }.getOrNull() ?: n.removePrefix("tel:") }
         return obj(
-            "avatarId" to (if (group) conv.avatarPath else ext?.avatarPath)?.let(session::register),
+            "avatarId" to (if (group) conv.avatarPath ?: db.conversations().communityAvatar(conv.id) else ext?.avatarPath)?.let(session::register),
             "business" to ext?.business?.takeIf { it.isNotBlank() },
             // Stufe 13: Online-Status wie im Kopf (leer = unbekannt, verborgen bzw. Austausch aus); Info-Text wie in der App.
             *netPresenceFields(ext, conv.network ?: ext?.network),
@@ -2729,6 +3179,11 @@ internal class DesktopApi(
             "active" to conv.active,
             "disappearing" to conv.disappearingMs,
             "security" to Strings.get(eu.threedns.meshup.networks.Networks.securityTextRes(conv.network), label, operator),
+            // Stufe 42: blockiert im Netz und was dazu geht (wie an der Chatliste, DesktopNetBlock).
+            "netBlocked" to (if (group) null else conv.netBlocked),
+            "netCaps" to netCapsJson(listOf(conv))[conv.id],
+            // Stufe 46: Beschreibung, Community der Gruppe und – für Admins – „nur Admins senden“ bzw. „… die Info ändern“.
+            *communityInfoFields(conv, group),
             *memberFields,
             "members" to JsonArray(
                 members.map { mm ->
@@ -2736,6 +3191,8 @@ internal class DesktopApi(
                     obj(
                         "name" to (mm.name.takeIf { it.isNotBlank() } ?: repo.displayName(mm.memberKey)),
                         "admin" to mm.admin,
+                        // Stufe 60: Moderator laut Bridge (Matrix, Stufe 50 bis unter 100) – „Moderator“ statt „Admin“.
+                        *(if (mm.moderator) arrayOf("moderator" to true) else emptyArray()),
                         "me" to mine,
                         "key" to mm.memberKey,
                         "avatarId" to pictures[mm.memberKey]?.let(session::register),
@@ -2774,6 +3231,33 @@ internal class DesktopApi(
      * Bilder der Absender eingegangener Nachrichten in einer Gruppe bzw. Netz-Gruppe (Schlüssel → Pfad): MeshUp-Kontakte und
      * Kontakte im Netz. Fehlt einem Kontakt im Netz das Bild, holt das Handy es (die Liste kommt dann neu).
      */
+    /**
+     * Leser je gezeigter Nachricht einer Matrix-Gruppe (networks.NetReadMarks) als `readers` = `[{key, name, avatarId, at}]`,
+     * zuletzt gelesen zuerst; leer in anderen Chats und mit eigenen Lesebestätigungen aus. Fehlt ein Bild, holt das Handy es
+     * wie bei den Absendern – die Liste kommt dann neu.
+     */
+    private suspend fun readersOf(session: Session, chat: String, rows: List<MessageRow>): Map<String, JsonArray> {
+        val shown = rows.mapTo(HashSet()) { it.message.id }
+        val marks = repo.readMarks(chat).first().filter { it.messageId in shown }
+        if (marks.isEmpty()) return emptyMap()
+        val keys = marks.map { it.readerKey }.distinct()
+        val ext = keys.chunked(NetAvatars.QUERY_CHUNK).flatMap { db.net().extContacts(it) }.associateBy { it.id }
+        repo.networks?.let { networks -> ext.values.forEach { networks.ensureAvatar(it) } }
+        val pictures = NetAvatars.senderPictures(keys, emptyMap(), ext)
+        return marks.groupBy { it.messageId }.mapValues { (_, list) ->
+            JsonArray(
+                list.map { r ->
+                    obj(
+                        "key" to r.readerKey,
+                        "name" to (r.name?.ifBlank { null } ?: ChatRepository.fallbackName(r.readerKey)),
+                        "avatarId" to pictures[r.readerKey]?.let(session::register),
+                        "at" to r.readAt,
+                    )
+                },
+            )
+        }
+    }
+
     private suspend fun senderAvatarsOf(rows: List<MessageRow>): Map<String, String> {
         val keys = rows.filter { !it.message.outgoing }.map { it.message.senderKey }.distinct()
         if (keys.isEmpty()) return emptyMap()
@@ -2805,10 +3289,26 @@ internal class DesktopApi(
         val chat = chatOf(request)
         when (request.str("action")) {
             "rename" -> repo.renameGroup(chat, request.str("name")?.trim()?.takeIf { it.isNotEmpty() } ?: fail(R.string.desktop_error_no_text))
-            "add" -> repo.addMembers(chat, request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
+            // Ankündigungsgruppe einer MeshUp-Community: Einladungen statt direkt hinzufügen (data.CommunityInvites).
+            "add" -> request.array("keys").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.let { keys ->
+                repo.communities?.invites?.addOrInvite(chat, keys) ?: repo.addMembers(chat, keys)
+            }
             "remove" -> repo.removeMember(chat, keyOf(request))
+            // Stufe 59: entfernen und sperren bzw. freigeben – Admins und Moderatoren (ChatRepository prüft, bei Moderatoren als
+            // Moderations-Aktion, nur an normalen Mitgliedern).
+            "ban" -> {
+                if (!repo.canModerate(chat)) fail(R.string.desktop_error_not_allowed)
+                repo.banMember(chat, keyOf(request))
+            }
+            "unban" -> {
+                if (!repo.canModerate(chat)) fail(R.string.desktop_error_not_allowed)
+                repo.unbanMember(chat, keyOf(request))
+            }
             "admin" -> repo.setAdmin(chat, keyOf(request), request.bool("admin") == true)
-            "leave" -> repo.leaveGroup(chat)
+            // Stufe 59: Moderator ernennen bzw. absetzen (nur Admins; ChatRepository prüft).
+            "moderator" -> repo.setModerator(chat, keyOf(request), request.bool("moderator") == true)
+            // Ankündigungsgruppe einer MeshUp-Community: wie „Community verlassen“ (als letzter Admin vorher ein Nachfolger).
+            "leave" -> repo.communities?.communityOfAnnouncement(chat)?.let { repo.communities?.leave(it, alsoGroups = false) } ?: repo.leaveGroup(chat)
             else -> fail(R.string.desktop_error_unknown_request)
         }
         return obj()
@@ -2845,7 +3345,9 @@ internal class DesktopApi(
             val threads = JsonObject(inThreads.associate { it.id to JsonPrimitive(it.threadRootId) })
             return obj("ids" to JsonArray(ids.map { JsonPrimitive(it) }), "threads" to threads)
         }
-        val hits = repo.searchAll(query).first().take(MAX_HITS).map { h ->
+        // Stufe 57: nur in Chats einer Community („Nachrichten in Communitys“ der Übersicht).
+        val found = if (request.bool("communities") == true) repo.searchCommunityMessages(query) else repo.searchAll(query).first()
+        val hits = found.take(MAX_HITS).map { h ->
             val group = h.type == ConversationType.GROUP
             obj(
                 "id" to h.id,
@@ -2873,6 +3375,17 @@ internal class DesktopApi(
             return m.fileId ?: fail(R.string.desktop_error_file_missing)
         }
         request.str("story")?.let { id -> return stories.get(id)?.fileId ?: fail(R.string.desktop_error_file_missing) }
+        // Stufe 62: Video eines Beitrags im Feed (`feed: "<author>/<id>"`, DesktopFeeds.fileRef).
+        request.str("feed")?.let { value ->
+            val ref = DesktopFeeds.fileRef(value) ?: fail(R.string.desktop_error_file_missing)
+            val row = feeds?.resolve(ref.author, ref.id) ?: fail(R.string.desktop_error_file_missing)
+            // Stufe 65: mit `photo` eins der Fotos in hoher Qualität (FeedPostEntity.photoFiles) statt des Videos bzw. GIFs.
+            if (DesktopFeeds.photoAsked(request)) {
+                val index = DesktopFeeds.photoIndex(request) ?: fail(R.string.desktop_error_file_missing)
+                return DesktopFeeds.photoFileId(row, index) ?: fail(R.string.desktop_error_file_missing)
+            }
+            return row.fileId ?: fail(R.string.desktop_error_file_missing)
+        }
         fail(R.string.desktop_error_message_missing)
     }
 
@@ -3214,6 +3727,572 @@ internal class DesktopApi(
         )
     }
 
+    // ---------------------------------------------------------------- Communitys (Stufe 46, DesktopCommunities)
+
+    /** Felder für „chatInfo“ eines Netz-Chats: Beschreibung, Community der Gruppe, Gruppeneinstellungen (Stufe 46). */
+    private suspend fun communityInfoFields(conv: ConversationEntity, group: Boolean): Array<Pair<String, Any?>> {
+        val networks = repo.networks
+        val parent = conv.parentId?.let { repo.getConversation(it) }?.takeIf { eu.threedns.meshup.networks.NetCommunity.isSpace(it) && !it.locked }
+        // Nur, wo das Netz group_settings kann (caps.communityCmds, ohne Liste immer).
+        val supported = networks?.canCommunity(conv.bridgeKey?.let { db.net().bridge(it) }, conv.network, eu.threedns.meshup.networks.NetCommunity.SETTINGS) == true
+        return arrayOf(
+            "topic" to conv.netTopic,
+            "community" to parent?.let { obj("id" to it.id, "title" to it.title) },
+            // canAnnounce: Die Ankündigungsgruppe ist immer „nur Admins“ (die Bridge lehnt es dort ab).
+            "groupSettings" to (
+                if (group && conv.netKind != eu.threedns.meshup.networks.NetCommunity.KIND_SPACE) {
+                    obj("announce" to conv.netAnnounce, "locked" to conv.netLocked, "canChange" to (supported && conv.active && conv.netSelfAdmin), "canAnnounce" to !eu.threedns.meshup.networks.NetCommunity.isAnnouncement(conv))
+                } else {
+                    null
+                }
+                ),
+        )
+    }
+
+    /**
+     * Ein Community-Befehl, der auf die Bridge wartet (bis 60 s): läuft im Hintergrund weiter, wenn er länger als
+     * [DesktopCommunities.WAIT_MS] braucht – dann `{pending: true}` (der neue Stand kommt mit „chats“), sonst [done] mit dem
+     * Ergebnis.
+     */
+    private suspend fun <T> communityWait(work: suspend () -> Result<T>, done: (T) -> JsonObject): JsonObject {
+        val job = scope.async { work() }
+        val result = withTimeoutOrNull(DesktopCommunities.WAIT_MS) { job.await() } ?: return obj("pending" to true)
+        return done(result.getOrElse { communityFailed(it) })
+    }
+
+    /** Fehlschlag eines Community-Befehls als Fehler für den Computer (mit der Meldung der Bridge). */
+    private fun communityFailed(e: Throwable): Nothing =
+        throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_net_setting), e.message?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_error_net_setting))
+
+    /** Community der Anfrage (`chat`, App-ID eines Space einer gekoppelten Bridge). */
+    private suspend fun spaceOf(request: JsonObject): ConversationEntity =
+        db.net().spaces().firstOrNull { it.id == chatOf(request) && !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+
+    /**
+     * Stufe 46 ([DesktopCommunities.REQUEST]): Communitys wie im Reiter „Communitys“ der App – dieselben Wege über
+     * networks.NetCommunities, verwalten nur als Admin der Community bzw. Gruppe und mit community.v1 der Bridge (NOT_ALLOWED).
+     */
+    private suspend fun community(session: Session, request: JsonObject): JsonObject {
+        // Stufe 51: Einladungen annehmen bzw. ablehnen, eigene zurückziehen (DesktopCommunityInvites).
+        communityInvites(session, request)?.let { return it }
+        // Stufe 50: Mitglieder sehen und einladen – Netz- und MeshUp-Communitys.
+        communityMembers(session, request)?.let { return it }
+        // Stufe 47: MeshUp-Communitys ohne Bridge (data.MeshCommunities) – auch ohne gekoppelte Bridge.
+        meshCommunity(session, request)?.let { return it }
+        val networks = repo.networks ?: fail(R.string.desktop_error_chat_not_allowed)
+        val communities = networks.communities
+        suspend fun bridgeOf(c: ConversationEntity) = c.bridgeKey?.let { db.net().bridge(it) }
+        suspend fun manageable(space: ConversationEntity) {
+            if (!space.netSelfAdmin || !networks.supportsCommunities(bridgeOf(space), space.network)) fail(R.string.desktop_error_not_allowed)
+        }
+        return when (DesktopCommunities.action(request) ?: fail(R.string.desktop_error_bad_request)) {
+            DesktopCommunities.NETWORKS -> {
+                val targets = communities.targets(db.net().bridges(), db.net().observeLogins().first(), networks.networkNames.value)
+                // Stufe 47: MeshUp zuerst (ohne Bridge).
+                val mesh = if (DesktopCommunities.wantedMesh(session.remoteApiLevel) && repo.communities != null) listOf(meshTarget()) else emptyList()
+                obj(
+                    "networks" to JsonArray(
+                        mesh + targets.map {
+                            obj("bridge" to it.bridgeKey, "network" to it.network, "login" to it.login, "label" to it.label, "account" to it.account, "maxName" to eu.threedns.meshup.networks.NetCommunity.maxName(it.network))
+                        },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE -> {
+                val targets = communities.targets(db.net().bridges(), db.net().observeLogins().first(), networks.networkNames.value)
+                val target = targets.firstOrNull { it.bridgeKey == request.str("bridge") && it.network == request.str("network") && (request.str("login") == null || it.login == request.str("login")) }
+                    ?: fail(R.string.desktop_error_not_allowed)
+                if (eu.threedns.meshup.networks.NetCommunity.cleanName(request.str("name"), target.network) == null) fail(R.string.desktop_error_name_empty)
+                communityWait({ communities.create(target, request.str("name").orEmpty(), request.str("description")) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.GROUPS -> {
+                val space = spaceOf(request)
+                if (!networks.supportsCommunities(bridgeOf(space), space.network)) return obj("groups" to JsonArray(emptyList()), "canJoin" to false)
+                val groups = communities.groups(space).getOrElse { communityFailed(it) }
+                // Stufe 53: Bilder nicht beigetretener Gruppen (Bridge-Link 1.29) – was in kurzer Zeit da ist, sonst beim nächsten Mal.
+                val pictures = if (DesktopCommunities.wantedGaps(session.remoteApiLevel)) {
+                    val wanted = groups.filter { !it.joined && it.avatar != null }
+                    val found = java.util.concurrent.ConcurrentHashMap<String, String>()
+                    kotlinx.coroutines.withTimeoutOrNull(DesktopCommunities.PICTURE_WAIT_MS) {
+                        kotlinx.coroutines.coroutineScope {
+                            wanted.forEach { g -> launch { communities.groupPicture(space, g)?.let { found[g.id] = it } } }
+                        }
+                    }
+                    found
+                } else {
+                    emptyMap()
+                }
+                obj(
+                    "groups" to JsonArray(
+                        groups.map { g ->
+                            obj("id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "avatarId" to pictures[g.id]?.let(session::register))
+                        },
+                    ),
+                    "canJoin" to communities.canJoin(space),
+                )
+            }
+            DesktopCommunities.JOIN -> {
+                val space = spaceOf(request)
+                if (!networks.supportsCommunities(bridgeOf(space), space.network)) fail(R.string.desktop_error_not_allowed)
+                val remote = request.str("remote")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                communityWait({ communities.join(space, eu.threedns.meshup.networks.NetCommunity.RemoteGroup(remote, null, request.str("name").orEmpty(), false, false)) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.LINK, DesktopCommunities.UNLINK -> {
+                val space = spaceOf(request)
+                manageable(space)
+                val group = request.str("group")?.let { repo.getConversation(it) }?.takeIf { it.type == ConversationType.NETWORK && !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+                if (request.str("action") == DesktopCommunities.LINK) {
+                    val chats = repo.chatList().first().map { it.conversation }
+                    if (eu.threedns.meshup.networks.NetCommunity.linkable(space, chats).none { it.id == group.id }) fail(R.string.desktop_error_not_allowed)
+                    communityWait({ communities.link(space, group) }) { obj() }
+                } else {
+                    if (group.parentId != space.id) fail(R.string.desktop_error_not_allowed)
+                    communityWait({ communities.unlink(space, group) }) { obj() }
+                }
+            }
+            DesktopCommunities.LINKABLE -> {
+                val space = spaceOf(request)
+                val chats = repo.chatList().first().map { it.conversation }
+                val list = if (space.netSelfAdmin) eu.threedns.meshup.networks.NetCommunity.linkable(space, chats) else emptyList()
+                obj("groups" to JsonArray(list.map { obj("id" to it.id, "title" to (it.title?.takeIf { t -> t.isNotBlank() } ?: Strings.get(R.string.data_group)), "avatarId" to it.avatarPath?.let(session::register)) }))
+            }
+            DesktopCommunities.CONTACTS -> {
+                val space = spaceOf(request)
+                // Stufe 50: auch zum Einladen – bei Matrix dürfen das oft alle (NetCommunity.inviteOffered).
+                val inviting = DesktopCommunities.wantedMembers(session.remoteApiLevel) &&
+                    eu.threedns.meshup.networks.NetCommunity.inviteOffered(space.network, space.netSelfAdmin) &&
+                    communities.can(space, eu.threedns.meshup.networks.NetCommunity.INVITE)
+                if (!inviting) manageable(space)
+                val bridgeKey = space.bridgeKey ?: fail(R.string.desktop_error_chat_not_allowed)
+                val network = space.network.orEmpty()
+                val contacts = withTimeoutOrNull(DesktopNetMembers.WAIT_MS) { networks.contacts(bridgeKey, network) }
+                    ?: Result.failure(IllegalStateException(Strings.get(R.string.net_error_bridge_silent, networks.displayName(network))))
+                val list = contacts.getOrElse { communityFailed(it) }
+                val pictures = db.net().observeExtContacts(bridgeKey).first().associateBy { it.id }
+                obj(
+                    "contacts" to JsonArray(
+                        list.map { c ->
+                            obj(
+                                "key" to c.id,
+                                "name" to c.name,
+                                "about" to (c.identifiers.firstOrNull { it.startsWith("tel:") }?.removePrefix("tel:") ?: c.identifiers.firstOrNull()),
+                                "avatarId" to pictures[c.id]?.avatarPath?.let(session::register),
+                            )
+                        },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE_GROUP -> {
+                val space = spaceOf(request)
+                manageable(space)
+                if (eu.threedns.meshup.networks.NetCommunity.cleanName(request.str("name"), space.network) == null) fail(R.string.desktop_error_name_empty)
+                val members = DesktopCommunities.members(request) ?: fail(R.string.desktop_error_bad_request)
+                val ghosts = members.mapNotNull { key -> db.net().extContact(key)?.remoteUserId?.takeIf { it.isNotBlank() } ?: NetIds.ghostIdOf(key) }
+                if (ghosts.isEmpty()) fail(R.string.desktop_error_bad_request)
+                communityWait({ communities.createGroup(space, request.str("name").orEmpty(), ghosts) }) { obj("chat" to it) }
+            }
+            DesktopCommunities.SETTINGS, DesktopCommunities.INFO -> {
+                val conv = repo.getConversation(chatOf(request))?.takeIf { it.type == ConversationType.NETWORK && it.peerKey == null && !it.locked }
+                    ?: fail(R.string.desktop_error_chat_not_found)
+                // Was das Netz nicht kann (caps.communityCmds), gar nicht erst schicken.
+                val cmd = if (request.str("action") == DesktopCommunities.SETTINGS) eu.threedns.meshup.networks.NetCommunity.SETTINGS else eu.threedns.meshup.networks.NetCommunity.INFO
+                if (!communities.can(conv, cmd)) fail(R.string.desktop_error_not_allowed)
+                if (!conv.netSelfAdmin || !conv.active || !networks.supportsCommunities(bridgeOf(conv), conv.network)) fail(R.string.desktop_error_not_allowed)
+                if (request.str("action") == DesktopCommunities.SETTINGS) {
+                    communityWait({ communities.setSettings(conv, DesktopCommunities.flag(request, "announce"), DesktopCommunities.flag(request, "locked")) }) { obj() }
+                } else {
+                    val name = request.str("name")
+                    if (name != null && eu.threedns.meshup.networks.NetCommunity.cleanName(name, conv.network) == null) fail(R.string.desktop_error_name_empty)
+                    // Bild: Base64 eines JPEG/PNG bis 512 KiB (der Computer verkleinert vorher), "" entfernt es.
+                    val avatar = request.str("avatar")
+                    if (avatar != null && !eu.threedns.meshup.networks.NetCommunity.avatarOk(avatar)) fail(R.string.desktop_error_image)
+                    communityWait({ communities.setInfo(conv, name, request.str("description"), avatar) }) { obj() }
+                }
+            }
+            else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    // ---------------------------------------------------------------- Mitglieder einer Community (Stufe 50)
+
+    /**
+     * Stufe 50 ([DesktopCommunities.MEMBERS], [DesktopCommunities.ADD_MEMBERS], [DesktopCommunities.INVITE_LINK],
+     * [DesktopCommunities.MEMBER_CHAT]): Mitglieder einer Netz- bzw. MeshUp-Community wie auf ihrer Seite in der App
+     * (networks.CommunityMembers); null = keine dieser Anfragen.
+     */
+    private suspend fun communityMembers(session: Session, request: JsonObject): JsonObject? {
+        val action = DesktopCommunities.action(request) ?: return null
+        if (!DesktopCommunities.membersAction(action)) return null
+        if (!DesktopCommunities.wantedMembers(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        if (action in DesktopCommunities.GAP_ACTIONS && !DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        if (action == DesktopCommunities.MEMBER_ROLE && !DesktopCommunities.wantedRoles(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        val target = repo.getConversation(chatOf(request))?.takeIf { !it.locked } ?: fail(R.string.desktop_error_chat_not_found)
+        val native = target.type == ConversationType.COMMUNITY
+        val mesh = repo.communities
+        if (native && mesh == null) fail(R.string.desktop_error_chat_not_found)
+        if (!native && !eu.threedns.meshup.networks.NetCommunity.isSpace(target)) fail(R.string.desktop_error_chat_not_found)
+        val networks = repo.networks
+        if (!native && networks == null) fail(R.string.desktop_error_chat_not_allowed)
+        val members = eu.threedns.meshup.networks.CommunityMembers
+        val nc = eu.threedns.meshup.networks.NetCommunity
+        val admin = if (native) mesh!!.isAdmin(target.id) else target.netSelfAdmin
+        val announcement = if (native) mesh!!.announcementOf(target.id) else null
+        suspend fun canInvite(cmd: String): Boolean =
+            if (native) admin && announcement != null else nc.inviteOffered(target.network, admin) && networks!!.communities.can(target, cmd)
+        // Stufe 53: „Aus Community entfernen“ – MeshUp als Admin, Netze laut communityCmds `remove` (Bridge-Link 1.29).
+        suspend fun canRemove(): Boolean =
+            target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.REMOVE))
+        // Stufe 58: Admins ernennen bzw. absetzen – MeshUp über die Ankündigungsgruppe, Netze laut communityCmds `promote`.
+        suspend fun canRoles(): Boolean =
+            target.active && admin && (if (native) announcement != null else networks!!.communities.can(target, nc.PROMOTE))
+        // Stufe 60: Moderatoren in Netz-Communitys – nur, wo communityCmds `moderator` nennt (Bridge-Link 1.30, Matrix).
+        suspend fun canNetModerators(): Boolean =
+            !native && DesktopCommunities.wantedNetModerators(session.remoteApiLevel) && target.active && admin &&
+                networks!!.communities.can(target, nc.MODERATOR)
+        return when (action) {
+            DesktopCommunities.MEMBERS -> {
+                val stored = if (native) mesh!!.members(target.id) else db.groups().members(target.id)
+                val contacts = if (native) repo.savedContacts().first().associateBy { it.key } else emptyMap()
+                // Stufe 51: bei MeshUp die eigenen Einladungen („Eingeladen“ bzw. „Abgelehnt“, data.CommunityInvites).
+                val sent = if (native && DesktopCommunityInvites.eventWanted(session.remoteApiLevel)) mesh!!.invites?.pending(target.id).orEmpty() else emptyList()
+                val invited = if (native) {
+                    sent.map { it.peerKey to (contacts[it.peerKey]?.displayName()?.takeIf { n -> n.isNotBlank() } ?: it.peerName) }
+                } else {
+                    networks!!.invited.value[target.id].orEmpty().map { it.key to it.name }
+                }
+                val declined = sent.filter { it.state == eu.threedns.meshup.data.db.CommunityInviteState.DECLINED }.mapTo(HashSet()) { it.peerKey }
+                val ext = if (native) emptyMap() else stored.map { it.memberKey }.plus(invited.map { it.first }).mapNotNull { db.net().extContact(it) }.associateBy { it.id }
+                val profile = settings.profile.value
+                val list = members.list(stored, invited.map { (k, n) -> k to n.ifBlank { ext[k]?.name.orEmpty() } }, repo.myKey, declined) { m ->
+                    when {
+                        m.memberKey == repo.myKey || repo.identities.isMine(m.memberKey) -> Strings.get(R.string.group_you)
+                        m.anonymous -> m.name.ifBlank { Strings.get(R.string.community_member_anonymous) }
+                        native -> contacts[m.memberKey]?.displayName()?.takeIf { it.isNotBlank() } ?: m.name.ifBlank { Strings.get(R.string.net_member_add_someone) }
+                        else -> ext[m.memberKey]?.name?.takeIf { it.isNotBlank() } ?: m.name.ifBlank { Strings.get(R.string.net_member_add_someone) }
+                    }
+                }
+                val roles = DesktopCommunities.wantedRoles(session.remoteApiLevel)
+                val rolesAllowed = roles && canRoles()
+                val netMods = roles && canNetModerators()
+                // Stufe 58/60: was ich an der Rolle ändern darf (Admin; bei Matrix-Spaces auch Moderator).
+                fun roleList(m: eu.threedns.meshup.networks.CommunityMembers.Member): JsonArray =
+                    JsonArray(members.roleActions(m, rolesAllowed || netMods, native, netCan = rolesAllowed, netModerators = netMods).map { JsonPrimitive(it) })
+                fun picture(m: eu.threedns.meshup.networks.CommunityMembers.Member): String? = when {
+                    m.mine -> profile.avatarPath
+                    m.anonymous -> null
+                    native -> contacts[m.key]?.avatarPath
+                    else -> ext[m.key]?.avatarPath
+                }
+                obj(
+                    "members" to JsonArray(
+                        list.take(DesktopCommunities.MAX_MEMBERS).map { m ->
+                            obj(
+                                "key" to m.key, "name" to m.name, "role" to DesktopCommunities.roleName(m.role), "mine" to m.mine,
+                                "invited" to m.invited, "anonymous" to m.anonymous, "avatarId" to picture(m)?.let(session::register),
+                                "declined" to m.declined,
+                                *(if (roles) arrayOf("roles" to roleList(m)) else emptyArray()),
+                            )
+                        },
+                    ),
+                    "count" to members.count(if (native) 0 else target.netMemberCount, list.count { !it.invited }),
+                    "partial" to (!native && !networks!!.communities.membersSupported(target)),
+                    "canInvite" to canInvite(nc.INVITE),
+                    "canInviteLink" to canInvite(nc.INVITE_LINK),
+                    "canRemove" to (DesktopCommunities.wantedGaps(session.remoteApiLevel) && canRemove()),
+                )
+            }
+            DesktopCommunities.MEMBER_ROLE -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                // Stufe 60: statt `admin` auch `moderator` – Moderatoren in Netz-Communitys (Bridge-Link 1.30).
+                (request["moderator"] as? JsonPrimitive)?.booleanOrNull?.let { on ->
+                    if (!canNetModerators() || member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_not_allowed)
+                    val modAction = if (on) eu.threedns.meshup.networks.NetMembers.SET_MODERATOR else eu.threedns.meshup.networks.NetMembers.UNSET_MODERATOR
+                    return communityWait({ networks!!.memberAction(target, member, modAction) }) { obj() }
+                }
+                val promote = (request["admin"] as? JsonPrimitive)?.booleanOrNull ?: fail(R.string.desktop_error_bad_request)
+                if (!canRoles() || member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_not_allowed)
+                if (native) {
+                    // Nur Mitglieder der Ankündigungsgruppe mit Hauptidentität (wie in der App, CommunityMembers.roleActions).
+                    val ann = announcement ?: fail(R.string.desktop_error_not_allowed)
+                    val m = db.groups().members(ann).firstOrNull { it.memberKey == member && !it.anonymous } ?: fail(R.string.desktop_error_not_allowed)
+                    if (m.admin != promote) repo.setAdmin(ann, member, promote)
+                    return obj()
+                }
+                val act = if (promote) eu.threedns.meshup.networks.NetMembers.PROMOTE else eu.threedns.meshup.networks.NetMembers.DEMOTE
+                communityWait({ networks!!.memberAction(target, member, act) }) { obj() }
+            }
+            DesktopCommunities.REMOVE_INFO -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!canRemove()) fail(R.string.desktop_error_not_allowed)
+                obj("groups" to (if (native) mesh!!.removableGroups(target.id, member).size else 0), "ban" to native)
+            }
+            DesktopCommunities.REMOVE_MEMBER -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!canRemove()) fail(R.string.desktop_error_not_allowed)
+                if (native) {
+                    val alsoGroups = (request["groups"] as? JsonPrimitive)?.booleanOrNull == true
+                    val ban = (request["ban"] as? JsonPrimitive)?.booleanOrNull == true
+                    val n = mesh!!.removeMember(target.id, member, alsoGroups, ban)
+                    if (n < 0) fail(R.string.desktop_error_not_allowed)
+                    return obj("removed" to n)
+                }
+                communityWait({ networks!!.communities.removeMember(target, member) }) { obj("removed" to 1) }
+            }
+            DesktopCommunities.ADD_MEMBERS -> {
+                if (!canInvite(nc.INVITE)) fail(R.string.desktop_error_not_allowed)
+                val keys = DesktopCommunities.memberKeys(request) ?: fail(R.string.desktop_error_bad_request)
+                if (native) {
+                    // Seit DB 53 als Einladungen (data.CommunityInvites) – `invited` für Computer ab Stufe 51, `added` für ältere.
+                    val invited = mesh!!.addMembers(target.id, keys.filter { NetIds.isKey(it) })
+                    if (invited < 0) fail(R.string.desktop_error_not_allowed)
+                    return obj("added" to invited, "invited" to invited, "failed" to JsonArray(emptyList()))
+                }
+                communityWait({
+                    val failed = mutableListOf<JsonObject>()
+                    var added = 0
+                    for (key in keys) {
+                        networks!!.memberAction(target, key, eu.threedns.meshup.networks.NetMembers.INVITE, awaitState = false)
+                            .onSuccess { added++ }
+                            .onFailure { failed += obj("key" to key, "reason" to it.message) }
+                    }
+                    Result.success(added to failed.toList())
+                }) { (added, failed) -> obj("added" to added, "failed" to JsonArray(failed)) }
+            }
+            DesktopCommunities.INVITE_LINK -> {
+                if (!canInvite(nc.INVITE_LINK)) fail(R.string.desktop_error_not_allowed)
+                val reset = (request["reset"] as? JsonPrimitive)?.booleanOrNull == true
+                if (native) {
+                    if (reset) mesh!!.resetInvite(target.id)
+                    val link = mesh!!.invite(target.id) ?: fail(R.string.desktop_error_not_allowed)
+                    return obj("link" to link.toUri(), "resettable" to true, "joinRule" to null, "text" to link.toInvitation())
+                }
+                communityWait({ networks!!.communities.inviteLink(target, reset) }) { l ->
+                    obj("link" to l.link, "resettable" to l.resettable, "joinRule" to l.joinRule, "text" to l.link)
+                }
+            }
+            DesktopCommunities.MEMBER_CHAT -> {
+                val member = request.str("member")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (member == repo.myKey || repo.identities.isMine(member)) fail(R.string.desktop_error_bad_request)
+                if (native) {
+                    if (!NetIds.isKey(member)) fail(R.string.desktop_error_bad_request)
+                    obj("chat" to repo.startChat(member))
+                } else {
+                    val chat = networks!!.directChatWith(member) ?: fail(R.string.desktop_error_chat_not_found)
+                    obj("chat" to chat)
+                }
+            }
+            else -> null
+        }
+    }
+
+    // ---------------------------------------------------------------- Einladungen zu Communitys (Stufe 51)
+
+    /**
+     * Stufe 51 ([DesktopCommunityInvites]): Einladung annehmen bzw. ablehnen ([DesktopCommunityInvites.ANSWER]), eigene
+     * zurückziehen bzw. „Abgelehnt“ ausblenden ([DesktopCommunityInvites.REVOKE]); null = keine dieser Anfragen.
+     */
+    private suspend fun communityInvites(session: Session, request: JsonObject): JsonObject? {
+        val action = DesktopCommunityInvites.action(request) ?: return null
+        if (!DesktopCommunityInvites.eventWanted(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+        val invites = repo.communities?.invites ?: fail(R.string.desktop_error_not_allowed)
+        when (action) {
+            DesktopCommunityInvites.INVITES -> return obj("invites" to invitesJson(session, invites.all(), repo.savedContacts().first()))
+            DesktopCommunityInvites.ANSWER -> {
+                val id = request.str("invite")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                val accept = DesktopCommunityInvites.accept(request) ?: fail(R.string.desktop_error_bad_request)
+                val row = invites.get(id)?.takeIf { !it.outgoing } ?: fail(R.string.desktop_error_chat_not_found)
+                val error = if (accept) invites.accept(row.id) else invites.decline(row.id)
+                if (error != null) communityFailed(IllegalStateException(error))
+            }
+            DesktopCommunityInvites.REVOKE -> {
+                val chat = chatOf(request)
+                val member = request.str("member")?.takeIf { NetIds.isKey(it) } ?: fail(R.string.desktop_error_bad_request)
+                val mesh = repo.communities ?: fail(R.string.desktop_error_not_allowed)
+                if (mesh.get(chat) == null) fail(R.string.desktop_error_chat_not_found)
+                if (!mesh.isAdmin(chat)) fail(R.string.desktop_error_not_allowed)
+                val declined = invites.pending(chat).any { it.peerKey == member && it.state == eu.threedns.meshup.data.db.CommunityInviteState.DECLINED }
+                if (declined) invites.hide(chat, member) else if (!invites.revoke(chat, member)) fail(R.string.desktop_error_not_allowed)
+            }
+        }
+        return obj()
+    }
+
+    /** Stufe 51: Einladungen an den Computer – gleich beim Verbinden und bei jeder Änderung (wie oben im Reiter der App). */
+    suspend fun pushCommunityInvites(session: Session) {
+        val invites = repo.communities?.invites ?: return
+        combine(invites.observe(), repo.savedContacts()) { rows, contacts -> rows to contacts }
+            .paced()
+            .map { (rows, contacts) -> invitesJson(session, rows, contacts) }
+            .distinctUntilChanged()
+            .collect { session.send(event(DesktopCommunityInvites.EVENT, "invites" to it)) }
+    }
+
+    /** Was oben im Reiter steht ([eu.threedns.meshup.groups.CommunityInviteRules.shown]) als JSON für den Computer. */
+    private fun invitesJson(session: Session, rows: List<eu.threedns.meshup.data.db.CommunityInviteEntity>, contacts: List<eu.threedns.meshup.data.db.ContactEntity>): JsonArray {
+        val byKey = contacts.associateBy { it.key }
+        return DesktopCommunityInvites.json(
+            eu.threedns.meshup.groups.CommunityInviteRules.shown(rows, System.currentTimeMillis()),
+            nameOf = { r -> byKey[r.peerKey]?.displayName()?.takeIf { it.isNotBlank() } ?: r.peerName },
+            avatarId = { path -> path?.let(session::register) },
+            networkLabel = { n -> repo.networks?.networkNames?.value?.get(n)?.takeIf { it.isNotBlank() } },
+        )
+    }
+
+    // ---------------------------------------------------------------- MeshUp-Communitys (Stufe 47, data.MeshCommunities)
+
+    private fun meshTarget(): JsonObject =
+        obj("mesh" to true, "bridge" to null, "network" to null, "login" to null, "label" to Strings.get(R.string.community_new_meshup), "account" to null, "maxName" to eu.threedns.meshup.data.MeshCommunities.MAX_NAME)
+
+    /** Stufe 47: „chatInfo“ einer MeshUp-Gruppe – Beschreibung, Community (nur, wenn sie die Gruppe nennt), „nur Admins senden“. */
+    private suspend fun meshGroupInfoFields(conv: ConversationEntity): Array<Pair<String, Any?>> {
+        val mesh = repo.communities
+        val community = conv.parentId?.let { mesh?.get(it) }?.takeIf { c -> !c.locked && mesh?.groupsOf(c.id)?.any { it.groupId == conv.id } == true }
+        val announcement = mesh?.isAnnouncement(conv.id) == true
+        val admin = repo.isAdmin(conv.id)
+        return arrayOf(
+            "topic" to conv.description,
+            "community" to community?.let { obj("id" to it.id, "title" to it.title) },
+            // Stufe 56: Gruppenanrufe ein/aus (Format 3) – ältere Computer überlesen `calls`/`canCalls`.
+            "groupSettings" to obj(
+                "announce" to conv.announce, "locked" to false, "canChange" to (conv.active && admin), "canAnnounce" to !announcement, "canLock" to false,
+                "calls" to !conv.callsOff, "canCalls" to true,
+            ),
+        )
+    }
+
+    /** Bild für eine MeshUp-Community aus Base64 (JPEG/PNG, wie „info“ der Netze); "" = entfernen, null = so lassen. */
+    private fun meshPicture(base64: String?): ImageEdit {
+        if (base64 == null) return ImageEdit.Keep
+        if (base64.isEmpty()) return ImageEdit.Remove
+        if (!eu.threedns.meshup.networks.NetCommunity.avatarOk(base64)) fail(R.string.desktop_error_image)
+        val bytes = java.util.Base64.getDecoder().decode(base64)
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: fail(R.string.desktop_error_image)
+        return ImageEdit.Set(bitmap)
+    }
+
+    /**
+     * Stufe 47: Anfrage „community“ für eine MeshUp-Community (`chat`) bzw. „create“ mit `mesh: true`, „settings“ einer MeshUp-Gruppe;
+     * null = keine MeshUp-Anfrage (dann die der Netze). Verwalten nur als Admin der Community (NOT_ALLOWED).
+     */
+    private suspend fun meshCommunity(session: Session, request: JsonObject): JsonObject? {
+        if (!DesktopCommunities.wantedMesh(session.remoteApiLevel)) return null
+        val mesh = repo.communities ?: return null
+        val action = DesktopCommunities.action(request) ?: return null
+        if (action == DesktopCommunities.CREATE) {
+            if ((request["mesh"] as? JsonPrimitive)?.booleanOrNull != true) return null
+            if (eu.threedns.meshup.data.MeshCommunities.cleanName(request.str("name")) == null) fail(R.string.desktop_error_name_empty)
+            val id = mesh.create(request.str("name").orEmpty(), request.str("description")) ?: fail(R.string.desktop_error_bad_request)
+            return obj("chat" to id)
+        }
+        if (action == DesktopCommunities.NETWORKS) return null
+        val target = request.str("chat")?.let { repo.getConversation(it) } ?: return null
+        if (action == DesktopCommunities.SETTINGS && target.type == ConversationType.GROUP) {
+            // „Nur Admins senden“ für MeshUp-Gruppen (auch ohne Community); die Ankündigungsgruppe bleibt immer an. Stufe 56:
+            // „Gruppenanrufe“ (calls) – eins von beiden muss dabei sein.
+            if (target.locked) fail(R.string.desktop_error_chat_not_found)
+            if (!target.active || !repo.isAdmin(target.id)) fail(R.string.desktop_error_not_allowed)
+            val announce = DesktopCommunities.flag(request, "announce")
+            val calls = DesktopCommunities.flag(request, "calls")
+            if (announce == null && calls == null) fail(R.string.desktop_error_bad_request)
+            if (announce == false && mesh.isAnnouncement(target.id)) fail(R.string.desktop_error_not_allowed)
+            announce?.let { repo.setAnnounce(target.id, it) }
+            calls?.let { repo.setGroupCalls(target.id, it) }
+            return obj()
+        }
+        if (target.type != ConversationType.COMMUNITY) return null
+        if (target.locked) fail(R.string.desktop_error_chat_not_found)
+        val id = target.id
+        suspend fun manageable() {
+            if (!mesh.isAdmin(id)) fail(R.string.desktop_error_not_allowed)
+        }
+        return when (action) {
+            DesktopCommunities.GROUPS -> {
+                val chats = mesh.groupsOf(id).mapNotNull { e -> repo.getConversation(e.groupId)?.let { e.groupId to it } }.toMap()
+                val groups = eu.threedns.meshup.networks.NetCommunity.meshGroups(mesh.groupsOf(id), chats)
+                obj(
+                    "groups" to JsonArray(
+                        groups.map { g ->
+                            obj(
+                                "id" to g.id, "chat" to g.chatId, "name" to g.name, "defaultSub" to g.defaultSub, "joined" to g.joined, "members" to g.members,
+                                "pending" to g.pending,
+                                // Stufe 53: Vorschaubild aus dem Community-Stand (Gruppen, in denen ich nicht bin).
+                                "avatarId" to g.avatar?.takeIf { DesktopCommunities.wantedGaps(session.remoteApiLevel) }?.let(session::register),
+                            )
+                        },
+                    ),
+                    "canJoin" to mesh.isMember(id),
+                )
+            }
+            DesktopCommunities.JOIN -> {
+                val remote = request.str("remote")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                if (!mesh.joinGroup(id, remote)) fail(R.string.desktop_error_not_allowed)
+                // Die Gruppe kommt, sobald ein Admin annimmt (dann mit „chats“).
+                obj("pending" to true)
+            }
+            DesktopCommunities.LINKABLE -> {
+                val list = if (mesh.isAdmin(id)) mesh.linkable(id) else emptyList()
+                obj("groups" to JsonArray(list.map { obj("id" to it.id, "title" to (it.title?.takeIf { t -> t.isNotBlank() } ?: Strings.get(R.string.data_group)), "avatarId" to it.avatarPath?.let(session::register)) }))
+            }
+            DesktopCommunities.LINK, DesktopCommunities.UNLINK -> {
+                manageable()
+                val group = request.str("group")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_bad_request)
+                val ok = if (action == DesktopCommunities.LINK) mesh.link(id, group) else mesh.unlink(id, group)
+                if (!ok) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.CONTACTS -> {
+                manageable()
+                val saved = repo.savedContacts().first().filter { !it.blocked }
+                obj(
+                    "contacts" to JsonArray(
+                        saved.map { c -> obj("key" to c.key, "name" to c.displayName(), "about" to c.about, "avatarId" to c.avatarPath?.let(session::register)) },
+                    ),
+                )
+            }
+            DesktopCommunities.CREATE_GROUP -> {
+                manageable()
+                if (eu.threedns.meshup.data.MeshCommunities.cleanName(request.str("name")) == null) fail(R.string.desktop_error_name_empty)
+                val list = request["members"] as? JsonArray
+                val members = list?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { k -> NetIds.isKey(k) } }.orEmpty().distinct().take(DesktopCommunities.MAX_MEMBERS)
+                val group = mesh.createGroup(id, request.str("name").orEmpty(), members) ?: fail(R.string.desktop_error_not_allowed)
+                obj("chat" to group)
+            }
+            DesktopCommunities.INFO -> {
+                manageable()
+                val name = request.str("name")
+                if (name != null && eu.threedns.meshup.data.MeshCommunities.cleanName(name) == null) fail(R.string.desktop_error_name_empty)
+                if (!mesh.update(id, name, request.str("description"), meshPicture(request.str("avatar")))) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.INVITE, DesktopCommunities.INVITE_RESET -> {
+                manageable()
+                if (action == DesktopCommunities.INVITE_RESET) mesh.resetInvite(id)
+                val link = mesh.invite(id) ?: fail(R.string.desktop_error_not_allowed)
+                obj("link" to link.toUri(), "text" to link.toInvitation())
+            }
+            DesktopCommunities.LEAVE -> {
+                val groups = (request["groups"] as? JsonPrimitive)?.booleanOrNull == true
+                mesh.leave(id, groups)
+                obj()
+            }
+            // Stufe 53: Community löschen (auflösen, nur Admins) bzw. eine aufgelöste aus der Liste nehmen.
+            DesktopCommunities.DISSOLVE -> {
+                if (!DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+                manageable()
+                if (!mesh.dissolve(id)) fail(R.string.desktop_error_not_allowed)
+                obj()
+            }
+            DesktopCommunities.DISMISS -> {
+                if (!DesktopCommunities.wantedGaps(session.remoteApiLevel)) fail(R.string.desktop_error_bad_request)
+                if (!mesh.isDissolved(id)) fail(R.string.desktop_error_not_allowed)
+                mesh.dismiss(id)
+                obj()
+            }
+            DesktopCommunities.SETTINGS -> fail(R.string.desktop_error_bad_request)
+            else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
     /** Wen man in [conv] erwähnen kann bzw. wer erwähnt ist (data.MentionPeople) – nur Gruppen und Netz-Gruppen. */
     private suspend fun mentionPeopleOf(conv: ConversationEntity): Map<String, MentionPerson> {
         val group = conv.type == ConversationType.GROUP || conv.type == ConversationType.NETWORK && conv.peerKey == null
@@ -3283,7 +4362,9 @@ internal class DesktopApi(
         val id = if (uploadId == null) {
             val text = request.str("text")?.takeIf { it.isNotBlank() } ?: fail(R.string.desktop_error_no_text)
             val background = request.str("background")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0
-            stories.postText(text, background, request.int("font") ?: 0, alsoNet = alsoNet, fetchLink = true)
+            // Stufe 61: Schriftgröße vom Editor am Computer (relativ zur automatischen; ältere Computer schicken keine).
+            val textScale = (request["textScale"] as? JsonPrimitive)?.floatOrNull ?: 1f
+            stories.postText(text, background, request.int("font") ?: 0, textScale = textScale, alsoNet = alsoNet, fetchLink = true)
         } else {
             val file = uploadedFile(uploadIdOf(request), request.long("size"))
             // Stufe 18: Videos (laut Typ oder am Kopf der Datei) wie in der App als Videostatus, sonst ein Foto wie bisher.
@@ -3404,6 +4485,509 @@ internal class DesktopApi(
         return obj()
     }
 
+    // ---------------------------------------------------------------- Feed (Stufe 62, DesktopFeeds)
+
+    private fun feedRepo(): eu.threedns.meshup.data.FeedRepository = feeds ?: fail(R.string.desktop_error_phone_only)
+
+    /**
+     * Ereignis „feed“ (Stufe 62): beim Verbinden und bei jeder Änderung an Beiträgen, Kommentaren, Reaktionen oder am Folgen –
+     * mit der Zahl neuer fremder Beiträge seit dem letzten Blick. Der Computer holt die offene Ansicht dann neu.
+     */
+    suspend fun pushFeed(session: Session) {
+        val f = feeds ?: return
+        // Die Zeitleiste (ein Eintrag genügt) und die Personen melden jede Änderung an den Tabellen des Feeds.
+        // Stufe 64: auch die Einstellungen (Videos in der Karte von selbst abspielen).
+        // Stufe 65: auch die geplanten Beiträge (Liste „Geplant“ im eigenen Feed).
+        // Stufe 66: auch, wenn eine Datei des Feeds (Video, GIF, Foto in hoher Qualität) hier fertig geladen ist – erst dann
+        // stimmt `ready` am Video bzw. `full.ready` am Foto, und die Karte am Computer zieht nach.
+        val planned = combine(combine(f.observeNew(), f.observeTimeline(1), f.observePeople(), f.prefs) { new, _, _, _ -> new }, f.scheduled) { new, _ -> new }
+        combine(planned, db.files().observeFeedComplete().distinctUntilChanged()) { new, _ -> new }
+            .paced()
+            .collect { session.send(DesktopFeeds.event(it)) }
+    }
+
+    /** Hinweise des Feeds (Stufe 63, [DesktopFeeds.NOTICE]) für die verbundenen Computer; ohne Computer verfallen sie. */
+    private val feedNotices = kotlinx.coroutines.flow.MutableSharedFlow<DesktopFeeds.Notice>(extraBufferCapacity = 32, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    /** Hinweis aus FeedRepository (wie Notifier.notifyFeed, AppContainer) an die Computer weitergeben. */
+    fun feedNotice(notice: DesktopFeeds.Notice) {
+        feedNotices.tryEmit(notice)
+    }
+
+    /**
+     * Ereignis „feedNotice“ (Stufe 63): neuer Follower, Kommentar, Antwort, Reaktion, Erwähnung – der Computer zeigt dazu eine
+     * Benachrichtigung nach seinen eigenen Einstellungen. Nur was während der Verbindung geschieht.
+     */
+    suspend fun pushFeedNotices(session: Session) {
+        if (feeds == null) return
+        feedNotices.collect { n ->
+            runCatching { DesktopFeeds.noticeJson(n, feedFaces().face(n.actor, n.name), session::register)?.let { session.send(it) } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w(TAG, "Feed-Hinweis an den Computer", it) }
+        }
+    }
+
+    /** Läuft im Bereich der Verknüpfung zu Ende, auch wenn der Computer die Verbindung verliert (wie in der App im App-Bereich). */
+    private suspend fun <T> feedJob(block: suspend () -> T): T = scope.async { block() }.await()
+
+    /** Namen und Bilder für den Feed wie ui.feed.FeedLists.person: ich, ein Kontakt, sonst der Name laut Beitrag bzw. die Kurz-ID. */
+    private inner class FeedFaces(val myKey: String, val contacts: Map<String, ContactEntity>) {
+        private val me = settings.profile.value
+
+        fun face(key: String, hint: String?): DesktopFeeds.Face =
+            eu.threedns.meshup.ui.feed.FeedLists.person(key, myKey, me, contacts, hint).let { DesktopFeeds.Face(it.name, it.avatarPath, isContact(key)) }
+
+        /** Gespeicherter, nicht blockierter Kontakt – für ihn gibt es „Profil öffnen“ und den Chat. */
+        fun isContact(key: String): Boolean = contacts[key]?.let { it.saved && !it.blocked } == true
+
+        /** Stufe 63: Ist die Datei des Beitrags ein GIF, steht er als `gif` statt als `video` da (wie FeedParts.FeedVideo). */
+        suspend fun post(session: Session, p: eu.threedns.meshup.data.db.FeedPostEntity): JsonObject {
+            val file = p.fileId?.let { db.files().get(it) }
+            val gif = file?.takeIf { eu.threedns.meshup.files.GifMedia.isGifFile(it.mime) }
+            // Stufe 64: Liegt das Video hier ganz vor, kann es am Computer in der Karte laufen (wie FeedParts.FeedVideo).
+            val ready = file != null && gif == null && (file.complete || file.own) && file.mime.startsWith("video/")
+            // Stufe 65: die Dateien der Fotos in hoher Qualität – der Computer zeigt sie, sobald sie hier ganz vorliegen.
+            val photos = eu.threedns.meshup.data.Feeds.decodeFiles(p.photoFiles).map { id ->
+                db.files().get(id)?.let { DesktopFeeds.PhotoFile(ready = it.complete || it.own, size = it.size) }
+            }
+            return DesktopFeeds.postJson(p, myKey, ::face, session::register, gifSize = gif?.size, videoReady = ready, videoSize = file?.size ?: 0, photoFiles = photos)
+        }
+
+        /** Stufe 65: die geplanten Beiträge für die Liste „Geplant“ ([DesktopFeeds.SCHEDULED], am eigenen Konto auch an [DesktopFeeds.AUTHOR]). */
+        suspend fun scheduled(session: Session): JsonArray {
+            val f = feedRepo()
+            return JsonArray(f.scheduled.first().map { DesktopFeeds.scheduledJson(it, f.scheduledThumb(it.id)?.let(session::register)) })
+        }
+
+        suspend fun posts(session: Session, list: List<eu.threedns.meshup.data.db.FeedPostEntity>): JsonArray = JsonArray(list.map { post(session, it) })
+
+        fun person(session: Session, key: String, state: eu.threedns.meshup.data.db.FeedPersonEntity?): JsonObject =
+            DesktopFeeds.personJson(key, myKey, face(key, null), state, isContact(key), session::register)
+    }
+
+    private suspend fun feedFaces(): FeedFaces = FeedFaces(feedRepo().myKey, repo.allContacts().first().associateBy { it.key })
+
+    /** Der Beitrag aus `author` + `post` – er selbst oder ein Abbild, mit dem ihn jemand geteilt hat. */
+    private suspend fun feedPostOf(request: JsonObject): eu.threedns.meshup.data.db.FeedPostEntity {
+        val ref = DesktopFeeds.ref(request) ?: fail(R.string.desktop_error_bad_request)
+        return feedRepo().resolve(ref.author, ref.id) ?: fail(R.string.desktop_error_message_not_found)
+    }
+
+    private suspend fun feed(session: Session, request: JsonObject): JsonObject {
+        val f = feedRepo()
+        return when (DesktopFeeds.action(request) ?: fail(R.string.desktop_error_bad_request)) {
+            DesktopFeeds.TIMELINE -> {
+                val faces = feedFaces()
+                val all = f.observeTimeline().first()
+                // Hashtag und (Stufe 64) Suchtext fragen die Datenbank wie in der App (FeedViewModel.timeline).
+                val tag = DesktopFeeds.tag(request)
+                val query = DesktopFeeds.query(request)
+                val shown = if (tag == null && query == null) all else f.observeFiltered(tag, query, eu.threedns.meshup.data.FeedRepository.TIMELINE_LIMIT).first()
+                val (posts, more) = DesktopFeeds.page(shown, DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
+                obj(
+                    "posts" to faces.posts(session, posts),
+                    "more" to more,
+                    "tags" to JsonArray(eu.threedns.meshup.data.Feeds.topTags(all.map { it.text }, DesktopFeeds.TOP_TAGS).map(::JsonPrimitive)),
+                    "new" to f.observeNew().first(),
+                    // Stufe 64.
+                    "requests" to eu.threedns.meshup.ui.feed.FeedLists.requests(f.observePeople().first()).size,
+                    "autoplay" to f.prefs.value.autoplayVideos,
+                )
+            }
+            DesktopFeeds.AUTHOR -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                val people = f.observePeople().first()
+                val (posts, more) = DesktopFeeds.page(f.observeByAuthor(key).first(), DesktopFeeds.cursor(request), DesktopFeeds.limit(request))
+                val mine = key == f.myKey
+                obj(
+                    "person" to faces.person(session, key, people.firstOrNull { it.key == key }),
+                    "posts" to faces.posts(session, posts),
+                    "more" to more,
+                    "followers" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.followers(people).size else null,
+                    "following" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.following(people).size else null,
+                    // Stufe 64.
+                    "requests" to if (mine) eu.threedns.meshup.ui.feed.FeedLists.requests(people).size else null,
+                    "autoplay" to f.prefs.value.autoplayVideos,
+                    // Stufe 65: Liste „Geplant“ im eigenen Feed (wie FeedProfileScreen).
+                    "scheduled" to if (mine) faces.scheduled(session) else null,
+                    "exactAlarms" to if (mine) scheduler.canScheduleExact() else null,
+                )
+            }
+            DesktopFeeds.POST -> {
+                val ref = DesktopFeeds.ref(request) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                // Liegt er hier nicht (gelöscht, oder ich folge dem Verfasser nicht): der Weg zu dessen Feed, wie in der App.
+                val row = f.resolve(ref.author, ref.id)
+                    ?: return obj("found" to false, "person" to faces.person(session, ref.author, f.observePeople().first().firstOrNull { it.key == ref.author }))
+                val target = eu.threedns.meshup.data.Feeds.target(row)
+                obj(
+                    "found" to true,
+                    "post" to faces.post(session, row),
+                    "replies" to faces.posts(session, f.observeReplies(target.author, target.id).first()),
+                    "autoplay" to f.prefs.value.autoplayVideos,
+                )
+            }
+            DesktopFeeds.PEOPLE -> {
+                val faces = feedFaces()
+                val people = f.observePeople().first().associateBy { it.key }
+                val lists = eu.threedns.meshup.ui.feed.FeedLists
+                fun list(keys: List<String>, byName: Boolean = true) =
+                    JsonArray((if (byName) keys.sortedBy { faces.face(it, null).name.lowercase() } else keys).map { faces.person(session, it, people[it]) })
+                obj(
+                    "following" to list(lists.following(people.values)),
+                    "followers" to list(lists.followers(people.values)),
+                    "suggestions" to list(lists.suggestions(faces.contacts.values, people, f.myKey), byName = false),
+                    "muted" to list(lists.muted(people.values)),
+                    "policy" to DesktopFeeds.policyName(f.followPolicy.value),
+                    // Stufe 64: offene Folge-Anfragen, neueste zuerst (wie über den Followern in FeedPeopleScreen).
+                    "requests" to list(lists.requests(people.values), byName = false),
+                )
+            }
+            DesktopFeeds.SEND -> feedSend(request)
+            DesktopFeeds.REACT -> {
+                val row = feedPostOf(request)
+                val emoji = DesktopFeeds.reaction(request)
+                feedJob { f.setReaction(row, emoji) }
+                obj()
+            }
+            DesktopFeeds.BOOST -> {
+                val row = feedPostOf(request)
+                // Stufe 64: mit eigenem Text (`comment`) – er steht bei den Followern über dem Original.
+                val comment = request.str("comment")
+                obj("post" to (feedJob { f.boost(row, comment) } ?: fail(R.string.desktop_error_not_allowed)))
+            }
+            DesktopFeeds.DELETE -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                // Ohne `author` ein eigener Beitrag bzw. Kommentar; mit dem Konto eines anderen dessen Kommentar unter einem eigenen
+                // Beitrag (FeedRepository.removeComment, wie FeedViewModel.delete).
+                val author = when (val raw = request.str("author")) {
+                    null -> f.myKey
+                    else -> raw.takeIf(eu.threedns.meshup.data.Feeds::validKey) ?: fail(R.string.desktop_error_bad_request)
+                }
+                val row = f.get(author, id) ?: fail(R.string.desktop_error_message_not_found)
+                if (!DesktopFeeds.canDelete(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+                feedJob { if (author == f.myKey) f.delete(id) else f.removeComment(row) }
+                obj()
+            }
+            DesktopFeeds.FOLLOW -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val follow = request.bool("follow") != false
+                feedJob { if (follow) f.follow(key) else f.unfollow(key) }
+                obj()
+            }
+            DesktopFeeds.REMOVE_FOLLOWER -> {
+                f.removeFollower(DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request))
+                obj()
+            }
+            DesktopFeeds.MUTE -> {
+                f.setMuted(DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request), request.bool("muted") != false)
+                obj()
+            }
+            DesktopFeeds.SHARE -> feedShare(request)
+            DesktopFeeds.LIKERS -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                val faces = feedFaces()
+                obj("likers" to JsonArray(f.observeLikers(id).first().map { DesktopFeeds.likerJson(it, faces.face(it.likerKey, null), session::register) }))
+            }
+            DesktopFeeds.SEEN -> {
+                f.markSeen()
+                obj()
+            }
+            DesktopFeeds.POLICY -> {
+                f.setFollowPolicy(DesktopFeeds.policy(request) ?: fail(R.string.desktop_error_bad_request))
+                obj()
+            }
+            // Stufe 63: Text eines eigenen Beitrags bzw. Kommentars ändern (wie „Bearbeiten“ in der App).
+            DesktopFeeds.EDIT -> {
+                val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+                val row = f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
+                if (!DesktopFeeds.canEdit(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+                val text = request.str("text")
+                // Ohne Text muss etwas anderes zu zeigen bleiben.
+                if (eu.threedns.meshup.data.Feeds.cleanText(text) == null && row.mediaPath == null && row.fileId == null) fail(R.string.desktop_error_no_text)
+                // Die Erwähnungen gelten für den neuen Text (`mentions` wie bei „send“); false = nichts geändert – kein Fehler.
+                val mentions = DesktopMentions.parse(request)
+                feedJob { f.edit(id, text, mentions) }
+                obj()
+            }
+            // Stufe 63: wen ich erwähnen kann – meine Follower (wie die Vorschläge in FeedComposeScreen).
+            DesktopFeeds.MENTIONABLE -> {
+                val faces = feedFaces()
+                val people = f.observePeople().first().associateBy { it.key }
+                val keys = eu.threedns.meshup.ui.feed.FeedLists.followers(people.values).filter { faces.contacts[it]?.blocked != true }
+                obj("people" to JsonArray(keys.sortedBy { faces.face(it, null).name.lowercase() }.map { faces.person(session, it, people[it]) }))
+            }
+            // Stufe 64: offene Folge-Anfrage annehmen bzw. ablehnen (wie „Annehmen“/„Ablehnen“ unter Personen → Follower).
+            DesktopFeeds.ANSWER_REQUEST -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                val accept = request.bool("accept") ?: fail(R.string.desktop_error_bad_request)
+                feedJob { f.answerRequest(key, accept) }
+                obj()
+            }
+            // Stufe 64: mein „Folge mir“-Link (FeedViewModel.followLink) – der Computer zeigt ihn als Link und QR-Code.
+            DesktopFeeds.FOLLOW_LINK -> {
+                val s = settings.settings.value
+                obj("link" to DesktopFeeds.followLink(f.myKey, settings.profile.value.name, eu.threedns.meshup.mesh.NodeHints.advertised(s.meshNodesEnabled, s.meshNodes)))
+            }
+            // Stufe 64: Einstellungen des Feeds am Handy (ui.feed.FeedSettingsScreen).
+            DesktopFeeds.PREFS -> DesktopFeeds.prefsJson(f.prefs.value, f.followPolicy.value)
+            DesktopFeeds.SET_PREFS -> {
+                val next = DesktopFeeds.prefsChange(request, f.prefs.value) ?: fail(R.string.desktop_error_bad_request)
+                f.setPrefs { next }
+                DesktopFeeds.prefsJson(next, f.followPolicy.value)
+            }
+            // Stufe 64: der angefangene neue Beitrag – derselbe Entwurf wie in der App.
+            DesktopFeeds.DRAFT -> obj("text" to withContext(Dispatchers.IO) { f.draft() })
+            DesktopFeeds.SAVE_DRAFT -> {
+                f.saveDraft(request.str("text").orEmpty())
+                obj()
+            }
+            // Stufe 64: Konto blockieren wie FeedViewModel.block – der Feed räumt danach selbst auf (AppContainer → onBlocked).
+            DesktopFeeds.BLOCK -> {
+                val key = DesktopFeeds.key(request) ?: fail(R.string.desktop_error_bad_request)
+                if (key == f.myKey) fail(R.string.desktop_error_not_allowed)
+                feedJob { repo.setBlocked(key, true) }
+                obj()
+            }
+            // Stufe 65: in einer Umfrage abstimmen (wie die Zeilen in FeedParts.FeedPoll) – an einem Abbild gilt es dem Original.
+            DesktopFeeds.VOTE -> {
+                val row = feedPostOf(request)
+                val options = eu.threedns.meshup.data.Feeds.decodeOptions(row.pollOptions).size
+                if (options == 0) fail(R.string.desktop_error_not_allowed)
+                // Stufe 66: `options` = die ganze Stimme (Mehrfachauswahl); `option` wie bisher eine Antwort bzw. keine.
+                val mask = DesktopFeeds.voteMask(request, options, row.pollMulti) ?: fail(R.string.desktop_error_bad_request)
+                obj("changed" to feedJob { f.vote(row, mask) })
+            }
+            // Stufe 66: die Umfrage an meinem Beitrag vorzeitig beenden (wie ⋮ → „Umfrage beenden“ in der App).
+            DesktopFeeds.END_POLL -> {
+                val row = feedOwnPoll(request)
+                obj("ended" to feedJob { f.endPoll(row.id) })
+            }
+            // Stufe 66: wer an meinem Beitrag wie abgestimmt hat (wie FeedParts.FeedVotersSheet) – das hat nur der Verfasser.
+            DesktopFeeds.VOTERS -> {
+                val row = feedOwnPoll(request)
+                val faces = feedFaces()
+                DesktopFeeds.votersJson(row, f.observeVotes(row.id).first(), { faces.face(it, null) }, session::register)
+            }
+            // Stufe 66: geplanten Beitrag ändern (wie „Bearbeiten“ in der Liste „Geplant“ der App).
+            DesktopFeeds.EDIT_SCHEDULED -> feedSchedule(request, edit = true)
+            // Stufe 65: geplante Beiträge (FeedRepository.schedule, wie „Später posten“ und die Liste „Geplant“ der App).
+            DesktopFeeds.SCHEDULE -> feedSchedule(request)
+            DesktopFeeds.SCHEDULED -> obj("scheduled" to feedFaces().scheduled(session), "exactAlarms" to scheduler.canScheduleExact())
+            DesktopFeeds.CANCEL_SCHEDULED -> {
+                val id = DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request)
+                feedJob { f.cancelScheduled(id) }
+                obj()
+            }
+            DesktopFeeds.POST_SCHEDULED -> {
+                val id = DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request)
+                // false: Es gibt ihn nicht (mehr) bzw. er geht gerade schon raus.
+                if (!feedJob { f.postScheduledNow(id) }) fail(R.string.desktop_error_send_failed)
+                obj()
+            }
+            else -> fail(R.string.desktop_error_bad_request)
+        }
+    }
+
+    /** Umfrage aus `poll` ([DesktopFeeds.pollOf]) für einen neuen Beitrag: nur mit Text und nicht an einem Kommentar. */
+    private fun feedPollOf(request: JsonObject, text: String?, comment: Boolean): DesktopFeeds.PollDraft? {
+        val draft = DesktopFeeds.pollOf(request) ?: return null
+        if (draft == DesktopFeeds.INVALID_POLL || comment) fail(R.string.desktop_error_bad_request)
+        if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+        return draft
+    }
+
+    /** Mein Beitrag aus `post`, an dem eine Umfrage hängt ([DesktopFeeds.END_POLL], [DesktopFeeds.VOTERS]) – sonst NOT_ALLOWED. */
+    private suspend fun feedOwnPoll(request: JsonObject): eu.threedns.meshup.data.db.FeedPostEntity {
+        val f = feedRepo()
+        val id = request.str("post")?.takeIf(eu.threedns.meshup.data.Feeds::validId) ?: fail(R.string.desktop_error_bad_request)
+        val row = f.get(f.myKey, id) ?: fail(R.string.desktop_error_message_not_found)
+        if (!DesktopFeeds.ownPoll(row, f.myKey)) fail(R.string.desktop_error_not_allowed)
+        return row
+    }
+
+    /**
+     * Beitrag vom Computer planen ([DesktopFeeds.SCHEDULE]) wie „Später posten“ der App (FeedRepository.schedule): Text, bis zu
+     * vier Fotos oder ein Video bzw. GIF (mit Ausschnitt), eine Umfrage. Die Uploads werden in den App-Speicher kopiert
+     * (ScheduledFiles) und sind danach weg; verkleinert, umgewandelt und gepostet wird zum Zeitpunkt.
+     *
+     * [edit] (Stufe 66, [DesktopFeeds.EDIT_SCHEDULED]): den geplanten Beitrag `scheduled` ändern. Ohne Uploads an Ort und
+     * Stelle – seine Kopien bleiben (`media: "keep"`) oder fallen weg (`"none"`), FeedRepository.updateScheduled; mit
+     * Uploads ersetzt der neue Plan den alten (FeedRepository.schedule mit `replaces`, wie der Editor der App).
+     */
+    private suspend fun feedSchedule(request: JsonObject, edit: Boolean = false): JsonObject {
+        val f = feedRepo()
+        val replaces = if (edit) DesktopFeeds.scheduledId(request) ?: fail(R.string.desktop_error_bad_request) else null
+        val keep = if (edit) DesktopFeeds.scheduledMedia(request) ?: fail(R.string.desktop_error_bad_request) else null
+        val at = DesktopFeeds.scheduleAt(request) ?: fail(R.string.sched_error_time)
+        if (!Scheduling.isValid(at, System.currentTimeMillis())) fail(R.string.sched_error_time)
+        // Geplant wird nur ein Beitrag, kein Kommentar.
+        if (DesktopFeeds.nestedRef(request, "reply") != null) fail(R.string.desktop_error_bad_request)
+        val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
+        val text = request.str("text").orEmpty()
+        val mentions = DesktopMentions.parse(request)
+        val poll = feedPollOf(request, text, comment = false)
+        if (replaces != null && uploads.isEmpty()) {
+            // Gibt es ihn nicht mehr bzw. geht er gerade raus, bleibt alles, wie es ist.
+            val old = f.scheduledDraft(replaces) ?: fail(R.string.desktop_error_send_failed)
+            val keepMedia = keep == DesktopFeeds.MEDIA_KEEP
+            if (!(keepMedia && old.content.hasMedia) && eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+            val done = feedJob { f.updateScheduled(replaces, text, at, mentions, poll?.options.orEmpty(), poll?.days ?: 0, poll?.multi == true, keepMedia) }
+            if (!done) fail(R.string.desktop_error_send_failed)
+            return obj("scheduled" to replaces)
+        }
+        if (uploads.isEmpty() && eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+        val files = ArrayList<File>()
+        try {
+            uploads.forEach { files += uploadedFile(it.id.takeIf(UPLOAD_ID::matches) ?: fail(R.string.desktop_error_upload), it.size) }
+            val first = files.firstOrNull()
+            val head = first?.let { withContext(Dispatchers.IO) { runCatching { head(it) }.getOrDefault(ByteArray(0)) } } ?: ByteArray(0)
+            val video = first != null && DesktopStories.isVideo(uploads.first().mime, head)
+            val gif = first != null && !video && files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
+            // Ein Beitrag hat Fotos oder ein Video, nicht beides.
+            if (video && files.size > 1) fail(R.string.desktop_error_bad_request)
+            val clip = if (video) trimOf(request, first!!, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS) else null
+            val id = try {
+                feedJob {
+                    f.schedule(
+                        text, at,
+                        images = if (video || gif) emptyList() else files.map { Uri.fromFile(it) },
+                        video = first?.takeIf { video || gif }?.let { Uri.fromFile(it) },
+                        gif = gif,
+                        clip = clip,
+                        mentions = mentions,
+                        pollOptions = poll?.options.orEmpty(),
+                        pollDays = poll?.days ?: 0,
+                        pollMulti = poll?.multi == true,
+                        replaces = replaces,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Beitrag vom Computer nicht geplant", e)
+                fail(R.string.desktop_error_upload)
+            }
+            return obj("scheduled" to (id ?: fail(R.string.desktop_error_send_failed)))
+        } finally {
+            files.forEach { it.parentFile?.deleteRecursively() }
+        }
+    }
+
+    /**
+     * Neuer Beitrag bzw. Kommentar vom Computer ([DesktopFeeds.SEND]) – derselbe Weg wie „Posten“ in der App
+     * (FeedRepository.post bzw. postVideo): Fotos werden verkleinert, bis alle in einen Umschlag passen; ein Video wird
+     * umgewandelt wie ein Videostatus und läuft dabei unter dem Vordergrunddienst weiter, auch wenn der Computer nicht mehr wartet.
+     */
+    private suspend fun feedSend(request: JsonObject): JsonObject {
+        val f = feedRepo()
+        val reply = DesktopFeeds.nestedRef(request, "reply")
+        val quote = DesktopFeeds.nestedRef(request, "quote")
+        if (reply == DesktopFeeds.INVALID || quote == DesktopFeeds.INVALID) fail(R.string.desktop_error_bad_request)
+        val uploads = DesktopFeeds.uploads(request) ?: fail(R.string.desktop_error_bad_request)
+        val text = request.str("text")
+        // Stufe 63: Erwähnungen im Text (auch mit Video oder GIF, wie in der App) – wer mir nicht folgt, bleibt Text.
+        val mentions = DesktopMentions.parse(request)
+        // Stufe 65: Umfrage am Beitrag (`poll`) – ihr Ende zählt ab jetzt.
+        val poll = feedPollOf(request, text, comment = reply != null)?.let { eu.threedns.meshup.data.Feeds.newPoll(it.options, it.days, System.currentTimeMillis(), it.multi) }
+        if (uploads.isEmpty()) {
+            if (eu.threedns.meshup.data.Feeds.cleanText(text) == null) fail(R.string.desktop_error_no_text)
+            return obj("post" to (feedJob { f.post(text, reply = reply, quote = quote, mentions = mentions, poll = poll) } ?: fail(R.string.desktop_error_send_failed)))
+        }
+        val files = ArrayList<File>()
+        var kept = false
+        try {
+            uploads.forEach { files += uploadedFile(it.id.takeIf(UPLOAD_ID::matches) ?: fail(R.string.desktop_error_upload), it.size) }
+            val first = files.first()
+            val head = withContext(Dispatchers.IO) { runCatching { head(first) }.getOrDefault(ByteArray(0)) }
+            if (DesktopStories.isVideo(uploads.first().mime, head)) {
+                // Ein Beitrag hat Fotos oder ein Video, nicht beides.
+                if (files.size > 1) fail(R.string.desktop_error_bad_request)
+                // Stufe 63: nur ein Ausschnitt (trimStartMs/trimEndMs) – geprüft, bevor umgewandelt wird.
+                val clip = trimOf(request, first, video = true, maxMs = eu.threedns.meshup.data.Feeds.MAX_VIDEO_MS)
+                kept = true
+                return obj("post" to feedVideo(f, first, text, reply, quote, clip, mentions, poll))
+            }
+            // Stufe 63: eine einzelne GIF-Datei geht unverändert mit und läuft in Schleife (ist sie gar keine Animation oder zu
+            // groß, macht FeedRepository.postGif ein gewöhnliches Foto daraus).
+            val gif = files.size == 1 && DesktopFeeds.isGif(uploads.first().mime, head)
+            val id = try {
+                feedJob {
+                    if (gif) f.postGif(text, Uri.fromFile(first), reply, quote, mentions, poll)
+                    else f.post(text, files.map { Uri.fromFile(it) }, reply = reply, quote = quote, mentions = mentions, poll = poll)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Beitrag vom Computer nicht gepostet", e)
+                fail(R.string.desktop_error_image)
+            }
+            return obj("post" to (id ?: fail(R.string.desktop_error_send_failed)))
+        } finally {
+            if (!kept) files.forEach { it.parentFile?.deleteRecursively() }
+        }
+    }
+
+    /** Video-Beitrag vom Computer wie [storyVideo]: Fehler VIDEO (nicht lesbar), SEND_FAILED (gescheitert bzw. am Handy abgebrochen). */
+    private suspend fun feedVideo(
+        f: eu.threedns.meshup.data.FeedRepository,
+        file: File,
+        text: String?,
+        reply: eu.threedns.meshup.mesh.protocol.FeedRef?,
+        quote: eu.threedns.meshup.mesh.protocol.FeedRef?,
+        clip: ClipRange? = null,
+        mentions: List<eu.threedns.meshup.mesh.protocol.Mention> = emptyList(),
+        poll: eu.threedns.meshup.mesh.protocol.FeedPoll? = null,
+    ): String {
+        val posting = scope.async {
+            try {
+                f.postVideo(text, Uri.fromFile(file), reply, quote, clip, mentions, poll)
+            } finally {
+                file.parentFile?.deleteRecursively()
+            }
+        }
+        val id = try {
+            posting.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Die Verbindung ist weg: weiterwerfen (das Video wird trotzdem fertig); sonst wurde das Posten selbst beendet.
+            currentCoroutineContext().ensureActive()
+            fail(R.string.desktop_error_send_failed)
+        } catch (e: eu.threedns.meshup.files.PreparationCancelledException) {
+            throw DesktopError(ERROR_CODES.getValue(R.string.desktop_error_send_failed), e.message)
+        } catch (e: Exception) {
+            Log.w(TAG, "Video-Beitrag vom Computer nicht gepostet", e)
+            fail(R.string.desktop_error_send_failed)
+        }
+        return id ?: fail(R.string.desktop_error_video)
+    }
+
+    /**
+     * Beitrag in Chats teilen ([DesktopFeeds.SHARE]) wie „In Chat teilen“ der App: eine gewöhnliche Nachricht, deren Text nur der
+     * Link ist, mit Linkvorschau (FeedRepository.shareMessage). Ziele aus „forwardTargets“ – wer noch keinen Chat hat, bekommt
+     * ihn; wie in der App nicht in Broadcast-Listen, verlassene Chats und Chats unter einem Pseudonym (der Link nennt das Konto).
+     */
+    private suspend fun feedShare(request: JsonObject): JsonObject {
+        val f = feedRepo()
+        val row = feedPostOf(request)
+        val picker = forwardPicker("")
+        val resolved = PickerSources.resolve(repo, db, DesktopProtocol.forwardIds(targetsOf(request), picker.all.map { it.id }), picker.all)
+        val (text, link) = f.shareMessage(row)
+        var sent = 0
+        var skipped = 0
+        for (id in resolved.conversations) {
+            val c = repo.getConversation(id)
+            if (c == null || c.locked || !c.active || c.selfKey != null || c.type == ConversationType.BROADCAST) {
+                skipped++
+                continue
+            }
+            val ok = runCatching { repo.sendText(id, text, link = link, latePreview = false, keepDraft = true) }
+                .onFailure { Log.w(TAG, "Beitrag nicht in den Chat geteilt", it) }
+                .getOrNull() != null
+            if (ok) sent++ else skipped++
+        }
+        return DesktopProtocol.forwardResult(sent, skipped, null, sent, resolved.failed)
+    }
+
     /** Foto richtig gedreht (EXIF bzw. HEIF), auf höchstens [STORY_MAX_SIDE] Pixel verkleinert. */
     private fun decodeScaled(file: File): Bitmap? = runCatching { OrientedImages.decode(file, STORY_MAX_SIDE) }.getOrNull()
 
@@ -3430,11 +5014,17 @@ internal class DesktopApi(
         private const val DEFAULT_LIMIT = 80
         private const val MAX_LIMIT = 300
 
+        /** So weit zurück liest [olderThan] höchstens (Nachrichten eines Chats). */
+        private const val MAX_SCAN = MAX_LIMIT * 256
+
         /** Höchstens so viele IDs je Abfrage (ältere SQLite: 999 Parameter). */
         private const val MAX_SQL_IDS = 500
         private const val AROUND_MARGIN = 30
         private const val MAX_AROUND = 2000
         private const val MAX_MEDIA = 8 * 1024 * 1024
+
+        /** Bild, aus dem am Computer ein Sticker wird: größer wird es nicht in den Speicher gelesen. */
+        private const val MAX_STICKER_SOURCE = 64L * 1024 * 1024
 
         /** Verkleinerte Fotos für den Computer („media“ mit preview): Grenzen der längsten Seite, Qualität, Ablage. */
         private const val PREVIEW_MIN_SIDE = 64
@@ -3474,6 +5064,7 @@ internal class DesktopApi(
             mapOf(
                 R.string.desktop_error_unknown_request to "UNKNOWN_REQUEST",
                 R.string.desktop_error_bad_request to "BAD_REQUEST",
+                R.string.desktop_error_view_once to "VIEW_ONCE",
                 R.string.desktop_error_chat_missing to "CHAT_MISSING",
                 R.string.desktop_error_chat_not_allowed to "CHAT_NOT_ALLOWED",
                 R.string.desktop_error_chat_not_found to "CHAT_NOT_FOUND",
@@ -3482,6 +5073,7 @@ internal class DesktopApi(
                 R.string.desktop_error_file_missing to "FILE_MISSING",
                 R.string.desktop_error_file_too_large to "FILE_TOO_LARGE",
                 R.string.desktop_error_image to "IMAGE",
+                R.string.desktop_error_list_not_found to "LIST_NOT_FOUND",
                 R.string.desktop_error_locreq_closed to "LOCREQ_CLOSED",
                 R.string.desktop_error_locreq_direct to "LOCREQ_DIRECT",
                 R.string.desktop_error_locreq_open to "LOCREQ_OPEN",

@@ -398,7 +398,9 @@ class BackupManager(private val container: AppContainer) {
     }
 
     private suspend fun write(uri: Uri, recipient: BackupRecipient, options: AccountBackup.Options, progress: (Float) -> Unit): Long {
-        val out = context.contentResolver.openOutputStream(uri, "w") ?: throw FileNotFoundException(uri.toString())
+        // „wt“: Ab Android 10 kürzt „w“ eine vorhandene Datei nicht mehr – hinter einem kleineren Backup blieben sonst alte
+        // Bytes stehen, und beim Wiederherstellen gälte es als beschädigt (BackupFormat: nach dem letzten Stück muss Schluss sein).
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw FileNotFoundException(uri.toString())
         return out.use { AccountBackup.export(container, it, recipient, options, progress) }
     }
 

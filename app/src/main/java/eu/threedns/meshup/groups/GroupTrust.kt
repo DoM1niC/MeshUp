@@ -6,7 +6,6 @@ import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.mesh.protocol.AdminCert
 import eu.threedns.meshup.mesh.protocol.DeviceListCodec
 import eu.threedns.meshup.mesh.protocol.GroupAuthInfo
-import eu.threedns.meshup.mesh.protocol.GroupStateCodec
 import eu.threedns.meshup.mesh.protocol.SignedDeviceList
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ByteString
@@ -30,18 +29,43 @@ data class GroupTrust(
     val lastBy: String? = null,
     /** Absender widersprüchlicher Stände, vor denen schon gewarnt wurde (Hex, höchstens [MAX_WARNED]). */
     val warned: List<String> = emptyList(),
+    /**
+     * MeshUp-Communitys: zuletzt geltender signierter Stand, kodiert (Codec, ohne Bilder und Geheimnis) – bei einer Gruppe einer
+     * Community der Nachweis für Beitrittsanfragen über die Community (groups.CommunityRules.proofOf), bei einer Community ihr
+     * Stand zum Weitergeben an neue Mitglieder, auch ohne selbst Admin zu sein. null = keiner.
+     */
+    @ByteString val state: ByteArray? = null,
+    /**
+     * Moderatoren (docs/gruppen-moderatoren.md): zuletzt angenommener, von einem Admin signierter Gruppenstand, kodiert (Codec,
+     * ohne Bilder, Geheimnis und beigelegte Community) – ein Moderator legt ihn neuen Mitgliedern bei, damit sie die Gruppe
+     * kennen (Payload.GroupModeration.state). null = keiner (ältere Version bzw. noch kein signierter Stand).
+     */
+    @ByteString val adminState: ByteArray? = null,
+    /**
+     * Von einem Moderator aufgenommen (docs/gruppen-moderatoren.md): wer (Hex) und mit welcher Version der Aktion. Die Gruppe
+     * kennt dieses Gerät dann nur aus dem Stand, den der Moderator beilegte – bis ein Admin sie bestätigt
+     * ([admissionOpen]), fragt es bei den Admins nach und nimmt deren Absage an. null = nicht so aufgenommen.
+     */
+    val admittedBy: String? = null,
+    val admittedVersion: Long = 0,
 ) {
-    /** Gründer und Zufall passen zur ID [groupId] – die Gruppe hat signierte Stände. */
-    fun anchored(groupId: String): Boolean = GroupStateCodec.binds(groupId, founder, nonce)
+    /**
+     * Steht die Bestätigung der Aufnahme durch einen Admin noch aus? [adminStateVersion] = Version des zuletzt angenommenen,
+     * von einem Admin signierten Stands ([adminState]): Ist er älter als die Aufnahme, hat seither kein Admin etwas gesagt.
+     */
+    fun admissionOpen(adminStateVersion: Long?): Boolean = admittedBy != null && (adminStateVersion ?: 0) < admittedVersion
+
+    /** Gründer und Zufall passen zur ID [groupId] – die Gruppe (bzw. mit [domain] die Community) hat signierte Stände. */
+    fun anchored(groupId: String, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): Boolean = domain.binds(groupId, founder, nonce)
 
     /**
      * Vertrauensdaten aus einem angenommenen Stand ([auth], Admins [admins] als Hex) dazunehmen: Gründer und Zufall, falls
      * sie zur ID passen; Ernennungen und Gerätelisten vereinigt, dann auf das Nötige gekürzt ([pruned]).
      */
-    fun adopt(groupId: String, auth: GroupAuthInfo?, admins: Set<String>): GroupTrust {
-        if (auth == null || !GroupStateCodec.binds(groupId, auth.founder, auth.nonce)) return pruned(admins)
+    fun adopt(groupId: String, auth: GroupAuthInfo?, admins: Set<String>, domain: GroupAuth.Domain = GroupAuth.Domain.GROUP): GroupTrust {
+        if (auth == null || !domain.binds(groupId, auth.founder, auth.nonce)) return pruned(admins)
         // Gründer und Zufall stehen mit der ID fest – ein anderes Paar mit derselben ID gibt es praktisch nicht.
-        val anchor = if (anchored(groupId)) this else copy(founder = auth.founder.copyOf(), nonce = auth.nonce.copyOf())
+        val anchor = if (anchored(groupId, domain)) this else copy(founder = auth.founder.copyOf(), nonce = auth.nonce.copyOf())
         return anchor.copy(
             certs = auth.certs.take(GroupAuth.MAX_CERTS) + certs,
             lists = auth.lists.take(GroupAuth.MAX_LISTS) + lists,

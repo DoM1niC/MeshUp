@@ -11,12 +11,10 @@
     <string name="desktop_link_status_refused">Verbindung abgelehnt</string>
     <string name="desktop_link_pairing_expired">Der Code ist abgelaufen – lass am Computer einen neuen anzeigen</string>
     <string name="desktop_link_keep_title">Im Hintergrund verbunden bleiben</string>
-    <string name="desktop_link_keep_text">Hält die Verbindung, solange der Computer erreichbar ist – auch im Standby, ohne Änderung an der Akku-Optimierung. Ist er weg, wartet MeshUp noch 10 Minuten und schläft dann; der Computer weckt das Handy per Push, sobald er es braucht. Kennt er deine aktuelle Push-Adresse noch nicht, wartet MeshUp höchstens 30 Minuten.</string>
+    <string name="desktop_link_keep_text">Hält die Verbindung, solange der Computer erreichbar ist – auch im Standby, ohne Änderung an der Akku-Optimierung. Ist er weg, schläft MeshUp wieder; der Computer weckt das Handy per Push, sobald er es braucht.</string>
     <string name="desktop_link_keep_text_no_push">Hält die Verbindung, solange der Computer erreichbar ist – auch im Standby, ohne Änderung an der Akku-Optimierung. Ohne Push bleibt MeshUp dafür mit einer dezenten Benachrichtigung aktiv und sucht den Computer immer seltener, solange er weg ist – höchstens einen Tag lang.</string>
     <!-- Push an, aber der Computer hat die aktuelle Adresse nicht (nie mit Push verbunden oder Adresse seitdem neu) -->
     <string name="desktop_link_needs_push">Dieser Computer kennt deine aktuelle Push-Adresse noch nicht – starte MeshUp am Computer einmal, während MeshUp hier offen ist, damit er dein Handy wecken kann.</string>
-    <!-- %1$d = Minuten -->
-    <string name="desktop_link_needs_push_wait">Bis dahin wartet MeshUp nach dem letzten Kontakt höchstens %1$d Minuten auf ihn und schläft dann.</string>
     <string name="desktop_link_push_hint">Push ist an: Schläft MeshUp, weckt der Computer das Handy, wenn er es braucht.</string>
     <string name="desktop_link_notification">Mit Computer verbunden</string>
     <string name="desktop_link_notification_connecting">Verbindet mit „%1$s“ …</string>

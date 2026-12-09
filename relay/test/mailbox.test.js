@@ -103,7 +103,14 @@ test('Ablegen, Abholen, Löschen nach Bestätigung – der Empfänger öffnet de
   const owner = await client(t, port);
   const sender = await client(t, port);
   assert.ok(owner.info.features.includes('mbox'));
-  assert.deepEqual(owner.info.mbox, { v: 1, max: 768 * 1024, days: 7, wake: false, slots: true });
+  assert.deepEqual(owner.info.mbox, {
+    v: 1,
+    max: 768 * 1024,
+    days: 7,
+    wake: false,
+    slots: true,
+    fan: { v: 1, items: 1024, blob: 768 * 1024, env: 16 * 1024, message: 2 * 1024 * 1024 },
+  });
 
   // Ein Gerät ohne Postfach-Unterstützung nutzt den Node wie bisher.
   const old = await client(t, port);
@@ -605,4 +612,57 @@ test('Postfach-Ordner im Datenordner: Fremdes daneben bleibt beim Aufräumen unb
   await start(t, { dir });
   assert.equal(fs.readFileSync(path.join(store, 'notiz.txt'), 'utf8'), 'bleibt');
   assert.ok(fs.existsSync(path.join(store, 'eigenes')));
+});
+
+test('Gleichzeitige Ablagen: was noch geschrieben wird, zählt für die Grenzen je Postfach und Absender mit', async (t) => {
+  const dir = tmpDir(t);
+  const { relay, port } = await start(t, { dir, limits: { senderItems: 3, senderBytes: 4000, boxBytes: 6000 } });
+  const owner = await client(t, port);
+  const a = await client(t, port);
+  const b = await client(t, port);
+  const box = mailboxOf(owner.relayKey);
+  await owner.request({ t: 'mbox-open', id: box.id, key: box.key });
+  const put = (c, size = 200) => c.request({ t: 'mbox-put', id: box.id, ...box.access(c.keys.publicKey), env: sealed(c.keys, owner.keys, size).bytes.toString('base64') });
+  // Acht auf einmal (die Dateien werden nebenher geschrieben): höchstens drei je Absender.
+  const first = await Promise.all(Array.from({ length: 8 }, () => put(a)));
+  assert.equal(first.filter((r) => r.status === 'stored').length, 3);
+  assert.equal(first.filter((r) => r.status === 'full').length, 5);
+  assert.equal(relay.mailbox.boxes.get(box.id).items.size, 3);
+  // Bytes: b darf 4000 je Absender, das Postfach fasst noch gut 4000 – von vier großen auf einmal passt nur einer.
+  const second = await Promise.all(Array.from({ length: 4 }, () => put(b, 2500)));
+  assert.equal(second.filter((r) => r.status === 'stored').length, 1);
+  assert.ok(relay.mailbox.boxes.get(box.id).bytes <= 6000);
+  assert.equal(fs.readdirSync(path.join(dir, 'mailbox', box.id)).length, 4, 'keine Dateien über die gezählten hinaus');
+});
+
+test('Postfach zieht während einer Ablage um: keine ungezählte Datei im neuen Ordner', async (t) => {
+  const dir = tmpDir(t);
+  const { relay } = await start(t, { dir });
+  const mbox = relay.mailbox;
+  const fake = (keys) => ({ key: keys.publicKey.toString('hex'), address: '127.0.0.1', closed: false, send() {} });
+  // early: Umzug, bevor die Datei angelegt ist; sonst, sobald die halb geschriebene Datei da ist.
+  for (const early of [true, false, false, false]) {
+    const ownerKeys = KeyPair.generate();
+    const senderKeys = KeyPair.generate();
+    const owner = fake(ownerKeys);
+    const box = mailboxOf(relay.identity.publicKey);
+    assert.equal(mbox.open(owner, { id: box.id, key: box.key }).ok, true);
+    const e = sealed(senderKeys, ownerKeys, 300000);
+    const before = mbox.items;
+    const pending = mbox.put(fake(senderKeys), { id: box.id, ...box.access(senderKeys.publicKey), env: e.bytes.toString('base64') });
+    const file = path.join(dir, 'mailbox', box.id, `${e.id}.mbx`);
+    if (!early) {
+      for (let i = 0; i < 100000 && !fs.existsSync(`${file}.tmp`) && !fs.existsSync(file); i += 1) await new Promise((r) => setImmediate(r));
+    }
+    const fresh = mailboxOf(relay.identity.publicKey);
+    assert.equal(mbox.open(owner, { id: fresh.id, key: fresh.key }).ok, true);
+    const status = (await pending).status;
+    assert.ok(['gone', 'stored'].includes(status), status);
+    await wait(100);
+    // Im neuen Ordner liegt genau, was gezählt ist – nichts Halbes, nichts Verwaistes.
+    const counted = mbox.items - before;
+    assert.equal(counted, status === 'stored' ? 1 : 0);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'mailbox', fresh.id)), counted ? [`${e.id}.mbx`] : []);
+    assert.equal(fs.existsSync(path.join(dir, 'mailbox', box.id)), false);
+  }
 });

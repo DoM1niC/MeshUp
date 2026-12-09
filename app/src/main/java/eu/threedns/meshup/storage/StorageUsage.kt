@@ -6,6 +6,8 @@ import android.os.Process
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.util.Log
+import eu.threedns.meshup.data.FeedRepository
+import eu.threedns.meshup.data.Feeds
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.files.FileTransfers
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +39,9 @@ data class DeviceSpace(val total: Long, val free: Long, val app: Long, val media
  * Geräten, die sie noch haben (P2P, wie nach einem Backup ohne Videos). Nie gelöscht: „Einmal ansehen“, Vorschauen vom Koppeln
  * eines Zweitgeräts, eigene Dateien, die noch nicht zugestellt sind, Dateien eines Status, geplante Nachrichten (eigene Kopien
  * unter filesDir/scheduled) und alles, worauf außer den gewählten Nachrichten noch etwas zeigt.
+ *
+ * Der Feed ist ein eigener Posten (StorageReport.feed): Fotos, Vorschau- und Linkbilder, Videos und GIFs der Beiträge.
+ * [deleteFeedMedia] entfernt die Beiträge anderer mit Medien von diesem Gerät; eigene bleiben.
  */
 class StorageUsage(
     private val context: Context,
@@ -44,6 +49,7 @@ class StorageUsage(
     private val transfers: () -> FileTransfers,
     private val scope: CoroutineScope,
     val caches: StorageCaches,
+    private val feeds: () -> FeedRepository,
 ) {
     private val dir = File(context.noBackupFilesDir, "storage")
     private val sizes = SizeIndex(File(dir, "sizes.bin"))
@@ -102,9 +108,12 @@ class StorageUsage(
             s.mediaPath?.let(referenced::add)
             s.linkImagePath?.let(referenced::add)
         }
+        val feedRows = db.storage().feedMedia()
+        val feed = StorageItems.feed(feedRows, feeds().myKey, feedPhotoBytes(), sizes::size)
+        feedRows.forEach { referenced += Feeds.mediaPaths(it.mediaPath, it.moreMedia, it.linkImagePath) }
         sizes.retain(referenced)
         sizes.save()
-        val report = StorageItems.summarize(items, System.currentTimeMillis(), storyBytes)
+        val report = StorageItems.summarize(items, System.currentTimeMillis(), storyBytes, feed)
         Log.i(TAG, "Gezählt: ${rows.size} Nachrichten mit Medien, ${report.chats.size} Chats in ${System.currentTimeMillis() - started} ms")
         return report
     }
@@ -167,6 +176,28 @@ class StorageUsage(
             sizes.save()
         }
         Log.i(TAG, "${chosen.size} Medien gelöscht, $freed Bytes frei")
+        refresh()
+        freed
+    }
+
+    /**
+     * Feed: die Beiträge anderer, an denen Medien hängen, samt Fotos, Linkbildern, Videos und GIFs von diesem Gerät entfernen
+     * (FeedRepository.deleteForeignMedia) – eigene Beiträge und die Kommentare darunter bleiben. Liefert die freigegebenen
+     * Bytes; danach wird neu gezählt.
+     */
+    /** Was von den Foto-Dateien des Feeds (Fotos in hoher Qualität) hier liegt, je Datei-ID. */
+    private suspend fun feedPhotoBytes(): Map<String, Long> = db.storage().feedPhotoBytes().associate { it.fileId to it.bytes }
+
+    suspend fun deleteFeedMedia(): Long = withContext(Dispatchers.IO) {
+        val freed = lock.withLock {
+            val me = feeds().myKey
+            val before = StorageItems.feed(db.storage().feedMedia(), me, feedPhotoBytes(), sizes::size).bytes
+            val posts = feeds().deleteForeignMedia()
+            val after = StorageItems.feed(db.storage().feedMedia(), me, feedPhotoBytes(), sizes::size).bytes
+            sizes.save()
+            Log.i(TAG, "Feed: $posts Beiträge anderer mit Medien gelöscht, ${before - after} Bytes frei")
+            (before - after).coerceAtLeast(0)
+        }
         refresh()
         freed
     }

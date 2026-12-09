@@ -210,14 +210,15 @@ async function appChecks(page, { shots, handler, requests, ids }) {
       const img = row?.querySelector('.sticker img');
       if (!img?.naturalWidth) return null;
       const box = row.querySelector('.sticker').getBoundingClientRect();
-      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.note-meta-row .emoji-meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
+      return { bubble: !!row.querySelector('.bubble'), w: Math.round(box.width), h: Math.round(box.height), src: img.getAttribute('src'), alt: img.alt, pill: !!row.querySelector('.note-meta-row .emoji-meta'), below: !!row.querySelector('.meta-below .meta'), bg: getComputedStyle(row.querySelector('.sticker')).backgroundColor };
     })()`),
     15000,
   );
-  check('Sticker ohne Blase, 160 px, durchsichtig, Uhrzeit als Pille', !sk1.bubble && sk1.w === 160 && sk1.h === 160 && sk1.pill && /rgba\(0, 0, 0, 0\)|transparent/.test(sk1.bg), JSON.stringify(sk1));
+  // Wie in der App steht die Uhrzeit im Verlauf unter der Gruppe, nicht mehr als Pille am Sticker.
+  check('Sticker ohne Blase, 160 px, durchsichtig, Uhrzeit darunter', !sk1.bubble && sk1.w === 160 && sk1.h === 160 && !sk1.pill && sk1.below && /rgba\(0, 0, 0, 0\)|transparent/.test(sk1.bg), JSON.stringify(sk1));
   check('Foto-Sticker: Medium über „media“ mit sticker, am Computer von der Platte (meshup-media:)', sk1.src.startsWith('meshup-media:') && asked('media', (r) => r.message === 'sk1' && r.sticker === true).length === 1, sk1.src);
   check('Ersatztext aus label des Netzes', sk1.alt === 'Lachender Smiley', sk1.alt);
-  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.emoji-meta .tick') }; })()`);
+  const own = await page.eval(`(() => { const row = document.querySelector('#messages .msg[data-id="sk2"]'); return { out: row.classList.contains('out'), tick: !!row.querySelector('.meta-below .meta .tick') }; })()`);
   check('Eigener Sticker rechts mit Haken', own.out && own.tick, JSON.stringify(own));
 
   // Großer Sticker, der erst aufs Handy muss: Standbild, Anfrage startet das Laden, danach das Medium.
@@ -382,6 +383,12 @@ async function runWeb({ dir, shots }) {
     await page.reload();
     await waitFor('Seite geladen', () => page.eval(`typeof MeshLazy === 'object' && Array.isArray(window.__csp)`), 20000);
     check('Web: Editor, Auswahl und Bild der Sticker nicht im Start (app.js)', await page.eval(`typeof MeshStickerPanel === 'undefined' && typeof MeshStickerView === 'undefined' && typeof MeshStickerMask === 'undefined' && typeof ort === 'undefined'`));
+    // Status-Editor (storyedit.js): ebenfalls erst bei Bedarf – lädt unter der strengen CSP und bringt beide Teile mit.
+    check('Web: Status-Editor nicht im Start (app.js)', await page.eval(`typeof MeshStoryEditor === 'undefined' && typeof MeshStoryLayers === 'undefined' && !MeshLazy.ready('storyEditor')`));
+    check(
+      'Web: Status-Editor nachgeladen (Ebenen und Editor)',
+      await page.eval(`MeshLazy.load('storyEditor').then(() => typeof MeshStoryEditor.attach === 'function' && typeof MeshStoryLayers === 'object' && MeshLazy.ready('storyEditor'))`),
+    );
     const img = await openEditorWithImage(page);
     check('Web: Editor nachgeladen, Bild da', img.w === 900, JSON.stringify(img));
     const t0 = Date.now();

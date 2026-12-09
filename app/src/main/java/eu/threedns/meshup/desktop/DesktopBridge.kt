@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
@@ -75,7 +76,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
@@ -91,6 +91,9 @@ import kotlin.coroutines.resume
  * wird sofort neu verbunden bzw. die bestehende Verbindung geprüft. Ist der Computer weg, werden die
  * Pausen zwischen den Versuchen mit der Zeit länger ([LinkRetry.maxBackoff]). Weist der Computer das
  * Handy ab (dort ist jetzt ein anderes gekoppelt), wird es nur noch selten versucht ([LinkedDesktop.rejection]).
+ *
+ * Im Standby (Bildschirm aus, Doze) laufen Zeitgeber nicht, und ein Paket weckt die CPU nur kurz: [LinkAwake] hält sie
+ * wach, solange die Verbindung etwas zu tun hat (Anfrage, Ereignis, neu verbinden, Nachfrage) – sonst nicht.
  *
  * Was Benachrichtigung und „Verknüpfte Geräte“ zeigen und ob der Vordergrunddienst wegen eines Computers
  * läuft, entscheidet [LinkPresence] (verbunden, „Verbindet mit …“, „nicht erreichbar seit …“).
@@ -124,11 +127,15 @@ class DesktopBridge(
     netBook: eu.threedns.meshup.networks.NetContactBook? = null,
     /** Sticker-Sammlung des Handys (Stufe 35). */
     stickers: eu.threedns.meshup.data.StickerStore? = null,
+    /** Eigene Listen der Chatliste (Stufe 45). */
+    chatLists: eu.threedns.meshup.data.ChatLists? = null,
+    /** Feed (Stufe 62). */
+    feeds: eu.threedns.meshup.data.FeedRepository? = null,
 ) {
     val store = LinkedDesktopStore(settings)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions: MutableSet<DesktopSession> = ConcurrentHashMap.newKeySet()
-    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers) { message ->
+    private val api = DesktopApi(context, accountKey, myShortId, settings, repo, db, engine, transfers, stories, calls, scheduler, sos, scope, notifier, delivery, netBook, stickers, chatLists, feeds) { message ->
         sessions.forEach { runCatching { it.send(message) } }
     }
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -139,13 +146,24 @@ class DesktopBridge(
     private var discoveryStartedAt = 0L
     private val resolveLock = Mutex()
 
-    /** Hält die CPU im Standby kurz wach, bis ein Ping des Computers beantwortet ist. */
     private val wakeLock: PowerManager.WakeLock? = context.getSystemService(PowerManager::class.java)
         ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeshUp:desktop")
         ?.apply { setReferenceCounted(false) }
 
-    /** Pongs, die noch raus müssen – erst wenn keiner mehr wartet, darf die CPU wieder schlafen. */
-    private val pongsInFlight = AtomicInteger()
+    /** Hält die CPU im Standby wach, solange die Verbindung zu einem Computer etwas zu tun hat (siehe [LinkAwake]). */
+    private val awake = LinkAwake(
+        object : LinkAwake.Lock {
+            // Ohne Zählung ersetzt jede neue Frist die vorige.
+            override fun acquire(ms: Long) {
+                runCatching { wakeLock?.acquire(ms) }
+            }
+
+            override fun release() {
+                runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+            }
+        },
+        SystemClock::elapsedRealtime,
+    )
 
     /** Zählt die Anstöße ([nudge]); wartende Verbindungsversuche starten dann sofort. */
     private val wakeups = MutableStateFlow(0L)
@@ -207,15 +225,18 @@ class DesktopBridge(
         }
         runCatching { ContextCompat.registerReceiver(context, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED) }
             .onFailure { Log.w(TAG, "Bildschirm-Ereignisse nicht verfügbar", it) }
-        // Ein verknüpfter Computer bzw. Browser ist (wieder) am Mesh-Node: gleich durch einen Tunnel verbinden.
+        // Ein verknüpfter Computer bzw. Browser meldet sich am Mesh-Node: gleich durch einen Tunnel verbinden. Jede Meldung
+        // zählt, auch wenn er schon als erreichbar galt (Seite neu geladen, Rechner aus dem Ruhezustand – „weg“ und „wieder
+        // da“ fielen sonst zu einem unveränderten Stand zusammen, und nichts stieß den Versuch an). Steht noch eine
+        // Sitzung mit ihm, ist sie womöglich die alte: nachfragen, statt bis zur Frist der Lebenszeichen zu warten.
         scope.launch {
-            var before = emptySet<String>()
-            relay.linkOnline.collect { now ->
-                val fresh = now - before - _connected.value.keys
-                before = now
-                if (fresh.isNotEmpty()) {
-                    Log.i(TAG, "Am Mesh-Node erreichbar: ${fresh.joinToString { it.take(8) }}")
+            relay.linkAnnounced.collect { key ->
+                val open = sessions.filter { it.remoteKeyHex == key }
+                if (open.isEmpty()) {
+                    Log.i(TAG, "Am Mesh-Node erreichbar: ${key.take(8)}")
                     wake(restart = true)
+                } else {
+                    open.forEach { it.probe() }
                 }
             }
         }
@@ -258,7 +279,14 @@ class DesktopBridge(
     /** Wartende Versuche jetzt starten; [restart]: die Pausen fangen wieder kurz an. */
     private fun wake(restart: Boolean) {
         if (restart) restarts.incrementAndGet()
+        // Im Standby: wach bleiben, bis der wartende Versuch losläuft (der hält dann selbst).
+        awake.hold(LinkAwake.NUDGE_MS)
         wakeups.update { it + 1 }
+    }
+
+    /** Hinweis des Feeds (FeedRepository, wie Notifier.notifyFeed) an die verbundenen Computer – Stufe 63, [DesktopFeeds.NOTICE]. */
+    fun feedNotice(kind: Int, actor: String, name: String?, postAuthor: String?, postId: String?, text: String?, others: Int = 0, itemId: String? = null) {
+        api.feedNotice(DesktopFeeds.Notice(kind, actor, name, postAuthor, postId, text, others, itemId))
     }
 
     /**
@@ -306,7 +334,11 @@ class DesktopBridge(
      */
     suspend fun pair(p: DesktopPairing): Result<String> = withContext(Dispatchers.IO) {
         var candidates = p.addresses.mapNotNull { a -> parseAddress(a)?.let { a to it } }
-        if (candidates.isEmpty() && !p.relay) return@withContext Result.failure(IOException(Strings.get(R.string.desktop_error_no_address)))
+        if (candidates.isEmpty() && !p.relay) {
+            // Mit Proxy fallen nicht-lokale Adressen und Namen weg ([parseAddress]) – das sagen, statt „keine Adresse“.
+            val proxyOnly = p.addresses.isNotEmpty() && eu.threedns.meshup.net.NetProxy.current != null
+            return@withContext Result.failure(IOException(Strings.get(if (proxyOnly) R.string.desktop_error_proxy_local_only else R.string.desktop_error_no_address)))
+        }
         var error: Exception? = null
         while (candidates.isNotEmpty()) {
             val (addr, socket) = firstReachable(candidates.map { it.second }) ?: break
@@ -352,7 +384,14 @@ class DesktopBridge(
         // Gerade erst eingeschaltet bzw. Netz gewechselt: kurz auf die Steuerverbindung warten.
         withTimeoutOrNull(NODE_WAIT_MS) { relay.nodeSessions.first { it.isNotEmpty() } }
         val keyHex = p.key.toHex()
-        val tunnel = relay.openLink(keyHex) ?: return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable)))
+        val tunnel = try {
+            relay.openLink(keyHex)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Tunnel über den Mesh-Node: ${e.message}")
+            null
+        } ?: return Result.failure(IOException(Strings.get(R.string.desktop_link_relay_unreachable)))
         val hello = hello(p.secret)
         val link = try {
             closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, p.key, hello) }
@@ -432,6 +471,9 @@ class DesktopBridge(
         suspend fun pause(ms: Long, d: LinkedDesktop) {
             val before = seen
             val restartsBefore = restarts.get()
+            // Kurze Pausen laufen wach durch – im Tiefschlaf stünde die Uhr, und aus einer Sekunde würden Minuten. Lange
+            // nicht: Ist der Computer weg, darf das Handy schlafen; meldet er sich am Node oder im Netz, stößt das an.
+            if (ms <= LinkAwake.SHORT_PAUSE_MS) awake.hold(ms + LinkAwake.SLACK_MS)
             seen = waitForWakeup(ms, seen)
             if (restarts.get() != restartsBefore || (seen != before && awayMs(d) < LinkKeepAwake.AWAY_MS)) backoff.reset()
         }
@@ -452,24 +494,31 @@ class DesktopBridge(
                 }
             }
             if (discovery == null) startDiscovery()
-            val p = pending.remove(key) ?: connectAny(device)
+            // Scheitert der Aufbau unerwartet, ist es ein Fehlversuch wie jeder andere – der Scope hat keinen Fänger (Absturz).
+            val p = pending.remove(key) ?: try {
+                awake.during { connectAny(device) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Verbindungsaufbau zu ${device.name}", e)
+                null
+            }
             if (p == null) {
                 // Je länger der Computer weg ist, desto seltener (LinkRetry.maxBackoff).
                 pause(backoff.next(LinkRetry.maxBackoff(awayMs(device))), device)
                 continue
             }
             val session = DesktopSession(p.link, p.push, wakeAddress(p.link, p.push)) { s -> accepted(key, device.name, p.address, backoff) { s.wake } }
-            var rejection: String? = null
-            try {
-                session.run(p.buffered)
-            } catch (e: DesktopRejected) {
-                rejection = e.reason
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.i(TAG, "Desktop ${device.name} getrennt: ${e.message ?: e.javaClass.simpleName}")
+            // Die Sitzung läuft als eigene Aufgabe: Vorbei ist sie, sobald die Leitung zu ist ([DesktopSession.over]) – nicht
+            // erst, wenn ihre letzte Arbeit aufgeräumt hat. Vorher wartete diese Schleife darauf ohne Frist: Hing eine Anfrage
+            // des Computers fest (etwa ein Video, das noch umgewandelt wird), galt er weiter als „verbunden“, und bis zum
+            // Neustart der App gab es keinen neuen Versuch.
+            val running = scope.async(awake) { session.run(p.buffered) }
+            val ended = try {
+                session.over.await()
             } finally {
                 p.link.close()
+                running.cancel()
                 if (session.accepted) {
                     // Zuletzt gehört: als zuletzt etwas ankam – ein verstummter Computer fällt erst nach einer Minute auf.
                     val now = System.currentTimeMillis()
@@ -477,6 +526,12 @@ class DesktopBridge(
                     trying.update { it + (key to now) }
                     _connected.update { it - key }
                 }
+            }
+            val rejection = (ended as? DesktopRejected)?.reason
+            if (rejection == null) Log.i(TAG, "Desktop ${device.name} getrennt: ${ended.message ?: ended.javaClass.simpleName}")
+            // Aufräumen der Sitzung kurz abwarten (Normalfall: sofort), dann geht es ohne sie weiter.
+            if (awake.during { withTimeoutOrNull(TEARDOWN_MS) { running.join() } } == null) {
+                Log.w(TAG, "Sitzung mit ${device.name} räumt noch auf – neu verbinden, ohne darauf zu warten")
             }
             if (rejection != null) {
                 Log.i(TAG, "Desktop ${device.name} weist dieses Handy ab: $rejection")
@@ -520,7 +575,7 @@ class DesktopBridge(
 
     private suspend fun connectAny(d: LinkedDesktop): Pending? {
         var candidates = withContext(Dispatchers.IO) {
-            (listOfNotNull(discovered[d.discoveryId]) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
+            (listOfNotNull(discovered[d.discoveryId]?.takeIf { directAllowed(it) }) + d.addresses.mapNotNull { parseAddress(it) }).distinctBy { label(it) }
         }
         while (candidates.isNotEmpty()) {
             val (addr, socket) = firstReachable(candidates) ?: break
@@ -541,7 +596,15 @@ class DesktopBridge(
     /** Durch einen Tunnel über den Mesh-Node – nur, wenn der Computer bzw. Browser gerade dort gemeldet ist. */
     private suspend fun connectViaNode(d: LinkedDesktop): Pending? {
         if (d.key !in relay.linkOnline.value) return null
-        val tunnel = relay.openLink(d.key) ?: return null
+        // Die Steuerverbindung zum Node kann gerade gestorben sein (Netzwechsel): dann gilt er als nicht erreichbar.
+        val tunnel = try {
+            relay.openLink(d.key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Tunnel über den Mesh-Node: ${e.message}")
+            null
+        } ?: return null
         return try {
             val hello = hello(null)
             val link = closeOnCancel(tunnel.socket) { DesktopLink.handshake(tunnel.socket, identity, d.key.hexToBytes(), hello) }
@@ -759,6 +822,8 @@ class DesktopBridge(
         /** Lebt die Verbindung noch? Ping senden; kommt binnen [PROBE_MS] nichts zurück, wird neu verbunden. */
         fun probe() {
             link.liveness.probe(DesktopLink.now(), PROBE_MS)
+            // Wach bleiben, bis die Frist geprüft ist – im Tiefschlaf liefe sie nicht ab.
+            awake.hold(PROBE_MS + LinkAwake.SLACK_MS)
             ping()
             kick.trySend(Unit)
         }
@@ -808,8 +873,34 @@ class DesktopBridge(
             scope.launch { store.setWake(remoteKeyHex, wake) }
         }
 
-        suspend fun run(buffered: List<JsonObject>) = coroutineScope {
+        /**
+         * Fertig, sobald die Sitzung vorbei ist, mit dem Grund – gleich ob die Leitung abriss, der Computer verstummte oder
+         * eine ihrer Aufgaben scheiterte. Einzelne Aufgaben räumen dann womöglich noch auf ([run] kehrt erst danach zurück).
+         */
+        val over = CompletableDeferred<Throwable>()
+
+        suspend fun run(buffered: List<JsonObject>) = try {
+            serve(buffered)
+        } catch (e: Throwable) {
+            // Auch wenn die Aufgabe abgebrochen wurde, bevor sie anlief.
+            over.complete(e)
+            throw e
+        }
+
+        private suspend fun serve(buffered: List<JsonObject>) = coroutineScope {
             sessions += this@DesktopSession
+            // Endet die Sitzung – auch durch den Fehler einer ihrer Aufgaben –, ist die Leitung sofort zu: Wer noch liest
+            // oder schreibt, kommt frei (ein blockierter Socket hört auf keinen Abbruch), und die Verbindung gilt als beendet.
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } catch (e: CancellationException) {
+                    link.close()
+                    // Der Abbruch trägt den eigentlichen Grund (Leitung abgerissen, Absage, Fehler einer Aufgabe).
+                    over.complete(e.cause ?: e)
+                    throw e
+                }
+            }
             try {
                 launch {
                     delay(ACCEPT_GRACE_MS)
@@ -829,6 +920,14 @@ class DesktopBridge(
                 if (DesktopNetLogin.eventWanted(remoteApi)) launch { api.pushNetLogins(this@DesktopSession) }
                 // Sticker-Sammlung (Stufe 35) ebenso.
                 if (DesktopStickers.eventWanted(remoteApi)) launch { api.pushStickers(this@DesktopSession) }
+                // Eigene Listen der Chatliste (Stufe 45) ebenso.
+                if (DesktopChatLists.eventWanted(remoteApi)) launch { api.pushChatLists(this@DesktopSession) }
+                // Einladungen zu Communitys (Stufe 51) ebenso.
+                if (DesktopCommunityInvites.eventWanted(remoteApi)) launch { api.pushCommunityInvites(this@DesktopSession) }
+                // Feed (Stufe 62) ebenso.
+                if (DesktopFeeds.eventWanted(remoteApi)) launch { api.pushFeed(this@DesktopSession) }
+                // Hinweise des Feeds (Stufe 63) ebenso.
+                if (DesktopFeeds.noticeWanted(remoteApi)) launch { api.pushFeedNotices(this@DesktopSession) }
                 launch { pushUpdates() }
                 launch { heartbeat() }
                 // „Zuletzt aktiv“ auch während langer Verbindungen aktuell halten (falls die App beendet wird).
@@ -861,6 +960,10 @@ class DesktopBridge(
                         throw IOException("Computer antwortet nicht mehr")
                     }
                     LinkLiveness.Action.PING -> ping()
+                    LinkLiveness.Action.PROBE -> {
+                        awake.hold(LinkLiveness.REPLY_MS + LinkAwake.SLACK_MS)
+                        ping()
+                    }
                     LinkLiveness.Action.NONE -> Unit
                 }
                 val wait = link.liveness.nextCheckIn(DesktopLink.now()).coerceIn(MIN_CHECK_MS, MAX_CHECK_MS)
@@ -879,28 +982,34 @@ class DesktopBridge(
                 return
             }
             when (message.str("t")) {
-                "ping" -> {
-                    // Im Standby weckt das Paket die CPU nur kurz – wach halten, bis die Antwort raus ist.
-                    pongsInFlight.incrementAndGet()
-                    wakeLock?.acquire(PONG_WAKE_MS)
-                    scope.launch {
-                        try {
-                            send(obj("t" to "pong"))
-                        } finally {
-                            if (pongsInFlight.decrementAndGet() == 0) runCatching { wakeLock?.release() }
-                        }
-                    }
-                }
+                // Im Standby weckt das Paket die CPU nur kurz – wach halten, bis die Antwort raus ist (und nicht länger).
+                "ping" -> scope.launchAwake { send(obj("t" to "pong")) }
                 "pong" -> Unit
                 "pushOk" -> DesktopProtocol.pushAck(message)?.let(::onPushAck)
                 // Ton und Bild eines Anrufs: sofort und der Reihe nach weiter.
                 "ca", "cv" -> api.callMedia(this, message)
-                else -> scope.launch { handle(scope, message) }
+                // Eine Anfrage: wach, bis sie beantwortet ist, und noch einen Moment – am Computer wird gerade gearbeitet.
+                else -> {
+                    awake.hold(LinkAwake.REQUEST_MS)
+                    scope.launchAwake {
+                        try {
+                            handle(scope, message)
+                        } finally {
+                            awake.hold(LinkAwake.REQUEST_MS)
+                        }
+                    }
+                }
             }
         }
 
+        /** Aufgabe mit wacher CPU ([LinkAwake]); das Ende zählt auch, wenn sie abgebrochen wird, bevor sie anläuft. */
+        private fun CoroutineScope.launchAwake(block: suspend () -> Unit) {
+            awake.begin()
+            launch { block() }.invokeOnCompletion { awake.end() }
+        }
+
         private suspend fun handle(scope: CoroutineScope, request: JsonObject) {
-            val id = request["id"]?.jsonPrimitive?.intOrNull ?: return
+            val id = (request["id"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull ?: return
             val response = try {
                 val result = api.handle(this, scope, request)
                 JsonObject(result + ("id" to JsonPrimitive(id)) + ("ok" to JsonPrimitive(true)))
@@ -939,7 +1048,9 @@ class DesktopBridge(
 
         /** Koppeln über den Mesh-Node: so lange auf eine Steuerverbindung warten. */
         private const val NODE_WAIT_MS = 10_000L
-        private const val PONG_WAKE_MS = 2_000L
+
+        /** So lange darf eine beendete Sitzung aufräumen, bevor ohne sie neu verbunden wird. */
+        private const val TEARDOWN_MS = 2_000L
 
         /** So oft wird „zuletzt aktiv“ gespeichert, solange ein Computer verbunden ist. */
         private const val SEEN_EVERY_MS = 5 * 60_000L
@@ -947,13 +1058,24 @@ class DesktopBridge(
         private const val MIN_CHECK_MS = 250L
         private const val MAX_CHECK_MS = 30_000L
 
-        fun parseAddress(text: String): InetSocketAddress? {
+        /**
+         * „host:port“ als Ziel einer Direktverbindung. Mit eingestelltem Proxy ([proxied]) nur lokale IP-Adressen
+         * ([LinkAddress.direct]) – alles andere gibt es dann nicht (null): kein Verbindungsaufbau und keine Namensauflösung
+         * am Proxy vorbei.
+         */
+        fun parseAddress(text: String, proxied: Boolean = eu.threedns.meshup.net.NetProxy.current != null): InetSocketAddress? {
             val i = text.lastIndexOf(':')
             if (i <= 0) return null
             val port = text.substring(i + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            val host = text.substring(0, i).removeSurrounding("[", "]")
+            if (!LinkAddress.direct(host, proxied)) return null
             // Löst Namen auf — nur von IO-Threads aufrufen.
-            return runCatching { InetSocketAddress(text.substring(0, i).removeSurrounding("[", "]"), port) }.getOrNull()
+            return runCatching { InetSocketAddress(host, port) }.getOrNull()
         }
+
+        /** Per mDNS gefundene Adresse: mit Proxy ebenfalls nur, wenn sie lokal ist. */
+        private fun directAllowed(address: InetSocketAddress): Boolean =
+            LinkAddress.direct(address.address?.hostAddress ?: address.hostString, eu.threedns.meshup.net.NetProxy.current != null)
 
         private fun label(address: InetSocketAddress): String = "${address.hostString}:${address.port}"
     }

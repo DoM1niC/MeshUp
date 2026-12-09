@@ -187,7 +187,9 @@ test('Oberfläche: Skripte in der richtigen Reihenfolge, Texte auf Deutsch und E
   assert.match(read('renderer/app.js'), /api\.rpc\('send', \{ chat, text, replyTo, \.\.\.threadParams\(thread\)/);
   assert.match(read('renderer/extras.js'), /api\.rpc\('schedule', \{ chat, text, at, replyTo, \.\.\.threadParams\(thread\)/);
   assert.match(read('renderer/sendview.js'), /api\.sendMedia\(\{ chat, items: list, quality, replyTo, \.\.\.threadParams\(thread\)/);
-  assert.match(read('renderer/media.js'), /api\.sendVoice\(\{[^}]*\.\.\.threadParams\(rec\.thread\)/);
+  // Sprachnachricht: thread steht in den Angaben, die sendVoiceMessage unverändert an api.sendVoice gibt (auch bei „Erneut senden“).
+  assert.match(read('renderer/media.js'), /sendVoiceMessage\(\{[^}]*\.\.\.threadParams\(rec\.thread\)/);
+  assert.match(read('renderer/media.js'), /await api\.sendVoice\(v\);/);
   assert.match(read('renderer/actions.js'), /api\.rpc\('poll', \{[^}]*\.\.\.threadParams\(thread\)/);
   assert.match(read('renderer/stickerpanel.js'), /api\.rpc\('stickerSend', \{ chat, sticker: s\.id, replyTo, \.\.\.threadParams\(thread\)/);
 });

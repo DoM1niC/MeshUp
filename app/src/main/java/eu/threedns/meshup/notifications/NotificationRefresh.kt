@@ -62,6 +62,26 @@ object NotificationRefresh {
     }
 
     /**
+     * Der Chat meldet sich ohne Neues – nichts Ungelesenes darin ([unread] = 0) und kein erzwungener Hinweis ([force]), etwa nach
+     * dem Lesen: Dann klingelt nichts; die gemeinsamen Benachrichtigungen (ohne Inhalt, gesperrte Chats) passen nur still ihre
+     * Zahl an, statt sich wegen des Ungelesenen anderer Chats erneut zu melden.
+     */
+    fun nothingNew(unread: Int, force: Boolean): Boolean = unread <= 0 && !force
+
+    /**
+     * Nichts Neues im Chat: seine Benachrichtigung entfernen – außer es wird gerade aus ihr geantwortet ([replying]); dann bleibt
+     * sie stehen und zeigt gleich die eigene Antwort ([replied]).
+     */
+    fun removeWhenRead(replying: Boolean): Boolean = !replying
+
+    /**
+     * Welche der offenen [members] zeigt das System nicht mehr ([active])? Eben Gesendetes zählt noch als gezeigt
+     * ([settling], das System übernimmt es nicht sofort) – außer der Nutzer hat es schon weggewischt ([dismissed]).
+     */
+    fun gone(members: Collection<Int>, active: Set<Int>, dismissed: Set<Int>, settling: (Int) -> Boolean): List<Int> =
+        members.filter { it !in active && (it in dismissed || !settling(it)) }
+
+    /**
      * Was eine Chat-Benachrichtigung danach zeigt: die übrigen ihrer Nachrichten (nach einer Antwort auch die
      * eigenen) und alle ungelesenen – ohne gelöschte, zeitlich sortiert, höchstens die [limit] neuesten.
      */

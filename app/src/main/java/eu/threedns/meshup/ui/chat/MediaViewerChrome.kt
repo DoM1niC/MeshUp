@@ -71,8 +71,11 @@ import eu.threedns.meshup.R
 class ViewerMessage(val message: MessageEntity, val sender: String, val reactions: List<ReactionEntity>, val mine: String?)
 
 @Composable
-fun rememberViewerMessage(messageId: String?): ViewerMessage? {
+fun rememberViewerMessage(openedId: String?): ViewerMessage? {
     val repo = LocalContainer.current.repository
+    // Netz-Chat: Mit der Bestätigung der Bridge bekommt die eigene Sendung eine neue ID – Kopf- und Antwortleiste folgen ihr.
+    val moves by eu.threedns.meshup.data.MessageRekeys.moves.collectAsStateWithLifecycle()
+    val messageId = openedId?.let(moves::current)
     val message by remember(messageId) { messageId?.let { repo.observeMessage(it) } ?: flowOf(null) }.collectAsStateWithLifecycle(null)
     val m = message ?: return null
     val you = stringResource(R.string.chat_you)

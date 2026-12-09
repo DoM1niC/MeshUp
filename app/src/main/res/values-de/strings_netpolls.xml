@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Netz-Umfragen mit Ergebnissen über die Bridge (Bridge-Link 1.21, pollresults.v1 – Telegram): wer abgestimmt hat, kommt nicht mit -->
+    <!-- %1$s = „5 Stimmen“ (poll_votes) -->
+    <string name="netpoll_anonymous_votes">Anonym · %1$s</string>
+    <string name="netpoll_anonymous_note">Das Netz nennt nur, wie viele abgestimmt haben – nicht, wer was gewählt hat.</string>
+    <!-- Einmal-Ansicht aus einem Netz (Bridge-Link 1.21, viewonce.v1): wie lange das Netz sie nach dem Öffnen zeigt -->
+    <string name="netvo_limit_seconds">%1$d s sichtbar</string>
+</resources>

@@ -33,6 +33,13 @@ function trimOf(it) {
   return Number.isFinite(s) && Number.isFinite(e) && s >= 0 && e > s ? { trimStartMs: Math.round(s), trimEndMs: Math.round(e) } : {};
 }
 
+/** Umfrage an einem Feed-Beitrag (Stufe 65: poll {options, days}) – nur eine Liste von Texten; die Regeln prüft das Handy. */
+function feedPollOf(poll) {
+  const options = Array.isArray(poll?.options) ? poll.options.filter((o) => typeof o === 'string').slice(0, 6) : [];
+  // Stufe 66: multi = Mehrfachauswahl – nur genannt, wenn sie an ist.
+  return options.length ? { poll: { options, days: Number.isInteger(poll.days) ? poll.days : 0, ...(poll.multi === true ? { multi: true } : {}) } } : {};
+}
+
 /** Erwähnungen in der Bildunterschrift eines Teils (Stufe 29: mentions) – nur, wenn welche da sind; geprüft wird am Handy. */
 function mentionsOf(it) {
   const list = Array.isArray(it?.mentions) ? it.mentions.filter((m) => m && typeof m.id === 'string') : [];
@@ -149,6 +156,18 @@ class DraftMap extends Map {
     const had = super.delete(k);
     this.save();
     return had;
+  }
+
+  /** Alle Entwürfe weg – auch im localStorage, und zwar gleich (anderes Handy gekoppelt: Die Seite lädt danach neu). */
+  clear() {
+    super.clear();
+    clearTimeout(this.timer);
+    if (this.closed) return;
+    try {
+      localStorage.removeItem(DRAFTS_KEY);
+    } catch {
+      // gesperrt
+    }
   }
 
   /**
@@ -317,6 +336,8 @@ class WebClient {
   }
 
   emit(name, ...args) {
+    // Konto gewechselt (forgetAccount): Bis die Seite neu geladen ist, erfährt die alte Oberfläche nichts vom neuen Handy.
+    if (this.resetting && name !== 'reset') return;
     for (const fn of this.listeners.get(name) || []) {
       try {
         fn(...args);
@@ -373,8 +394,13 @@ class WebClient {
   wire() {
     const { endpoint, link } = this;
     endpoint.on('pairing', () => this.pushState());
+    // Handy, dessen Inhalte diese Seite gerade zeigt bzw. gemerkt hat. Koppelt ein anderes (Dialog „Anderes Handy koppeln“),
+    // bleibt vom bisherigen nichts – dasselbe Handy, das nur neu koppelt oder verbindet, ändert nichts.
+    this.account = this.store.phone?.key || null;
     endpoint.on('paired', (session) => {
       link.watch([session.phoneKey]);
+      if (this.account && this.account !== session.phoneKey) this.forgetAccount();
+      this.account = session.phoneKey;
     });
     endpoint.on('session', (session) => {
       this.linkState = { state: 'connected', since: Date.now() };
@@ -410,7 +436,9 @@ class WebClient {
     endpoint.on('unlinked', (session) => {
       console.log(`${session.phoneName || 'Das Handy'} hat diesen Browser abgemeldet`);
       link.watch([]);
-      this.pushState();
+      // Vom Handy aus abgemeldet: wie ein anderes Handy – nichts vom bisherigen Konto bleibt, die Seite lädt neu (Kopplung).
+      this.account = null;
+      this.forgetAccount();
     });
     link.on('state', () => {
       this.pushState();
@@ -567,10 +595,19 @@ class WebClient {
     this.wakeTimer = setTimeout(() => this.wakePhone({ user }), delay);
   }
 
-  /** Weckt das Handy, wenn es weder verbunden noch am Node ist (es meldet sich dann von selbst). */
+  /**
+   * Holt das Handy heran, solange es nicht verbunden ist: Ist es am Node, klopft die Seite dort an (das Handy verbindet
+   * daraufhin sofort, statt auf seinen nächsten Versuch zu warten – im Standby kann der dauern); sonst weckt sie es über
+   * seine Push-Adresse.
+   */
   async wakePhone({ user = false } = {}) {
-    const push = this.store?.phone?.push;
-    if (this.stopped || !push || this.endpoint.session || this.link.state !== 'online' || this.link.isOnline(this.store.phone.key)) return;
+    if (this.stopped || !this.store?.phone || this.endpoint.session || this.link.state !== 'online') return;
+    if (this.link.isOnline(this.store.phone.key)) {
+      this.link.knock();
+      return;
+    }
+    const push = this.store.phone.push;
+    if (!push) return;
     if (!this.canWakePhone()) return;
     const sent = await this.waker.wake(push, { user });
     if (sent === null) return;
@@ -637,7 +674,7 @@ class WebClient {
    * eine Nachricht in einem Thread, Stufe 36 – dann ihn). wanted: nach dem Laden des Profilbilds noch einmal gefragt – false,
    * und sie erscheint nicht (inzwischen gelesen).
    */
-  async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null }) {
+  async showNotification({ title, body, avatarId = null, chat = null, thread = null, silent = false, tag = null, urgent = false, renotify = false, wanted = null, onClick = null }) {
     if (typeof Notification !== 'function' || Notification.permission !== 'granted') return null;
     const icon = await this.iconFor(avatarId);
     if (wanted && !wanted()) return null;
@@ -648,12 +685,59 @@ class WebClient {
       note.onclick = () => {
         window.focus();
         note.close();
-        if (chat) this.emit('openChat', thread ? { chat, thread } : chat);
+        if (onClick) onClick();
+        else if (chat) this.emit('openChat', thread ? { chat, thread } : chat);
       };
       return note;
     } catch {
       return null;
     }
+  }
+
+  /** Kann dieser Browser Knöpfe an Benachrichtigungen (nur über den Service Worker; Chromium ja, Firefox und Safari nicht)? */
+  canNoteActions() {
+    return typeof Notification === 'function' && Notification.permission === 'granted' && Number(Notification.maxActions) >= 2 && !!navigator.serviceWorker?.controller;
+  }
+
+  /**
+   * Benachrichtigung des Feeds mit Knöpfen „Gefällt mir“ und „Antworten“ – über den Service Worker (sw.js, „notificationclick“),
+   * der den Klick an diese Seite zurückgibt ([onFeedNoteClick]). Eine Direktantwort kennt der Browser nicht: „Antworten“ öffnet
+   * den Beitrag. Liefert, ob sie gezeigt wurde (sonst zeigt der Aufrufer die einfache).
+   */
+  async showFeedNote(n, target) {
+    try {
+      if (!this.feedNoteListening) {
+        this.feedNoteListening = true;
+        navigator.serviceWorker.addEventListener('message', (e) => this.onFeedNoteClick(e.data));
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const icon = await this.iconFor(n.avatarId);
+      const label = (v, fallback) => String(n.act.labels?.[v] || fallback).slice(0, 40);
+      await reg.showNotification(String(n.title || 'MeshUp'), {
+        body: String(n.body || ''),
+        icon,
+        silent: !!n.silent,
+        tag: String(n.tag).slice(0, 200),
+        renotify: true,
+        actions: [
+          { action: 'like', title: label('like', 'Like') },
+          { action: 'reply', title: label('reply', 'Reply') },
+        ],
+        data: { meshup: 'feed', target, like: n.act.like, send: n.act.send },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Klick auf eine solche Benachrichtigung bzw. einen ihrer Knöpfe (vom Service Worker): an die Oberfläche (feed.js). */
+  onFeedNoteClick(m) {
+    if (m?.t !== 'meshup-feed-note' || m.note?.meshup !== 'feed') return;
+    const { target, like, send } = m.note;
+    if (m.action === 'like') this.emit('feedNoteAction', { action: { kind: 'like', like }, target });
+    else if (m.action === 'reply') this.emit('feedNoteAction', { action: { kind: 'reply', text: '', send }, target });
+    else this.emit('openFeed', target);
   }
 
   /**
@@ -699,6 +783,34 @@ class WebClient {
   }
 
   // ---------------------------------------------------------------- Abmelden
+
+  /**
+   * Ein anderes Handy wurde gekoppelt: Was diese Seite vom bisherigen Konto hält, geht – Benachrichtigungen, Entwürfe
+   * (localStorage), ausgewählte und geladene Dateien (blob:-Adressen), gemerkte Profilbilder (Cache Storage). Dann lädt die
+   * Seite neu (Ereignis 'reset', main.js): Das ist der Anfangszustand der Oberfläche samt allem, was sie im Speicher hält;
+   * das neue Handy ist da schon gespeichert und verbindet sich gleich wieder. Bis dahin erfährt die alte Oberfläche nichts mehr.
+   * „Abmelden“ (logout) löscht ohnehin alles und lädt neu.
+   */
+  forgetAccount() {
+    if (this.resetting) return this.resetting;
+    this.closeChatNotes();
+    this.calls.reset();
+    this.drafts.clear();
+    this.drafts.discard();
+    this.local.clear();
+    this.cache.clear();
+    this.icons.clear();
+    this.sosKnown.clear();
+    try {
+      document.title = 'MeshUp';
+      navigator.clearAppBadge?.().catch(() => {});
+    } catch {
+      // ohne Zähler
+    }
+    // Erst wenn das neue Handy gespeichert ist (IndexedDB, store.queue) – sonst kennte die neu geladene Seite noch das alte.
+    this.resetting = Promise.allSettled([this.avatars.clear(), Promise.resolve().then(() => this.store.queue)]).then(() => this.emit('reset'));
+    return this.resetting;
+  }
 
   /** „Abmelden“: dem Handy Bescheid geben, dann alles löschen, was dieser Browser gespeichert hat. */
   async logout() {
@@ -757,6 +869,20 @@ class WebClient {
         return c.state();
       }),
       notify: (n) => {
+        // Feed (Stufe 63, renderer/feed.js onFeedNotice): je Beitrag und Art eine (tag); der Klick öffnet den Beitrag bzw. den
+        // Feed des Kontos.
+        if (n && n.feed && typeof n.feed === 'object' && n.tag) {
+          const target = { author: n.feed.author, id: n.feed.id, key: n.feed.key };
+          // Kommentar, Antwort, Erwähnung: mit Knöpfen „Gefällt mir“/„Antworten“, wo der Browser sie kann (showFeedNote).
+          if (n.act && c.canNoteActions()) {
+            c.showFeedNote(n, target).then((shown) => {
+              if (!shown) c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit('openFeed', target) });
+            });
+            return;
+          }
+          c.showNotification({ title: n.title, body: n.body, avatarId: n.avatarId, silent: !!n.silent, tag: String(n.tag).slice(0, 200), renotify: true, onClick: () => c.emit('openFeed', target) });
+          return;
+        }
         if (!n || !n.chat) return;
         c.notifyChat({ title: n.title, body: n.body, avatarId: n.avatarId, chat: String(n.chat), thread: n.thread ? String(n.thread) : null, key: n.key ? String(n.key) : null, silent: !!n.silent });
       },
@@ -778,6 +904,8 @@ class WebClient {
       onState: on('state'),
       onEvent: on('event'),
       onOpenChat: on('openChat'),
+      onOpenFeed: on('openFeed'),
+      onFeedNoteAction: on('feedNoteAction'),
       onFocus: on('focus'),
 
       // Dateien: Im Browser gibt es keine Pfade. Abgelegte Dateien bekommen eine Kennung statt eines Pfads – so
@@ -812,8 +940,17 @@ class WebClient {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       }),
       copyText: call((text) => navigator.clipboard.writeText(String(text ?? ''))),
+      // QR-Code zu einem Text als SVG-Adresse (Feed, Stufe 64: „Folge mir“-Link) – die Bibliothek kommt wie beim Koppeln nach.
+      textQr: call(async (text) => {
+        const value = String(text ?? '').slice(0, 2000);
+        if (!value) throw new Error('Kein Text');
+        const QRCode = await qrLibrary();
+        const svg = await QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'Q', color: { dark: '#111b21', light: '#ffffff' } });
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      }),
       // at (Stufe 30): planen statt gleich senden – dieselben Uploads, dann „scheduleMedia“. thread (Stufe 36): im Thread.
-      sendMedia: call(async ({ chat, items, quality, replyTo, at, thread }) => {
+      // viewOnce (Stufe 48): „Einmal ansehen“.
+      sendMedia: call(async ({ chat, items, quality, replyTo, at, thread, viewOnce }) => {
         const session = c.phone();
         const list = (Array.isArray(items) ? items : []).slice(0, 30);
         const total = list.reduce((n, it) => n + (Number(it.size) || 0), 0);
@@ -828,8 +965,10 @@ class WebClient {
         }
         c.emit('transfer', { chat, kind: 'upload', done: true });
         const inThread = thread ? { thread: String(thread) } : {};
-        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded, at });
-        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, items: uploaded });
+        // viewOnce (Stufe 48): „Einmal ansehen“ für genau ein Foto bzw. Video – ältere Handys überlesen es.
+        const once = viewOnce === true ? { viewOnce: true } : {};
+        if (at) return session.request('scheduleMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded, at });
+        return session.request('sendMedia', { chat, quality, replyTo: replyTo || null, ...inThread, ...once, items: uploaded });
       }),
       sendVoice: call(async ({ chat, bytes: data, durationMs, waveform, replyTo, thread }) => {
         const session = c.phone();
@@ -845,6 +984,28 @@ class WebClient {
         // rechnet sie erst um (bis zu 5 Minuten warten). Ältere Handys überlesen beides. overlays/strokes (Stufe 40): Ebenen
         // vom Status-Editor (renderer/storyeditor.js) – das Handy brennt sie ein.
         return session.request('storyPost', { upload: r.upload, size: r.size, caption: caption || null, ...(mime ? { mime } : {}), ...trimOf({ trimStartMs, trimEndMs }), ...(alsoNet ? { alsoNet: true } : {}), ...storyLayersOf({ overlays, strokes }) }, 300000);
+      }),
+      // Feed (Stufe 62, renderer/feed.js): Fotos (bis zu vier) bzw. ein Video hochladen, dann der Beitrag bzw. Kommentar.
+      // Stufe 63: mentions und trimStartMs/trimEndMs gehen mit. Stufe 65: poll = Umfrage am Beitrag; mit at wird der Beitrag
+      // für diesen Zeitpunkt geplant („schedule“) statt gepostet.
+      feedPost: call(async ({ text, files: list, reply, quote, mentions, trimStartMs, trimEndMs, poll, at, scheduled }) => {
+        const session = c.phone();
+        const items = (Array.isArray(list) ? list : []).slice(0, 4);
+        const total = items.reduce((n, it) => n + (Number(it.size) || it.bytes?.length || 0), 0);
+        const uploads = [];
+        let done = 0;
+        for (const it of items) {
+          const base = done;
+          const r = await files.upload(session, source({ token: it.token, bytes: it.bytes, name: it.name || 'feed.jpg' }), (sent) => c.emit('transfer', { feed: true, kind: 'upload', sent: base + sent, total }));
+          done += r.size;
+          uploads.push({ upload: r.upload, size: r.size, ...(it.mime ? { mime: String(it.mime) } : {}) });
+        }
+        c.emit('transfer', { feed: true, kind: 'upload', done: true });
+        const more = { ...mentionsOf({ mentions }), ...trimOf({ trimStartMs, trimEndMs }), ...feedPollOf(poll) };
+        // Stufe 66: mit scheduled ersetzen die Uploads die Medien dieses geplanten Beitrags („editScheduled“).
+        if (at != null && scheduled) return session.request('feed', { action: 'editScheduled', scheduled: String(scheduled), text: text || null, at: Number(at), uploads, ...more }, 300000);
+        if (at != null) return session.request('feed', { action: 'schedule', text: text || null, at: Number(at), uploads, ...more }, 300000);
+        return session.request('feed', { action: 'send', text: text || null, uploads, ...(reply ? { reply } : {}), ...(quote ? { quote } : {}), ...more }, 300000);
       }),
       // Eigenes Profilbild (Stufe 16): hochladen, das Handy schneidet zu und verteilt es wie in der App.
       setProfilePhoto: call(async ({ token, bytes: data, name }) => {

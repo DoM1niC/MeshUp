@@ -20,6 +20,7 @@ import eu.threedns.meshup.data.SettingsRepository
 import eu.threedns.meshup.data.StoryRepository
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.BridgeEntity
+import eu.threedns.meshup.data.db.CommunityInviteEntity
 import eu.threedns.meshup.data.db.CallStatus
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
@@ -31,6 +32,7 @@ import eu.threedns.meshup.data.db.MessageEntity
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.data.db.NetLoginEntity
+import eu.threedns.meshup.data.db.NetReadMarkEntity
 import eu.threedns.meshup.data.db.PollEntity
 import eu.threedns.meshup.data.db.PollVoteEntity
 import eu.threedns.meshup.data.db.ReactionEntity
@@ -160,6 +162,9 @@ class Networks(
     private val myKey get() = repo.myKey
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** Einladungen in Spaces als Anfrage (Bridge-Link 1.27, data.CommunityInvites); setzt der AppContainer. */
+    var invites: eu.threedns.meshup.data.CommunityInvites? = null
+
     /** Schlüssel der Bridges (auch noch nicht bestätigter Kopplungen) – für Frames im Netzwerk-Thread. */
     private val bridgeKeys = ConcurrentHashMap.newKeySet<String>()
 
@@ -173,6 +178,8 @@ class Networks(
         val error: String? = null,
         /** Vorgang bei der Bridge (aus ihrer Antwort bzw. dem ersten Schritt); null = noch unbekannt. */
         val process: String? = null,
+        /** Schritte anderer Vorgänge (Vorgang → letzter Schritt), falls die Antwort der Bridge erst noch kommt ([LoginSteps]). */
+        val early: Map<String, Payload.NetLoginStep> = emptyMap(),
     )
 
     private val _logins = MutableStateFlow<Map<String, LoginView>>(emptyMap())
@@ -255,6 +262,11 @@ class Networks(
      * dreht in der Gruppeninfo der Kreis am Mitglied.
      */
     val memberOps: StateFlow<Map<String, Map<String, String>>> = _memberOps.asStateFlow()
+
+    private val _blockOps = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Netz-Einzelchats (App-ID), in denen Blockieren bzw. Freigeben gerade läuft ([setNetBlocked], Bridge-Link 1.21). */
+    val blockOps: StateFlow<Set<String>> = _blockOps.asStateFlow()
 
     /** Ein eingeladenes, noch nicht beigetretenes Mitglied einer Netz-Gruppe (Matrix): x:-ID und Name. */
     data class Invited(val key: String, val name: String)
@@ -541,7 +553,11 @@ class Networks(
             is Payload.NetState -> onState(b, p)
             is Payload.NetLoginStep -> onLoginStep(b, p)
             is Payload.NetChat -> onChat(b, p)
-            is Payload.NetChatGone -> repo.deleteChat(NetIds.chat(b.key, p.chatId), sync = false)
+            is Payload.NetChatGone -> {
+                // Einladung in einen Space erledigt (angenommen, abgelehnt, zurückgezogen – Bridge-Link 1.27).
+                invites?.netGone(NetIds.chat(b.key, p.chatId))
+                repo.deleteChat(NetIds.chat(b.key, p.chatId), sync = false)
+            }
             is Payload.NetGhost -> onGhost(b, p)
             is Payload.NetEvent -> onEvent(b, p, backfill = false)
             is Payload.NetBackfill -> {
@@ -607,7 +623,7 @@ class Networks(
             } else if (r.id == LOGIN_START_ID) {
                 // Antwort {process}: Ab jetzt zählen nur noch Schritte dieses Vorgangs.
                 val process = r.data?.let { runCatching { json.parseToJsonElement(it).jsonObject["process"]?.jsonPrimitive?.content }.getOrNull() }
-                if (process != null) _logins.update { m -> m[b.key]?.takeIf { it.process == null }?.let { m + (b.key to it.copy(process = process)) } ?: m }
+                if (process != null) _logins.update { m -> m[b.key]?.let { m + (b.key to LoginSteps.onStarted(it, process)) } ?: m }
             }
             LOGOUT_ID -> if (!r.ok) Log.w(TAG, "Abmelden bei Bridge ${b.key.take(8)} fehlgeschlagen: ${r.error?.code}")
         }
@@ -644,19 +660,42 @@ class Networks(
         if (s.type == "complete") s.loginId?.let { removedLogins.remove("${b.key}/$it") }
         _logins.update { m ->
             val view = m[b.key]
-            when {
-                // Ein Login, den dieses Gerät nicht begonnen hat (anderes eigenes Gerät): nur anzeigen, wenn es noch keinen gibt.
-                view == null -> if (s.type in FINAL_STEPS) m else m + (b.key to LoginView(s.network, s.flow, s, process = s.process))
-                // Schritte eines anderen (abgebrochenen) Vorgangs zählen nicht.
-                view.process != null && view.process != s.process -> m
-                // Vorgang noch unbekannt: Das Ende eines alten (etwa „abgebrochen“ nach „Erneut versuchen“) überlesen.
-                view.process == null && s.type in FINAL_STEPS -> m
-                else -> m + (b.key to view.copy(step = s, error = null, process = s.process))
-            }
+            val next = LoginSteps.onStep(view, s)
+            if (next == null || next == view) m else m + (b.key to next)
         }
     }
 
+    /**
+     * [conv] (aus einem NetChat gebaut) mit dem, was nur dieses Gerät an einem Chat ändert, aus [current] – der Zeile, wie sie
+     * jetzt in der Datenbank steht: letzte Nachricht und Aktivität, Zähler, Entwurf, gesperrt, archiviert. Stumm, angeheftet,
+     * Favorit und Selbstlöschen kommen dagegen mit dem NetChat aus dem Netz und bleiben, wie [conv] sie hat.
+     */
+    private fun keepDeviceState(conv: ConversationEntity, current: ConversationEntity?): ConversationEntity =
+        if (current == null) {
+            conv
+        } else {
+            conv.copy(
+                lastActivity = current.lastActivity,
+                lastMessageId = current.lastMessageId,
+                unreadCount = current.unreadCount,
+                draft = current.draft,
+                draftMentions = current.draftMentions,
+                locked = current.locked,
+                archived = current.archived,
+            )
+        }
+
+    /** Bild eines Netz-Chats entfernen: nur diese beiden Spalten, an der Zeile von jetzt (nicht an einer früher gelesenen). */
+    private suspend fun setAvatarState(id: String, path: String?, hash: String?) {
+        db.withWriteTransaction { conversations.get(id)?.let { conversations.upsert(it.copy(avatarPath = path, avatarHash = hash)) } }
+    }
+
     private suspend fun onChat(b: BridgeEntity, c: Payload.NetChat) {
+        // Einladung in einen Space (Bridge-Link 1.27, spaceinvite.v1): kein Chat, sondern eine Anfrage im Reiter „Communitys“.
+        c.invite?.let { inv ->
+            onSpaceInvite(b, c, inv)
+            return
+        }
         val id = NetIds.chat(b.key, c.chatId)
         val existing = conversations.get(id)
         if (existing != null && existing.type != ConversationType.NETWORK) return
@@ -688,11 +727,23 @@ class Networks(
             favorite = NetChatState.favorite(existing?.favorite ?: false, existing?.netFavorite ?: false, netFavorite),
             // Seit Bridge-Link 1.14: alle Mitglieder, auch wenn die Liste gekürzt ist (0 = keine Angabe).
             netMemberCount = c.memberCount.coerceAtLeast(0),
-        )
+            // Seit Bridge-Link 1.21 (block.v1): Kontakt im Netz blockiert – nur in Einzelchats.
+            netBlocked = dm && c.blocked,
+            // Communitys (community.v1, NetCommunity): nur Admins senden bzw. ändern die Info, Ankündigungsgruppe, ich Admin
+            // (laut Bridge bzw. meiner Rolle in der Mitgliederliste – ältere Bridges kennen selfAdmin nicht), Beschreibung.
+            netAnnounce = !dm && c.announce,
+            netLocked = !dm && c.locked,
+            netDefaultSub = c.defaultSub,
+            netSelfAdmin = !dm && (c.selfAdmin || NetMembers.isAdmin(c.members.firstOrNull { NetIds.isOwner(it.id, b.remoteOwner) }?.role)),
+            netTopic = c.topic?.trim()?.takeIf { it.isNotEmpty() }?.take(NetCommunity.MAX_TOPIC),
+        ).let {
+            // Schreibrechte (Bridge-Link 1.25, readonly.v1): darf ich hier schreiben, und wenn nicht, wer darf – null = unbekannt.
+            NetWriteAccess.copyFrom(it, c)
+        }
         val members = c.members.filter { it.membership == "join" }.take(MAX_MEMBERS).map { m ->
             val key = if (NetIds.isOwner(m.id, b.remoteOwner)) myKey else NetIds.ghost(b.key, c.network, m.id)
             // Admin auch als „owner“ o. Ä. (NetMembers.roleOf) – die Bridge nennt bisher „admin“ bzw. „member“.
-            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = NetMembers.isAdmin(m.role))
+            GroupMemberEntity(id, key, m.name.orEmpty().take(ChatRepository.MAX_NAME), admin = NetMembers.isAdmin(m.role), moderator = NetMembers.isModerator(m.role))
         }
         // Gebannte (Bridge-Link 1.14, etwa in Matrix-Räumen): Abschnitt „Gebannt“ der Gruppeninfo, in group_bans wie bei MeshUp-Gruppen.
         val banned = c.members.filter { it.membership == NetMembers.MEMBERSHIP_BAN && !NetIds.isOwner(it.id, b.remoteOwner) }.take(MAX_MEMBERS)
@@ -711,7 +762,11 @@ class Networks(
         // NetChat kommt oft unverändert (bei jedem Abgleich): nur schreiben, was sich geändert hat – jeder Schreibvorgang ließe
         // Chatliste und offenen Chat neu abfragen.
         db.withWriteTransaction {
-            if (conv != existing) conversations.upsert(conv)
+            // Was seit dem Lesen von [existing] nur hier am Gerät geschah (neue Nachricht, Zähler, Entwurf, Sperre, Archiv), bleibt:
+            // Die Zeile geht als Ganzes zurück, und diese Spalten kennt die Bridge nicht ([keepDeviceState]).
+            val current = conversations.get(id)
+            val row = keepDeviceState(conv, current)
+            if (row != current) conversations.upsert(row)
             // Seit wann jemand zählt, wenn eigene Nachrichten erst blau werden, sobald alle gelesen haben (NetReceipts).
             val oldMembers = db.groups().members(id)
             val previous = oldMembers.associate { it.memberKey to it.joinedAt }
@@ -736,7 +791,7 @@ class Networks(
             // (Zähler zurück auf die ungelesenen Nachrichten), echtes Ungelesenes bleibt.
             if (local?.markedUnread == true) {
                 conversations.markUnread(id)
-            } else if (NetChatState.hasMarker(conv.unreadCount, messages.unreadCount(id))) {
+            } else if (NetChatState.hasMarker(row.unreadCount, messages.unreadCount(id))) {
                 conversations.recountUnread(id)
             }
         }
@@ -755,7 +810,7 @@ class Networks(
         if (dm && existing?.peerKey == null && existing?.avatarPath != null) {
             media.deleteAvatar(avatarOwner(id))
             net.setChatAvatarPath(id, null)
-            conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+            setAvatarState(id, path = null, hash = null)
         }
         if (!dm) {
             val uri = c.avatar?.takeIf { it.startsWith("mxc://") }
@@ -764,17 +819,60 @@ class Networks(
                 uri == null && existing?.avatarPath != null -> {
                     media.deleteAvatar(avatarOwner(id))
                     net.setChatAvatarPath(id, null)
-                    conversations.upsert(conv.copy(avatarPath = null, avatarHash = null))
+                    setAvatarState(id, path = null, hash = null)
                 }
                 // Auch, wenn die Datei verloren ging – sonst stünde die Gruppe in Chatliste und „Senden an …“ für immer ohne Bild.
                 uri != null && (existing?.avatarHash != stamp || existing?.avatarPath?.let { java.io.File(it).exists() } != true) -> {
-                    conversations.upsert(conv.copy(avatarHash = stamp))
+                    db.withWriteTransaction { conversations.get(id)?.let { conversations.upsert(it.copy(avatarHash = stamp)) } }
                     fetchAvatar(b.key, uri, id) { path -> net.setChatAvatarPath(id, path) }
                 }
             }
         } else if (peer != null) {
             net.extContact(peer)?.let { ensureAvatar(it) }
         }
+    }
+
+    /**
+     * Einladung [inv] in den Space [c] (Bridge-Link 1.27): als Anfrage speichern (data.CommunityInvites.netInvite), ihr Bild holen.
+     * Räume (keine Spaces) meldet die Bridge nie so; gibt es den Chat schon, ist es keine Einladung mehr.
+     */
+    private suspend fun onSpaceInvite(b: BridgeEntity, c: Payload.NetChat, inv: eu.threedns.meshup.mesh.protocol.NetInvite) {
+        val store = invites ?: return
+        if (c.kind != NetCommunity.KIND_SPACE) return
+        val id = NetIds.chat(b.key, c.chatId)
+        if (conversations.get(id) != null) return
+        val now = System.currentTimeMillis()
+        val inviter = inv.by?.takeIf { it.isNotBlank() && !NetIds.isOwner(it, b.remoteOwner) }?.let { NetIds.ghost(b.key, c.network, it) }
+        val name = inv.byName?.trim()?.takeIf { it.isNotEmpty() }?.take(ChatRepository.MAX_NAME) ?: inviter?.let { net.extContact(it)?.name }.orEmpty()
+        val row = store.netInvite(
+            CommunityInviteEntity(
+                id = id, communityId = id, outgoing = false, peerKey = inviter.orEmpty(), peerName = name,
+                name = c.name?.trim()?.takeIf { it.isNotEmpty() }?.take(ChatRepository.MAX_NAME) ?: Strings.get(R.string.community_title),
+                description = c.topic?.trim()?.takeIf { it.isNotEmpty() }?.take(NetCommunity.MAX_TOPIC),
+                members = c.memberCount.coerceAtLeast(0), network = c.network, bridgeKey = b.key, remoteChatId = c.chatId,
+                avatarUri = c.avatar?.takeIf { it.startsWith("mxc://") }, sentAt = inv.at.takeIf { it in 1..now } ?: now, until = 0, updatedAt = now,
+            ),
+        )
+        val uri = row.avatarUri
+        if (uri != null && (row.avatarPath == null || !java.io.File(row.avatarPath).exists())) {
+            fetchAvatar(b.key, uri, eu.threedns.meshup.data.CommunityInvites.owner(id)) { path -> store.setNetAvatar(id, uri, path) }
+        }
+    }
+
+    /**
+     * Einladung in einen Space annehmen bzw. ablehnen (data.CommunityInvites.accept/decline): Befehl an die Bridge. "" = ging,
+     * sonst die Meldung.
+     */
+    suspend fun answerSpaceInvite(row: CommunityInviteEntity, accept: Boolean): String {
+        val bridge = row.bridgeKey ?: return errorText(null)
+        val chat = row.remoteChatId ?: return errorText(null)
+        val r = command(
+            bridge,
+            if (accept) NetCommunity.INVITE_ACCEPT else NetCommunity.INVITE_DECLINE,
+            buildJsonObject { put("chatId", chat) },
+            timeoutMs = NetCommunities.TIMEOUT_MS,
+        )
+        return if (r?.ok == true) "" else errorText(r?.error)
     }
 
     private suspend fun onGhost(b: BridgeEntity, g: Payload.NetGhost) {
@@ -840,7 +938,11 @@ class Networks(
         // Erwähnungen (Bridge-Link 1.13, mentions.v1): IDs der Bridge → wie in der App (x:-ID bzw. das eigene Konto).
         val network = ev.network.ifBlank { conv.network ?: NETWORK_FALLBACK }
         when (inner) {
-            is Payload.Message -> onMessage(conv, ev, inner, sender, quiet, backfill, fromNet(b, network, inner.mentions))
+            // Einmal-Ansicht (Bridge-Link 1.21, viewonce.v1): Medium aus viewOnce wie bei MeshUp-Kontakten (ViewOnce.unwrap);
+            // steckt nicht genau eins drin, bleibt der Hinweis für ältere Versionen als Text.
+            is Payload.Message -> eu.threedns.meshup.data.ViewOnce.unwrap(inner).let { plain ->
+                onMessage(conv, ev, plain ?: inner, sender, quiet, backfill, fromNet(b, network, inner.mentions), once = inner.viewOnce.takeIf { plain != null })
+            }
             is Payload.Edit -> onEdit(conv, ev, inner, sender, fromNet(b, network, inner.mentions))
             is Payload.Delete -> onDelete(conv, ev, inner, sender)
             is Payload.Reaction -> onReaction(conv, ev, inner, sender, quiet)
@@ -849,7 +951,10 @@ class Networks(
                 conversations.setDisappearing(conv.id, inner.disappearingMs.coerceAtLeast(0))
                 if (!backfill) repo.addSystemMessage(conv.id, ChatRepository.timerText(if (sender == myKey) null else repo.displayName(sender), inner.disappearingMs))
             }
-            null -> ev.notice?.let { onNotice(conv, ev, it, quiet) }
+            // Einmal-Ansicht, die nur am Handy aufgeht (Bridge-Link 1.28): als Zeile vom Absender, nicht als Systemhinweis.
+            null -> ev.notice?.let { n ->
+                if (n.kind == NOTICE_VIEW_ONCE_ELSEWHERE) onViewOnceElsewhere(conv, ev, sender, quiet, backfill) else onNotice(conv, ev, n, quiet)
+            }
             else -> Log.d(TAG, "Netz-Ereignis ${inner::class.simpleName} wird noch nicht gezeigt")
         }
         if (ev.fromMe && ev.txn != null) finishOp(ev.txn, ok = true, error = null)
@@ -935,11 +1040,14 @@ class Networks(
         quiet: Boolean,
         backfill: Boolean,
         mentions: List<Mention> = emptyList(),
+        /** Einmal-Ansicht (NetViewOnce): das Medium steckt schon in [m], hier nur die Angaben dazu. */
+        once: eu.threedns.meshup.mesh.protocol.ViewOnceMedia? = null,
     ) {
         val now = System.currentTimeMillis()
-        // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“.
+        val viewOnce = once != null
+        // Echo einer eigenen Sendung (von hier oder einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“ (ownEcho).
         if (ev.fromMe && ev.txn != null) {
-            net.byTxn(ev.txn)?.let { mine ->
+            ownEcho(ev, net.byTxn(ev.txn))?.let { mine ->
                 rekey(mine.id, ev.eventId)
                 net.advance(ev.eventId, MessageStatus.SENT)
                 return
@@ -955,7 +1063,10 @@ class Networks(
         // Umfrage und Karten (P7) wie in MeshUp-Chats: nur als reine Nachricht, sonst bleibt der lesbare Text.
         val pollOptions = m.poll?.takeIf { plain && location == null && !m.text.isNullOrBlank() }?.let { Polls.cleanOptions(it.options) }
         val card = if (plain && location == null && pollOptions == null && (m.vcard != null || m.ics != null)) Cards.receive(m.vcard, m.ics, CardPhotos::windowsZone) else null
+        // Einladung in eine Gruppe (Bridge-Link 1.28, groupinvite.v1): Karte mit „Beitreten“ statt des Hinweistexts der Bridge.
+        val invite = if (plain && location == null && pollOptions == null && card == null) NetGroupInvites.accept(m.groupInvite) else null
         val text = when {
+            invite != null -> NetGroupInvites.summary(invite, inviteLabel(conv.network, invite.parent))
             card != null -> card.summary
             pollOptions != null -> m.text?.trim()?.take(Polls.MAX_QUESTION)
             location != null -> locationText(location, m.text)
@@ -965,7 +1076,8 @@ class Networks(
         // Medien (P5): Bild bzw. Sprachnachricht in der Nachricht, größere als Datei-Angebot des Gateways (oft ohne
         // Prüfsummen – die Bridge holt es erst auf Abruf). Der Verlauf lädt nie von selbst.
         val fileId = m.file?.let { offer ->
-            val auto = !backfill && settings.settings.value.netMediaAuto && offer.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES
+            // Eigene Einmal-Ansicht (vom Handy im Netz): lässt sich hier nicht öffnen – nicht von selbst laden.
+            val auto = !backfill && settings.settings.value.netMediaAuto && offer.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES && !(viewOnce && sender == myKey)
             transfers().registerIncoming(offer, ev.eventId, auto, verifyByKey = offer.hashes.isEmpty())
         }
         val voice = m.audio != null && m.audio.size <= MediaFiles.MAX_VOICE_BYTES
@@ -975,11 +1087,13 @@ class Networks(
             m.image != null -> media.saveMessageImage(ev.eventId, m.image)
             m.file?.thumbnail != null && m.file.thumbnail.size <= MAX_THUMBNAIL && !voiceFile -> media.saveThumbnail(ev.eventId, m.file.thumbnail)
             card != null -> media.saveCard(ev.eventId, card.data, contact = card.kind == MessageKind.CONTACT)
+            // Bild der Gruppe einer Einladung (die Karte zeigt es, die Art bleibt Text).
+            invite != null -> m.groupInvite?.thumbnail?.takeIf { it.size <= NetGroupInvites.MAX_THUMBNAIL }?.let { media.saveThumbnail(ev.eventId, it) }
             else -> null
         }
         if (text.isNullOrBlank() && location == null && mediaPath == null && fileId == null) return
         // Sticker aus dem Netz (Gateway, sticker.v1): nur mit Bild bzw. Datei-Angebot – sonst bleibt es ein Bild bzw. Text.
-        val sticker = if (!voice && !voiceFile && card == null) eu.threedns.meshup.data.Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
+        val sticker = if (!viewOnce && !voice && !voiceFile && card == null) eu.threedns.meshup.data.Stickers.accept(m.sticker, m.image, m.file?.takeIf { fileId != null }) else null
         // Linkvorschau aus dem Netz (Bridge-Link 1.7, preview.v1): nur an reinem Text, wie in MeshUp-Chats. Das Vorschaubild
         // von WhatsApp kann größer sein als die eigenen – dann hier verkleinern.
         val link = m.link?.takeIf {
@@ -1001,7 +1115,7 @@ class Networks(
         val read = fromMe || backfill
         // Album aus dem Netz (Bridge-Link 1.8, album.v1): nur Fotos und Videos; spätere Teile reihen sich neben die
         // schon empfangenen desselben Absenders ein.
-        val album = m.album?.takeIf { albumOk(it) && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
+        val album = m.album?.takeIf { albumOk(it) && !viewOnce && (mediaPath != null || fileId != null) && !voice && !voiceFile && card == null && sticker == null }
         val timestamp = albumTimestamp(album?.let { messages.albumMember(conv.id, it.id, sender) }, album?.index ?: 0, timeOf(ev.at, now))
         // Erwähnungen nur in Netz-Gruppen und nur am Text der Nachricht (nicht an Standort, Umfrage, Karte).
         val spans = if (conv.peerKey == null && card == null && pollOptions == null && location == null && m.poll == null && sticker == null) Mentions.clean(mentions, text) else emptyList()
@@ -1014,10 +1128,13 @@ class Networks(
             senderKey = sender,
             outgoing = fromMe,
             kind = when {
+                // Einmal-Ansicht: ein großes Foto (Angebot mit image/…) bleibt ein Foto.
+                once != null -> NetViewOnce.kind(once, voice || voiceFile)
                 voiceFile -> MessageKind.VOICE
                 fileId != null -> MessageKind.FILE
                 voice -> MessageKind.VOICE
-                // Vor dem Foto: Auch die Karte liegt als Datei in mediaPath.
+                // Vor dem Foto: Auch die Karte bzw. das Bild einer Einladung liegt als Datei in mediaPath.
+                invite != null -> MessageKind.TEXT
                 card != null -> card.kind
                 mediaPath != null -> MessageKind.IMAGE
                 location != null -> MessageKind.LOCATION
@@ -1061,8 +1178,9 @@ class Networks(
             albumId = album?.id,
             albumIndex = album?.index ?: 0,
             // Videonotiz aus dem Netz (WhatsApp „PTV“), sobald das Gateway das Kennzeichen am Datei-Angebot mitschickt.
-            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile),
-            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile),
+            videoNote = fileId != null && eu.threedns.meshup.files.VideoNote.accepts(m.file, voiceFile, viewOnce),
+            gif = fileId != null && eu.threedns.meshup.files.GifMedia.acceptsVideo(m.file, voiceFile, viewOnce),
+            viewOnce = viewOnce,
             mentions = Mentions.encode(spans),
             // Ich bin gemeint (mein Konto bzw. „@alle“) – auf jedem eigenen Gerät gleich, die Bridge nennt sie alle gleich.
             mentionsMe = !fromMe && repo.mentionsMe(conv, spans),
@@ -1070,6 +1188,7 @@ class Networks(
             threadRootId = thread,
             replyFallback = Threads.fallback(m.replyFallback, reply, thread),
             emojis = emojis,
+            netInvite = invite?.let(NetGroupInvites::encode),
         )
         var inserted = false
         db.withWriteTransaction {
@@ -1086,8 +1205,10 @@ class Networks(
             media.delete(linkImagePath)
             return
         }
+        // Einmal-Ansicht: Grenze laut Netz für die Anzeige merken (nur im Speicher).
+        once?.let { viewLimits.put(entity.id, it) }
         // Ohne brauchbare Wellenform: aus der Tondatei nachrechnen; lange Sprachnachricht schon da → gleich abspielbar.
-        if (voice || voiceFile) repo.voiceWaves.request(entity)
+        if ((voice || voiceFile) && !viewOnce) repo.voiceWaves.request(entity)
         if (voiceFile) repo.materializeVoices(fileId)
         if (fromMe) return
         when {
@@ -1106,10 +1227,39 @@ class Networks(
         val editedAt = e.editedAt.takeIf { it > 0 } ?: ev.at
         if (editedAt <= m.editedAt) return
         val text = e.text.take(ChatRepository.MAX_TEXT)
+        // Neues Medium (Bridge-Link 1.22, editmedia.v1): etwa die HD-Fassung, die WhatsApp nach dem Foto schickt.
+        val current = if (e.hasMedia && replaceMedia(m, e)) find(m.id) ?: return else m
         // Eigene Emoji des Netzes: Die Bearbeitung ersetzt sie (an Karten, Umfragen und Standorten gibt es keine).
-        val emojis = if (m.kind == MessageKind.TEXT || m.kind == MessageKind.IMAGE || m.kind == MessageKind.FILE) customEmojis(e.emojis, text) else null
-        repo.applyEdit(m, text, editedAt, mentions, emojis)
-        if (!m.outgoing) notifier.onMessagesEdited(conv.id, listOf(m.id))
+        val emojis = if (current.kind == MessageKind.TEXT || current.kind == MessageKind.IMAGE || current.kind == MessageKind.FILE) customEmojis(e.emojis, text) else null
+        // Nur nachgereicht (hideEdited – HD-Fassung, später entschlüsselt): der neue Text, aber nicht „bearbeitet“.
+        repo.applyEdit(current, text, if (e.hideEdited) m.editedAt else editedAt, mentions, emojis)
+        if (!m.outgoing && !e.hideEdited) notifier.onMessagesEdited(conv.id, listOf(m.id))
+    }
+
+    /**
+     * Neues Medium einer Bearbeitung (Payload.Edit mit image bzw. file, Bridge-Link 1.22 editmedia.v1 – etwa die HD-Fassung eines
+     * WhatsApp-Fotos; was daraus wird, sagt [NetMediaEdit]). true = ersetzt.
+     */
+    private suspend fun replaceMedia(m: MessageEntity, e: Payload.Edit): Boolean {
+        val offer = e.file
+        val plan = NetMediaEdit.plan(m, e, thumbnailOk = offer?.thumbnail?.let { it.size <= MAX_THUMBNAIL } == true) ?: return false
+        val fileId = offer?.let {
+            val auto = settings.settings.value.netMediaAuto && it.size <= IncomingHandler.AUTO_DOWNLOAD_BYTES
+            transfers().registerIncoming(it, m.id, auto, verifyByKey = it.hashes.isEmpty()) ?: return false
+        }
+        val mediaPath = when (plan.preview) {
+            NetMediaEdit.Preview.IMAGE -> media.saveMessageImage(m.id, e.image!!)
+            NetMediaEdit.Preview.KEEP -> m.mediaPath
+            NetMediaEdit.Preview.THUMBNAIL -> media.saveThumbnail(m.id, offer!!.thumbnail!!)
+            NetMediaEdit.Preview.NONE -> null
+        }
+        if (!repo.applyMediaEdit(m, plan.kind, mediaPath, plan.width, plan.height, plan.durationMs, fileId, plan.gif)) {
+            if (mediaPath != m.mediaPath) media.delete(mediaPath)
+            fileId?.let { transfers().delete(it) }
+            return false
+        }
+        Log.d(TAG, "Netz: neues Medium für ${m.id.take(10)} (${offer?.let { "Angebot ${it.size} Byte" } ?: "Foto"}${if (e.hideEdited) ", nachgereicht" else ""})")
+        return true
     }
 
     /**
@@ -1228,14 +1378,26 @@ class Networks(
             timestamp = entity.startedAt,
             sentAt = entity.startedAt,
             status = MessageStatus.READ,
-            read = true,
+            // Ein verpasster Anruf steht ungelesen am Chat wie bei MeshUp-Anrufen – nicht, was still nachkommt (Verlauf).
+            read = quiet || !eu.threedns.meshup.call.OwnCalls.unread(entity),
         )
+        var fresh = false
         db.withWriteTransaction {
             // Aus der Anrufliste gelöscht (etwa erneut im Verlauf der Bridge): dort nicht wieder, der Hinweis im Chat wie sonst.
             if (!repo.isCallDeleted(entity.id, entity.startedAt)) db.calls().insert(entity)
-            if (messages.insertIgnore(m) == -1L) messages.updateCall(m.id, text, entity.durationSec)
+            if (messages.insertIgnore(m) != -1L) {
+                if (!m.read) {
+                    conversations.incrementUnread(conv.id)
+                    fresh = true
+                }
+            } else {
+                messages.updateCall(m.id, text, entity.durationSec)
+                // Das Netz sagt später, der Anruf sei doch angenommen worden: nicht mehr ungelesen.
+                if (!eu.threedns.meshup.call.OwnCalls.unread(entity) && messages.setCallRead(m.id) > 0) conversations.recountUnread(conv.id)
+            }
             conversations.setLast(conv.id, messages.latestId(conv.id), entity.startedAt)
         }
+        if (fresh && liveRead.arrival(conv.id) == LiveRead.Arrival.READ) liveRead.readSoon(conv.id)
         when {
             NetCalls.notifies(local, call, outgoing, quiet || conv.muted) -> {
                 val contact = if (group) null else net.extContact(peer)
@@ -1249,6 +1411,54 @@ class Networks(
             local?.status == CallStatus.MISSED && entity.status != CallStatus.MISSED -> notifier.cancelMissedCall(conv.id)
         }
         Log.d(TAG, "Anruf im Netz: ${call.state}${if (outgoing) " (eigener)" else ""}${if (call.here) " (in MeshUp)" else ""}")
+    }
+
+    /** „Einladung zur WhatsApp-Gruppe“ bzw. „… -Community“ (Bridge-Link 1.28). */
+    private fun inviteLabel(network: String?, community: Boolean): String =
+        Strings.get(if (community) R.string.net_invite_community else R.string.net_invite_group, displayName(network))
+
+    /**
+     * Einmal-Ansicht, die nur im Netz aufgeht (Bridge-Link 1.28, NetNotice „view_once_unavailable“ – WhatsApp schickt sie nicht an
+     * verknüpfte Geräte): eine Zeile vom Absender im Stil der Einmal-Ansicht (MessageEntity.netViewOnceElsewhere) – empfangen
+     * „nur am Handy zu öffnen“, eigene (fromMe, am Handy verschickt) „von einem anderen Gerät gesendet“. Zählt wie eine Nachricht
+     * (ungelesen, Benachrichtigung).
+     */
+    private suspend fun onViewOnceElsewhere(conv: ConversationEntity, ev: Payload.NetEvent, sender: String, quiet: Boolean, backfill: Boolean) {
+        if (messages.get(ev.eventId) != null) return
+        val now = System.currentTimeMillis()
+        val fromMe = sender == myKey
+        val text = Strings.get(if (fromMe) R.string.net_vo_elsewhere_own else R.string.net_vo_elsewhere, displayName(conv.network))
+        val arrival = liveRead.arrival(conv.id, null)
+        val read = fromMe || backfill
+        val timestamp = timeOf(ev.at, now)
+        val m = MessageEntity(
+            id = ev.eventId,
+            conversationId = conv.id,
+            senderKey = sender,
+            outgoing = fromMe,
+            kind = MessageKind.TEXT,
+            text = text.take(ChatRepository.MAX_TEXT),
+            timestamp = timestamp,
+            sentAt = ev.at.takeIf { it > 0 } ?: timestamp,
+            status = if (fromMe) MessageStatus.SENT else MessageStatus.DELIVERED,
+            read = read,
+            netTxn = ev.txn,
+            netViewOnceElsewhere = true,
+        )
+        var inserted = false
+        db.withWriteTransaction {
+            if (messages.insertIgnore(m) != -1L) {
+                inserted = true
+                if (!read && arrival != LiveRead.Arrival.READ) conversations.incrementUnread(conv.id)
+            }
+            conversations.setLast(conv.id, messages.latestId(conv.id), timestamp)
+        }
+        if (!inserted || fromMe) return
+        when {
+            !backfill && arrival == LiveRead.Arrival.READ -> liveRead.readSoon(conv.id, null)
+            !backfill && arrival == LiveRead.Arrival.SILENT -> Unit
+            !quiet -> notifier.notifyConversation(conv.id)
+        }
     }
 
     private suspend fun onNotice(conv: ConversationEntity, ev: Payload.NetEvent, n: eu.threedns.meshup.mesh.protocol.NetNotice, quiet: Boolean) {
@@ -1294,6 +1504,10 @@ class Networks(
             return
         }
         val m = find(r.upTo)?.takeIf { it.conversationId == conv.id } ?: return
+        if (r.opened && !r.delivered) {
+            onOpened(b, conv, r, m)
+            return
+        }
         if (r.played && !r.delivered) {
             onPlayed(b, conv, r, m)
             return
@@ -1307,9 +1521,22 @@ class Networks(
         } else if (settings.settings.value.readReceipts) {
             // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine.
             recordReceipt(b, conv, r, m, delivered = false)
+            moveReadMark(b, conv, r, m)
             // Einzelchat: blau, sobald das Gegenüber gelesen hat; Gruppe: erst, wenn alle gelesen haben.
             if (conv.peerKey == null) groupReadUpTo(b, conv, m.timestamp) else net.readUpTo(conv.id, m.timestamp)
         }
+    }
+
+    /**
+     * Matrix-Gruppe ([NetReadMarks.shown]): Lesestand des Lesers auf [m] vorrücken – für die Profilbilder an der Nachricht wie
+     * bei Element, an jeder Nachricht, nicht nur an eigenen. Nur in der Haupt-Timeline und nur nach vorn; eigene weitere
+     * Konten zählen nicht.
+     */
+    private suspend fun moveReadMark(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, m: MessageEntity) {
+        if (!NetReadMarks.shown(conv) || m.threadRootId != null || !NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        if (!NetReadMarks.advances(net.readMark(conv.id, reader)?.messageTime, m.timestamp) || reader in ownKeys(b)) return
+        net.upsertReadMark(NetReadMarkEntity(conv.id, reader, m.id, m.timestamp, NetReceipts.timeOf(r.at, System.currentTimeMillis())))
     }
 
     /**
@@ -1354,6 +1581,94 @@ class Networks(
 
     /** Man selbst in Netz-Chat [conv]: das eigene Konto und eigene weitere Nummern bei seiner Bridge (für „alle haben …“). */
     suspend fun ownKeysOf(conv: ConversationEntity): List<String> = conv.bridgeKey?.let { net.bridge(it) }?.let { ownKeys(it) } ?: listOf(myKey)
+
+    // ---------------------------------------------------------------- Bridge-Link 1.21: Einmal-Ansicht, Umfrageergebnisse
+
+    /** Grenzen der Einmal-Ansichten laut Netz (viewLimit, nur zur Anzeige, nur im Speicher – NetViewOnce). */
+    private val viewLimits = NetViewOnce.Limits()
+
+    /** Grenze laut Netz für die Einmal-Ansicht [messageId] (wie oft bzw. wie lange nach dem Öffnen); null = keine bekannt. */
+    fun viewLimitOf(messageId: String): NetViewOnce.Limits.Limit? = viewLimits.get(messageId)
+
+    /**
+     * „Geöffnet“ einer Einmal-Ansicht (Bridge-Link 1.21, viewonce.v1) – genau die Nachricht [m]. Eine eingegangene: selbst
+     * geöffnet (am Handy im Netz bzw. auf einem anderen eigenen Gerät) oder im Netz abgelaufen – die Bridge schickt dann statt
+     * einer Löschung nur diese Quittung (vom Besitzer; Telegram mit Zeitgrenze erst nach Ablauf, auch wenn hier geöffnet
+     * wurde): hier ebenso geöffnet, das Medium ist weg. Ein Kontakt hat eine eigene geöffnet: wie „abgespielt“ nur mit eigenen
+     * Lesebestätigungen als „geöffnet“ festgehalten; im Einzelchat steht dann „Geöffnet“ an der Blase.
+     */
+    private suspend fun onOpened(b: BridgeEntity, conv: ConversationEntity, r: Payload.NetReceipt, m: MessageEntity) {
+        val at = NetReceipts.timeOf(r.at, System.currentTimeMillis()).coerceAtLeast(1)
+        if (!m.outgoing) {
+            if (m.viewOnce && m.viewedAt == 0L && messages.markViewed(m.id, at) > 0) repo.purgeViewOnce(m.id)
+            return
+        }
+        if (!m.outgoing || m.deleted || !settings.settings.value.readReceipts || !NetIds.isGhostId(r.reader)) return
+        val reader = NetIds.ghost(b.key, conv.network ?: NETWORK_FALLBACK, r.reader)
+        db.withWriteTransaction {
+            receipts.insertAll(listOf(ReceiptEntity(m.id, reader, envelopeId = null)))
+            receipts.markOpened(m.id, reader, at)
+        }
+        // Eigene Einmal-Ansicht (viewoncesend.v1) im Einzelchat geöffnet: „Geöffnet“ – und wie bei MeshUp-Kontakten ist das
+        // Medium dann auch hier weg (in Gruppen erst nach ViewOnce.KEEP_OWN_MS, wer alles öffnet, weiß nur das Netz).
+        if (m.viewOnce && conv.peerKey != null && messages.markViewed(m.id, at) > 0) repo.purgeViewOnce(m.id)
+    }
+
+    /**
+     * Einmal-Ansicht [m] in MeshUp geöffnet (Bridge-Link 1.21, viewonce.v1): Das Netz erfährt es (Signal und Telegram
+     * verbrauchen das Medium auch dort, WhatsApp zeigt „Geöffnet“ beim Absender) – wie „abgespielt“ nur mit
+     * Lesebestätigungen; die eigenen anderen Geräte immer (mirrorOnly, gespiegelt vom Gateway), dort ist das Medium dann auch
+     * weg. Solche Nachrichten macht nur ein Gateway, das `opened` kennt – es schickt es nur an eine Bridge mit viewonce.v1.
+     */
+    suspend fun markOpened(conv: ConversationEntity, m: MessageEntity) {
+        if (m.outgoing || !m.viewOnce || conv.type != ConversationType.NETWORK) return
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        val mirrorOnly = !settings.settings.value.readReceipts
+        if (mirrorOnly && net.bridge(bridge)?.let { READ_MIRROR in featuresOf(it) } != true) return
+        send(bridge, Payload.NetRead(chat, m.id, System.currentTimeMillis(), mirrorOnly = mirrorOnly, opened = true))
+    }
+
+    /** Ergebnisse der Netz-Umfragen über die Bridge (pollresults.v1) je Nachrichten-ID – nur im Speicher (NetPollResults). */
+    private val pollCache = NetPollResultCache()
+    val pollResults: StateFlow<Map<String, NetPollResult>> = pollCache.results
+
+    /**
+     * Kommen die Ergebnisse der Umfragen in [conv] über die Bridge (Bridge-Link 1.21: pollresults.v1 und caps „pollResults“
+     * des Netzes – Telegram, wo Stimmen nicht einzeln kommen)?
+     */
+    suspend fun hasPollResults(conv: ConversationEntity?): Boolean {
+        if (conv?.type != ConversationType.NETWORK) return false
+        val b = conv.bridgeKey?.let { net.bridge(it) } ?: return false
+        return POLL_RESULTS in featuresOf(b) && NetCaps.pollResults(networkCaps(b, conv.network))
+    }
+
+    /**
+     * Ergebnis der Umfrage [messageId] in [conv] bei der Bridge nachfragen (`net.cmd poll_results`) – höchstens alle 30 s je
+     * Umfrage, mit [force] sofort („Stimmen ansehen“, nach einer eigenen Stimme). Liefert das neue bzw. das zuletzt bekannte
+     * Ergebnis (null = keins).
+     */
+    suspend fun fetchPollResults(conv: ConversationEntity, messageId: String, force: Boolean = false): NetPollResult? {
+        val known = pollCache.results.value[messageId]
+        if (!hasPollResults(conv)) return known
+        val bridge = conv.bridgeKey ?: return known
+        val chat = conv.remoteChatId ?: return known
+        val poll = db.polls().get(messageId) ?: return known
+        if (!pollCache.claim(messageId, System.currentTimeMillis(), force)) return known
+        val r = command(bridge, NetPollResults.CMD, NetPollResults.args(chat, messageId), POLL_RESULTS_TIMEOUT_MS)
+        if (r?.ok != true) {
+            Log.i(TAG, "Umfrageergebnis ${messageId.take(10)}: ${r?.error?.code ?: "keine Antwort"}")
+            return known
+        }
+        val result = NetPollResults.parse(dataOf(r), poll.optionList().size, System.currentTimeMillis()) ?: return known
+        pollCache.put(messageId, result)
+        return pollCache.results.value[messageId]
+    }
+
+    /** Wie [fetchPollResults], ohne zu warten – beim Anzeigen im Chat bzw. am Computer. */
+    fun refreshPollResults(conversationId: String, messageId: String, force: Boolean = false) {
+        scope.launch { conversations.get(conversationId)?.let { fetchPollResults(it, messageId, force) } }
+    }
 
     /** Wie [ownKeysOf] für alle Bridges zusammen (Chatliste: die x:-IDs tragen die Bridge, mischen sich also nicht). */
     suspend fun ownKeysAll(): List<String> = (listOf(myKey) + net.bridges().flatMap { ownKeys(it) }).distinct()
@@ -1462,7 +1777,9 @@ class Networks(
                     confirm(listOf(id), readers.distinct(), NetReceipts.timeOf(a.at, System.currentTimeMillis()), delivered = true)
                 }
             } else {
-                net.fail(m.id, errorText(a.error))
+                // Einmal-Ansicht, die das Netz bzw. der Chat nicht annimmt (viewoncesend.v1): sagen, woran es lag.
+                val reason = if (m.viewOnce && a.error?.code == UNSUPPORTED) viewOnceUnsupportedText(conversations.get(m.conversationId)?.network) else errorText(a.error)
+                net.fail(m.id, reason)
                 Log.w(TAG, "Sendung ${m.id.take(8)} von der Bridge ${b.key.take(8)} abgelehnt: ${a.error?.code}")
             }
         }
@@ -1472,6 +1789,8 @@ class Networks(
     /** Eine eigene Sendung trägt ab jetzt die Ereignis-ID der Bridge – samt allem, was auf sie verweist. */
     private suspend fun rekey(old: String, new: String) {
         if (old == new) return
+        // Vor dem Schreiben: Was die Nachricht gerade zeigt (Lightbox, Nachrichteninfo), folgt ihr zur neuen ID, statt sich zu schließen.
+        eu.threedns.meshup.data.MessageRekeys.note(old, new)
         if (messages.get(new) != null) {
             // Schon unter der neuen ID da (Echo und Bestätigung kreuzten sich): die alte Fassung fällt weg.
             if (messages.get(old) != null) messages.delete(listOf(old))
@@ -1637,11 +1956,30 @@ class Networks(
         val existing = messages.get(id)
         val txn = existing?.netTxn ?: id
         net.prepareSend(id, txn)
-        // Netz-Chats haben keine Gruppen-ID und kein „einmal ansehen“ (die Bridge lehnt es ab); Erwähnungen mit den IDs der Bridge.
-        val ok = sendNet(bridge, chat, txn, payload.copy(groupId = null, id = txn, mentions = toNet(conv, payload.mentions)))
+        // Einmal-Ansicht (Bridge-Link 1.24, viewoncesend.v1): nur, wo Bridge und Netz sie können (NetViewOnce.sendKinds) – sonst
+        // gleich fehlgeschlagen mit Hinweis, wie wenn die Bridge `unsupported` antwortet; nie stattdessen dauerhaft sichtbar.
+        if (!NetViewOnce.allowed(payload, viewOnceKinds(conv))) {
+            net.fail(id, viewOnceUnsupportedText(conv.network))
+            return false
+        }
+        // Netz-Chats haben keine Gruppen-ID; Erwähnungen mit den IDs der Bridge. Einmal-Ansichten ohne Text (NetViewOnce.forNet).
+        val ok = sendNet(bridge, chat, txn, NetViewOnce.forNet(payload.copy(groupId = null, id = txn, mentions = toNet(conv, payload.mentions))))
         if (!ok) messages.setStatus(id, MessageStatus.FAILED)
         return ok
     }
+
+    /**
+     * Was sich im Netz-Chat [conv] als Einmal-Ansicht senden lässt (Bridge-Link 1.24, [NetViewOnce.sendKinds]: viewoncesend.v1
+     * der Bridge [b], caps.viewOnceSend/viewOnceKinds des Netzes, caps.viewOnceSend des Chats); leer = nichts, auch für MeshUp-Chats.
+     */
+    fun viewOnceKinds(b: BridgeEntity?, conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> =
+        if (b == null || conv.type != ConversationType.NETWORK) emptySet() else NetViewOnce.sendKinds(featuresOf(b), networkCaps(b, conv.network), conv.netKind, conv.capabilities)
+
+    /** [viewOnceKinds] mit der gespeicherten Bridge des Chats. */
+    suspend fun viewOnceKinds(conv: ConversationEntity): Set<eu.threedns.meshup.data.ViewOnce.Kind> = viewOnceKinds(conv.bridgeKey?.let { net.bridge(it) }, conv)
+
+    /** „WhatsApp nimmt „Einmal ansehen“ hier nicht an“ – an der fehlgeschlagenen Nachricht. */
+    fun viewOnceUnsupportedText(network: String?): String = Strings.get(R.string.vo_net_unsupported, displayName(network))
 
     /** Eigene Stimme (schon gespeichert, siehe ChatRepository.vote) an die Bridge; [at] wie gespeichert. */
     suspend fun vote(conv: ConversationEntity, m: MessageEntity, choices: List<Int>, at: Long): Boolean {
@@ -1649,7 +1987,15 @@ class Networks(
         val chat = conv.remoteChatId ?: return false
         val txn = UUID.randomUUID().toString()
         pending[txn] = PendingOp(OP_VOTE, conv.id, m.id, null)
-        return sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
+        val sent = sendNet(bridge, chat, txn, Payload.Vote(m.id, choices, at = at))
+        // Ergebnisse über die Bridge (pollresults.v1): kurz danach neu fragen – die Stimme muss erst im Netz ankommen.
+        if (sent && hasPollResults(conv)) {
+            scope.launch {
+                delay(NetPollResults.AFTER_VOTE_MS)
+                fetchPollResults(conv, m.id, force = true)
+            }
+        }
+        return sent
     }
 
     /** Kann die Bridge dieses Chats Kontakte und Termine senden (Bridge-Link 1.3, rich.v1) – und das Netz laut Fähigkeiten? */
@@ -1719,7 +2065,8 @@ class Networks(
      */
     suspend fun markRead(conv: ConversationEntity, unread: List<MessageEntity>, timeline: Timeline = Timeline.All) {
         if (unread.isEmpty()) return
-        notifier.notifyConversation(conv.id)
+        // Still: weg bzw. nur noch mit dem, was ungelesen bleibt (etwa in einem Thread) – nicht neu gepostet.
+        notifier.onMessagesRead(conv.id, unread.map { it.id })
         val bridge = conv.bridgeKey ?: return
         val chat = conv.remoteChatId ?: return
         // Ohne Lesebestätigungen erfährt das Netz nichts – die eigenen anderen Geräte schon (nur mit readmirror.v1, ein
@@ -2077,6 +2424,57 @@ class Networks(
     }
 
 
+    // ---------------------------------------------------------------- Einladungen in Gruppen (Bridge-Link 1.28)
+
+    /** Kann die Bridge [b] des Netz-Chats [conv] mit Einladungen beitreten (groupinvite.v1)? */
+    fun canJoinInvites(b: BridgeEntity?, conv: ConversationEntity?): Boolean =
+        b != null && conv?.type == ConversationType.NETWORK && NetGroupInvites.FEATURE in featuresOf(b)
+
+    /** [canJoinInvites] mit der gespeicherten Bridge des Chats. */
+    suspend fun canJoinInvites(conv: ConversationEntity?): Boolean = canJoinInvites(conv?.bridgeKey?.let { net.bridge(it) }, conv)
+
+    /** Präfixe der Einladungslinks des Netzes von [conv] (NetNetwork.caps „inviteLinks“), nur mit groupinvite.v1; leer = keine. */
+    fun inviteLinkPrefixes(b: BridgeEntity?, conv: ConversationEntity?): List<String> =
+        if (b == null || conv == null || !canJoinInvites(b, conv)) emptyList() else NetGroupInvites.linkPrefixes(networkCaps(b, conv.network))
+
+    /** [inviteLinkPrefixes] mit der gespeicherten Bridge des Chats. */
+    suspend fun inviteLinkPrefixes(conv: ConversationEntity?): List<String> = inviteLinkPrefixes(conv?.bridgeKey?.let { net.bridge(it) }, conv)
+
+    /**
+     * Mit der Einladung [invite] bzw. dem Einladungslink [link] aus dem Netz-Chat [conv] beitreten (net.cmd join_invite, Bridge-Link
+     * 1.28). Liefert die App-ID des Chats der Gruppe (vorläufig angelegt, NetChat ergänzt ihn gleich) bzw. null, wenn ein Admin den
+     * Beitritt erst freigeben muss; Fehler als [CommandFailed] mit dem Text der Bridge.
+     */
+    suspend fun joinInvite(conv: ConversationEntity, invite: NetGroupInvites.Invite?, link: String? = null): Result<String?> {
+        val bridge = conv.bridgeKey
+        val chat = conv.remoteChatId
+        if (bridge == null || chat == null || (invite == null && link == null)) return Result.failure(CommandFailed(null, errorText(null)))
+        if (!canJoinInvites(conv)) {
+            return Result.failure(CommandFailed(UNSUPPORTED, Strings.get(R.string.net_invite_unsupported, displayName(conv.network))))
+        }
+        val args = if (link != null) NetGroupInvites.linkArgs(chat, link) else NetGroupInvites.joinArgs(chat, invite!!)
+        val r = command(bridge, NetGroupInvites.CMD, args, timeoutMs = JOIN_INVITE_TIMEOUT_MS)
+            ?: return Result.failure(CommandFailed(null, Strings.get(R.string.net_error_bridge_silent, displayName(conv.network))))
+        if (!r.ok) {
+            Log.w(TAG, "Beitritt per Einladung abgelehnt: ${r.error?.code}")
+            return Result.failure(CommandFailed(r.error?.code, r.error?.message?.takeIf { it.isNotBlank() } ?: errorText(r.error)))
+        }
+        val res = NetGroupInvites.result(dataOf(r))
+        val remote = res.chatId ?: return Result.success(null)
+        val id = NetIds.chat(bridge, remote)
+        if (conversations.get(id) == null) {
+            val now = System.currentTimeMillis()
+            conversations.insertIgnore(
+                ConversationEntity(
+                    id = id, type = ConversationType.NETWORK, createdAt = now, lastActivity = now,
+                    title = invite?.name?.take(ChatRepository.MAX_NAME), network = conv.network, bridgeKey = bridge, remoteChatId = remote,
+                    netKind = if (invite?.parent == true) NetCommunity.KIND_SPACE else "group", netLogin = conv.netLogin,
+                ),
+            )
+        }
+        return Result.success(id)
+    }
+
     // ---------------------------------------------------------------- Befehle (P5)
 
     /**
@@ -2216,9 +2614,9 @@ class Networks(
         scope.launch {
             val r = command(bridge, "backfill", buildJsonObject { put("chatId", chat) }, timeoutMs = BACKFILL_LOADING_MS)
             val data = dataOf(r)
-            val done = r?.ok == true && data?.get("done")?.jsonPrimitive?.contentOrNull == "true" ||
+            val done = r?.ok == true && data?.str("done") == "true" ||
                 r?.error?.code == "unsupported" || r?.error?.code == "no_such_chat"
-            val pending = r?.ok == true && data?.get("pending")?.jsonPrimitive?.contentOrNull == "true"
+            val pending = r?.ok == true && data?.str("pending") == "true"
             _backfill.update { m ->
                 when {
                     done -> m + (conv.id to BackfillView(loading = false, done = true))
@@ -2233,13 +2631,16 @@ class Networks(
 
     /**
      * Datei ganz da: Ein Bild aus einem Netz-Chat ohne Vorschaubild (etwa aus dem Verlauf) bekommt eine Vorschau aus der
-     * Datei – dann zeigt die Blase es als Bild statt als Dokument.
+     * Datei – dann zeigt die Blase es als Bild statt als Dokument. Ebenso eins mit dem kleinen Vorschaubild des Netzes (bei
+     * WhatsApp gut 100 Pixel breit, in der Blase verschwommen): Die Vorschau aus der Datei ersetzt es.
      */
     suspend fun onFileComplete(fileId: String) {
         // Foto eines Status aus dem Netz (Angebot): ersetzt die Vorschau im Betrachter.
         runCatching { stories.onFileComplete(fileId) }.onFailure { Log.w(TAG, "Status-Foto aus dem Netz", it) }
         val f = db.files().get(fileId)?.takeIf { it.mime.startsWith("image/") } ?: return
-        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.mediaPath == null && !it.deleted } ?: return
+        val m = messages.get(f.messageId ?: return)?.takeIf { it.kind == MessageKind.FILE && it.fileId == fileId && !it.deleted && !it.viewOnce } ?: return
+        val old = m.mediaPath
+        if (old != null && !smallPreview(old)) return
         if (conversations.get(m.conversationId)?.type != ConversationType.NETWORK) return
         // Entschlüsselt nur für die Dauer der Vorschau – keine dauerhafte Klartextkopie im Cache.
         val bytes = transfers().withDecrypted(fileId) { file ->
@@ -2247,7 +2648,15 @@ class Networks(
             java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
         } ?: return
         val path = media.saveThumbnail(m.id, bytes)
-        if (net.setPreviewPath(m.id, path) == 0) media.delete(path)
+        val set = if (old == null) net.setPreviewPath(m.id, path) else net.replacePreviewPath(m.id, old, path)
+        if (set == 0) media.delete(path) else media.delete(old)
+    }
+
+    /** Ist die Vorschau nur das kleine Vorschaubild des Netzes (kürzer als [SMALL_PREVIEW] Pixel an der langen Seite)? */
+    private fun smallPreview(path: String): Boolean {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, o)
+        return o.outWidth > 0 && o.outHeight > 0 && maxOf(o.outWidth, o.outHeight) < SMALL_PREVIEW
     }
 
     /** Medium, das der Server des Netzes nicht mehr hat, beim Handy nachfordern (NetCommand „media_request“). */
@@ -2351,6 +2760,11 @@ class Networks(
                     store(path)
                     stored = true
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Etwa Speicher voll beim Ablegen: ein Fehlschlag (Pause, siehe finally), kein Absturz.
+                Log.w(TAG, "Profilbild nicht gespeichert", e)
             } finally {
                 // Auch ein Abbruch bzw. eine Ausnahme zählt als Fehlschlag – sonst ginge es mit der nächsten Nachricht weiter.
                 if (stored) avatarBackoff.succeeded(owner, uri) else avatarBackoff.failed(owner, uri)
@@ -2358,6 +2772,33 @@ class Networks(
             }
         }
         return true
+    }
+
+    /** Bilder nicht beigetretener Gruppen einer Community (URI → Datei), solange die App läuft. */
+    private val groupPictures = ConcurrentHashMap<String, String>()
+
+    /**
+     * Bild einer Gruppe einer Community, in der ich nicht bin (community_groups `avatar`, Bridge-Link 1.29): per NetCommand
+     * „avatar“ wie Profilbilder, gemerkt je URI (unter [owner] gespeichert). null = keins bzw. (noch) nicht geholt – nach einem
+     * Fehlschlag erst nach einer Pause wieder ([avatarBackoff]).
+     */
+    suspend fun communityGroupPicture(bridgeKey: String, uri: String, owner: String): String? {
+        if (!uri.startsWith("mxc://")) return null
+        groupPictures[uri]?.takeIf { java.io.File(it).exists() }?.let { return it }
+        if (!avatarBackoff.mayFetch(owner, uri)) return null
+        return avatarPermits.withPermit {
+            groupPictures[uri]?.takeIf { java.io.File(it).exists() }?.let { return@withPermit it }
+            val r = command(bridgeKey, "avatar", buildJsonObject { put("uri", uri) })
+            val image = dataOf(r)?.str("image")?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            if (r?.ok != true || image == null || image.isEmpty()) {
+                avatarBackoff.failed(owner, uri)
+                return@withPermit null
+            }
+            val (path, _) = media.saveAvatar(avatarOwner(owner), image)
+            avatarBackoff.succeeded(owner, uri)
+            groupPictures[uri] = path
+            path
+        }
     }
 
     /** Stumm im Netz (NetCommand „mute“): für immer bzw. aus. Liefert false mit Hinweis im Chat, wenn es scheiterte. */
@@ -2461,6 +2902,10 @@ class Networks(
             active = conv.active,
             caps = NetCaps.parse(conv.capabilities, conv.network),
             role = role,
+            // Admins ernennen: mit community.v1, wenn das Netz „promote“ kann (caps.communityCmds, ohne Liste immer).
+            community = bridge != null && NetCommunity.can(NetCommunity.PROMOTE, featuresOf(bridge), networkCaps(bridge, conv.network)),
+            // Moderatoren (Bridge-Link 1.30): nur, wo communityCmds „moderator“ nennt (Matrix).
+            moderators = bridge != null && NetCommunity.can(NetCommunity.MODERATOR, featuresOf(bridge), networkCaps(bridge, conv.network)),
         )
     }
 
@@ -2541,7 +2986,10 @@ class Networks(
                             val joined = db.groups().members(conv.id).mapTo(HashSet()) { it.memberKey }
                             val banned = db.groups().bans(conv.id).mapTo(HashSet()) { it.memberKey }
                             val invited = _invited.value[conv.id].orEmpty().mapTo(HashSet()) { it.key }
-                            NetMembers.settled(action, memberKey, joined, banned, invited) || action == NetMembers.INVITE && version > before
+                            val stored = db.groups().members(conv.id)
+                            val admins = stored.filter { it.admin }.mapTo(HashSet()) { it.memberKey }
+                            val moderators = stored.filter { it.moderator }.mapTo(HashSet()) { it.memberKey }
+                            NetMembers.settled(action, memberKey, joined, banned, invited, admins, moderators) || action == NetMembers.INVITE && version > before
                         }
                     }
                 }
@@ -2570,6 +3018,135 @@ class Networks(
     /** Snackbar-Text zu einem Fehler von [memberAction]: „Anna konnte nicht entfernt werden: …“. */
     fun memberFailedText(action: String, name: String, reason: String?): String =
         Strings.get(NetMembers.failedRes(action), name, reason?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.net_error_unknown))
+
+    // ---------------------------------------------------------------- Communitys (community.v1, NetCommunities)
+
+    /**
+     * Kann die Bridge Communitys im Netz [network] verwalten ([NetCommunity.supported]: community.v1 und caps.community des
+     * Netzes)? Anzeigen lassen sie sich auch ohne.
+     */
+    fun supportsCommunities(b: BridgeEntity?, network: String?): Boolean = b != null && NetCommunity.supported(featuresOf(b), networkCaps(b, network))
+
+    /** Kann das Netz [network] der Bridge [b] den Community-Befehl [cmd] (NetCommunity.can, caps.communityCmds)? */
+    fun canCommunity(b: BridgeEntity?, network: String?, cmd: String): Boolean = b != null && NetCommunity.can(cmd, featuresOf(b), networkCaps(b, network))
+
+    /** Was das Netz laut caps.communityCmds kann (für den Computer); null = Liste fehlt (alles außer community_join). */
+    fun communityCommands(b: BridgeEntity?, network: String?): Set<String>? = b?.let { NetCommunity.commands(networkCaps(it, network)) }
+
+    /** Befehle rund um Communitys und Gruppen-Einstellungen (anlegen, verknüpfen, beitreten, nur Admins …). */
+    val communities: NetCommunities by lazy { NetCommunities(this, db) }
+
+    // ---------------------------------------------------------------- Blockieren (Bridge-Link 1.21, block.v1)
+
+    /** Kann die Bridge Kontakte im Netz blockieren ([NetBlock.FEATURE])? */
+    fun supportsBlock(b: BridgeEntity?): Boolean = b != null && NetBlock.FEATURE in featuresOf(b)
+
+    /** Was ich im Netz-Einzelchat [conv] anbieten kann: Feature der Bridge [bridge], Fähigkeit des Netzes, Stand des Chats. */
+    fun blockOptions(conv: ConversationEntity?, bridge: BridgeEntity?): NetBlock.Options {
+        if (conv == null || conv.type != ConversationType.NETWORK) return NetBlock.Options.NONE
+        return NetBlock.options(
+            supported = supportsBlock(bridge),
+            networkCaps = bridge?.let { networkCaps(it, conv.network) },
+            dm = NetBlock.isDm(conv.netKind, conv.peerKey),
+            blocked = conv.netBlocked,
+            chat = NetCaps.parse(conv.capabilities, conv.network),
+        )
+    }
+
+    /** [blockOptions] mit dem gespeicherten Stand (für den Computer). */
+    suspend fun blockOptions(conv: ConversationEntity): NetBlock.Options = blockOptions(conv, conv.bridgeKey?.let { net.bridge(it) })
+
+    /**
+     * Kontakt des Netz-Einzelchats [conv] im Netz blockieren ([block]) bzw. freigeben – mit [reportSpam] beim Blockieren auch
+     * melden (nur wo das Netz es annimmt, NetBlock.Options.spam). Liefert erst, wenn die Bridge geantwortet hat (bis 60 s); der
+     * Stand laut Antwort steht dann schon in conversations.netBlocked, der NetChat danach bestätigt ihn. Läuft im Hintergrund
+     * weiter, wenn der Aufrufer geht; solange steht der Chat in [blockOps]. Erfolg: der neue Stand; Fehler: Text für die
+     * Snackbar (Meldung der Bridge bzw. „WhatsApp-Bridge antwortet nicht“).
+     */
+    suspend fun setNetBlocked(conv: ConversationEntity, block: Boolean, reportSpam: Boolean = false): Result<Boolean> {
+        val bridge = conv.bridgeKey
+        val chat = conv.remoteChatId
+        if (bridge == null || chat == null || !NetBlock.isDm(conv.netKind, conv.peerKey)) return Result.failure(IllegalStateException(errorText(null)))
+        var started = false
+        _blockOps.update { ops ->
+            started = conv.id !in ops
+            if (started) ops + conv.id else ops
+        }
+        if (!started) return Result.failure(IllegalStateException(Strings.get(R.string.net_block_busy)))
+        return scope.async {
+            try {
+                val r = command(bridge, NetBlock.CMD, NetBlock.args(chat, block, reportSpam), timeoutMs = BLOCK_TIMEOUT_MS)
+                if (r?.ok != true) {
+                    Log.w(TAG, "Blockieren ($block) in ${conv.id.take(16)} gescheitert: ${r?.error?.code ?: "keine Antwort"}")
+                    return@async Result.failure(IllegalStateException(blockErrorText(r, conv.network)))
+                }
+                val blocked = NetBlock.resultBlocked(dataOf(r)) ?: block
+                net.setChatNetBlocked(conv.id, blocked)
+                Result.success(blocked)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Blockieren in ${conv.id.take(16)}", e)
+                Result.failure(IllegalStateException(errorText(null)))
+            } finally {
+                _blockOps.update { it - conv.id }
+            }
+        }.await()
+    }
+
+    /** Grund eines gescheiterten Befehls „block“ (bzw. „Bridge antwortet nicht“, wenn keine Antwort kam). */
+    fun blockErrorText(r: Payload.NetResult?, network: String?): String {
+        if (r == null) return Strings.get(R.string.net_error_bridge_silent, displayName(network))
+        val e = NetBlock.errorText(r.error?.code, r.error?.message) ?: return errorText(r.error)
+        return e.bridgeMessage ?: Strings.get(e.res, displayName(network))
+    }
+
+    // ---------------------------------------------------------------- Nutzersuche (Bridge-Link 1.21, search.v1)
+
+    /** Findet die Suche der Bridge [b] im Netz [network] mehr als die Kontaktliste ([NetSearch.available])? */
+    fun searchable(b: BridgeEntity?, network: String?): Boolean = b != null && network != null && NetSearch.available(featuresOf(b), networkCaps(b, network))
+
+    /**
+     * Nutzer im Netz [network] der Bridge [bridgeKey] suchen (NetCommand „search_users“, bis 60 s). Zu kurze Suche
+     * ([NetSearch.clean]): leer, ohne zu fragen. Fehlschlag als [CommandFailed] mit dem Text für die Anzeige. Namen, Kennungen
+     * und Bilder neuer Treffer landen in ext_contacts (vorhandene bleiben), damit ihre Bilder wie bei der Kontaktliste kommen.
+     */
+    suspend fun searchUsers(bridgeKey: String, network: String, query: String): Result<List<NetSearch.Hit>> {
+        val q = NetSearch.clean(query) ?: return Result.success(emptyList())
+        val r = command(bridgeKey, NetSearch.CMD, NetSearch.args(network, q), timeoutMs = SEARCH_TIMEOUT_MS)
+        if (r == null) return Result.failure(CommandFailed(null, Strings.get(R.string.net_error_bridge_silent, displayName(network))))
+        if (!r.ok) return Result.failure(CommandFailed(r.error?.code, resultError(r)))
+        val hits = NetSearch.parse(dataOf(r), network)
+        val now = System.currentTimeMillis()
+        val ext = hits.map { h ->
+            ExtContactEntity(
+                searchHitId(bridgeKey, network, h),
+                bridgeKey,
+                network,
+                h.ghostId,
+                name = h.name,
+                avatar = h.avatar,
+                identifiers = json.encodeToString(ListSerializer(String.serializer()), h.identifiers),
+                isBot = h.isBot,
+                updatedAt = now,
+            )
+        }
+        if (ext.isNotEmpty()) db.withWriteTransaction { net.insertExtContactsIgnore(ext) }
+        return Result.success(hits)
+    }
+
+    /** App-ID des Kontakts zu einem Treffer der Suche (x:-ID). */
+    fun searchHitId(bridgeKey: String, network: String, hit: NetSearch.Hit): String = NetIds.ghost(bridgeKey, network, hit.ghostId)
+
+    /**
+     * Chat mit einem Treffer der Suche: der schon bestehende Einzelchat (laut Bridge bzw. hier bekannt), sonst über create_dm
+     * mit der Ghost-ID (Bridge-Link 1.2). Liefert die Chat-ID der App.
+     */
+    suspend fun startChatWithHit(bridgeKey: String, network: String, hit: NetSearch.Hit, timeoutMs: Long = CONTACTS_TIMEOUT_MS): Result<String> {
+        hit.chatId?.let { NetIds.chat(bridgeKey, it) }?.takeIf { conversations.get(it) != null }?.let { return Result.success(it) }
+        net.chatWith(searchHitId(bridgeKey, network, hit))?.let { return Result.success(it.id) }
+        return startChat(bridgeKey, network, hit.ghostId, hit.name, timeoutMs)
+    }
 
     // ---------------------------------------------------------------- Hilfen
 
@@ -2616,7 +3193,7 @@ class Networks(
         "not_logged_in" -> Strings.get(R.string.net_error_not_logged_in)
         "network_error", "timeout" -> Strings.get(R.string.net_error_network)
         "rate_limited" -> Strings.get(R.string.net_error_rate_limited)
-        "not_allowed" -> Strings.get(R.string.net_error_not_allowed)
+        "not_allowed", "not_admin" -> Strings.get(R.string.net_error_not_allowed)
         "no_such_chat", "no_such_event" -> Strings.get(R.string.net_error_gone)
         "client_outdated" -> Strings.get(R.string.net_error_outdated)
         "passkey_required" -> Strings.get(R.string.net_error_passkey)
@@ -2654,11 +3231,12 @@ class Networks(
     fun contactList(b: BridgeEntity, network: String): Boolean = NetCaps.contacts(networkCaps(b, network))
 
     /**
-     * Lässt sich im Netz [network] der Bridge [b] ein neuer Chat beginnen – über die Kontaktliste, per Telefonnummer oder per
-     * Kennung? Discord und LinkedIn können nichts davon; „Neuer Chat“ zeigt sie dann nicht.
+     * Lässt sich im Netz [network] der Bridge [b] ein neuer Chat beginnen – über die Kontaktliste, per Telefonnummer, per
+     * Kennung oder über die Suche im Netz (Bridge-Link 1.21, [searchable])? Discord und LinkedIn können ohne Suche nichts davon;
+     * „Neuer Chat“ zeigt sie dann nicht.
      */
     fun newChatPossible(b: BridgeEntity, network: String): Boolean =
-        contactList(b, network) || idLookup(b, network) || phoneLookup(b, network, emptyList())
+        contactList(b, network) || idLookup(b, network) || phoneLookup(b, network, emptyList()) || searchable(b, network)
 
     /** Beispiel für diese Kennung („idHint“ der Bridge), null = keins. */
     fun idHint(b: BridgeEntity, network: String): String? = NetCaps.idHint(networkCaps(b, network))
@@ -2704,7 +3282,7 @@ class Networks(
 
         /** Arten, die keine Chats in der Liste sind: Status-Sammelchat (seine Status stehen im Status-Tab) und Communities. */
         val HIDDEN_KINDS = setOf("status", "space")
-        private val FINAL_STEPS = setOf("complete", "error", "cancelled")
+        private val FINAL_STEPS = LoginSteps.FINAL
         private const val PAIR_TTL_MS = 15 * 60_000L
         private const val LOGIN_TTL_MS = 10 * 60_000L
         private const val MAX_BACKFILL = 2000
@@ -2739,6 +3317,15 @@ class Networks(
 
         /** Feature des Bridge-Links für „abgespielt“ bei Sprachnachrichten (1.20): NetReceipt.played, NetRead.played. */
         const val PLAYED = "played.v1"
+
+        /** Feature des Bridge-Links für Umfrageergebnisse über die Bridge (1.21): NetCommand „poll_results“ (NetPollResults). */
+        const val POLL_RESULTS = "pollresults.v1"
+
+        /** Feature des Bridge-Links für die Einmal-Ansicht auch bei Signal und Telegram (1.21): NetRead.opened, NetReceipt.opened. */
+        const val VIEW_ONCE = "viewonce.v1"
+
+        /** So lange wartet die App auf ein Umfrageergebnis (die Bridge darf es bis zu 60 s verzögert schicken). */
+        private const val POLL_RESULTS_TIMEOUT_MS = 60_000L
 
         /** Anrufe über die Bridge (Bridge-Link 1.15, Stufe 3): Die Bridge ist die Gegenstelle im Anruf (CallSignal.net). */
         const val CALL_MEDIA = "call.v2"
@@ -2778,11 +3365,21 @@ class Networks(
         private const val COMMAND_TTL_MS = 10 * 60_000L
         private const val COMMAND_TIMEOUT_MS = 30_000L
 
+        /** Beitreten per Einladung (join_invite): Die Bridge wartet bis 50 s auf WhatsApp, das Gateway 60 s. */
+        private const val JOIN_INVITE_TIMEOUT_MS = 70_000L
+
+        /** NetNotice.kind einer Einmal-Ansicht, die nur am Handy aufgeht (Bridge-Link 1.28, viewonceunavailable.v1). */
+        const val NOTICE_VIEW_ONCE_ELSEWHERE = "view_once_unavailable"
+
         /** So lange wartet [memberAction] nach der Antwort der Bridge höchstens auf den neuen Stand (NetChat). */
         const val MEMBER_SETTLE_MS = 15_000L
 
         /** So lange wartet [memberAction] auf die Antwort (die Bridge bis 25 s, das Gateway bis 30 s, dazu der Weg). */
         const val MEMBER_TIMEOUT_MS = 45_000L
+
+        /** Blockieren bzw. Nutzersuche (Bridge-Link 1.21): Die Bridge hat bis 60 s, das Gateway wartet so lange – die App etwas länger. */
+        const val BLOCK_TIMEOUT_MS = 70_000L
+        const val SEARCH_TIMEOUT_MS = 70_000L
         private const val CONTACTS_TIMEOUT_MS = 45_000L
 
         /**
@@ -2800,6 +3397,8 @@ class Networks(
         private const val MAX_THUMBNAIL = 200 * 1024
         private const val WAVEFORM_MAX = 128
         private const val PREVIEW_SIDE = 1280
+        /** Kleiner ist nur das Vorschaubild des Netzes – nach dem Laden ersetzt es die Vorschau aus der Datei (onFileComplete). */
+        private const val SMALL_PREVIEW = 480
 
         /** Album aus dem Netz (Bridge-Link 1.8): Form der ID und höchste Zahl der Teile wie in MeshUp-Chats. */
         private val ALBUM_ID = Regex("^[A-Za-z0-9-]{1,64}$")
@@ -2816,5 +3415,14 @@ class Networks(
         /** Taugt die Album-Angabe einer Netz-Nachricht (Foto bzw. Video mit gültiger ID und Position)? */
         internal fun albumOk(album: eu.threedns.meshup.mesh.protocol.AlbumInfo?): Boolean =
             album != null && ALBUM_ID.matches(album.id) && album.index in 0 until MAX_ALBUM
+
+        /**
+         * Echo der Bridge zu einer eigenen Sendung: [mine] = die Nachricht mit der Kennung des Ereignisses (net.byTxn). Sie
+         * bekommt die Ereignis-ID (rekey), statt dass eine zweite entsteht – so bleibt auch eine eigene Einmal-Ansicht
+         * (viewoncesend.v1) die eine gesendete, die man selbst nicht öffnen kann, gleich ob das Echo das Medium trägt. null =
+         * kein Echo hiervon (fremde Nachricht bzw. eigene von einem anderen Gerät oder vom Handy im Netz – die kommt neu dazu).
+         */
+        internal fun ownEcho(ev: Payload.NetEvent, mine: MessageEntity?): MessageEntity? =
+            mine?.takeIf { ev.fromMe && ev.txn != null && it.netTxn == ev.txn && it.outgoing }
     }
 }

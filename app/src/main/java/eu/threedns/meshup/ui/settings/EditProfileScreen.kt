@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,10 +64,66 @@ import eu.threedns.meshup.ui.components.prefilled
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.contacts.formatShortId
 import eu.threedns.meshup.ui.nav.AddContact
+import eu.threedns.meshup.ui.nav.EditProfile
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.nav.LocalNavigator
 import eu.threedns.meshup.util.Strings
 import kotlinx.coroutines.launch
+
+/**
+ * Gewähltes Profilbild bzw. Banner, das einen Neuaufbau der Activity übersteht: Ein Bild lässt sich nicht im gespeicherten
+ * Zustand halten – es liegt als Datei im Cache, gemerkt wird nur ihr Pfad (bzw. „entfernen“).
+ */
+private class SavedImageEdit(
+    private val state: androidx.compose.runtime.MutableState<ImageEdit>,
+    private val saved: androidx.compose.runtime.MutableState<String?>,
+    private val file: java.io.File,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+) {
+    operator fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): ImageEdit = state.value
+
+    operator fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: ImageEdit) {
+        state.value = value
+        when (value) {
+            ImageEdit.Keep -> saved.value = null
+            ImageEdit.Remove -> saved.value = REMOVE
+            is ImageEdit.Set -> {
+                saved.value = null
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val written = runCatching {
+                        file.parentFile?.mkdirs()
+                        file.outputStream().use { value.bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    }.getOrDefault(false)
+                    // Inzwischen anders entschieden: Das gilt.
+                    if (written && state.value === value) saved.value = file.path
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val REMOVE = "remove"
+    }
+}
+
+@Composable
+private fun rememberSavedImageEdit(slot: String): SavedImageEdit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
+    val saved = rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val kept = saved.value ?: return@LaunchedEffect
+        if (state.value != ImageEdit.Keep) return@LaunchedEffect
+        if (kept == SavedImageEdit.REMOVE) {
+            state.value = ImageEdit.Remove
+        } else {
+            val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(kept) }.getOrNull() }
+            if (bitmap != null && state.value == ImageEdit.Keep) state.value = ImageEdit.Set(bitmap) else if (bitmap == null) saved.value = null
+        }
+    }
+    return remember { SavedImageEdit(state, saved, java.io.File(context.cacheDir, "profile-edit/$slot.png"), scope) }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -75,10 +132,11 @@ fun EditProfileScreen() {
     val nav = LocalNavigator.current
     val profile by container.settings.profile.collectAsStateWithLifecycle()
     // Cursor jeweils am Ende des bisherigen Texts, nicht davor.
-    var name by remember { mutableStateOf(prefilled(profile.name)) }
-    var about by remember { mutableStateOf(prefilled(profile.about)) }
-    var avatar by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
-    var banner by remember { mutableStateOf<ImageEdit>(ImageEdit.Keep) }
+    // Eingaben überstehen einen Neuaufbau der Activity (hell/dunkel, Sprache, Bildauswahl bei knappem Speicher).
+    var name by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(prefilled(profile.name)) }
+    var about by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(prefilled(profile.about)) }
+    var avatar by rememberSavedImageEdit("avatar")
+    var banner by rememberSavedImageEdit("banner")
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -100,8 +158,23 @@ fun EditProfileScreen() {
                         TextButton(enabled = name.text.isNotBlank(), onClick = {
                             saving = true
                             scope.launch {
-                                container.repository.updateProfile(name.text, about.text, avatar, banner)
-                                nav.back()
+                                // Bilder schreiben kann scheitern (Speicher voll): Hinweis statt Absturz, die Eingaben bleiben.
+                                val saved = try {
+                                    container.repository.updateProfile(name.text, about.text, avatar, banner)
+                                    true
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    android.util.Log.w("EditProfile", "Profil nicht gespeichert", e)
+                                    false
+                                }
+                                if (saved) {
+                                    // Inzwischen selbst zurückgegangen (die Seite fährt noch hinaus): nicht noch eine Seite schließen.
+                                    if (nav.backStack.lastOrNull() == EditProfile) nav.back()
+                                } else {
+                                    saving = false
+                                    snackbar.showSnackbar(Strings.get(R.string.chat_save_failed))
+                                }
                             }
                         }) { Text(stringResource(R.string.settings_save)) }
                     }
