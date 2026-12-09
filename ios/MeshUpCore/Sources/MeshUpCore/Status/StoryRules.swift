@@ -17,6 +17,10 @@ public enum StoryRules {
     static let maxThumbnail = 200 * 1024
     /// Länge empfangener Videostatus höchstens (MAX_RECEIVED_VIDEO_MS).
     static let maxReceivedVideoMs = 180_000
+    /// Länge eigener Videostatus höchstens (MAX_VIDEO_MS, wie bei WhatsApp).
+    public static let maxVideoMs = 90_000
+    /// Empfangene Videostatus bis zu dieser Größe lädt der Client gleich (AUTO_DOWNLOAD_BYTES).
+    static let autoDownloadBytes: Int64 = 30 * 1024 * 1024
     /// Anzeigedauer von Fotos und Textstatus im Betrachter (IMAGE_SHOW_MS).
     public static let imageShowMs = 6_000
     /// Höchstens so viele IDs in einem story-delete.

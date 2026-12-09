@@ -32,6 +32,11 @@ public struct StoryDraft: Sendable {
     public var height = 0
     public var link: LinkPreview?
     public var mentions: [Mention] = []
+    /// Videostatus (Status/Messenger+StatusVideo.swift): fertig umgewandelte Datei, Länge, Vorschaubild.
+    public var video: URL?
+    public var videoMime = "video/mp4"
+    public var durationMs = 0
+    public var thumbnail: Data?
 
     public static func text(_ text: String, background: Int, font: Int = 0, textScale: Float = 1, link: LinkPreview? = nil) -> StoryDraft {
         var d = StoryDraft(kind: StoryKind.text, text: text)
@@ -140,8 +145,10 @@ extension Messenger {
             guard text != nil else { throw ProtocolError("Leerer Status") }
         case StoryKind.image:
             guard let image = draft.image, !image.isEmpty, image.count <= StoryRules.maxReceivedImage else { throw ProtocolError("Kein Foto") }
+        case StoryKind.video:
+            guard draft.video != nil, draft.videoMime.hasPrefix("video/"), draft.durationMs <= StoryRules.maxVideoMs else { throw ProtocolError("Kein Video") }
         default:
-            throw ProtocolError("Videostatus gibt es auf iOS noch nicht")
+            throw ProtocolError("Unbekannte Art von Status")
         }
         let id = UUID().uuidString.lowercased()
         let now = Store.now()
@@ -162,7 +169,10 @@ extension Messenger {
         // Erwähnt bleibt nur, wer den Status sehen darf – ohne „@alle“ (Stories.outgoingMentions).
         s.mentions = StoryRules.mentions(draft.mentions.filter { audience.contains($0.id) }, text: text)
         s.viewed = true
-        store.insertStory(s, image: draft.kind == StoryKind.image ? draft.image : nil)
+        // Video: Datei für die Übertragung vorbereiten, das Manifest geht mit dem Status (Status/Messenger+StatusVideo.swift).
+        var thumbnail: Data?
+        if draft.kind == StoryKind.video { thumbnail = try await attachStoryVideo(draft, to: &s) }
+        store.insertStory(s, image: draft.kind == StoryKind.image ? draft.image : thumbnail)
         emit(.changed(chat: nil))
         guard let payload = storyPayload(s, remaining: StoryRules.ttlMs) else { return id }
         var ids = [String]()
@@ -178,6 +188,7 @@ extension Messenger {
     public func deleteStory(_ id: String) async {
         guard let s = store.story(id), s.author == myKey else { return }
         store.deleteStories([id])
+        if let f = s.file { await files.delete(f.fileId.hex) }
         emit(.changed(chat: nil))
         var ids = [String]()
         for c in store.contacts() where c.saved && !c.blocked && c.key != myKey {
@@ -296,6 +307,12 @@ extension Messenger {
             p.image = image
             p.width = s.width
             p.height = s.height
+        case StoryKind.video:
+            guard let file = s.file else { return nil }
+            p.file = file
+            p.width = s.width
+            p.height = s.height
+            p.durationMs = s.durationMs
         default:
             return nil
         }
@@ -350,6 +367,7 @@ extension Messenger {
         s.noSave = p.noSave
         s.mentions = StoryRules.mentions(p.mentions, text: text)
         guard store.insertStory(s, image: image) else { return }
+        if let file { registerStoryVideo(file, author: sender, id: id) }
         emit(.changed(chat: nil))
         // Erwähnt: Benachrichtigung („… hat dich in einem Status erwähnt“) – über den Chat mit dem Verfasser.
         if s.mentions.contains(where: { $0.id == myKey }) {

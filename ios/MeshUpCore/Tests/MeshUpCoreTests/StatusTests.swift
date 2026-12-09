@@ -443,6 +443,63 @@ final class StatusTests: XCTestCase {
         XCTAssertEqual(ProfileRules.about(String(repeating: "x", count: 139) + "👋").utf16.count, 139, "kein halbes Zeichen")
     }
 
+    // ---------------------------------------------------------------- Videostatus
+
+    /// Eigenes Video: Manifest im Status, Datei sofort lokal; beim Empfänger angemeldet und (klein) gleich gewünscht, das
+    /// Vorschaubild liegt als Bild des Status. Zu lange Videos lehnt postStory ab.
+    func testVideoStoryCarriesManifestAndRegistersTheFile() async throws {
+        let (a, aKeys) = try core()
+        let (b, bKeys) = try core()
+        befriend(a, b)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("story-video-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("clip.mp4")
+        let bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+        try bytes.write(to: url)
+        let thumb = Data(repeating: 0xD8, count: 1_500)
+
+        do {
+            _ = try await a.postStory(.video(url, width: 720, height: 1280, durationMs: StoryRules.maxVideoMs + 1, thumbnail: thumb, caption: nil))
+            XCTFail("zu lang")
+        } catch {}
+
+        let id = try await a.postStory(.video(url, width: 720, height: 1280, durationMs: 12_300, thumbnail: thumb, caption: "Am Strand"))
+        let own = await a.story(id)
+        let file = try XCTUnwrap(own?.file)
+        XCTAssertEqual(file.mime, "video/mp4")
+        XCTAssertEqual(file.size, Int64(bytes.count))
+        XCTAssertEqual([file.width, file.height, file.durationMs], [720, 1280, 12_300])
+        XCTAssertEqual(file.thumbnail, thumb)
+        let ownURL = await a.storyVideoURL(id)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(ownURL)), bytes)
+        let ownThumb = await a.storyImage(id)
+        XCTAssertEqual(ownThumb, thumb)
+
+        let sent = try await deliver(a, aKeys, to: b, bKeys)
+        XCTAssertEqual(sent, ["story:\(id)"])
+        let received = await b.story(id)
+        let got = try XCTUnwrap(received)
+        XCTAssertEqual(got.kind, StoryKind.video)
+        XCTAssertEqual(got.file?.fileId, file.fileId)
+        XCTAssertEqual(got.durationMs, 12_300)
+        XCTAssertEqual(got.text, "Am Strand")
+        let gotThumb = await b.storyImage(id)
+        XCTAssertEqual(gotThumb, thumb)
+        // Angemeldet und gewünscht (unter 30 MB), aber noch nicht da – die Blöcke kämen P2P.
+        try await eventually("angemeldet") { await b.storyVideoProgress(id) != nil }
+        let progress = await b.storyVideoProgress(id)
+        XCTAssertEqual(progress?.wanted, true)
+        XCTAssertEqual(progress?.complete, false)
+        let missing = await b.storyVideoURL(id)
+        XCTAssertNil(missing)
+
+        // Löschen nimmt die eigene Datei mit.
+        await a.deleteStory(id)
+        let gone = await a.storyVideoURL(id)
+        XCTAssertNil(gone)
+    }
+
     // ---------------------------------------------------------------- Hilfen
 
     private func core() throws -> (Messenger, KeyPair) {
