@@ -22,6 +22,11 @@ enum Repo {
     static var extraVectors: [String: Any] {
         get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-extra.json") }
     }
+
+    /// Gruppen (IosGroupVectorsTest.kt): IDs, kanonische Bodies, Signaturen, signierte Stände, Moderation, Einladungslink.
+    static var groupVectors: [String: Any] {
+        get throws { try json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-groups.json") }
+    }
 }
 
 func hex(_ s: String) -> Data {
