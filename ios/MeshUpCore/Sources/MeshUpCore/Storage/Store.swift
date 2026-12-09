@@ -5,13 +5,31 @@ import Foundation
 /// – im Umfang des MVP. Thread-sicher; jede Methode ist eine kurze Abfrage.
 public final class Store: @unchecked Sendable {
     typealias V = SQLiteDatabase.Value
-    private let db: SQLiteDatabase
+    let db: SQLiteDatabase
     private static let schemaVersion = 3
 
     /// [path] = nil: nur im Speicher (Tests).
     public init(path: String?) throws {
         db = try SQLiteDatabase(path: path)
         try migrate()
+        try migrateFeatures(Store.featureMigrations)
+    }
+
+    /// Tabellen und Spalten weiterer Funktionen (Gruppen, Medien, Status …) als benannte Schritte statt einer fortlaufenden
+    /// Nummer: unabhängig entwickelte Funktionen kommen sich so nicht in die Quere. Jeder Schritt läuft genau einmal, in einer
+    /// Transaktion; die Reihenfolge der Liste gilt. Jede Funktion legt ihre Schritte in ihrer eigenen Datei ab
+    /// (extension Store { static let …Migrations }) und trägt sie hier ein.
+    static let featureMigrations: [(name: String, statements: [String])] = []
+
+    func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {
+        try db.execute("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+        let done = Set(try db.query("SELECT name FROM migrations").compactMap { $0.text("name") })
+        for step in steps where !done.contains(step.name) {
+            try db.transaction {
+                for sql in step.statements { try db.execute(sql) }
+                try db.execute("INSERT INTO migrations(name, at) VALUES(?, ?)", [.text(step.name), .int(Store.now())])
+            }
+        }
     }
 
     private func migrate() throws {

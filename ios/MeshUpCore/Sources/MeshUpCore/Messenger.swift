@@ -60,18 +60,18 @@ public actor Messenger: MeshEngineDelegate {
     public nonisolated let myKey: String
     public nonisolated let store: Store
     public nonisolated let events: AsyncStream<MessengerEvent>
-    private let eventSink: AsyncStream<MessengerEvent>.Continuation
-    private let identity: KeyPair
-    private var configuration: MessengerConfiguration
-    private let engine: MeshEngine
-    private let relay: RelayTransport
-    private let mailbox: Mailbox
+    let eventSink: AsyncStream<MessengerEvent>.Continuation
+    let identity: KeyPair
+    var configuration: MessengerConfiguration
+    let engine: MeshEngine
+    let relay: RelayTransport
+    let mailbox: Mailbox
     private var lan: LanTransport?
-    private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
+    let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
 
     private var running = false
-    private var foreground = true
-    private var openChat: String?
+    var foreground = true
+    var openChat: String?
     private var presence = [String: PresenceSignal]()
     private var pendingRoutes = [String: [RouteInfo]]()
     private var housekeeping: Task<Void, Never>?
@@ -203,7 +203,7 @@ public actor Messenger: MeshEngineDelegate {
 
     public var profileName: String { store.setting("profile.name") ?? "" }
 
-    private var profileVersion: Int64 { Int64(store.setting("profile.version") ?? "") ?? 0 }
+    var profileVersion: Int64 { Int64(store.setting("profile.version") ?? "") ?? 0 }
 
     public func setProfileName(_ name: String) {
         let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxName))
@@ -219,11 +219,11 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Eigene Nodes, die die App anderen nennt (NodeHints.advertised).
-    private func advertisedNodes() -> [String] {
+    func advertisedNodes() -> [String] {
         NodeAddress.clean(configuration.nodes.sorted(), allowLocal: configuration.allowLocalNodes)
     }
 
-    private func profilePayload(for recipient: String, intro: Bool) async -> ProfilePayload {
+    func profilePayload(for recipient: String, intro: Bool) async -> ProfilePayload {
         var p = ProfilePayload(name: profileName, version: profileVersion, intro: intro, nodes: advertisedNodes(), mailboxes: await mailbox.hints(for: recipient))
         p.pushEndpoint = store.contact(recipient)?.blocked == true ? nil : pushEndpoint
         return p
@@ -290,12 +290,12 @@ public actor Messenger: MeshEngineDelegate {
     /// Sicherheitsnummer mit [key] (12 Fünfergruppen).
     public func safetyNumber(with key: String) throws -> [String] { try SafetyNumber.of(myKey, key) }
 
-    private func blockedKeys() -> Set<String> { Set(store.contacts().filter(\.blocked).map(\.key)) }
+    func blockedKeys() -> Set<String> { Set(store.contacts().filter(\.blocked).map(\.key)) }
 
     /// Beobachtet werden alle nicht blockierten Kontakte (der Node meldet sie nur, wenn sie uns auch beobachten).
-    private func watchKeys() -> [String] { store.contacts().filter { !$0.blocked }.map(\.key) }
+    func watchKeys() -> [String] { store.contacts().filter { !$0.blocked }.map(\.key) }
 
-    private func contactsChanged() async {
+    func contactsChanged() async {
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
         await relay.setRefused(blocked)
@@ -304,7 +304,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     @discardableResult
-    private func ensureContact(_ key: String, name: String = "") -> Contact {
+    func ensureContact(_ key: String, name: String = "") -> Contact {
         if let c = store.contact(key) { return c }
         let c = Contact(key: key, name: String(name.prefix(Messenger.maxName)), saved: false, createdAt: Store.now())
         store.upsert(c)
@@ -448,7 +448,7 @@ public actor Messenger: MeshEngineDelegate {
         try await sendControl(.timer(disappearingMs: ms, at: now), to: chat)
     }
 
-    private func applyTimer(chat: String, ms: Int64, at: Int64, byMe: Bool) {
+    func applyTimer(chat: String, ms: Int64, at: Int64, byMe: Bool) {
         let current = store.chatSettings(chat)
         guard at == 0 || at >= current.timerAt, current.disappearingMs != ms else { return }
         store.updateChatSettings(chat) {
@@ -462,7 +462,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Steuerinhalt (Reaktion, Bearbeitung, Löschen …) an den Chat – wie die App als gewöhnlicher Umschlag.
-    private func sendControl(_ payload: Payload, to chat: String) async throws {
+    func sendControl(_ payload: Payload, to chat: String) async throws {
         guard let c = store.contact(chat), !c.blocked else { return }
         let id = try seal(payload, to: chat, messageId: nil)
         await engine.announce([id])
@@ -531,7 +531,7 @@ public actor Messenger: MeshEngineDelegate {
     // ---------------------------------------------------------------- Versiegeln
 
     /// Inhalt an [recipient] versiegeln und als eigenen Umschlag ablegen (verschickt wird mit [MeshEngine.announce]).
-    private func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+    func seal(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
         guard let key = Data(hex: recipient), key.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
         let now = Store.now()
         let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: key, payload: try payload.encode(), createdAt: now, ttlMs: ttlMs)
@@ -545,7 +545,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Eigenes Profil, falls [recipient] es in dieser Version noch nicht hat (Outbox.profileIfNeeded).
-    private func profileIfNeeded(_ recipient: String) async throws -> [String] {
+    func profileIfNeeded(_ recipient: String) async throws -> [String] {
         guard var c = store.contact(recipient), c.profileSentVersion < profileVersion else { return [] }
         let id = try seal(.profile(await profilePayload(for: recipient, intro: false)), to: recipient, messageId: nil)
         c.profileSentVersion = profileVersion
@@ -554,7 +554,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Vorstellung nach dem Hinzufügen – immer, auch wenn das Profil schon bekannt ist (Outbox.introduce).
-    private func introduce(_ recipient: String) async throws {
+    func introduce(_ recipient: String) async throws {
         let id = try seal(.profile(await profilePayload(for: recipient, intro: true)), to: recipient, messageId: nil)
         if var c = store.contact(recipient) {
             c.profileSentVersion = profileVersion
@@ -576,7 +576,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Wer etwas Wartendes hat und nicht verbunden ist: zu ihm fragt der Node einen Tunnel an.
-    private func refreshWanted() async {
+    func refreshWanted() async {
         let linked = await engine.linkedKeys
         await relay.setWanted(store.pendingRecipients(now: Store.now()).subtracting(linked))
     }
@@ -732,7 +732,7 @@ public actor Messenger: MeshEngineDelegate {
         }
     }
 
-    private func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
+    func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
         guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
         // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
         // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
@@ -798,7 +798,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     /// Gültige Postfach-Hinweise: Node vereinheitlicht, Kennung, Label und Token je 16 Byte; je Node einer, höchstens drei.
-    private func cleanHints(_ hints: [MailboxHint]) -> [MailboxHint] {
+    func cleanHints(_ hints: [MailboxHint]) -> [MailboxHint] {
         var out = [MailboxHint]()
         for h in hints where h.id.count == 16 && h.label.count == 16 && h.token.count == 16 {
             guard let node = NodeAddress.normalize(h.node, allowLocal: configuration.allowLocalNodes), !out.contains(where: { $0.node == node }) else { continue }
@@ -820,7 +820,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Zustellweg-Meldungen an Absender, gesammelt je Absender (RouteReports): Bringt der Node mehrere auf einmal, geht nur
     /// eine Meldung zurück.
-    private func reportRoute(_ sender: String, _ arrival: EnvelopeArrival) {
+    func reportRoute(_ sender: String, _ arrival: EnvelopeArrival) {
         guard let id = Data(hex: arrival.envelopeId) else { return }
         let info = arrival.mailbox
             ? RouteInfo(envelope: id, via: RouteInfo.Via.mailbox, hops: arrival.hops, ack: arrival.ack)
@@ -925,7 +925,7 @@ public actor Messenger: MeshEngineDelegate {
         typingUntil = typingUntil.filter { $0.value > Date() }
     }
 
-    private func emit(_ e: MessengerEvent) {
+    func emit(_ e: MessengerEvent) {
         eventSink.yield(e)
     }
 }
