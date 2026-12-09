@@ -34,6 +34,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Beim Öffnen Face ID, Touch ID bzw. den Gerätecode verlangen.")
                 }
+                MediaSettingsSection()
                 Section("Verbindung") {
                     LabeledContent("Mesh-Node", value: model.status.nodes.isEmpty ? String(localized: "nicht verbunden") : model.status.nodes.joined(separator: ", "))
                     LabeledContent("Postfach", value: model.status.mailboxNodes.isEmpty ? String(localized: "nicht eingerichtet") : String(localized: "eingerichtet"))

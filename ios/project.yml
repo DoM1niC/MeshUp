@@ -63,11 +63,17 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: eu.threedns.meshup.ios
             CFBundleURLSchemes: [meshup]
-        NSCameraUsageDescription: MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen.
+        NSCameraUsageDescription: MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen.
+        NSMicrophoneUsageDescription: MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen.
+        NSLocationWhenInUseUsageDescription: MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.
+        NSPhotoLibraryAddUsageDescription: MeshUp speichert Fotos und Videos aus Chats in deiner Mediathek, wenn du es möchtest.
+        NSContactsUsageDescription: MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest.
+        NSCalendarsWriteOnlyAccessUsageDescription: MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.
         NSLocalNetworkUsageDescription: MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.
         NSBonjourServices: [_meshup._tcp]
         NSFaceIDUsageDescription: MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.
-        UIBackgroundModes: [fetch, remote-notification]
+        # audio: Sprachnachrichten spielen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund.
+        UIBackgroundModes: [fetch, remote-notification, audio, location]
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
         ITSAppUsesNonExemptEncryption: false

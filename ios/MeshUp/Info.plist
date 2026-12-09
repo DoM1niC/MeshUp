@@ -50,12 +50,22 @@
 	<array>
 		<string>_meshup._tcp</string>
 	</array>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen.</string>
+	<string>MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>MeshUp speichert Fotos und Videos aus Chats in deiner Mediathek, wenn du es möchtest.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -65,6 +75,8 @@
 	<array>
 		<string>fetch</string>
 		<string>remote-notification</string>
+		<string>audio</string>
+		<string>location</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
