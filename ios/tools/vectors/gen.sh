@@ -8,5 +8,6 @@ cd "$(dirname "$0")/../../.."
 : "${JAVA_HOME:=/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 : "${ANDROID_HOME:=$HOME/Library/Android/sdk}"
 export JAVA_HOME ANDROID_HOME
-MESHUP_WRITE_VECTORS=1 ./gradlew -q :app:testDebugUnitTest --tests 'eu.threedns.meshup.ios.*' --rerun
+# Mehr Speicher für den Kotlin-Daemon: sonst bricht das Kompilieren der App-Tests mit „GC overhead limit exceeded“ ab.
+MESHUP_WRITE_VECTORS=1 ./gradlew -q :app:testDebugUnitTest --tests 'eu.threedns.meshup.ios.*' --rerun -Pkotlin.daemon.jvmargs=-Xmx3g
 git status --short -- ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors
