@@ -199,6 +199,13 @@ actor FileTransfers {
         inflight[fileId] = nil
     }
 
+    /// Zwischenstand einer Datei vergessen (Speicher verwalten, Usage/StorageUsage.swift): beim nächsten Gebrauch neu aus der Tabelle.
+    func forget(_ fileId: String) {
+        active[fileId] = nil
+        inflight[fileId] = nil
+        meters[fileId] = nil
+    }
+
     func delete(_ fileId: String) {
         deleted.insert(fileId)
         active[fileId] = nil
