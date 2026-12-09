@@ -98,6 +98,8 @@ actor MeshEngine {
         var lastProfileServed = Date.distantPast
         var known = Set<String>()
         var closed = false
+        /// Über eine feste Adresse gewählt (TransportKind.DIRECT der App) – für „In der Nähe“; zählt sonst wie WLAN.
+        var direct = false
         var tasks = [Task<Void, Never>]()
 
         init(id: Int, link: SecureLink, kind: TransportKind) {
@@ -175,6 +177,32 @@ actor MeshEngine {
         sessions.values.filter { !$0.closed && $0.key == key }.map(\.kind).max { $0.medium < $1.medium }
     }
 
+    /// Verbundene Geräte für „In der Nähe“ (MeshEngine.peers der App): je Gerät die beste Verbindung, die ältesten zuerst.
+    func linkedPeers() -> [LinkedPeer] {
+        var best = [String: Session]()
+        for s in sessions.values where !s.closed {
+            if let b = best[s.key], b.kind.medium >= s.kind.medium { continue }
+            best[s.key] = s
+        }
+        return best.values.sorted { $0.since < $1.since }.map { s in
+            let hello = s.link.remoteHello
+            return LinkedPeer(key: s.key, shortId: shortIdOf(s.link.remoteKey), name: hello.name, about: hello.aboutHidden ? "" : hello.about,
+                              kind: s.kind, direct: s.direct, since: s.since, account: hello.account?.hex)
+        }
+    }
+
+    /// Netzwechsel: jede Verbindung gleich nachfragen – wer binnen [replyWindow] nicht antwortet, wird getrennt (und über den neuen
+    /// Weg neu aufgebaut), statt erst nach dem üblichen Schweigen.
+    func probeAll() {
+        let now = Date()
+        for s in sessions.values where !s.closed {
+            // Läuft schon eine Nachfrage, die noch unbeantwortet ist: die gilt.
+            if let probe = s.probeAt, probe > max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast) { continue }
+            s.probeAt = now
+            send(s, FrameType.ping)
+        }
+    }
+
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
 
     func setCallFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { callFrames = handler }
@@ -204,7 +232,7 @@ actor MeshEngine {
     /// Handshake über [stream] und Sitzung starten; liefert den Schlüssel der Gegenseite, nil = gescheitert bzw. abgewiesen.
     /// [gateHost]: Adresse der Gegenseite im WLAN (eingehend je Adresse begrenzt), nil = unbekannt bzw. über den Mesh-Node.
     @discardableResult
-    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool, gateHost: String? = nil) async -> String? {
+    func accept(stream: ByteStream, kind: TransportKind, initiator: Bool, gateHost: String? = nil, direct: Bool = false) async -> String? {
         guard running, let delegate else {
             stream.close()
             return nil
@@ -250,7 +278,9 @@ actor MeshEngine {
             return nil
         }
         let session = Session(id: nextId, link: link, kind: kind)
+        session.direct = direct
         nextId += 1
+        await probeRivals(session)
         if let rival = register(session) {
             // Die bestehende gewinnt (beide Seiten entscheiden gleich) – die neue schließen.
             log.debug("Doppelte Verbindung zu \(String(key.prefix(8)), privacy: .public) – behalte #\(rival.id)")
@@ -281,6 +311,34 @@ actor MeshEngine {
         await delegate.peersChanged(linkedKeys)
         return key
     }
+
+    /// Bevor eine bestehende Verbindung die neue verdrängt: lebt sie überhaupt noch? (probeRivals der App) Wechselt die Gegenseite
+    /// das Netz (WLAN aus, nur noch Mobilfunk), bleibt die alte ohne FIN scheinbar offen – der Tunnel über den Mesh-Node würde
+    /// abgewiesen, Nachrichten gingen bis zum Keepalive ins Leere. Antwortet sie nicht binnen 5 s auf ein PING, wird sie getrennt
+    /// und die neue übernimmt. Bluetooth meldet einen Abriss selbst.
+    private func probeRivals(_ new: Session) async {
+        let rivals = sessions.values.filter { !$0.closed && $0.key == new.key && $0.kind != .bluetooth && !prefer(new, $0) }
+        for old in rivals {
+            if await isAlive(old) { continue }
+            log.info("Verbindung zu \(String(old.key.prefix(8)), privacy: .public) antwortet nicht mehr – die neue übernimmt")
+            close(old)
+            sessions[old.id] = nil
+        }
+    }
+
+    /// PING über [s] und bis zu 5 s auf irgendein Lebenszeichen warten.
+    private func isAlive(_ s: Session) async -> Bool {
+        let since = Date()
+        send(s, FrameType.ping)
+        while Date().timeIntervalSince(since) < MeshEngine.probeTimeout {
+            if s.closed { return false }
+            if max(s.lastReceived, s.link.lastChunkReceived ?? .distantPast) >= since { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return false
+    }
+
+    static let probeTimeout: TimeInterval = 5
 
     /// Duplikate auflösen; nil = [new] gilt (ältere wurden geschlossen), sonst die bestehende Verbindung, der [new] weicht.
     private func register(_ new: Session) -> Session? {

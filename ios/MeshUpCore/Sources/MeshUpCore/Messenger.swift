@@ -74,7 +74,9 @@ public actor Messenger: MeshEngineDelegate {
     let callRuntime: CallRuntime
     /// Verbundene Netze (Networks/Messenger+Networks.swift).
     let net = NetRuntime()
-    private var lan: LanTransport?
+    /// „In der Nähe“, feste Adressen, Netzwechsel (Engine/Messenger+Nearby.swift).
+    let nearby = NearbyRuntime()
+    var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
     let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
@@ -146,6 +148,7 @@ public actor Messenger: MeshEngineDelegate {
             await lan.start()
         }
         if configuration.bluetoothEnabled { startBluetooth() }
+        await startNearby()
         await refreshWanted()
         await startGuestNodes()
         housekeeping = Task { [weak self] in
@@ -170,6 +173,7 @@ public actor Messenger: MeshEngineDelegate {
         await lan?.stop()
         lan = nil
         stopBluetooth()
+        stopNearby()
         await engine.stop()
     }
 

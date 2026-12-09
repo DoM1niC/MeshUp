@@ -27,6 +27,8 @@ actor RelayTransport {
         var pendingSince = [String: Date]()
         var online = Set<String>()
         var lastHeard = Date()
+        /// Netzwechsel: seit wann eine Nachfrage läuft (Antwort binnen 5 s, sonst neu verbinden).
+        var probeAt: Date?
 
         init(control: RelayControl) { self.control = control }
 
@@ -55,6 +57,8 @@ actor RelayTransport {
     private var guestKeys = [String: Set<String>]()
     /// Gast-Nodes, die gerade nicht erreichbar sind – der Plan nimmt dann den nächsten Node des Gegenübers.
     private var guestDown = Set<String>()
+    /// Eigene Nodes, deren letzter Verbindungsversuch scheiterte (für „Nicht erreichbar“).
+    private var ownDown = Set<String>()
     private var guestPlanner: (@Sendable () async -> [String: Set<String>])?
     private var guestPlannerTask: Task<Void, Never>?
 
@@ -167,9 +171,11 @@ actor RelayTransport {
             let started = Date()
             do {
                 let control = try await RelayControl.connect(node: node, dial: aliases[node], identity: identity)
+                ownDown.remove(node)
                 log.info("Mesh-Node \(node, privacy: .public) verbunden (\(control.info.features.sorted().joined(separator: ","), privacy: .public))")
                 await serve(node, control)
             } catch {
+                ownDown.insert(node)
                 log.info("Mesh-Node \(node, privacy: .public) nicht erreichbar: \(String(describing: error), privacy: .public)")
             }
             dropLink(node)
@@ -233,6 +239,11 @@ actor RelayTransport {
         let quiet = Date().timeIntervalSince(l.lastHeard)
         if quiet > RelayTransport.silentTimeout {
             log.info("Mesh-Node \(node, privacy: .public) antwortet nicht – neu verbinden")
+            control.close()
+            return false
+        }
+        if let probe = l.probeAt, l.lastHeard < probe, Date().timeIntervalSince(probe) >= 5 {
+            log.info("Mesh-Node \(node, privacy: .public) nach Netzwechsel stumm – neu verbinden")
             control.close()
             return false
         }
@@ -539,6 +550,29 @@ extension RelayTransport {
 
     /// Proxy geändert (Transport/Proxy.swift): alle Verbindungen zu Nodes trennen – sie bauen sich gleich über den neuen Weg neu
     /// auf. Wer gerade zwischen zwei Versuchen wartet, versucht es sofort wieder.
+    /// Lage der eigenen Mesh-Nodes („In der Nähe“, Zustellgründe; PendingDeliveries.nodeState der App).
+    func nodeState() -> MeshNodeState {
+        guard !nodes.isEmpty else { return .off }
+        let up = nodes.filter { links[$0] != nil }
+        if !up.isEmpty { return .connected(up.map { key(of: $0) }) }
+        return nodes.allSatisfy(ownDown.contains) ? .unreachable : .connecting
+    }
+
+    /// Netzwechsel (NWPathMonitor, Transport/NetworkPath.swift): bestehende Steuerverbindungen kurz nachfragen (stumm nach 5 s:
+    /// neu), Nodes ohne Verbindung sofort neu versuchen statt nach der Wartezeit.
+    func networkChanged() {
+        guard running else { return }
+        let now = Date()
+        for l in links.values {
+            l.probeAt = now
+            l.control.send(["t": "ping"])
+        }
+        for (node, task) in runners where links[node] == nil {
+            task.cancel()
+            runners[node] = Task { [weak self] in await self?.run(node) }
+        }
+    }
+
     func reconnectAll() {
         guard running else { return }
         for l in links.values { l.control.close() }

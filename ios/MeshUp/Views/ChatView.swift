@@ -505,7 +505,7 @@ struct MessageRow: View {
                 if message.expiresAt > 0 { Image(systemName: "timer") }
                 if message.edited { Text("bearbeitet") }
                 Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
-                if message.outgoing { StatusTicks(status: message.status) }
+                if message.outgoing { StatusTicks(status: message.status).pendingTap(message) }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)

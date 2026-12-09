@@ -74,6 +74,7 @@ struct IntegrationRootAdditions: ViewModifier {
                 guard phase == .ready else { return }
                 Integrations.shared.start()
                 NetworksModel.shared.start()
+                NearbyModel.shared.start()
                 NotificationCleanup.shared.start()
             }
     }

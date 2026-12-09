@@ -2,9 +2,10 @@ import Foundation
 import Network
 import os
 
-/// WLAN (mesh/transport/TcpTransport.kt, ohne feste Adressen): Bonjour/DNS-SD „_meshup._tcp“ mit dem Dienstnamen
+/// WLAN (mesh/transport/TcpTransport.kt): Bonjour/DNS-SD „_meshup._tcp“ mit dem Dienstnamen
 /// „MeshUp-<Kurz-ID>“ und TXT `id`, `v=1`, TCP auf Port 47474 (belegt: ein freier). Wer die kleinere Kurz-ID hat, verbindet
 /// sofort, die andere Seite erst nach einer Weile, wenn nichts kam. Darin läuft dieselbe Geräteverbindung wie über den Node.
+/// Dazu feste Adressen („host[:port]“) für Netze ohne Gerätesuche (VPN, Tailscale, WireGuard), immer direkt (nie über den Proxy).
 ///
 /// Auf iOS braucht das die Freigabe für das lokale Netz (NSLocalNetworkUsageDescription, NSBonjourServices) und läuft nur,
 /// solange die App im Vordergrund ist.
@@ -24,6 +25,20 @@ actor LanTransport {
     private(set) var listeningPort: UInt16?
     private var browser: NWBrowser?
     private var attempts = [String: Date]()
+    /// Feste Adressen (TcpTransport.manualPeers der App) und ihr Wählstand.
+    private var fixed = [String]()
+    private var fixedState = [String: FixedEndpoint]()
+    private var fixedLoop: Task<Void, Never>?
+
+    private struct FixedEndpoint {
+        var key: String?
+        var failures = 0
+        var lastAttempt = Date.distantPast
+        var connecting = false
+    }
+
+    static let fixedBaseBackoff: TimeInterval = 4
+    static let fixedMaxBackoff: TimeInterval = 120
     private let queue = DispatchQueue(label: "meshup.lan")
     private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "LAN")
 
@@ -37,9 +52,12 @@ actor LanTransport {
     func start() {
         startListener(port: port == 0 ? nil : port)
         if advertise { startBrowser() }
+        startFixedLoop()
     }
 
     func stop() {
+        fixedLoop?.cancel()
+        fixedLoop = nil
         listener?.cancel()
         browser?.cancel()
         listener = nil
@@ -126,6 +144,92 @@ actor LanTransport {
                 await engine.accept(stream: stream, kind: .lan, initiator: true)
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- Feste Adressen
+
+extension LanTransport {
+    /// Gemerkte feste Adressen: werden gewählt, solange keine Verbindung zum Gerät dahinter steht – mit wachsender Wartezeit nach
+    /// Fehlschlägen (4 s bis 2 Min., ConnectSchedule der App).
+    func setFixed(_ addresses: [String]) {
+        fixed = addresses
+        for address in fixedState.keys where !addresses.contains(address) { fixedState[address] = nil }
+    }
+
+    /// Netzwechsel: gemerkte Adressen gleich wieder versuchen.
+    func retryFixedNow() {
+        for address in fixedState.keys {
+            fixedState[address]?.failures = 0
+            fixedState[address]?.lastAttempt = .distantPast
+        }
+    }
+
+    /// Verbindet einmal zu [address] („host“, „host:port“, „[IPv6]:port“); liefert den Schlüssel der Gegenseite.
+    func connect(address: String) async -> String? {
+        guard let (host, port) = LanTransport.parseAddress(address), let nwPort = NWEndpoint.Port(rawValue: port) else { return nil }
+        guard let stream = try? await TCPStream.connect(endpoint: .hostPort(host: NWEndpoint.Host(host), port: nwPort)) else { return nil }
+        return await engine.accept(stream: stream, kind: .lan, initiator: true, direct: true)
+    }
+
+    /// Wie TcpTransport.parseAddress der App: „[IPv6]:port“, „host:port“ oder nur „host“ (Port 47474); nil = unbrauchbar.
+    static func parseAddress(_ address: String) -> (String, UInt16)? {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        if trimmed.hasPrefix("[") {
+            guard let end = trimmed.firstIndex(of: "]") else { return nil }
+            let host = String(trimmed[trimmed.index(after: trimmed.startIndex)..<end])
+            var rest = trimmed[trimmed.index(after: end)...]
+            if rest.hasPrefix(":") { rest = rest.dropFirst() }
+            return (host, Int(rest).flatMap { (1...65535).contains($0) ? UInt16($0) : nil } ?? defaultPort)
+        }
+        let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            guard let p = Int(parts[1]), (1...65535).contains(p) else { return nil }
+            return (String(parts[0]), UInt16(p))
+        }
+        return (trimmed, defaultPort)
+    }
+
+    /// Wartezeit nach [failures] Fehlschlägen (ConnectSchedule.backoff der App).
+    static func fixedBackoff(_ failures: Int) -> TimeInterval {
+        min(fixedMaxBackoff, fixedBaseBackoff * Double(1 << min(failures, 5)))
+    }
+
+    private func startFixedLoop() {
+        guard fixedLoop == nil else { return }
+        fixedLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.dialFixed()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func dialFixed() async {
+        let now = Date()
+        for address in fixed {
+            var ep = fixedState[address] ?? FixedEndpoint()
+            if ep.connecting { continue }
+            if let key = ep.key, await engine.hasLink(key) { continue }
+            if now.timeIntervalSince(ep.lastAttempt) < LanTransport.fixedBackoff(ep.failures) { continue }
+            ep.connecting = true
+            ep.lastAttempt = now
+            fixedState[address] = ep
+            Task { [weak self] in
+                guard let self else { return }
+                let key = await self.connect(address: address)
+                await self.fixedDialed(address, key: key)
+            }
+        }
+    }
+
+    private func fixedDialed(_ address: String, key: String?) {
+        guard var ep = fixedState[address] else { return }
+        ep.connecting = false
+        if let key { ep.key = key }
+        ep.failures = key != nil ? 0 : ep.failures + 1
+        fixedState[address] = ep
     }
 }
 
