@@ -17,7 +17,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 
 | Bereich | Stand | Geprüft |
 |---|---|---|
-| Einrichtung, Identität im Schlüsselbund, Kontaktkarte als QR und Link (`meshup://add?…`), Kontaktanfragen, Blockieren | fertig | Android |
+| Einrichtung, Identität im Schlüsselbund, Kontaktkarte als QR und Link (`meshup://add?…`; per Kamera gescannt oder per NFC vom Android-Handy gelesen = verifiziert), Kontaktanfragen (auch aus einer Gruppe heraus, mit Herkunft beim Empfänger), Sicherheitsnummer per QR-Scan prüfen, Blockieren | fertig | Android; Kontaktanfrage aus der Gruppe Kerntests |
 | Einzelchat mit Text, Haken bis „gelesen“, Postfach in beide Richtungen, Zustellweg mit Quittung | fertig | Android |
 | Antworten, Reaktionen, Bearbeiten, Löschen für alle/für mich, Weiterleiten, Umfragen (samt Ende), Anpinnen, selbstlöschende Nachrichten | fertig | Android (iOS → App, Bildschirmfoto); App → iOS nur Text steuerbar |
 | Linkvorschau (vom Absender, LinkPresentation), Threads (anzeigen, im Thread antworten), Erwähnungen (Format) | fertig | Vektoren, JS |
@@ -28,7 +28,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
-| Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
+| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, weg nach dem Lesen, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse und Bildregeln im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
@@ -45,17 +45,23 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Mehrere Geräte: Gerätelisten von Kontakten prüfen, deren Zweitgeräte (über ihr Hauptgerät) | teilweise – eigene Geräte koppeln offen | Vektoren (Listen, `md`, `mdd`, `devices`) |
 | NFC | offen | – |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
-| Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, Mitteilungen als Unterhaltung (Communication Notifications) | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
-| Teilen an Chats (bis 30 Teile, Vorschlag aus dem Teilen-Menü vorgewählt, Zeile „Mein Status“), „Als Status teilen“ (Text, Fotos), Teilen aus MeshUp heraus | fertig | nur gebaut |
-| Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren | fertig (ohne Anrufe, Netz-Status, Community-Ansicht, Suche und neuer Chat im Netz) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
+| Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
+| Teilen an Chats (bis 30 Teile, „Zuletzt kontaktiert“ und „Weitere Chats“ mit Bildern, Bildunterschrift und Qualität je Foto/Video, ein Manifest für alle Chats, Vorschlag aus dem Teilen-Menü vorgewählt, Zeile „Mein Status“), „Als Status teilen“ (Text, Fotos), Weiterleiten mit Bildern, Teilen aus MeshUp heraus | fertig (Text landet nicht im Eingabefeld: eine Erweiterung kann die App nicht öffnen) | Kerntests (Ziele, Manifest), Oberfläche nur gebaut |
+| Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren, Status (anzeigen, antworten, eigene auch als WhatsApp-Status), Communitys im Community-Tab, Suche und neuer Chat im Netz, „gelesen von allen“ in Gruppen, Medien ohne Prüfsummen | fertig, auch Anrufe über die Bridge (ohne Anpinnen von Nachrichten – geht auch in der App nicht über die Bridge) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
 | Bluetooth LE (L2CAP wie die App; iPhone wählt Android an, iPhones finden sich über ein GATT-Merkmal) | fertig, nur im Vordergrund | Regeltests, nur gebaut (Simulator ohne Bluetooth) |
-| WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
+| WLAN (Bonjour `_meshup._tcp`, TCP 47474), feste Adressen (host:port, etwa über VPN), Netzwechsel in Sekunden (NWPathMonitor, Ping der alten Verbindung, Tunnel übernimmt) | fertig | Listener gegen JS, Regeltests, Bonjour nur gebaut |
+| Reiter „In der Nähe“: verbundene Konten (Chat, Anruf, Hinzufügen), Stand von WLAN, Bluetooth und Mesh-Node, eigene Nachrichten unterwegs je Chat mit Grund, „Warum noch nicht zugestellt?“ an der Uhr | fertig (keine Mesh-Weiterleitung für andere, siehe unten) | Regel- und Speichertests, Oberfläche nur gebaut |
+| Proxy (SOCKS5/HTTP CONNECT, Link einfügen, „Verbindung testen“, ohne Rückfall auf direkt, auch in den Erweiterungen), Nodes von Kontakten nutzen (Gast), Postfach abschaltbar | fertig | Kerntests mit Test-Proxy und zwei Kernen am Node |
 
 Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort …), zeigt es als Hinweis „in dieser Version noch
 nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der Umschlag wird trotzdem quittiert.
 
 ## Grenzen von iOS
 
+- **Keine Mesh-Weiterleitung für andere.** Das iPhone bewahrt keine Umschläge anderer auf (Hello `relay: false`): ohne
+  Dauer-Hintergrund käme Weitergereichtes kaum an. „In der Nähe“ zeigt sie darum als „Aus“; eigene Nachrichten reisen
+  trotzdem über andere Geräte, Mesh-Node und Postfach. Die Zustellgründe kennen kein „vor 3 Min. per Push geweckt“ – Weckrufe
+  schickt der Node des Empfängers, sobald im Postfach etwas liegt.
 - **Kein Dauer-Hintergrund.** iOS hält Verbindungen nicht offen, wenn die App nicht vorn ist. Beim Wechsel in den Hintergrund
   legt die App alles Wartende im Postfach der Empfänger ab (iOS gibt dafür rund 30 s), der Hintergrundabruf
   (`BGAppRefreshTask`, wann genau entscheidet iOS) holt das eigene Postfach und schickt Geplantes.
@@ -122,7 +128,8 @@ ios/
   MeshUp/                     App (SwiftUI): AppModel, Views (Einrichtung, Chatliste, Chat, Kontakt hinzufügen mit QR,
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist;
                               Intents/ (Widget-Schnappschuss, Kurzbefehle, Vorschläge, Teilen aus MeshUp), Networks/ (verbundene
-                              Netze), Bluetooth/ (Einstellung)
+                              Netze), Bluetooth/ (Einstellung), Nearby/ („In der Nähe“, Zustellgründe), Connections/ (Proxy,
+                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (Aufräumen, Fotos)
   Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
   ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
@@ -133,7 +140,9 @@ ios/
       Crypto/                 CryptoKit-Bausteine, Noise (XX, X), Ed25519-Rechnung und XEdDSA, Sicherheitsnummer
       Protocol/               CBOR wie kotlinx, Payload, Hello und Signale, Umschlag, Kontaktkarte, Node-Adressen, Postfach-Schlüssel
       Link/                   Bytestrom (Network.framework), SecureLink
-      Transport/              Steuerverbindung und Tunnel zum Mesh-Node, WLAN (Bonjour), Bluetooth LE (L2CAP)
+      Transport/              Steuerverbindung und Tunnel zum Mesh-Node (auch als Gast), WLAN (Bonjour, feste Adressen),
+                              Bluetooth LE (L2CAP), Proxy, Netzwechsel
+      Delivery/               Warum eine eigene Nachricht noch unterwegs ist (PendingReasons der App)
       Networks/               verbundene Netze: net-*-Inhalte, Speicher, Kopplung, Ereignisse, Cookie-Login-Regeln
       Engine/                 MeshEngine (Verbindungen, Umschläge, Quittungen), Mailbox (Postfach)
       Storage/                SQLite (Kontakte, Nachrichten, Umschläge, Grabsteine), Schlüsselbund, Identität
