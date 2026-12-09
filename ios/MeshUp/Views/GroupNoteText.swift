@@ -6,7 +6,7 @@ import SwiftUI
 enum GroupNoteText {
     /// Satz zu einer Systemnachricht; nil, wenn sie kein Gruppenhinweis ist.
     static func text(_ raw: String) -> String? {
-        GroupNote.decode(raw).map(text)
+        GroupNote.decode(raw).map(text) ?? SocialNoteText.text(raw)
     }
 
     static func text(_ note: GroupNote) -> String {
