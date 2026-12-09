@@ -40,6 +40,8 @@ actor RelayTransport {
     private var links = [String: NodeLink]()
     private var watchKeys = [String]()
     private var wanted = Set<String>()
+    /// Gegenüber im laufenden Anruf (auch solange es klingelt): ohne Verbindung alle 5 s ein Tunnel (CALL_TUNNEL_RETRY_MS).
+    private var callPeers = Set<String>()
     private var refused = Set<String>()
     private var running = false
 
@@ -51,6 +53,7 @@ actor RelayTransport {
     static let pingInterval: TimeInterval = 25
     static let silentTimeout: TimeInterval = 75
     static let tunnelRetry: TimeInterval = 30
+    static let callTunnelRetry: TimeInterval = 5
     static let secondSideDelay: TimeInterval = 4
     static let recheckInterval: TimeInterval = 15
     static let mailboxTimeout: TimeInterval = 90
@@ -111,6 +114,15 @@ actor RelayTransport {
         wanted = keys
         for key in added {
             for node in links.keys { await requestTunnel(node, key) }
+        }
+    }
+
+    /// Anruf: zu [keys] sofort und dann bei jedem Takt einen Tunnel anfragen, solange keine Verbindung steht.
+    func setCallPeers(_ keys: Set<String>) async {
+        let added = keys.subtracting(callPeers)
+        callPeers = keys
+        for key in added {
+            for node in links.keys { await requestTunnel(node, key, retry: RelayTransport.callTunnelRetry) }
         }
     }
 
@@ -215,6 +227,7 @@ actor RelayTransport {
         if ticks % 12 == 0 {
             for key in wanted { await requestTunnel(node, key) }
         }
+        for key in callPeers { await requestTunnel(node, key, retry: RelayTransport.callTunnelRetry) }
         return true
     }
 
@@ -304,10 +317,10 @@ actor RelayTransport {
         }
     }
 
-    private func requestTunnel(_ node: String, _ key: String) async {
+    private func requestTunnel(_ node: String, _ key: String, retry: TimeInterval = RelayTransport.tunnelRetry) async {
         guard key != myKey, key.isMeshKey, !refused.contains(key), let l = links[node] else { return }
         if await engine.hasLink(key) { return }
-        if let since = l.pendingSince[key], Date().timeIntervalSince(since) < RelayTransport.tunnelRetry { return }
+        if let since = l.pendingSince[key], Date().timeIntervalSince(since) < retry { return }
         l.pendingSince[key] = Date()
         let ref = l.ref()
         l.tunnelRefs[ref] = key

@@ -53,7 +53,7 @@
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen.</string>
+	<string>MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen, für Videoanrufe und Videonotizen.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>MeshUp legt geteilte Kontakte in deinen Kontakten an und findet auf Wunsch Kontakte, die MeshUp nutzen – dafür verlassen nur Prüfsummen von Nummern und Adressen das Gerät.</string>
 	<key>NSFaceIDUsageDescription</key>
@@ -61,9 +61,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.</string>
+	<string>MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft – und bei einem Notruf, bis du ihn beendest.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen.</string>
+	<string>MeshUp braucht das Mikrofon für Anrufe, Funksprüche, Sprachnachrichten und Videonotizen.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>MeshUp speichert Fotos und Videos aus Chats und Status in deiner Mediathek, wenn du es möchtest.</string>
 	<key>UIApplicationSceneManifest</key>
@@ -77,6 +77,7 @@
 		<string>remote-notification</string>
 		<string>audio</string>
 		<string>location</string>
+		<string>voip</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

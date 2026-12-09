@@ -14,6 +14,11 @@
  * Anmeldung bei Apple mit einem Token (JWT, ES256) aus dem .p8-Schlüssel („Keys“ im Entwicklerkonto, Dienst APNs), der
  * Key-ID und der Team-ID; das Token wird 50 Minuten lang wiederverwendet (Apple: höchstens alle 20 Minuten neu, 60 gültig).
  *
+ * Anrufe (VoIP): Für ein iPhone, das gerade nicht verbunden ist, schickt der Node selbst einen VoIP-Push (callwake.js) –
+ * apns-push-type voip an das Thema <Bundle-ID>.voip, sofort (Priorität 10), nur 30 s lang zustellbar, Inhalt nur {t:"call"}:
+ * kein Anrufer, keine Kennung. Die App meldet ihn sofort CallKit und verbindet sich; wer anruft, erfährt sie erst über den
+ * Tunnel. Begrenzt je Token (6 je Minute) und zusammen mit den Weckrufen insgesamt.
+ *
  * Antworten an den Absender – wie beim FCM-Gateway, 404 und 410 heißen „Adresse vergessen“:
  *   200  an APNs übergeben (oder eben erst ein Weckruf unterwegs)
  *   202  APNs antwortet nicht schnell genug – der Weckruf läuft weiter
@@ -51,13 +56,17 @@ const RELOAD_MS = MINUTE_MS;
 const MAX_BODY = 64 * 1024;
 const MAX_REMEMBERED = 20000;
 
-const DEFAULT_LIMITS = { perToken: 30, perIp: 120, total: 1200 };
+const DEFAULT_LIMITS = { perToken: 30, perIp: 120, total: 1200, voipPerToken: 6 };
+/** VoIP-Push für einen Anruf: so lange zustellbar – danach klingelt es nicht mehr (die App wartet 45 s auf Annahme). */
+const VOIP_TTL_S = 30;
 
 /** Inhalt der Benachrichtigung: kein Text vom Node – Titel und Text stehen in der App (Localizable, loc-key). */
 const PAYLOAD = JSON.stringify({
   aps: { alert: { 'title-loc-key': 'WAKE_TITLE', 'loc-key': 'WAKE_BODY' }, sound: 'default', 'mutable-content': 1, 'thread-id': 'meshup' },
   t: 'wake',
 });
+/** Inhalt des VoIP-Pushs: nur „ein Anruf“ – wer anruft, sieht Apple nicht. */
+const VOIP_PAYLOAD = JSON.stringify({ t: 'call' });
 
 function reply(res, status, headers = {}) {
   if (res.headersSent) return;
@@ -144,11 +153,12 @@ class ApnsGateway {
     this.exempt = new Set(exemptAddresses.map(addressBucket));
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.perToken = new DailyQuota(this.limits.perToken, now, MINUTE_MS);
+    this.voipPerToken = new DailyQuota(this.limits.voipPerToken, now, MINUTE_MS);
     this.perIp = new DailyQuota(this.limits.perIp, now, MINUTE_MS);
     this.total = new DailyQuota(this.limits.total, now, MINUTE_MS);
     this.gone = new Expiring();
     this.recent = new Expiring();
-    this.counts = { sent: 0, failed: 0, gone: 0, limited: 0 };
+    this.counts = { sent: 0, failed: 0, gone: 0, limited: 0, voip: 0 };
     this.servers = [];
     this.session = null;
     this.connecting = null;
@@ -228,8 +238,11 @@ class ApnsGateway {
     return session;
   }
 
-  /** Eine Benachrichtigung an APNs; liefert {status, reason?}. */
-  async send(token, { ttl, priority }) {
+  /**
+   * Eine Benachrichtigung an APNs; liefert {status, reason?}. Ohne [voip] der Weckruf (alert, zusammengefasst unter „wake“),
+   * mit [voip] ein Anruf (Thema <topic>.voip).
+   */
+  async send(token, { ttl, priority, voip = false }) {
     let session;
     try {
       session = await this.connection();
@@ -251,11 +264,11 @@ class ApnsGateway {
           ':method': 'POST',
           ':path': `/3/device/${token}`,
           authorization: `bearer ${this.authToken()}`,
-          'apns-topic': this.topic,
-          'apns-push-type': 'alert',
+          'apns-topic': voip ? `${this.topic}.voip` : this.topic,
+          'apns-push-type': voip ? 'voip' : 'alert',
           'apns-priority': priority,
           'apns-expiration': String(Math.floor(this.now() / 1000) + ttl),
-          'apns-collapse-id': 'wake',
+          ...(voip ? {} : { 'apns-collapse-id': 'wake' }),
           'content-type': 'application/json',
         });
       } catch {
@@ -281,7 +294,7 @@ class ApnsGateway {
         finish({ status, reason });
       });
       req.on('error', () => finish({ status: 0 }));
-      req.end(PAYLOAD);
+      req.end(voip ? VOIP_PAYLOAD : PAYLOAD);
     });
   }
 
@@ -342,6 +355,32 @@ class ApnsGateway {
     return promise;
   }
 
+  /**
+   * VoIP-Push für einen Anruf an [rawToken] (callwake.js) – ohne Bündeln (jeder Anruf zählt), begrenzt je Token und insgesamt.
+   * Liefert {status} wie wake(); 404/410 heißen „Token vergessen“. Wirft nie.
+   */
+  async voip(rawToken) {
+    const token = String(rawToken || '').toLowerCase();
+    if (!TOKEN_PATTERN.test(token)) return { status: 404 };
+    if (!this.ready) return { status: 503 };
+    const gone = this.gone.get(`voip:${token}`, this.now());
+    if (gone) return { status: gone };
+    const quotas = [[this.voipPerToken, token], [this.total, '*']];
+    for (const [quota, name] of quotas) {
+      if (quota.available(name) <= 0) {
+        this.counts.limited += 1;
+        return { status: 429, retryAfter: quota.retryAfter(name) };
+      }
+    }
+    for (const [quota, name] of quotas) quota.consume(name, 1);
+    const r = await this.send(token, { ttl: VOIP_TTL_S, priority: '10', voip: true });
+    const mapped = this.mapResult(`voip:${token}`, r);
+    if (mapped.status === 200) this.counts.voip += 1;
+    else if (mapped.status === 404 || mapped.status === 410) this.counts.gone += 1;
+    else this.counts.failed += 1;
+    return mapped;
+  }
+
   clientOf(req) {
     const peer = req.socket.remoteAddress || 'unbekannt';
     const real = req.headers['x-real-ip'];
@@ -400,6 +439,7 @@ class ApnsGateway {
   sweep() {
     const now = this.now();
     this.perToken.sweep();
+    this.voipPerToken.sweep();
     this.perIp.sweep();
     this.total.sweep();
     this.gone.sweep(now);
@@ -416,4 +456,4 @@ class ApnsGateway {
   }
 }
 
-module.exports = { ApnsGateway, TOKEN_PATTERN, PAYLOAD, ttlSeconds, apnsPriority, DEFAULT_TOPIC };
+module.exports = { ApnsGateway, TOKEN_PATTERN, PAYLOAD, VOIP_PAYLOAD, VOIP_TTL_S, ttlSeconds, apnsPriority, DEFAULT_TOPIC };

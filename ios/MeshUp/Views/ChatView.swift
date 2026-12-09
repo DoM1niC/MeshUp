@@ -59,6 +59,7 @@ struct ChatView: View {
                 }
             }
             ForEach(model.openScheduled) { s in scheduledRow(s) }
+            RadioPanel(chat: chat)
             composerContext
             if let notice = model.groupComposerNotice(chat) {
                 Text(notice)
@@ -106,7 +107,17 @@ struct ChatView: View {
                     .accessibilityIdentifier("chat.info")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { chatMenu }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Anrufe und Funkgerät (Calls/): Video, Sprache, Push-to-Talk.
+                if group == nil {
+                    Button { Task { await CallController.shared.start(chat, video: true) } } label: { Image(systemName: "video") }
+                        .accessibilityLabel("Videoanruf")
+                    Button { Task { await CallController.shared.start(chat, video: false) } } label: { Image(systemName: "phone") }
+                        .accessibilityLabel("Sprachanruf")
+                    RadioToolbarButton(chat: chat)
+                }
+                chatMenu
+            }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
         .sheet(isPresented: $showInfo) { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
@@ -420,6 +431,7 @@ struct MessageRow: View {
 
     private var systemText: String {
         if let note = GroupNoteText.text(message.text) { return note }
+        if let call = CallText.chat(message.text, outgoing: message.outgoing) { return call }
         if message.text.hasPrefix("timer:") { return TimerChoice.text(Int64(message.text.dropFirst(6)) ?? 0) }
         return String(localized: "hat dich als Kontakt hinzugefügt")
     }

@@ -44,6 +44,8 @@
  *   Postfach (nur wenn features "mbox" enthält, siehe mailbox.js): Umschläge für gerade nicht erreichbare Empfänger
  *   ablegen und abholen – mbox-open, mbox-close, mbox-fetch, mbox-ack, mbox-put; mit Fähigkeit `fan` (mbox.fan) auch
  *   Sammel-Ablagen (mbox-fan: ein Blob, viele Postfächer).
+ *   Mit eigenem APNs-Gateway nennt ein iPhone dort auch sein VoIP-Token; fragt jemand wiederholt vergeblich einen Tunnel
+ *   zu ihm an (ein Anruf), weckt der Node es per VoIP-Push (callwake.js).
  *
  * Datenverbindung: „MSHR“ 0x02 + 16 Byte Token. Kommen beide Seiten mit demselben Token, leitet der
  * Node die Bytes 1:1 weiter. Darin läuft die normale Ende-zu-Ende-Verbindung der App (Noise) –
@@ -59,6 +61,7 @@ const { HandshakeState, EMPTY } = require('./noise');
 const { Directory, DailyQuota, directorySecret, validIds } = require('./directory');
 const { WsServer } = require('./ws');
 const { Mailboxes, MAX_FAN_MESSAGE } = require('./mailbox');
+const { CallWaker } = require('./callwake');
 
 const MAGIC_CONTROL = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x01]); // „MSHR“ 1
 const MAGIC_DATA = Buffer.from([0x4d, 0x53, 0x48, 0x52, 0x02]); // „MSHR“ 2
@@ -385,6 +388,8 @@ class Relay extends EventEmitter {
       this.mailbox.load();
       this.lastMailboxSweep = 0;
     }
+    // Anrufe an iPhones ohne Verbindung (VoIP-Push, callwake.js): nur mit Postfach und eigenem APNs-Gateway.
+    this.callWake = this.mailbox?.voipEnabled ? new CallWaker({ mailbox: this.mailbox, apns: this.waker.apns, log }) : null;
     this.sweeper = setInterval(() => this.sweep(), 5000);
     this.sweeper.unref?.();
   }
@@ -416,6 +421,7 @@ class Relay extends EventEmitter {
     if (this.wsServers.length) base.ws = this.wsServers.reduce((n, w) => n + w.connections, 0);
     if (this.waker) base.wake = this.waker.stats();
     if (this.mailbox) base.mailbox = this.mailbox.stats();
+    if (this.callWake) base.callWake = this.callWake.stats();
     return this.directory ? { ...base, directory: this.directory.size } : base;
   }
 
@@ -569,6 +575,8 @@ class Relay extends EventEmitter {
         const ref = typeof m.ref === 'number' || (typeof m.ref === 'string' && m.ref.length <= MAX_REF_LENGTH) ? m.ref : undefined;
         const askedAt = Date.now();
         const target = typeof m.key === 'string' ? this.clients.get(m.key) : null;
+        // Wiederholt vergeblich angefragt (ein Anruf) an ein iPhone mit VoIP-Token: wecken (callwake.js).
+        if (this.callWake && typeof m.key === 'string') this.callWake.connect(client.key, m.key, target || null);
         if (
           !target ||
           target === client ||
@@ -837,6 +845,7 @@ class Relay extends EventEmitter {
     if (this.mailbox && now - this.lastMailboxSweep >= DIR_SWEEP_MS) {
       this.lastMailboxSweep = now;
       this.mailbox.sweep();
+      this.callWake?.sweep();
     }
   }
 }

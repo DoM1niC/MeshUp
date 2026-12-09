@@ -82,6 +82,10 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    // Notruf (Calls/SosView), nur wenn eingeschaltet.
+                    SosToolbarButton()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showAdd = true } label: {
                         Image(systemName: "person.badge.plus")
                     }
@@ -276,6 +280,7 @@ enum MessageText {
         switch m.kind {
         case .system:
             if let note = GroupNoteText.text(m.text) { return note }
+            if let call = CallText.chat(m.text, outgoing: m.outgoing) { return call }
             return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
         case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
         case .text: return m.text

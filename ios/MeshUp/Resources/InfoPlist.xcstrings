@@ -34,13 +34,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen."
+            "value" : "MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen, für Videoanrufe und Videonotizen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp uses the camera to scan a contact's QR code and to record video notes."
+            "value" : "MeshUp uses the camera to scan a contact's QR code, for video calls and video notes."
           }
         }
       }
@@ -50,13 +50,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp legt geteilte Kontakte in deinen Kontakten an, wenn du es möchtest."
+            "value" : "MeshUp legt geteilte Kontakte in deinen Kontakten an und findet auf Wunsch Kontakte, die MeshUp nutzen – dafür verlassen nur Prüfsummen von Nummern und Adressen das Gerät."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp adds shared contacts to your contacts if you want."
+            "value" : "MeshUp adds shared contacts to your contacts and, if you want, finds contacts who use MeshUp – only checksums of numbers and addresses leave the device."
           }
         }
       }
@@ -66,13 +66,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp entsperrt sich mit Face ID, wenn die App-Sperre an ist."
+            "value" : "MeshUp entsperrt sich und gesperrte Chats mit Face ID."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp unlocks with Face ID when the app lock is on."
+            "value" : "MeshUp unlocks itself and locked chats with Face ID."
           }
         }
       }
@@ -98,13 +98,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft."
+            "value" : "MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft – und bei einem Notruf, bis du ihn beendest."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp only sends your location when you share it in a chat – for live location, until you stop or the time runs out."
+            "value" : "MeshUp only sends your location when you share it in a chat – for live location, until you stop or the time runs out – and during an SOS alert, until you end it."
           }
         }
       }
@@ -114,13 +114,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen."
+            "value" : "MeshUp braucht das Mikrofon für Anrufe, Funksprüche, Sprachnachrichten und Videonotizen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MeshUp needs the microphone for voice messages and video notes."
+            "value" : "MeshUp needs the microphone for calls, push-to-talk, voice messages and video notes."
           }
         }
       }

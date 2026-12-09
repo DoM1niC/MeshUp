@@ -111,6 +111,8 @@ actor MeshEngine {
     private var inboundHandshakes = HandshakeGate()
     /// Datei-Frames 0x50–0x53 gehen an die Übertragungen (Media/FileTransfers) – setzt der Messenger.
     private var fileFrames: (@Sendable (String, UInt8, Data) async -> Void)?
+    /// Anrufe, Funk und Notruf (0x40–0x44, 0x60) gehen an Calls/ – setzt der Messenger. Mit der Technik der Verbindung.
+    private var callFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
 
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
@@ -161,6 +163,19 @@ actor MeshEngine {
     }
 
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
+
+    func setCallFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { callFrames = handler }
+
+    /// Beste offene Verbindung zu [key] samt Technik – Anrufe schicken Ton und Bild direkt darüber (Calls/CallMedia).
+    func bestLink(to key: String) -> (link: SecureLink, kind: TransportKind)? {
+        guard let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return nil }
+        return (s.link, s.kind)
+    }
+
+    /// Wann zuletzt etwas von [key] kam (auch ein Stück eines großen Frames); nil = keine Verbindung. Anrufe prüfen das sekündlich.
+    func lastHeard(_ key: String) -> Date? {
+        sessions.values.filter { !$0.closed && $0.key == key }.map { max($0.lastReceived, $0.link.lastChunkReceived ?? .distantPast) }.max()
+    }
 
     /// Frame an [key] über die beste offene Verbindung (Dateien, Aufnahme-Signal); false = keine.
     @discardableResult
@@ -394,8 +409,10 @@ actor MeshEngine {
             if let a = try? AboutSignal.decode(body) { await delegate?.peerAbout(s.key, a) }
         case 0x50...0x53:
             await fileFrames?(s.key, type, body)
+        case 0x40...0x44, 0x60:
+            await callFrames?(s.key, s.kind, type, body)
         default:
-            // Anrufe, Gerätelisten … kennt der iOS-Client noch nicht – ignorieren, ohne zu trennen.
+            // Gerätelisten … kennt der iOS-Client noch nicht – ignorieren, ohne zu trennen.
             break
         }
     }

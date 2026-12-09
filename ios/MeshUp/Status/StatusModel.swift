@@ -18,7 +18,7 @@ final class StatusModel {
     var tab: AppTab = .chats
 
     enum AppTab: Hashable {
-        case chats, status
+        case chats, status, calls
     }
 
     struct ViewerTarget: Identifiable, Equatable {

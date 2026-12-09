@@ -63,17 +63,18 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: eu.threedns.meshup.ios
             CFBundleURLSchemes: [meshup]
-        NSCameraUsageDescription: MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen und Videonotizen aufzunehmen.
-        NSMicrophoneUsageDescription: MeshUp braucht das Mikrofon für Sprachnachrichten und Videonotizen.
-        NSLocationWhenInUseUsageDescription: MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft.
+        NSCameraUsageDescription: MeshUp braucht die Kamera, um den QR-Code eines Kontakts zu scannen, für Videoanrufe und Videonotizen.
+        NSMicrophoneUsageDescription: MeshUp braucht das Mikrofon für Anrufe, Funksprüche, Sprachnachrichten und Videonotizen.
+        NSLocationWhenInUseUsageDescription: MeshUp sendet deinen Standort nur, wenn du ihn in einem Chat teilst – beim Live-Standort, bis du es beendest oder die Zeit abläuft – und bei einem Notruf, bis du ihn beendest.
         NSPhotoLibraryAddUsageDescription: MeshUp speichert Fotos und Videos aus Chats und Status in deiner Mediathek, wenn du es möchtest.
         NSContactsUsageDescription: MeshUp legt geteilte Kontakte in deinen Kontakten an und findet auf Wunsch Kontakte, die MeshUp nutzen – dafür verlassen nur Prüfsummen von Nummern und Adressen das Gerät.
         NSCalendarsWriteOnlyAccessUsageDescription: MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.
         NSLocalNetworkUsageDescription: MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.
         NSBonjourServices: [_meshup._tcp]
         NSFaceIDUsageDescription: MeshUp entsperrt sich und gesperrte Chats mit Face ID.
-        # audio: Sprachnachrichten spielen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund.
-        UIBackgroundModes: [fetch, remote-notification, audio, location]
+        # audio: Sprachnachrichten und Anrufe laufen bei gesperrtem Bildschirm weiter; location: eigener Live-Standort im Hintergrund;
+        # voip: VoIP-Push (PushKit) des eigenen Mesh-Nodes weckt die App für einen Anruf (Calls/CallController.swift).
+        UIBackgroundModes: [fetch, remote-notification, audio, location, voip]
         BGTaskSchedulerPermittedIdentifiers: [eu.threedns.meshup.ios.refresh]
         MeshUpKeychainGroup: $(AppIdentifierPrefix)eu.threedns.meshup.ios.shared
         ITSAppUsesNonExemptEncryption: false
