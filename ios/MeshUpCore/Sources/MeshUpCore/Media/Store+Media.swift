@@ -109,10 +109,13 @@ extension Store {
         // Für alle gelöschte Nachrichten behalten ihre Zeile, aber nicht ihre Medien.
         try? db.execute("DELETE FROM attachments WHERE EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id AND m.deleted = 1)")
         try? db.execute("UPDATE messages SET media = NULL WHERE deleted = 1 AND media IS NOT NULL")
+        // Kopien mit demselben Manifest in anderen Chats (Weiterleiten, Teilen an mehrere Chats: sendFileCopy) halten die Datei
+        // ebenfalls – geprüft nur für die wenigen Kandidaten, deren eigener Chat sie nicht mehr nennt.
         let rows = (try? db.query("""
             SELECT file_id FROM files f WHERE NOT EXISTS (
               SELECT 1 FROM messages m WHERE m.chat = f.chat AND m.media IS NOT NULL AND
                 (json_extract(m.media, '$.file.fileId') = f.file_id OR json_extract(m.media, '$.stickerPack.fileId') = f.file_id))
+            AND NOT EXISTS (SELECT 1 FROM messages m2 WHERE m2.chat != f.chat AND m2.media IS NOT NULL AND instr(m2.media, f.file_id) > 0)
             """)) ?? []
         return rows.compactMap { $0.text("file_id") }
     }

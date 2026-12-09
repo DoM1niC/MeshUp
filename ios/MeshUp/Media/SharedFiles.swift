@@ -1,5 +1,6 @@
 import Foundation
 import MeshUpCore
+import UIKit
 import UniformTypeIdentifiers
 
 /// Dateien und Videos aus dem Teilen-Menü (Erweiterung MeshUpShare): erkennen, in eine eigene Kopie laden, fürs Senden
@@ -44,12 +45,36 @@ enum SharedFiles {
         }
     }
 
-    /// Zum Senden: Videos H.264/MP4 in Standardqualität (geht das nicht, unverändert), sonst wie „Dokument“ in der App.
-    static func prepare(_ url: URL) async -> FileDraft? {
-        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true,
-           let draft = try? await VideoEncoder.prepare(url, level: .medium) {
+    /// Zum Senden: Videos H.264/MP4 in der gewählten Qualität ([level], „Original“ unverändert; geht das Umwandeln nicht, ebenfalls
+    /// unverändert), sonst wie „Dokument“ in der App. [caption] = Bildunterschrift.
+    static func prepare(_ url: URL, level: PhotoQuality.Level = .medium, caption: String = "") async -> FileDraft? {
+        if isMovie(url), let draft = try? await VideoEncoder.prepare(url, level: level, caption: caption) {
             return draft
         }
-        return await DocumentFiles.prepare(url)
+        var draft = await DocumentFiles.prepare(url)
+        draft?.caption = caption
+        return draft
+    }
+
+    /// Foto in Originalqualität als Datei (PickedMedia.prepare mit ORIGINAL): unverändert, mit Vorschaubild und Maßen.
+    static func originalPhoto(_ data: Data, type: UTType, caption: String) -> FileDraft? {
+        let ext = type.preferredFilenameExtension ?? "jpg"
+        let name = "IMG_\(Date().formatted(.iso8601.year().month().day().dateSeparator(.omitted)))_\(UUID().uuidString.prefix(6)).\(ext)"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(UUID().uuidString)", isDirectory: true)
+        let url = dir.appendingPathComponent(name)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: url)
+        } catch {
+            return nil
+        }
+        let image = UIImage(data: data)
+        return FileDraft(url: url, name: name, mime: type.preferredMIMEType ?? "image/jpeg", caption: caption,
+                         thumbnail: image.flatMap { PhotoQuality.thumbnail($0) },
+                         width: image.map { Int($0.size.width * $0.scale) } ?? 0, height: image.map { Int($0.size.height * $0.scale) } ?? 0)
+    }
+
+    static func isMovie(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
     }
 }

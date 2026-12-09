@@ -1,5 +1,6 @@
 import MeshUpCore
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// Ein Chat (widget/ChatWidget.kt): großes rundes Profilbild mit dem Ungelesen-Zähler, darunter der Name. Ohne gewählten Chat –
@@ -64,7 +65,10 @@ struct ChatWidgetView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            if let chat {
+            if let chat, let name = chat.avatar, let url = WidgetSnapshot.avatarURL(name), let image = UIImage(contentsOfFile: url.path) {
+                // Profilbild wie auf dem Startbildschirm (das System färbt es auf dem Sperrbildschirm ein).
+                Image(uiImage: image).resizable().scaledToFill().clipShape(Circle())
+            } else if let chat {
                 Text(WidgetText.initials(chat.title)).font(.title3.weight(.semibold))
             } else {
                 Image(systemName: "bubble.left.and.bubble.right.fill").font(.title3)

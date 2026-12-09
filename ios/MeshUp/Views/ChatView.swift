@@ -729,34 +729,10 @@ struct ScheduleSheet: View {
 
 /// Weiterleiten an einen oder mehrere Chats.
 struct ForwardSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let message: ChatMessage
-    @State private var selected = Set<String>()
 
-    var body: some View {
-        NavigationStack {
-            List(model.chats, selection: $selected) { chat in
-                Text(chat.contact.displayName).tag(chat.contact.key)
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle("Weiterleiten")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Senden") {
-                        let targets = Array(selected)
-                        Task {
-                            await model.forwardWithMedia(message, to: targets)
-                            dismiss()
-                        }
-                    }
-                    .disabled(selected.isEmpty)
-                }
-            }
-        }
-    }
+    /// Abschnitte, Bilder und Suche wie beim Teilen (Intents/ChatTargetViews.swift).
+    var body: some View { ForwardTargetsSheet(message: message) }
 }
 
 /// Haken wie in der App: Uhr = wartet, ✓ = übergeben bzw. im Postfach, ✓✓ = zugestellt, blau = gelesen, ! = abgelaufen.

@@ -24,6 +24,8 @@ final class NetRuntime {
     var statusDeletes = [String: String]()
     /// Eigene Status, die das Netz nicht annahm bzw. nicht löschte – bis die Oberfläche sie zeigt.
     var statusProblems = [NetStatusProblem]()
+    /// Kontakte, deren Info („ghost_info“) für ein fehlendes Profilbild erfragt wurde – wann (Share/ChatTargets.swift).
+    var infoAsked = [String: Date]()
 }
 
 /// Laufende Anmeldung bei einer Bridge (LoginView der App): Netz, Weg, Vorgang, aktueller Schritt, Fehler (Code).

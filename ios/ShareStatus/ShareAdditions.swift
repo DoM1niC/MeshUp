@@ -24,20 +24,25 @@ enum StatusPosting {
         others == 0 && (photos > 0 || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
-    /// Postet und liefert, wie viele Status es geworden sind.
+    /// Postet und liefert, wie viele Status es geworden sind. Fotos: je eines ein Status (nacheinander, wie im Status-Editor der
+    /// App) mit seiner Bildunterschrift aus [captions]; fehlt sie, trägt das erste Foto [text].
     @discardableResult
-    static func post(text: String, photos: [Data], background: Int = StoryRules.backgrounds[0], with m: Messenger) async -> Int {
+    static func post(text: String, photos: [Data], captions: [String] = [], background: Int = StoryRules.backgrounds[0],
+                     with m: Messenger) async -> Int {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let link = text.isEmpty ? nil : await LinkPreviews.fetch(for: text)
         if photos.isEmpty {
             guard !text.isEmpty else { return 0 }
+            let link = await LinkPreviews.fetch(for: text)
             return (try? await m.postStory(.text(text, background: background, link: link))) != nil ? 1 : 0
         }
         var posted = 0
         for (i, data) in photos.prefix(ShareAdditions.maxItems).enumerated() {
             guard let photo = await Task.detached(operation: { StatusPosting.encode(data) }).value else { continue }
-            let caption = i == 0 && !text.isEmpty ? text : nil
-            if (try? await m.postStory(.photo(photo.jpeg, width: photo.width, height: photo.height, caption: caption, link: i == 0 ? link : nil))) != nil {
+            let own = i < captions.count ? captions[i].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            let caption = !own.isEmpty ? own : (i == 0 && !text.isEmpty ? text : nil)
+            var link: LinkPreview?
+            if let caption { link = await LinkPreviews.fetch(for: caption) }
+            if (try? await m.postStory(.photo(photo.jpeg, width: photo.width, height: photo.height, caption: caption, link: link))) != nil {
                 posted += 1
             }
         }

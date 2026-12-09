@@ -18,12 +18,16 @@ enum WidgetNudge {
         guard !incoming.isEmpty, var snapshot = WidgetSnapshot.load() else { return }
         let summaries = await messenger.chats()
         let byId = Dictionary(summaries.map { ($0.contact.key, $0) }, uniquingKeysWith: { a, _ in a })
+        // Wie Integrations.eligible: keine blockierten, gesperrten, verlassenen Chats (auch im Netz).
+        let locked = await messenger.lockedChats()
+        let inactiveNet = await messenger.inactiveNetChats()
+        let eligible = { (s: ChatSummary) in ChatTargets.eligible(s, locked: locked, inactiveNet: inactiveNet) }
         var changed = false
         // Die neueste Nachricht je Chat zählt.
         var newest = [String: Incoming]()
         for item in incoming { newest[item.chat] = item }
         for (id, item) in newest {
-            guard let summary = byId[id], !summary.contact.blocked, summary.group?.active ?? true else { continue }
+            guard let summary = byId[id], eligible(summary) else { continue }
             let index = snapshot.chats.firstIndex { $0.id == id }
             var chat = index.map { snapshot.chats[$0] }
                 ?? WidgetSnapshot.Chat(id: id, title: item.title, group: summary.group != nil, pinned: summary.settings.pinned)
@@ -40,7 +44,7 @@ enum WidgetNudge {
             if a.element.time != b.element.time { return a.element.time > b.element.time }
             return a.offset < b.offset
         }.map(\.element).prefix(WidgetSnapshot.maxChats).map { $0 }
-        snapshot.unreadChats = summaries.filter { $0.unread > 0 && !$0.contact.blocked && ($0.group?.active ?? true) }.count
+        snapshot.unreadChats = summaries.filter { $0.unread > 0 && eligible($0) }.count
         snapshot.writtenAt = Store.now()
         guard (try? snapshot.save()) != nil else { return }
         WidgetCenter.shared.reloadAllTimelines()
