@@ -241,6 +241,8 @@ final class AppModel {
 
     /// Lokale Benachrichtigung für eine neue Nachricht (Chat nicht offen oder App im Hintergrund), mit „Antworten“.
     private func notify(chat: String, messageId: String, sender: String, preview: String) async {
+        // Hinweise aus Feed und Communitys (Social/SocialNotifications.swift).
+        if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview) }
         let active = UIApplication.shared.applicationState == .active
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let content = UNMutableNotificationContent()

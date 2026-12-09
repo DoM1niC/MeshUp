@@ -49,6 +49,7 @@ final class CommunityModel {
         for i in invites { if let a = i.announcement { ids.insert(a) } }
         groupIds = ids
         revision += 1
+        await SocialNotifications.removeStaleInvites(open: Set(invites.filter { $0.state == .open }.map(\.id)))
     }
 
     /// Link aus onOpenURL: zum Reiter wechseln und dort bestätigen lassen.

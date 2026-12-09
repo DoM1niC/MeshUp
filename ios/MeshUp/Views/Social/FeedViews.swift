@@ -4,24 +4,20 @@ import SwiftUI
 /// Reiter „Aktuelles“ wie in der App (HomeScreen, UPDATES): oben die Wahl zwischen Status und Feed („Feed (n)“ mit neuen
 /// Beiträgen), darunter die jeweilige Liste.
 struct UpdatesView: View {
-    enum Section: Hashable {
-        case status, feed
-    }
-
-    @State private var section: Section = .status
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
+        @Bindable var feed = feed
         VStack(spacing: 0) {
-            Picker("Aktuelles", selection: $section) {
-                Text("Status").tag(Section.status)
-                Text(feed.newCount > 0 ? "Feed (\(feed.newCount))" : "Feed").tag(Section.feed)
+            Picker("Aktuelles", selection: $feed.section) {
+                Text("Status").tag(UpdatesSection.status)
+                Text(feed.newCount > 0 ? "Feed (\(feed.newCount))" : "Feed").tag(UpdatesSection.feed)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.vertical, 6)
             .accessibilityIdentifier("updates.section")
-            switch section {
+            switch feed.section {
             case .status: StatusListView()
             case .feed: FeedView()
             }
@@ -76,6 +72,11 @@ struct FeedView: View {
                         .accessibilityLabel("Personen")
                         .badge(feed.requests.count)
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { feed.path.append(.settings) } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Feed-Einstellungen")
+                        .accessibilityIdentifier("feed.settings")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { composing = true } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("Neuer Beitrag")
@@ -89,6 +90,7 @@ struct FeedView: View {
                 case .person(let key): FeedProfileView(key: key)
                 case .people: FeedPeopleView()
                 case .tag(let tag): FeedTagView(tag: tag)
+                case .settings: FeedSettingsView()
                 }
             }
             .sheet(isPresented: $composing) { FeedComposerView() }

@@ -13,12 +13,16 @@ final class FeedModel {
     private(set) var items: [FeedItem] = []
     private(set) var people: [FeedPerson] = []
     private(set) var policy: FeedFollowPolicy = .everyone
+    /// Welche Hinweise als Benachrichtigung kommen (Feed-Einstellungen).
+    private(set) var notify = FeedNotifySettings()
     private(set) var newCount = 0
     private(set) var tags: [String] = []
     /// Anzeigenamen der Leute im Feed (Kontakt bzw. mitgeschickter Name).
     private(set) var names: [String: String] = [:]
     /// Navigation im Reiter (Beitrag, Profil, Personen, Hashtag).
     var path: [FeedRoute] = []
+    /// Status oder Feed oben im Reiter „Aktuelles“ (eine Benachrichtigung wählt den Feed).
+    var section: UpdatesSection = .status
     /// Zählt jedes Nachladen – offene Detailansichten laden daran neu (Kommentare, Profil).
     private(set) var revision = 0
 
@@ -41,6 +45,7 @@ final class FeedModel {
         for p in people { named[p.key] = await m.feedName(p.key) }
         names = named
         policy = await m.feedFollowPolicy
+        notify = await m.feedNotifySettings
         newCount = await m.newFeedCount()
         tags = await m.feedTopTags()
         revision += 1
@@ -66,6 +71,7 @@ final class FeedModel {
     func answer(_ key: String, accept: Bool) async { await messenger?.answerFollowRequest(key, accept: accept) }
     func setMuted(_ key: String, _ muted: Bool) async { await messenger?.setFeedMuted(key, muted) }
     func setPolicy(_ policy: FeedFollowPolicy) async { await messenger?.setFeedFollowPolicy(policy) }
+    func setNotify(_ notify: FeedNotifySettings) async { await messenger?.setFeedNotifySettings(notify) }
 
     /// Gespeicherte Kontakte, denen ich noch nicht folge – zum Folgen aus der Leute-Liste.
     func unfollowedContacts() async -> [Contact] {
@@ -139,12 +145,18 @@ final class FeedModel {
     func endPoll(_ item: FeedItem) async { await messenger?.endFeedPoll(item.postId) }
 }
 
+/// Wahl oben im Reiter „Aktuelles“.
+enum UpdatesSection: Hashable {
+    case status, feed
+}
+
 /// Ziele der Navigation im Feed.
 enum FeedRoute: Hashable {
     case post(FeedRef)
     case person(String)
     case people
     case tag(String)
+    case settings
 }
 
 /// Fotos für Feed-Beiträge: wie im Chat (PhotoEncoder), dann so lange kleiner, bis es in den Anteil des Beitrags passt

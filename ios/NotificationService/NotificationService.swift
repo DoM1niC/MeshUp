@@ -47,7 +47,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             let extra = UNMutableNotificationContent()
             extra.sound = .default
             NotificationFetch.fill(extra, with: more)
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(more.chat)-\(more.messageId)",
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: SocialNotice(messageId: more.messageId)?.notificationId ?? "\(more.chat)-\(more.messageId)",
                                                                          content: CommunicationNotifications.decorate(extra, more.person), trigger: nil))
         }
         // Als Mitteilung einer Unterhaltung: Profilbild des Absenders bzw. der Gruppe (Intents/CommunicationNotifications.swift).
@@ -80,7 +80,9 @@ enum NotificationFetch {
             var items = [Item]()
             for await event in messenger.events {
                 if case .incoming(let chat, let messageId, let sender, let preview) = event {
-                    let person = CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
+                    // Hinweise aus Feed und Communitys kommen ohne Person (kein Gespräch).
+                    let person = SocialNotice(messageId: messageId) != nil ? nil
+                        : CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
                     items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person))
                 }
             }
@@ -101,6 +103,15 @@ enum NotificationFetch {
     }
 
     static func fill(_ content: UNMutableNotificationContent, with item: Item) {
+        // Feed und Community-Einladungen: Titel und Text fertig vom Kern, Knöpfe und Antippen wie in der App (SocialNotifications).
+        if let notice = SocialNotice(messageId: item.messageId) {
+            content.title = item.sender
+            content.body = item.preview
+            content.threadIdentifier = notice.chat
+            content.categoryIdentifier = notice.category ?? ""
+            content.userInfo = [SocialNotice.userInfoKey: notice.messageId]
+            return
+        }
         content.title = item.sender
         content.body = item.preview.isEmpty ? String(localized: "Neue Nachricht") : item.preview
         content.threadIdentifier = item.chat

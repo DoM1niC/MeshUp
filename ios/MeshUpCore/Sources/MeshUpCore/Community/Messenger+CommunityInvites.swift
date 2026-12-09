@@ -120,9 +120,10 @@ extension Messenger {
             state.avatarHash.flatMap { bytes.count <= Messenger.groupImageMax && Messenger.imageHash(bytes) == $0 ? bytes : nil }
         }
         for old in store.communityInvites(of: inv.communityId, outgoing: false) { store.deleteCommunityInvite(old.id) }
+        let name = CommunityRules.cleanName(state.name) ?? String(localized: "Community")
         store.saveCommunityInvite(CommunityInviteInfo(
             id: inv.id, communityId: inv.communityId, outgoing: false, peerKey: sender, peerName: contact.displayName,
-            name: CommunityRules.cleanName(state.name) ?? String(localized: "Community"), description: CommunityRules.cleanDescription(state.description),
+            name: name, description: CommunityRules.cleanDescription(state.description),
             members: min(max(inv.members, 0), 100_000), announcement: inv.announcement, secret: inv.secret?.hex, sentAt: now,
             until: CommunityInviteRules.localUntil(until: inv.until, sentAt: m.sentAt, now: now), updatedAt: now), avatar: avatar)
         // Höchstens maxIncoming offene eingehende; abgelaufene weg.
@@ -131,6 +132,12 @@ extension Messenger {
             store.deleteCommunityInvite(row.id)
         }
         log.info("Einladung \(String(inv.id.prefix(8)), privacy: .public) zu Community \(String(inv.communityId.prefix(8)), privacy: .public)")
+        // Benachrichtigung „Einladung zu …“ mit „Ablehnen“/„Annehmen“ (Notifier.notifyCommunityInvite der App).
+        if store.communityInvite(inv.id) != nil {
+            let notice = SocialNotice(kind: .invite, actor: sender, inviteId: inv.id)
+            emit(.incoming(chat: notice.chat, messageId: notice.messageId, sender: String(localized: "Einladung zu \(name)"),
+                           preview: String(localized: "\(contact.displayName) lädt dich ein")))
+        }
         emit(.changed(chat: Messenger.communityEventChat))
     }
 

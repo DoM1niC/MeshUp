@@ -4,9 +4,11 @@ import Foundation
 /// Folgen und Folge-Anfragen, Beiträge mit Fotos, Linkvorschau und Umfrage, Kommentare (auch weitergereicht), Reaktionen,
 /// Stimmen, Teilen, Bearbeiten und Löschen; der Verfasser zählt und verteilt den Stand gebündelt.
 ///
+/// Hinweise an den Nutzer (Follower, Kommentare, Antworten, Reaktionen, Erwähnungen) kommen als Benachrichtigung
+/// (Feeds/SocialNotice.swift).
+///
 /// Annahmen gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen), keine Videos und Fotos in
-/// hoher Qualität vom eigenen Gerät (empfangene zeigen Vorschaubild bzw. Vorschau), keine geplanten Beiträge, keine
-/// Benachrichtigungen zu Feed-Hinweisen.
+/// hoher Qualität vom eigenen Gerät (empfangene zeigen Vorschaubild bzw. Vorschau), keine geplanten Beiträge.
 extension Messenger {
     /// Kennung der Änderungs-Ereignisse des Feeds (MessengerEvent.changed) – kein Chat.
     public static let feedEventChat = "~feed"
@@ -51,17 +53,23 @@ extension Messenger {
         case .drop:
             return
         case .followed:
-            _ = storeFeedPost(author: sender, authorName: nil, p, via: nil, now: now)
+            if let row = storeFeedPost(author: sender, authorName: nil, p, via: nil, now: now) { feedNoticesForFollowed(sender, row) }
         case .relayed:
             guard let author = p.author, !isBlocked(author.key) else { return }
             let name = ProfileRules.prefixUTF16(author.name, FeedRules.maxName).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            if storeFeedPost(author: author.key, authorName: name, p, via: sender, now: now) != nil {
+            if let row = storeFeedPost(author: author.key, authorName: name, p, via: sender, now: now) {
                 learnFeedAuthor(author.key, name: name, avatar: author.avatar)
+                feedAnswered(row)
             }
         case .commentOnMine:
             guard let reply = p.reply, store.feedRow(myKey, reply.id) != nil,
                   let stored = storeFeedPost(author: sender, authorName: nil, p, via: nil, now: now) else { return }
             recountFeed(reply.id)
+            if stored.post.quote?.author == myKey {
+                feedAnswered(stored)
+            } else {
+                feedNotice(.comment, actor: sender, postAuthor: myKey, postId: reply.id, text: stored.text, itemId: stored.id)
+            }
             // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen.
             if stored.signed { await relayComment(sender, p) }
         }
@@ -134,6 +142,7 @@ extension Messenger {
         if let old = store.feedLike(id, sender), !FeedRules.newer(at, than: old.at) { return }
         store.saveFeedLike(id, sender, liked: liked, at: at, emoji: FeedRules.reaction(emoji))
         recountFeed(id)
+        if liked { feedNotice(.reaction, actor: sender, postAuthor: myKey, postId: id, text: FeedRules.reaction(emoji)) }
     }
 
     private func receiveFeedStats(_ sender: String, _ s: FeedStats) {
@@ -227,6 +236,7 @@ extension Messenger {
             guard !old.follower, FeedRules.newer(at, than: max(old.followerAt, old.requestAt)) else { return }
             old.requestAt = at
             store.saveFeedPerson(old)
+            feedNotice(.request, actor: sender)
             return
         }
         guard FeedRules.newer(at, than: old.followerAt) else { return }
@@ -234,7 +244,10 @@ extension Messenger {
         old.followerAt = at
         old.requestAt = 0
         store.saveFeedPerson(old)
-        if follow { await welcome(sender, at: at, approved: false) }
+        guard follow else { return }
+        // Kontakte folgen einander von selbst – das ist keine Neuigkeit. Bescheid gibt es nur, wenn ein Fremder folgt.
+        if contact?.saved != true { feedNotice(.follow, actor: sender) }
+        await welcome(sender, at: at, approved: false)
     }
 
     /// Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern (älteste zuerst).
@@ -255,6 +268,8 @@ extension Messenger {
         guard var old = store.feedPerson(sender), old.following == .requested, at >= old.followingAt else { return }
         old.following = .following
         store.saveFeedPerson(old)
+        // Von Hand bestätigt: Bescheid sagen – nur bei Fremden; mit Kontakten ist man ohnehin im Gespräch.
+        if approved && store.contact(sender)?.saved != true { feedNotice(.accepted, actor: sender) }
     }
 
     // ---------------------------------------------------------------- Folgen
