@@ -18,7 +18,7 @@ final class StatusModel {
     var tab: AppTab = .chats
 
     enum AppTab: Hashable {
-        case chats, status, communities, calls
+        case chats, status, communities, calls, nearby
     }
 
     struct ViewerTarget: Identifiable, Equatable {
@@ -88,19 +88,22 @@ final class StatusModel {
         await messenger?.storyImage(id).flatMap { UIImage(data: $0) }
     }
 
-    func postText(_ text: String, background: Int, font: Int, textScale: Float) async throws {
+    func postText(_ text: String, background: Int, font: Int, textScale: Float, alsoNet: Bool = false) async throws {
         guard let m = messenger else { return }
         let link = await LinkPreviews.fetch(for: text)
-        try await m.postStory(.text(text, background: background, font: font, textScale: textScale, link: link))
+        let id = try await m.postStory(.text(text, background: background, font: font, textScale: textScale, link: link))
+        // „Auch als WhatsApp-Status“ (Networks/): danach, ohne darauf zu warten.
+        if alsoNet { Task { await NetworksModel.shared.postStory(id) } }
         await refresh()
     }
 
     /// Foto wie MediaFiles.encodeStory: auf Weiß, längste Seite 1600 px, JPEG ab Qualität 85, bis höchstens 350 KiB.
-    func postPhoto(_ data: Data, caption: String) async throws {
+    func postPhoto(_ data: Data, caption: String, alsoNet: Bool = false) async throws {
         guard let m = messenger, let encoded = await Task.detached(operation: { StoryPhoto.encode(data) }).value else { return }
         let text = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         let link = text.isEmpty ? nil : await LinkPreviews.fetch(for: text)
-        try await m.postStory(.photo(encoded.jpeg, width: encoded.width, height: encoded.height, caption: text.isEmpty ? nil : text, link: link))
+        let id = try await m.postStory(.photo(encoded.jpeg, width: encoded.width, height: encoded.height, caption: text.isEmpty ? nil : text, link: link))
+        if alsoNet { Task { await NetworksModel.shared.postStory(id) } }
         await refresh()
     }
 

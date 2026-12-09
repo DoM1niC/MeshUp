@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ hat dich in einem Status erwähnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ mentioned you in a status"
+          }
+        }
+      }
+    },
     "%@ hat dich zur Gruppe „%@“ hinzugefügt" : {
       "localizations" : {
         "de" : {
@@ -159,6 +169,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New message"
+          }
+        }
+      }
+    },
+    "Tippe, um den Status anzusehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to view the status"
           }
         }
       }

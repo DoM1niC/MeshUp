@@ -10,13 +10,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated static let refreshTask = "eu.threedns.meshup.ios.refresh"
     nonisolated static let messageCategory = "message"
     nonisolated static let replyAction = "reply"
+    /// „Als gelesen markieren“ (notif_action_mark_read): ohne die App zu öffnen.
+    nonisolated static let markReadAction = "markRead"
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let reply = UNTextInputNotificationAction(identifier: AppDelegate.replyAction, title: String(localized: "Antworten"), options: [],
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
-        center.setNotificationCategories(Set([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply], intentIdentifiers: [], options: [])]
+        let markRead = UNNotificationAction(identifier: AppDelegate.markReadAction, title: String(localized: "Als gelesen markieren"), options: [])
+        center.setNotificationCategories(Set([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply, markRead], intentIdentifiers: [], options: [])]
                                              + CallController.missedCallCategories() + [SosController.alarmNotificationCategory()]))
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
         CallController.shared.registerPushKit()
@@ -33,7 +36,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// Szene mit Delegat für die Schnellaktion „Notruf“ am App-Symbol (Calls/SosQuickAction.swift).
+    /// Szene mit Delegat für die Kurzbefehle am App-Symbol – „Notruf“ und die letzten Chats (Intents/QuickActions.swift).
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
@@ -79,9 +82,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Empfangener Notruf: „Gesehen“ bzw. „Ich komme“ (Calls/SosController).
         let sos = response.notification.request.content.userInfo["sos"] as? String
         let sosReply = SosController.reply(forAction: response.actionIdentifier)
+        let markRead = response.actionIdentifier == AppDelegate.markReadAction
         Task { @MainActor in
             if let chat, let reply {
                 await AppModel.shared.reply(reply, to: chat)
+            } else if let chat, markRead {
+                await AppModel.shared.markReadFromNotification(chat)
             } else if let sos, let sosReply {
                 await AppModel.shared.fetchNow()
                 await SosController.shared.respond(sos, kind: sosReply)

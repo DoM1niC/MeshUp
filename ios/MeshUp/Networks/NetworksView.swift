@@ -48,6 +48,7 @@ struct NetworksView: View {
             ForEach(nets.bridges) { b in
                 BridgeSection(bridge: b, login: $login, unpairing: $unpairing)
             }
+            NetStatusDefaultSection()
             pairSection
         }
         .navigationTitle("Verbundene Netze")

@@ -14,6 +14,18 @@ final class NetRuntime {
     var watchTask: Task<Void, Never>?
     var watched: String?
     var typingUntil = [String: Date]()
+    /// Medien, die die Bridge nicht holen konnte (Datei-ID → Fehler; NetResult „file:<id>“).
+    var mediaProblems = [String: NetError]()
+    /// Man selbst je Bridge (eigenes Konto, weitere eigene Nummern) – kurz zwischengespeichert.
+    var ownKeys = [String: (at: Date, keys: Set<String>)]()
+    /// Kontaktlisten der Netze (Bridge|Netz → Liste, Zeit), zehn Minuten frisch (NetContactBook).
+    var contactBooks = [String: (at: Date, people: [NetPerson])]()
+    /// Laufende Löschungen eigener Status im Netz (txn → Netz), für den Hinweis bei Ablehnung.
+    var statusDeletes = [String: String]()
+    /// Eigene Status, die das Netz nicht annahm bzw. nicht löschte – bis die Oberfläche sie zeigt.
+    var statusProblems = [NetStatusProblem]()
+    /// Kontakte, deren Info („ghost_info“) für ein fehlendes Profilbild erfragt wurde – wann (Share/ChatTargets.swift).
+    var infoAsked = [String: Date]()
 }
 
 /// Laufende Anmeldung bei einer Bridge (LoginView der App): Netz, Weg, Vorgang, aktueller Schritt, Fehler (Code).
@@ -173,6 +185,7 @@ extension Messenger {
         }
         store.deleteNetLogins(key)
         store.deleteNetGhosts(key)
+        forgetNetStories(bridge: key)
         store.deleteNetBridge(key)
         net.logins[key] = nil
         net.sync[key] = nil
@@ -374,6 +387,10 @@ extension Messenger {
             resolveNetCommand(r.id, r)
             return
         }
+        if r.id.hasPrefix(Messenger.netFileResult) {
+            onNetFileResult(String(r.id.dropFirst(Messenger.netFileResult.count)), r)
+            return
+        }
         switch r.id {
         case Messenger.netPairId:
             guard !r.ok, var n = store.netBridge(b.key) else { return }
@@ -454,6 +471,7 @@ extension Messenger {
             store.insertNetGhostIfMissing(NetGhostInfo(id: NetIds.ghost(b.key, c.network, m.id), bridge: b.key, network: c.network, remoteId: m.id, name: name))
         }
         if info != existing { store.upsertNetChat(info) }
+        if !dm && info.kind != NetStoryRules.kindStatus && info.kind != NetCommunityRules.kindSpace { updateNetMemberJoins(info) }
         // Was nur das eigene Konto einstellt, kommt aus dem Netz (immer der ganze Stand).
         let local = c.userLocal
         let muteUntil: Int64 = local.map { $0.mutedUntil == -1 ? Int64.max / 2 : ($0.mutedUntil > now ? $0.mutedUntil : 0) } ?? 0
@@ -539,9 +557,18 @@ extension Messenger {
 
     private func onNetEvent(_ b: NetBridge, _ e: NetEvent, backfill: Bool) async {
         let chat = netChatFor(b, e)
-        // Der Status-Chat (Status aus dem Netz) und Space-Hüllen zeigt der iOS-Client nicht.
-        guard !chat.hidden else { return }
         let sender = netSender(b, e, network: chat.network)
+        let decoded = e.inner.flatMap { try? Payload.decode($0) }
+        // Status-Chat: Status der Kontakte im Netz (bzw. eigene, im Netz gepostete) – Messenger+NetStories.
+        var isStory = false
+        if case .status(.story)? = decoded { isStory = true }
+        if chat.kind == NetStoryRules.kindStatus || isStory {
+            await onNetStatusEvent(b, chat, e, decoded, sender: sender)
+            if e.fromMe, let txn = e.txn { finishNetOp(txn, ok: true, error: nil) }
+            return
+        }
+        // Space-Hüllen haben keinen Verlauf.
+        guard !chat.hidden else { return }
         let quiet = backfill || e.silent
         defer { if e.fromMe, let txn = e.txn { finishNetOp(txn, ok: true, error: nil) } }
         if let call = e.call {
@@ -555,7 +582,7 @@ extension Messenger {
             }
             return
         }
-        guard let inner = try? Payload.decode(innerData) else { return }
+        guard let inner = decoded else { return }
         switch inner {
         case .message(let m):
             await onNetMessage(b, chat, e, m, innerData: innerData, sender: sender, quiet: quiet, backfill: backfill)
@@ -607,17 +634,21 @@ extension Messenger {
         let outgoing = sender == myKey
         var m = raw
         m.id = e.eventId
-        // Datei-Angebote ohne Prüfsummen holt nur die App mit der eigenen Bridge – hier bleibt ein Hinweis mit dem Namen.
+        // Datei-Angebote des Gateways kommen oft ohne Prüfsummen (die Bridge holt das Medium erst auf Abruf): Blöcke werden dann
+        // über den AEAD-Tag geprüft. Nur ein kaputtes Angebot bleibt ein Hinweis mit dem Namen.
         var fileHint: String?
         if let offer = m.file {
             let count = offer.chunkSize > 0 ? Int((offer.size + Int64(offer.chunkSize) - 1) / Int64(offer.chunkSize)) : 0
-            if offer.hashes.count != count * 32 || count == 0 {
+            if count == 0 || (!offer.hashes.isEmpty && offer.hashes.count != count * 32) {
                 fileHint = "📎 " + offer.name
                 m.file = nil
             }
         }
         let invite = NetGroupInvite.from(inner: innerData)
-        guard let incoming = await incomingMedia(chat.id, m, now: now) else { return }
+        // Der Verlauf lädt nie von selbst.
+        guard let incoming = await incomingMedia(chat.id, m, now: now, verifyByKey: true, autoDownload: !backfill && !(e.fromMe && m.viewOnce != nil)) else {
+            return
+        }
         var text = incoming.text ?? m.text ?? ""
         if let fileHint { text = [text, fileHint].filter { !$0.isEmpty }.joined(separator: "\n") }
         if let invite, text.isEmpty { text = invite.name ?? invite.jid }
@@ -662,6 +693,10 @@ extension Messenger {
 
     private func onNetReceipt(_ b: NetBridge, _ r: NetReceipt) {
         let chatId = NetIds.chat(b.key, r.chatId)
+        if store.netChat(chatId)?.kind == NetStoryRules.kindStatus {
+            onNetStatusReceipt(b, chatId, r)
+            return
+        }
         guard let chat = store.netChat(chatId), !chat.hidden, let mid = store.netMessageId(chat: chatId, eventOrTxn: r.upTo),
               let m = store.message(mid, chat: chatId) else { return }
         if r.played || r.opened, !r.delivered { return }
@@ -669,15 +704,25 @@ extension Messenger {
             store.markNetRead(chat: chatId, upTo: m.receivedAt)
         } else if r.delivered {
             store.raiseStatus(chat: chatId, ids: [mid], to: .delivered)
-        } else if chat.isDirect {
-            // Einzelchat: gelesen bis hier (Gruppen: erst, wenn alle gelesen haben – das zählt der iOS-Client noch nicht).
-            _ = store.markReadByPeer(chat: chatId, ids: [mid])
+        } else if acceptsReceipts {
+            // Wie bei MeshUp: Wer selbst keine Lesebestätigungen sendet, sieht auch keine. Einzelchat: blau, sobald das Gegenüber
+            // gelesen hat; Gruppe: erst, wenn alle gelesen haben (Messenger+NetExtras).
+            if chat.isDirect {
+                _ = store.markReadByPeer(chat: chatId, ids: [mid])
+            } else {
+                onNetGroupRead(b, chat, reader: r.reader, message: m, at: r.at)
+            }
         }
         emit(.changed(chat: chatId))
     }
 
     private func onNetAck(_ b: NetBridge, _ a: NetAck) {
         let chatId = NetIds.chat(b.key, a.chatId)
+        // Eigener Status bzw. seine Löschung im Status-Chat (Networks/Messenger+NetExtras).
+        if let txn = a.txn, onNetStatusAck(b, a, txn: txn) {
+            finishNetOp(txn, ok: a.ok, error: a.error)
+            return
+        }
         if let txn = a.txn, var ref = store.netRef(txn: txn) {
             if a.ok {
                 if let ev = a.eventId?.nilIfEmpty { ref.eventId = ev }
@@ -797,9 +842,12 @@ extension Messenger {
         store.updateChatSettings(chat) { $0.draft = "" }
         if let image = draft.image { store.setImage(chat: chat, id: id, data: image, width: draft.imageWidth, height: draft.imageHeight) }
         store.setNetRef(NetMessageRef(chat: chat, id: id, eventId: nil, txn: id))
+        // Antwort auf einen Status aus dem Netz: Zitat des Status hier, im Netz die Antwort auf sein Ereignis.
+        let storyLink = draft.storyId.flatMap { store.netStory($0) }
+        if let storyLink { store.setStoryRef(chat: chat, id: id, storyId: storyLink.storyId, shared: false) }
         emit(.changed(chat: chat))
         var payload = MessagePayload(id: id, sentAt: now, text: draft.image != nil && body.isEmpty ? nil : body,
-                                     replyTo: draft.replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 }, expiresInMs: ttl)
+                                     replyTo: draft.replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 } ?? storyLink?.eventId, expiresInMs: ttl)
         payload.image = draft.image
         payload.imageWidth = draft.imageWidth
         payload.imageHeight = draft.imageHeight
@@ -837,7 +885,7 @@ extension Messenger {
         return id
     }
 
-    private func sendNetPayload(_ b: NetBridge, _ c: NetChatInfo, txn: String, _ inner: Payload, messageId: String?) async throws {
+    func sendNetPayload(_ b: NetBridge, _ c: NetChatInfo, txn: String, _ inner: Payload, messageId: String?) async throws {
         let p = NetPayload.send(NetSend(chatId: c.remoteId, txn: txn, inner: try inner.encode(), login: c.login))
         let id = try seal(.net(p), to: b.key, messageId: messageId)
         await engine.announce([id])
@@ -869,7 +917,8 @@ extension Messenger {
             inner = .vote(pollId: target, choices: choices, at: at)
             kind = "vote"
         default:
-            // Anpinnen, Selbstlöschen, Umfrage beenden: geht nicht über die Bridge.
+            // Anpinnen (die App bietet es in Netz-Chats nicht an, der Bridge-Link kennt es nicht), Selbstlöschen, Umfrage beenden:
+            // geht nicht über die Bridge.
             return
         }
         let txn = UUID().uuidString.lowercased()
@@ -906,7 +955,7 @@ extension Messenger {
     // ---------------------------------------------------------------- Profilbilder aus dem Netz
 
     /// Bild über die Bridge holen (Befehl „avatar“) und unter allen [owners] ablegen (profiles – wie Profilbilder von Kontakten).
-    private func fetchNetAvatar(_ bridge: String, uri: String, owners: [String]) {
+    func fetchNetAvatar(_ bridge: String, uri: String, owners: [String]) {
         guard !net.fetchingAvatars.contains(uri) else { return }
         net.fetchingAvatars.insert(uri)
         Task { [weak self] in

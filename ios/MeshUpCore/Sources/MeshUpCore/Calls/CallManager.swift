@@ -1229,6 +1229,7 @@ enum CallWake {
         req.setValue("3600", forHTTPHeaderField: "TTL")
         req.setValue("high", forHTTPHeaderField: "Urgency")
         req.httpBody = Data("wake".utf8)
-        _ = try? await URLSession.shared.data(for: req)
+        // Mit Proxy darüber, ohne Ausweichen auf direkt (Transport/Proxy.swift).
+        _ = try? await NetProxy.session().data(for: req)
     }
 }

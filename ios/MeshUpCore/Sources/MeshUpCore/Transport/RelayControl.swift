@@ -60,10 +60,11 @@ final class RelayControl: @unchecked Sendable {
         self.info = info
     }
 
-    /// [dial] = Adresse, unter der der Node tatsächlich erreicht wird, wenn sie vom Namen abweicht (siehe nodeAliases).
-    static func connect(node: String, dial: String? = nil, identity: KeyPair) async throws -> RelayControl {
+    /// [dial] = Adresse, unter der der Node tatsächlich erreicht wird, wenn sie vom Namen abweicht (siehe nodeAliases). Mit Proxy
+    /// (Transport/Proxy.swift) geht der Name an den Proxy, nie direkt daran vorbei; [guest] = Gast-Node (Adresse von anderen).
+    static func connect(node: String, dial: String? = nil, identity: KeyPair, guest: Bool = false) async throws -> RelayControl {
         guard let (host, port) = NodeAddress.parse(dial ?? node) else { throw ProtocolError("Ungültige Adresse \(node)") }
-        let stream = try await TCPStream.connect(host: host, port: port)
+        let stream = try await NetProxy.dial(host: host, port: port, guest: guest, own: !guest)
         do {
             return try await withDeadline(seconds: 10, onTimeout: { stream.close() }) {
                 let hs = try HandshakeState(pattern: .xx, initiator: true, prologue: prologue, localStatic: identity)
@@ -91,12 +92,13 @@ final class RelayControl: @unchecked Sendable {
         }
     }
 
-    /// Datenverbindung zum Token: danach ein durchgereichter Tunnel zum anderen Gerät.
-    static func openData(node: String, tokenBase64: String) async throws -> ByteStream {
+    /// Datenverbindung zum Token: danach ein durchgereichter Tunnel zum anderen Gerät. [guest]: dieselbe Adressprüfung wie für die
+    /// Steuerverbindung eines Gast-Nodes – der Name wird neu aufgelöst und könnte inzwischen woandershin zeigen.
+    static func openData(node: String, tokenBase64: String, guest: Bool = false) async throws -> ByteStream {
         guard let (host, port) = NodeAddress.parse(node), let token = Data(base64Encoded: tokenBase64) else {
             throw ProtocolError("Ungültiges Tunnel-Token")
         }
-        let stream = try await TCPStream.connect(host: host, port: port)
+        let stream = try await NetProxy.dial(host: host, port: port, guest: guest)
         stream.send(magicData + token)
         return stream
     }

@@ -138,6 +138,25 @@ extension Store {
             "CREATE INDEX net_messages_event ON net_messages(chat, event_id)",
             "CREATE INDEX net_messages_txn ON net_messages(txn)",
         ]),
+        ("net.2-stories-reads", [
+            // Status aus dem Netz (bzw. eigene, im Netz gepostete): Bridge, Status-Chat und Ereignis-ID zur Status-ID.
+            "CREATE TABLE net_stories(story_id TEXT PRIMARY KEY, bridge TEXT NOT NULL, chat TEXT NOT NULL, event_id TEXT NOT NULL, network TEXT NOT NULL)",
+            "CREATE INDEX net_stories_bridge ON net_stories(bridge)",
+            // Eigene MeshUp-Status, auch ins Netz gesendet (StoryNetLinkEntity): je Status-Chat (eigene Nummer) Kennung der
+            // Sendung und, sobald bestätigt, Ereignis-ID – für Löschen und „gesehen von“.
+            """
+            CREATE TABLE net_story_sends(story_id TEXT NOT NULL, chat TEXT NOT NULL, txn TEXT NOT NULL, event_id TEXT,
+                                         PRIMARY KEY(story_id, chat))
+            """,
+            "CREATE INDEX net_story_sends_txn ON net_story_sends(txn)",
+            // Netz-Gruppen: seit wann ein Mitglied beim „gelesen von allen“ zählt (NetReceipts.joinedAt) …
+            "CREATE TABLE net_members(chat TEXT NOT NULL, member TEXT NOT NULL, joined_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat, member))",
+            // … und bis wohin es gelesen hat (neuester Stand je Mitglied, NetReadMarks).
+            """
+            CREATE TABLE net_read_marks(chat TEXT NOT NULL, member TEXT NOT NULL, up_to INTEGER NOT NULL, message_id TEXT NOT NULL,
+                                        read_at INTEGER NOT NULL, PRIMARY KEY(chat, member))
+            """,
+        ]),
     ]
 
     private static let encoder = JSONEncoder()
@@ -222,6 +241,8 @@ extension Store {
         try? db.transaction {
             try db.execute("DELETE FROM net_chats WHERE id = ?", [.text(id)])
             try db.execute("DELETE FROM net_messages WHERE chat = ?", [.text(id)])
+            try db.execute("DELETE FROM net_members WHERE chat = ?", [.text(id)])
+            try db.execute("DELETE FROM net_read_marks WHERE chat = ?", [.text(id)])
         }
         let ids = messages(chat: id).map(\.id)
         if !ids.isEmpty { removeMessages(chat: id, ids: ids) }

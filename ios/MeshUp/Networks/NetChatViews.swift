@@ -88,6 +88,9 @@ struct NetMessageAddons: View {
             if let invite = nets.openExtras.invites[message.id] {
                 NetInviteCard(message: message, invite: invite)
             }
+            if let fileId = message.media?.file?.fileId, let problem = nets.mediaProblems[fileId] {
+                NetMediaProblemRow(fileId: fileId, problem: problem, outgoing: message.outgoing)
+            }
             if message.outgoing, let error = nets.openExtras.errors[message.id] {
                 Label(String(localized: "Nicht gesendet: \(NetText.errorText(code: error))"), systemImage: "exclamationmark.circle")
                     .font(.caption)
@@ -96,6 +99,38 @@ struct NetMessageAddons: View {
                     .padding(.horizontal, 12)
             }
         }
+    }
+}
+
+/// Medium, das die Bridge nicht holen konnte: Grund und – wenn es nicht mehr auf dem Server ist – „Beim Handy nachfordern“.
+private struct NetMediaProblemRow: View {
+    @State private var nets = NetworksModel.shared
+    let fileId: String
+    let problem: NetError
+    let outgoing: Bool
+    @State private var requesting = false
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: outgoing ? .trailing : .leading, spacing: 4) {
+            Label(failure ?? NetText.mediaError(problem), systemImage: "exclamationmark.icloud")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if problem.code == "media_expired" {
+                Button(requesting ? String(localized: "Wird angefordert …") : String(localized: "Beim Handy nachfordern")) {
+                    requesting = true
+                    Task {
+                        failure = await nets.requestMedia(fileId)
+                        requesting = false
+                    }
+                }
+                .font(.caption.bold())
+                .disabled(requesting)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: outgoing ? .trailing : .leading)
+        .padding(.horizontal, 12)
+        .accessibilityIdentifier("message.netMediaProblem")
     }
 }
 

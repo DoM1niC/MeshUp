@@ -483,6 +483,16 @@
         }
       }
     },
+    "%@ hinzugefügt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added"
+          }
+        }
+      }
+    },
     "%@ ist jetzt Admin der Community" : {
       "localizations" : {
         "en" : {
@@ -499,6 +509,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ is no longer an admin of the community"
+          }
+        }
+      }
+    },
+    "%@ ist nicht per Push weckbar – kommt an, sobald %@ MeshUp öffnet oder ein anderes Gerät sie mitbringt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ist nicht per Push weckbar – kommt an, sobald %2$@ MeshUp öffnet oder ein anderes Gerät sie mitbringt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ can't be woken by push – arrives as soon as %1$@ opens MeshUp or another device brings it along"
           }
         }
       }
@@ -687,6 +713,16 @@
         }
       }
     },
+    "%@ wird per Push geweckt – kommt an, sobald sich das Handy meldet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waking %1$@ by push – arrives as soon as the phone responds"
+          }
+        }
+      }
+    },
     "%@ · %@" : {
       "localizations" : {
         "de" : {
@@ -831,6 +867,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ calls aren’t available right now"
+          }
+        }
+      }
+    },
+    "%@-Bridge antwortet nicht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the %1$@ bridge isn’t answering"
           }
         }
       }
@@ -1056,6 +1102,16 @@
         }
       }
     },
+    "%lld Nachrichten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld messages"
+          }
+        }
+      }
+    },
     "%lld Personen im Anruf" : {
       "localizations" : {
         "en" : {
@@ -1190,6 +1246,16 @@
         }
       }
     },
+    "+49 170 1234567" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+49 170 1234567"
+          }
+        }
+      }
+    },
     "1 Einladung gesendet" : {
       "localizations" : {
         "en" : {
@@ -1226,6 +1292,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 member"
+          }
+        }
+      }
+    },
+    "1 Nachricht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 message"
           }
         }
       }
@@ -1276,6 +1352,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1.5×"
+          }
+        }
+      }
+    },
+    "1080" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1080"
+          }
+        }
+      }
+    },
+    "127.0.0.1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "127.0.0.1"
           }
         }
       }
@@ -1350,6 +1446,16 @@
         }
       }
     },
+    "8080" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "8080"
+          }
+        }
+      }
+    },
     "90 Tage" : {
       "localizations" : {
         "en" : {
@@ -1406,6 +1512,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expired – ask for a new invitation"
+          }
+        }
+      }
+    },
+    "Abgelaufen – nicht angekommen. Du kannst sie erneut senden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired – didn't arrive. You can send it again."
           }
         }
       }
@@ -1640,6 +1756,16 @@
         }
       }
     },
+    "Alle bei %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone on %1$@"
+          }
+        }
+      }
+    },
     "Alle haben aufgelegt" : {
       "localizations" : {
         "en" : {
@@ -1660,12 +1786,42 @@
         }
       }
     },
+    "Alles ins Internet geht über %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything to the internet goes through %1$@"
+          }
+        }
+      }
+    },
+    "Als %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As %1$@"
+          }
+        }
+      }
+    },
     "Als Admin entfernen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dismiss as admin"
+          }
+        }
+      }
+    },
+    "Als Gast verbunden mit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected as guest at %1$@"
           }
         }
       }
@@ -1690,6 +1846,16 @@
         }
       }
     },
+    "Als gelesen markieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as read"
+          }
+        }
+      }
+    },
     "Am Handy abgelehnt" : {
       "localizations" : {
         "en" : {
@@ -1710,12 +1876,32 @@
         }
       }
     },
+    "Am Handy in %@ beitreten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join on your phone in %@"
+          }
+        }
+      }
+    },
     "An alle Geräte in der Nähe gesendet" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sent to all devices nearby"
+          }
+        }
+      }
+    },
+    "An · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On · %1$@"
           }
         }
       }
@@ -1906,6 +2092,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open login page"
+          }
+        }
+      }
+    },
+    "Anmeldung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Login"
           }
         }
       }
@@ -2230,6 +2426,26 @@
         }
       }
     },
+    "Auch als %@-Status" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also as %1$@ status"
+          }
+        }
+      }
+    },
+    "Auch auf %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also on %@"
+          }
+        }
+      }
+    },
     "Auch aus %lld Gruppen der Community entfernen" : {
       "localizations" : {
         "en" : {
@@ -2306,6 +2522,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Answered on another device"
+          }
+        }
+      }
+    },
+    "Auf dem iPhone bewahrt MeshUp keine Nachrichten anderer auf: iOS lässt die App im Hintergrund nicht laufen, Weitergereichtes käme kaum an. Deine eigenen Nachrichten reisen trotzdem über andere Geräte und das Postfach." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the iPhone, MeshUp doesn't hold other people's messages: iOS doesn't let the app run in the background, so relayed messages would hardly arrive. Your own messages still travel via other devices and the mailbox."
           }
         }
       }
@@ -2450,6 +2676,26 @@
         }
       }
     },
+    "Aus · %lld eigene unterwegs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off · %lld of yours on the way"
+          }
+        }
+      }
+    },
+    "Aus – Verbindungen gehen direkt ins Internet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off – connections go straight to the internet"
+          }
+        }
+      }
+    },
     "Ausblenden" : {
       "localizations" : {
         "en" : {
@@ -2466,6 +2712,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hidden"
+          }
+        }
+      }
+    },
+    "Ausgeschaltet – dein Handy reicht keine Nachrichten anderer weiter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off – your phone doesn't pass on messages of others."
           }
         }
       }
@@ -2786,6 +3042,26 @@
         }
       }
     },
+    "Beigetreten – wird übertragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joined – syncing"
+          }
+        }
+      }
+    },
+    "Beim Handy nachfordern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request from phone"
+          }
+        }
+      }
+    },
     "Beim Senden eines Links lädt dein Gerät Titel und Bild der Seite. Empfänger rufen die Seite nie selbst ab. Kartenausschnitte bei Standorten lädt Apple Karten – aus, dann öffnet erst Antippen die Karte." : {
       "localizations" : {
         "en" : {
@@ -3042,6 +3318,16 @@
         }
       }
     },
+    "Bestätigt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmed"
+          }
+        }
+      }
+    },
     "Bild entfernen" : {
       "localizations" : {
         "en" : {
@@ -3098,6 +3384,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Existing backups stay encrypted with the old password."
+          }
+        }
+      }
+    },
+    "Bist du nicht erreichbar, legen Kontakte ihre Nachrichten verschlüsselt bei deinem Mesh-Node ab, und MeshUp holt sie beim nächsten Verbinden ab – umgekehrt genauso. Der Node sieht keine Inhalte und speichert keine Absender, nur Größe und Zeitpunkt unter einer Postfach-Kennung (und deine Push-Adresse, um dich zu wecken); nach dem Abholen löscht er sofort, sonst nach einigen Tagen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you can't be reached, contacts leave their messages encrypted with your mesh node, and MeshUp picks them up the next time it connects – and the same the other way round. The node sees no content and stores no senders, only size and time under a mailbox ID (and your push address to wake you); it deletes them as soon as they're picked up, otherwise after a few days."
           }
         }
       }
@@ -3188,12 +3484,32 @@
         }
       }
     },
+    "Bluetooth ist aus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth is off"
+          }
+        }
+      }
+    },
     "Bluetooth ist ausgeschaltet" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bluetooth is off"
+          }
+        }
+      }
+    },
+    "Bot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot"
           }
         }
       }
@@ -3214,6 +3530,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bridge"
+          }
+        }
+      }
+    },
+    "Bridge gerade nicht erreichbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridge not reachable right now"
           }
         }
       }
@@ -3294,6 +3620,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chat"
+          }
+        }
+      }
+    },
+    "Chat beginnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start chat"
           }
         }
       }
@@ -3408,6 +3744,16 @@
         }
       }
     },
+    "Code scannen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan code"
+          }
+        }
+      }
+    },
     "Community" : {
       "localizations" : {
         "en" : {
@@ -3504,6 +3850,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Community · %1$@"
+          }
+        }
+      }
+    },
+    "Community · %lld Gruppen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community · %lld groups"
+          }
+        }
+      }
+    },
+    "Community · 1 Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Community · 1 group"
           }
         }
       }
@@ -3778,6 +4144,26 @@
         }
       }
     },
+    "Dazu %lld kleine Meldungen (etwa Lesebestätigungen, dein Profil oder Status)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus %lld small updates (such as read receipts, your profile or statuses)"
+          }
+        }
+      }
+    },
+    "Dazu 1 kleine Meldung (etwa eine Lesebestätigung, dein Profil oder ein Status)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus 1 small update (such as a read receipt, your profile or a status)"
+          }
+        }
+      }
+    },
     "Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink." : {
       "localizations" : {
         "en" : {
@@ -3868,6 +4254,16 @@
         }
       }
     },
+    "Deine Adresse: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your address: %1$@"
+          }
+        }
+      }
+    },
     "Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen." : {
       "localizations" : {
         "en" : {
@@ -3894,6 +4290,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your identity. The private part stays in this device's keychain."
+          }
+        }
+      }
+    },
+    "Deine Nachrichten unterwegs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages on the way"
           }
         }
       }
@@ -3958,6 +4364,36 @@
         }
       }
     },
+    "Der Proxy kommt nicht zum Node durch: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy can't get through to the node: %1$@"
+          }
+        }
+      }
+    },
+    "Der Proxy verlangt eine Anmeldung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The proxy requires a login"
+          }
+        }
+      }
+    },
+    "Der Schlüssel dieses Kontakts ist bestätigt. Ab jetzt ist er als verifiziert markiert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact's key is confirmed. From now on, they're marked as verified."
+          }
+        }
+      }
+    },
     "Der Stand jetzt wird zum Endstand. Danach kann niemand mehr abstimmen oder seine Stimme ändern." : {
       "localizations" : {
         "en" : {
@@ -3984,6 +4420,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The old link will stop working."
+          }
+        }
+      }
+    },
+    "Der gescannte Code gehört nicht zu diesem Kontakt. Möglicherweise hat sich jemand dazwischengeschaltet oder ihr habt den falschen Code gescannt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scanned code doesn't belong to this contact. Someone may have intercepted the connection, or you scanned the wrong code."
           }
         }
       }
@@ -4154,6 +4600,32 @@
         }
       }
     },
+    "Die Kennung der Person bei %@, etwa %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Die Kennung der Person bei %1$@, etwa %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The person's ID on %1$@, e.g. %2$@."
+          }
+        }
+      }
+    },
+    "Die Kennung der Person bei %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The person's ID on %1$@."
+          }
+        }
+      }
+    },
     "Die Nachricht ist leer." : {
       "localizations" : {
         "en" : {
@@ -4274,6 +4746,16 @@
         }
       }
     },
+    "Diese Community gibt es nicht mehr." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This community no longer exists."
+          }
+        }
+      }
+    },
     "Diese Community wurde aufgelöst. Ihre Gruppen bestehen als normale Gruppen weiter, die Ankündigungen sind beendet." : {
       "localizations" : {
         "en" : {
@@ -4330,6 +4812,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This message was deleted."
+          }
+        }
+      }
+    },
+    "Diese Nummer ist nicht im Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This number isn’t on the network"
           }
         }
       }
@@ -4440,6 +4932,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nobody follows you yet."
+          }
+        }
+      }
+    },
+    "Direkt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct"
+          }
+        }
+      }
+    },
+    "Direkt bleiben WLAN, Bluetooth, feste Adressen und Nodes mit lokaler Adresse. Ist der Proxy nicht erreichbar, geht nichts davon an ihm vorbei ins Internet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi, Bluetooth, fixed addresses and nodes with a local address stay direct. If the proxy can't be reached, none of the proxied traffic bypasses it to the internet."
           }
         }
       }
@@ -5254,6 +5766,16 @@
         }
       }
     },
+    "Einschalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on"
+          }
+        }
+      }
+    },
     "Einstellungen" : {
       "localizations" : {
         "en" : {
@@ -5364,6 +5886,16 @@
         }
       }
     },
+    "Erlauben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow"
+          }
+        }
+      }
+    },
     "Erneut anrufen" : {
       "localizations" : {
         "en" : {
@@ -5430,6 +5962,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Replaces the account on this device with the one from the file – including all chats."
+          }
+        }
+      }
+    },
+    "Erst einen Proxy-Server eintragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a proxy server first"
           }
         }
       }
@@ -5574,6 +6116,16 @@
         }
       }
     },
+    "Favoriten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favourites"
+          }
+        }
+      }
+    },
     "Feed" : {
       "localizations" : {
         "en" : {
@@ -5630,6 +6182,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done"
+          }
+        }
+      }
+    },
+    "Feste Adressen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved addresses"
           }
         }
       }
@@ -5920,6 +6482,16 @@
         }
       }
     },
+    "Für Netze ohne Gerätesuche, z. B. VPN, Tailscale oder WireGuard. Port ist standardmäßig 47474." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For networks without device discovery, e.g. VPN, Tailscale or WireGuard. The default port is 47474."
+          }
+        }
+      }
+    },
     "Für Sprachnachrichten braucht MeshUp das Mikrofon – in den Einstellungen erlauben." : {
       "localizations" : {
         "en" : {
@@ -5956,6 +6528,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp needs the microphone for the walkie-talkie"
+          }
+        }
+      }
+    },
+    "Für die Suche in %@ mindestens 2 Zeichen eingeben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter at least 2 characters to search %1$@."
           }
         }
       }
@@ -6160,12 +6742,32 @@
         }
       }
     },
+    "Gerade als Gast bei %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Currently a guest at %@"
+          }
+        }
+      }
+    },
     "Gerade ist kein Node mit Verzeichnis verbunden – eingetragen und abgeglichen wird, sobald einer erreichbar ist." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No node with a directory is connected right now – registration and syncing happen as soon as one is reachable."
+          }
+        }
+      }
+    },
+    "Gerade ist nichts unterwegs – alles ist angekommen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing on the way right now – everything has arrived."
           }
         }
       }
@@ -6440,6 +7042,16 @@
         }
       }
     },
+    "Gruppe ohne Namen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unnamed group"
+          }
+        }
+      }
+    },
     "Gruppe verlassen" : {
       "localizations" : {
         "en" : {
@@ -6516,6 +7128,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Groups in this community"
+          }
+        }
+      }
+    },
+    "Gruppen werden geladen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading groups …"
           }
         }
       }
@@ -6820,6 +7442,26 @@
         }
       }
     },
+    "HTTP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HTTP"
+          }
+        }
+      }
+    },
+    "Halte dein iPhone an ein anderes Handy, auf dem „Mein Code“ geöffnet ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold your iPhone against another phone that has “My code” open."
+          }
+        }
+      }
+    },
     "Halten zum Sprechen" : {
       "localizations" : {
         "en" : {
@@ -6930,6 +7572,26 @@
         }
       }
     },
+    "Host oder IP[:Port]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host or IP[:port]"
+          }
+        }
+      }
+    },
+    "Höchstens 255 Byte, keine Steuerzeichen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At most 255 bytes, no control characters"
+          }
+        }
+      }
+    },
     "Ich komme" : {
       "localizations" : {
         "en" : {
@@ -7016,6 +7678,16 @@
         }
       }
     },
+    "Im Postfach des Mesh-Nodes von %@ abgelegt – kommt an, sobald sich das Handy dort meldet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left in the mesh node mailbox of %1$@ – arrives as soon as the phone checks in"
+          }
+        }
+      }
+    },
     "Im Thread" : {
       "localizations" : {
         "en" : {
@@ -7032,6 +7704,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reply in thread"
+          }
+        }
+      }
+    },
+    "In %@ gepostet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posted in %1$@"
+          }
+        }
+      }
+    },
+    "In %@ suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search in %@"
           }
         }
       }
@@ -7126,6 +7818,16 @@
         }
       }
     },
+    "In der Nähe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nearby"
+          }
+        }
+      }
+    },
     "In der Steam-App auf dem Handy: unten auf das Schild-Symbol (Steam Guard) → „QR-Code scannen“ und diesen Code scannen." : {
       "localizations" : {
         "en" : {
@@ -7182,6 +7884,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "About"
+          }
+        }
+      }
+    },
+    "Inzwischen angekommen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered in the meantime."
           }
         }
       }
@@ -7316,6 +8028,26 @@
         }
       }
     },
+    "Kein Bluetooth LE" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Bluetooth LE"
+          }
+        }
+      }
+    },
+    "Kein Internet – wartet auf ein Gerät in der Nähe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet – waiting for a device nearby"
+          }
+        }
+      }
+    },
     "Kein Kamerazugriff – weiter ohne Video" : {
       "localizations" : {
         "en" : {
@@ -7346,6 +8078,16 @@
         }
       }
     },
+    "Kein MeshUp-Kontakt auf diesem Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No MeshUp contact on this device."
+          }
+        }
+      }
+    },
     "Kein MeshUp-Kontakt in diesem Code." : {
       "localizations" : {
         "en" : {
@@ -7362,6 +8104,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No microphone access – allow it in Settings to make calls."
+          }
+        }
+      }
+    },
+    "Kein Node eingetragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No node set"
           }
         }
       }
@@ -7426,6 +8178,16 @@
         }
       }
     },
+    "Kein WLAN · Port %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Wi-Fi · Port %1$lld"
+          }
+        }
+      }
+    },
     "Kein Zugriff auf den Backup-Ordner – bitte neu wählen" : {
       "localizations" : {
         "en" : {
@@ -7482,6 +8244,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not a valid bridge pairing code"
+          }
+        }
+      }
+    },
+    "Kein verbundenes Konto in einem Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connected account in a network"
           }
         }
       }
@@ -7546,6 +8318,16 @@
         }
       }
     },
+    "Keine Erlaubnis für Bluetooth" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Bluetooth permission"
+          }
+        }
+      }
+    },
     "Keine Erlaubnis – in den iOS-Einstellungen unter MeshUp erlauben" : {
       "localizations" : {
         "en" : {
@@ -7586,6 +8368,16 @@
         }
       }
     },
+    "Keine Kontakte über %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No contacts on %1$@"
+          }
+        }
+      }
+    },
     "Keine Kontakte. Füge zuerst Kontakte per QR-Code oder Einladung hinzu." : {
       "localizations" : {
         "en" : {
@@ -7602,6 +8394,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No media on this device"
+          }
+        }
+      }
+    },
+    "Keine Treffer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matches"
+          }
+        }
+      }
+    },
+    "Keine Verbindung zu %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't connect to %1$@"
           }
         }
       }
@@ -7626,12 +8438,38 @@
         }
       }
     },
+    "Keine weiteren Treffer in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No more results on %1$@"
+          }
+        }
+      }
+    },
     "Keiner deiner Kontakte nutzt bekanntermaßen mehrere Geräte." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "None of your contacts is known to use several devices."
+          }
+        }
+      }
+    },
+    "Klappt: Der Proxy erreicht %@ (%lld ms)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Klappt: Der Proxy erreicht %1$@ (%2$lld ms)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works: the proxy reaches %1$@ (%2$lld ms)"
           }
         }
       }
@@ -7736,12 +8574,42 @@
         }
       }
     },
+    "Kontakt-Info" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact info"
+          }
+        }
+      }
+    },
     "Kontaktanfrage" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contact request"
+          }
+        }
+      }
+    },
+    "Kontaktanfrage an %@ gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact request sent to %1$@"
+          }
+        }
+      }
+    },
+    "Kontaktanfrage senden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send contact request"
           }
         }
       }
@@ -7776,6 +8644,16 @@
         }
       }
     },
+    "Kontakte erreichen, die einen anderen Mesh-Node nutzen: Teilt ihr keinen, verbindet sich MeshUp bei Bedarf kurz als Gast mit ihrem. Dieser Node sieht dabei deine IP-Adresse." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reach contacts who use a different mesh node: if you share none, MeshUp briefly connects to theirs as a guest. That node sees your IP address."
+          }
+        }
+      }
+    },
     "Kontakte finden" : {
       "localizations" : {
         "en" : {
@@ -7802,6 +8680,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contacts with several devices"
+          }
+        }
+      }
+    },
+    "Kontakte werden geladen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading contacts …"
           }
         }
       }
@@ -8392,12 +9280,32 @@
         }
       }
     },
+    "Merken und automatisch verbinden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember and connect automatically"
+          }
+        }
+      }
+    },
     "Mesh-Node" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesh node"
+          }
+        }
+      }
+    },
+    "Mesh-Node nicht erreichbar – wartet auf ein Gerät in der Nähe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesh node unreachable – waiting for a device nearby"
           }
         }
       }
@@ -8428,6 +9336,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesh nodes"
+          }
+        }
+      }
+    },
+    "Mesh-Nodes ausgeschaltet – wartet auf ein Gerät in der Nähe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesh nodes are off – waiting for a device nearby"
+          }
+        }
+      }
+    },
+    "Mesh-Weiterleitung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesh relay"
           }
         }
       }
@@ -8512,6 +9440,16 @@
         }
       }
     },
+    "MeshUp kommt ohne Server aus: Nachrichten reisen direkt von Handy zu Handy – über WLAN oder Bluetooth, über andere MeshUp-Geräte in der Nähe oder über einen Mesh-Node im Internet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp works without a server: messages travel directly from phone to phone – over Wi-Fi or Bluetooth, via other MeshUp devices nearby or via a mesh node on the internet."
+          }
+        }
+      }
+    },
     "MeshUp konnte nicht starten" : {
       "localizations" : {
         "en" : {
@@ -8528,6 +9466,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp other"
+          }
+        }
+      }
+    },
+    "MeshUp verbindet sich direkt mit Geräten in der Nähe. Nachrichten an Kontakte, die gerade nicht erreichbar sind, reisen verschlüsselt über andere Geräte weiter, bis sie ankommen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp connects directly to devices nearby. Messages to contacts who can't be reached right now travel on, encrypted, via other devices until they arrive."
           }
         }
       }
@@ -8578,6 +9526,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try %1$@"
+          }
+        }
+      }
+    },
+    "Mit Adresse verbinden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to address"
           }
         }
       }
@@ -8822,6 +9780,16 @@
         }
       }
     },
+    "Nachricht schreiben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send message"
+          }
+        }
+      }
+    },
     "Nachricht senden" : {
       "localizations" : {
         "en" : {
@@ -8848,6 +9816,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pin messages"
+          }
+        }
+      }
+    },
+    "Nachrichten für andere" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages for others"
           }
         }
       }
@@ -8908,6 +9886,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "List name (optional)"
+          }
+        }
+      }
+    },
+    "Name oder IP-Adresse – oder einen Link wie socks5://… einfügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name or IP address – or paste a link like socks5://…"
           }
         }
       }
@@ -9022,6 +10010,22 @@
         }
       }
     },
+    "Neue Status haben „Auch als %@-Status“ schon eingeschaltet. Wer sie dort sieht, bestimmt deine Status-Privatsphäre in %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Neue Status haben „Auch als %1$@-Status“ schon eingeschaltet. Wer sie dort sieht, bestimmt deine Status-Privatsphäre in %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New statuses already have “Also as %@ status” turned on. Who sees them there is set by your status privacy in %@."
+          }
+        }
+      }
+    },
     "Neue Status von %@ erscheinen nicht mehr oben in der Liste. Ansehen kannst du sie weiterhin." : {
       "localizations" : {
         "en" : {
@@ -9048,6 +10052,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New post"
+          }
+        }
+      }
+    },
+    "Neuer Chat im Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat in network"
+          }
+        }
+      }
+    },
+    "Neuer Chat per %@-ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat by %1$@ ID"
+          }
+        }
+      }
+    },
+    "Neuer Chat per Telefonnummer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat by phone number"
+          }
+        }
+      }
+    },
+    "Neuer Chat über %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat via %1$@"
           }
         }
       }
@@ -9112,12 +10156,32 @@
         }
       }
     },
+    "Nicht eingetragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not set"
+          }
+        }
+      }
+    },
     "Nicht erreichbar" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not reachable"
+          }
+        }
+      }
+    },
+    "Nicht geladen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not loaded: %1$@"
           }
         }
       }
@@ -9142,6 +10206,42 @@
         }
       }
     },
+    "Nicht in %@ gelöscht (%@) – der Status bleibt dort." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nicht in %1$@ gelöscht (%2$@) – der Status bleibt dort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not deleted in %@ (%@) – the status stays there."
+          }
+        }
+      }
+    },
+    "Nicht in deinen Kontakten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in your contacts"
+          }
+        }
+      }
+    },
+    "Nicht mehr auf dem Server des Netzes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer on the network’s server"
+          }
+        }
+      }
+    },
     "Nicht mehr folgen" : {
       "localizations" : {
         "en" : {
@@ -9158,6 +10258,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not just digits"
+          }
+        }
+      }
+    },
+    "Nicht über diesen Proxy: Push über Apple (auch für Anrufe), Karten und Links, die im Browser öffnen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not through this proxy: push via Apple (also for calls), maps and links that open in the browser."
           }
         }
       }
@@ -9352,12 +10462,42 @@
         }
       }
     },
+    "Noch nicht zugestellt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not delivered yet"
+          }
+        }
+      }
+    },
     "Noch nichts hier" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing here yet"
+          }
+        }
+      }
+    },
+    "Noch niemand in der Nähe. Andere MeshUp-Nutzer im selben WLAN oder in Bluetooth-Reichweite erscheinen hier automatisch." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nobody nearby yet. Other MeshUp users on the same Wi-Fi or within Bluetooth range will show up here automatically."
+          }
+        }
+      }
+    },
+    "Nodes von Kontakten nutzen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use contacts' nodes"
           }
         }
       }
@@ -9592,6 +10732,26 @@
         }
       }
     },
+    "Nutzername (optional)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User name (optional)"
+          }
+        }
+      }
+    },
+    "Nutzername oder Passwort abgelehnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User name or password rejected"
+          }
+        }
+      }
+    },
     "OK" : {
       "localizations" : {
         "en" : {
@@ -9608,6 +10768,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Or paste an invitation link:"
+          }
+        }
+      }
+    },
+    "Ohne Anmeldung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No login"
           }
         }
       }
@@ -9654,6 +10824,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Without a name, the list is named after its number of recipients."
+          }
+        }
+      }
+    },
+    "Ohne Server reisen Nachrichten direkt, über Geräte in der Nähe oder über einen Mesh-Node – bis zu %lld Tage lang." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without a server, messages travel directly, via devices nearby or via a mesh node – for up to %1$lld days."
+          }
+        }
+      }
+    },
+    "Ohne Server, ohne Internet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No server, no internet"
           }
         }
       }
@@ -9768,6 +10958,16 @@
         }
       }
     },
+    "Passwort (optional)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password (optional)"
+          }
+        }
+      }
+    },
     "Passwort festlegen" : {
       "localizations" : {
         "en" : {
@@ -9788,12 +10988,32 @@
         }
       }
     },
+    "Passwort verbergen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide password"
+          }
+        }
+      }
+    },
     "Passwort wiederholen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Repeat password"
+          }
+        }
+      }
+    },
+    "Passwort zeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show password"
           }
         }
       }
@@ -9828,6 +11048,16 @@
         }
       }
     },
+    "Per NFC lesen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read via NFC"
+          }
+        }
+      }
+    },
     "Personen" : {
       "localizations" : {
         "en" : {
@@ -9848,12 +11078,42 @@
         }
       }
     },
+    "Persönlich ausgetauscht (QR/NFC) – der Kontakt wird als verifiziert markiert." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exchanged in person (QR/NFC) – the contact is marked as verified."
+          }
+        }
+      }
+    },
     "Planen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schedule"
+          }
+        }
+      }
+    },
+    "Port" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port"
+          }
+        }
+      }
+    },
+    "Port 1 bis 65535" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port 1 to 65535"
           }
         }
       }
@@ -9874,6 +11134,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mailbox"
+          }
+        }
+      }
+    },
+    "Postfach auf dem Mesh-Node" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mailbox on the mesh node"
           }
         }
       }
@@ -9934,6 +11204,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose profile photo"
+          }
+        }
+      }
+    },
+    "Proxy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy"
+          }
+        }
+      }
+    },
+    "Proxy entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove proxy"
+          }
+        }
+      }
+    },
+    "Proxy nicht erreichbar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy not reachable"
+          }
+        }
+      }
+    },
+    "Proxy nicht erreichbar – Server und Port prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy not reachable – check server and port"
+          }
+        }
+      }
+    },
+    "Proxy verwenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use proxy"
+          }
+        }
+      }
+    },
+    "Proxy-Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proxy server"
+          }
+        }
+      }
+    },
+    "Prüfe …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking …"
           }
         }
       }
@@ -10078,6 +11418,16 @@
         }
       }
     },
+    "SOCKS5" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SOCKS5"
+          }
+        }
+      }
+    },
     "SOS" : {
       "localizations" : {
         "en" : {
@@ -10104,6 +11454,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scan the code with %1$@ on your phone."
+          }
+        }
+      }
+    },
+    "Scanne den QR-Code in der App deines Kontakts („Mein Code“)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code in your contact's app (“My code”)."
           }
         }
       }
@@ -10298,6 +11658,26 @@
         }
       }
     },
+    "Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
+          }
+        }
+      }
+    },
+    "Server und Anmeldung löschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete server and login"
+          }
+        }
+      }
+    },
     "Sicherheitsnummer" : {
       "localizations" : {
         "en" : {
@@ -10318,12 +11698,32 @@
         }
       }
     },
+    "Sicherheitsnummer prüfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify safety number"
+          }
+        }
+      }
+    },
     "Sichern" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save"
+          }
+        }
+      }
+    },
+    "Sichtbar und suchend" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible and searching"
           }
         }
       }
@@ -10644,12 +12044,38 @@
         }
       }
     },
+    "Status im Netz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status in network"
+          }
+        }
+      }
+    },
     "Status konnte nicht gesendet werden" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Status could not be sent"
+          }
+        }
+      }
+    },
+    "Status nicht an %@ gesendet: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Status nicht an %1$@ gesendet: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status not sent to %1$@: %2$@"
           }
         }
       }
@@ -10680,6 +12106,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Type a status"
+          }
+        }
+      }
+    },
+    "Status standardmäßig auch an %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status also to %1$@ by default"
           }
         }
       }
@@ -10750,6 +12186,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vote not applied in the network: %1$@"
+          }
+        }
+      }
+    },
+    "Stimmt nicht überein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doesn't match"
           }
         }
       }
@@ -10834,6 +12280,36 @@
         }
       }
     },
+    "Suche in %@ …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching %1$@ …"
+          }
+        }
+      }
+    },
+    "Suche nach einem Namen, um Personen in %@ zu finden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for a name to find people on %1$@."
+          }
+        }
+      }
+    },
+    "Suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        }
+      }
+    },
     "Sucht" : {
       "localizations" : {
         "en" : {
@@ -10890,6 +12366,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phone number"
+          }
+        }
+      }
+    },
+    "Telefonnummer im internationalen Format, etwa +49 170 1234567." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone number in international format, e.g. +49 170 1234567."
           }
         }
       }
@@ -11010,6 +12496,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Audio via your bridge"
+          }
+        }
+      }
+    },
+    "Tor auf dem iPhone (etwa mit Orbot) läuft als VPN für alle Apps – dafür braucht es hier keinen Proxy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tor on the iPhone (e.g. with Orbot) runs as a VPN for all apps – no proxy is needed here for that."
           }
         }
       }
@@ -11156,6 +12652,26 @@
         }
       }
     },
+    "Unerwartete Antwort – stimmt die Art (SOCKS5 oder HTTP)?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unexpected answer – is the type right (SOCKS5 or HTTP)?"
+          }
+        }
+      }
+    },
+    "Ungültiger Server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid server"
+          }
+        }
+      }
+    },
     "Unterbrochen – die Bridge versucht es weiter" : {
       "localizations" : {
         "en" : {
@@ -11186,12 +12702,32 @@
         }
       }
     },
+    "Verbinde mit %@ …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to %1$@ …"
+          }
+        }
+      }
+    },
     "Verbinde …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connecting…"
+          }
+        }
+      }
+    },
+    "Verbinden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect"
           }
         }
       }
@@ -11206,12 +12742,32 @@
         }
       }
     },
+    "Verbindet sich mit dem Mesh-Node – bis dahin nur über Geräte in der Nähe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to the mesh node – until then only via devices nearby"
+          }
+        }
+      }
+    },
     "Verbindet sich ohne Internet direkt mit MeshUp-Geräten in der Nähe, solange die App geöffnet ist. Android-Geräte findet das iPhone selbst; andere iPhones finden sich gegenseitig." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connects directly to nearby MeshUp devices without internet while the app is open. The iPhone finds Android devices itself; iPhones find each other."
+          }
+        }
+      }
+    },
+    "Verbindet über den Proxy …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting through the proxy …"
           }
         }
       }
@@ -11232,6 +12788,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connection"
+          }
+        }
+      }
+    },
+    "Verbindung testen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test connection"
           }
         }
       }
@@ -11266,12 +12832,78 @@
         }
       }
     },
+    "Verbindungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections"
+          }
+        }
+      }
+    },
+    "Verbindungen gehen direkt ins Internet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections go straight to the internet"
+          }
+        }
+      }
+    },
     "Verbunden" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected"
+          }
+        }
+      }
+    },
+    "Verbunden (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected (%1$lld)"
+          }
+        }
+      }
+    },
+    "Verbunden mit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to %1$@"
+          }
+        }
+      }
+    },
+    "Verbunden mit %@ · als Gast bei %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Verbunden mit %1$@ · als Gast bei %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to %1$@ · as guest at %2$@"
+          }
+        }
+      }
+    },
+    "Verbunden über %@ – wird gerade zugestellt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected via %1$@ – being delivered right now"
           }
         }
       }
@@ -11292,6 +12924,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Compare this number with the one in %@'s app. If they match, your connection is protected end to end."
+          }
+        }
+      }
+    },
+    "Verifiziert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verified"
           }
         }
       }
@@ -11758,6 +13400,26 @@
         }
       }
     },
+    "WLAN" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi"
+          }
+        }
+      }
+    },
+    "WLAN & Hotspot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi & hotspot"
+          }
+        }
+      }
+    },
     "Warte auf %@ …" : {
       "localizations" : {
         "en" : {
@@ -11798,12 +13460,52 @@
         }
       }
     },
+    "Warum noch nicht zugestellt?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why not delivered yet?"
+          }
+        }
+      }
+    },
+    "Was ist Mesh-Weiterleitung?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is mesh relay?"
+          }
+        }
+      }
+    },
     "Was ist passiert? (optional)" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "What happened? (optional)"
+          }
+        }
+      }
+    },
+    "Was noch nicht angekommen ist, bleibt bis zu %lld Tage unterwegs. Kommt es bis dahin nicht an, kannst du es erneut senden. Antippen öffnet den Chat." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything that hasn't arrived yet stays on the way for up to %1$lld days. If it doesn't arrive by then, you can send it again. Tap to open the chat."
+          }
+        }
+      }
+    },
+    "Was über den Proxy geht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What goes through the proxy"
           }
         }
       }
@@ -11834,6 +13536,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pair another bridge"
+          }
+        }
+      }
+    },
+    "Weitere Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More chats"
+          }
+        }
+      }
+    },
+    "Weitere Treffer in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More results on %1$@"
           }
         }
       }
@@ -11944,6 +13666,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anyone with this link or QR code can join — even anonymously. Reset it to make it invalid."
+          }
+        }
+      }
+    },
+    "Wer ihn in %@ sieht, bestimmt deine Status-Privatsphäre in %@. Deine MeshUp-Auswahl gilt nur in MeshUp." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Wer ihn in %1$@ sieht, bestimmt deine Status-Privatsphäre in %2$@. Deine MeshUp-Auswahl gilt nur in MeshUp."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who sees it in %@ is set by your status privacy in %@. Your MeshUp selection only applies in MeshUp."
           }
         }
       }
@@ -12064,6 +13802,16 @@
         }
       }
     },
+    "Wird angefordert …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requesting …"
+          }
+        }
+      }
+    },
     "Wird angerufen …" : {
       "localizations" : {
         "en" : {
@@ -12100,6 +13848,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Counting…"
+          }
+        }
+      }
+    },
+    "Wird noch vorbereitet oder gerade verschickt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still being prepared or on its way out."
           }
         }
       }
@@ -12304,6 +14062,16 @@
         }
       }
     },
+    "Zuletzt kontaktiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently contacted"
+          }
+        }
+      }
+    },
     "Zuletzt online" : {
       "localizations" : {
         "en" : {
@@ -12504,6 +14272,16 @@
         }
       }
     },
+    "an andere Geräte mitgegeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "handed to other devices"
+          }
+        }
+      }
+    },
     "ausgetragen" : {
       "localizations" : {
         "en" : {
@@ -12614,6 +14392,16 @@
         }
       }
     },
+    "feste Adresse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fixed address"
+          }
+        }
+      }
+    },
     "gelesen" : {
       "localizations" : {
         "en" : {
@@ -12630,6 +14418,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "just now"
+          }
+        }
+      }
+    },
+    "gerade gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "just sent"
           }
         }
       }
@@ -12660,6 +14458,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "added you as a contact"
+          }
+        }
+      }
+    },
+    "hat dich über deine Telefonnummer oder E-Mail-Adresse gefunden und als Kontakt hinzugefügt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "found you by your phone number or email address and added you as a contact"
+          }
+        }
+      }
+    },
+    "hat dich über die Gruppe „%@“ als Kontakt hinzugefügt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "added you as a contact via the group “%@”"
           }
         }
       }
@@ -12733,6 +14551,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "is on the way"
+          }
+        }
+      }
+    },
+    "läuft in %lld Min. ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires in %lld min"
+          }
+        }
+      }
+    },
+    "läuft in %lld Std. ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires in %lld h"
+          }
+        }
+      }
+    },
+    "läuft in %lld Tagen ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires in %lld days"
+          }
+        }
+      }
+    },
+    "läuft in 1 Min. ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires in 1 min"
+          }
+        }
+      }
+    },
+    "läuft in 1 Tag ab" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "expires in 1 day"
           }
         }
       }
@@ -12956,6 +14824,56 @@
         }
       }
     },
+    "seit %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "since %1$@"
+          }
+        }
+      }
+    },
+    "seit %lld Min." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for %lld min"
+          }
+        }
+      }
+    },
+    "seit %lld Std." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for %lld h"
+          }
+        }
+      }
+    },
+    "seit %lld Tagen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for %lld days"
+          }
+        }
+      }
+    },
+    "seit 1 Tag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for 1 day"
+          }
+        }
+      }
+    },
     "später erneut" : {
       "localizations" : {
         "en" : {
@@ -13002,6 +14920,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "southeast"
+          }
+        }
+      }
+    },
+    "und %lld weitere Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld other people"
+          }
+        }
+      }
+    },
+    "und 1 weitere Person" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and 1 other person"
           }
         }
       }
@@ -13252,6 +15190,16 @@
         }
       }
     },
+    "Über %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Via %1$@"
+          }
+        }
+      }
+    },
     "Über %@ anrufen" : {
       "localizations" : {
         "en" : {
@@ -13288,6 +15236,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The mesh node lets you reach contacts on the go; it only relays encrypted tunnels and keeps messages for devices that are currently unreachable in their mailbox. One entry per line."
+          }
+        }
+      }
+    },
+    "Über den Proxy zum Mesh-Node %@:%lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Über den Proxy zum Mesh-Node %1$@:%2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Via the proxy to mesh node %@:%lld"
+          }
+        }
+      }
+    },
+    "Über den Proxy: Mesh-Nodes (auch die von Kontakten) samt Postfach und Verzeichnis, Netze wie WhatsApp samt Anmeldung im Browserfenster, Linkvorschauen und Weckrufe an Kontakte. Namen löst der Proxy auf – .onion-Adressen gehen über Tor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Through the proxy: mesh nodes (including contacts' nodes) with mailbox and directory, networks like WhatsApp including the login in the browser window, link previews and wake-up calls to contacts. The proxy resolves names – .onion addresses go via Tor."
           }
         }
       }

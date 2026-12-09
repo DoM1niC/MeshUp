@@ -44,6 +44,8 @@ final class Integrations {
             _ = StatusModel.shared.stories
             _ = ProfileModel.shared.avatars
             _ = NetworksModel.shared.chats
+            _ = AccountModel.shared.locked
+            _ = MediaModel.shared.quality
         } onChange: {
             Task { @MainActor in
                 Integrations.shared.schedule(after: Integrations.debounce)
@@ -63,19 +65,22 @@ final class Integrations {
 
     private func publish() async {
         guard let m = AppModel.shared.messenger else { return }
+        // Qualität für Fotos und Videos auch für die Teilen-Erweiterung (deren Auswahl startet damit).
+        AppGroup.defaults.set(MediaModel.shared.quality.rawValue, forKey: Integrations.mediaQualityKey)
         let eligible = AppModel.shared.chats.filter(Integrations.eligible)
         await writeSnapshot(eligible, store: m.store)
         ConversationDonations.shared.update(eligible, store: m.store)
+        QuickActions.update(eligible)
     }
 
-    /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine verlassenen Gruppen; blockierte Kontakte
-    /// stehen gar nicht erst in der Liste.
+    /// Schlüssel der Fotoqualität in den gemeinsamen Einstellungen (ShareExtension/ShareViewController.swift).
+    static let mediaQualityKey = "mediaQuality"
+
+    /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine blockierten Kontakte, keine gesperrten Chats
+    /// (Account/AccountModel.swift), keine verlassenen Gruppen – auch keine verlassenen bzw. beendeten Netz-Chats.
     static func eligible(_ c: ChatSummary) -> Bool {
-        if c.contact.blocked { return false }
-        // Gesperrte Chats verraten sich nicht: nicht in Widgets, Kurzbefehlen und Vorschlägen im Teilen-Menü (Account/).
-        if AccountModel.shared.isLocked(c.contact.key) { return false }
-        if let g = c.group { return g.active }
-        return true
+        ChatTargets.eligible(c, locked: AccountModel.shared.locked,
+                             inactiveNet: c.id.isNetChat && NetworksModel.shared.chats[c.id]?.active == false ? [c.id] : [])
     }
 
     // ---------------------------------------------------------------- Widgets

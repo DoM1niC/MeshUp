@@ -65,6 +65,11 @@ struct RootView: View {
                     .tabItem { Label("Anrufe", systemImage: "phone") }
                     .badge(CallController.shared.unseenMissed)
                     .tag(StatusModel.AppTab.calls)
+                // „In der Nähe“ wie in der App (Nearby/NearbyView.swift), Zahl = direkt verbundene Konten.
+                NearbyView()
+                    .tabItem { Label("In der Nähe", systemImage: "point.3.connected.trianglepath.dotted") }
+                    .badge(NearbyModel.shared.peers.count)
+                    .tag(StatusModel.AppTab.nearby)
             }
             .callScreen()
             .fullScreenCover(item: $status.viewer) { target in

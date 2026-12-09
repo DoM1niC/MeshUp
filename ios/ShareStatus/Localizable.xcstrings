@@ -213,12 +213,12 @@
         }
       }
     },
-    "Jedes Foto wird ein eigener Status, die Bildunterschrift steht am ersten." : {
+    "Jedes Foto wird ein eigener Status mit seiner Bildunterschrift." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each photo becomes its own status; the caption goes on the first one."
+            "value" : "Each photo becomes its own status with its caption."
           }
         }
       }

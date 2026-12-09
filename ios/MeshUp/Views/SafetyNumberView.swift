@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// Sicherheitsnummer mit einem Kontakt: 60 Ziffern in 12 Fünfergruppen, auf beiden Geräten gleich (auch in der Android-App).
-/// Stimmt sie beim Vergleich (nebeneinander oder am Telefon), sitzt niemand dazwischen.
+/// Stimmt sie beim Vergleich (nebeneinander oder am Telefon), sitzt niemand dazwischen. Oder „Code scannen“: den QR-Code in der
+/// App des Kontakts scannen – gehört er zu ihm, ist er verifiziert (ContactInfoScreen → AddContact(verifyKey)).
 struct SafetyNumberView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let key: String
     let name: String
     @State private var groups: [String] = []
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +30,13 @@ struct SafetyNumberView: View {
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
                 .accessibilityElement(children: .combine)
                 Button {
+                    scanning = true
+                } label: {
+                    Label("Code scannen", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("safety.scan")
+                Button {
                     Task {
                         await model.markVerified(key)
                         dismiss()
@@ -35,7 +44,7 @@ struct SafetyNumberView: View {
                 } label: {
                     Label("Als bestätigt markieren", systemImage: "checkmark.seal")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 Spacer()
             }
             .padding(24)
@@ -47,6 +56,9 @@ struct SafetyNumberView: View {
                 }
             }
             .task { groups = await model.safetyNumber(with: key) }
+            .sheet(isPresented: $scanning) {
+                AddContactView(verifyKey: key) { _ in }
+            }
         }
     }
 }

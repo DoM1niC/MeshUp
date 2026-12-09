@@ -117,6 +117,26 @@
         }
       }
     },
+    "Bildunterschrift" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caption"
+          }
+        }
+      }
+    },
+    "Broadcast-Liste" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Broadcast list"
+          }
+        }
+      }
+    },
     "Chats durchsuchen" : {
       "localizations" : {
         "en" : {
@@ -213,16 +233,6 @@
         }
       }
     },
-    "Kommentar hinzufügen" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add a comment"
-          }
-        }
-      }
-    },
     "Mein Status" : {
       "localizations" : {
         "en" : {
@@ -239,6 +249,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp isn't set up yet"
+          }
+        }
+      }
+    },
+    "Nachricht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message"
           }
         }
       }
@@ -269,6 +289,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Original (as file)"
+          }
+        }
+      }
+    },
+    "Qualität" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quality"
           }
         }
       }
@@ -345,6 +375,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video notes are at most one minute long"
+          }
+        }
+      }
+    },
+    "Weitere Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More chats"
+          }
+        }
+      }
+    },
+    "Zuletzt kontaktiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently contacted"
           }
         }
       }

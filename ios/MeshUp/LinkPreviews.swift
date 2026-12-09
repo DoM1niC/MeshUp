@@ -15,6 +15,11 @@ enum LinkPreviews {
     static func fetch(for text: String) async -> LinkPreview? {
         // Abschaltbar unter Datenschutz → Erweitert (Account/AccountModel.swift, Schlüssel „linkPreviews“).
         guard UserDefaults.standard.object(forKey: "linkPreviews") as? Bool ?? true, let url = firstURL(in: text) else { return nil }
+        // Mit Proxy: LinkPresentation ginge daran vorbei – die Seite über den Proxy laden (Transport/ProxiedPage.swift im Kern).
+        if NetProxy.current != nil {
+            guard let page = await ProxiedPage.preview(url) else { return nil }
+            return LinkPreview(url: url.absoluteString, title: page.title, description: nil, image: page.image.flatMap(UIImage.init(data:)).flatMap(small))
+        }
         let provider = LPMetadataProvider()
         provider.timeout = 4
         guard let meta = try? await provider.startFetchingMetadata(for: url) else { return nil }

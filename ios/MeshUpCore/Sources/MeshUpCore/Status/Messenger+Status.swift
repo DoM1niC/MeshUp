@@ -177,6 +177,8 @@ extension Messenger {
     /// nach dem Datenschutz von jetzt sehen dürften (wer ihn nie hatte, verwirft die unbekannte ID still).
     public func deleteStory(_ id: String) async {
         guard let s = store.story(id), s.author == myKey else { return }
+        // Im Netz gepostet (Networks/): dort löschen, an MeshUp-Kontakte ging er nie. Ging er auch ins Netz: dort ebenfalls.
+        if await deleteNetStory(id) { return }
         store.deleteStories([id])
         emit(.changed(chat: nil))
         var ids = [String]()
@@ -193,6 +195,8 @@ extension Messenger {
     public func markStoryViewed(_ id: String) async {
         guard let s = store.story(id), s.author != myKey, store.markStoryViewed(id) else { return }
         emit(.changed(chat: nil))
+        // Status aus einem Netz: „gesehen“ an die Bridge (Networks/).
+        if await markNetStoryViewed(s) { return }
         guard let c = store.contact(s.author), !c.blocked else { return }
         let now = Store.now()
         let ttl = min(max(s.expiresAt - now, 60_000), StoryRules.ttlMs)
@@ -203,7 +207,8 @@ extension Messenger {
 
     /// Fremden Status liken bzw. das Like zurücknehmen – auch ohne Lesebestätigungen, ein Like ist eine bewusste Geste.
     public func setStoryLiked(_ id: String, _ liked: Bool) async {
-        guard let s = store.story(id), s.author != myKey else { return }
+        // Status aus einem Netz kennen keine Likes (WhatsApp hat keine Reaktionen auf Status).
+        guard let s = store.story(id), s.author != myKey, !s.author.isNetChat else { return }
         let old = store.storyView(id, viewer: myKey)
         guard (old?.liked ?? false) != liked else { return }
         let now = Store.now()
@@ -222,6 +227,8 @@ extension Messenger {
     @discardableResult
     public func replyToStory(_ id: String, text: String) async throws -> String {
         guard let s = store.story(id), s.author != myKey else { throw ProtocolError("Status nicht verfügbar") }
+        // Status aus einem Netz: in den Einzelchat im Netz (Networks/).
+        if s.author.isNetChat { return try await replyToNetStory(s, text: text) }
         var draft = OutgoingMessage(text: text)
         draft.storyId = s.originalId
         return try await send(draft, to: s.author)
@@ -284,7 +291,7 @@ extension Messenger {
     }
 
     /// Inhalt eines eigenen Status mit der verbleibenden Laufzeit (payloadOf).
-    private func storyPayload(_ s: Story, remaining: Int64) -> StoryPayload? {
+    func storyPayload(_ s: Story, remaining: Int64) -> StoryPayload? {
         var p = StoryPayload(id: s.id, sentAt: s.sentAt, kind: s.kind, text: s.text, expiresInMs: remaining)
         switch s.kind {
         case StoryKind.text:

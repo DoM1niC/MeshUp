@@ -265,9 +265,13 @@ final class AppModel {
             content.title = sender
             content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
             content.categoryIdentifier = AppDelegate.messageCategory
-            content.userInfo = ["chat": chat]
-            // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift).
+            content.userInfo = ["chat": chat, NotificationCleanup.marker: NotificationCleanup.message]
+            // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift) – und kein Foto.
             AccountModel.shared.protect(content, chat: chat)
+            if !AccountModel.shared.locked.contains(chat), let m = messenger,
+               let attachment = await NotificationCleanup.attachment(m, chat: chat, messageId: messageId) {
+                content.attachments = [attachment]
+            }
         }
         // Gesperrter Chat: keine Unterhaltung mit Absender und Bild (wie die Erweiterung, person: nil).
         let final = AccountModel.shared.isLocked(chat) ? content
@@ -280,6 +284,16 @@ final class AppModel {
         if messenger == nil { await load() }
         _ = try? await messenger?.sendText(text, to: chat)
         await messenger?.markRead(chat: chat)
+        NotificationCleanup.remove(chat: chat)
+        _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
+    }
+
+    /// „Als gelesen markieren“ aus der Benachrichtigung: gelesen, Lesebestätigung gleich los (bzw. ins Postfach), Benachrichtigungen
+    /// des Chats weg.
+    func markReadFromNotification(_ chat: String) async {
+        if messenger == nil { await load() }
+        await messenger?.markRead(chat: chat)
+        NotificationCleanup.remove(chat: chat)
         _ = await messenger?.depositNow(beforeSleep: UIApplication.shared.applicationState != .active)
     }
 
@@ -426,6 +440,8 @@ final class AppModel {
     func name(of key: String) -> String {
         if key == myKey { return String(localized: "Du") }
         if let member = groups.names[key] { return member }
+        // Kontakt im Netz (etwa Verfasser eines Status aus WhatsApp).
+        if key.isNetChat, let name = NetworksModel.shared.ghostNames[key] { return name }
         return chats.first { $0.contact.key == key }?.contact.displayName ?? String(key.prefix(8))
     }
 
@@ -438,11 +454,11 @@ final class AppModel {
         ContactCard.find(text, allowLocalNodes: allowLocalNodes)
     }
 
-    /// Speichert den Kontakt und liefert seinen Chat.
-    func add(_ card: ContactCard) async throws -> String {
+    /// Speichert den Kontakt und liefert seinen Chat. [verified] = persönlich ausgetauscht (QR-Code mit der Kamera gescannt).
+    func add(_ card: ContactCard, verified: Bool = false) async throws -> String {
         guard let m = messenger else { throw CancellationError() }
         guard card.key != myKey else { throw AddContactError.ownCard }
-        let chat = try await m.addContact(card)
+        let chat = try await m.addContact(card, verified: verified)
         // „Folge mir“-Link (f=1): gleich dem Feed folgen.
         if card.follow { await m.follow(card.key) }
         await refresh()

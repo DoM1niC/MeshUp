@@ -10,6 +10,7 @@ struct TextStoryComposer: View {
     @State private var scale: Float = 1
     @State private var sending = false
     @State private var failed = false
+    @State private var alsoNet = NetworksModel.shared.statusDefault
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -47,6 +48,7 @@ struct TextStoryComposer: View {
                 .foregroundStyle(.white)
                 .padding()
                 Spacer()
+                NetStatusToggle(on: $alsoNet)
                 HStack {
                     Image(systemName: "textformat.size.smaller")
                     Slider(value: $scale, in: StoryRules.textScaleRange)
@@ -74,7 +76,8 @@ struct TextStoryComposer: View {
         sending = true
         Task {
             do {
-                try await StatusModel.shared.postText(text, background: StoryRules.backgrounds[background], font: font, textScale: scale)
+                try await StatusModel.shared.postText(text, background: StoryRules.backgrounds[background], font: font, textScale: scale,
+                                                      alsoNet: alsoNet && NetworksModel.shared.statusTargetName != nil)
                 dismiss()
             } catch {
                 failed = true
@@ -91,6 +94,7 @@ struct PhotoStoryComposer: View {
     @State private var caption = ""
     @State private var sending = false
     @State private var failed = false
+    @State private var alsoNet = NetworksModel.shared.statusDefault
 
     var body: some View {
         ZStack {
@@ -106,6 +110,7 @@ struct PhotoStoryComposer: View {
                 }
                 .padding()
                 Spacer()
+                NetStatusToggle(on: $alsoNet)
                 HStack(spacing: 10) {
                     TextField("Bildunterschrift hinzufügen …", text: $caption, axis: .vertical)
                         .lineLimit(1...4)
@@ -130,7 +135,7 @@ struct PhotoStoryComposer: View {
         sending = true
         Task {
             do {
-                try await StatusModel.shared.postPhoto(data, caption: caption)
+                try await StatusModel.shared.postPhoto(data, caption: caption, alsoNet: alsoNet && NetworksModel.shared.statusTargetName != nil)
                 dismiss()
             } catch {
                 failed = true

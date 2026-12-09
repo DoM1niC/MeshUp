@@ -175,10 +175,9 @@ final class CallInteropTests: XCTestCase {
         XCTAssertEqual(stillTalking, third)
         await b.callManager.hangUp()
         try await eventually("Ada: beendet") { await a.callManager.state?.end == .ended }
-        let done = await a.callLog().first { $0.id == third }
-        XCTAssertEqual(done?.status, .completed)
-        let cleo = await c.callLog().first { $0.id == cleoCall }
-        XCTAssertEqual(cleo?.status, .declined)
+        // Die Anrufliste schreibt der Kern nach dem Ende – darauf warten statt sofort zu lesen.
+        try await eventually("Ada: Anruf in der Liste") { await a.callLog().first { $0.id == third }?.status == .completed }
+        try await eventually("Cleo: abgewiesen in der Liste") { await c.callLog().first { $0.id == cleoCall }?.status == .declined }
     }
 
     /// Abriss mitten im Gespräch: beide merken es („Verbindung wird wiederhergestellt“), der Node baut einen neuen Tunnel,

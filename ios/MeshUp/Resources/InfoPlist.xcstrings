@@ -13,6 +13,22 @@
         }
       }
     },
+    "NFCReaderUsageDescription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp liest per NFC die Kontaktkarte eines Android-Handys, auf dem „Mein Code“ geöffnet ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp reads the contact card of an Android phone showing “My code” via NFC."
+          }
+        }
+      }
+    },
     "NSBluetoothAlwaysUsageDescription" : {
       "localizations" : {
         "de" : {

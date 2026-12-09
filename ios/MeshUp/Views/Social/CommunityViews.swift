@@ -33,9 +33,11 @@ struct CommunitiesView: View {
                         }
                     }
                 }
+                // Communitys aus verbundenen Netzen (Networks/NetCommunityViews.swift).
+                NetCommunitiesSection()
             }
             .overlay {
-                if model.invites.isEmpty && model.communities.isEmpty {
+                if model.invites.isEmpty && model.communities.isEmpty && NetworksModel.shared.communities.isEmpty {
                     ContentUnavailableView {
                         Label("Bleib mit deinen Communitys in Verbindung", systemImage: "person.3.sequence")
                     } description: {

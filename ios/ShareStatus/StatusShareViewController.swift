@@ -33,6 +33,8 @@ final class StatusShareModel {
 
     private(set) var phase = Phase.loading
     private(set) var photos: [Data] = []
+    /// Bildunterschrift je Foto – jedes wird ein eigener Status (nacheinander, wie im Status-Editor der App).
+    var captions: [String] = []
     var text = ""
     var background = 0
 
@@ -63,6 +65,8 @@ final class StatusShareModel {
             }
         }
         text = texts.joined(separator: "\n")
+        // Mit Fotos: geteilter Text bzw. Link als Bildunterschrift des ersten.
+        captions = photos.indices.map { $0 == 0 ? text : "" }
         if others > 0 {
             phase = .notPossible
             return
@@ -92,7 +96,8 @@ final class StatusShareModel {
     func post() async {
         guard canPost, let m = messenger else { return }
         phase = .posting
-        await StatusPosting.post(text: text, photos: photos, background: StoryRules.backgrounds[background], with: m)
+        await StatusPosting.post(text: photos.isEmpty ? text : "", photos: photos, captions: captions,
+                                 background: StoryRules.backgrounds[background], with: m)
         // Status gehen nur direkt an Kontakte, die gerade erreichbar sind; den Rest liefert die App später nach.
         if !AppGroup.appActive { await m.deliverOnce(timeout: 20) }
         context?.completeRequest(returningItems: nil)
@@ -162,20 +167,18 @@ struct StatusShareView: View {
                             }
                         } else {
                             Section {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack {
-                                        ForEach(Array(model.photos.enumerated()), id: \.offset) { _, data in
-                                            if let image = UIImage(data: data) {
-                                                Image(uiImage: image).resizable().scaledToFill()
-                                                    .frame(width: 72, height: 96).clipShape(.rect(cornerRadius: 8))
-                                            }
+                                ForEach(model.photos.indices, id: \.self) { i in
+                                    HStack(alignment: .top, spacing: 12) {
+                                        if let image = UIImage(data: model.photos[i]) {
+                                            Image(uiImage: image).resizable().scaledToFill()
+                                                .frame(width: 72, height: 96).clipShape(.rect(cornerRadius: 8))
                                         }
+                                        TextField("Bildunterschrift", text: $model.captions[i], axis: .vertical).lineLimit(1...4)
                                     }
                                 }
-                                TextField("Bildunterschrift", text: $model.text, axis: .vertical).lineLimit(1...4)
                             } footer: {
                                 if model.photos.count > 1 {
-                                    Text("Jedes Foto wird ein eigener Status, die Bildunterschrift steht am ersten.")
+                                    Text("Jedes Foto wird ein eigener Status mit seiner Bildunterschrift.")
                                 }
                             }
                         }

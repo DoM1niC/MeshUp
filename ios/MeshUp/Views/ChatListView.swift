@@ -119,6 +119,7 @@ struct ChatListView: View {
             }
             .modifier(GroupListAdditions(path: $path))
             .modifier(SocialListAdditions(path: $path))
+            .modifier(NetListAdditions(path: $path))
         }
     }
 
@@ -285,6 +286,7 @@ enum MessageText {
         case .system:
             if let note = GroupNoteText.text(m.text) { return note }
             if let call = CallText.chat(m.text, outgoing: m.outgoing) { return call }
+            if let intro = IntroText.text(m.text) { return intro }
             return m.text.hasPrefix("timer:") ? TimerChoice.text(Int64(m.text.dropFirst(6)) ?? 0) : String(localized: "hat dich als Kontakt hinzugefügt")
         case .unsupported: return m.text.isEmpty ? String(localized: "Medien – in dieser Version noch nicht unterstützt") : m.text
         case .text: return m.text

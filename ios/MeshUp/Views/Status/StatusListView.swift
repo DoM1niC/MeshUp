@@ -75,6 +75,7 @@ struct StatusListView: View {
                 }
             }
             .sheet(isPresented: $showPrivacy) { StoryPrivacyView() }
+            .modifier(NetStatusAdditions())
             .fullScreenCover(isPresented: $showText) { TextStoryComposer() }
             .fullScreenCover(item: $photo) { PhotoStoryComposer(data: $0.data) }
             .onChange(of: photoItem) { _, item in
@@ -119,6 +120,10 @@ struct StatusListView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(AppModel.shared.name(of: group.author)).font(.headline).foregroundStyle(.primary)
                     Text(Date(timeIntervalSince1970: Double(group.latest) / 1000), format: .relative(presentation: .named)).font(.subheadline).foregroundStyle(.secondary)
+                    // Kontakt im Netz: Plakette „über WhatsApp“.
+                    if let net = NetworksModel.shared.networkName(ofGhost: group.author) {
+                        Text(NetText.via(net)).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }

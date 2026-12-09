@@ -25,15 +25,3 @@ enum SosQuickAction {
         return true
     }
 }
-
-/// Szene der App nur für Schnellaktionen am App-Symbol (SwiftUI selbst bietet dafür nichts); das Fenster führt weiter SwiftUI.
-final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        if let item = connectionOptions.shortcutItem { _ = SosQuickAction.perform(item) }
-    }
-
-    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
-                     completionHandler: @escaping (Bool) -> Void) {
-        completionHandler(SosQuickAction.perform(shortcutItem))
-    }
-}
