@@ -84,7 +84,14 @@ struct PickedMovie: Transferable {
 /// Vorschaubild aus dem ersten Bild (≤480 px, JPEG q70), Maße samt Drehung, Dauer. ORIGINAL schickt die Datei unverändert.
 /// Videonotiz: quadratisch 480 × 480, höchstens 60 s.
 enum VideoEncoder {
+    /// Umwandeln läuft weiter, wenn man die App kurz verlässt (iOS gibt dafür begrenzt Zeit, meist etwa 30 s).
     static func prepare(_ source: URL, level: PhotoQuality.Level, caption: String = "", videoNote: Bool = false) async throws -> FileDraft {
+        try await BackgroundTime.run("Video umwandeln") {
+            try await prepareNow(source, level: level, caption: caption, videoNote: videoNote)
+        }
+    }
+
+    private static func prepareNow(_ source: URL, level: PhotoQuality.Level, caption: String, videoNote: Bool) async throws -> FileDraft {
         let asset = AVURLAsset(url: source)
         let duration = try await asset.load(.duration)
         let durationMs = Int(duration.seconds * 1000)
@@ -220,5 +227,19 @@ enum DocumentFiles {
                              height: Int(image.size.height * image.scale))
         }
         return FileDraft(url: target, name: name, mime: mime)
+    }
+}
+
+/// Zusätzliche Zeit im Hintergrund für eine laufende Arbeit (wie der Vordergrunddienst der App beim Umwandeln, nur
+/// so lange, wie iOS sie gewährt). performExpiringActivity geht auch in der Teilen-Erweiterung.
+enum BackgroundTime {
+    static func run<T>(_ name: String, _ work: () async throws -> T) async rethrows -> T {
+        let done = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: name) { expired in
+            // Der Block hält die Aktivität, bis die Arbeit fertig ist; läuft die Zeit ab, kommt er mit expired = true.
+            if !expired { done.wait() }
+        }
+        defer { done.signal() }
+        return try await work()
     }
 }

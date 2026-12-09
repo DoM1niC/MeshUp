@@ -77,7 +77,17 @@ struct StoryViewerView: View {
             if ids.isEmpty { dismiss() } else if index >= ids.count { index = ids.count - 1 }
         }
         .task(id: current?.id) { await show() }
-        .sheet(isPresented: $showViewers) { if let story = current { StoryViewersSheet(storyId: story.id) } }
+        .sheet(isPresented: $showViewers) {
+            if let story = current {
+                // Antippen eines Betrachters öffnet den Chat mit ihm (wie WhatsApp).
+                StoryViewersSheet(storyId: story.id) { key in
+                    showViewers = false
+                    AppModel.shared.pendingChat = key
+                    StatusModel.shared.tab = .chats
+                    dismiss()
+                }
+            }
+        }
         .sheet(isPresented: $showShare) { if let story = current { StoryShareSheet(storyId: story.id, own: mine) } }
         .sheet(isPresented: $showForward) {
             if let story = current {
@@ -326,6 +336,7 @@ struct StoryViewerView: View {
 /// Wer einen eigenen Status angesehen bzw. geliket hat.
 struct StoryViewersSheet: View {
     let storyId: String
+    var openChat: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var viewers: [StoryViewer] = []
 
@@ -337,6 +348,7 @@ struct StoryViewersSheet: View {
                 } else {
                     Section {
                         ForEach(viewers) { v in
+                            Button { openChat(v.viewer) } label: {
                             HStack(spacing: 12) {
                                 AvatarView(key: v.viewer, name: AppModel.shared.name(of: v.viewer), size: 36)
                                 VStack(alignment: .leading) {
@@ -347,6 +359,10 @@ struct StoryViewersSheet: View {
                                 Spacer()
                                 if v.liked { Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Gefällt mir") }
                             }
+                            .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Chat öffnen")
                         }
                     } footer: {
                         let likes = viewers.filter(\.liked).count

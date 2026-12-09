@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Foto bemalen und beschriften (Editor der App für Fotos und Status): Zeichnen mit Farben und drei Pinselstärken, Text
-/// (verschieben, Farbe, mit Hintergrund), Rückgängig, Zuschneiden und Drehen. Gerechnet wird in voller Größe.
+/// (verschieben, mit zwei Fingern zoomen und drehen, auf den Papierkorb ziehen, Farbe, mit Hintergrund), Rückgängig,
+/// Zuschneiden und Drehen. Gerechnet wird in voller Größe.
 struct PhotoMarkupView: View {
     @Environment(\.dismiss) private var dismiss
     @State var image: UIImage
@@ -23,6 +24,8 @@ struct PhotoMarkupView: View {
         /// Mitte, 0…1 im Bild.
         var center: CGPoint
         var size: CGFloat
+        /// Drehung im Bogenmaß.
+        var angle: Double = 0
     }
 
     enum Mode { case draw, text }
@@ -41,6 +44,9 @@ struct PhotoMarkupView: View {
     @State private var draft = ""
     @State private var cropping = false
     @State private var dragging: [UUID: CGPoint] = [:]
+    /// Größe bzw. Drehung beim Beginn der Zwei-Finger-Geste.
+    @State private var pinching: [UUID: CGFloat] = [:]
+    @State private var turning: [UUID: Double] = [:]
 
     var body: some View {
         NavigationStack {
@@ -59,8 +65,36 @@ struct PhotoMarkupView: View {
                                 .position(x: c.center.x * fit.width, y: c.center.y * fit.height)
                                 .gesture(DragGesture().onChanged { g in
                                     moveCaption(c.id, by: g.translation, in: fit)
-                                }.onEnded { _ in dragging[c.id] = nil })
+                                }.onEnded { _ in
+                                    dragging[c.id] = nil
+                                    if let i = captions.firstIndex(where: { $0.id == c.id }), Self.overTrash(captions[i].center) { removeCaption(c.id) }
+                                })
+                                .simultaneousGesture(MagnifyGesture().onChanged { v in
+                                    guard let i = captions.firstIndex(where: { $0.id == c.id }) else { return }
+                                    let base = pinching[c.id] ?? captions[i].size
+                                    if pinching[c.id] == nil { pinching[c.id] = base }
+                                    captions[i].size = min(max(0.025, base * v.magnification), 0.4)
+                                }.onEnded { _ in pinching[c.id] = nil })
+                                .simultaneousGesture(RotateGesture().onChanged { v in
+                                    guard let i = captions.firstIndex(where: { $0.id == c.id }) else { return }
+                                    let base = turning[c.id] ?? captions[i].angle
+                                    if turning[c.id] == nil { turning[c.id] = base }
+                                    captions[i].angle = base + v.rotation.radians
+                                }.onEnded { _ in turning[c.id] = nil })
                                 .onTapGesture { editingText = c; draft = c.text }
+                        }
+                        // Papierkorb, solange ein Text gezogen wird.
+                        if let id = dragging.keys.first, let c = captions.first(where: { $0.id == id }) {
+                            let over = Self.overTrash(c.center)
+                            Image(systemName: "trash")
+                                .font(.title2)
+                                .foregroundStyle(.white)
+                                .padding(12)
+                                .background(Circle().fill(over ? Color.red : Color.black.opacity(0.55)))
+                                .scaleEffect(over ? 1.2 : 1)
+                                .position(x: fit.width / 2, y: fit.height - 36)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(width: fit.width, height: fit.height)
@@ -153,6 +187,15 @@ struct PhotoMarkupView: View {
             .padding(.vertical, c.background ? 4 : 0)
             .background { if c.background { RoundedRectangle(cornerRadius: 8).fill(c.color) } }
             .multilineTextAlignment(.center)
+            .rotationEffect(.radians(c.angle))
+    }
+
+    /// Mitte eines Textes über dem Papierkorb (unten in der Mitte).
+    static func overTrash(_ center: CGPoint) -> Bool { center.y > 0.88 && abs(center.x - 0.5) < 0.15 }
+
+    private func removeCaption(_ id: UUID) {
+        captions.removeAll { $0.id == id }
+        history.removeAll { if case .caption(let c) = $0 { return c == id }; return false }
     }
 
     private func commitText(background: Bool) {

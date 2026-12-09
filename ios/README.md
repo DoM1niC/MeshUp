@@ -25,7 +25,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Chats wie die App: WhatsApp-Formatierung, Emoticons, große Emojis, Enter sendet, Datums-Chips, schwebendes Datum, Ungelesen-Trenner, Wischen zum Antworten, Markierte Nachrichten, Nachrichteninfo, Threads als Unterchat, Suche im Chat, Medien/Links/Doks, Chat-Hintergrund, Design und Akzentfarbe, Filter-Chips und eigene Listen, Vorschau per langem Druck, Anpinnen mit Dauer, Umfragen mit Ende, Sendedialog mit Zuschneiden, Zeichnen und Video schneiden, Sprachnachrichten am Ohr und nacheinander, Live-Karte | fertig | Kerntests, UI-Test `ChatUITests`, sonst nur gebaut |
 | Sticker: eigene Sticker (Motiv freistellen mit Vision, weißer Rand, Emoji), Favoriten, Zuletzt, Pakete, Pakete teilen (Umschlag bzw. P2P-Datei) und hinzufügen | fertig (ohne Lottie, Radierer, Sticker im Status, Abgleich eigener Geräte) | Kerntests (zwei Swift-Clients über den Node), Oberfläche nur gebaut |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
-| Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik | offen | – |
+| Videos und Videonachrichten, Alben, Sprachnachrichten (Ogg/Opus mit Wellenform), Dateien und große Dateien über P2P, Musik, Einmal ansehen, Standort (auch live) und Standort-Anfrage, Kontakte, Termine | fertig (ohne Abspielen während des Ladens) | Vektoren (`IosMediaVectorsTest`), Kerntests (zwei Swift-Clients, Dateien mit der JS-Gegenstelle), Oberfläche nur gebaut |
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt, Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild, Haken je Mitglied, Nachrichten vor dem Stand | fertig (ohne anonyme Mitgliedschaft, Gruppenanrufe, Sammel-Ablage) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
@@ -34,7 +34,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
-| Status (Text, Foto, Video bis 90 s als P2P-Datei mit Ton-Schalter): Angesehen von, Likes, Antworten, Teilen in Chats, Weiterleiten als Foto/Video, Speichern (auch Textstatus als Bild), Halten zum Anhalten, Zeichnen und Text auf Fotos, „Als Status posten“ aus dem Chat, Stumm, Status-Datenschutz, Erwähnungen | fertig (ohne Collage, Sticker im Status, Abspielen während des Ladens) | Vektoren, Kerntests, Oberfläche nur gebaut |
+| Status (Text, Foto, Video bis 90 s als P2P-Datei mit Ton-Schalter): Angesehen von, Likes, Antworten, Teilen in Chats, Weiterleiten als Foto/Video, Speichern (auch Textstatus als Bild), Halten zum Anhalten, Zeichnen und Text auf Fotos (verschieben, zoomen, drehen, Papierkorb), aus „Angesehen von“ in den Chat, „Als Status posten“ aus dem Chat, Stumm, Status-Datenschutz, Erwähnungen | fertig (ohne Collage, Sticker im Status, Abspielen während des Ladens) | Vektoren, Kerntests, Oberfläche nur gebaut |
 | Anrufe 1:1: Sprache und Video (H.264), Wechsel zu Video, Wiederaufbau nach Abriss, CallKit, VoIP-Push über den Node, Anrufliste und Einträge im Chat | fertig | Vektoren, Kerntests (zwei Swift-Clients über den Node, VoIP-Push mit Apple-Ersatz), Node-Tests, Oberfläche im Simulator ohne Gegenstelle |
 | Funkgerät (Push-to-Talk) in Einzelchats, Aufnahme als Funk-Sprachnachricht | fertig | Vektoren, Kerntests (zwei Swift-Clients) |
 | Notruf: Notfallkontakte, Standort, Antworten, Baken in der Nähe (WLAN) | fertig | Vektoren, Kerntests |
@@ -53,7 +53,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Bluetooth LE (L2CAP wie die App; iPhone wählt Android an, iPhones finden sich über ein GATT-Merkmal) | fertig, nur im Vordergrund | Regeltests, nur gebaut (Simulator ohne Bluetooth) |
 | WLAN (Bonjour `_meshup._tcp`, TCP 47474) | fertig | Listener gegen JS, Bonjour nur gebaut |
 
-Inhalte, die iOS noch nicht kennt (Sprachnachricht, Datei, Standort …), zeigt es als Hinweis „in dieser Version noch
+Inhalte, die iOS noch nicht kennt (etwa aus neueren App-Versionen), zeigt es als Hinweis „in dieser Version noch
 nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der Umschlag wird trotzdem quittiert.
 
 ## Grenzen von iOS
