@@ -281,7 +281,8 @@ struct GroupInfoView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(me || member.anonymous)
+            // Nicht antippbar, aber nicht ausgegraut (wie bisher).
+            .allowsHitTesting(!(me || member.anonymous))
             .accessibilityIdentifier("group.member")
             Spacer()
             if member.admin {
