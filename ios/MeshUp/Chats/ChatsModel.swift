@@ -20,9 +20,19 @@ final class ChatsModel {
     var openThread: String?
 
     private var messenger: Messenger? { AppModel.shared.messenger }
+    /// Beendet abgelaufene eigene Umfragen, solange die App läuft (Chats/Messenger+Polls.swift im Kern).
+    private var pollTimer: Task<Void, Never>?
 
     func changed(_ chat: String?) async {
         guard let m = messenger else { return }
+        if pollTimer == nil {
+            pollTimer = Task {
+                while !Task.isCancelled {
+                    await AppModel.shared.messenger?.closeDuePolls()
+                    try? await Task.sleep(for: .seconds(30))
+                }
+            }
+        }
         flags = await m.chatFlags()
         lists = await m.chatLists()
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }

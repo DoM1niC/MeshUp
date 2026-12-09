@@ -512,7 +512,8 @@ struct MessageRow: View {
         if message.deleted {
             Label("Diese Nachricht wurde gelöscht.", systemImage: "nosign").italic().foregroundStyle(.secondary)
         } else if let poll = message.poll {
-            PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollClosed, vote: vote)
+            PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollEnded(),
+                     vote: vote, votes: message.votes, outgoing: message.outgoing)
         } else if message.sharedStory, let story = message.storyId {
             // Geteilter Status: nur die Karte – der Text ist bloß der Hinweis für ältere Versionen.
             SharedStoryCard(storyId: story)
@@ -601,88 +602,7 @@ struct LinkCard: View {
     }
 }
 
-struct PollView: View {
-    let question: String
-    let poll: PollInfo
-    let counts: [Int]
-    let mine: [Int]
-    let closed: Bool
-    let vote: ([Int]) -> Void
-
-    var body: some View {
-        let total = max(1, counts.reduce(0, +))
-        VStack(alignment: .leading, spacing: 8) {
-            Text(question).font(.headline)
-            Text(closed ? "Umfrage beendet" : (poll.multiple ? "Mehrere Antworten möglich" : "Eine Antwort"))
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(Array(poll.options.enumerated()), id: \.offset) { i, option in
-                Button {
-                    guard !closed else { return }
-                    if poll.multiple {
-                        vote(mine.contains(i) ? mine.filter { $0 != i } : mine + [i])
-                    } else {
-                        vote(mine == [i] ? [] : [i])
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Image(systemName: mine.contains(i) ? "checkmark.circle.fill" : "circle")
-                            Text(option)
-                            Spacer()
-                            Text("\(counts.indices.contains(i) ? counts[i] : 0)").foregroundStyle(.secondary)
-                        }
-                        ProgressView(value: Double(counts.indices.contains(i) ? counts[i] : 0), total: Double(total))
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(closed)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(option)
-                .accessibilityValue("\(counts.indices.contains(i) ? counts[i] : 0)")
-                .accessibilityAddTraits(mine.contains(i) ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("poll.option.\(i)")
-            }
-        }
-        .frame(minWidth: 220)
-    }
-}
-
-/// Neue Umfrage: Frage, 2–12 Antworten, eine oder mehrere wählbar.
-struct PollComposer: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var question = ""
-    @State private var options = ["", ""]
-    @State private var multiple = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Frage") { TextField("Frage", text: $question) }
-                Section("Antworten") {
-                    ForEach(options.indices, id: \.self) { i in TextField("Antwort \(i + 1)", text: $options[i]) }
-                    if options.count < 12 { Button("Antwort hinzufügen") { options.append("") } }
-                }
-                Toggle("Mehrere Antworten erlauben", isOn: $multiple)
-            }
-            .navigationTitle("Umfrage")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Senden") {
-                        let clean = options.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                        Task {
-                            await model.sendPoll(question: question, options: clean, multiple: multiple)
-                            dismiss()
-                        }
-                    }
-                    .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty || options.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count < 2)
-                }
-            }
-        }
-    }
-}
+// Umfragen: PollView und PollComposer stehen in Chats/Polls.swift (Laufzeit, Stimmen ansehen, umsortieren).
 
 /// Senden planen: Zeitpunkt wählen (geht hinaus, solange die App läuft, sonst beim nächsten Öffnen).
 struct ScheduleSheet: View {
