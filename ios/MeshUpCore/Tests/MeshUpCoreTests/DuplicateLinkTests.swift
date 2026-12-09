@@ -63,4 +63,34 @@ final class DuplicateLinkTests: XCTestCase {
         withExtendedLifetime(new) {}
         await me.stop()
     }
+
+    /// Löst eine neue Verbindung die bestehende ab, fragt der Kern wartende Dateien über die neue noch einmal an: Die Antwort auf
+    /// die erste FILE_QUERY ging mit der alten verloren (onFilePeerUp der App).
+    func testReplacingLinkQueriesWantedFilesAgain() async throws {
+        let me = try await messenger()
+        let remote = KeyPair.generate()
+        let remoteKey = remote.publicKey.hex
+        let fileId = Crypto.randomBytes(16).hex
+        // Eine empfangene Nachricht mit Datei, die noch fehlt (ohne Nachricht räumte der Kern die Datei als verwaist weg).
+        _ = me.store.insert(ChatMessage(id: "m-1", chat: remoteKey, outgoing: false, kind: .text, text: "", sentAt: 1, receivedAt: 2, status: .delivered,
+                                        read: false, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+        var media = MessageMedia()
+        media.file = .init(fileId: fileId, name: "Plan.bin", mime: "application/octet-stream", size: 10)
+        me.store.setMedia(chat: remoteKey, id: "m-1", media)
+        XCTAssertTrue(me.store.insertFile(Store.FileRow(
+            fileId: fileId, chat: remoteKey, messageId: "m-1", name: "Plan.bin", mime: "application/octet-stream", size: 10, chunkSize: 262_144,
+            chunkCount: 1, key: Data(count: 32), hashes: Data(count: 32), have: Data(), haveCount: 0, complete: false, wanted: true, own: false,
+            createdAt: 1)))
+        // Beide Male verbindet die Gegenseite: gleiche Richtung, die neuere gewinnt – ohne Probe.
+        let (first, old) = try await connect(await me.engine, engineInitiates: false, remote: remote)
+        XCTAssertEqual(first, remoteKey)
+        let asked = await next(FrameType.fileQuery, on: old)
+        XCTAssertNotNil(asked, "keine FILE_QUERY über die erste Verbindung")
+        let (second, new) = try await connect(await me.engine, engineInitiates: false, remote: remote)
+        XCTAssertEqual(second, remoteKey)
+        let again = await next(FrameType.fileQuery, on: new)
+        XCTAssertNotNil(again, "keine FILE_QUERY über die neue Verbindung")
+        if let again { XCTAssertEqual(FileFrames.unpackQuery(again.body), [fileId]) }
+        await me.stop()
+    }
 }

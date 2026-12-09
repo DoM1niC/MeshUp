@@ -60,6 +60,7 @@ extension Messenger {
     func startMedia() async {
         let files = self.files
         await engine.setFileFrames { peer, type, body in await files.frame(from: peer, type: type, body: body) }
+        await engine.setFileLinkUp { peer in await files.linkUp(peer) }
         await files.setCallbacks(
             completed: { [weak self] id in await self?.fileCompleted(id) },
             changed: { [weak self] chat in await self?.emit(.changed(chat: chat)) }

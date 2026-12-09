@@ -257,6 +257,17 @@ actor FileTransfers {
         }
     }
 
+    /// Neue Verbindung zu einem schon verbundenen Gerät (Doppelverbindung aufgelöst, anderer Weg): Was über die abgelöste noch
+    /// unterwegs war – etwa die Antwort auf FILE_QUERY –, ging mit ihr verloren. Noch einmal fragen (onFilePeerUp der App); ganz
+    /// neu verbundene Geräte fragt schon [peersChanged].
+    func linkUp(_ peer: String) {
+        guard linked.contains(peer) else { return }
+        let wanted = store.wantedIncompleteFiles()
+        guard !wanted.isEmpty else { return }
+        query(wanted, to: [peer])
+        wake()
+    }
+
     func frame(from peer: String, type: UInt8, body: Data) async {
         switch type {
         case FrameType.fileQuery: await onQuery(peer, body)

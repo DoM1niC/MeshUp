@@ -126,6 +126,8 @@ actor MeshEngine {
     private var inboundHandshakes = HandshakeGate()
     /// Datei-Frames 0x50–0x53 gehen an die Übertragungen (Media/FileTransfers) – setzt der Messenger.
     private var fileFrames: (@Sendable (String, UInt8, Data) async -> Void)?
+    /// Neue Verbindung zu [key] (auch als Ersatz einer bestehenden) – für die Dateien, setzt der Messenger.
+    private var fileLinkUp: (@Sendable (String) async -> Void)?
     /// Anrufe, Funk und Notruf (0x40–0x44, 0x60) gehen an Calls/ – setzt der Messenger. Mit der Technik der Verbindung.
     private var callFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
     /// Frames der eigenen Bridge 0x32–0x34 (NET_SIGNAL, NET_PRESENCE, NET_WATCH) – setzt der Messenger (Networks/).
@@ -209,6 +211,9 @@ actor MeshEngine {
     }
 
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
+
+    /// Jede neue Verbindung, auch eine, die eine bestehende zum selben Gerät ablöst (onFilePeerUp der App).
+    func setFileLinkUp(_ handler: @escaping @Sendable (String) async -> Void) { fileLinkUp = handler }
 
     func setCallFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { callFrames = handler }
 
@@ -322,6 +327,7 @@ actor MeshEngine {
             }
         })
         await onLinkUp(session)
+        await fileLinkUp?(key)
         await delegate.peersChanged(linkedKeys)
         return key
     }
