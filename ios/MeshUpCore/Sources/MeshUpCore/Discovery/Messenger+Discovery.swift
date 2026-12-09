@@ -100,6 +100,8 @@ extension Messenger {
         let last = Int64(store.setting("discovery.renewedAt") ?? "") ?? 0
         var registered = discoveryNodes
         let nodes = await directoryNodes()
+        // Ohne Verbindung zu einem Verzeichnis-Node später – sonst gälte das als erneuert.
+        guard !nodes.isEmpty else { return [:] }
         // Nichts zu tun: alle Nodes auf dem Stand und die letzte Erneuerung jünger als 12 Stunden.
         let settled = ids.isEmpty ? registered.isDisjoint(with: nodes) : Set(nodes).isSubset(of: registered)
         if !force && settled && Store.now() - last < Self.directoryRenewMs { return [:] }
@@ -127,7 +129,7 @@ extension Messenger {
             }
         }
         setDiscoveryNodes(registered)
-        store.setSetting("discovery.renewedAt", String(Store.now()))
+        if out.values.contains(where: { !$0.noAnswer && !$0.limited }) { store.setSetting("discovery.renewedAt", String(Store.now())) }
         return out
     }
 

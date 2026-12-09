@@ -15,6 +15,16 @@ extension Store {
         }
     }
 
+    /// Alle Konten mit geprüfter Liste und ihre wirksamen Geräte.
+    func allListedDevices() -> [String: [ListedDevice]] {
+        var out: [String: [ListedDevice]] = [:]
+        for r in (try? db.query("SELECT key, account, kind, flags, added_at FROM listed_devices ORDER BY account, key")) ?? [] {
+            guard let key = r.text("key"), let account = r.text("account") else { continue }
+            out[account, default: []].append(ListedDevice(key: key, kind: Int(r.int("kind")), flags: Int(r.int("flags")), addedAt: r.int("added_at")))
+        }
+        return out
+    }
+
     func revokedDevices(_ account: String) -> Set<String> {
         Set(((try? db.query("SELECT key FROM revoked_devices WHERE account = ?", [.text(account)])) ?? []).compactMap { $0.text("key") })
     }

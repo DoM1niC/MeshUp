@@ -53,4 +53,9 @@ extension Messenger {
     public func contactDevices(_ account: String) -> [ListedDevice] {
         store.listedDevices(account)
     }
+
+    /// Kontakte mit geprüfter Geräteliste (Konto → Geräte).
+    public func contactDeviceLists() -> [String: [ListedDevice]] {
+        store.allListedDevices()
+    }
 }
