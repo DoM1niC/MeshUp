@@ -29,7 +29,11 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
 | Status (Text, Foto; Video nur Vorschaubild): Angesehen von, Likes, Antworten, Teilen in Chats, Stumm, Status-Datenschutz, Erwähnungen | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
-| Anrufe, Funkgerät, Notruf, Standort | offen | – |
+| Anrufe 1:1: Sprache und Video (H.264), Wechsel zu Video, Wiederaufbau nach Abriss, CallKit, VoIP-Push über den Node, Anrufliste und Einträge im Chat | fertig | Vektoren, Kerntests (zwei Swift-Clients über den Node, VoIP-Push mit Apple-Ersatz), Node-Tests, Oberfläche im Simulator ohne Gegenstelle |
+| Funkgerät (Push-to-Talk) in Einzelchats, Aufnahme als Funk-Sprachnachricht | fertig | Vektoren, Kerntests (zwei Swift-Clients) |
+| Notruf: Notfallkontakte, Standort, Antworten, Baken in der Nähe (WLAN) | fertig | Vektoren, Kerntests |
+| Gruppenanrufe, Funkgerät in Gruppen | offen (braucht Gruppen) | – |
+| Standort | offen | – |
 | App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
 | Kontakte finden (Argon2id), Sichtbarkeit, Chat-Sperre, NFC | offen | – |
 | Mehrere Geräte, Bluetooth, Netze/Bridges, Backup, Export, Speicher, Widgets, Desktop-Kopplung | offen | – |
@@ -51,6 +55,12 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   freies Advertising – ein Mesh wie auf Android geht damit nicht.
 - **WLAN** braucht die Freigabe für das lokale Netz (`NSLocalNetworkUsageDescription`, `NSBonjourServices`) und läuft nur im
   Vordergrund.
+- **Anrufe** klingeln bei geschlossener App nur per VoIP-Push des eigenen Nodes (`relay/src/callwake.js`) – und nur, wenn der
+  Anrufer über denselben Node geht. Der Weckruf des Anrufers an die Push-Adresse erscheint zusätzlich als „Neue Nachricht“.
+- **Funkgerät** spielt nur bei offenem Chat im Vordergrund; „Im Hintergrund hören“ der App gibt es nicht (iOS hält die
+  Verbindungen nicht offen). Was man nicht live hört, kommt als Funk-Sprachnachricht.
+- **Notruf:** Baken in der Nähe nur über WLAN (kein Bluetooth-Mesh); der Alarm ist eine normale Benachrichtigung – Ton trotz
+  Stummschaltung (kritische Hinweise) bräuchte eine eigene Berechtigung von Apple.
 - **Schlüsselbund:** Die Identität überlebt das Löschen der App (so verhält sich iOS). Nach dem Neuinstallieren gilt derselbe
   Schlüssel – Chats und Kontakte sind weg, die App fragt erneut nach dem Namen.
 
@@ -64,15 +74,17 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 3. Am Mesh-Node `--apns-port`, `--apns-hosts`, `--apns-key`, `--apns-team`, `--apns-key-id` setzen (Xcode-Builds:
    `--apns-sandbox on`) und in Caddy `/apns/*` weiterreichen – siehe [relay/README.md](../relay/README.md#apns-weckrufe-iphone).
    Ohne diese Angaben läuft alles wie bisher, nur ohne Wecken.
+4. Anrufe (VoIP-Push über PushKit) brauchen nichts weiter: derselbe Schlüssel, Topic `eu.threedns.meshup.ios.voip`,
+   Hintergrundmodus `voip` steht schon in `project.yml`.
 
 ## Zusammenspiel mit Android
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
 | Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false}` ohne Merkmale (`features` 0) – die App behandelt ihn wie eine ältere Version und schickt nur, was jede versteht |
-| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING; ABOUT als Antwortender (je nach Sichtbarkeit). Unbekannte Frames ignoriert er, ohne zu trennen |
+| Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING; ABOUT als Antwortender (je nach Sichtbarkeit); Anrufe CALL_SIGNAL/CALL_AUDIO/CALL_VIDEO (0x40–0x42, ADPCM 16 kHz, H.264 mit 18-Byte-Kopf), Funkgerät 0x43/0x44, Notruf-Bake 0x60 (nur WLAN). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
-| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken); CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
+| Inhalte | `msg` (Text, Foto, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), `sos`, `sos-reply`; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
 | Mesh-Node | `MSHR` 0x01/0x02, Prolog `MeshUp-relay/1`, `gate`, `watch`, `connect`/`ready`/`incoming`/`decline`, `ping`; Postfach `mbox-open/fetch/ack/put` |
 | Postfach | Kennung, Schlüssel, Label und Token per HMAC-SHA256 wie `MailboxKeys` (gemeinsamer Vektor mit App und Node) |
 
@@ -161,6 +173,11 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   nähmen sie in Postfach-Hinweisen nicht an), der iOS-Kern wählt ihn über 127.0.0.1 (`nodeAliases`, in der App
   `-MeshUpNodeAlias 10.0.2.2:47620=127.0.0.1:47620`, nur Debug). Mit der Oberfläche beider Apps und Bildschirmfotos:
   `SERIAL=emulator-5580 node ios/tools/android-ui-interop.js <ordner>`.
+- **Anrufe, Funkgerät, Notruf** (`CallVectorTests` gegen `Vectors/kotlin-calls.json` aus `IosCallVectorsTest.kt`,
+  `CallPrimitiveTests`, `SosFloodTests`, `CallInteropTests`): Signale, ADPCM, Video-Pakete, Funk und Baken Byte für Byte; zwei
+  Swift-Clients über einen lokalen Node rufen sich an (Ton in beide Richtungen, Wechsel zu Video samt Bild, Ablehnen, Besetzt,
+  Verpasst, Abriss und neuer Weg), wecken ein abwesendes iPhone per VoIP-Push (Apple ersetzt), funken (live, belegt,
+  Sprachnachricht still als gehört) und schicken einen Notruf samt Antwort und Ende.
 - **Push** (`testMailboxWakesViaApns`): Node mit APNs-Gateway, Apple durch einen HTTP/2-Server ersetzt – Push-Adresse aus
   `wake.apns`, im Profil und beim Einrichten des Postfachs; Ablage bei abwesendem iOS weckt über APNs.
 - **Speicher** (`StoreTests`): Chatliste, Gelesen, Haken nur nach vorn, Umschläge, Grabsteine, Neustart, Schlüsselbund.

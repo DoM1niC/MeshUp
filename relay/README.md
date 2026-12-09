@@ -546,6 +546,16 @@ App-ID `eu.threedns.meshup.ios` braucht die Fähigkeit „Push Notifications“.
 `ImportCredential=meshup-apns.p8` ergänzen, in Caddy `/apns/*` wie `/fcm/*` an `127.0.0.1:47485` weiterreichen. Tests:
 `node --test test/apns.test.js` (HTTP/2-Ersatz für Apple, frischer P-256-Schlüssel).
 
+**VoIP-Push für Anrufe** (`src/callwake.js`): Ein Anruf soll ein iPhone auch dann klingeln lassen, wenn die App nicht läuft –
+dafür gibt es bei Apple nur PushKit. Die App nennt beim Einrichten des Postfachs zusätzlich ihr VoIP-Token (`mbox-open` mit
+`voip`, im Postfach versiegelt wie das APNs-Token). Einen Anruf erkennt der Node an seiner Spur: Wer anruft, fragt alle 5–6 s
+einen Tunnel zum Angerufenen an (sonst höchstens alle 30 s). Bleiben zwei solche Anfragen desselben Anrufers an dasselbe Ziel
+binnen 15 s (mindestens 2 s auseinander) ohne Ergebnis – das iPhone ist nicht verbunden bzw. antwortet nicht auf einen Ping –,
+schickt der Node einen VoIP-Push (`apns-push-type: voip`, Topic `<topic>.voip`, Priorität 10, Ablauf 30 s, Inhalt
+`{"t":"call"}`, ohne Absender). Grenzen: je Paar ein Push pro Minute, je Ziel drei in zehn Minuten, je Token sechs pro Minute;
+404/410 löscht das VoIP-Token. Derselbe `.p8`-Schlüssel genügt. Einschränkung: Der Anrufer muss über denselben Node gehen, bei
+dem das iPhone sein Postfach hat (`connect` wird nicht zwischen Nodes weitergereicht). Tests: `node --test test/callwake.test.js`.
+
 ## Gateway (optional)
 
 Derselbe Code kann statt des Nodes ein **Bridge-Gateway** starten: einen eigenen MeshUp-Teilnehmer mit
