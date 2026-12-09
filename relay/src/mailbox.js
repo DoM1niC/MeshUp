@@ -18,14 +18,14 @@
  * bisherigen Token ungültig.
  *
  * Gerät → Node (nur, wenn der Node "mbox" in features nennt; ältere Nodes ignorieren die Nachrichten):
- *   {t:"mbox-open", id, key, push?, revoked?, ref}  Postfach einrichten bzw. erneuern (bei jedem Verbinden)
+ *   {t:"mbox-open", id, key, push?, voip?, revoked?, ref}  Postfach einrichten bzw. erneuern (bei jedem Verbinden)
  *   {t:"mbox-close", ref}                           eigenes Postfach samt Inhalt löschen
  *   {t:"mbox-fetch", after?, afterAt?, ref}         abholen (ab dem Umschlag nach after, abgelegt um afterAt)
  *   {t:"mbox-ack", ids, ref}                        verarbeitet – sofort löschen
  *   {t:"mbox-put", id, label, token, env, wake?, slot?, ref}  Umschlag (Base64) ablegen
  *   {t:"mbox-fan", blob?|blobId?, items:[{id, label, token, env, wake?}], ref}  Sammel-Ablage (Fähigkeit `fan`, siehe unten)
  * Node → Gerät:
- *   {t:"mbox-opened", ref, ok, count, bytes, wake, expires} bzw. {…, ok:false, error}
+ *   {t:"mbox-opened", ref, ok, count, bytes, wake, voip, expires} bzw. {…, ok:false, error}
  *   {t:"mbox-closed", ref, removed}
  *   {t:"mbox-item", ref, id, at, env, blob?} … {t:"mbox-fetched", ref, count, more, busy?, retryAfter?}
  *   {t:"mbox-acked", ref, removed}
@@ -35,8 +35,8 @@
  *   {t:"mbox-new", count}                           an den verbundenen Besitzer, sobald etwas abgelegt wurde
  *
  * Gespeichert (unter <data>/mailbox, Verzeichnisse 0700, Dateien 0600, atomar geschrieben):
- *   boxes.json        je Postfach: id, owner (HMAC), Schlüssel und Push-Adresse versiegelt (ohne Geheimnis des Nodes
- *                     nicht lesbar), gesperrte Kennungen, Ablauf (auf Tage gerundet, 30 Tage nach dem letzten Einrichten)
+ *   boxes.json        je Postfach: id, owner (HMAC), Schlüssel, Push-Adresse und VoIP-Token versiegelt (ohne Geheimnis des
+ *                     Nodes nicht lesbar), gesperrte Kennungen, Ablauf (auf Tage gerundet, 30 Tage nach dem letzten Einrichten)
  *   <id>/<Umschlag-ID>.mbx  ein Umschlag: „MBX1“ | u16 Länge | Kopf (JSON: at, exp, from, wake, slot?, blob?) | Umschlag
  *                     from = HMAC(Geheimnis, id ‖ label), 8 Byte – nur für die Kontingente je Absender
  *   blobs/<Blob-ID>.blob  Inhalt einer Sammel-Ablage, einmal für alle Einträge, die ihn nennen (gelöscht mit dem letzten)
@@ -46,6 +46,10 @@
  * Wecken: Nennt der Besitzer beim Einrichten seine Push-Adresse (nur Rechner, an die dieser Node wecken darf, siehe
  * wake.js), weckt ihn der Node nach einer Ablage – sofort, dann nach 2, 10, 30 Minuten, 2, 6 und 12 Stunden, solange
  * Weckendes wartet und er nicht verbunden ist. Bestätigungen (wake: false) wecken nie.
+ *
+ * Anrufe (`voip`): Ein iPhone nennt beim Einrichten zusätzlich sein VoIP-Token (PushKit, Hex) – nur, wenn dieser Node selbst
+ * über APNs weckt (apns.js). Fragt jemand wiederholt einen Tunnel zum Besitzer an, während der nicht da ist (ein Anruf),
+ * schickt der Node darüber einen VoIP-Push (callwake.js); das Token gehört zum Postfach und fällt mit ihm weg.
  *
  * Plätze (`slot`, Fähigkeit `slots` in mbox): Ein Umschlag mit Platz ersetzt beim Ablegen den bisherigen desselben Absenders mit
  * demselben Platz – für Hinweise, von denen nur der neueste zählt („zuletzt online“, die App legt ihn bei jedem Schließen neu
@@ -66,6 +70,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DailyQuota } = require('./directory');
+
+/** VoIP-Token (PushKit) in Hex – wie TOKEN_PATTERN in apns.js (nicht von dort geladen: apns.js lädt relay.js, das dieses). */
+const VOIP_TOKEN = /^[0-9a-f]{64,200}$/;
 
 const DAY_MS = 24 * 3600 * 1000;
 const MINUTE_MS = 60000;
@@ -201,12 +208,14 @@ class Mailboxes {
     this.now = now;
     this.log = log;
     this.waker = waker?.enabled ? waker : null;
+    /** VoIP-Tokens annehmen: nur, wenn dieser Node selbst über APNs weckt. */
+    this.voipEnabled = !!this.waker?.apns;
     this.meter = meter;
     /** Abgelegte Bytes je Adresse (IPv6: /64) und Tag – nur im Speicher. */
     this.quota = new DailyQuota(this.limits.bytesPerIpPerDay, now);
     /** Blobs der Sammel-Ablagen: Blob-ID → {size, refs, data?} (data nur ohne Ordner, Tests). */
     this.blobs = new Map();
-    /** id → Postfach {id, owner, key, push, revoked, expires, items: Map, bytes, senders: Map, wake} */
+    /** id → Postfach {id, owner, key, push, voip, revoked, expires, items: Map, bytes, senders: Map, wake} */
     this.boxes = new Map();
     this.byOwner = new Map(); // owner (HMAC) → id
     /** Verbundene Besitzer: id → Steuerverbindung (für mbox-new, und wer da ist, wird nicht geweckt). */
@@ -309,7 +318,7 @@ class Mailboxes {
   }
 
   newBox(id, owner, key, push, revoked, expires) {
-    return { id, owner, key, push, revoked, expires, items: new Map(), bytes: 0, senders: new Map(), wake: { last: 0, count: 0 }, lastAt: 0 };
+    return { id, owner, key, push, voip: null, revoked, expires, items: new Map(), bytes: 0, senders: new Map(), wake: { last: 0, count: 0 }, lastAt: 0 };
   }
 
   /**
@@ -339,7 +348,9 @@ class Mailboxes {
         if (!b || !HEX32.test(b.id) || !HEX32.test(b.owner) || !HEX64.test(b.key) || !(b.expires > now)) continue;
         const key = Buffer.from(this.sealKey(b.id, Buffer.from(b.key, 'hex')), 'hex');
         const revoked = new Set((Array.isArray(b.revoked) ? b.revoked : []).filter((l) => typeof l === 'string' && HEX32.test(l)).slice(0, this.limits.maxRevoked));
-        this.boxes.set(b.id, this.newBox(b.id, b.owner, key, this.openPush(b.push), revoked, b.expires));
+        const box = this.newBox(b.id, b.owner, key, this.openPush(b.push), revoked, b.expires);
+        box.voip = this.voipEnabled ? this.openPush(b.voip) : null;
+        this.boxes.set(b.id, box);
         this.byOwner.set(b.owner, b.id);
       }
     }
@@ -529,6 +540,7 @@ class Mailboxes {
       owner: b.owner,
       key: this.sealKey(b.id, b.key),
       push: this.sealPush(b.push),
+      ...(b.voip ? { voip: this.sealPush(b.voip) } : {}),
       revoked: [...b.revoked],
       expires: b.expires,
     }));
@@ -607,6 +619,7 @@ class Mailboxes {
     if (existing && existing.owner !== owner) return { ok: false, error: 'taken' };
     const key = Buffer.from(m.key, 'hex');
     const push = this.waker && typeof m.push === 'string' && !this.waker.check(m.push).status ? m.push : null;
+    const voip = this.voipEnabled && typeof m.voip === 'string' && VOIP_TOKEN.test(m.voip.toLowerCase()) ? m.voip.toLowerCase() : null;
     const revoked = new Set((Array.isArray(m.revoked) ? m.revoked : []).filter((l) => typeof l === 'string' && HEX32.test(l)).slice(0, this.limits.maxRevoked));
     const expires = this.boxExpiry();
     let box = existing;
@@ -614,22 +627,24 @@ class Mailboxes {
       const previous = this.boxes.get(this.byOwner.get(owner));
       if (!previous && this.boxes.size >= this.limits.maxBoxes) return { ok: false, error: 'full' };
       box = this.newBox(m.id, owner, key, push, revoked, expires);
+      box.voip = voip;
       if (previous) this.move(previous, box);
       this.boxes.set(box.id, box);
       this.byOwner.set(owner, box.id);
       if (this.dir) fs.mkdirSync(this.boxDir(box.id), { recursive: true, mode: 0o700 });
       this.persist();
     } else {
-      const changed = !box.key.equals(key) || box.push !== push || box.expires !== expires || box.revoked.size !== revoked.size || [...revoked].some((l) => !box.revoked.has(l));
+      const changed = !box.key.equals(key) || box.push !== push || box.voip !== voip || box.expires !== expires || box.revoked.size !== revoked.size || [...revoked].some((l) => !box.revoked.has(l));
       box.key = key;
       box.push = push;
+      box.voip = voip;
       box.revoked = revoked;
       box.expires = expires;
       if (changed) this.persist();
     }
     this.online.set(box.id, client);
     box.wake = { last: 0, count: 0 };
-    return { ok: true, count: box.items.size, bytes: box.bytes, wake: !!(this.waker && box.push), expires };
+    return { ok: true, count: box.items.size, bytes: box.bytes, wake: !!(this.waker && box.push), voip: !!box.voip, expires };
   }
 
   /** Neue Kennung desselben Besitzers (neues Geheimnis in der App): Inhalt mitnehmen, das alte Postfach fällt weg. */
@@ -1075,6 +1090,23 @@ class Mailboxes {
         this.persist();
       }
     });
+  }
+
+  /**
+   * Für einen Anruf (callwake.js): VoIP-Token des Geräts mit dem Schlüssel [key], sofern es hier ein Postfach hat – sonst null.
+   */
+  voipFor(key) {
+    if (!this.voipEnabled || typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return null;
+    const box = this.boxes.get(this.byOwner.get(this.ownerOf(key)));
+    if (!box?.voip) return null;
+    return { box, token: box.voip };
+  }
+
+  /** Apple kennt das VoIP-Token nicht (mehr): vergessen, bis das Gerät ein neues nennt. */
+  forgetVoip(box, token) {
+    if (this.boxes.get(box.id) !== box || box.voip !== token) return;
+    box.voip = null;
+    this.persist();
   }
 
   /** Abgelaufene Umschläge und Postfächer entfernen, fällige Weckrufe schicken (jede Minute, siehe relay.js). */
