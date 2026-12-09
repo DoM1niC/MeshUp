@@ -90,6 +90,7 @@ extension Store {
 
     public func attachment(chat: String, id: String, kind: String) -> Data? {
         (try? db.query("SELECT data FROM attachments WHERE chat = ? AND id = ? AND kind = ?", [.text(chat), .text(id), .text(kind)]))?.first?.blob("data")
+            ?? broadcastAttachment(chat: chat, id: id, kind: kind)
     }
 
     func deleteAttachment(chat: String, id: String, kind: String) {
@@ -104,8 +105,12 @@ extension Store {
 
     /// Anhänge und Fotos, deren Nachricht es nicht mehr gibt (für mich gelöscht, abgelaufen); liefert die verwaisten Datei-IDs.
     func sweepOrphanedMedia() -> [String] {
-        try? db.execute("DELETE FROM attachments WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id)")
-        try? db.execute("DELETE FROM media WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = media.chat AND m.id = media.id)")
+        // Medien eines Originals bleiben, solange eine Kopie sie zeigt (Rundnachrichten, Store.copyShows).
+        try? db.execute("""
+            DELETE FROM attachments WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id)
+              AND NOT \(Store.copyShows("attachments"))
+            """)
+        try? db.execute("DELETE FROM media WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat = media.chat AND m.id = media.id) AND NOT \(Store.copyShows("media"))")
         // Für alle gelöschte Nachrichten behalten ihre Zeile, aber nicht ihre Medien.
         try? db.execute("DELETE FROM attachments WHERE EXISTS (SELECT 1 FROM messages m WHERE m.chat = attachments.chat AND m.id = attachments.id AND m.deleted = 1)")
         try? db.execute("UPDATE messages SET media = NULL WHERE deleted = 1 AND media IS NOT NULL")
@@ -114,6 +119,7 @@ extension Store {
             SELECT file_id FROM files f WHERE f.message_id NOT LIKE 'feed:%' AND NOT EXISTS (
               SELECT 1 FROM messages m WHERE m.chat = f.chat AND m.media IS NOT NULL AND
                 (json_extract(m.media, '$.file.fileId') = f.file_id OR json_extract(m.media, '$.stickerPack.fileId') = f.file_id))
+              AND NOT EXISTS (SELECT 1 FROM messages c WHERE c.bc_id = f.message_id AND c.chat != f.chat AND c.deleted = 0)
             """)) ?? []
         return rows.compactMap { $0.text("file_id") }
     }
