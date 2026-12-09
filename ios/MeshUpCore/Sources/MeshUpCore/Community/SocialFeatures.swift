@@ -11,8 +11,9 @@ extension Messenger {
     /// Feed: Beiträge an Follower.
     static let featureFeeds = 8192
 
-    /// Was iOS davon wirklich verarbeitet – geht mit FEATURE_GROUP_SIGNATURES ins Hello (Messenger.helloFeatures).
-    static let socialHelloFeatures = featureFeeds
+    /// Was iOS davon wirklich verarbeitet – geht mit FEATURE_GROUP_SIGNATURES ins Hello (Messenger.helloFeatures). Ohne
+    /// FEATURE_ANNOUNCE_TALLY: Reaktionen und Stimmen in Ankündigungsgruppen gehen von iOS weiter an alle, Tally-Stände verwirft es.
+    static let socialHelloFeatures = featureCommunities | featureCommunityInvites | featureFeeds
 
     /// Fähigkeiten von [key] laut letztem Hello (0 = unbekannt).
     func peerFeatures(_ key: String) -> Int { store.peerFeatures(key) }

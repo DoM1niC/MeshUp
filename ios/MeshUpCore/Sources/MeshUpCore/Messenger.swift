@@ -783,6 +783,8 @@ public actor Messenger: MeshEngineDelegate {
 
     func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
         guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
+        // Einladung in eine MeshUp-Community: eine Anfrage im Reiter „Communitys“, keine Nachricht im Chat (Community/).
+        if m.communityInvite != nil && m.groupId == nil { return onCommunityInvite(sender, m) }
         // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
         // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
         guard m.groupId == nil else { return }

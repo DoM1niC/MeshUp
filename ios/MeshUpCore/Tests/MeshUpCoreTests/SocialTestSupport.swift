@@ -21,7 +21,7 @@ struct SocialPeer {
         for a in peers {
             for b in peers where a.key != b.key {
                 _ = await a.core.ensureContact(b.key, name: await b.core.profileName)
-                await a.core.store.saveContactFlag(b.key)
+                a.core.store.saveContactFlag(b.key)
             }
         }
     }
