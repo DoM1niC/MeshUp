@@ -34,6 +34,10 @@ final class AppLinks {
             return true
         case "open":
             return true
+        case "bridge":
+            // Kopplungslink einer eigenen Bridge: erst bestätigen (NetRootAdditions).
+            NetworksModel.shared.incomingLink = url.absoluteString
+            return true
         default:
             return false
         }
@@ -65,8 +69,11 @@ struct IntegrationRootAdditions: ViewModifier {
                 TextStoryComposer().environment(model)
             }
             .modifier(ShareOutFailureAlert())
+            .modifier(NetRootAdditions())
             .onChange(of: model.phase, initial: true) { _, phase in
-                if phase == .ready { Integrations.shared.start() }
+                guard phase == .ready else { return }
+                Integrations.shared.start()
+                NetworksModel.shared.start()
             }
     }
 }

@@ -68,6 +68,8 @@ public actor Messenger: MeshEngineDelegate {
     let mailbox: Mailbox
     /// Medien (Media/Messenger+Media.swift): Dateiübertragungen, Aufnahme-Signale.
     let media: MediaRuntime
+    /// Verbundene Netze (Networks/Messenger+Networks.swift).
+    let net = NetRuntime()
     private var lan: LanTransport?
     let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Messenger")
 
@@ -113,6 +115,7 @@ public actor Messenger: MeshEngineDelegate {
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
         await startMedia()
+        await startNetworks()
         await engine.start()
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
@@ -239,7 +242,7 @@ public actor Messenger: MeshEngineDelegate {
 
     public func contacts() -> [Contact] { store.contacts() }
 
-    public func contact(_ key: String) -> Contact? { store.contact(key) }
+    public func contact(_ key: String) -> Contact? { store.contact(key) ?? netContact(key) }
 
     /// Kontakt aus einer Karte speichern und sich vorstellen (Profil mit „hinzugefügt“). Liefert den Schlüssel (= Chat).
     @discardableResult
@@ -326,7 +329,7 @@ public actor Messenger: MeshEngineDelegate {
 
     // ---------------------------------------------------------------- Chats
 
-    public func chats() -> [ChatSummary] { mergeGroupChats(store.chatSummaries()) }
+    public func chats() -> [ChatSummary] { mergeNetChats(mergeGroupChats(store.chatSummaries())) }
 
     public func messages(chat: String) -> [ChatMessage] { store.messages(chat: chat) }
 
@@ -343,6 +346,7 @@ public actor Messenger: MeshEngineDelegate {
     /// Chat [chat] ist offen (bzw. keiner): Eingehendes darin gilt sofort als gelesen.
     public func setOpenChat(_ chat: String?) async {
         openChat = chat
+        await netOpenChatChanged(chat)
         if let chat { await markRead(chat: chat) }
     }
 
@@ -356,6 +360,7 @@ public actor Messenger: MeshEngineDelegate {
     /// Timer des Chats. Liefert die ID.
     @discardableResult
     public func send(_ draft: OutgoingMessage, to chat: String) async throws -> String {
+        if chat.isNetChat { return try await sendNet(draft, to: chat) }
         let trimmed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || draft.image != nil, chat.isMeshKey || mayPostInGroup(chat) else { throw ProtocolError("Leere Nachricht") }
         let body = String(draft.text.prefix(Messenger.maxText))
@@ -485,6 +490,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Steuerinhalt (Reaktion, Bearbeitung, Löschen …) an den Chat – wie die App als gewöhnlicher Umschlag.
     func sendControl(_ payload: Payload, to chat: String) async throws {
+        if chat.isNetChat { return try await sendNetControl(payload, to: chat) }
         if isGroupChat(chat) { return try await sendGroupControl(payload, to: chat) }
         guard let c = store.contact(chat), !c.blocked else { return }
         let id = try seal(payload, to: chat, messageId: nil)
@@ -497,7 +503,9 @@ public actor Messenger: MeshEngineDelegate {
     public func chatSettings(_ chat: String) -> ChatSettings { store.chatSettings(chat) }
 
     public func updateChat(_ chat: String, _ change: @Sendable (inout ChatSettings) -> Void) {
+        let before = store.chatSettings(chat)
         store.updateChatSettings(chat, change)
+        if chat.isNetChat { netChatSettingsChanged(chat, from: before) }
         emit(.changed(chat: chat))
     }
 
@@ -540,6 +548,7 @@ public actor Messenger: MeshEngineDelegate {
         let ids = store.markRead(chat: chat)
         guard !ids.isEmpty else { return }
         emit(.changed(chat: chat))
+        if chat.isNetChat { return await sendNetRead(chat) }
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }
         if let id = try? seal(.readReceipt(ids: ids, at: Store.now()), to: chat, messageId: receiptTag) {
@@ -549,6 +558,7 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     public func sendTyping(to chat: String, typing: Bool) async {
+        if chat.isNetChat { return await sendNetTyping(chat, typing: typing) }
         await engine.sendTyping(to: chat, typing: typing)
     }
 

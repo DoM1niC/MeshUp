@@ -20,17 +20,21 @@ struct ChatView: View {
     @State private var confirmBlock = false
     @State private var showGroupInfo = false
     @State private var confirmLeaveGroup = false
+    @State private var confirmNetBlock = false
     @FocusState private var inputFocused: Bool
 
     private var contact: Contact? { model.openContact }
     /// Gruppen-Chat (GroupInfoView, AppModel+Groups.swift).
     private var group: GroupInfo? { model.openGroup(chat) }
     private var title: String { group?.name ?? contact?.displayName ?? String(chat.prefix(8)) }
+    /// Absender über der Blase: in Gruppen und in Gruppen eines verbundenen Netzes.
+    private var showsSenders: Bool { group != nil || NetworksModel.shared.showsSenders(chat) }
     private var pinned: ChatMessage? { model.messages.last { $0.pinnedUntil > Store.now() && !$0.deleted } }
 
     var body: some View {
         VStack(spacing: 0) {
-            if let c = contact, !c.saved { requestBanner(c) }
+            if chat.isNetChat { NetChatBanner(chat: chat) }
+            if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
             if let p = pinned { pinnedBanner(p) }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -40,12 +44,13 @@ struct ChatView: View {
                                 let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
                                 MessageRow(message: m, quoted: quoted, myKey: model.myKey,
                                            album: AlbumLayout.parts(of: m, in: model.messages),
-                                           sender: group != nil && !m.outgoing ? model.senderName(m) : nil,
-                                           quotedSender: group != nil ? quoted.map(model.senderName) : nil) { choices in
+                                           sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
+                                           quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in
                                     Task { await model.vote(m, choices: choices) }
                                 }
                                 .id(m.id)
                                 .contextMenu { menu(for: m) }
+                                NetMessageAddons(message: m)
                             }
                         }
                     }
@@ -96,6 +101,8 @@ struct ChatView: View {
                                     TypingLabel(chat: chat)
                                 } else if model.isOnline(chat) {
                                     Text("verbunden").font(.caption).foregroundStyle(.secondary)
+                                } else if chat.isNetChat {
+                                    NetChatSubtitle(chat: chat)
                                 }
                             }
                         }
@@ -107,7 +114,10 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
-        .sheet(isPresented: $showInfo) { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
+        .sheet(isPresented: $showInfo) {
+            if chat.isNetChat { NetChatInfoView(chat: chat) } else { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
+        }
+        .modifier(NetBlockConfirmation(chat: chat, isPresented: $confirmNetBlock))
         .sheet(isPresented: $showPoll) { PollComposer() }
         .sheet(isPresented: $showSchedule) { ScheduleSheet(text: draft) { date in
             let text = draft
@@ -196,7 +206,7 @@ struct ChatView: View {
             if model.groupComposerNotice(chat) == nil {
                 Button { showPoll = true } label: { Label("Umfrage", systemImage: "chart.bar") }
             }
-            if group == nil || model.groups.isAdmin {
+            if (group == nil && !chat.isNetChat) || model.groups.isAdmin {
                 Menu {
                     ForEach(TimerChoice.all, id: \.ms) { choice in
                         Button {
@@ -214,6 +224,8 @@ struct ChatView: View {
                 if g.active {
                     Button(role: .destructive) { confirmLeaveGroup = true } label: { Label("Gruppe verlassen", systemImage: "rectangle.portrait.and.arrow.right") }
                 }
+            } else if chat.isNetChat {
+                NetChatMenuItems(chat: chat, showInfo: $showInfo, confirmBlock: $confirmNetBlock)
             } else {
                 Button { showSafety = true } label: { Label("Sicherheitsnummer", systemImage: "lock.shield") }
                 Button(role: .destructive) { confirmBlock = true } label: { Label("Blockieren", systemImage: "hand.raised") }

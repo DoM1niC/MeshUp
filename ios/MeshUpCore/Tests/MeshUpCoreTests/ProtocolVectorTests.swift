@@ -137,7 +137,8 @@ final class ProtocolVectorTests: XCTestCase {
         for v in all {
             XCTAssertNoThrow(try Payload.decode(hex(v.str("hex"))), v.str("name"))
         }
-        XCTAssertEqual(try Payload.decode(vector("net-hello").0), .unknown(type: "net-hello"))
+        guard case .net(.hello(let hello)) = try Payload.decode(vector("net-hello").0) else { return XCTFail("net-hello") }
+        XCTAssertEqual(hello.networks.first?.id, "whatsapp")
     }
 
     func testUnknownFieldsAreSkipped() throws {

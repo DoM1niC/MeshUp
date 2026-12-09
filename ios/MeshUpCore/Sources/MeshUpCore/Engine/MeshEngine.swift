@@ -111,6 +111,8 @@ actor MeshEngine {
     private var inboundHandshakes = HandshakeGate()
     /// Datei-Frames 0x50–0x53 gehen an die Übertragungen (Media/FileTransfers) – setzt der Messenger.
     private var fileFrames: (@Sendable (String, UInt8, Data) async -> Void)?
+    /// Frames der eigenen Bridge 0x32–0x34 (NET_SIGNAL, NET_PRESENCE, NET_WATCH) – setzt der Messenger (Networks/).
+    private var netFrames: (@Sendable (String, UInt8, Data) async -> Void)?
 
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
@@ -161,6 +163,8 @@ actor MeshEngine {
     }
 
     func setFileFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { fileFrames = handler }
+
+    func setNetFrames(_ handler: @escaping @Sendable (String, UInt8, Data) async -> Void) { netFrames = handler }
 
     /// Frame an [key] über die beste offene Verbindung (Dateien, Aufnahme-Signal); false = keine.
     @discardableResult
@@ -394,6 +398,8 @@ actor MeshEngine {
             if let a = try? AboutSignal.decode(body) { await delegate?.peerAbout(s.key, a) }
         case 0x50...0x53:
             await fileFrames?(s.key, type, body)
+        case 0x32...0x34:
+            await netFrames?(s.key, type, body)
         default:
             // Anrufe, Gerätelisten … kennt der iOS-Client noch nicht – ignorieren, ohne zu trennen.
             break

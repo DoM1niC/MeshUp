@@ -21,6 +21,13 @@ enum CommunicationNotifications {
 
     /// Absender einer neuen Nachricht [messageId] in [chat]: im Einzelchat der Kontakt, in Gruppen der Absender der Nachricht.
     static func sender(chat: String, messageId: String, name: String, store: Store, myKey: String) -> Sender {
+        // Gruppe in einem verbundenen Netz: Absender aus Mitgliedern bzw. Kontakten im Netz, Bild und Name der Gruppe.
+        if chat.isNetChat, let c = store.netChat(chat), !c.isDirect {
+            let key = store.message(messageId, chat: chat)?.sender ?? chat
+            let member = c.members.first { $0.key == key }?.name.nilIfBlank ?? store.netGhost(key)?.name?.nilIfBlank ?? name
+            return Sender(chat: chat, key: key, name: member, avatar: store.avatar(of: key), groupName: c.title, groupAvatar: store.avatar(of: chat),
+                          myKey: myKey)
+        }
         if let g = store.group(chat) {
             let key = store.message(messageId, chat: chat)?.sender ?? chat
             let member = store.groupMembers(chat).first { $0.key == key }?.name.nilIfBlank ?? store.contact(key)?.displayName ?? name

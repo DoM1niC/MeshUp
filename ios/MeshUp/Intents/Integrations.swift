@@ -42,6 +42,7 @@ final class Integrations {
             _ = AppModel.shared.lockSetting
             _ = StatusModel.shared.stories
             _ = ProfileModel.shared.avatars
+            _ = NetworksModel.shared.chats
         } onChange: {
             Task { @MainActor in
                 Integrations.shared.schedule(after: Integrations.debounce)
@@ -91,6 +92,11 @@ final class Integrations {
                 }
             }
             if show { item.preview = Integrations.preview(c) }
+            // Netz-Chats: „über WhatsApp“ neben dem Namen, Gruppen des Netzes wie Gruppen.
+            if key.isNetChat {
+                item.network = NetworksModel.shared.badge(for: key)
+                item.group = NetworksModel.shared.chats[key]?.isDirect == false
+            }
             if i < WidgetSnapshot.maxAvatars, let source = c.group != nil ? store.groupImages(key).avatar : store.avatar(of: key) {
                 let name = WidgetSnapshot.avatarName(for: source)
                 if WidgetSnapshot.hasAvatar(name) {
