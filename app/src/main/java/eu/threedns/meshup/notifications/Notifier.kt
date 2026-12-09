@@ -972,7 +972,15 @@ class Notifier(
                     val active = activeIds()
                     if (active != null && NotificationRefresh.gone(listOf(step.id), active, dismissed, ::recentlyPosted).isNotEmpty()) continue
                     // Still verschieben: gleiche Benachrichtigung, nur in der anderen Gruppe, ohne erneut zu klingeln.
-                    val moved = Notification.Builder.recoverBuilder(context, old).setGroup(step.group).setOnlyAlertOnce(true).build()
+                    // „Nur einmal melden“ reicht dafür nicht: Es gilt nur für eine Aktualisierung. Geht gleich danach die
+                    // Zusammenfassung weg (die andere wurde angetippt, ihr Chat ist offen), nimmt das System die alte Fassung
+                    // – noch in der gemeinsamen Gruppe – mit weg, bevor die verschobene ankommt; die gilt dann als neu und
+                    // klingelte wie eben zugestellt. GROUP_ALERT_SUMMARY macht sie selbst stumm (wie setSilent), ob neu oder nicht.
+                    val moved = Notification.Builder.recoverBuilder(context, old)
+                        .setGroup(step.group)
+                        .setOnlyAlertOnce(true)
+                        .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                        .build()
                     shown[step.id] = moved
                     postedAt[step.id] = SystemClock.elapsedRealtime()
                     post(step.id, moved)
