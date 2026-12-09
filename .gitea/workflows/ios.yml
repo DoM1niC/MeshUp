@@ -2,15 +2,15 @@ name: iOS Nightly
 
 # MeshUp für iOS (ios/): baut auf dem eigenen Mac-Runner `macos-arm64` (Xcode 27) und hängt die .ipa an das Release
 # „nightly“ (Abschnitt „ios“ im Release-Text, .gitea/scripts/nightly-release.sh). Vorlage: meet_ios (.gitea/workflows/ios.yml).
-# Läuft nach jedem Push auf `ios` oder `main`, der die iOS-App betrifft (siehe paths) – Ziel dann „ipa“ –, und von Hand
-# (Actions → iOS Nightly → „Run workflow“) mit wählbarem Ziel. Der Runner ist ein Laptop: Läufe warten, bis er wach ist.
+# Läuft nur von Hand (Actions → iOS Nightly → „Run workflow“) mit wählbarem Ziel, nicht nach einem Push. Der Runner ist ein
+# Laptop: Läufe warten, bis er wach ist.
 #
 # - ziel=build: Kompilierprüfung (App samt Erweiterungen für Geräte, ohne Signatur, als ganzes Modul, damit eine Runde alle
 #   Compilerfehler zeigt) und die MeshUpCore-Tests unter macOS (Vektoren der Android-App, Ende-zu-Ende gegen relay/).
 # - ziel=iphone: dazu ein signierter Entwicklungs-Build direkt aufs iPhone, das per USB (oder im WLAN gekoppelt) am Mac hängt.
 #   Xcode registriert das Gerät dabei im Team (danach ist es auch im Ad-Hoc-Profil von ziel=ipa). Auf dem iPhone: dem Mac
 #   vertrauen, Entwicklermodus an, entsperrt lassen.
-# - ziel=ipa (Vorgabe nach einem Push): dazu ein unsigniertes .ipa (AltStore/Sideloadly signieren es mit der eigenen Apple-ID
+# - ziel=ipa (Vorgabe): dazu ein unsigniertes .ipa (AltStore/Sideloadly signieren es mit der eigenen Apple-ID
 #   neu) und, sobald ein App-Store-Connect-Schlüssel hinterlegt ist, ein signiertes .ipa (Ad Hoc) mit Manifest zum
 #   Installieren per Safari.
 # - ziel=testflight: dazu ein Build mit App-Store-Signatur, hochgeladen zu App Store Connect und an die TestFlight-Gruppen
@@ -31,12 +31,6 @@ name: iOS Nightly
 # Das Xcode-Projekt entsteht aus ios/project.yml mit XcodeGen; die Version liegt fest, das Programm im Cache des Runners.
 # Achtung macOS-Bash 3.2: mit `set -u` gilt ein leeres Array in "${A[@]}" als ungesetzt.
 on:
-  push:
-    branches: [ios, main]
-    paths:
-      - 'ios/**'
-      - '.gitea/workflows/ios.yml'
-      - '.gitea/scripts/nightly-release.sh'
   workflow_dispatch:
     inputs:
       ziel:
