@@ -134,9 +134,6 @@ struct LinkAccountView: View {
                 .padding(.top, 16)
             Text("Dieses Gerät wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats kommen von deinem Hauptgerät; dort wählst du, ob auch Fotos und Sprachnachrichten in voller Größe mitkommen.")
                 .multilineTextAlignment(.center)
-            MoveCard {
-                Text("Dein Hauptgerät muss ein iPhone sein. Ein Android-Handy verknüpft nur Android-Geräte.")
-            }
             Text("Damit es dein Hauptgerät über WLAN oder Bluetooth findet, fragt MeshUp gleich nach Bluetooth und dem lokalen Netz. Über das Internet (Mesh-Node) klappt es auch ohne.")
                 .font(.callout)
                 .foregroundStyle(.secondary)

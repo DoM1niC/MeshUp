@@ -606,7 +606,7 @@ public final class PairIncoming: @unchecked Sendable {
         // Die Datei bleibt bis zur Freigabe: Fehlt danach nur die Liste, setzt ein neuer Versuch am Ende fort.
         func stage(account: String, primary: String) async -> Int? {
             guard let owner else { return PairProtocol.Reason.cancelled }
-            return PairingArchive.stage(file: owner.store.inFile, device: owner.device, account: account, into: owner.stagedDirectory)
+            return await PairingArchive.stage(file: owner.store.inFile, device: owner.device, account: account, into: owner.stagedDirectory)
         }
 
         func finalize(list: VerifiedDeviceList) async -> Int? {

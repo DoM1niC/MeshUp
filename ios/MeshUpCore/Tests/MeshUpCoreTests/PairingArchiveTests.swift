@@ -80,6 +80,7 @@ final class PairingArchiveTests: XCTestCase {
         XCTAssertEqual(max(size.0, size.1), PairingArchive.previewSide, "Foto als Vorschau")
         XCTAssertLessThan(preview.count, photo.count)
         XCTAssertTrue(try copy.db.query("SELECT kind FROM attachments").isEmpty, "ohne Sprachnachricht und „Einmal ansehen“")
+        XCTAssertEqual(copy.pairMissing(device: nil, now: Store.now(), retryMs: 1).map(\.id), ["m1"], "zum Nachladen gemerkt")
         XCTAssertTrue(try copy.db.query("SELECT id FROM scheduled").isEmpty)
         XCTAssertTrue(try copy.db.query("SELECT id FROM starred").isEmpty)
         XCTAssertNil(copy.setting("devices.kind"))
@@ -102,6 +103,7 @@ final class PairingArchiveTests: XCTestCase {
         let copy = try Store(path: url.path)
         XCTAssertEqual(copy.image(chat: chat, id: "m1"), photo)
         XCTAssertEqual(try copy.db.query("SELECT kind FROM attachments").compactMap { $0.text("kind") }, ["audio"])
+        XCTAssertEqual(copy.pairMissingCount(), 0)
     }
 
     /// Nur der Geräteschlüssel öffnet die Datei; sie gehört genau zu diesem Konto, Modus „pair“, ohne Kontoschlüssel.
@@ -118,10 +120,13 @@ final class PairingArchiveTests: XCTestCase {
         XCTAssertEqual(size, AccountBackup.fileSize(file))
         // Falscher Schlüssel bzw. falsches Konto: abgelehnt, nichts bleibt liegen.
         let staged = dir.appendingPathComponent("staged")
-        XCTAssertEqual(PairingArchive.stage(file: file, device: KeyPair.generate(), account: m.myKey, into: staged), PairProtocol.Reason.failed)
+        let wrongKey = await PairingArchive.stage(file: file, device: KeyPair.generate(), account: m.myKey, into: staged)
+        XCTAssertEqual(wrongKey, PairProtocol.Reason.failed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
-        XCTAssertEqual(PairingArchive.stage(file: file, device: device, account: KeyPair.generate().publicKey.hex, into: staged), PairProtocol.Reason.failed)
-        XCTAssertNil(PairingArchive.stage(file: file, device: device, account: m.myKey, into: staged))
+        let wrongAccount = await PairingArchive.stage(file: file, device: device, account: KeyPair.generate().publicKey.hex, into: staged)
+        XCTAssertEqual(wrongAccount, PairProtocol.Reason.failed)
+        let ok = await PairingArchive.stage(file: file, device: device, account: m.myKey, into: staged)
+        XCTAssertNil(ok)
         let manifest = try JSONDecoder().decode(BackupManifest.self, from: Data(contentsOf: staged.appendingPathComponent("manifest.json")))
         XCTAssertEqual(manifest.mode, "pair")
         XCTAssertEqual(manifest.platform, "ios")

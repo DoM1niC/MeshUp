@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import OSLog
 import UniformTypeIdentifiers
 
 /// Kopplungsdatei (PairingArchive der App, Mehrgeräte Phase 2) für ein iOS-Gerät: Was das Hauptgerät dem neuen mitgibt – Profil
@@ -20,9 +21,12 @@ import UniformTypeIdentifiers
 ///
 /// Am neuen Gerät: [stage] entschlüsselt und prüft in den Bereitstellungsordner, nach der neuen Liste ([PairIncoming]) kommen
 /// Geräteschlüssel und Liste dazu, dann die Marke „ready“. Der nächste Start ([apply]) tauscht die Datenbank und richtet das
-/// Gerät als Zweitgerät ein.
+/// Gerät als Zweitgerät ein. Die Kopplungsdatei eines Android-Hauptgeräts (Room-Datenbank, `account/settings.json`, `files/…`)
+/// übernimmt [stage] dabei gleich in eine neue iOS-Datenbank ([AndroidPairSource]); ein iPhone als Hauptgerät koppelt dagegen
+/// nur iPhones und iPads ([PairOutgoing.otherPlatform]) – die App liest keine iOS-Datenbank.
 enum PairingArchive {
     static let mode = "pair"
+    private static let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Pairing")
     static let pendingEntry = "ios/pair.json"
     static let previewSide = 480
     static let previewQuality = 0.7
@@ -132,12 +136,20 @@ enum PairingArchive {
         for key in deviceSettings { copy.setSetting(key, nil) }
         try? copy.db.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
         if content == .previews {
+            // Das neue Gerät merkt sich, was es nur als Vorschau bzw. ohne Ton hat – „Fotos in voller Größe laden“ holt es nach.
+            let now = Store.now()
+            let voices = (try? copy.db.query("SELECT chat, id FROM attachments WHERE kind = 'audio'")) ?? []
+            for row in voices {
+                guard let chat = row.text("chat"), let id = row.text("id") else { continue }
+                copy.notePairMissing(chat: chat, id: id, kind: GapRules.Kind.voice, at: now)
+            }
             try? copy.db.execute("DELETE FROM attachments WHERE kind = 'audio'")
             let rows = (try? copy.db.query("SELECT chat, id FROM media")) ?? []
             for row in rows {
                 guard let chat = row.text("chat"), let id = row.text("id"), let data = copy.image(chat: chat, id: id) else { continue }
                 if let small = preview(data), small.count < data.count {
                     try? copy.db.execute("UPDATE media SET data = ? WHERE chat = ? AND id = ?", [.blob(small), .text(chat), .text(id)])
+                    copy.notePairMissing(chat: chat, id: id, kind: GapRules.Kind.image, at: now)
                 }
             }
         }
@@ -173,7 +185,8 @@ enum PairingArchive {
 
     /// Empfangene Datei [file] mit dem Geräteschlüssel öffnen und nach [dir] vorbereiten (noch ohne Freigabe): `meshup.sqlite`,
     /// `pair.json`, `manifest.json`. [account] = Konto aus der Kopplung – die Datei muss dazu passen. nil = gut, sonst Grund.
-    static func stage(file: URL, device: KeyPair, account: String, into dir: URL) -> Int? {
+    /// Die Datei eines Android-Hauptgeräts (Room, [AndroidPairSource]) wird dabei gleich in eine neue Datenbank übernommen.
+    static func stage(file: URL, device: KeyPair, account: String, into dir: URL, now: Int64 = Store.now()) async -> Int? {
         let fm = FileManager.default
         try? fm.removeItem(at: dir)
         do {
@@ -182,37 +195,60 @@ enum PairingArchive {
             defer { try? handle.close() }
             let plain = try BackupFormat.open { n in try handle.read(upToCount: n) ?? Data() }.decrypt(privateKey: device.privateKey)
             let zip = ZipReader { try plain.read($0) }
+            let android = dir.appendingPathComponent(androidDirectory, isDirectory: true)
             var manifest: BackupManifest?
             var pending: Pending?
+            var androidPending: AndroidPairSource.Pending?
             var database = false
             while let entry = try zip.next() {
                 if entry.isDirectory { continue }
-                switch entry.name {
-                case AccountBackup.manifestEntry:
+                if entry.name == AccountBackup.manifestEntry {
                     let m = try JSONDecoder().decode(BackupManifest.self, from: try zip.readAll(limit: 1 << 20))
                     if m.format > AccountBackup.format { throw BackupError(.newerVersion) }
-                    guard m.mode == mode, m.publicKey == account, m.isIOS else { throw BackupError(.corrupt, "Keine Kopplungsdatei dieses Kontos") }
+                    guard m.mode == mode, m.publicKey == account else { throw BackupError(.corrupt, "Keine Kopplungsdatei dieses Kontos") }
+                    // Room-Datenbank einer neueren App: wie AccountBackup.checkManifest der App ablehnen.
+                    if !m.isIOS && m.dbVersion > AndroidPairSource.maxDbVersion { throw BackupError(.newerDatabase) }
                     manifest = m
-                case pendingEntry:
-                    pending = try JSONDecoder().decode(Pending.self, from: try zip.readAll(limit: 1 << 20))
-                case AccountBackup.iosDatabaseEntry:
-                    let url = dir.appendingPathComponent("meshup.sqlite")
-                    fm.createFile(atPath: url.path, contents: nil)
-                    let out = try FileHandle(forWritingTo: url)
-                    defer { try? out.close() }
-                    try zip.read { try out.write(contentsOf: $0) }
-                    database = true
-                default:
-                    // Alles andere (auch Schlüssel – die gehören nie hierher) bleibt liegen.
-                    break
+                    continue
                 }
+                // Das Manifest steht vorn (beide Seiten schreiben es zuerst) – es entscheidet, was dazugehört.
+                guard let m = manifest else { throw BackupError(.corrupt, "Manifest fehlt") }
+                if m.isIOS {
+                    switch entry.name {
+                    case pendingEntry:
+                        pending = try JSONDecoder().decode(Pending.self, from: try zip.readAll(limit: 1 << 20))
+                    case AccountBackup.iosDatabaseEntry:
+                        try extract(zip, to: dir.appendingPathComponent("meshup.sqlite"))
+                        database = true
+                    default:
+                        // Alles andere (auch Schlüssel – die gehören nie hierher) bleibt liegen.
+                        break
+                    }
+                } else if entry.name == androidSettingsEntry {
+                    androidPending = try JSONDecoder().decode(AndroidPairSource.Pending.self, from: try zip.readAll(limit: 4 << 20))
+                } else if entry.name == AccountBackup.androidDatabaseEntry || entry.name == AccountBackup.androidDatabaseEntry + "-wal" {
+                    try extract(zip, to: android.appendingPathComponent("meshup.db" + (entry.name.hasSuffix("-wal") ? "-wal" : "")))
+                    database = database || entry.name == AccountBackup.androidDatabaseEntry
+                } else if androidAllowed(entry.name) {
+                    try extract(zip, to: try AccountBackup.safeTarget(android, entry.name))
+                }
+                // Sonst (auch Schlüssel, Einstellungen des Geräts): liegen lassen wie PairingArchive.stage der App.
             }
             try plain.drain()
-            guard let m = manifest, let p = pending, database else { throw BackupError(.incomplete, "Kopplungsdatei unvollständig") }
-            // Prüfen, dass sich die Datenbank öffnen lässt (Migrationen laufen hier, nicht erst beim Start).
-            _ = try Store(path: dir.appendingPathComponent("meshup.sqlite").path)
+            guard let m = manifest, database else { throw BackupError(.incomplete, "Kopplungsdatei unvollständig") }
+            if m.isIOS {
+                guard pending != nil else { throw BackupError(.incomplete, "Kopplungsdatei unvollständig") }
+                // Prüfen, dass sich die Datenbank öffnen lässt (Migrationen laufen hier, nicht erst beim Start).
+                _ = try Store(path: dir.appendingPathComponent("meshup.sqlite").path)
+            } else {
+                guard let settings = androidPending else { throw BackupError(.incomplete, "Einstellungen fehlen") }
+                let counts = try await importAndroid(dir: dir, android: android, device: device, account: account, pending: settings, now: now)
+                log.info("Kopplungsdatei (Android) übernommen: \(counts.contacts) Kontakte, \(counts.groups) Gruppen, \(counts.lists) Listen, \(counts.messages) Nachrichten, \(counts.posts) Beiträge, \(counts.stickers) Sticker")
+                pending = Pending(names: settings.names ?? [:], snapshotAt: settings.snapshotAt ?? 0)
+                try? fm.removeItem(at: android)
+            }
             try JSONEncoder().encode(m).write(to: dir.appendingPathComponent(AccountBackup.manifestEntry), options: .atomic)
-            try JSONEncoder().encode(p).write(to: dir.appendingPathComponent("pair.json"), options: .atomic)
+            try JSONEncoder().encode(pending).write(to: dir.appendingPathComponent("pair.json"), options: .atomic)
             return nil
         } catch let e as BackupError {
             try? fm.removeItem(at: dir)
@@ -227,6 +263,44 @@ enum PairingArchive {
             if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError { return PairProtocol.Reason.noSpace }
             return PairProtocol.Reason.failed
         }
+    }
+
+    /// Ausgepacktes eines Android-Hauptgeräts während des Vorbereitens (danach weg).
+    static let androidDirectory = "android"
+    /// PendingSettings der App (account/settings.json).
+    static let androidSettingsEntry = "account/settings.json"
+    /// Ordner unter files/, die eine Kopplungsdatei der App enthalten darf (IMAGE_DIRS + MEDIA_DIRS), und die kleinen Zustände
+    /// des Feeds (AccountBackup.STATE_FILES).
+    static let androidDirs: Set<String> = ["avatars", "banners", "stickers", "emoji", "media", "cards", "voice", "files"]
+    static let androidStateFiles: Set<String> = ["feed-seen", "feed-follow-policy", "feed-settings", "feed-draft"]
+
+    /// Darf [name] aus der Kopplungsdatei der App übernommen werden (PairingArchive.allowedEntry, ohne die Datenbank)?
+    static func androidAllowed(_ name: String) -> Bool {
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard parts.first == "files", !name.contains("\\") else { return false }
+        if parts.count == 2 { return androidStateFiles.contains(parts[1]) }
+        return parts.count >= 3 && androidDirs.contains(parts[1]) && !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." })
+    }
+
+    /// Room-Datenbank und Dateien aus [android] in eine neue Datenbank in [dir] übernehmen – mit einem nicht gestarteten Kern
+    /// als Zweitgerät dieses Kontos (Geräteschlüssel [device]): dieselben Wege wie beim Abgleich eigener Geräte.
+    private static func importAndroid(dir: URL, android: URL, device: KeyPair, account: String, pending: AndroidPairSource.Pending,
+                                      now: Int64) async throws -> AndroidPairCounts {
+        let source = try AndroidPairSource(database: android.appendingPathComponent("meshup.db"), files: android.appendingPathComponent("files", isDirectory: true),
+                                           filesDir: pending.filesDir)
+        guard source.isRoom else { throw BackupError(.corrupt, "Keine Datenbank der App") }
+        var config = MessengerConfiguration(databasePath: dir.appendingPathComponent("meshup.sqlite").path, nodes: [])
+        config.lanBonjour = false
+        let core = try Messenger(identity: device, account: account, mailboxSecret: Crypto.randomBytes(32), configuration: config)
+        return await core.importAndroidPair(source, pending: pending, now: now)
+    }
+
+    private static func extract(_ zip: ZipReader, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        let out = try FileHandle(forWritingTo: url)
+        defer { try? out.close() }
+        try zip.read { try out.write(contentsOf: $0) }
     }
 
     /// Freigeben (finalize der App): neue Liste und Geräteschlüssel zum Bereitgestellten, dann die Marke [readyMarker] – ab hier
@@ -273,6 +347,13 @@ enum PairingArchive {
         let staged = dir.appendingPathComponent("meshup.sqlite").path
         for suffix in ["", "-wal", "-shm"] where fm.fileExists(atPath: staged + suffix) {
             try fm.moveItem(atPath: staged + suffix, toPath: databasePath + suffix)
+        }
+        // Dateien, die beim Vorbereiten angelegt wurden (Übernahme von Android: Verzeichnis neben der Datenbank).
+        let stagedFiles = dir.appendingPathComponent("files", isDirectory: true)
+        if fm.fileExists(atPath: stagedFiles.path) {
+            let filesDir = Messenger.mediaDirectory(databasePath)
+            try fm.createDirectory(at: filesDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.moveItem(at: stagedFiles, to: filesDir)
         }
         let store = try Store(path: databasePath)
         let previous = store.listedDevices(manifest.publicKey).map(\.key)

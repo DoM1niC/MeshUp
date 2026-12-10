@@ -107,8 +107,8 @@ final class PairVectorTests: XCTestCase {
         XCTAssertEqual(PairContent.of(offer.media), .full)
     }
 
-    /// Manifest einer Kopplungsdatei der App (Modus „pair“) – iOS liest es, nimmt aber nur iOS-Kopplungsdateien an (die Datenbank
-    /// der App kann es nicht übernehmen).
+    /// Manifest einer Kopplungsdatei der App (Modus „pair“) – iOS liest es; die ganze Datei samt Room-Datenbank übernimmt
+    /// AndroidPairImportTests (Vectors/kotlin-pair-room.json).
     func testPairManifestReads() throws {
         let v = try v
         let m = try JSONDecoder().decode(BackupManifest.self, from: Data(v.str("manifest").utf8))
