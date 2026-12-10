@@ -16,6 +16,7 @@ struct MeshUpApp: App {
                 .environment(model)
                 .integrationRoot()
                 .moveRoot()
+                .pairRoot()
                 .appearanceRoot()
                 .task { await model.load() }
                 .onOpenURL { url in

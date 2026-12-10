@@ -410,6 +410,8 @@ extension Messenger {
     }
 
     func onJoinRequest(_ sender: String, _ r: JoinRequest, me: String) async {
+        // Beitrittsanfragen entscheidet nur das Hauptgerät (Devices/Pairing/Messenger+Secondary.swift).
+        if !isPrimary && me == myKey { return }
         guard GroupStateCodec.isValidGroupId(r.groupId), let g = store.group(r.groupId), g.active, ours(g, me) else { return }
         let members = store.groupMembers(g.id)
         let admin = members.contains { $0.key == me && $0.admin }

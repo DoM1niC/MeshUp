@@ -148,6 +148,12 @@ actor RelayTransport {
 
     func setRefused(_ keys: Set<String>) { refused = keys }
 
+    /// Kopplung (Devices/Pairing): über jeden eigenen Node einen Tunnel zu [key] anfragen – der Aufrufer wiederholt (relay.connectTo
+    /// der App).
+    func connectTo(_ key: String) async {
+        for node in Array(links.keys) { await requestTunnel(node, key, retry: RelayTransport.callTunnelRetry) }
+    }
+
     /// Nach dem Aufwachen: Steuerverbindungen, von denen länger nichts kam, gleich neu aufbauen (iOS hält sie im Hintergrund
     /// nicht offen); die anderen fragen kurz nach.
     func reconnectQuiet() {

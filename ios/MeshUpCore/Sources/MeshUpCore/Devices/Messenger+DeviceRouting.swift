@@ -40,13 +40,13 @@ extension Messenger {
     func sealRouted(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> String {
         let inner = try payload.encode()
         mirrorChatContent(payload, inner: inner, recipient: recipient, messageId: messageId)
+        // Zweitgerät: Absender-Hülle bzw. über das Hauptgerät (Devices/Pairing/Messenger+Secondary.swift).
+        if !isPrimary { return try sealAsSecondary(inner, to: recipient, messageId: messageId, ttlMs: ttlMs) }
         var extra = [String]()
         defer {
             if !extra.isEmpty { Task { await self.engine.announce(extra); await self.refreshWanted() } }
         }
         let targets = deliveryTargets(recipient)
-        // iOS ist immer Hauptgerät (der eigene Schlüssel ist das Konto): Ein Zweitgerät mit „mdd“ bzw. dem Weg über das
-        // Hauptgerät gibt es hier nicht.
         if let id = shareOwnListIfNeeded(recipient) { extra.append(id) }
         if targets.single {
             return try sealRaw(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan ? FanSeal(inner: inner, wrap: nil) : nil)
@@ -63,9 +63,10 @@ extension Messenger {
         return try sealRaw(inner, to: recipient, messageId: messageId, ttlMs: ttlMs)
     }
 
-    /// An ein eigenes Gerät (Outbox.sealToOwnDevice): vom Hauptgerät „md“ mit der eigenen Listenversion.
+    /// An ein eigenes Gerät (Outbox.sealToOwnDevice): vom Hauptgerät „md“, von einem Zweitgerät „mdd“ mit der eigenen Listenversion.
     @discardableResult
     func sealToOwnDevice(_ payload: Data, device: String, messageId: String? = nil, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+        if !isPrimary { return try sealRaw(try ownDeviceHull(payload), to: device, messageId: messageId, ttlMs: ttlMs) }
         let wrapped = Payload.multiDevice(listVersion: ownListVersion, inner: payload, features: allHelloFeatures)
         return try sealRaw(try wrapped.encode(), to: device, messageId: messageId, ttlMs: ttlMs)
     }

@@ -7,6 +7,7 @@ struct OnboardingView: View {
     @State private var busy = false
     @State private var restoring = false
     @State private var moving = false
+    @State private var linking = false
 
     var body: some View {
         // Ohne Fokus beim Öffnen (wie die App): Die Tastatur verdeckte sonst „Vom alten Handy übertragen“. Rollbar, damit mit
@@ -22,6 +23,7 @@ struct OnboardingView: View {
         }
         .sheet(isPresented: $restoring) { RestoreBackupView() }
         .sheet(isPresented: $moving) { MoveInView() }
+        .sheet(isPresented: $linking) { LinkAccountView() }
     }
 
     private var content: some View {
@@ -71,6 +73,10 @@ struct OnboardingView: View {
             // Konto umziehen: direkt vom alten Handy (Account/MoveInView.swift).
             Button("Vom alten Handy übertragen") { moving = true }
                 .accessibilityIdentifier("onboarding.move")
+                .disabled(busy)
+            // Weiteres Gerät eines Kontos (Zweitgerät): vom Hauptgerät koppeln (Account/LinkAccountView.swift).
+            Button("Mit bestehendem Konto verknüpfen") { linking = true }
+                .accessibilityIdentifier("onboarding.link")
                 .disabled(busy)
         }
     }

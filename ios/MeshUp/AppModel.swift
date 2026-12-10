@@ -86,7 +86,7 @@ final class AppModel {
         AppGroup.dataDirectory().appendingPathComponent("meshup.sqlite")
     }
 
-    private var configuration: MessengerConfiguration {
+    var configuration: MessengerConfiguration {
         var config = MessengerConfiguration(
             databasePath: databaseURL.path,
             nodes: configuredNodes,
@@ -120,6 +120,8 @@ final class AppModel {
         secrets.adoptAccessGroup(IdentityStore.names)
         // Konto umgezogen: zurücksetzen bzw. übernehmen, bevor ein Kern öffnet (Account/MoveModel.swift).
         MoveModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
+        // Fertig gekoppelt: als Zweitgerät übernehmen (Account/PairModel.swift).
+        PairModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
         do {
             // Ohne Profilnamen (etwa nach dem Neuinstallieren – der Schlüssel bleibt im Schlüsselbund) erst die Einrichtung.
             if let m = try Messenger.open(secrets: secrets, configuration: configuration), await !m.profileName.isEmpty {
@@ -173,6 +175,8 @@ final class AppModel {
         phase = .ready
         // Konto umziehen (Account/MoveModel.swift): Ablauf fürs alte Handy, „Konto umgezogen“ nach dem Übernehmen.
         await MoveModel.shared.attached(m)
+        // Eigene Geräte koppeln, Zweitgerät abmelden bzw. entfernt (Account/PairModel.swift).
+        await PairModel.shared.attached(m)
         // Nicht warten: Bis die Erlaubnis-Abfrage beantwortet ist, kämen sonst keine Ereignisse an (Verlauf stünde still).
         Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
@@ -198,6 +202,7 @@ final class AppModel {
             await FeedModel.shared.changed(chat)
             await CommunityModel.shared.changed(chat)
             await ChatsModel.shared.changed(chat)
+            await PairModel.shared.changed()
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):

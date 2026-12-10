@@ -107,9 +107,12 @@ public final class MemorySecretStore: SecretStore, @unchecked Sendable {
 public struct IdentityStore: Sendable {
     static let identityName = "identity"
     static let mailboxSecretName = "mailbox-secret"
+    /// Zweitgerät (Devices/Pairing/SecondaryIdentity.swift): eigener Geräteschlüssel und öffentlicher Kontoschlüssel.
+    static let deviceName = "device"
+    static let accountName = "account"
     /// Alle Namen, die die Identität im Schlüsselbund belegt.
-    public static let names = [identityName, mailboxSecretName]
-    private let secrets: SecretStore
+    public static let names = [identityName, mailboxSecretName, deviceName, accountName]
+    let secrets: SecretStore
 
     public init(secrets: SecretStore) {
         self.secrets = secrets
@@ -141,5 +144,7 @@ public struct IdentityStore: Sendable {
     public func reset() throws {
         try secrets.delete(IdentityStore.identityName)
         try secrets.delete(IdentityStore.mailboxSecretName)
+        try secrets.delete(IdentityStore.deviceName)
+        try secrets.delete(IdentityStore.accountName)
     }
 }

@@ -82,6 +82,8 @@ public actor Messenger: MeshEngineDelegate {
     var tallyDebounce = TallyDebounce()
     /// Konto umziehen (Devices/Move/Messenger+Move.swift).
     let moves = MoveRuntime()
+    /// Eigene Geräte koppeln (Devices/Pairing/Messenger+Pairing.swift).
+    let pairings = PairRuntime()
     var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
@@ -101,10 +103,11 @@ public actor Messenger: MeshEngineDelegate {
     private static let messageId = #"^[A-Za-z0-9-]{1,64}$"#
     private static let routeTtlMs: Int64 = 3 * 24 * 3600 * 1000
 
-    public init(identity: KeyPair, mailboxSecret: Data, configuration: MessengerConfiguration) throws {
+    /// [account]: Zweitgerät (Devices/Pairing/SecondaryIdentity.swift) – das Konto (Hex), [identity] ist dann der Geräteschlüssel.
+    public init(identity: KeyPair, account: String? = nil, mailboxSecret: Data, configuration: MessengerConfiguration) throws {
         self.identity = identity
         self.configuration = configuration
-        myKey = identity.publicKey.hex
+        myKey = account ?? identity.publicKey.hex
         store = try Store(path: configuration.databasePath)
         (events, eventSink) = AsyncStream.makeStream(of: MessengerEvent.self, bufferingPolicy: .bufferingNewest(256))
         engine = MeshEngine(identity: identity, store: store)
@@ -117,9 +120,8 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Kern mit Identität aus [secrets] – nil, wenn es noch keine gibt (Einrichtung).
     public static func open(secrets: SecretStore, configuration: MessengerConfiguration) throws -> Messenger? {
-        let identities = IdentityStore(secrets: secrets)
-        guard let keys = try identities.load() else { return nil }
-        return try Messenger(identity: keys, mailboxSecret: try identities.mailboxSecret(), configuration: configuration)
+        // Haupt- bzw. Zweitgerät (Devices/Pairing/SecondaryIdentity.swift).
+        try openIdentity(IdentityStore(secrets: secrets), configuration: configuration)
     }
 
     // ---------------------------------------------------------------- Ablauf
@@ -925,7 +927,7 @@ public actor Messenger: MeshEngineDelegate {
         ownArrived(chat: sender, id: m.id, ahead)
         if heardLive { markRadioHeard(chat: sender, id: m.id) }
         emit(.changed(chat: sender))
-        if !read && !store.chatSettings(sender).muted {
+        if !read && !store.chatSettings(sender).muted && !DeviceBridge.quiet {
             let preview = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
             emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: preview))
         }

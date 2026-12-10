@@ -122,6 +122,16 @@
         }
       }
     },
+    "%@ Warte auf dein Hauptgerät …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ Waiting for your primary device …"
+          }
+        }
+      }
+    },
     "%@ anrufen?" : {
       "localizations" : {
         "en" : {
@@ -624,6 +634,16 @@
         }
       }
     },
+    "%@ hinzugefügt. Das Gerät hat den Abschluss nicht bestätigt – startet es nicht als Teil deines Kontos, dort erneut verknüpfen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added. The device didn’t confirm the last step – if it doesn’t start as part of your account, link it again there."
+          }
+        }
+      }
+    },
     "%@ ist jetzt Admin der Community" : {
       "localizations" : {
         "en" : {
@@ -892,6 +912,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ of %2$@ received"
+          }
+        }
+      }
+    },
+    "%@ von %@ sind schon auf dem neuen Gerät. Ein neuer Versuch setzt dort fort – zeigt es noch denselben Code, auch ohne neuen Scan." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ von %2$@ sind schon auf dem neuen Gerät. Ein neuer Versuch setzt dort fort – zeigt es noch denselben Code, auch ohne neuen Scan."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ are already on the new device. A new attempt resumes there – without scanning again if it still shows the same code."
           }
         }
       }
@@ -2175,6 +2211,16 @@
         }
       }
     },
+    "Abmelden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log out"
+          }
+        }
+      }
+    },
     "Abspielen" : {
       "localizations" : {
         "en" : {
@@ -3161,6 +3207,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mode"
+          }
+        }
+      }
+    },
+    "Auch Fotos und Sprachnachrichten in voller Größe (ca. %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also photos and voice messages in full size (approx. %@)"
           }
         }
       }
@@ -4257,6 +4313,16 @@
         }
       }
     },
+    "Bestätige auf dem neuen Gerät (%@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm on the new device (%1$@)."
+          }
+        }
+      }
+    },
     "Bestätige den Umzug auf dem neuen Handy." : {
       "localizations" : {
         "en" : {
@@ -4743,6 +4809,26 @@
         }
       }
     },
+    "Chats, Kontakte und Einstellungen werden von diesem Gerät gelöscht, danach beginnt die Einrichtung neu. Auf deinen anderen Geräten bleibt alles erhalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, contacts and settings are deleted from this device, then setup starts over. Everything stays on your other devices."
+          }
+        }
+      }
+    },
+    "Code anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show code"
+          }
+        }
+      }
+    },
     "Code kopieren" : {
       "localizations" : {
         "en" : {
@@ -4983,6 +5069,16 @@
         }
       }
     },
+    "Damit es dein Hauptgerät über WLAN oder Bluetooth findet, fragt MeshUp gleich nach Bluetooth und dem lokalen Netz. Über das Internet (Mesh-Node) klappt es auch ohne." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that your main device finds it over Wi-Fi or Bluetooth, MeshUp will ask for Bluetooth and the local network in a moment. Over the internet (mesh node) it works without them too."
+          }
+        }
+      }
+    },
     "Danach wird MeshUp auf diesem Handy zurückgesetzt. Dein Konto läuft dann nur noch auf dem neuen Handy." : {
       "localizations" : {
         "en" : {
@@ -5123,6 +5219,16 @@
         }
       }
     },
+    "Das bestehende Gerät ist ein Zweitgerät. Füge Geräte am Hauptgerät hinzu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The existing device is a secondary device. Add devices on the primary device."
+          }
+        }
+      }
+    },
     "Das dürfen nur Admins" : {
       "localizations" : {
         "en" : {
@@ -5203,6 +5309,16 @@
         }
       }
     },
+    "Das ist kein Kopplungscode von MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This isn't a MeshUp pairing code"
+          }
+        }
+      }
+    },
     "Das ist kein Umzugscode von MeshUp" : {
       "localizations" : {
         "en" : {
@@ -5229,6 +5345,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This is no longer available."
+          }
+        }
+      }
+    },
+    "Das neue Gerät ist nicht erreichbar. Sind beide im selben WLAN, ist Bluetooth an oder sind beide mit dem Internet verbunden?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new device can’t be reached. Are both on the same Wi-Fi, is Bluetooth on, or are both online?"
           }
         }
       }
@@ -5313,6 +5439,52 @@
         }
       }
     },
+    "Daten löschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete data"
+          }
+        }
+      }
+    },
+    "Daten werden eingerichtet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up data …"
+          }
+        }
+      }
+    },
+    "Daten werden vorbereitet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing data …"
+          }
+        }
+      }
+    },
+    "Daten werden übertragen … %@ von %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Daten werden übertragen … %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transferring data … %1$@ of %2$@"
+          }
+        }
+      }
+    },
     "Datenschutz" : {
       "localizations" : {
         "en" : {
@@ -5369,6 +5541,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your request to join was declined. Ask for a new invite link."
+          }
+        }
+      }
+    },
+    "Dein Hauptgerät muss ein iPhone sein. Ein Android-Handy verknüpft nur Android-Geräte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your main device must be an iPhone. An Android phone only links Android devices."
           }
         }
       }
@@ -5559,6 +5741,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The code arrives in the Telegram app; with two-step verification, your password afterwards."
+          }
+        }
+      }
+    },
+    "Der Geräteschlüssel gehört schon zu einem anderen Konto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The device key already belongs to another account."
           }
         }
       }
@@ -6285,12 +6477,82 @@
         }
       }
     },
+    "Dieser Geräteschlüssel wurde schon einmal entfernt. Setze das neue Gerät zurück, dann bekommt es einen frischen Schlüssel." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device key was removed before. Reset the new device so it gets a fresh key."
+          }
+        }
+      }
+    },
     "Dieser Link will dein ganzes Konto auf „%@“ umziehen. Mach nur weiter, wenn du den Code gerade selbst vom Bildschirm deines neuen Handys gescannt hast – nie bei einem Link aus einer Nachricht." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This link wants to move your whole account to “%1$@”. Only continue if you just scanned the code yourself from your new phone’s screen – never for a link from a message."
+          }
+        }
+      }
+    },
+    "Dieses Gerät abmelden?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log out this device?"
+          }
+        }
+      }
+    },
+    "Dieses Gerät gehört jetzt zu deinem Konto. Nachrichten und Anrufe kommen auf allen Geräten an, Kontakte, Profil und Einstellungen gleichen sich ab." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device now belongs to your account. Messages and calls arrive on all devices; contacts, profile and settings stay in sync."
+          }
+        }
+      }
+    },
+    "Dieses Gerät ist ein Zweitgerät deines Kontos. Weitere Geräte fügst du am Hauptgerät hinzu. Was ältere Versionen von MeshUp nur dem Hauptgerät schicken, reicht es hierher weiter; was du an sie schreibst, geht über das Hauptgerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device is a secondary device of your account. You add more devices on the main device. Whatever older versions of MeshUp send only to the main device, it passes on to this one; what you write to them goes through the main device."
+          }
+        }
+      }
+    },
+    "Dieses Gerät wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats kommen von deinem Hauptgerät; dort wählst du, ob auch Fotos und Sprachnachrichten in voller Größe mitkommen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device becomes another device of your MeshUp account – with its own key. Profile, account settings, contacts, groups and chats come from your main device; there you choose whether photos and voice messages come along in full size too."
+          }
+        }
+      }
+    },
+    "Dieses Gerät wurde am Hauptgerät aus deinem Konto entfernt. Seine Kontodaten werden jetzt gelöscht; danach kannst du es neu einrichten oder wieder verknüpfen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device was removed from your account on the primary device. Its account data is deleted now; afterwards you can set it up again or link it again."
+          }
+        }
+      }
+    },
+    "Dieses Gerät: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device: %1$@"
           }
         }
       }
@@ -6321,6 +6583,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete this status update for everyone who received it?"
+          }
+        }
+      }
+    },
+    "Dieses iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPad"
           }
         }
       }
@@ -7105,6 +7377,16 @@
         }
       }
     },
+    "Ein iPhone kann nur ein iPhone oder iPad als weiteres Gerät verknüpfen. Ein Android-Gerät verknüpfst du an einem Android-Hauptgerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An iPhone can only link an iPhone or iPad as another device. You link an Android device on an Android main device."
+          }
+        }
+      }
+    },
     "Einblenden" : {
       "localizations" : {
         "en" : {
@@ -7745,6 +8027,16 @@
         }
       }
     },
+    "Es wird ein weiteres Gerät deines Kontos und bekommt Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats. Füge es nur hinzu, wenn es dir gehört." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It becomes another device of your account and gets your profile, account settings, contacts, groups and chats. Only add it if it’s yours."
+          }
+        }
+      }
+    },
     "Etwa %@" : {
       "localizations" : {
         "en" : {
@@ -7955,6 +8247,16 @@
         }
       }
     },
+    "Fertig! MeshUp startet neu und läuft dann als Gerät von %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done! MeshUp restarts and then runs as a device of %1$@."
+          }
+        }
+      }
+    },
     "Feste Adressen" : {
       "localizations" : {
         "en" : {
@@ -8101,6 +8403,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Format"
+          }
+        }
+      }
+    },
+    "Fortsetzen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        }
+      }
+    },
+    "Fortsetzen: %@ von %@ sind schon da." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fortsetzen: %1$@ von %2$@ sind schon da."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resuming: %1$@ of %2$@ are already here."
+          }
+        }
+      }
+    },
+    "Fortsetzen: noch %@ von %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Fortsetzen: noch %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume: %1$@ of %2$@ left"
           }
         }
       }
@@ -8731,6 +9075,16 @@
         }
       }
     },
+    "Gerät %@ hinzufügen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add device %1$@?"
+          }
+        }
+      }
+    },
     "Gerät entfernen?" : {
       "localizations" : {
         "en" : {
@@ -8741,12 +9095,52 @@
         }
       }
     },
+    "Gerät entfernt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device removed"
+          }
+        }
+      }
+    },
+    "Gerät hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link a device"
+          }
+        }
+      }
+    },
     "Gerät umbenennen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rename device"
+          }
+        }
+      }
+    },
+    "Gerät verknüpft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device linked"
+          }
+        }
+      }
+    },
+    "Gerät wird eingetragen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding the device …"
           }
         }
       }
@@ -9651,6 +10045,16 @@
         }
       }
     },
+    "Hauptgerät · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main device · %@"
+          }
+        }
+      }
+    },
     "Hell" : {
       "localizations" : {
         "en" : {
@@ -9767,6 +10171,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add"
+          }
+        }
+      }
+    },
+    "Hinzufügen fehlgeschlagen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding failed: %1$@"
           }
         }
       }
@@ -12165,6 +12579,16 @@
         }
       }
     },
+    "Melde beim Hauptgerät ab …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logging out at the primary device …"
+          }
+        }
+      }
+    },
     "Menü" : {
       "localizations" : {
         "en" : {
@@ -12535,6 +12959,26 @@
         }
       }
     },
+    "Mit Konto %@ verknüpfen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to account %1$@?"
+          }
+        }
+      }
+    },
+    "Mit Konto verknüpfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to account"
+          }
+        }
+      }
+    },
     "Mit Ländervorwahl, z. B. +49 170 1234567" : {
       "localizations" : {
         "en" : {
@@ -12565,12 +13009,32 @@
         }
       }
     },
+    "Mit bestehendem Konto verknüpfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to existing account"
+          }
+        }
+      }
+    },
     "Mit diesem Kontakt geht der Wechsel zu Video noch nicht – dort braucht es ein neueres MeshUp" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switching to video isn't possible with this contact yet – they need a newer version of MeshUp"
+          }
+        }
+      }
+    },
+    "Mit diesem Konto sind schon 4 Handys oder Tablets verknüpft." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "4 phones or tablets are already linked to this account."
           }
         }
       }
@@ -13331,6 +13795,16 @@
         }
       }
     },
+    "Neues iPhone oder iPad: Dort MeshUp installieren, bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen und den angezeigten QR-Code mit „Gerät hinzufügen“ scannen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New iPhone or iPad: install MeshUp there, choose “Link to existing account” during setup and scan the QR code it shows with “Add device”."
+          }
+        }
+      }
+    },
     "Neueste" : {
       "localizations" : {
         "en" : {
@@ -14057,6 +14531,16 @@
         }
       }
     },
+    "Nur noch über den Mesh-Node verbunden. Fotos in voller Größe gehen nur über WLAN oder Bluetooth – warte, bis beide Geräte wieder im selben WLAN sind …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now connected only via the mesh node. Full-size photos only go over Wi-Fi or Bluetooth – waiting until both devices are on the same Wi-Fi again …"
+          }
+        }
+      }
+    },
     "Nur teilen mit …" : {
       "localizations" : {
         "en" : {
@@ -14073,6 +14557,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected over Bluetooth only – with lots of media this takes long. It’s faster on the same Wi‑Fi or via the new phone’s hotspot."
+          }
+        }
+      }
+    },
+    "Nur über den Mesh-Node verbunden: Es kommen nur Texte und Vorschaubilder. Für Fotos in voller Größe beide Geräte ins selbe WLAN bringen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected only through the mesh node: only texts and previews come along. For full-size photos, put both devices on the same Wi-Fi."
           }
         }
       }
@@ -14999,6 +15493,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scan the code with %1$@ on your phone."
+          }
+        }
+      }
+    },
+    "Scanne den QR-Code am neuen iPhone oder iPad. Dort bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code on the new iPhone or iPad. Choose “Link to existing account” there during setup."
+          }
+        }
+      }
+    },
+    "Scanne den QR-Code auf dem neuen Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code on the new device"
           }
         }
       }
@@ -16261,6 +16775,16 @@
         }
       }
     },
+    "Texte und Vorschaubilder (ca. %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texts and previews (approx. %@)"
+          }
+        }
+      }
+    },
     "Textgröße" : {
       "localizations" : {
         "en" : {
@@ -16693,6 +17217,22 @@
         }
       }
     },
+    "Unterbrochen bei %@ von %@ – %@ Warte auf dein Hauptgerät, es setzt dort fort." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unterbrochen bei %1$@ von %2$@ – %3$@ Warte auf dein Hauptgerät, es setzt dort fort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted at %1$@ of %2$@ – %3$@ Waiting for your primary device, it resumes there."
+          }
+        }
+      }
+    },
     "Unterbrochen – %@ von %@ sind da. Das alte Handy verbindet sich neu." : {
       "localizations" : {
         "de" : {
@@ -16869,6 +17409,22 @@
         }
       }
     },
+    "Verbindung unterbrochen bei %@ von %@. Verbinde neu …" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Verbindung unterbrochen bei %1$@ von %2$@. Verbinde neu …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection interrupted at %1$@ of %2$@. Reconnecting …"
+          }
+        }
+      }
+    },
     "Verbindung unterbrochen – verbinde neu …" : {
       "localizations" : {
         "en" : {
@@ -16885,6 +17441,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connection interrupted…"
+          }
+        }
+      }
+    },
+    "Verbindung unterbrochen. Verbinde neu …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection interrupted. Reconnecting …"
           }
         }
       }
@@ -16925,6 +17491,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connections go straight to the internet"
+          }
+        }
+      }
+    },
+    "Verbindungen werden vorbereitet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing connections …"
           }
         }
       }
@@ -16971,6 +17547,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected to %1$@ · as guest at %2$@"
+          }
+        }
+      }
+    },
+    "Verbunden mit %@ – bitte dort bestätigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to %1$@ – please confirm there"
           }
         }
       }
@@ -17031,6 +17617,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verified"
+          }
+        }
+      }
+    },
+    "Verknüpfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link"
+          }
+        }
+      }
+    },
+    "Verknüpfen abbrechen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel linking?"
+          }
+        }
+      }
+    },
+    "Verknüpfen fehlgeschlagen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linking failed: %1$@"
           }
         }
       }
@@ -17473,6 +18089,16 @@
         }
       }
     },
+    "Videos und Dateien kommen nicht mit – das neue Gerät lädt sie bei Bedarf direkt von diesem Gerät oder vom Absender." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos and files don’t come along – the new device loads them directly from this device or the sender when needed."
+          }
+        }
+      }
+    },
     "Volle Qualität lädt" : {
       "localizations" : {
         "en" : {
@@ -17673,6 +18299,16 @@
         }
       }
     },
+    "Warte auf dein Hauptgerät …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your primary device …"
+          }
+        }
+      }
+    },
     "Warte auf die Bestätigung in %@ …" : {
       "localizations" : {
         "en" : {
@@ -17773,6 +18409,26 @@
         }
       }
     },
+    "Was schon übertragen ist, wird auf beiden Geräten gelöscht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whatever has already been transferred is deleted on both devices."
+          }
+        }
+      }
+    },
+    "Was soll mitkommen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should come along?"
+          }
+        }
+      }
+    },
     "Was über den Proxy geht" : {
       "localizations" : {
         "en" : {
@@ -17799,6 +18455,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next"
+          }
+        }
+      }
+    },
+    "Weiter übertragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep going"
           }
         }
       }
@@ -19367,6 +20033,16 @@
         }
       }
     },
+    "noch %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ left"
+          }
+        }
+      }
+    },
     "nordwestlich" : {
       "localizations" : {
         "en" : {
@@ -19823,6 +20499,16 @@
         }
       }
     },
+    "Öffne MeshUp auf deinem Hauptgerät: Einstellungen › Verknüpfte Geräte › Gerät hinzufügen – und scanne diesen Code." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open MeshUp on your primary device: Settings › Linked devices › Link a device – and scan this code."
+          }
+        }
+      }
+    },
     "Öffne auf dem alten Handy MeshUp → Einstellungen → Konto → Konto übertragen → „Auf neues Handy umziehen“." : {
       "localizations" : {
         "en" : {
@@ -19965,6 +20651,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The account, contacts and individual chats with texts, photos, voice messages, locations and polls are transferred. Groups, calls, statuses and large files stay on Android."
+          }
+        }
+      }
+    },
+    "Übertrage … %@ von %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Übertrage … %1$@ von %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transferring … %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Übertragen werden %@: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Fotos und Sprachnachrichten in voller Größe. Videos und Dateien lädt dieses Gerät bei Bedarf direkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ will be transferred: profile, account settings, contacts, groups and chats with full-size photos and voice messages. This device loads videos and files directly when needed."
+          }
+        }
+      }
+    },
+    "Übertragen werden %@: Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats mit Vorschaubildern, ohne Sprachnachrichten. Videos und Dateien lädt dieses Gerät bei Bedarf direkt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transferring %@: profile, account settings, contacts, groups and chats with previews, without voice messages. This device loads videos and files directly when needed."
           }
         }
       }
