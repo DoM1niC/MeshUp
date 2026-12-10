@@ -533,6 +533,9 @@ struct RestoreBackupView: View {
 
     private static func describe(_ error: Error) -> String {
         guard let e = error as? BackupError else { return String(localized: "Die Datei ließ sich nicht lesen.") }
+        if e.detail == BackupError.secondaryBackup {
+            return String(localized: "Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht – ein Konto lässt sich nur aus einem Backup des Hauptgeräts wiederherstellen. Richte dieses Handy mit „Mit bestehendem Konto verknüpfen“ ein; Chats und Kontakte kommen dann vom Hauptgerät.")
+        }
         switch e.reason {
         case .wrongPassword: return String(localized: "Falsches Passwort.")
         case .notABackup: return String(localized: "Das ist kein Backup von MeshUp.")

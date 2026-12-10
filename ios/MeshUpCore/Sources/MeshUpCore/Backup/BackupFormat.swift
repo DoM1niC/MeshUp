@@ -73,6 +73,9 @@ public struct BackupError: Error, Equatable, CustomStringConvertible {
     public var reason: Reason
     public var detail: String?
 
+    /// [detail] beim Wiederherstellen aus dem Backup eines Zweitgeräts (ohne Kontoschlüssel, pair_backup_secondary der App).
+    public static let secondaryBackup = "Backup eines Zweitgeräts"
+
     public init(_ reason: Reason, _ detail: String? = nil) {
         self.reason = reason
         self.detail = detail
