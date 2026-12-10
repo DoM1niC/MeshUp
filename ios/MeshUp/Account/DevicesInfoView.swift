@@ -34,6 +34,8 @@ struct DevicesInfoView: View {
                          : "Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“.")
                 }
             }
+            // Hauptgerät übertragen, übernehmen, ersetzt (Account/HandoverViews.swift).
+            HandoverDevicesSection(own: own)
             if primary {
                 Section {
                     NavigationLink {

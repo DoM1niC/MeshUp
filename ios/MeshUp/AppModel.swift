@@ -122,6 +122,8 @@ final class AppModel {
         MoveModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
         // Fertig gekoppelt: als Zweitgerät übernehmen (Account/PairModel.swift).
         PairModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
+        // Rollenwechsel (Hauptgerät übertragen bzw. übernommen): Schlüssel tauschen (Account/HandoverModel.swift).
+        HandoverModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
         do {
             // Ohne Profilnamen (etwa nach dem Neuinstallieren – der Schlüssel bleibt im Schlüsselbund) erst die Einrichtung.
             if let m = try Messenger.open(secrets: secrets, configuration: configuration), await !m.profileName.isEmpty {
@@ -171,12 +173,16 @@ final class AppModel {
         messenger = m
         myKey = m.myKey
         nodes = await m.nodes
+        // Hauptgerät übertragen und übernehmen braucht Schlüsselbund und Gerätenamen (Account/HandoverModel.swift).
+        await m.setHandoverSecrets(secrets, deviceName: MoveModel.deviceName)
         await m.start()
         phase = .ready
         // Konto umziehen (Account/MoveModel.swift): Ablauf fürs alte Handy, „Konto umgezogen“ nach dem Übernehmen.
         await MoveModel.shared.attached(m)
         // Eigene Geräte koppeln, Zweitgerät abmelden bzw. entfernt (Account/PairModel.swift).
         await PairModel.shared.attached(m)
+        // Hauptgerät übertragen, übernehmen, ersetzt (Account/HandoverModel.swift).
+        await HandoverModel.shared.attached(m)
         // Nicht warten: Bis die Erlaubnis-Abfrage beantwortet ist, kämen sonst keine Ereignisse an (Verlauf stünde still).
         Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
@@ -203,6 +209,7 @@ final class AppModel {
             await CommunityModel.shared.changed(chat)
             await ChatsModel.shared.changed(chat)
             await PairModel.shared.changed()
+            await HandoverModel.shared.changed()
         case .connectivity(let s):
             status = s
         case .incoming(let chat, let messageId, let sender, let preview):

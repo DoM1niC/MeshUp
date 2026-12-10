@@ -63,6 +63,8 @@ public struct HandoverStatus: Sendable, Equatable {
     public var lost = false
     /// Eine Übertragung oder Übernahme läuft gerade.
     public var running = false
+
+    public init() {}
 }
 
 public enum HandoverNotice: String, Sendable {

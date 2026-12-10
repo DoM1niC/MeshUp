@@ -24,6 +24,14 @@ struct OnboardingView: View {
         .sheet(isPresented: $restoring) { RestoreBackupView() }
         .sheet(isPresented: $moving) { MoveInView() }
         .sheet(isPresented: $linking) { LinkAccountView() }
+        // Nach „Mit anderem Konto verknüpfen“ gleich den QR-Code (Account/RelinkView.swift).
+        .task {
+            guard HandoverModel.linkAfterReset else { return }
+            HandoverModel.linkAfterReset = false
+            // Erst wenn die Blätter des gelöschten Kontos verschwunden sind – sonst zeigt iOS das neue nicht.
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            linking = true
+        }
     }
 
     private var content: some View {

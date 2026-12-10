@@ -41,6 +41,8 @@ struct AccountSettingsSection: View {
                 Label("Verknüpfte Geräte", systemImage: "laptopcomputer.and.iphone")
             }
             .accessibilityIdentifier("settings.devices")
+            // Weiteres Gerät eines anderen Kontos werden (Account/RelinkView.swift).
+            RelinkRow()
         }
     }
 }
