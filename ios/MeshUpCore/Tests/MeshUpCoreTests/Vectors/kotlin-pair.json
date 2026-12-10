@@ -1,0 +1,171 @@
+{
+    "account": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+    "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+    "secret": "33333333333333333333333333333333",
+    "mac": "6d750039d27135126d74a5053d607697fda1e902e592516ba282337011e27d6b",
+    "proof": "b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f",
+    "listBody": "a666666f726d617401676163636f756e7458207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f136776657273696f6e036869737375656441741b000001a12b467c10676465766963657382a5636b657958207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13646b696e640165666c6167730167616464656441741b000001a12b4668886570726f6f66f6a5636b657958207d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44646b696e640265666c6167730067616464656441741b000001a12b467c106570726f6f665840b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f677265766f6b656480",
+    "listSig": "83c6280f35fb5e4b1b34b85f54b34d627fa68e688855b5c570e44c58d622751d4857b8ee454625db2c24e01c11ee07791975bd8d49fac3ba6a4fee58faac6d02",
+    "codes": [
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2",
+            "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+            "secret": "33333333333333333333333333333333",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "iPad von Anna – ä",
+            "kind": 2
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&n=Pixel%20%26%20Co&k=1",
+            "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+            "secret": "33333333333333333333333333333333",
+            "addresses": [],
+            "name": "Pixel & Co",
+            "kind": 1
+        }
+    ],
+    "parsed": [
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "iPad von Anna – ä",
+            "kind": 2,
+            "valid": true
+        },
+        {
+            "uri": "meshup://pair?v=2&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2",
+            "valid": false
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2",
+            "valid": false
+        },
+        {
+            "uri": "meshup://pair?v=1&d=AAAA&s=BBBB&n=x",
+            "valid": false
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=10.0.0.1%3A1%2C10.0.0.1%3A1%2Ckaputt%2Ca+b%3A2%2Cx%3A0%2C1.2.3.4%3A65535&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2",
+            "addresses": [
+                "10.0.0.1:1",
+                "1.2.3.4:65535"
+            ],
+            "name": "iPad von Anna – ä",
+            "kind": 2,
+            "valid": true
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=%20%20%07Name%0A%20&k=2",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Name",
+            "kind": 2,
+            "valid": true
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=%20%20%20&k=2",
+            "valid": false
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=9",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "iPad von Anna – ä",
+            "kind": 1,
+            "valid": true
+        },
+        {
+            "uri": "  meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2  ",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "iPad von Anna – ä",
+            "kind": 2,
+            "valid": true
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=iPad%20von%20Anna%20%E2%80%93%20%C3%A4&k=2&x=%ZZ",
+            "valid": false
+        }
+    ],
+    "content": [
+        {
+            "name": "PREVIEWS",
+            "wire": 0
+        },
+        {
+            "name": "FULL",
+            "wire": 1
+        }
+    ],
+    "messages": [
+        {
+            "name": "hello",
+            "hex": "bf617401636d616358206d750039d27135126d74a5053d607697fda1e902e592516ba282337011e27d6b646e616d6564416e6e61686c697374426f6479590139a666666f726d617401676163636f756e7458207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f136776657273696f6e036869737375656441741b000001a12b467c10676465766963657382a5636b657958207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13646b696e640165666c6167730167616464656441741b000001a12b4668886570726f6f66f6a5636b657958207d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44646b696e640265666c6167730067616464656441741b000001a12b467c106570726f6f665840b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f677265766f6b656480676c697374536967584083c6280f35fb5e4b1b34b85f54b34d627fa68e688855b5c570e44c58d622751d4857b8ee454625db2c24e01c11ee07791975bd8d49fac3ba6a4fee58faac6d026361707067696f732d312e30ff"
+        },
+        {
+            "name": "info",
+            "hex": "bf617402646e616d656469506164646b696e64026570726f6f665840b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f6361707067696f732d312e30ff"
+        },
+        {
+            "name": "info-partial",
+            "hex": "bf617402646e616d656469506164646b696e64026570726f6f665840b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f6473697a651a00300000637369645009090909090909090909090909090909ff"
+        },
+        {
+            "name": "offer-previews",
+            "hex": "bf6174036473697a651a00bc614e6373696450010101010101010101010101010101016261741b000001a12b467c1065626c6f636b1a0010000066686173686573584002020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202ff"
+        },
+        {
+            "name": "offer-full",
+            "hex": "bf6174036473697a651a3b9aca006373696450010101010101010101010101010101016261741b000001a12b467c1065626c6f636b1a004000006668617368657358200303030303030303030303030303030303030303030303030303030303030303656d6564696101ff"
+        },
+        {
+            "name": "staged",
+            "hex": "bf617406ff"
+        },
+        {
+            "name": "list",
+            "hex": "bf617407686c697374426f6479590139a666666f726d617401676163636f756e7458207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f136776657273696f6e036869737375656441741b000001a12b467c10676465766963657382a5636b657958207b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13646b696e640165666c6167730167616464656441741b000001a12b4668886570726f6f66f6a5636b657958207d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44646b696e640265666c6167730067616464656441741b000001a12b467c106570726f6f665840b5bc9d2901323672b7afd030b0abeee3d7dacf6a6effcca4f67dd9084f364d130fdfd781aed3cd333ca4f16bb13a28eff9f74df79dda3af415b6c37794e5ce0f677265766f6b656480676c697374536967584083c6280f35fb5e4b1b34b85f54b34d627fa68e688855b5c570e44c58d622751d4857b8ee454625db2c24e01c11ee07791975bd8d49fac3ba6a4fee58faac6d02ff"
+        },
+        {
+            "name": "done",
+            "hex": "bf617408ff"
+        },
+        {
+            "name": "fetch",
+            "hex": "bf61740a636964739f626d31626d32626d33ffff"
+        },
+        {
+            "name": "cancel-declined",
+            "hex": "bf61740966726561736f6e01ff"
+        },
+        {
+            "name": "cancel-limit",
+            "hex": "bf61740966726561736f6e03ff"
+        },
+        {
+            "name": "cancel-bad-list",
+            "hex": "bf61740966726561736f6e0cff"
+        },
+        {
+            "name": "cancel-relay-only",
+            "hex": "bf61740966726561736f6e0eff"
+        },
+        {
+            "name": "cancel-paused",
+            "hex": "bf61740966726561736f6e0fff"
+        }
+    ],
+    "manifest": "{\"format\":2,\"createdAt\":1791727402000,\"publicKey\":\"7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13\",\"name\":\"Anna\",\"filesDir\":\"/data/user/0/eu.threedns.meshup/files\",\"media\":false,\"dbVersion\":40,\"bytes\":4096,\"appVersion\":\"2.5.0\",\"mode\":\"pair\"}"
+}
