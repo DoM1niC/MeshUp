@@ -5,9 +5,9 @@ import Foundation
 /// und „Kontakt-Info“. Die Anfrage ist die gewohnte Vorstellung (Profil mit intro), dazu die Gruppe als Herkunft
 /// (Payload.Profile.viaGroup).
 ///
-/// Nie angeboten ([offer]) bei mir selbst, anonymen Mitgliedern, Netz-Gruppen und Kontakten im Netz (keine MeshUp-Schlüssel),
-/// gespeicherten Kontakten und Blockierten. (Pseudonyme in Gruppen kennt der iOS-Client nicht – die Regel „ich trete hier als
-/// Pseudonym auf“ entfällt damit.)
+/// Nie angeboten ([offer]) bei mir selbst (Konto, eigene Pseudonyme), anonymen Mitgliedern, Gruppen, in denen ich selbst als
+/// Pseudonym auftrete, Netz-Gruppen und Kontakten im Netz (keine MeshUp-Schlüssel), gespeicherten Kontakten und Blockierten. Was
+/// das Antippen eines Mitglieds öffnet, sagt [Messenger.groupMemberTap] (Groups/GroupContactRequests.swift).
 ///
 /// Beim Empfänger steht dann „… hat dich über die Gruppe „Familie“ als Kontakt hinzugefügt“ – nur, wenn er die Gruppe kennt und
 /// der Absender dort benanntes Mitglied ist ([groupTitle]); über das Verzeichnis gefunden: der Hinweis darauf; sonst der
@@ -53,9 +53,10 @@ public enum ContactRequests {
         }
     }
 
-    /// Herkunft für die Vorstellung (Payload.Profile.viaGroup): die ID der MeshUp-Gruppe [group] – sonst nil.
+    /// Herkunft für die Vorstellung (Payload.Profile.viaGroup): die ID der MeshUp-Gruppe [group], in der ich unter meinem Konto
+    /// auftrete – sonst nil (Pseudonym: die Anfrage käme vom Konto und verknüpfte es mit dem Pseudonym; keine gültige Gruppen-ID).
     public static func viaGroup(_ group: GroupInfo?) -> String? {
-        guard let group, GroupStateCodec.isValidGroupId(group.id) else { return nil }
+        guard let group, group.selfKey == nil, GroupStateCodec.isValidGroupId(group.id) else { return nil }
         return group.id
     }
 
@@ -80,7 +81,8 @@ extension Messenger {
     /// Mitglied [key] der Gruppe [groupId] angetippt: erst „Kontaktanfrage senden“ anbieten statt der Kontakt-Info?
     public func offersContactRequest(_ key: String, in groupId: String) -> Bool {
         let member = store.groupMembers(groupId).first { $0.key == key }
-        return ContactRequests.offer(group: store.group(groupId), member: member, contact: store.contact(key), mine: key == myKey)
+        return ContactRequests.offer(group: store.group(groupId), member: member, contact: store.contact(key),
+                                     mine: isMine(key) || key == selfKey(in: groupId))
     }
 
     /// Kontaktanfrage an das Mitglied [key] der Gruppe [groupId]: als Kontakt speichern und vorstellen, mit der Gruppe als

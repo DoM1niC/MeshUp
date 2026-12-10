@@ -6,7 +6,8 @@ import Foundation
 /// eigene Geräte („own“) – iOS koppelt keine, die Spiegelung bleibt darum leer.
 extension Messenger {
     /// Inhalt als Umschlag an genau einen Schlüssel versiegeln und ablegen (ohne Hülle, ohne Abgleich).
-    func sealRaw(_ payload: Data, to key: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
+    /// [fan]: Inhalt [FanSeal.inner] zusätzlich für die Sammel-Ablage merken, der kleine Verweis eingehüllt wie dieser Umschlag.
+    func sealRaw(_ payload: Data, to key: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs, fan: FanSeal? = nil) throws -> String {
         guard let keyBytes = Data(hex: key), keyBytes.count == 32 else { throw ProtocolError("Kein MeshUp-Schlüssel") }
         let now = Store.now()
         let sealed = try EnvelopeCrypto.seal(sender: identity, recipientKey: keyBytes, payload: payload, createdAt: now, ttlMs: ttlMs)
@@ -16,7 +17,15 @@ extension Messenger {
             id: e.idHex, tag: e.tag.hex, ackHash: e.ackHash.hex, createdAt: e.createdAt, expiresAt: e.expiresAt, hops: e.hops,
             data: e.encode(), recipient: key, messageId: messageId, storedAt: now, transmitted: false, mailbox: MailboxState.open
         ))
+        if let fan { noteFan(fan.inner, envelope: e, ackSecret: sealed.ackSecret, recipient: key, wrap: fan.wrap) }
         return e.idHex
+    }
+
+    /// Sammel-Ablage eines Inhalts (Outbox.sealDirect mit fan): [inner] einmal als Blob; [wrap] hüllt den kleinen Verweis wie den
+    /// Umschlag des Geräts ein („md“ bei mehreren Geräten), nil = unverändert.
+    struct FanSeal {
+        let inner: Data
+        let wrap: ((Data) throws -> Data)?
     }
 
     /// Ziele für Konto [account]: geprüfte Liste → alle wirksamen Geräte, sonst das Konto selbst.
@@ -28,7 +37,7 @@ extension Messenger {
 
     /// Kern von Messenger.seal: versiegelt [payload] für [recipient] (Konto) – je Gerät, über das Hauptgerät oder einfach – und
     /// spiegelt Chat-Inhalte an die eigenen Geräte. Liefert die erste Umschlag-ID; weitere schickt es selbst los.
-    func sealRouted(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64) throws -> String {
+    func sealRouted(_ payload: Payload, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> String {
         let inner = try payload.encode()
         mirrorChatContent(payload, inner: inner, recipient: recipient, messageId: messageId)
         var extra = [String]()
@@ -39,11 +48,15 @@ extension Messenger {
         // iOS ist immer Hauptgerät (der eigene Schlüssel ist das Konto): Ein Zweitgerät mit „mdd“ bzw. dem Weg über das
         // Hauptgerät gibt es hier nicht.
         if let id = shareOwnListIfNeeded(recipient) { extra.append(id) }
-        if targets.single { return try sealRaw(inner, to: recipient, messageId: messageId, ttlMs: ttlMs) }
-        let wrapped = try Payload.multiDevice(listVersion: targets.listVersion, inner: inner, features: allHelloFeatures).encode()
+        if targets.single {
+            return try sealRaw(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan ? FanSeal(inner: inner, wrap: nil) : nil)
+        }
+        let features = allHelloFeatures
+        let wrap: (Data) throws -> Data = { try Payload.multiDevice(listVersion: targets.listVersion, inner: $0, features: features).encode() }
+        let wrapped = try wrap(inner)
         var first: String?
         for key in targets.keys {
-            let id = try sealRaw(wrapped, to: key, messageId: messageId, ttlMs: ttlMs)
+            let id = try sealRaw(wrapped, to: key, messageId: messageId, ttlMs: ttlMs, fan: fan ? FanSeal(inner: inner, wrap: wrap) : nil)
             if first == nil { first = id } else { extra.append(id) }
         }
         if let first { return first }

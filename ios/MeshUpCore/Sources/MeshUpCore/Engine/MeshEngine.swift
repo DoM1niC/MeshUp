@@ -34,6 +34,10 @@ public struct EnvelopeArrival: Sendable {
     public let expiresAt: Int64
     public let mailbox: Bool
     public let ack: Data?
+    /// An ein eigenes Pseudonym (anonyme Gruppe, Groups/Pseudonyms.swift) statt an die Hauptidentität – sein Schlüssel (Hex).
+    public var recipient: String? = nil
+    /// Sammel-Ablage: der Blob, der mit dem Umschlag aus dem Postfach kam (Payload.Shared, Fan/SharedContent.swift).
+    public var blob: Data? = nil
 }
 
 /// Was mit einem Umschlag aus dem Postfach geschieht: bestätigen (der Node löscht) oder liegen lassen ([held]).
@@ -70,6 +74,8 @@ protocol MeshEngineDelegate: AnyObject, Sendable {
     func peerAbout(_ key: String, _ signal: AboutSignal) async
     /// Profil samt Bildern anfragen (PROFILE_REQUEST), weil die Prüfsummen im Hello andere sind?
     func needsProfileMedia(_ key: String, avatarHash: Data?, bannerHash: Data?) async -> Bool
+    /// Schlüssel anonymer Gruppenmitglieder (Pseudonyme anderer) – Umschläge an sie bietet das Inventar an (Groups/Pseudonyms.swift).
+    func hiddenRecipients() async -> Set<String>
 }
 
 /// Verbindungen und Umschläge (mesh/MeshEngine.kt, im Umfang des MVP): Handshake, Doppelverbindungen auflösen, beim Verbinden
@@ -97,6 +103,8 @@ actor MeshEngine {
         /// Wann zuletzt ein PROFILE auf PROFILE_REQUEST ging (höchstens alle 30 s, wie die App).
         var lastProfileServed = Date.distantPast
         var known = Set<String>()
+        /// Größen angebotener Umschläge (INVENTORY_SIZES) – für den Tarnabruf mit Grenzen (Groups/PseudonymRouting.swift).
+        var offeredSizes = [String: Int]()
         var closed = false
         /// Über eine feste Adresse gewählt (TransportKind.DIRECT der App) – für „In der Nähe“; zählt sonst wie WLAN.
         var direct = false
@@ -135,6 +143,13 @@ actor MeshEngine {
     /// Gerätelisten, Kopplung und Lücken-Abgleich (0x22–0x27) – setzt der Messenger (Devices/). Mit der Technik der Verbindung.
     private var deviceFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
 
+    /// Pseudonyme (anonyme Gruppen): eigene nach Empfänger-Tag, die anderer fürs Inventar, Tarnabruf (Groups/PseudonymRouting.swift).
+    var pseudonyms = PseudonymRouting()
+    /// Eben per Sammel-Ablage abgelegt (Fan/FanOut.swift, FanStore.recentlyFanned): vorerst nicht über einen Tunnel am Node.
+    private var deferRemote: (@Sendable (String) -> Bool)?
+
+    func setDeferRemote(_ check: @escaping @Sendable (String) -> Bool) { deferRemote = check }
+
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
     static let replyWindow: TimeInterval = 5
@@ -156,6 +171,9 @@ actor MeshEngine {
     }
 
     func setDelegate(_ d: MeshEngineDelegate) { delegate = d }
+
+    /// Eigenes Pseudonym: Umschläge an es öffnen (MeshEngine.addIdentity).
+    func addIdentity(_ keys: KeyPair) { pseudonyms.add(keys) }
 
     func start() { running = true }
 
@@ -461,10 +479,19 @@ actor MeshEngine {
             let about = await delegate?.aboutFor(s.key) ?? AboutSignal(hidden: true)
             send(s, FrameType.about, about.encode())
         }
-        // 1. Was direkt an die Gegenseite adressiert ist.
+        // 1. Was direkt an die Gegenseite adressiert ist. Über den Mesh-Node nicht, was eben per Sammel-Ablage ins Postfach ging
+        //    (der Empfänger holt es gerade dort) – sonst trüge der Tunnel den ganzen Inhalt doch noch einmal.
         let now = Store.now()
-        for id in store.envelopeIds(tag: s.tag, now: now).prefix(MeshEngine.directPushLimit) { await sendEnvelope(s, id) }
-        // 2. Inventar gibt es nicht: Umschläge für andere reicht der iOS-Client nicht weiter.
+        let deferred = s.kind.nearby ? nil : deferRemote
+        let direct = Array(store.envelopeIds(tag: s.tag, now: now).filter { deferred?($0) != true }.prefix(MeshEngine.directPushLimit))
+        for id in direct { await sendEnvelope(s, id) }
+        // 2. Inventar: Umschläge für andere reicht der iOS-Client nicht weiter – angeboten wird nur, was an Pseudonyme anderer geht
+        //    (das Gegenüber könnte es sein, ohne dass wir es ihm ansehen), nicht in der Nähe mit den Größen davor.
+        let hidden = await hiddenTags()
+        let pushed = Set(direct)
+        let offered = store.envelopeHeads(tags: hidden, now: now)
+            .filter { !pushed.contains($0.id) && PseudonymRouting.offers(tag: $0.tag, nearby: s.kind.nearby, hidden: hidden) }
+        for frame in PseudonymRouting.inventoryFrames(offered, nearby: s.kind.nearby) { send(s, frame.type, frame.body) }
         // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann – seit dem letzten Abgleich.
         let since = doneSyncedUntil[s.key] ?? (now - Envelope.ttlMs)
         let done = store.tombstones(since: since, limit: MeshEngine.doneSyncLimit)
@@ -487,6 +514,8 @@ actor MeshEngine {
         case FrameType.pong: break
         case FrameType.envelope: await handleEnvelope(s, body)
         case FrameType.inventory: handleInventory(s, body)
+        case PseudonymRouting.inventorySizes:
+            for (id, size) in PseudonymRouting.unpackSizes(body) { s.offeredSizes[id] = size }
         case FrameType.want:
             for wanted in MeshEngine.unpackIds(body).prefix(MeshEngine.maxWant) where !s.known.contains(wanted) {
                 await sendEnvelope(s, wanted)
@@ -518,9 +547,13 @@ actor MeshEngine {
         }
     }
 
-    /// Eigenen Umschlag [id] über [s] schicken – nur, wenn er an die Gegenseite geht (für andere reicht der MVP nichts weiter).
+    /// Eigenen Umschlag [id] über [s] schicken – nur, wenn er an die Gegenseite geht (für andere reicht der MVP nichts weiter) bzw.
+    /// an ein Pseudonym (die Gegenseite könnte es sein).
     private func sendEnvelope(_ s: Session, _ id: String) async {
-        guard let e = store.envelope(id), e.tag == s.tag else { return }
+        guard let e = store.envelope(id) else { return }
+        if e.tag != s.tag {
+            guard await hiddenTags().contains(e.tag) else { return }
+        }
         s.known.insert(id)
         send(s, FrameType.envelope, e.data)
         guard !s.closed else { return }
@@ -528,17 +561,20 @@ actor MeshEngine {
         await delegate?.envelopeSent(id)
     }
 
+    /// Inventar der Gegenseite: was an dieses Gerät geht – mit Pseudonymen zur Tarnung mehr (Groups/PseudonymRouting.swift).
     private func handleInventory(_ s: Session, _ body: Data) {
-        var want = [Data]()
+        var fresh = [(id: String, tag: String)]()
         var i = 0
         while i + 32 <= body.count {
-            let id = body.bytes(i..<(i + 16))
-            let tag = body.bytes((i + 16)..<(i + 32))
-            let hex = id.hex
+            let hex = body.bytes(i..<(i + 16)).hex
+            let tag = body.bytes((i + 16)..<(i + 32)).hex
             s.known.insert(hex)
-            if tag.hex == myTag && store.tombstone(hex) == nil && !inFlight.contains(hex) { want.append(id) }
+            // Ohne Pseudonyme zählt nur, was an dieses Gerät geht.
+            let relevant = tag == myTag || pseudonyms.hasPseudonyms
+            if relevant && store.tombstone(hex) == nil && !inFlight.contains(hex) && !store.envelopeExists(hex) { fresh.append((hex, tag)) }
             i += 32
         }
+        let want = pseudonyms.want(fresh, myTag: myTag, nearby: s.kind.nearby, sizes: s.offeredSizes, now: Store.now()).compactMap { Data(hex: $0) }
         if !want.isEmpty { send(s, FrameType.want, want.prefix(MeshEngine.maxWant).reduce(Data(), +)) }
     }
 
@@ -546,22 +582,31 @@ actor MeshEngine {
         guard let envelope = try? Envelope.decode(bytes) else { return }
         let id = envelope.idHex
         s.known.insert(id)
-        guard plausible(envelope), envelope.tag.hex == myTag else { return }
+        guard plausible(envelope) else { return }
+        // Eigene Identität nach Tag: die Hauptidentität oder ein Pseudonym; sonst nur zur Tarnung angefordert – verwerfen.
+        let tag = envelope.tag.hex
+        guard let owner = tag == myTag ? identity : pseudonyms.owner(tag) else {
+            if pseudonyms.hasPseudonyms { pseudonyms.coverFetched(id, bytes: bytes.count, nearby: s.kind.nearby, now: Store.now()) }
+            return
+        }
+        let pseudonym = owner != identity
         if let t = store.tombstone(id) {
-            // Schon zugestellt: Quittung noch einmal schicken, damit die Gegenseite aufräumt.
-            if let secret = t.ackSecret { send(s, FrameType.done, MeshEngine.packDone([(id, secret)])) }
+            // Schon zugestellt: Quittung noch einmal schicken, damit die Gegenseite aufräumt (nicht für Pseudonyme – das verriete,
+            // wem sie gehören).
+            if let secret = t.ackSecret, !pseudonym { send(s, FrameType.done, MeshEngine.packDone([(id, secret)])) }
             return
         }
         guard !inFlight.contains(id) else { return }
         inFlight.insert(id)
         defer { inFlight.remove(id) }
-        guard let opened = try? EnvelopeCrypto.open(identity, envelope) else {
+        guard let opened = try? EnvelopeCrypto.open(owner, envelope) else {
             log.debug("Umschlag \(id, privacy: .public) ließ sich nicht öffnen")
             return
         }
         let sender = opened.senderKey.hex
-        let arrival = EnvelopeArrival(envelopeId: id, via: s.kind, fromSender: sender == s.key, hops: envelope.hops,
+        var arrival = EnvelopeArrival(envelopeId: id, via: s.kind, fromSender: sender == s.key, hops: envelope.hops,
                                       expiresAt: envelope.expiresAt, mailbox: false, ack: nil)
+        if pseudonym { arrival.recipient = owner.publicKey.hex }
         // Erst verarbeiten, dann quittieren: Scheitert die Verarbeitung, kommt der Umschlag später erneut.
         do {
             try await delegate?.envelopeOpened(sender: sender, payload: opened.payload, arrival: arrival)
@@ -573,8 +618,27 @@ actor MeshEngine {
             return
         }
         store.insertTombstone(id: id, ackSecret: opened.ackSecret, now: Store.now(), expiresAt: envelope.expiresAt)
-        let done = MeshEngine.packDone([(id, opened.ackSecret)])
-        for other in sessions.values where !other.closed { send(other, FrameType.done, done) }
+        sendDone(MeshEngine.packDone([(id, opened.ackSecret)]), pseudonym: pseudonym)
+    }
+
+    /// Quittung an alle Verbindungen – für ein Pseudonym nicht sofort an den Überbringer, sondern verzögert an alle.
+    private func sendDone(_ done: Data, pseudonym: Bool) {
+        guard pseudonym else {
+            for other in sessions.values where !other.closed { send(other, FrameType.done, done) }
+            return
+        }
+        let delay = UInt64(max(0, pseudonyms.doneDelay()))
+        Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay * 1_000_000) }
+            await self?.sendDone(done, pseudonym: false)
+        }
+    }
+
+    /// Tags der Pseudonyme anderer – höchstens alle 30 s neu gelesen (MeshEngine.hiddenTags).
+    private func hiddenTags() async -> Set<String> {
+        let now = Store.now()
+        if let tags = pseudonyms.cachedHidden(now: now) { return tags }
+        return pseudonyms.cacheHidden(await delegate?.hiddenRecipients() ?? [], now: now)
     }
 
     /// Wie die App: abgelaufen, aus der Zukunft oder zu lange gültig heißt verwerfen; die ID muss zum Inhalt passen.
@@ -603,9 +667,20 @@ actor MeshEngine {
 
     /// Eigene, frisch versiegelte Umschläge losschicken – an verbundene Geräte des Empfängers.
     func announce(_ ids: [String]) async {
+        var hidden: Set<String>?
         for id in ids {
             guard let e = store.envelope(id) else { continue }
-            for s in sessions.values where !s.closed && s.tag == e.tag && !s.known.contains(id) { await sendEnvelope(s, id) }
+            for s in sessions.values where !s.closed && !s.known.contains(id) {
+                if s.tag == e.tag {
+                    await sendEnvelope(s, id)
+                    continue
+                }
+                // An ein Pseudonym: jeder Verbindung anbieten (MeshEngine.distribute) – frisch gelesen, ein neues anonymes
+                // Mitglied soll nicht bis zum nächsten Verbinden warten.
+                if hidden == nil { hidden = pseudonyms.cacheHidden(await delegate?.hiddenRecipients() ?? [], now: Store.now()) }
+                guard let hidden, PseudonymRouting.offers(tag: e.tag, nearby: s.kind.nearby, hidden: hidden) else { continue }
+                for frame in PseudonymRouting.inventoryFrames([(e.id, e.tag, e.data.count)], nearby: s.kind.nearby) { send(s, frame.type, frame.body) }
+            }
         }
     }
 
@@ -616,17 +691,23 @@ actor MeshEngine {
         await handleDone(nil, MeshEngine.packDone(valid))
     }
 
-    /// Ein Umschlag aus dem Postfach eines Mesh-Nodes: wie ein direkt empfangener, nur ohne Verbindung.
-    func receiveFromMailbox(_ bytes: Data) async -> MailboxIntake {
-        guard let envelope = try? Envelope.decode(bytes), plausible(envelope), envelope.tag.hex == myTag else { return .invalid }
+    /// Ein Umschlag aus dem Postfach eines Mesh-Nodes: wie ein direkt empfangener, nur ohne Verbindung. [blob] = Blob einer
+    /// Sammel-Ablage, der mit dem Eintrag kam.
+    func receiveFromMailbox(_ bytes: Data, blob: Data? = nil) async -> MailboxIntake {
+        guard let envelope = try? Envelope.decode(bytes), plausible(envelope) else { return .invalid }
+        let tag = envelope.tag.hex
+        guard let owner = tag == myTag ? identity : pseudonyms.owner(tag) else { return .invalid }
+        let pseudonym = owner != identity
         let id = envelope.idHex
         if store.tombstone(id) != nil { return .known }
         guard !inFlight.contains(id) else { return .held }
         inFlight.insert(id)
         defer { inFlight.remove(id) }
-        guard let opened = try? EnvelopeCrypto.open(identity, envelope) else { return .invalid }
-        let arrival = EnvelopeArrival(envelopeId: id, via: .relay, fromSender: false, hops: envelope.hops, expiresAt: envelope.expiresAt,
+        guard let opened = try? EnvelopeCrypto.open(owner, envelope) else { return .invalid }
+        var arrival = EnvelopeArrival(envelopeId: id, via: .relay, fromSender: false, hops: envelope.hops, expiresAt: envelope.expiresAt,
                                       mailbox: true, ack: opened.ackSecret)
+        if pseudonym { arrival.recipient = owner.publicKey.hex }
+        arrival.blob = blob
         do {
             try await delegate?.envelopeOpened(sender: opened.senderKey.hex, payload: opened.payload, arrival: arrival)
         } catch is EnvelopeRefused {
@@ -636,8 +717,7 @@ actor MeshEngine {
             return .held
         }
         store.insertTombstone(id: id, ackSecret: opened.ackSecret, now: Store.now(), expiresAt: envelope.expiresAt)
-        let done = MeshEngine.packDone([(id, opened.ackSecret)])
-        for s in sessions.values where !s.closed { send(s, FrameType.done, done) }
+        sendDone(MeshEngine.packDone([(id, opened.ackSecret)]), pseudonym: pseudonym)
         return .accepted
     }
 

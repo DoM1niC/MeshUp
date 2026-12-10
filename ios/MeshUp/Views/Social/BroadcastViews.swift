@@ -1,5 +1,4 @@
 import MeshUpCore
-import PhotosUI
 import SwiftUI
 
 /// Rundes Megafon statt Profilbild für Broadcast-Listen.
@@ -27,22 +26,30 @@ struct BroadcastEditView: View {
     @State private var contacts: [Contact] = []
     @State private var busy = false
     @State private var confirmDelete = false
+    /// Suche in den Empfängern (BroadcastScreens der App): Name, ohne Akzente.
+    @State private var query = ""
+
+    private var visible: [Contact] { contacts.filter { MemberSearch.matches(query, [$0.displayName, $0.name]) } }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Name der Liste (optional)", text: $name)
-                        .accessibilityIdentifier("broadcast.name")
-                } footer: {
-                    Text("Ohne Namen heißt die Liste nach der Zahl ihrer Empfänger.")
+                if query.isEmpty {
+                    Section {
+                        TextField("Name der Liste (optional)", text: $name)
+                            .accessibilityIdentifier("broadcast.name")
+                    } footer: {
+                        Text("Ohne Namen heißt die Liste nach der Zahl ihrer Empfänger.")
+                    }
                 }
                 Section {
                     if contacts.isEmpty {
                         Text("Keine Kontakte. Füge zuerst Kontakte per QR-Code oder Einladung hinzu.")
                             .font(.footnote).foregroundStyle(.secondary)
+                    } else if visible.isEmpty {
+                        Text("Keine Kontakte gefunden").foregroundStyle(.secondary)
                     }
-                    ForEach(contacts) { c in
+                    ForEach(visible) { c in
                         ContactPickRow(contact: c, selected: selected.contains(c.key)) {
                             if selected.contains(c.key) {
                                 selected.remove(c.key)
@@ -59,12 +66,13 @@ struct BroadcastEditView: View {
                         Text("Jeder Empfänger bekommt die Nachricht einzeln als gewöhnliche Direktnachricht – die Empfänger sehen einander nicht, Antworten landen im Einzelchat.")
                     }
                 }
-                if list != nil {
+                if list != nil && query.isEmpty {
                     Section {
                         Button("Broadcast-Liste löschen", role: .destructive) { confirmDelete = true }
                     }
                 }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Namen suchen …")
             .navigationTitle(list == nil ? "Neue Broadcast-Liste" : "Broadcast-Liste")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -129,7 +137,6 @@ struct BroadcastChatView: View {
     @State private var editing: ChatMessage?
     @State private var showEdit = false
     @State private var details: ChatMessage?
-    @State private var photo: PhotosPickerItem?
 
     private var title: String { info?.title ?? String(localized: "Broadcast-Liste") }
 
@@ -139,10 +146,12 @@ struct BroadcastChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 4) {
                         ForEach(model.messages) { m in
-                            let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
-                            MessageRow(message: m, quoted: quoted, myKey: model.myKey) { _ in }
-                                .id(m.id)
-                                .contextMenu { menu(for: m) }
+                            if !AlbumLayout.hidden(m, in: model.messages) {
+                                let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
+                                MessageRow(message: m, quoted: quoted, myKey: model.myKey, album: AlbumLayout.parts(of: m, in: model.messages)) { _ in }
+                                    .id(m.id)
+                                    .contextMenu { menu(for: m) }
+                            }
                         }
                     }
                     .padding(.horizontal, 10)
@@ -151,7 +160,7 @@ struct BroadcastChatView: View {
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.messages.last?.id) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
+                    if let id { withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: model.messages), anchor: .bottom) } }
                 }
             }
             if let context = replyTo ?? editing {
@@ -205,6 +214,7 @@ struct BroadcastChatView: View {
             }
         }
         .sheet(item: $details) { m in BroadcastDeliveryView(message: m) }
+        .mediaErrors()
         .task {
             await model.open(chat: list)
             info = await model.broadcastList(list)
@@ -215,15 +225,6 @@ struct BroadcastChatView: View {
             Task {
                 await model.saveDraft(text, chat: list)
                 await model.open(chat: nil)
-            }
-        }
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            photo = nil
-            let caption = draft
-            draft = ""
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self) { await model.sendPhoto(data, caption: caption) }
             }
         }
     }
@@ -250,24 +251,31 @@ struct BroadcastChatView: View {
         }
     }
 
+    /// Wie im Einzelchat: Anhänge (Fotos, Videos, Dokumente, Standort, Kontakt, Termin, Videonotiz, Einmal ansehen) und
+    /// Sprachnachricht – jeweils als Kopie an jeden Empfänger.
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            PhotosPicker(selection: $photo, matching: .images) {
-                Image(systemName: "photo").font(.system(size: 22)).padding(.bottom, 6)
+            if MediaModel.shared.recorder.active {
+                RecordingBar()
+            } else {
+                AttachmentButton(draft: $draft, replyTo: $replyTo)
+                TextField("Nachricht an alle", text: $draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .accessibilityIdentifier("broadcast.input")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
             }
-            .accessibilityLabel("Foto senden")
-            TextField("Nachricht an alle", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-                .accessibilityIdentifier("broadcast.input")
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
-            Button(action: send) {
-                Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill").font(.system(size: 34))
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
+                VoiceRecordButton(replyTo: $replyTo)
+            } else {
+                Button(action: send) {
+                    Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill").font(.system(size: 34))
+                }
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Senden")
+                .accessibilityIdentifier("broadcast.send")
             }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("Senden")
-            .accessibilityIdentifier("broadcast.send")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

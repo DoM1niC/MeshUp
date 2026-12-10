@@ -213,53 +213,6 @@ struct StarredMessagesView: View {
     }
 }
 
-// ---------------------------------------------------------------- Reaktionen
-
-/// Übersicht, wer wie reagiert hat (Reactions.kt): Reiter „Alle“ und je Emoji; die eigene lässt sich antippen und zurücknehmen.
-struct ReactionsSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let message: ChatMessage
-    @State private var filter: String?
-
-    var body: some View {
-        let grouped = Dictionary(grouping: message.reactions, by: { $0.value.emoji })
-        let emojis = grouped.keys.sorted { (grouped[$0]?.count ?? 0) > (grouped[$1]?.count ?? 0) }
-        NavigationStack {
-            List {
-                Picker("Reaktion", selection: $filter) {
-                    Text("Alle \(message.reactions.count)").tag(String?.none)
-                    ForEach(emojis, id: \.self) { e in Text("\(e) \(grouped[e]?.count ?? 0)").tag(String?.some(e)) }
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                ForEach(message.reactions.sorted { $0.value.at > $1.value.at }.filter { filter == nil || $0.value.emoji == filter }, id: \.key) { key, r in
-                    HStack {
-                        AvatarView(key: key, name: model.name(of: key), size: 36)
-                        VStack(alignment: .leading) {
-                            Text(model.name(of: key))
-                            if key == model.myKey { Text("Zum Entfernen antippen").font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        Text(r.emoji).font(.title2)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        guard key == model.myKey else { return }
-                        Task {
-                            await model.react(r.emoji, to: message)
-                            dismiss()
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Reaktionen")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
 
 /// Weitere Emojis für eine Reaktion (über die sechs schnellen hinaus).
 struct ReactionPicker: View {

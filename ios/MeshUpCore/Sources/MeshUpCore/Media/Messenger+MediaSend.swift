@@ -71,6 +71,10 @@ extension Messenger {
             return try await sendNetMedia(id: id, to: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
                                           attachments: attachments, build: build)
         }
+        if BroadcastRules.isListId(chat) {
+            return try await sendBroadcastMedia(id: id, list: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
+                                                attachments: attachments, build: build)
+        }
         guard chat.isMeshKey else { throw MediaError("Kein MeshUp-Kontakt") }
         let body = String(text.prefix(Messenger.maxText))
         let now = sentAt ?? Store.now()

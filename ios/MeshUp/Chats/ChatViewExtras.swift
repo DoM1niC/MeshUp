@@ -179,10 +179,12 @@ struct ChatTimelineList<RowMenu: View>: View {
     @ViewBuilder
     private func row(_ m: ChatMessage, _ messages: [ChatMessage]) -> some View {
         let quoted = m.replyTo.flatMap { id in messages.first { $0.id == id } }
-        MessageRow(message: m, quoted: quoted, myKey: model.myKey,
+        // Eigener Schlüssel im Chat: in einer anonymen Gruppe das Pseudonym (AppModel+Groups.chatSelfKey).
+        MessageRow(message: m, quoted: quoted, myKey: model.chatSelfKey(chat),
                    album: AlbumLayout.parts(of: m, in: messages),
                    sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
-                   quotedSender: showsSenders ? quoted.map(model.senderName) : nil) { choices in
+                   quotedSender: showsSenders ? quoted.map(model.senderName) : nil,
+                   memberLinks: showsSenders) { choices in
             Task { await model.vote(m, choices: choices) }
         } onSender: {
             senderTap?(m)
@@ -302,7 +304,8 @@ struct ChatExtrasSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $extras.info) { m in MessageInfoView(message: m) }
-            .sheet(item: $extras.reactions) { m in ReactionsSheet(message: m) }
+            // Wer reagiert hat – in Ankündigungsgruppen mit „N weitere Mitglieder“ (Views/Social/TallyViews.swift).
+            .sheet(item: $extras.reactions) { m in MessageDetailsSheet(details: .reactions(m.id), chat: m.chat) }
             .sheet(item: $extras.picker) { m in
                 ReactionPicker { e in Task { await model.react(e, to: m) } }
             }

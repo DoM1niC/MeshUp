@@ -145,8 +145,10 @@ struct ContactPickRow: View {
     }
 }
 
-/// Bestätigung vor dem Beitritt über einen Gruppenlink. Ist man schon in einer Gruppe mit derselben Kennung, deren Admins
-/// den Link nicht erstellt haben, bleibt es bei der vorhandenen (wie die App, ohne „Neu beitreten“).
+/// Bestätigung vor dem Beitritt über einen Gruppenlink – wahlweise anonym mit eigenem Pseudonym nur für diese Gruppe
+/// (JoinGroupDialog der App): Name in der Gruppe bzw. Fantasiename („Anonym-1A2B“ vorgeschlagen). Ist man schon in einer Gruppe
+/// mit derselben Kennung, deren Admins den Link nicht erstellt haben, bleibt es bei der vorhandenen (wie die App, ohne „Neu
+/// beitreten“).
 struct JoinGroupView: View {
     @Environment(AppModel.self) private var model
     let invite: GroupInvite
@@ -154,52 +156,108 @@ struct JoinGroupView: View {
     @State private var conflict = false
     @State private var error: String?
     @State private var busy = false
+    @State private var anonymous = false
+    @State private var name = ""
+    /// Eigener Profilname – Vorschlag, wenn man nicht anonym beitritt.
+    @State private var realName = ""
+    /// Vorschlag für den Fantasienamen: „Anonym-“ und vier zufällige Hex-Ziffern (wie die App).
+    @State private var randomName = String(localized: "Anonym-\(String(format: "%04X", UInt16.random(in: .min ... .max)))")
 
     var body: some View {
-        VStack(spacing: 16) {
-            GroupAvatarView(id: invite.groupId, name: invite.name, size: 72)
-                .padding(.top, 24)
-            Text("„\(invite.name.isEmpty ? String(localized: "Gruppe") : invite.name)“ beitreten?")
-                .font(.title3.bold())
-                .multilineTextAlignment(.center)
-            if conflict {
-                Text("Du bist schon in einer Gruppe „\(invite.name)“ mit derselben Kennung, aber wer diesen Link erstellt hat, ist dort weder Admin noch Moderator. Der Link kann alt sein – oder die Gruppe, in der du bist, ist nicht die aus dem Link.")
-                    .font(.footnote)
+        ScrollView {
+            VStack(spacing: 16) {
+                GroupAvatarView(id: invite.groupId, name: invite.name, size: 72)
+                    .padding(.top, 24)
+                Text("„\(invite.name.isEmpty ? String(localized: "Gruppe") : invite.name)“ beitreten?")
+                    .font(.title3.bold())
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-                Button("Bei meiner Gruppe bleiben") { done(invite.groupId) }
-                    .buttonStyle(.borderedProminent)
-            } else {
-                Text("Ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind. Admins können Mitglieder entfernen oder sperren.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                HStack {
-                    Button("Abbrechen") { done(nil) }
-                        .buttonStyle(.bordered)
-                    Button("Beitreten") {
-                        busy = true
-                        Task {
-                            do {
-                                done(try await model.join(invite))
-                            } catch {
-                                self.error = error.localizedDescription
-                                busy = false
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(busy)
-                    .accessibilityIdentifier("group.join")
+                if conflict {
+                    Text("Du bist schon in einer Gruppe „\(invite.name)“ mit derselben Kennung, aber wer diesen Link erstellt hat, ist dort weder Admin noch Moderator. Der Link kann alt sein – oder die Gruppe, in der du bist, ist nicht die aus dem Link.")
+                        .font(.footnote)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                    Button("Bei meiner Gruppe bleiben") { done(invite.groupId) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    form
                 }
             }
-            Spacer()
+            .padding()
         }
-        .padding()
-        .presentationDetents([.medium])
-        .task { conflict = await model.joinConflicts(invite) }
+        .presentationDetents([.medium, .large])
+        .task {
+            realName = await model.profileName()
+            if name.isEmpty && !anonymous { name = realName }
+            conflict = await model.joinConflicts(invite)
+        }
+    }
+
+    private var form: some View {
+        VStack(spacing: 16) {
+            Toggle(isOn: Binding(get: { anonymous }, set: { on in
+                anonymous = on
+                name = on ? randomName : realName
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Anonym beitreten").fontWeight(.semibold)
+                    Text("Eigene Identität nur für diese Gruppe: kein Profilbild, kein Banner, nicht mit dir verknüpfbar.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityIdentifier("group.joinAnonymous")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(anonymous ? "Fantasiename" : "Name in der Gruppe").font(.caption).foregroundStyle(.secondary)
+                TextField(anonymous ? "Fantasiename" : "Name in der Gruppe", text: Binding(get: { name }, set: { name = String($0.prefix(64)) }))
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("group.joinName")
+            }
+            Text("Ein Admin nimmt dich auf, sobald seine Geräte erreichbar sind. Admins können Mitglieder entfernen oder sperren.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            HStack {
+                Button("Abbrechen") { done(nil) }
+                    .buttonStyle(.bordered)
+                Button("Beitreten") {
+                    busy = true
+                    Task {
+                        do {
+                            done(try await model.join(invite, name: name, anonymous: anonymous))
+                        } catch {
+                            self.error = error.localizedDescription
+                            busy = false
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("group.join")
+            }
+        }
+        .padding(.horizontal)
+    }
+}
+
+/// „Du bist hier anonym als …“ über dem Verlauf einer anonymen Gruppe (AnonymousBanner der App).
+struct AnonymousGroupBanner: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "lock").font(.footnote)
+            Text("Du bist hier anonym als „\(name)“. Die Gruppe sieht weder deinen Namen noch dein Profilbild.")
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("chat.anonymousBanner")
     }
 }
 

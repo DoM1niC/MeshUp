@@ -11,6 +11,56 @@
         }
       }
     },
+    "%@ folgt dir jetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ now follows you"
+          }
+        }
+      }
+    },
+    "%@ hat auf deinen Kommentar geantwortet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ replied to your comment"
+          }
+        }
+      }
+    },
+    "%@ hat deine Folge-Anfrage angenommen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ accepted your follow request"
+          }
+        }
+      }
+    },
+    "%@ hat deinen Beitrag kommentiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ commented on your post"
+          }
+        }
+      }
+    },
+    "%@ hat dich in einem Beitrag erwähnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ mentioned you in a post"
+          }
+        }
+      }
+    },
     "%@ hat dich in einem Status erwähnt" : {
       "localizations" : {
         "en" : {
@@ -33,6 +83,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ added you to the group “%2$@”"
+          }
+        }
+      }
+    },
+    "%@ lädt dich ein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ invites you to join"
+          }
+        }
+      }
+    },
+    "%@ möchte dir folgen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ wants to follow you"
+          }
+        }
+      }
+    },
+    "%@ reagiert mit %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ reagiert mit %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reacted with %2$@"
+          }
+        }
+      }
+    },
+    "%@ und %lld weitere haben reagiert" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ und %2$lld weitere haben reagiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and %2$lld others reacted"
           }
         }
       }
@@ -133,6 +235,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "An admin didn't confirm that you were added — whoever added you is no longer a moderator of this group. You're not in the group."
+          }
+        }
+      }
+    },
+    "Einladung zu %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitation to %1$@"
           }
         }
       }

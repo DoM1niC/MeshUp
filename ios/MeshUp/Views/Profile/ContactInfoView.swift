@@ -48,6 +48,10 @@ struct ContactInfoView: View {
                         }
                     }
                 }
+                // Feed des Kontakts (FeedProfileSection der App): Folgen, Antippen öffnet seine Beiträge.
+                if FeedRules.validKey(key) && key != model.myKey {
+                    Section { FeedContactRow(key: key) }
+                }
                 Section {
                     Button { showSafety = true } label: {
                         Label(verified ? "Sicherheitsnummer (bestätigt)" : "Sicherheitsnummer", systemImage: verified ? "checkmark.seal.fill" : "lock.shield")

@@ -4,24 +4,20 @@ import SwiftUI
 /// Reiter „Aktuelles“ wie in der App (HomeScreen, UPDATES): oben die Wahl zwischen Status und Feed („Feed (n)“ mit neuen
 /// Beiträgen), darunter die jeweilige Liste.
 struct UpdatesView: View {
-    enum Section: Hashable {
-        case status, feed
-    }
-
-    @State private var section: Section = .status
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
+        @Bindable var feed = feed
         VStack(spacing: 0) {
-            Picker("Aktuelles", selection: $section) {
-                Text("Status").tag(Section.status)
-                Text(feed.newCount > 0 ? "Feed (\(feed.newCount))" : "Feed").tag(Section.feed)
+            Picker("Aktuelles", selection: $feed.section) {
+                Text("Status").tag(UpdatesSection.status)
+                Text(feed.newCount > 0 ? "Feed (\(feed.newCount))" : "Feed").tag(UpdatesSection.feed)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.vertical, 6)
             .accessibilityIdentifier("updates.section")
-            switch section {
+            switch feed.section {
             case .status: StatusListView()
             case .feed: FeedView()
             }
@@ -43,6 +39,7 @@ struct FeedView: View {
         NavigationStack(path: $feed.path) {
             List {
                 if query.isEmpty {
+                    if !feed.scheduled.isEmpty { scheduledRow }
                     if !feed.tags.isEmpty { tagRow }
                     ForEach(feed.items) { FeedCard(item: $0) }
                 } else {
@@ -51,7 +48,7 @@ struct FeedView: View {
             }
             .listStyle(.plain)
             .overlay {
-                if query.isEmpty && feed.items.isEmpty {
+                if query.isEmpty && feed.items.isEmpty && feed.scheduled.isEmpty {
                     ContentUnavailableView {
                         Label("Noch nichts hier", systemImage: "newspaper")
                     } description: {
@@ -76,6 +73,11 @@ struct FeedView: View {
                         .accessibilityLabel("Personen")
                         .badge(feed.requests.count)
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { feed.path.append(.settings) } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Feed-Einstellungen")
+                        .accessibilityIdentifier("feed.settings")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { composing = true } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("Neuer Beitrag")
@@ -83,14 +85,7 @@ struct FeedView: View {
                 }
             }
             .refreshable { await feed.refresh() }
-            .navigationDestination(for: FeedRoute.self) { route in
-                switch route {
-                case .post(let ref): FeedPostView(ref: ref)
-                case .person(let key): FeedProfileView(key: key)
-                case .people: FeedPeopleView()
-                case .tag(let tag): FeedTagView(tag: tag)
-                }
-            }
+            .feedDestinations()
             .sheet(isPresented: $composing) { FeedComposerView() }
             // Solange der Feed sichtbar ist, gelten neue Beiträge als gesehen.
             .onAppear {
@@ -102,6 +97,19 @@ struct FeedView: View {
                 if visible && count > 0 { Task { await feed.markSeen() } }
             }
         }
+    }
+
+    /// Geplante Beiträge: Hinweis oben im Feed, öffnet die Liste „Geplant“.
+    private var scheduledRow: some View {
+        Button { feed.path.append(.scheduled) } label: {
+            HStack {
+                Label("Geplant", systemImage: "clock")
+                Spacer()
+                Text("\(feed.scheduled.count)").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }
+        }
+        .accessibilityIdentifier("feed.scheduled")
     }
 
     private var tagRow: some View {
@@ -146,6 +154,10 @@ struct FeedCard: View {
     @State private var editing = false
     @State private var boosting = false
     @State private var showLikers = false
+    @State private var sharing = false
+    @State private var showVoters = false
+    @State private var confirmBlock = false
+    @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
     static let reactions = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "👏"]
@@ -179,10 +191,23 @@ struct FeedCard: View {
             Button("Löschen", role: .destructive) { Task { await feed.removeComment(item) } }
             Button("Abbrechen", role: .cancel) {}
         }
+        .alert("\(item.authorName) blockieren?", isPresented: $confirmBlock) {
+            Button("Blockieren", role: .destructive) { Task { await feed.block(item.author) } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("\(item.authorName) blockieren? Er kann dir nicht mehr folgen oder schreiben, und seine Beiträge und Kommentare verschwinden hier.")
+        }
         .sheet(isPresented: $editing) { FeedEditView(item: item) }
         .sheet(isPresented: $boosting) { FeedBoostView(item: item) }
         .sheet(isPresented: $showLikers) { FeedLikersView(id: item.postId) }
+        .sheet(isPresented: $sharing) { FeedShareSheet(item: item) }
+        .sheet(isPresented: $showVoters) {
+            if let poll = item.poll { FeedVotersView(item: item, poll: poll).environment(\.feedOpen, feedOpen) }
+        }
     }
+
+    /// Eigene Umfrage (nicht geteilt): nur der Verfasser sieht, wer wie gestimmt hat.
+    private var ownPoll: Bool { item.mine && item.boost == nil && item.poll != nil }
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -209,34 +234,21 @@ struct FeedCard: View {
             Text("Antwort an \(quote)").font(.caption).foregroundStyle(.secondary)
         }
         if let text = item.text {
-            Text(FeedText.styled(text))
+            // Erwähnungen hervorgehoben und antippbar (öffnen das Profil im Feed), Hashtags farbig.
+            Text(FeedText.styled(text, mentions: item.mentions))
                 .lineLimit(detail ? nil : 12)
                 .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { url in
+                    guard let key = FeedText.person(url) else { return .systemAction }
+                    open(.person(key))
+                    return .handled
+                })
         }
         if item.imageCount > 0 { FeedPhotosView(item: item) }
-        if let video = item.video {
-            Label(video.durationMs > 0 ? String(localized: "Video · \(FeedTime.duration(video.durationMs))") : String(localized: "Video"),
-                  systemImage: "play.rectangle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityHint("Videos aus dem Feed spielt MeshUp für iOS noch nicht ab.")
-        }
-        if let link = item.link, let url = URL(string: link.url) {
-            Link(destination: url) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let title = link.title { Text(title).font(.subheadline.bold()).lineLimit(2) }
-                    Text(url.host() ?? link.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-        }
-        if let poll = item.poll { FeedPollView(item: item, poll: poll) }
+        if let video = item.video { FeedVideoView(item: item, video: video) }
+        if let link = item.link, let url = URL(string: link.url) { FeedLinkCard(link: link, url: url) }
+        if let poll = item.poll { FeedPollView(item: item, poll: poll, showVoters: ownPoll ? { showVoters = true } : nil) }
+        FeedReactionChips(item: item) { emoji in react(item.myReaction == emoji ? nil : emoji) }
     }
 
     private var actions: some View {
@@ -285,6 +297,10 @@ struct FeedCard: View {
             if item.mine && item.likes > 0 && item.boost == nil {
                 Button { showLikers = true } label: { Label("Reaktionen", systemImage: "heart.text.square") }
             }
+            Button { sharing = true } label: { Label("In Chat teilen", systemImage: "paperplane") }
+            if ownPoll {
+                Button { showVoters = true } label: { Label("Stimmen ansehen", systemImage: "list.bullet.rectangle") }
+            }
             if item.mine && item.boost == nil {
                 Button { editing = true } label: { Label("Bearbeiten", systemImage: "pencil") }
             }
@@ -300,6 +316,12 @@ struct FeedCard: View {
                         Label("Beiträge von \(item.authorName) ausblenden", systemImage: "eye.slash")
                     }
                 }
+                // Blockieren wie in der App nur an Beiträgen, nicht an Kommentaren.
+                if !item.isComment {
+                    Button(role: .destructive) { confirmBlock = true } label: {
+                        Label("\(item.authorName) blockieren", systemImage: "hand.raised")
+                    }
+                }
             }
         } label: {
             Image(systemName: "ellipsis").frame(minWidth: 28, minHeight: 24)
@@ -311,8 +333,68 @@ struct FeedCard: View {
         Task { await feed.react(item, emoji: emoji) }
     }
 
-    private func open(_ route: FeedRoute) {
-        if feed.path.last != route { feed.path.append(route) }
+    private func open(_ route: FeedRoute) { feed.open(route, sheet: feedOpen) }
+}
+
+/// Linkvorschau eines Beitrags (FeedLinkCard der App): Bild links, Titel, Beschreibung und Adresse.
+struct FeedLinkCard: View {
+    let link: LinkPreview
+    let url: URL
+
+    var body: some View {
+        Link(destination: url) {
+            HStack(alignment: .top, spacing: 10) {
+                if let data = link.image, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 76, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = link.title { Text(title).font(.subheadline.bold()).lineLimit(2) }
+                    if let text = link.description { Text(text).font(.caption).lineLimit(2) }
+                    Text(url.host() ?? link.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Reaktionen je Emoji unter dem Beitrag (FeedReactionChips der App): die eigene hervorgehoben, antippen setzt sie bzw. nimmt
+/// sie zurück. Nur Herzen: die Zahl am Herz genügt.
+struct FeedReactionChips: View {
+    let item: FeedItem
+    let pick: (String) -> Void
+
+    var body: some View {
+        let counts = item.reactions.filter { $0.count > 0 }
+        if !counts.isEmpty && !(counts.count == 1 && counts[0].emoji == FeedRules.defaultReaction) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(counts, id: \.emoji) { r in
+                        let own = r.emoji == item.myReaction
+                        Button { pick(r.emoji) } label: {
+                            HStack(spacing: 4) {
+                                Text(r.emoji)
+                                Text("\(r.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(own ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.6)), in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(r.emoji) \(r.count)")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -330,29 +412,52 @@ enum FeedTime {
     }
 }
 
-/// Text eines Beitrags mit hervorgehobenen Hashtags.
+/// Text eines Beitrags mit hervorgehobenen Hashtags und Erwähnungen (fett, antippbar über einen Link auf die Person).
 enum FeedText {
-    static func styled(_ text: String) -> AttributedString {
+    private static let personScheme = "meshup-feed-person"
+
+    static func styled(_ text: String, mentions: [Mention] = []) -> AttributedString {
         var out = AttributedString(text)
         let ns = text as NSString
-        guard let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) else { return out }
-        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
+        if let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) {
+            for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
+                out[a].foregroundColor = .accentColor
+            }
+        }
+        for m in Mention.clean(mentions, text: text) {
+            guard let r = Range(NSRange(location: m.start, length: m.length), in: text), let a = Range(r, in: out) else { continue }
             out[a].foregroundColor = .accentColor
+            out[a].inlinePresentationIntent = .stronglyEmphasized
+            if m.id != Mention.all { out[a].link = URL(string: "\(personScheme)://\(m.id)") }
         }
         return out
     }
+
+    /// Schlüssel hinter einem Erwähnungs-Link aus [styled], sonst nil.
+    static func person(_ url: URL) -> String? {
+        guard url.scheme == personScheme, let key = url.host(), FeedRules.validKey(key) else { return nil }
+        return key
+    }
 }
 
-/// Fotos eines Beitrags: eins in voller Breite, mehrere im Raster; Tipp öffnet sie groß.
+/// Fotos eines Beitrags: eins in voller Breite, mehrere im Raster; Tipp öffnet sie groß. Fotos in hoher Qualität zeigen die
+/// volle Datei, sobald sie da ist – bis dahin die Vorschau mit der Marke „HD“.
 struct FeedPhotosView: View {
     let item: FeedItem
     @State private var images: [UIImage] = []
+    @State private var full: [Int: UIImage] = [:]
+    @State private var progress: [Int: FileProgress] = [:]
     @State private var viewer: Viewer?
 
     private struct Viewer: Identifiable {
         let start: Int
         var id: Int { start }
+    }
+
+    @ViewBuilder
+    private func badge(_ i: Int) -> some View {
+        if i < item.photoFiles.count, full[i] == nil { FeedHDBadge(progress: progress[i]) }
     }
 
     var body: some View {
@@ -361,7 +466,8 @@ struct FeedPhotosView: View {
                 let ratio = item.width > 0 && item.height > 0 ? CGFloat(item.width) / CGFloat(item.height) : image.size.width / max(image.size.height, 1)
                 Color.clear
                     .aspectRatio(max(ratio, 0.6), contentMode: .fit)
-                    .overlay { Image(uiImage: image).resizable().scaledToFill() }
+                    .overlay { Image(uiImage: full[0] ?? image).resizable().scaledToFill() }
+                    .overlay(alignment: .bottomTrailing) { badge(0) }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .contentShape(Rectangle())
                     .onTapGesture { viewer = Viewer(start: 0) }
@@ -370,7 +476,8 @@ struct FeedPhotosView: View {
                     ForEach(images.indices, id: \.self) { i in
                         Color.clear
                             .aspectRatio(1, contentMode: .fit)
-                            .overlay { Image(uiImage: images[i]).resizable().scaledToFill() }
+                            .overlay { Image(uiImage: full[i] ?? images[i]).resizable().scaledToFill() }
+                            .overlay(alignment: .bottomTrailing) { badge(i) }
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .contentShape(Rectangle())
                             .onTapGesture { viewer = Viewer(start: i) }
@@ -382,23 +489,38 @@ struct FeedPhotosView: View {
             }
         }
         .task(id: item.id) { images = await FeedModel.shared.images(item) }
-        .fullScreenCover(item: $viewer) { v in FeedPhotoViewer(images: images, start: v.start) }
+        .feedFullPhotos(item.photoFiles, side: 1200, $full, $progress)
+        .fullScreenCover(item: $viewer) { v in FeedPhotoViewer(images: images, start: v.start, files: item.photoFiles) }
     }
 }
 
-/// Fotos groß, zum Durchblättern.
+/// Fotos groß, zum Durchblättern. Fotos in hoher Qualität laden hier spätestens (wie im Bildbetrachter der App) und
+/// ersetzen die Vorschau, sobald sie da sind.
 struct FeedPhotoViewer: View {
     let images: [UIImage]
     @State var start: Int
+    var files: [String] = []
+    @State private var full: [Int: UIImage] = [:]
+    @State private var progress: [Int: FileProgress] = [:]
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             TabView(selection: $start) {
                 ForEach(images.indices, id: \.self) { i in
-                    Image(uiImage: images[i]).resizable().scaledToFit().tag(i)
+                    Image(uiImage: full[i] ?? images[i]).resizable().scaledToFit().tag(i)
+                        .overlay(alignment: .bottom) {
+                            if i < files.count, full[i] == nil, progress[i]?.wanted == true {
+                                Label("Volle Qualität lädt", systemImage: "arrow.down.circle")
+                                    .font(.caption).padding(8)
+                                    .background(.black.opacity(0.55), in: Capsule()).foregroundStyle(.white)
+                                    .padding(.bottom, 40)
+                            }
+                        }
                 }
             }
+            .feedFullPhotos(files, side: 2560, $full, $progress)
+            .task { for id in files { await FeedModel.shared.startDownload(id) } }
             .tabViewStyle(.page(indexDisplayMode: images.count > 1 ? .always : .never))
             .background(.black)
             .toolbar {
@@ -419,6 +541,8 @@ struct FeedPhotoViewer: View {
 struct FeedPollView: View {
     let item: FeedItem
     let poll: FeedPoll
+    /// Eigene Umfrage: „Stimmen ansehen“ (die Zahl der Stimmen antippen).
+    var showVoters: (() -> Void)?
     @State private var confirmEnd = false
     private var feed: FeedModel { FeedModel.shared }
 
@@ -455,7 +579,14 @@ struct FeedPollView: View {
                 .disabled(item.pollEnded)
             }
             HStack(spacing: 4) {
-                Text(total == 0 ? String(localized: "Noch keine Stimmen") : total == 1 ? String(localized: "1 Stimme") : String(localized: "\(total) Stimmen"))
+                let votes = Text(total == 0 ? String(localized: "Noch keine Stimmen") : total == 1 ? String(localized: "1 Stimme") : String(localized: "\(total) Stimmen"))
+                if let showVoters, total > 0 {
+                    Button(action: showVoters) { votes.underline() }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Stimmen ansehen")
+                } else {
+                    votes
+                }
                 if item.pollEnded {
                     Text("· Umfrage beendet")
                 } else if poll.endsAt > 0 {
@@ -485,10 +616,14 @@ struct FeedPostView: View {
     @State private var loaded = false
     @State private var comments: [FeedItem] = []
     @State private var draft = ""
+    /// Erwähnungen im Kommentar (nach „@“ aus den Followern gewählt, wie im Composer).
+    @State private var mentions: [Mention] = []
+    @State private var caret = 0
+    /// „Antworten“: das Feld bekommt den Fokus.
+    @State private var focus = 0
     @State private var answering: FeedItem?
     @State private var sending = false
     @State private var failed = false
-    @FocusState private var focused: Bool
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
@@ -504,7 +639,7 @@ struct FeedPostView: View {
                             FeedCard(item: comment, detail: true)
                             Button("Antworten") {
                                 answering = comment
-                                focused = true
+                                focus += 1
                             }
                             .buttonStyle(.borderless)
                             .font(.caption)
@@ -541,12 +676,26 @@ struct FeedPostView: View {
                         .accessibilityLabel("Abbrechen")
                 }
             }
+            if let query = MentionEditing.query(draft, cursor: caret, mentions: mentions) {
+                MentionSuggestions(query: query) { person, name in
+                    let inserted = MentionEditing.insert(draft, mentions: mentions, query: query, id: person.key, name: name)
+                    mentions = inserted.mentions
+                    caret = inserted.caret
+                    draft = inserted.text
+                }
+                .buttonStyle(.borderless)
+            }
             HStack(alignment: .bottom) {
-                TextField("Kommentar schreiben …", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .accessibilityIdentifier("feed.comment")
+                MentionTextView(text: $draft, mentions: $mentions, caret: $caret, minHeight: 36, maxHeight: 120, identifier: "feed.comment",
+                                focusToken: focus)
+                    .padding(.horizontal, 8)
+                    .overlay(alignment: .leading) {
+                        if draft.isEmpty {
+                            Text("Kommentar schreiben …").foregroundStyle(.tertiary).padding(.horizontal, 8).allowsHitTesting(false)
+                        }
+                    }
+                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 0.5))
                 Button {
                     send()
                 } label: {
@@ -554,6 +703,7 @@ struct FeedPostView: View {
                 }
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Kommentieren")
+                .accessibilityIdentifier("feed.comment.send")
             }
         }
         .padding(.horizontal)
@@ -562,12 +712,13 @@ struct FeedPostView: View {
     }
 
     private func send() {
-        let text = draft
+        let (text, spans) = MentionEditing.trimmed(draft, mentions, maxLength: FeedRules.maxText)
         let quote = answering?.ref
         sending = true
         Task {
-            if await feed.post(text: text, reply: ref, quote: quote) {
+            if await feed.post(text: text, reply: ref, quote: quote, mentions: spans) {
                 draft = ""
+                mentions = []
                 answering = nil
             } else {
                 failed = true
@@ -614,6 +765,11 @@ struct FeedProfileView: View {
                             Task { await feed.setMuted(key, !(person?.muted ?? false)) }
                         }
                     }
+                }
+            }
+            if key == feed.myKey && !feed.scheduled.isEmpty {
+                Section("Geplant") {
+                    ForEach(feed.scheduled) { FeedScheduledRow(post: $0) }
                 }
             }
             Section("Beiträge") {

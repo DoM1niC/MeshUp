@@ -37,6 +37,11 @@ final class CommunityMessengerTests: XCTestCase {
         XCTAssertFalse(annaMayPost, "In der Ankündigungsgruppe senden nur Admins")
         let annaList = await anna.core.communities()
         XCTAssertEqual(annaList.map(\.id), [id])
+        // Hinweis „Community · …“: Gruppe und Ankündigungsgruppe gehören zur Community.
+        let annaGroups = await anna.core.groupCommunities()
+        XCTAssertEqual(annaGroups.mapValues(\.id), [a: id, sport: id])
+        XCTAssertEqual(annaGroups[a]?.announcement, a)
+        XCTAssertEqual(annaGroups[a]?.dissolved, false)
 
         // Ben eingeladen: Anfrage im Reiter, keine Chatnachricht; annehmen → Mitglied, Einladung erledigt.
         let sent = await me.core.inviteToCommunity(id, keys: [ben.key, carl.key, anna.key])
@@ -87,6 +92,12 @@ final class CommunityMessengerTests: XCTestCase {
             let g = await p.core.group(sport)
             XCTAssertEqual(g?.active, true)
             XCTAssertNil(g?.communityId)
+            // Die Gruppe hat keinen Community-Hinweis mehr; die beendete Ankündigungsgruppe zeigt „aufgelöst“.
+            let sportCommunity = await p.core.communityOfGroup(sport)
+            XCTAssertNil(sportCommunity)
+            let annCommunity = await p.core.communityOfGroup(a)
+            XCTAssertEqual(annCommunity?.dissolved, true)
+            XCTAssertEqual(annCommunity?.announcement, a)
         }
         // Endgültig: ein späterer Stand bringt sie nicht zurück; aus der Liste nehmen lässt den Grabstein.
         await anna.core.dismissCommunity(id)

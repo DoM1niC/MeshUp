@@ -179,13 +179,13 @@ final class AndroidImport {
         return text.split(separator: "\n").map(String.init)
     }
 
-    /// Postfächer (MailboxRules.encodeHints: JSON-Liste mit node, id, label, token in Hex).
+    /// Postfächer (MailboxRules.encodeHints: JSON-Liste mit node, id, label, token in Hex, shared).
     static func mailboxHints(_ text: String?) -> [MailboxHint] {
         guard let data = text?.data(using: .utf8), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return list.compactMap { o in
             guard let node = o["node"] as? String, let id = (o["id"] as? String).flatMap({ Data(hex: $0) }),
                   let label = (o["label"] as? String).flatMap({ Data(hex: $0) }), let token = (o["token"] as? String).flatMap({ Data(hex: $0) }) else { return nil }
-            return MailboxHint(node: node, id: id, label: label, token: token)
+            return MailboxHint(node: node, id: id, label: label, token: token, shared: o["shared"] as? Bool ?? false)
         }
     }
 }

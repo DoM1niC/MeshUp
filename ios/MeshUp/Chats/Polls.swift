@@ -12,6 +12,8 @@ struct PollView: View {
     let vote: ([Int]) -> Void
     var votes: [String: ChatMessage.Vote] = [:]
     var outgoing = false
+    /// Eigener Schlüssel im Chat (in einer anonymen Gruppe das Pseudonym) – „Du“ in den Stimmen.
+    var me = ""
     @State private var showVotes = false
 
     var body: some View {
@@ -60,7 +62,7 @@ struct PollView: View {
         }
         .frame(minWidth: 220)
         .sheet(isPresented: $showVotes) {
-            PollVotesSheet(question: question, poll: poll, counts: counts, votes: votes, closed: closed)
+            PollVotesSheet(question: question, poll: poll, counts: counts, votes: votes, closed: closed, me: me)
         }
     }
 
@@ -82,32 +84,45 @@ struct PollVotesSheet: View {
     let counts: [Int]
     let votes: [String: ChatMessage.Vote]
     let closed: Bool
+    var me = ""
 
     var body: some View {
         NavigationStack {
             List {
                 Section { Text(question).font(.headline) }
                 ForEach(Array(poll.options.enumerated()), id: \.offset) { i, option in
-                    let voters = votes.filter { $0.value.choices.contains(i) }.sorted { $0.value.at > $1.value.at }
+                    // In Ankündigungsgruppen kommen die Stimmen der anderen nur als Zähler (Community/Tallies.swift).
+                    let me = me.isEmpty ? model.myKey : me
+                    let split = Tallies.voters(votes, option: i, me: me)
                     Section {
-                        if voters.isEmpty {
+                        if split.named.isEmpty && split.others == 0 {
                             Text("Keine Stimmen").foregroundStyle(.secondary)
                         }
-                        ForEach(voters, id: \.key) { key, v in
+                        ForEach(split.named, id: \.self) { key in
                             HStack {
                                 AvatarView(key: key, name: model.name(of: key), size: 32)
-                                Text(key == model.myKey ? String(localized: "Du") : model.name(of: key))
+                                Text(key == me ? String(localized: "Du") : model.name(of: key))
                                 Spacer()
-                                Text(Date(timeIntervalSince1970: Double(v.at) / 1000), format: .relative(presentation: .named))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                if let v = votes[key] {
+                                    Text(Date(timeIntervalSince1970: Double(v.at) / 1000), format: .relative(presentation: .named))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
+                        }
+                        if split.others > 0 {
+                            HStack(spacing: 12) {
+                                OthersBadge(size: 32)
+                                Text(MessageDetails.others(split.others))
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("votes.others")
                         }
                     } header: {
                         HStack {
                             Text(option)
                             if counts.indices.contains(i), counts[i] > 0, counts[i] == counts.max() { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                             Spacer()
-                            Text("\(voters.count)")
+                            Text("\(split.named.count + split.others)")
                         }
                     }
                 }

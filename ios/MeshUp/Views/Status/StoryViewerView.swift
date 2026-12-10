@@ -415,7 +415,8 @@ struct StoryShareSheet: View {
         NavigationStack {
             List(selection: $selected) {
                 Section {
-                    ForEach(AppModel.shared.chats.filter { !$0.contact.blocked }) { chat in
+                    // Nicht in anonyme Gruppen: der Status verriete die eigene Identität.
+                    ForEach(AppModel.shared.chats.filter { !$0.contact.blocked && $0.group?.anonymous != true }) { chat in
                         HStack(spacing: 10) {
                             AvatarView(key: chat.contact.key, name: chat.contact.displayName, size: 32)
                             Text(chat.contact.displayName)

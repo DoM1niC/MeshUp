@@ -99,7 +99,8 @@ public final class Store: @unchecked Sendable {
     }
 
     public func image(chat: String, id: String) -> Data? {
-        (try? db.query("SELECT data FROM media WHERE chat = ? AND id = ?", [.text(chat), .text(id)]))?.first?.blob("data")
+        // Kopie einer Rundnachricht: Bytes liegen beim Original (Store+Broadcast).
+        (try? db.query("SELECT data FROM media WHERE chat = ? AND id = ?", [.text(chat), .text(id)]))?.first?.blob("data") ?? broadcastImage(chat: chat, id: id)
     }
 
     // ---------------------------------------------------------------- Einstellungen
@@ -289,6 +290,7 @@ public final class Store: @unchecked Sendable {
         m.media = Store.decodeMedia(r.text("media"))
         m.sender = r.text("sender")
         m.mentions = json(r.text("mentions")) ?? []
+        m.broadcastId = r.text("bc_id")
         return m
     }
 

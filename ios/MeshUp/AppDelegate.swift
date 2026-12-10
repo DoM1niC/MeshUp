@@ -20,7 +20,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                                   textInputButtonTitle: String(localized: "Senden"), textInputPlaceholder: String(localized: "Nachricht"))
         let markRead = UNNotificationAction(identifier: AppDelegate.markReadAction, title: String(localized: "Als gelesen markieren"), options: [])
         center.setNotificationCategories(Set([UNNotificationCategory(identifier: AppDelegate.messageCategory, actions: [reply, markRead], intentIdentifiers: [], options: [])]
-                                             + CallController.missedCallCategories() + [SosController.alarmNotificationCategory()]))
+                                             + CallController.missedCallCategories() + [SosController.alarmNotificationCategory()]
+                                             + SocialNotifications.categories))
         // Anrufe: VoIP-Push kann die App schon beim Start wecken – PushKit gleich anmelden (Calls/CallController.swift).
         CallController.shared.registerPushKit()
         BGTaskScheduler.shared.register(forTaskWithIdentifier: AppDelegate.refreshTask, using: nil) { task in
@@ -73,6 +74,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        // Feed und Community-Einladungen: Antippen, „Gefällt mir“, „Antworten“, „Annehmen“, „Ablehnen“.
+        if SocialNotifications.handle(response, done: completionHandler) { return }
         let chat = response.notification.request.content.userInfo["chat"] as? String
         let story = response.notification.request.content.userInfo["story"] as? String
         let reply = response.actionIdentifier == AppDelegate.replyAction ? (response as? UNTextInputNotificationResponse)?.userText : nil

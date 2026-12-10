@@ -18,10 +18,10 @@ enum WidgetNudge {
         guard !incoming.isEmpty, var snapshot = WidgetSnapshot.load() else { return }
         let summaries = await messenger.chats()
         let byId = Dictionary(summaries.map { ($0.contact.key, $0) }, uniquingKeysWith: { a, _ in a })
-        // Wie Integrations.eligible: keine blockierten, gesperrten, verlassenen Chats (auch im Netz).
+        // Wie Integrations.eligible: keine blockierten, gesperrten, verlassenen oder anonymen Chats (auch im Netz).
         let locked = await messenger.lockedChats()
         let inactiveNet = await messenger.inactiveNetChats()
-        let eligible = { (s: ChatSummary) in ChatTargets.eligible(s, locked: locked, inactiveNet: inactiveNet) }
+        let eligible = { (s: ChatSummary) in ChatTargets.eligible(s, locked: locked, inactiveNet: inactiveNet, allowAnonymous: false) }
         var changed = false
         // Die neueste Nachricht je Chat zählt.
         var newest = [String: Incoming]()

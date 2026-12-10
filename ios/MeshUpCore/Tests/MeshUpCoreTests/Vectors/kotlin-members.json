@@ -1,0 +1,659 @@
+{
+    "memberMatch": [
+        {
+            "name": "leere Suche passt immer",
+            "query": "",
+            "texts": [
+                "Anna"
+            ],
+            "expect": true
+        },
+        {
+            "name": "nur Leerzeichen passt immer",
+            "query": "   ",
+            "texts": [
+                "Anna"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Teil des Namens",
+            "query": "nn",
+            "texts": [
+                "Anna"
+            ],
+            "expect": true
+        },
+        {
+            "name": "ohne Groß/Klein",
+            "query": "ANNA",
+            "texts": [
+                "anna"
+            ],
+            "expect": true
+        },
+        {
+            "name": "ohne Akzente in der Suche",
+            "query": "jose",
+            "texts": [
+                "José García"
+            ],
+            "expect": true
+        },
+        {
+            "name": "ohne Akzente im Namen",
+            "query": "Zoë",
+            "texts": [
+                "Zoe"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Umlaut ohne Punkte",
+            "query": "muller",
+            "texts": [
+                "Jürgen Müller"
+            ],
+            "expect": true
+        },
+        {
+            "name": "ß wie ss",
+            "query": "strasse",
+            "texts": [
+                "Straße 5"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Vor- und Nachname mit Leerzeichen",
+            "query": "anna m",
+            "texts": [
+                "Anna Meier"
+            ],
+            "expect": true
+        },
+        {
+            "name": "passt nicht",
+            "query": "bea",
+            "texts": [
+                "Anna"
+            ],
+            "expect": false
+        },
+        {
+            "name": "Nummer mit Leerzeichen gegen formatierte Nummer",
+            "query": "170 123",
+            "texts": [
+                "Tom",
+                "+49 170 1234567"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Nummer ohne Leerzeichen gegen formatierte Nummer",
+            "query": "1701234",
+            "texts": [
+                "Tom",
+                "+49 170 1234567"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Nummer mit Plus",
+            "query": "+49170",
+            "texts": [
+                "tel:+491701234567"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Nummer mit Bindestrich",
+            "query": "170-12",
+            "texts": [
+                "+49 170 1234567"
+            ],
+            "expect": true
+        },
+        {
+            "name": "zwei Ziffern sind noch keine Nummer",
+            "query": "17",
+            "texts": [
+                "+49 170 1234567"
+            ],
+            "expect": true
+        },
+        {
+            "name": "andere Nummer",
+            "query": "0151 99",
+            "texts": [
+                "+49 170 1234567"
+            ],
+            "expect": false
+        },
+        {
+            "name": "Kennung im Netz",
+            "query": "example.org",
+            "texts": [
+                "Carl",
+                "@carl:example.org"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Kennung ohne Groß/Klein",
+            "query": "@CARL",
+            "texts": [
+                "Carl",
+                "@carl:example.org"
+            ],
+            "expect": true
+        },
+        {
+            "name": "fehlende Texte werden übersprungen",
+            "query": "carl",
+            "texts": [
+                null,
+                "",
+                "Carl"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Ziffern im Namen",
+            "query": "team 2",
+            "texts": [
+                "Team 2026"
+            ],
+            "expect": true
+        },
+        {
+            "name": "Emoji im Namen",
+            "query": "🎸",
+            "texts": [
+                "Max 🎸"
+            ],
+            "expect": true
+        }
+    ],
+    "memberFilter": [
+        {
+            "name": "Reihenfolge bleibt (Admins zuerst)",
+            "query": "a",
+            "members": [
+                {
+                    "name": "Zara (Admin)",
+                    "texts": [
+                        "Zara"
+                    ]
+                },
+                {
+                    "name": "Anna",
+                    "texts": [
+                        "Anna"
+                    ]
+                },
+                {
+                    "name": "Bob",
+                    "texts": [
+                        "Bob"
+                    ]
+                },
+                {
+                    "name": "Clara",
+                    "texts": [
+                        "Clara"
+                    ]
+                }
+            ],
+            "expect": [
+                "Zara (Admin)",
+                "Anna",
+                "Clara"
+            ]
+        },
+        {
+            "name": "leere Suche: alle",
+            "query": "",
+            "members": [
+                {
+                    "name": "Anna",
+                    "texts": [
+                        "Anna"
+                    ]
+                },
+                {
+                    "name": "Bob",
+                    "texts": [
+                        "Bob"
+                    ]
+                }
+            ],
+            "expect": [
+                "Anna",
+                "Bob"
+            ]
+        },
+        {
+            "name": "keine Treffer",
+            "query": "xyz",
+            "members": [
+                {
+                    "name": "Anna",
+                    "texts": [
+                        "Anna"
+                    ]
+                },
+                {
+                    "name": "Bob",
+                    "texts": [
+                        "Bob"
+                    ]
+                }
+            ],
+            "expect": []
+        },
+        {
+            "name": "nach Nummer",
+            "query": "0170",
+            "members": [
+                {
+                    "name": "Anna",
+                    "texts": [
+                        "Anna",
+                        "0170 1234567"
+                    ]
+                },
+                {
+                    "name": "Bob",
+                    "texts": [
+                        "Bob",
+                        "0151 7654321"
+                    ]
+                }
+            ],
+            "expect": [
+                "Anna"
+            ]
+        }
+    ],
+    "memberShows": [
+        {
+            "count": 0,
+            "expect": false
+        },
+        {
+            "count": 14,
+            "expect": false
+        },
+        {
+            "count": 15,
+            "expect": true
+        },
+        {
+            "count": 1000,
+            "expect": true
+        }
+    ],
+    "normalize": [
+        {
+            "text": "Lauftreff Süd",
+            "normalized": "lauftreff sud"
+        },
+        {
+            "text": "Fußball",
+            "normalized": "fussball"
+        },
+        {
+            "text": "STRASSE",
+            "normalized": "strasse"
+        },
+        {
+            "text": "José",
+            "normalized": "jose"
+        },
+        {
+            "text": "ÆŒØŁĐÉ",
+            "normalized": "æœøłđe"
+        },
+        {
+            "text": "José Müller",
+            "normalized": "jose muller"
+        },
+        {
+            "text": "İstanbul",
+            "normalized": "istanbul"
+        },
+        {
+            "text": "ẞ Großes",
+            "normalized": "ss grosses"
+        },
+        {
+            "text": "🏃 Lauftreff",
+            "normalized": "🏃 lauftreff"
+        },
+        {
+            "text": "Ærø Ølstykke",
+            "normalized": "ærø ølstykke"
+        },
+        {
+            "text": "Zoë",
+            "normalized": "zoe"
+        },
+        {
+            "text": "Ça va",
+            "normalized": "ca va"
+        },
+        {
+            "text": "Dvořák",
+            "normalized": "dvorak"
+        },
+        {
+            "text": "naïve café",
+            "normalized": "naive cafe"
+        },
+        {
+            "text": "ı i I",
+            "normalized": "ı i i"
+        }
+    ],
+    "fold": [
+        {
+            "text": "Lauftreff Süd",
+            "folded": "lauftreff sud"
+        },
+        {
+            "text": "Fußball",
+            "folded": "fussball"
+        },
+        {
+            "text": "STRASSE",
+            "folded": "strasse"
+        },
+        {
+            "text": "José",
+            "folded": "jose"
+        },
+        {
+            "text": "ÆŒØŁĐÉ",
+            "folded": "aeoeolde"
+        },
+        {
+            "text": "José Müller",
+            "folded": "jose muller"
+        },
+        {
+            "text": "İstanbul",
+            "folded": "istanbul"
+        },
+        {
+            "text": "ẞ Großes",
+            "folded": "ss grosses"
+        },
+        {
+            "text": "🏃 Lauftreff",
+            "folded": "🏃 lauftreff"
+        },
+        {
+            "text": "Ærø Ølstykke",
+            "folded": "aero olstykke"
+        },
+        {
+            "text": "Zoë",
+            "folded": "zoe"
+        },
+        {
+            "text": "Ça va",
+            "folded": "ca va"
+        },
+        {
+            "text": "Dvořák",
+            "folded": "dvorak"
+        },
+        {
+            "text": "naïve café",
+            "folded": "naive cafe"
+        },
+        {
+            "text": "ı i I",
+            "folded": "i i i"
+        }
+    ],
+    "find": [
+        {
+            "text": "Große Straße in Süd",
+            "query": "strasse",
+            "matches": [
+                [
+                    6,
+                    12
+                ]
+            ]
+        },
+        {
+            "text": "Große Straße in Süd",
+            "query": "sud",
+            "matches": [
+                [
+                    16,
+                    19
+                ]
+            ]
+        },
+        {
+            "text": "José Müller",
+            "query": "jose",
+            "matches": [
+                [
+                    0,
+                    5
+                ]
+            ]
+        },
+        {
+            "text": "José Müller",
+            "query": "muller",
+            "matches": [
+                [
+                    6,
+                    12
+                ]
+            ]
+        },
+        {
+            "text": "🏃 Lauftreff",
+            "query": "lauf",
+            "matches": [
+                [
+                    3,
+                    7
+                ]
+            ]
+        },
+        {
+            "text": "Süd, sud und SÜD",
+            "query": "sud",
+            "matches": [
+                [
+                    0,
+                    3
+                ],
+                [
+                    5,
+                    8
+                ],
+                [
+                    13,
+                    16
+                ]
+            ]
+        },
+        {
+            "text": "aaaa",
+            "query": "aa",
+            "matches": [
+                [
+                    0,
+                    2
+                ],
+                [
+                    2,
+                    4
+                ]
+            ]
+        },
+        {
+            "text": "Fußball und Straßenlauf",
+            "query": "ssb",
+            "matches": [
+                [
+                    2,
+                    4
+                ]
+            ]
+        },
+        {
+            "text": "Große Straße in Süd",
+            "query": "nord",
+            "matches": []
+        },
+        {
+            "text": "Große Straße in Süd",
+            "query": "  ",
+            "matches": []
+        },
+        {
+            "text": "ÆŒØŁĐ",
+            "query": "oeo",
+            "matches": [
+                [
+                    1,
+                    3
+                ]
+            ]
+        }
+    ],
+    "contains": [
+        {
+            "text": "Lauftreff Süd",
+            "query": "sud",
+            "expect": true
+        },
+        {
+            "text": "Fußball und Tennis",
+            "query": "fussball",
+            "expect": true
+        },
+        {
+            "text": "Strasse",
+            "query": "straße",
+            "expect": true
+        },
+        {
+            "text": "Straße",
+            "query": "STRASSE",
+            "expect": true
+        },
+        {
+            "text": "José",
+            "query": "josé",
+            "expect": true
+        },
+        {
+            "text": "x",
+            "query": "  ",
+            "expect": true
+        },
+        {
+            "text": "Süd",
+            "query": "nord",
+            "expect": false
+        },
+        {
+            "text": "Nur wir",
+            "query": "nur WIR",
+            "expect": true
+        },
+        {
+            "text": "Ankündigungen",
+            "query": "ankund",
+            "expect": true
+        }
+    ],
+    "communityMembers": [
+        {
+            "query": "jose",
+            "names": [
+                "José García",
+                "Jose",
+                "Josefine",
+                "Anna"
+            ],
+            "expect": [
+                "José García",
+                "Jose",
+                "Josefine"
+            ]
+        },
+        {
+            "query": "anna m",
+            "names": [
+                "Anna Meier",
+                "Anna",
+                "Manfred Anna"
+            ],
+            "expect": [
+                "Anna Meier",
+                "Manfred Anna"
+            ]
+        },
+        {
+            "query": "  ",
+            "names": [
+                "Anna",
+                "Bob"
+            ],
+            "expect": [
+                "Anna",
+                "Bob"
+            ]
+        },
+        {
+            "query": "MÜLLER",
+            "names": [
+                "Jürgen Müller",
+                "Muller",
+                "Müll"
+            ],
+            "expect": [
+                "Jürgen Müller",
+                "Muller"
+            ]
+        },
+        {
+            "query": "strasse",
+            "names": [
+                "Straße",
+                "Strasse"
+            ],
+            "expect": [
+                "Strasse"
+            ]
+        },
+        {
+            "query": "zoe",
+            "names": [
+                "Zoë",
+                "Chloe"
+            ],
+            "expect": [
+                "Zoë"
+            ]
+        }
+    ],
+    "payloads": [
+        {
+            "name": "profile-via-group",
+            "hex": "9f6770726f66696c65bf646e616d656342656e6776657273696f6e0365696e74726ff56876696147726f7570782436663163336331652d303030302d343030302d383030302d303030303030303030303031ffff"
+        }
+    ]
+}

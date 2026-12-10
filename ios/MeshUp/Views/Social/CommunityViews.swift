@@ -1,5 +1,4 @@
 import MeshUpCore
-import PhotosUI
 import SwiftUI
 
 /// Navigation im Reiter „Communitys“.
@@ -9,32 +8,40 @@ enum CommunityRoute: Hashable {
     case link(String)
 }
 
-/// Reiter „Communitys“ (CommunitiesScreen der App): oben die Einladungen, darunter die Communitys; „Neue Community“ legt eine
-/// an oder tritt über einen eingefügten Link bei.
+/// Reiter „Communitys“ (CommunitiesTab der App): Suche und Chips, oben die Einladungen, darunter je Community eine Karte
+/// (Views/Social/CommunityOverviewViews.swift); „Neue Community“ legt eine an oder tritt über einen eingefügten Link bei.
 struct CommunitiesView: View {
+    @Environment(AppModel.self) private var app
     @State private var creating = false
     /// Link aus „Neue Community“ – wird gezeigt, wenn dieses Blatt zu ist.
     @State private var pendingLink: CommunityLink?
+    @State private var query = ""
+    /// Gewählter Chip – gemerkt über Neustarts wie in der App.
+    @AppStorage("communities.filter") private var filterKey = CommunityFilter.all
+    @State private var messageHits: [ChatMessage] = []
     private var model: CommunityModel { CommunityModel.shared }
 
     var body: some View {
         @Bindable var model = model
+        let blocks = model.overview(app.chats)
+        let hitChats = CommunityFilter.chatIds(blocks.filter { CommunityFilter.passes($0, key: CommunityFilter.active(filterKey)) })
         NavigationStack(path: $model.path) {
             List {
-                if !model.invites.isEmpty {
-                    Section("Einladungen") {
-                        ForEach(model.invites) { CommunityInviteCard(invite: $0) }
-                    }
-                }
-                if !model.communities.isEmpty {
-                    Section {
-                        ForEach(model.communities) { c in
-                            NavigationLink(value: CommunityRoute.community(c.id)) { CommunityRow(community: c) }
-                        }
-                    }
+                CommunityOverviewSections(blocks: blocks, invites: model.invites, query: query, filterKey: $filterKey,
+                                          messageHits: CommunityFilter.searchesMessages(query) ? messageHits : []) {
+                    query = ""
+                    filterKey = CommunityFilter.all
                 }
                 // Communitys aus verbundenen Netzen (Networks/NetCommunityViews.swift).
                 NetCommunitiesSection()
+            }
+            .searchable(text: $query, prompt: "Communitys suchen")
+            // Nachrichten erst nach einer kurzen Pause beim Tippen suchen (gedrosselt wie in der App).
+            .task(id: MessageQuery(query: query, chats: hitChats, revision: model.revision)) {
+                guard CommunityFilter.searchesMessages(query) else { return messageHits = [] }
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                messageHits = await model.searchMessages(query, in: hitChats)
             }
             .overlay {
                 if model.invites.isEmpty && model.communities.isEmpty && NetworksModel.shared.communities.isEmpty {
@@ -81,38 +88,12 @@ struct CommunitiesView: View {
         }
         .overlay(alignment: .bottom) { CommunityNoticeView() }
     }
-}
 
-/// Eine Community in der Liste: Bild, Name, Zahl der Gruppen bzw. „aufgelöst“, ungelesene Nachrichten ihrer Gruppen.
-struct CommunityRow: View {
-    @Environment(AppModel.self) private var app
-    let community: CommunityInfo
-
-    var body: some View {
-        let ids = Set(community.groups.map(\.groupId))
-        let unread = app.chats.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.unread }
-        HStack(spacing: 12) {
-            CommunityImageView(source: .community(community.id), seed: community.id, hash: community.avatarHash, size: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(community.name).font(.headline).lineLimit(1)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if unread > 0 {
-                Text("\(unread)")
-                    .font(.caption.bold())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(.tint))
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var subtitle: String {
-        if community.dissolved { return String(localized: "Community wurde aufgelöst") }
-        return CommunityText.groups(community.linked.count)
+    /// Wann die Nachrichten-Treffer neu gesucht werden.
+    private struct MessageQuery: Equatable {
+        let query: String
+        let chats: Set<String>
+        let revision: Int
     }
 }
 
@@ -164,7 +145,6 @@ struct NewCommunityView: View {
     let join: (CommunityLink) -> Void
     @State private var name = ""
     @State private var description = ""
-    @State private var photo: PhotosPickerItem?
     @State private var image: Data?
     @State private var link = ""
     @State private var linkError: String?
@@ -178,9 +158,13 @@ struct NewCommunityView: View {
                 Section {
                     HStack {
                         Spacer()
-                        PhotosPicker(selection: $photo, matching: .images) {
+                        // Zuschneiden wie Gruppenbild und Banner (Views/GroupImageViews.swift).
+                        CroppedPhotoPicker(aspect: 1, title: String(localized: "Bild zuschneiden"), circle: false) { cropped in
+                            image = cropped.jpegData(compressionQuality: 0.9)
+                        } label: {
                             CommunityPhotoPreview(data: picked, size: 88)
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Bild ändern")
                         Spacer()
                     }
@@ -231,11 +215,6 @@ struct NewCommunityView: View {
                     .disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("community.create")
                 }
-            }
-            .onChange(of: photo) { _, item in
-                guard let item else { return }
-                photo = nil
-                Task { if let data = try? await item.loadTransferable(type: Data.self) { image = data } }
             }
         }
     }
@@ -411,5 +390,27 @@ enum CommunityText {
 
     static func message(_ error: Error) -> String {
         (error as? ProtocolError)?.description ?? error.localizedDescription
+    }
+}
+
+/// Zeile in der Gruppeninfo einer Gruppe, die zu einer Community gehört („Community: Name“, group_in_community der App):
+/// öffnet die Seite der Community im Reiter „Communitys“; [close] schließt vorher die Gruppeninfo.
+struct CommunityGroupLink: View {
+    let group: GroupInfo
+    let close: () -> Void
+    private var model: CommunityModel { CommunityModel.shared }
+
+    var body: some View {
+        if let c = model.groupCommunities[group.id] {
+            Button {
+                close()
+                model.openCommunity(c.id)
+            } label: {
+                Label("Community: \(c.name)", systemImage: "person.3")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("groupInfo.community")
+        }
     }
 }

@@ -4,9 +4,13 @@ import Foundation
 /// Folgen und Folge-Anfragen, Beiträge mit Fotos, Linkvorschau und Umfrage, Kommentare (auch weitergereicht), Reaktionen,
 /// Stimmen, Teilen, Bearbeiten und Löschen; der Verfasser zählt und verteilt den Stand gebündelt.
 ///
-/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen), keine Videos und Fotos in
-/// hoher Qualität vom eigenen Gerät (empfangene zeigen Vorschaubild bzw. Vorschau), keine geplanten Beiträge, keine
-/// Benachrichtigungen zu Feed-Hinweisen.
+/// Hinweise an den Nutzer (Follower, Kommentare, Antworten, Reaktionen, Erwähnungen) kommen als Benachrichtigung
+/// (Feeds/SocialNotice.swift).
+///
+/// Videos, GIFs und Fotos in hoher Qualität reisen als P2P-Dateien (Feeds/Messenger+FeedMedia.swift); geplante Beiträge gehen
+/// im Takt hinaus (Feeds/Messenger+FeedSchedule.swift).
+///
+/// Annahme gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen).
 extension Messenger {
     /// Kennung der Änderungs-Ereignisse des Feeds (MessengerEvent.changed) – kein Chat.
     public static let feedEventChat = "~feed"
@@ -51,24 +55,31 @@ extension Messenger {
         case .drop:
             return
         case .followed:
-            _ = storeFeedPost(author: sender, authorName: nil, p, via: nil, now: now)
+            if let row = await storeFeedPost(author: sender, authorName: nil, p, via: nil, source: sender, now: now) { feedNoticesForFollowed(sender, row) }
         case .relayed:
             guard let author = p.author, !isBlocked(author.key) else { return }
             let name = ProfileRules.prefixUTF16(author.name, FeedRules.maxName).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            if storeFeedPost(author: author.key, authorName: name, p, via: sender, now: now) != nil {
+            if let row = await storeFeedPost(author: author.key, authorName: name, p, via: sender, source: author.key, now: now) {
                 learnFeedAuthor(author.key, name: name, avatar: author.avatar)
+                feedAnswered(row)
             }
         case .commentOnMine:
             guard let reply = p.reply, store.feedRow(myKey, reply.id) != nil,
-                  let stored = storeFeedPost(author: sender, authorName: nil, p, via: nil, now: now) else { return }
+                  let stored = await storeFeedPost(author: sender, authorName: nil, p, via: nil, source: sender, now: now) else { return }
             recountFeed(reply.id)
+            if stored.post.quote?.author == myKey {
+                feedAnswered(stored)
+            } else {
+                feedNotice(.comment, actor: sender, postAuthor: myKey, postId: reply.id, text: stored.text, itemId: stored.id)
+            }
             // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen.
             if stored.signed { await relayComment(sender, p) }
         }
     }
 
-    /// Speichert einen empfangenen Beitrag – nil, wenn es ihn schon gibt bzw. er nicht taugt.
-    private func storeFeedPost(author: String, authorName: String?, _ p: FeedPost, via: String?, now: Int64) -> FeedRow? {
+    /// Speichert einen empfangenen Beitrag – nil, wenn es ihn schon gibt bzw. er nicht taugt. Video und Fotos in hoher Qualität
+    /// werden als Dateien angemeldet; [source] hat sie sicher (Verfasser bzw. wer teilt).
+    private func storeFeedPost(author: String, authorName: String?, _ p: FeedPost, via: String?, source: String, now: Int64) async -> FeedRow? {
         guard store.feedRow(author, p.id) == nil else { return nil }
         let boost = p.boost
         // Signatur: beim Abbild über die Felder des Originals. Was nicht direkt vom Verfasser kommt, gilt nur mit gültiger.
@@ -83,9 +94,13 @@ extension Messenger {
             return nil
         }
         let text = FeedRules.cleanText(boost?.text ?? p.text)
-        let offer = (boost?.file ?? p.file).flatMap { $0.mime.hasPrefix("video/") || $0.gif ? $0 : nil }
-        let image = (boost?.image ?? p.image).flatMap { offer == nil && $0.count <= FeedRules.maxReceivedImage ? $0 : nil }
-        guard text != nil || image != nil || offer != nil else { return nil }
+        // Video bzw. GIF: das Manifest anmelden (die Blöcke kommen P2P, kleine von selbst) – dann gibt es keine Fotos.
+        let fileId = await registerFeedVideo(boost?.file ?? p.file, postId: p.id, source: source)
+        let image = (boost?.image ?? p.image).flatMap { fileId == nil && $0.count <= FeedRules.maxReceivedImage ? $0 : nil }
+        guard text != nil || image != nil || fileId != nil else { return nil }
+        // Fotos in hoher Qualität: genau ein Angebot je Foto, sonst bleiben die Fotos aus dem Umschlag alles.
+        let more = (boost?.images ?? p.images).filter { $0.bytes.count <= FeedRules.maxReceivedImage }.prefix(FeedRules.maxImages - 1)
+        let photoFiles = image == nil ? [] : await registerFeedPhotos(boost?.photos ?? p.photos, images: 1 + more.count, postId: p.id, source: source)
         var stored = p
         if !valid { stored.auth = nil }
         if boost == nil { stored.mentions = Mention.clean(p.mentions.filter { $0.id != Mention.all }, text: text, max: FeedRules.maxMentions) }
@@ -93,6 +108,8 @@ extension Messenger {
         row.via = via
         row.authorName = authorName
         row.signed = valid
+        row.file = fileId
+        row.photoFiles = photoFiles
         // Umfrage: nur mit Frage und nicht an Kommentaren. An einem Abbild gilt, was hier zum Original schon bekannt ist.
         if let poll = FeedRules.validPoll(boost?.poll ?? p.poll), text != nil, p.reply == nil {
             let known = boost.flatMap { store.feedRow($0.author, $0.id) }
@@ -101,7 +118,10 @@ extension Messenger {
             row.pollVoters = known?.pollVoters ?? 0
             row.myVote = known?.myVote ?? 0
         }
-        guard store.insertFeedPost(row) else { return nil }
+        guard store.insertFeedPost(row) else {
+            await releaseFeedFiles([fileId].compactMap { $0 } + photoFiles)
+            return nil
+        }
         if let boost { learnFeedAuthor(boost.author, name: boost.name.nilIfEmpty, avatar: boost.avatar) }
         return row
     }
@@ -134,6 +154,7 @@ extension Messenger {
         if let old = store.feedLike(id, sender), !FeedRules.newer(at, than: old.at) { return }
         store.saveFeedLike(id, sender, liked: liked, at: at, emoji: FeedRules.reaction(emoji))
         recountFeed(id)
+        if liked { feedNotice(.reaction, actor: sender, postAuthor: myKey, postId: id, text: FeedRules.reaction(emoji)) }
     }
 
     private func receiveFeedStats(_ sender: String, _ s: FeedStats) {
@@ -180,6 +201,8 @@ extension Messenger {
         let all = (own + store.feedRelayed(by: sender, ids: Array(ids)) + store.feedCommentsUnder(sender, ids: Array(ids)))
             .filter { seen.insert($0.author + "/" + $0.id).inserted }
         store.deleteFeedPosts(all.map { ($0.author, $0.id) }, me: myKey)
+        // In Chats geteilt: Die Karte dort zeigt den Beitrag nicht weiter.
+        for r in own where r.post.reply == nil && r.post.boost == nil { feedSharedGone(author: r.author, id: r.id) }
         // Kommentare unter meinen Beiträgen: neu zählen und das Löschen an meine Follower weiterreichen.
         let mine = own.filter { $0.post.reply?.author == myKey }
         guard !mine.isEmpty else { return }
@@ -204,6 +227,7 @@ extension Messenger {
         if !valid { post.auth = nil }
         post.mentions = Mention.clean(e.mentions.filter { $0.id != Mention.all }, text: text, max: FeedRules.maxMentions)
         store.updateFeedPayload(author, e.id, post: post, signed: valid, editedAt: e.at)
+        if row.post.reply == nil { feedSharedEdited(author: author, id: e.id, text: text) }
         // Kommentar unter einem meiner Beiträge: an meine Follower weiterreichen.
         if row.post.reply?.author == myKey && valid {
             var forwarded = e
@@ -227,6 +251,7 @@ extension Messenger {
             guard !old.follower, FeedRules.newer(at, than: max(old.followerAt, old.requestAt)) else { return }
             old.requestAt = at
             store.saveFeedPerson(old)
+            feedNotice(.request, actor: sender)
             return
         }
         guard FeedRules.newer(at, than: old.followerAt) else { return }
@@ -234,7 +259,10 @@ extension Messenger {
         old.followerAt = at
         old.requestAt = 0
         store.saveFeedPerson(old)
-        if follow { await welcome(sender, at: at, approved: false) }
+        guard follow else { return }
+        // Kontakte folgen einander von selbst – das ist keine Neuigkeit. Bescheid gibt es nur, wenn ein Fremder folgt.
+        if contact?.saved != true { feedNotice(.follow, actor: sender) }
+        await welcome(sender, at: at, approved: false)
     }
 
     /// Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern (älteste zuerst).
@@ -255,6 +283,8 @@ extension Messenger {
         guard var old = store.feedPerson(sender), old.following == .requested, at >= old.followingAt else { return }
         old.following = .following
         store.saveFeedPerson(old)
+        // Von Hand bestätigt: Bescheid sagen – nur bei Fremden; mit Kontakten ist man ohnehin im Gespräch.
+        if approved && store.contact(sender)?.saved != true { feedNotice(.accepted, actor: sender) }
     }
 
     // ---------------------------------------------------------------- Folgen
@@ -329,6 +359,7 @@ extension Messenger {
     /// Gespeicherten Kontakten folgen, über deren Feed noch nie entschieden wurde (wie „Kontakten automatisch folgen“ der App) –
     /// nicht, wenn ihr Hello zeigt, dass sie keinen Feed kennen.
     func autoFollowContacts() async {
+        guard feedPrefs.autoFollowContacts else { return }
         for c in store.contacts() where c.saved && !c.blocked && c.key.isMeshKey && c.key != myKey {
             if let p = store.feedPerson(c.key), p.followingAt > 0 || p.following != .none { continue }
             let features = peerFeatures(c.key)
@@ -403,7 +434,12 @@ extension Messenger {
         let poll = FeedRules.validPoll(row.poll).flatMap { _ in row.poll }
         let now = Store.now()
         let images = b.map { ($0.image.map { [$0] } ?? []) + $0.images.map(\.bytes) } ?? p.allImages
-        let video = (b?.file ?? p.file).flatMap { $0.mime.hasPrefix("video/") || $0.gif ? $0 : nil }
+        let video = (b?.file ?? p.file).flatMap { offer -> FileOffer? in
+            guard FeedRules.isVideoOffer(offer) else { return nil }
+            var shown = offer
+            shown.durationMs = min(max(offer.durationMs, 0), FeedRules.maxReceivedVideoMs)
+            return shown
+        }
         return FeedItem(
             author: row.author, postId: row.id, authorName: row.authorName ?? feedName(row.author), at: row.at, mine: row.author == myKey,
             text: row.text, comment: b != nil ? FeedRules.cleanText(p.text) : nil,
@@ -411,35 +447,54 @@ extension Messenger {
             reply: p.reply, quote: p.quote, quoteName: p.quote.map { feedName($0.author) },
             imageCount: images.filter { $0.count <= FeedRules.maxReceivedImage }.count,
             width: b?.width ?? p.width, height: b?.height ?? p.height,
-            link: FeedRules.link(b?.link ?? p.link, text: row.text), video: video,
+            link: FeedRules.link(b?.link ?? p.link, text: row.text), video: video, videoFile: video == nil ? nil : row.file,
+            gif: video.map(FeedRules.isGif) ?? false, photoFiles: row.photoFiles,
             poll: poll, pollCounts: poll.map { o in (0..<o.options.count).map { $0 < row.pollCounts.count ? row.pollCounts[$0] : 0 } } ?? [],
             pollVoters: row.pollVoters, myVote: row.myVote,
             pollEnded: poll.map { FeedRules.pollEnded(endsAt: $0.endsAt, now: now, closedAt: row.pollClosedAt) } ?? false,
             likes: row.likes, replies: row.replies, reactions: row.reactions, myReaction: row.myReaction, edited: row.editedAt > 0,
             mentions: b == nil ? p.mentions : [], signed: row.signed, via: row.via,
-            canBoost: row.author != myKey && (b?.author ?? row.author) != myKey && p.reply == nil && row.signed && video == nil
-                && (b?.photos ?? p.photos).isEmpty
+            canBoost: row.author != myKey && (b?.author ?? row.author) != myKey && p.reply == nil && row.signed
         )
     }
 
     // ---------------------------------------------------------------- Schreiben
 
     /// Neuer Beitrag bzw. Kommentar ([reply]; [quote] = Antwort auf diesen Kommentar). [images]: JPEGs, zusammen in einem
-    /// Umschlag (je höchstens FeedRules.imageLimit(Anzahl)). [poll]: nur mit Text und nicht an Kommentaren. Liefert die ID.
+    /// Umschlag (je höchstens FeedRules.imageLimit(Anzahl)). [photos]: „Fotos in hoher Qualität“ – je Foto die Datei in voller
+    /// Qualität (P2P), dann ist [images] je Foto nur die Vorschau (höchstens FeedRules.previewLimit). [poll]: nur mit Text und
+    /// nicht an Kommentaren. Liefert die ID.
     @discardableResult
     public func postToFeed(text: String?, images: [(data: Data, width: Int, height: Int)] = [], link: LinkPreview? = nil,
-                           reply: FeedRef? = nil, quote: FeedRef? = nil, mentions: [Mention] = [], poll: FeedPoll? = nil) async throws -> String {
-        let answered = reply != nil ? quote : nil
-        let body = FeedRules.cleanText(text)
+                           reply: FeedRef? = nil, quote: FeedRef? = nil, mentions: [Mention] = [], poll: FeedPoll? = nil,
+                           photos: [FileDraft] = []) async throws -> String {
         let picked = Array(images.prefix(FeedRules.maxImages))
-        let limit = FeedRules.imageLimit(picked.count)
+        let hq = !photos.isEmpty && !picked.isEmpty
+        guard !hq || photos.count >= picked.count else { throw ProtocolError("Je Foto eine Datei") }
+        let limit = hq ? FeedRules.previewLimit : FeedRules.imageLimit(picked.count)
         guard picked.allSatisfy({ $0.data.count <= limit }) else { throw ProtocolError("Fotos zu groß für einen Beitrag") }
-        guard body != nil || !picked.isEmpty else { throw ProtocolError("Leerer Beitrag") }
-        let audience = Set(feedFollowers())
-        let mentioned = body == nil ? [] : Mention.clean(mentions.filter { $0.id != Mention.all && audience.contains($0.id) }, text: body,
-                                                         max: FeedRules.maxMentions)
-        let question = FeedRules.validPoll(poll).flatMap { body != nil && reply == nil ? $0 : nil }
+        guard FeedRules.cleanText(text) != nil || !picked.isEmpty else { throw ProtocolError("Leerer Beitrag") }
         let id = UUID().uuidString.lowercased()
+        let prepared = hq ? try await prepareFeedPhotos(id: id, Array(photos.prefix(picked.count))) : []
+        do {
+            return try await publishFeedPost(id: id, text: text, images: picked, link: link, reply: reply, quote: quote, mentions: mentions,
+                                             poll: poll, file: nil, photos: prepared)
+        } catch {
+            for p in prepared { await files.delete(p.offer.idHex) }
+            throw error
+        }
+    }
+
+    /// Eigenen Beitrag signieren, speichern und verteilen; [file] (Video, GIF) und [photos] (Fotos in hoher Qualität) sind
+    /// vorbereitet und werden ab jetzt von hier geliefert.
+    func publishFeedPost(id: String, text: String?, images picked: [(data: Data, width: Int, height: Int)], link: LinkPreview?, reply: FeedRef?,
+                         quote: FeedRef?, mentions: [Mention], poll: FeedPoll?, file: (offer: FileOffer, row: Store.FileRow)?,
+                         photos: [(offer: FileOffer, row: Store.FileRow)]) async throws -> String {
+        let answered = reply != nil ? quote : nil
+        // Erwähnungen rücken mit dem Kürzen des Texts mit (textAndMentions der App).
+        let (body, mentioned) = feedTextAndMentions(text, mentions)
+        guard body != nil || !picked.isEmpty || file != nil else { throw ProtocolError("Leerer Beitrag") }
+        let question = FeedRules.validPoll(poll).flatMap { body != nil && reply == nil ? $0 : nil }
         let now = Store.now()
         var post = FeedPost(id: id, sentAt: now, text: body)
         if let first = picked.first {
@@ -452,11 +507,16 @@ extension Messenger {
         post.reply = reply
         post.quote = answered
         post.poll = question
+        post.file = file?.offer
+        post.photos = photos.map(\.offer)
         post.auth = try FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity)
         post.mentions = mentioned
         var row = FeedRow(author: myKey, id: id, at: now, receivedAt: now, post: post)
         row.signed = true
+        row.file = file?.offer.idHex
+        row.photoFiles = photos.map(\.offer.idHex)
         guard store.insertFeedPost(row) else { throw ProtocolError("Beitrag nicht gespeichert") }
+        for f in [file].compactMap({ $0 }) + photos { await files.registerOwn(f.row, chat: myKey, messageId: FeedRules.envelopeTag(id)) }
         var wake = Set(mentioned.map(\.id))
         if let reply { wake.insert(reply.author) }
         if let answered { wake.insert(answered.author) }
@@ -468,7 +528,8 @@ extension Messenger {
         return id
     }
 
-    /// Fremden Beitrag im eigenen Feed teilen – mit eigenem Satz dazu. nil = geht nicht (eigener, Kommentar, ohne Signatur, Video).
+    /// Fremden Beitrag im eigenen Feed teilen – mit eigenem Satz dazu. nil = geht nicht (eigener, Kommentar, ohne Signatur, Video
+    /// bzw. Fotos in hoher Qualität noch nicht ganz hier – wer teilt, hält sie für seine Follower bereit).
     @discardableResult
     public func boostInFeed(_ ref: FeedRef, comment: String? = nil) async -> String? {
         guard let row = store.feedRow(ref.author, ref.id), row.author != myKey, row.post.reply == nil, row.signed else { return nil }
@@ -489,7 +550,7 @@ extension Messenger {
             original.poll = source.poll
             original.photos = source.photos
         }
-        guard original.author != myKey, original.auth != nil, original.file == nil, original.photos.isEmpty else { return nil }
+        guard original.author != myKey, original.auth != nil, await feedFilesComplete(row) else { return nil }
         if var poll = original.poll, row.pollClosedAt > 0 {
             poll.closedAt = row.pollClosedAt
             original.poll = poll
@@ -505,6 +566,8 @@ extension Messenger {
         own.pollVoters = row.pollVoters
         own.pollClosedAt = row.pollClosedAt
         own.myVote = row.myVote
+        own.file = row.file
+        own.photoFiles = row.photoFiles
         guard store.insertFeedPost(own) else { return nil }
         await distributeFeed(id, post, extra: [], wake: [])
         emit(.changed(chat: Messenger.feedEventChat))
@@ -515,6 +578,7 @@ extension Messenger {
     public func deleteFeedPost(_ id: String) async {
         guard let row = store.feedRow(myKey, id) else { return }
         store.deleteFeedPosts([(myKey, id)], me: myKey)
+        if row.post.reply == nil && row.post.boost == nil { feedSharedGone(author: myKey, id: id) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
         await sendFeed(.delete(ids: [id]), to: targets, tag: FeedRules.envelopeTag(id))
         if row.post.reply?.author == myKey, let replyId = row.post.reply?.id { recountFeed(replyId) }
@@ -530,21 +594,24 @@ extension Messenger {
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
-    /// Text eines eigenen Beitrags bzw. Kommentars ändern – bei allen, die ihn bekommen haben. Liefert, ob geändert.
+    /// Text eines eigenen Beitrags bzw. Kommentars ändern – bei allen, die ihn bekommen haben; [mentions] bleiben bzw. kommen
+    /// neu dazu (wie beim Posten nur Follower). Liefert, ob geändert.
     @discardableResult
-    public func editFeedPost(_ id: String, text: String?) async -> Bool {
+    public func editFeedPost(_ id: String, text: String?, mentions: [Mention] = []) async -> Bool {
         guard let row = store.feedRow(myKey, id), row.post.boost == nil else { return false }
-        let body = FeedRules.cleanText(text)
-        if body == row.post.text || body == nil && !canLoseText(row) { return false }
+        let (body, mentioned) = feedTextAndMentions(text, mentions)
+        if body == row.post.text && mentioned == row.post.mentions || body == nil && !canLoseText(row) { return false }
         let at = FeedRules.nextAt(last: row.editedAt, now: Store.now())
         var post = row.post
         post.text = body
         post.mentions = []
         guard let auth = try? FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity) else { return false }
         post.auth = auth
+        post.mentions = mentioned
         store.updateFeedPayload(myKey, id, post: post, signed: true, editedAt: at)
+        if row.post.reply == nil { feedSharedEdited(author: myKey, id: id, text: body) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
-        await sendFeed(.edit(FeedEdit(id: id, text: body, at: at, auth: auth)), to: targets, tag: FeedRules.envelopeTag(id))
+        await sendFeed(.edit(FeedEdit(id: id, text: body, at: at, auth: auth, mentions: mentioned)), to: targets, tag: FeedRules.envelopeTag(id))
         emit(.changed(chat: Messenger.feedEventChat))
         return true
     }
@@ -689,10 +756,14 @@ extension Messenger {
         await refreshWanted()
     }
 
-    /// Regelmäßig (Housekeeping): automatisch folgen, fällige Stände, alte fremde Beiträge vergessen.
+    /// Regelmäßig (Housekeeping): automatisch folgen, fällige Stände, alte fremde Beiträge vergessen, geplante Beiträge posten.
     func feedHousekeeping(tick: Int) async {
         await autoFollowContacts()
         await flushDueFeedStats()
-        if tick % 360 == 0 { store.cleanupFeed(before: Store.now() - Messenger.feedKeepMs, me: myKey) }
+        // „Beiträge anderer behalten“ (FeedPrefs): 0 Tage = für immer.
+        if tick % 360 == 0, let keep = feedKeepMsSetting { store.cleanupFeed(before: Store.now() - keep, me: myKey) }
+        if tick % 60 == 30 { await sweepFeedFiles() }
+        await postDueScheduledFeed()
+        if tick % 360 == 0 { sweepFeedScheduledFiles() }
     }
 }

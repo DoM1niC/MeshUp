@@ -77,10 +77,11 @@ final class Integrations {
     static let mediaQualityKey = "mediaQuality"
 
     /// Chats, die außerhalb der App erscheinen dürfen (ShortcutPicks.eligible): keine blockierten Kontakte, keine gesperrten Chats
-    /// (Account/AccountModel.swift), keine verlassenen Gruppen – auch keine verlassenen bzw. beendeten Netz-Chats.
+    /// (Account/AccountModel.swift), keine verlassenen und keine anonymen Gruppen (Pseudonym-Chats) – auch keine verlassenen bzw.
+    /// beendeten Netz-Chats (Share/ChatTargets.swift).
     static func eligible(_ c: ChatSummary) -> Bool {
         ChatTargets.eligible(c, locked: AccountModel.shared.locked,
-                             inactiveNet: c.id.isNetChat && NetworksModel.shared.chats[c.id]?.active == false ? [c.id] : [])
+                             inactiveNet: c.id.isNetChat && NetworksModel.shared.chats[c.id]?.active == false ? [c.id] : [], allowAnonymous: false)
     }
 
     // ---------------------------------------------------------------- Widgets

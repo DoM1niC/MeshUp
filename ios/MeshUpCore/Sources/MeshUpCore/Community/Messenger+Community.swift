@@ -3,8 +3,8 @@ import Foundation
 /// MeshUp-Communitys (docs/communities-meshup.md, data/MeshCommunities.kt und data/CommunityInvites.kt der App): eine Community
 /// ist ein signierter Stand wie eine Gruppe; ihre Mitglieder sind die Mitglieder ihrer Ankündigungsgruppe A (nur Admins senden),
 /// dazu verknüpfte Gruppen. Hier: Empfang und Übernahme der Stände, Verteilen, Anlegen, Gruppen verknüpfen, Einladungen, Beitritt
-/// über Link, Einladung bzw. Nachweis, Verlassen und Auflösen. Mehrere eigene Geräte und „Reaktionen nur an die Admins“
-/// (Payload.Tally, FEATURE_ANNOUNCE_TALLY) kennt iOS nicht.
+/// über Link, Einladung bzw. Nachweis, Verlassen und Auflösen. „Reaktionen nur an die Admins“ (Payload.Tally) steht in
+/// Community/Tallies.swift; mehrere eigene Geräte kennt iOS nicht.
 extension Messenger {
     /// Kennung für Ereignisse, die nur Communitys betreffen (Reiter „Communitys“).
     public static let communityEventChat = "~community"
@@ -15,9 +15,8 @@ extension Messenger {
         switch payload {
         case .update(let c): await onCommunityUpdate(sender, c)
         case .inviteAnswer(let a): onCommunityInviteAnswer(sender, a)
-        case .tally:
-            // Stand der Reaktionen in Ankündigungsgruppen: iOS nennt FEATURE_ANNOUNCE_TALLY nicht – wie ältere Versionen still verwerfen.
-            break
+        // Stand der Reaktionen und Stimmen in Ankündigungsgruppen (Community/Tallies.swift) – an Pseudonyme kommt er nie hierher.
+        case .tally(let t): onTally(sender, t)
         }
     }
 
@@ -64,11 +63,27 @@ extension Messenger {
         store.communitiesNaming(groupId).first { $0.announcement && store.community($0.community) != nil }?.community
     }
 
+    /// Community, zu der die Gruppe [groupId] gehört (Hinweis „Community · …“ im Chatkopf und in der Gruppeninfo): verknüpfte
+    /// Gruppe laut ihrer communityId, sonst die Community, deren Ankündigungsgruppe sie ist – auch eine aufgelöste. nil = keine.
+    public func communityOfGroup(_ groupId: String) -> CommunityInfo? {
+        if let id = store.group(groupId)?.communityId, let c = store.community(id) { return c }
+        return communityOfAnnouncement(groupId).flatMap { store.community($0) }
+    }
+
+    /// [communityOfGroup] für alle Gruppen auf diesem Gerät (Gruppen-ID → Community), ohne Gruppen ohne Community.
+    public func groupCommunities() -> [String: CommunityInfo] {
+        var out = [String: CommunityInfo]()
+        for g in store.groups() {
+            if let c = communityOfGroup(g.id) { out[g.id] = c }
+        }
+        return out
+    }
+
     /// Gruppen, die sich der Community hinzufügen lassen: eigene signierte Gruppen, in denen ich Admin bin, ohne Community und
-    /// keine Ankündigungsgruppe.
+    /// keine Ankündigungsgruppe – nie eine, in der ich unter einem Pseudonym bin (MeshCommunities: selfKey == null).
     public func linkableGroups(_ id: String) -> [GroupInfo] {
         store.groups().filter { g in
-            g.active && g.version > 0 && g.signed && g.communityId == nil && g.id != id && isGroupAdmin(g.id)
+            g.active && g.version > 0 && g.signed && g.communityId == nil && g.id != id && g.selfKey == nil && isGroupAdmin(g.id)
                 && !store.communitiesNaming(g.id).contains { $0.announcement }
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -342,9 +357,12 @@ extension Messenger {
         let members = store.community(id)?.announcement.map { store.groupMembers($0).filter { !$0.anonymous }.map(\.key) } ?? []
         var seen = Set<String>()
         var ids = [String]()
-        for r in members + extra where r != myKey && r.isMeshKey && seen.insert(r).inserted {
+        let recipients = (members + extra).filter { $0 != myKey && $0.isMeshKey && seen.insert($0).inserted }
+        // Derselbe Stand an viele: für die Sammel-Ablage merken (Fan/).
+        let fan = recipients.count >= FanPlan.minItems
+        for r in recipients {
             let payload = imagesChanged || imagesFor.contains(r) ? full : state
-            if let e = try? seal(.community(.update(payload)), to: r, messageId: nil) { ids.append(e) }
+            if let e = try? seal(.community(.update(payload)), to: r, messageId: nil, fan: fan) { ids.append(e) }
         }
         await engine.announce(ids)
         emit(.changed(chat: Messenger.communityEventChat))

@@ -104,8 +104,9 @@ enum SenderColor {
 }
 
 /// Text einer Nachricht mit Erwähnungen („@Anna“, Bereiche in UTF-16 wie in der App) – fett, eigene zusätzlich in der Akzentfarbe.
+/// Mit links sind Erwähnungen einzelner Mitglieder antippbar (meshup-member:, View.mentionTaps in GroupMemberViews.swift).
 enum MentionText {
-    static func attributed(_ m: ChatMessage, myKey: String) -> AttributedString {
+    static func attributed(_ m: ChatMessage, myKey: String, links: Bool = false) -> AttributedString {
         var out = AttributedString(m.text)
         let utf16 = m.text.utf16.count
         for mention in m.mentions where mention.start >= 0 && mention.length > 0 && mention.start + mention.length <= utf16 {
@@ -114,8 +115,8 @@ enum MentionText {
             guard let range = Range<AttributedString.Index>(lower..<upper, in: out) else { continue }
             out[range].font = .body.bold()
             if mention.id == myKey || mention.id == Mention.all { out[range].foregroundColor = .accentColor }
-            // Andere Mitglieder antippbar: Kontaktanfrage bzw. Kontakt-Info (Contacts/ContactRequestSheet.swift).
-            else if mention.id.isMeshKey, let url = MemberLink.url(mention.id) { out[range].link = url }
+            // Andere Mitglieder antippbar: Kontaktanfrage bzw. Kontakt-Info (Views/GroupMemberViews.swift).
+            else if links, mention.id.isMeshKey, let url = MemberLink.url(mention.id) { out[range].link = url }
         }
         return out
     }

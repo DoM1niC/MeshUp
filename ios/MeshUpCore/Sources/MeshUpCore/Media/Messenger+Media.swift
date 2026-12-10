@@ -337,7 +337,7 @@ extension Messenger {
     /// „Nimmt Sprachnachricht auf …“ an [chat] (TypingSignal mit recording) bzw. beendet.
     public func sendRecording(to chat: String, recording: Bool) async {
         // Tipp-Anzeige abgeschaltet (Privacy/): auch kein „nimmt auf …“.
-        guard sendsTyping else { return }
+        guard sendsTyping, !BroadcastRules.isListId(chat) else { return }
         await engine.sendFrame(to: chat, FrameType.typing, TypingSignal(typing: recording, recording: recording).encode())
     }
 }

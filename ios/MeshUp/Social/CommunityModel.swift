@@ -24,6 +24,8 @@ final class CommunityModel {
 
     /// Gruppen, die zu einer Community gehören – ihre Ereignisse laden die Liste neu.
     private var groupIds: Set<String> = []
+    /// Community jeder Gruppe auf dem Gerät (Hinweis im Chatkopf und in der Gruppeninfo).
+    private(set) var groupCommunities: [String: CommunityInfo] = [:]
 
     private var messenger: Messenger? { AppModel.shared.messenger }
     var myKey: String { AppModel.shared.myKey }
@@ -41,11 +43,13 @@ final class CommunityModel {
         guard let m = messenger else { return }
         communities = await m.communities()
         invites = await m.communityInvitesShown()
-        var ids = Set<String>()
+        groupCommunities = await m.groupCommunities()
+        var ids = Set(groupCommunities.keys)
         for c in communities { ids.formUnion(c.groups.map(\.groupId)) }
         for i in invites { if let a = i.announcement { ids.insert(a) } }
         groupIds = ids
         revision += 1
+        await SocialNotifications.removeStaleInvites(open: Set(invites.filter { $0.state == .open }.map(\.id)))
     }
 
     /// Link aus onOpenURL: zum Reiter wechseln und dort bestätigen lassen.
@@ -61,6 +65,28 @@ final class CommunityModel {
 
     func show(_ text: String) {
         notice = text
+    }
+
+    /// Seite einer Community im Reiter „Communitys“ öffnen (aus der Gruppeninfo, einer Mitteilung).
+    func openCommunity(_ id: String) {
+        path = [.community(id)]
+        StatusModel.shared.tab = .communities
+    }
+
+    // ---------------------------------------------------------------- Gruppen einer Community
+
+    /// Untertitel im Chatkopf einer Gruppe der Community: „Community · Name“, bei der beendeten Ankündigungsgruppe einer
+    /// aufgelösten Community „Community aufgelöst“ (chat_header_dissolved der App); nil = keine Community.
+    func headerHint(_ group: GroupInfo) -> String? {
+        guard let c = groupCommunities[group.id] else { return nil }
+        if c.dissolved { return group.active ? nil : String(localized: "Community aufgelöst") }
+        return String(localized: "Community · \(c.name)")
+    }
+
+    /// Hinweis statt Eingabezeile in der beendeten Ankündigungsgruppe einer aufgelösten Community (statt „kein Mitglied mehr“).
+    func composerNotice(_ group: GroupInfo) -> String? {
+        guard !group.active, let c = groupCommunities[group.id], c.dissolved, c.announcement == group.id else { return nil }
+        return String(localized: "Die Community wurde aufgelöst. Hier kann niemand mehr Nachrichten senden.")
     }
 
     // ---------------------------------------------------------------- Lesen

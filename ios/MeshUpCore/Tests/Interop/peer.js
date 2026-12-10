@@ -14,9 +14,15 @@
  *   ← {cmd:"send", to, id, text}              Textnachricht über den Tunnel
  *   ← {cmd:"read", to, ids}                   Lesebestätigung über den Tunnel
  *   ← {cmd:"openMailbox"}                     eigenes Postfach einrichten
- *   ← {cmd:"profile", to, intro}              Profil mit Postfach-Hinweis für `to` über den Tunnel
- *   ← {cmd:"fetchMailbox"}                    eigenes Postfach abholen (öffnen, bestätigen)
+ *   ← {cmd:"profile", to, intro, shared}      Profil mit Postfach-Hinweis für `to` über den Tunnel (shared: nimmt Sammel-Ablagen an)
+ *   ← {cmd:"fetchMailbox"}                    eigenes Postfach abholen (öffnen, bestätigen) – Sammel-Ablagen samt Blob geöffnet
+ *                                             (Ereignis payload mit via "mailbox-shared", replaces und ack des ersetzten Umschlags)
  *   ← {cmd:"putMailbox", to, hint:{id,label,token}, payload}  Inhalt (siehe encode) in das Postfach von `to` legen
+ *   ← {cmd:"fanMailbox", targets:[{to, hint}], payload}  Sammel-Ablage wie die App (mesh/SharedContent.kt, mbox-fan): Inhalt
+ *                                             einmal als Blob, je Ziel ein gewöhnlicher Umschlag (bleibt hier liegen, siehe
+ *                                             sendHeld) und ein kleiner Payload.Shared, der ihn ersetzt
+ *   ← {cmd:"sendHeld", envelopeId}            den gewöhnlichen Umschlag einer Sammel-Ablage doch noch über den Tunnel schicken
+ *   ← {cmd:"mailboxStats"}                    Zähler des Postfachs am Node (fanned, fanItems, stored …)
  *   ← {cmd:"offerFile", to, id, size, name, mime}  Datei mit zufälligem Inhalt anbieten (Manifest in einer Nachricht, Blöcke
  *                                             auf Anfrage über FILE_* wie files/FileTransfers.kt; Bausteine aus relay/src/gateway/media.js)
  *   ← {cmd:"fetchFile", id}                   die Datei aus der empfangenen Nachricht `id` über FILE_QUERY/REQUEST laden
@@ -122,6 +128,10 @@ function encode(p) {
           w.text(k);
           w.bstr(Buffer.from(h[k], 'hex'));
         }
+        if (h.shared) {
+          w.text('shared');
+          w.bool(true);
+        }
         w.end();
       }
       w.end();
@@ -145,12 +155,52 @@ function encode(p) {
       }
       w.end();
       break;
+    case 'shared':
+      // Payload.Shared: Blob-ID, Schlüssel, Größe, ersetzter Umschlag samt Quittungsgeheimnis (Buffer).
+      w.text('blob');
+      w.bstr(p.blob);
+      w.text('key');
+      w.bstr(p.key);
+      w.text('size');
+      w.int(p.size);
+      if (p.replaces) {
+        w.text('replaces');
+        w.bstr(p.replaces);
+      }
+      if (p.ack) {
+        w.text('ack');
+        w.bstr(p.ack);
+      }
+      break;
     default:
       throw new Error(`unbekannter Typ ${p.type}`);
   }
   w.end();
   w.end();
   return w.result();
+}
+
+/** Sammel-Ablage wie mesh/SharedContent.kt: ChaCha20-Poly1305, Nonce 0, AD „MeshUp-shared/1“; ID = SHA-256(Blob)[0..16). */
+const SHARED_AD = Buffer.from('MeshUp-shared/1');
+function sealShared(inner, key = crypto.randomBytes(32)) {
+  const cipher = crypto.createCipheriv('chacha20-poly1305', key, Buffer.alloc(12), { authTagLength: 16 });
+  cipher.setAAD(SHARED_AD);
+  const data = Buffer.concat([cipher.update(inner), cipher.final(), cipher.getAuthTag()]);
+  return { id: crypto.createHash('sha256').update(data).digest().subarray(0, 16), key, data };
+}
+
+function openShared(s, data) {
+  if (!data || data.length !== Number(s.size) || data.length < 16) return null;
+  const id = crypto.createHash('sha256').update(data).digest().subarray(0, 16);
+  if (!id.equals(Buffer.from(s.blob))) return null;
+  const decipher = crypto.createDecipheriv('chacha20-poly1305', Buffer.from(s.key), Buffer.alloc(12), { authTagLength: 16 });
+  decipher.setAAD(SHARED_AD);
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  try {
+    return Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]);
+  } catch {
+    return null;
+  }
 }
 
 class Peer {
@@ -168,6 +218,8 @@ class Peer {
     this.quiet = false;
     this.files = new Map(); // Datei-ID (hex) → {fileId, key, chunkSize, size, hashes, chunks: [Buffer|null], done}
     this.offers = new Map(); // Nachrichten-ID → FileOffer aus empfangenen Nachrichten
+    this.held = new Map(); // gewöhnliche Umschläge einer Sammel-Ablage (ID → Bytes), bis sendHeld
+    this.node = null; // der lokal gestartete Node (mailboxStats)
   }
 
   get link() {
@@ -256,7 +308,7 @@ class Peer {
     }
   }
 
-  onEnvelope(bytes, via, link) {
+  onEnvelope(bytes, via, link, blob = null) {
     const env = envelope.Envelope.decode(bytes);
     if (env.tag.toString('hex') !== this.tag) return;
     const opened = envelope.open(this.keys, env);
@@ -265,6 +317,27 @@ class Peer {
     if (this.received.has(id)) return;
     this.received.add(id);
     const v = cbor.decode(opened.payload);
+    // Sammel-Ablage: Inhalt aus dem Blob, Zustellweg und Quittung gelten für den ersetzten Umschlag.
+    if (v[0] === 'shared') {
+      const inner = openShared(v[1], blob);
+      if (!inner) return out({ event: 'shared-invalid', envelopeId: id });
+      const replaces = v[1].replaces ? Buffer.from(v[1].replaces).toString('hex') : null;
+      if (replaces && this.received.has(replaces)) return;
+      if (replaces) this.received.add(replaces);
+      const w = cbor.decode(inner);
+      return out({
+        event: 'payload',
+        via: 'mailbox-shared',
+        sender: opened.senderKey.toString('hex'),
+        envelopeId: replaces ?? id,
+        smallId: id,
+        ackSecret: v[1].ack ? Buffer.from(v[1].ack).toString('hex') : null,
+        hops: env.hops,
+        type: w[0],
+        fields: plain(w[1]),
+        blobSize: blob.length,
+      });
+    }
     // Datei-Angebote merken (fetchFile) – gelesen mit dem Codec wie kotlinx (relay/src/mesh/payload.js).
     try {
       const p = payloads.decodePayload(opened.payload);
@@ -286,6 +359,28 @@ class Peer {
   seal(to, p) {
     const { envelope: env } = envelope.seal(this.keys, Buffer.from(to, 'hex'), encode(p), Date.now());
     return env;
+  }
+
+  /**
+   * Sammel-Ablage wie die App (Outbox.sealDirect, Mailbox.fanOut): der Inhalt einmal als Blob; je Ziel ein gewöhnlicher Umschlag
+   * (bleibt hier, bis sendHeld) und ein kleiner Umschlag mit Payload.Shared, der ihn samt Quittungsgeheimnis ersetzt.
+   */
+  async fan(c) {
+    const blob = sealShared(encode(c.payload));
+    const items = [];
+    const envelopes = [];
+    for (const t of c.targets) {
+      const to = Buffer.from(t.to, 'hex');
+      const full = envelope.seal(this.keys, to, encode(c.payload), Date.now());
+      const fullId = full.envelope.id;
+      this.held.set(fullId.toString('hex'), full.envelope.encode());
+      const pointer = { type: 'shared', blob: blob.id, key: blob.key, size: blob.data.length, replaces: fullId, ack: full.ackSecret };
+      const small = envelope.seal(this.keys, to, encode(pointer), Date.now()).envelope;
+      items.push({ id: t.hint.id, label: t.hint.label, token: t.hint.token, env: small.encode().toString('base64'), wake: true });
+      envelopes.push({ envelopeId: fullId.toString('hex'), smallId: small.id.toString('hex') });
+    }
+    const reply = await this.relay.request({ t: 'mbox-fan', blob: blob.data.toString('base64'), items });
+    return { ...reply, blobId: blob.id.toString('hex'), envelopes };
   }
 
   send(to, p) {
@@ -433,10 +528,10 @@ class Peer {
           envelopeId: this.send(c.to, {
             type: 'profile',
             name: this.name,
-            version: 2,
+            version: c.version ?? 2,
             intro: !!c.intro,
             nodes: [],
-            mailboxes: [this.hintFor(c.to, `127.0.0.1:${this.port}`)],
+            mailboxes: [{ ...this.hintFor(c.to, `127.0.0.1:${this.port}`), shared: !!c.shared }],
           }),
         };
       case 'openMailbox': {
@@ -448,11 +543,22 @@ class Peer {
         const ids = [];
         for (const m of replies.filter((r) => r.t === 'mbox-item')) {
           ids.push(m.id);
-          this.onEnvelope(Buffer.from(m.env, 'base64'), 'mailbox', null);
+          this.onEnvelope(Buffer.from(m.env, 'base64'), 'mailbox', null, m.blob ? Buffer.from(m.blob, 'base64') : null);
         }
         if (ids.length) await this.relay.request({ t: 'mbox-ack', ids });
         return { count: ids.length };
       }
+      case 'fanMailbox':
+        return this.fan(c);
+      case 'sendHeld': {
+        const bytes = this.held.get(c.envelopeId);
+        if (!bytes || !this.link) throw new Error('kein Umschlag bzw. keine Verbindung');
+        this.pending.set(c.envelopeId, bytes);
+        this.link.send(FrameType.ENVELOPE, bytes);
+        return {};
+      }
+      case 'mailboxStats':
+        return this.node.mailbox.stats();
       case 'offerFile':
         return this.offerFile(c);
       case 'fetchFile':
@@ -517,6 +623,7 @@ async function main() {
   });
   const port = await relay.listen(0, '127.0.0.1');
   const peer = new Peer(port);
+  peer.node = relay;
   out({ event: 'ready', port, key: peer.key });
   const finish = () => {
     apple?.close();

@@ -170,10 +170,13 @@ struct ProfileEditView: View {
     }
 }
 
-/// Bild zuschneiden: verschieben und zoomen, bis der Rahmen ([aspect] = Breite/Höhe) sitzt.
+/// Bild zuschneiden: verschieben und zoomen, bis der Rahmen ([aspect] = Breite/Höhe) sitzt. [title] ersetzt „Profilbild“ bzw.
+/// „Banner“ (Gruppenbild, Gruppenbanner, Community); [circle] = runder Rahmen bei 1:1, sonst ein abgerundetes Quadrat.
 struct ImageCropView: View {
     let image: UIImage
     let aspect: CGFloat
+    var title: String?
+    var circle = true
     let done: (UIImage?) -> Void
     @State private var zoom: CGFloat = 1
     @State private var lastZoom: CGFloat = 1
@@ -197,7 +200,13 @@ struct ImageCropView: View {
                         .mask(
                             Rectangle().overlay(
                                 Group {
-                                    if aspect == 1 { Circle() } else { Rectangle() }
+                                    if aspect == 1 && circle {
+                                        Circle()
+                                    } else if aspect == 1 {
+                                        RoundedRectangle(cornerRadius: frame.width * 0.26, style: .continuous)
+                                    } else {
+                                        Rectangle()
+                                    }
                                 }
                                 .frame(width: frame.width, height: frame.height)
                                 .blendMode(.destinationOut)
@@ -240,7 +249,7 @@ struct ImageCropView: View {
                 }
             }
             .ignoresSafeArea(edges: .bottom)
-            .navigationTitle(aspect == 1 ? "Profilbild" : "Banner")
+            .navigationTitle(title ?? (aspect == 1 ? String(localized: "Profilbild") : String(localized: "Banner")))
             .navigationBarTitleDisplayMode(.inline)
         }
     }

@@ -334,23 +334,26 @@ struct LocationSheet: View {
                     Button { send(0) } label: { Label("Aktuellen Standort senden", systemImage: "mappin.circle") }
                         .disabled(location == nil)
                 }
-                Section {
-                    ForEach(LiveDuration.all, id: \.ms) { d in
-                        Button { confirmLive = d } label: { Label(d.title, systemImage: "location.fill.viewfinder") }
-                    }
-                    .disabled(location == nil)
-                } header: {
-                    Text("Live-Standort teilen")
-                } footer: {
-                    Text("Bis du es beendest oder die Zeit abläuft")
-                }
-                Section {
-                    Button {
-                        Task {
-                            await model.requestLiveLocation()
-                            dismiss()
+                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App).
+                if !BroadcastRules.isListId(model.openChat ?? "") {
+                    Section {
+                        ForEach(LiveDuration.all, id: \.ms) { d in
+                            Button { confirmLive = d } label: { Label(d.title, systemImage: "location.fill.viewfinder") }
                         }
-                    } label: { Label("Um Live-Standort bitten", systemImage: "location.circle") }
+                        .disabled(location == nil)
+                    } header: {
+                        Text("Live-Standort teilen")
+                    } footer: {
+                        Text("Bis du es beendest oder die Zeit abläuft")
+                    }
+                    Section {
+                        Button {
+                            Task {
+                                await model.requestLiveLocation()
+                                dismiss()
+                            }
+                        } label: { Label("Um Live-Standort bitten", systemImage: "location.circle") }
+                    }
                 }
             }
             .navigationTitle("Standort senden")

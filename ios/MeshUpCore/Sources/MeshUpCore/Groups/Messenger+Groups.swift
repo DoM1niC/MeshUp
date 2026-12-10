@@ -3,14 +3,17 @@ import Foundation
 /// Gruppen – Eingang (IncomingHandler der App: onGroupUpdate, applyGroupState, onGroupModeration, onJoinRequest, onGroupLeave,
 /// onJoinRejected und die Gruppenvarianten von Nachricht, Reaktion, Stimme, Pin, Timer, Löschen, Bearbeiten, Lesebestätigung).
 ///
-/// Annahmen gegenüber der App: keine Pseudonyme (anonym beitreten), keine eigenen weiteren Geräte (Abgleich, Gerätelisten),
-/// keine Communitys, keine Sammel-Ablage und keine Zählstände (Tally). Gruppen aufnehmen darf jeder (wie die Voreinstellung der
-/// App, „Datenschutz → Gruppen: Jeder“).
+/// [me] ist jeweils die eigene Identität, an die der Umschlag ging: die Hauptidentität oder ein Pseudonym (anonym beigetreten,
+/// Groups/Pseudonyms.swift) – eine Gruppe nimmt nur an, was an ihre eigene Identität ging (ChatRepository.selfOf).
+///
+/// Annahmen gegenüber der App: keine eigenen weiteren Geräte (Abgleich, Gerätelisten); die Sammel-Ablage steht in Fan/, die
+/// Zählstände in Ankündigungsgruppen (Tally) in Community/Tallies.swift. Gruppen aufnehmen darf jeder (wie die Voreinstellung
+/// der App, „Datenschutz → Gruppen: Jeder“).
 extension Messenger {
     static let groupMessageIdPattern = #"^[A-Za-z0-9-]{1,64}$"#
-    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände – und was
-    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift).
-    static let helloFeatures = 256 | socialHelloFeatures
+    /// Fähigkeiten im Hello (Hello.FEATURE_* der App): FEATURE_GROUP_SIGNATURES – iOS signiert Gruppenstände –, was
+    /// Communitys und Feed davon verarbeiten (Community/SocialFeatures.swift) und FEATURE_SHARED_CONTENT (Sammel-Ablage, Fan/).
+    static let helloFeatures = 256 | socialHelloFeatures | featureSharedContent
     static let groupImageMax = 56 * 1024 * 2
     static let groupBannerMax = 120 * 1024 * 2
     /// Nach einer Moderations-Aktion zieht ein Admin den Stand frühestens so spät nach (zufällig gestreut, wie die App).
@@ -22,15 +25,19 @@ extension Messenger {
     static let rejectionWindowMs: Int64 = 3_600_000
 
     /// Eingang der Inhalte des Bereichs Gruppen (group, groupmod, Beitrittslinks …). Wirft EnvelopeRefused, wenn der Umschlag nicht quittiert werden soll.
-    func onGroupPayload(_ sender: String, _ payload: GroupPayload, arrival: EnvelopeArrival) async throws {
+    func onGroupPayload(_ sender: String, _ payload: GroupPayload, arrival: EnvelopeArrival, me: String? = nil) async throws {
+        let me = me ?? myKey
         switch payload {
-        case .update(let u): await onGroupUpdate(sender, u)
-        case .moderation(let m): await onGroupModeration(sender, m)
-        case .join(let r): await onJoinRequest(sender, r)
-        case .joinRejected(let groupId, let reason): await onJoinRejected(sender, groupId: groupId, reason: reason)
-        case .leave(let groupId, _): await onGroupLeave(sender, groupId: groupId)
+        case .update(let u): await onGroupUpdate(sender, u, me: me)
+        case .moderation(let m): await onGroupModeration(sender, m, me: me)
+        case .join(let r): await onJoinRequest(sender, r, me: me)
+        case .joinRejected(let groupId, let reason): await onJoinRejected(sender, groupId: groupId, reason: reason, me: me)
+        case .leave(let groupId, _): await onGroupLeave(sender, groupId: groupId, me: me)
         }
     }
+
+    /// Gehört [g] zur eigenen Identität [me] (an die der Umschlag ging)?
+    func ours(_ g: GroupInfo, _ me: String) -> Bool { selfKey(of: g) == me }
 
     /// Ist [chat] eine Gruppe (UUID, hier bekannt)?
     public nonisolated func isGroupChat(_ chat: String) -> Bool {
@@ -39,9 +46,12 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Gruppenstand
 
-    func onGroupUpdate(_ sender: String, _ u: GroupUpdate) async {
+    func onGroupUpdate(_ sender: String, _ u: GroupUpdate, me: String) async {
         guard GroupStateCodec.isValidGroupId(u.groupId) else { return }
         let existing = store.group(u.groupId)
+        // Nur für die Identität, unter der man in der Gruppe ist; ein Pseudonym gibt es nur mit seiner Gruppe.
+        if let existing, !ours(existing, me) { return }
+        if existing == nil && me != myKey { return }
         let oldMembers = store.groupMembers(u.groupId)
         let trust = store.groupTrust(u.groupId) ?? GroupTrust()
         let known = existing.map {
@@ -49,22 +59,22 @@ extension Messenger {
                                   lastBy: trust.lastBy, warned: Set(trust.warned))
         }
         let now = Store.now()
-        let decision = GroupStateRules.decide(u, senderKey: sender, me: myKey, known: known, mayAdd: existing == nil && mayAddToGroup(sender), now: now)
+        let decision = GroupStateRules.decide(u, senderKey: sender, me: me, known: known, mayAdd: existing == nil && mayAddToGroup(sender), now: now)
         if case .reject(let reason, let suspicious, let conflict, let chained) = decision {
             if suspicious { log.warning("Gruppenstand \(String(u.groupId.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             var adopted = trust
             if chained, let known { adopted = trust.adopt(u.groupId, auth: u.auth, admins: known.admins) }
             if adopted != trust { store.saveGroupTrust(u.groupId, adopted) }
-            if conflict, existing != nil { warnConflict(u.groupId, sender: sender, u, trust: adopted) }
+            if conflict, existing != nil { warnConflict(u.groupId, sender: sender, u, trust: adopted, me: me) }
             return
         }
-        await applyGroupState(sender, u, existing: existing, oldMembers: oldMembers, trust: trust, lastBy: sender, signed: u)
+        await applyGroupState(sender, u, existing: existing, oldMembers: oldMembers, trust: trust, lastBy: sender, signed: u, me: me)
     }
 
     /// Angenommenen Stand [u] übernehmen ([signed] = der signierte Stand des Admins, bei einer Aufnahme durch einen Moderator
     /// ohne die Aufnahme).
     func applyGroupState(_ sender: String, _ u: GroupUpdate, existing: GroupInfo?, oldMembers: [GroupMemberInfo], trust: GroupTrust,
-                         lastBy: String, signed: GroupUpdate) async {
+                         lastBy: String, signed: GroupUpdate, me: String) async {
         let now = Store.now()
         var names = [String: String]()
         var order = [String]()
@@ -78,15 +88,16 @@ extension Messenger {
         let oldModerators = Set(oldMembers.filter { $0.moderator && !$0.admin }.map(\.key))
         let moderators = (u.moderators.map { Set($0.filter { $0.count == 32 }.map(\.hex)) } ?? oldModerators)
             .filter { names[$0] != nil && !admins.contains($0) }
-        let iAmMember = names[myKey] != nil
-        let iAmAdmin = admins.contains(myKey)
+        let iAmMember = names[me] != nil
+        let iAmAdmin = admins.contains(me)
+        let main = me == myKey
         var g = existing ?? GroupInfo(id: u.groupId, name: "", version: 0, active: false, createdAt: now)
         let before = existing
         g.name = String(u.name.prefix(Messenger.maxName)).trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? String(localized: "Gruppe")
         g.version = u.version
         g.active = iAmMember
         g.peerKey = nil
-        g.inviteSecret = iAmAdmin || moderators.contains(myKey) ? (u.invite.flatMap { $0.count == 16 ? $0.hex : nil } ?? existing?.inviteSecret) : nil
+        g.inviteSecret = iAmAdmin || moderators.contains(me) ? (u.invite.flatMap { $0.count == 16 ? $0.hex : nil } ?? existing?.inviteSecret) : nil
         g.pinAdminsOnly = u.pinAdminsOnly ?? existing?.pinAdminsOnly ?? false
         if u.announce != nil {
             g.description = u.description.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).utf16.prefix(GroupStateCodec.maxDescription)) ?? "" }?.nilIfEmpty
@@ -111,10 +122,11 @@ extension Messenger {
         adopted.lastBy = lastBy
         if let state = Messenger.adminStateOf(signed) { adopted.adminState = state }
         store.saveGroupTrust(u.groupId, adopted)
-        // Namen der Mitglieder kennen (anonyme nicht als Kontakt) und ihre Nodes, solange nichts Besseres bekannt ist.
-        for m in u.members where m.key.count == 32 {
+        // Namen der Mitglieder kennen (anonyme nicht als Kontakt) und ihre Nodes, solange nichts Besseres bekannt ist. Unter einem
+        // Pseudonym keine Kontakte: Das echte Konto soll die Mitglieder nicht kennen (Mesh-Nodes sähen sonst, wen es beobachtet).
+        for m in u.members where m.key.count == 32 && main {
             let k = m.key.hex
-            guard k != myKey, !anonymous.contains(k) else { continue }
+            guard !isMine(k), !anonymous.contains(k) else { continue }
             var c = ensureContact(k, name: names[k] ?? "")
             if c.nodes.isEmpty && !m.nodes.isEmpty {
                 c.nodes = NodeAddress.clean(m.nodes, allowLocal: configuration.allowLocalNodes)
@@ -122,12 +134,13 @@ extension Messenger {
             }
         }
         await contactsChanged()
-        // Mitglied: den Admins einmal die eigenen Postfächer nennen (Payload.Nodes).
-        if iAmMember { await shareMailboxWithAdmins(admins) }
+        // Mitglied: den Admins einmal die eigenen Postfächer nennen (Payload.Nodes) – nie von einem Pseudonym.
+        if iAmMember && main { await shareMailboxWithAdmins(admins) }
         // Communitys (Community/): beigelegten Stand übernehmen, über die Gruppe der Ankündigungsgruppe beitreten, entfernt → vergessen.
-        await afterCommunityGroupState(sender, signed, member: iAmMember)
+        // Nur mit der Hauptidentität (anonym gibt es keine Community).
+        if main { await afterCommunityGroupState(sender, signed, member: iAmMember) }
 
-        let by = memberLabel(sender, names: names, anonymous: anonymous)
+        let by = memberLabel(sender, names: names, anonymous: anonymous, me: me)
         let oldKeys = Set(oldMembers.map(\.key))
         guard let before, before.version > 0 else {
             if iAmMember {
@@ -149,23 +162,24 @@ extension Messenger {
         if before.announce != g.announce { addGroupNote(g.id, GroupNote(g.announce ? .announceOn : .announceOff, by: by), sender: sender) }
         if before.callsOff != g.callsOff { addGroupNote(g.id, GroupNote(g.callsOff ? .callsOff : .callsOn, by: by), sender: sender) }
         for key in moderators.subtracting(oldModerators).sorted() {
-            addGroupNote(g.id, key == myKey ? GroupNote(.moderatorOnMe, by: by) : GroupNote(.moderatorOn, by: by, names: [memberLabel(key, names: names, anonymous: anonymous)]), sender: sender)
+            addGroupNote(g.id, key == me ? GroupNote(.moderatorOnMe, by: by) : GroupNote(.moderatorOn, by: by, names: [memberLabel(key, names: names, anonymous: anonymous, me: me)]), sender: sender)
         }
         for key in oldModerators.subtracting(moderators).sorted() where names[key] != nil && !admins.contains(key) {
-            addGroupNote(g.id, key == myKey ? GroupNote(.moderatorOffMe, by: by) : GroupNote(.moderatorOff, by: by, names: [memberLabel(key, names: names, anonymous: anonymous)]), sender: sender)
+            addGroupNote(g.id, key == me ? GroupNote(.moderatorOffMe, by: by) : GroupNote(.moderatorOff, by: by, names: [memberLabel(key, names: names, anonymous: anonymous, me: me)]), sender: sender)
         }
         let added = order.filter { !oldKeys.contains($0) }
         let removed = oldMembers.map(\.key).filter { names[$0] == nil }
         if !added.isEmpty {
-            addGroupNote(g.id, GroupNote(.membersAdded, by: by, names: added.map { $0 == myKey ? GroupNote.me : memberLabel($0, names: names, anonymous: anonymous) }), sender: sender)
+            addGroupNote(g.id, GroupNote(.membersAdded, by: by, names: added.map { $0 == me ? GroupNote.me : memberLabel($0, names: names, anonymous: anonymous, me: me) }), sender: sender)
         }
         if !removed.isEmpty {
             let oldNames = Dictionary(oldMembers.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-            let labels = removed.map { $0 == myKey ? GroupNote.me : (oldNames[$0]?.nilIfEmpty ?? displayName($0)) }
+            let oldAnonymous = Set(oldMembers.filter(\.anonymous).map(\.key))
+            let labels = removed.map { $0 == me ? GroupNote.me : (oldAnonymous.contains($0) ? GroupNote.anonymous(oldNames[$0]?.nilIfEmpty) : (oldNames[$0]?.nilIfEmpty ?? displayName($0))) }
             let bannedKeys = Set(bans.map(\.key))
             addGroupNote(g.id, GroupNote(removed.allSatisfy { bannedKeys.contains($0) } ? .membersRemovedBanned : .membersRemoved, by: by, names: labels), sender: sender)
         }
-        await catchUpNewMembers(g.id, added.filter { $0 != myKey }, since: u.version)
+        await catchUpNewMembers(g.id, added.filter { $0 != me }, since: u.version)
         // Nachrichten neuer Mitglieder, die vor diesem Stand ankamen: jetzt hinter „… hat … hinzugefügt“.
         if await adoptHeld(g.id) { notifyGroup(g.id, text: nil) }
         emit(.changed(chat: g.id))
@@ -198,23 +212,25 @@ extension Messenger {
         return u
     }
 
-    private func warnConflict(_ groupId: String, sender: String, _ u: GroupUpdate, trust: GroupTrust) {
+    private func warnConflict(_ groupId: String, sender: String, _ u: GroupUpdate, trust: GroupTrust, me: String) {
         log.warning("Widersprüchlicher Gruppenstand \(String(groupId.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) – nicht übernommen")
         store.saveGroupTrust(groupId, trust.warnedAbout(sender))
         var names = [String: String]()
         for m in u.members where m.key.count == 32 { names[m.key.hex] = String(m.name.prefix(Messenger.maxName)) }
         let anonymous = Set(u.anonymous.filter { $0.count == 32 }.map(\.hex))
-        addGroupNote(groupId, GroupNote(.stateConflict, by: memberLabel(sender, names: names, anonymous: anonymous)), sender: sender)
+        addGroupNote(groupId, GroupNote(.stateConflict, by: memberLabel(sender, names: names, anonymous: anonymous, me: me)), sender: sender)
         emit(.changed(chat: groupId))
     }
 
     // ---------------------------------------------------------------- Moderation
 
-    func onGroupModeration(_ sender: String, _ m: GroupModeration) async {
+    func onGroupModeration(_ sender: String, _ m: GroupModeration, me: String) async {
         guard GroupStateCodec.isSignedId(m.groupId) else { return }
         let existing = store.group(m.groupId)
+        if let existing, !ours(existing, me) { return }
+        if existing == nil && me != myKey { return }
         let now = Store.now()
-        let addsMe = m.add.contains { $0.key.count == 32 && $0.key.hex == myKey }
+        let addsMe = m.add.contains { $0.key.count == 32 && $0.key.hex == me }
         // Früher Mitglied und jetzt wieder aufgenommen: ein neuerer beigelegter Admin-Stand gilt – geprüft wie bei einem Neuen.
         let rejoin = existing.map { e in e.version > 0 && !e.active && m.state.map { $0.groupId == m.groupId && $0.version > e.version } == true && addsMe } ?? false
         if let existing, existing.version > 0, !rejoin {
@@ -225,7 +241,7 @@ extension Messenger {
             case .reject(let reason, let suspicious):
                 if suspicious { log.warning("Moderation in \(String(m.groupId.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             case .accept(let changes):
-                await applyModeration(existing, members: members, bans: bans, changes, m, sender: sender)
+                await applyModeration(existing, members: members, bans: bans, changes, m, sender: sender, me: me)
             }
             return
         }
@@ -243,7 +259,7 @@ extension Messenger {
         var merged = GroupModRules.applied(base, changes, version: m.version)
         merged.invite = nil
         let trust = store.groupTrust(m.groupId) ?? GroupTrust()
-        await applyGroupState(sender, merged, existing: existing, oldMembers: store.groupMembers(m.groupId), trust: trust, lastBy: adminBy, signed: base)
+        await applyGroupState(sender, merged, existing: existing, oldMembers: store.groupMembers(m.groupId), trust: trust, lastBy: adminBy, signed: base, me: me)
         await askAdmission(m, base: base)
     }
 
@@ -264,13 +280,15 @@ extension Messenger {
     }
 
     func sendAdmissionAsk(_ groupId: String, by: String, admins: [String]) async {
+        guard let g = store.group(groupId), let keys = senderKeys(of: g) else { return }
+        let me = selfKey(of: g)
         var seen = Set<String>()
-        let targets = admins.filter { $0 != by && $0 != myKey && seen.insert($0).inserted }.prefix(Messenger.maxAdmissionAsks)
+        let targets = admins.filter { $0 != by && $0 != me && seen.insert($0).inserted }.prefix(Messenger.maxAdmissionAsks)
         guard !targets.isEmpty else { return }
-        let request = JoinRequest(groupId: groupId, secret: Data(), name: "", anonymous: false, via: Data(hex: by))
+        let request = JoinRequest(groupId: groupId, secret: Data(), name: "", anonymous: g.anonymous, via: Data(hex: by))
         var ids = [String]()
         for admin in targets {
-            if let id = try? seal(.group(.join(request)), to: admin, messageId: nil) { ids.append(id) }
+            if let id = try? seal(.group(.join(request)), to: admin, messageId: nil, from: keys) { ids.append(id) }
         }
         await engine.announce(ids)
         await refreshWanted()
@@ -310,10 +328,10 @@ extension Messenger {
     }
 
     private func applyModeration(_ g: GroupInfo, members: [GroupMemberInfo], bans: [GroupMemberInfo], _ c: GroupModRules.Changes,
-                                 _ m: GroupModeration, sender: String) async {
-        let removedMe = c.removed.contains(myKey)
-        let addedMe = c.added.contains { $0.key.hex == myKey }
-        let moderatorHere = members.contains { $0.key == myKey && $0.moderator && !$0.admin }
+                                 _ m: GroupModeration, sender: String, me: String) async {
+        let removedMe = c.removed.contains(me)
+        let addedMe = c.added.contains { $0.key.hex == me }
+        let moderatorHere = members.contains { $0.key == me && $0.moderator && !$0.admin }
         let anonymousAdded = Set(c.anonymous.map(\.hex))
         for k in c.removed { store.deleteGroupMember(g.id, k) }
         if !c.banned.isEmpty { store.upsertGroupBans(g.id, c.banned.map { GroupMemberInfo(key: $0.key.hex, name: $0.name) }) }
@@ -336,8 +354,8 @@ extension Messenger {
         for a in c.added { names[a.key.hex] = a.name }
         for b in bans where names[b.key] == nil { names[b.key] = b.name }
         let anonymous = Set(members.filter(\.anonymous).map(\.key)).union(anonymousAdded)
-        let by = memberLabel(sender, names: names, anonymous: anonymous)
-        func label(_ k: String) -> String { k == myKey ? GroupNote.me : memberLabel(k, names: names, anonymous: anonymous) }
+        let by = memberLabel(sender, names: names, anonymous: anonymous, me: me)
+        func label(_ k: String) -> String { k == me ? GroupNote.me : memberLabel(k, names: names, anonymous: anonymous, me: me) }
         let bannedKeys = c.banned.map(\.key.hex)
         let removedOnly = c.removed.subtracting(bannedKeys).sorted()
         if !removedOnly.isEmpty { addGroupNote(g.id, GroupNote(.membersRemoved, by: by, names: removedOnly.map(label)), sender: sender) }
@@ -347,20 +365,20 @@ extension Messenger {
         if !bannedOthers.isEmpty { addGroupNote(g.id, GroupNote(.membersBanned, by: by, names: bannedOthers.map(label)), sender: sender) }
         for k in c.unbanned.sorted() { addGroupNote(g.id, GroupNote(.memberUnbanned, by: by, names: [label(k)]), sender: sender) }
         if !c.added.isEmpty { addGroupNote(g.id, GroupNote(.membersAdded, by: by, names: c.added.map { label($0.key.hex) }), sender: sender) }
-        for a in c.added {
+        for a in c.added where me == myKey {
             let k = a.key.hex
-            guard k != myKey, !anonymousAdded.contains(k) else { continue }
+            guard !isMine(k), !anonymousAdded.contains(k) else { continue }
             var contact = ensureContact(k, name: String(a.name.prefix(Messenger.maxName)))
             if contact.nodes.isEmpty && !a.nodes.isEmpty {
                 contact.nodes = NodeAddress.clean(a.nodes, allowLocal: configuration.allowLocalNodes)
                 store.upsert(contact)
             }
         }
-        await catchUpNewMembers(g.id, c.added.map(\.key.hex).filter { $0 != myKey }, since: m.version)
+        await catchUpNewMembers(g.id, c.added.map(\.key.hex).filter { $0 != me }, since: m.version)
         if await adoptHeld(g.id) { notifyGroup(g.id, text: nil) }
         emit(.changed(chat: g.id))
         // Admin: Ergebnis als neuen signierten Stand nachziehen – zufällig verzögert; kam bis dahin ein neuerer Stand, entfällt es.
-        if members.contains(where: { $0.key == myKey && $0.admin }) {
+        if members.contains(where: { $0.key == me && $0.admin }) {
             let delay = Messenger.moderationRepublishMinMs + UInt64.random(in: 0..<Messenger.moderationRepublishSpreadMs)
             let removed = Array(c.removed)
             let added = c.added.map(\.key.hex)
@@ -374,8 +392,8 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Verlassen, Beitritt, Absage
 
-    func onGroupLeave(_ sender: String, groupId: String) async {
-        guard GroupStateCodec.isValidGroupId(groupId), let g = store.group(groupId) else { return }
+    func onGroupLeave(_ sender: String, groupId: String, me: String) async {
+        guard GroupStateCodec.isValidGroupId(groupId), let g = store.group(groupId), ours(g, me) else { return }
         let members = store.groupMembers(groupId)
         guard let leaving = members.first(where: { $0.key == sender }) else { return }
         store.deleteGroupMember(groupId, sender)
@@ -386,16 +404,16 @@ extension Messenger {
         }
         let name = leaving.anonymous ? GroupNote.anonymous(leaving.name.nilIfEmpty) : displayName(sender)
         addGroupNote(groupId, GroupNote(.memberLeft, names: [name]), sender: sender)
-        // Admin einer Community verlässt ihre Ankündigungsgruppe: dort kein Admin mehr (Community/).
-        communityMemberLeft(groupId, key: sender)
+        // Admin einer Community verlässt ihre Ankündigungsgruppe: dort kein Admin mehr (Community/) – nur mit der Hauptidentität.
+        if me == myKey { communityMemberLeft(groupId, key: sender) }
         emit(.changed(chat: groupId))
     }
 
-    func onJoinRequest(_ sender: String, _ r: JoinRequest) async {
-        guard GroupStateCodec.isValidGroupId(r.groupId), let g = store.group(r.groupId), g.active else { return }
+    func onJoinRequest(_ sender: String, _ r: JoinRequest, me: String) async {
+        guard GroupStateCodec.isValidGroupId(r.groupId), let g = store.group(r.groupId), g.active, ours(g, me) else { return }
         let members = store.groupMembers(g.id)
-        let admin = members.contains { $0.key == myKey && $0.admin }
-        let moderator = !admin && g.signed && members.contains { $0.key == myKey && $0.moderator }
+        let admin = members.contains { $0.key == me && $0.admin }
+        let moderator = !admin && g.signed && members.contains { $0.key == me && $0.moderator }
         // Rückfrage eines von einem Moderator Aufgenommenen: nur Admins antworten.
         if let via = r.via, r.secret.isEmpty, r.community == nil {
             if admin && via.count == 32 { await confirmAdmission(g, members: members, requester: sender, via: via.hex) }
@@ -404,7 +422,8 @@ extension Messenger {
         if !admin && (!moderator || r.secret.isEmpty) { return }
         let isMember = members.contains { $0.key == sender }
         // Communitys (Community/): über die Community mit Nachweis bzw. mit offener Einladung ohne Geheimnis; volle Ankündigungsgruppe.
-        let gate = await communityJoinGate(g, requester: sender, r, admin: admin, isMember: isMember)
+        // Nur mit der Hauptidentität (anonym gibt es keine Community).
+        let gate = me == myKey ? await communityJoinGate(g, requester: sender, r, admin: admin, isMember: isMember) : nil
         if gate == false { return }
         if gate == nil {
             guard let secret = g.inviteSecret.flatMap({ Data(hex: $0) }) else { return }
@@ -435,7 +454,7 @@ extension Messenger {
         store.upsertGroup(updated)
         let label = r.anonymous ? GroupNote.anonymous(name) : (store.contact(sender)?.displayName.nilIfEmpty ?? name)
         addGroupNote(g.id, GroupNote(.memberJoinedLink, names: [label]), sender: sender)
-        if !r.anonymous { ensureContact(sender, name: name) }
+        if !r.anonymous && me == myKey { ensureContact(sender, name: name) }
         await broadcastGroup(g.id, imagesFor: [sender])
         if await adoptHeld(g.id) { notifyGroup(g.id, text: nil) }
         emit(.changed(chat: g.id))
@@ -456,14 +475,15 @@ extension Messenger {
         let now = Store.now()
         if let last = store.setting(key).flatMap({ Int64($0) }), now - last < Messenger.rejectionWindowMs { return }
         store.setSetting(key, String(now))
-        if let id = try? seal(.group(.joinRejected(groupId: groupId, reason: reason)), to: requester, messageId: nil) {
+        guard let keys = senderKeys(in: groupId) else { return }
+        if let id = try? seal(.group(.joinRejected(groupId: groupId, reason: reason)), to: requester, messageId: nil, from: keys) {
             await engine.announce([id])
             await refreshWanted()
         }
     }
 
-    func onJoinRejected(_ sender: String, groupId: String, reason: Int) async {
-        guard GroupStateCodec.isValidGroupId(groupId), var g = store.group(groupId) else { return }
+    func onJoinRejected(_ sender: String, groupId: String, reason: Int, me: String) async {
+        guard GroupStateCodec.isValidGroupId(groupId), var g = store.group(groupId), ours(g, me) else { return }
         if reason == JoinRejection.notConfirmed {
             onAdmissionDenied(sender, g)
             return
@@ -488,27 +508,34 @@ extension Messenger {
     // ---------------------------------------------------------------- Inhalte in Gruppen
 
     /// Gruppenvarianten der Inhalte aus Messenger.envelopeOpened: true = erledigt (nicht mehr als Einzelchat behandeln).
-    func groupContent(_ sender: String, _ content: Payload) async -> Bool {
+    func groupContent(_ sender: String, _ content: Payload, me: String? = nil) async -> Bool {
+        let me = me ?? myKey
         switch content {
         case .message(let m):
             guard m.groupId != nil else { return false }
-            await onGroupMessage(sender, m, quiet: false)
+            await onGroupMessage(sender, m, quiet: false, me: me)
+            // Ankündigung, deren Verfasser den Stand verteilt (Community/Tallies.swift): merken – nie unter einem Pseudonym.
+            if m.tally && me == myKey { learnTallyAuthor(sender) }
             return true
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard let groupId else { return false }
-            onGroupReaction(sender, groupId: groupId, messageId: messageId, emoji: emoji, at: at)
+            onGroupReaction(sender, groupId: groupId, messageId: messageId, emoji: emoji, at: at, me: me)
             return true
         case .vote(let pollId, let choices, let groupId, let at):
             guard let groupId else { return false }
-            guard let m = groupTarget(groupId, pollId), m.poll != nil, !m.pollClosed, isMember(sender, of: groupId) else { return true }
+            guard let m = groupTarget(groupId, pollId, me: me), m.poll != nil, !m.pollClosed, isMember(sender, of: groupId) else { return true }
             let options = m.poll?.options.count ?? 0
             guard choices.allSatisfy({ $0 >= 0 && $0 < options }), Set(choices).count == choices.count, choices.count <= 1 || m.poll?.multiple == true else { return true }
-            if store.setVote(chat: groupId, pollId: m.id, voter: sender, choices: choices, at: min(at, Store.now())) { emit(.changed(chat: groupId)) }
+            if store.setVote(chat: groupId, pollId: m.id, voter: sender, choices: choices, at: min(at, Store.now())) {
+                emit(.changed(chat: groupId))
+                // Ankündigungsgruppe, eigene Umfrage: Stand entprellt an die Mitglieder (Community/Tallies.swift).
+                tallyChanged(m)
+            }
             return true
         case .pollClose(let pollId, let groupId, _, let votes):
             guard let groupId else { return false }
             // Nur der Ersteller beendet; gleiche ID eines anderen liegt unter „id~absender“.
-            guard let g = store.group(groupId), g.active else { return true }
+            guard let g = store.group(groupId), g.active, ours(g, me) else { return true }
             let candidates = [pollId, "\(pollId)~\(sender.prefix(8))"].compactMap { store.message($0, chat: groupId) }
             guard let poll = candidates.first(where: { $0.sender == sender && !$0.outgoing }), poll.poll != nil, !poll.pollClosed else { return true }
             var final = [String: ChatMessage.Vote]()
@@ -518,26 +545,26 @@ extension Messenger {
             return true
         case .timer(let groupId, let disappearingMs, let at):
             guard let groupId else { return false }
-            guard store.group(groupId) != nil, store.groupMembers(groupId).contains(where: { $0.key == sender && $0.admin }) else { return true }
+            guard let g = store.group(groupId), ours(g, me), store.groupMembers(groupId).contains(where: { $0.key == sender && $0.admin }) else { return true }
             guard disappearingMs >= 0 else { return true }
             applyTimer(chat: groupId, ms: disappearingMs, at: at, byMe: false)
             return true
         case .pin(let messageId, let durationMs, let groupId, _):
             guard let groupId else { return false }
-            guard let g = store.group(groupId), let member = store.groupMembers(groupId).first(where: { $0.key == sender }) else { return true }
+            guard let g = store.group(groupId), ours(g, me), let member = store.groupMembers(groupId).first(where: { $0.key == sender }) else { return true }
             if g.pinAdminsOnly && !member.admin { return true }
             if let local = store.message(messageId, chat: groupId), local.deleted || local.kind == .system { return true }
             store.setPinned(chat: groupId, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
             emit(.changed(chat: groupId))
             return true
         case .delete(let ids):
-            onGroupDelete(sender, ids: Array(ids.prefix(200)))
+            onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)
             return false
         case .edit(let id, let text, let editedAt, let mentions):
-            onGroupEdit(sender, id: id, text: text, editedAt: editedAt, mentions: mentions)
+            onGroupEdit(sender, id: id, text: text, editedAt: editedAt, mentions: mentions, me: me)
             return false
         case .readReceipt(let ids, let at):
-            onGroupReadReceipt(sender, ids: Array(ids.prefix(500)), at: at)
+            onGroupReadReceipt(sender, ids: Array(ids.prefix(500)), at: at, me: me)
             return false
         default:
             return false
@@ -549,28 +576,32 @@ extension Messenger {
     }
 
     /// Nachricht [id] in Gruppe [groupId] (auch unter „id~…“ abgelegt); nil = keine bzw. Hinweis oder gelöscht.
-    private func groupTarget(_ groupId: String, _ id: String) -> ChatMessage? {
-        guard let g = store.group(groupId), g.active, id.range(of: Messenger.groupMessageIdPattern, options: .regularExpression) != nil else { return nil }
+    private func groupTarget(_ groupId: String, _ id: String, me: String) -> ChatMessage? {
+        guard let g = store.group(groupId), g.active, ours(g, me), id.range(of: Messenger.groupMessageIdPattern, options: .regularExpression) != nil else { return nil }
         guard let m = store.message(id, chat: groupId), !m.deleted, m.kind != .system else { return nil }
         return m
     }
 
-    private func onGroupReaction(_ sender: String, groupId: String, messageId: String, emoji: String, at: Int64) {
+    private func onGroupReaction(_ sender: String, groupId: String, messageId: String, emoji: String, at: Int64, me: String) {
         guard emoji.utf16.count <= 32, !emoji.contains(where: \.isLetter) else { return }
-        guard let m = groupTarget(groupId, messageId), isMember(sender, of: groupId) else { return }
-        if store.setReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) { emit(.changed(chat: groupId)) }
+        guard let m = groupTarget(groupId, messageId, me: me), isMember(sender, of: groupId) else { return }
+        if store.setReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) {
+            emit(.changed(chat: groupId))
+            // Ankündigungsgruppe, eigene Nachricht: Stand entprellt an die Mitglieder (Community/Tallies.swift).
+            tallyChanged(m)
+        }
     }
 
     /// Löschen für alle in Gruppen: eigene Nachrichten des Absenders; fremde, wenn er Admin ist bzw. (signierte Gruppe)
     /// Moderator und der Verfasser kein Admin oder Moderator.
-    private func onGroupDelete(_ sender: String, ids: [String]) {
+    private func onGroupDelete(_ sender: String, ids: [String], me: String) {
         var changed = Set<String>()
         var missing = [String]()
         for id in ids {
-            let found = store.groupMessages(id: id).filter { $0.id == id || $0.sender == sender }
+            let found = store.groupMessages(id: id).filter { ($0.id == id || $0.sender == sender) && store.group($0.chat).map { ours($0, me) } == true }
             if found.isEmpty { missing.append(id) }
             for m in found where !m.deleted && m.kind != .system {
-                let author = m.outgoing ? myKey : (m.sender ?? "")
+                let author = m.outgoing ? me : (m.sender ?? "")
                 var allowed = author == sender && !m.outgoing
                 if !allowed && author != sender, let g = store.group(m.chat), g.active {
                     let members = store.groupMembers(m.chat)
@@ -592,8 +623,9 @@ extension Messenger {
         for chat in changed { emit(.changed(chat: chat)) }
     }
 
-    private func onGroupEdit(_ sender: String, id: String, text: String, editedAt: Int64, mentions: [Mention]) {
+    private func onGroupEdit(_ sender: String, id: String, text: String, editedAt: Int64, mentions: [Mention], me: String) {
         for m in store.groupMessages(id: id) where m.sender == sender && !m.outgoing && !m.deleted && m.kind == .text {
+            guard let g = store.group(m.chat), ours(g, me) else { continue }
             // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
             guard editedAt - m.sentAt <= Messenger.editWindowMs + 60_000 else { continue }
             let body = String(text.prefix(Messenger.maxText))
@@ -605,8 +637,8 @@ extension Messenger {
     }
 
     /// Lesebestätigung eines Mitglieds für eigene Gruppennachrichten; wer den Chat öffnet, liest alles darin bis dahin.
-    private func onGroupReadReceipt(_ sender: String, ids: [String], at: Int64) {
-        let own = store.ownGroupMessages(ids: ids)
+    private func onGroupReadReceipt(_ sender: String, ids: [String], at: Int64, me: String) {
+        let own = store.ownGroupMessages(ids: ids).filter { store.group($0.chat).map { ours($0, me) } == true }
         guard !own.isEmpty else { return }
         var newest = [String: Int64]()
         for m in own {
@@ -628,22 +660,23 @@ extension Messenger {
     /// Gruppennachricht: nur von Mitgliedern einer Gruppe mit gültigem Stand; fehlt der Stand noch, wartet sie.
     /// Liefert true, wenn sie gespeichert ist und benachrichtigen würde.
     @discardableResult
-    func onGroupMessage(_ sender: String, _ m: MessagePayload, quiet: Bool, notify: Bool = true) async -> Bool {
+    func onGroupMessage(_ sender: String, _ m: MessagePayload, quiet: Bool, notify: Bool = true, me: String? = nil) async -> Bool {
+        let me = me ?? myKey
         guard let groupId = m.groupId, GroupStateCodec.isValidGroupId(groupId),
               m.id.range(of: Messenger.groupMessageIdPattern, options: .regularExpression) != nil else { return false }
         let g = store.group(groupId)
         let members = g == nil ? [] : store.groupMembers(groupId)
         let member = members.first { $0.key == sender }
         let action = GroupArrival.decide(
-            known: g != nil, ours: g != nil, banned: g != nil && store.groupBans(groupId).contains { $0.key == sender },
-            member: member != nil, version: g?.version ?? 0, main: true, announce: g?.announce ?? false,
+            known: g != nil, ours: g.map { ours($0, me) } ?? false, banned: g != nil && store.groupBans(groupId).contains { $0.key == sender },
+            member: member != nil, version: g?.version ?? 0, main: me == myKey, announce: g?.announce ?? false,
             admin: member?.admin == true || member?.moderator == true
         )
         switch action {
         case .store: break
         case .drop: return false
         case .hold:
-            hold(sender, m, groupId: groupId, quiet: quiet)
+            hold(sender, m, groupId: groupId, quiet: quiet, me: me)
             return false
         }
         guard let g else { return false }
@@ -660,7 +693,7 @@ extension Messenger {
         if !store.insert(message) {
             // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied Nachrichten anderer „wegfangen“),
             // sondern unter eigener ID ablegen.
-            guard let existing = store.message(m.id, chat: groupId), existing.sender != sender, !(existing.outgoing && sender == myKey) else { return false }
+            guard let existing = store.message(m.id, chat: groupId), existing.sender != sender, !(existing.outgoing && sender == me) else { return false }
             message.id = "\(m.id)~\(sender.prefix(8))"
             guard store.insert(message) else { return false }
             log.warning("Nachrichten-ID \(m.id, privacy: .public) doppelt vergeben, gespeichert als \(message.id, privacy: .public)")
@@ -688,11 +721,13 @@ extension Messenger {
         return notifies
     }
 
-    private func hold(_ sender: String, _ m: MessagePayload, groupId: String, quiet: Bool) {
+    private func hold(_ sender: String, _ m: MessagePayload, groupId: String, quiet: Bool, me: String) {
         guard let payload = try? Payload.message(m).encode() else { return }
         let now = Store.now()
         var held = PendingGroupMessages.decode(store.heldGroupMessages(), now: now)
-        guard held.add(.init(groupId: groupId, senderKey: sender, messageId: m.id, payload: payload, receivedAt: now, quiet: quiet), now: now) else { return }
+        let entry = PendingGroupMessages.Entry(groupId: groupId, senderKey: sender, messageId: m.id, payload: payload, receivedAt: now, quiet: quiet,
+                                               selfKey: me == myKey ? nil : me)
+        guard held.add(entry, now: now) else { return }
         store.saveHeldGroupMessages(held.encode())
         log.info("Nachricht \(String(m.id.prefix(8)), privacy: .public) für Gruppe \(String(groupId.prefix(8)), privacy: .public) kam vor dem Gruppenstand – zurückgehalten")
     }
@@ -707,14 +742,15 @@ extension Messenger {
             store.saveHeldGroupMessages(held.encode())
             return false
         }
-        let ready = held.take(groupId, members: Set(store.groupMembers(groupId).map(\.key)), banned: Set(store.groupBans(groupId).map(\.key)), now: now)
+        let ready = held.take(groupId, selfKey: g.selfKey, members: Set(store.groupMembers(groupId).map(\.key)),
+                              banned: Set(store.groupBans(groupId).map(\.key)), now: now)
         store.saveHeldGroupMessages(held.encode())
         var notifies = false
         for e in ready {
             guard case .message(let m) = try? Payload.decode(e.payload), m.id == e.messageId, m.groupId == groupId else { continue }
             if store.contact(e.senderKey)?.blocked == true { continue }
             let fresh = PendingGroupMessages.notifies(e, now: now)
-            if await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false) { notifies = true }
+            if await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false, me: selfKey(of: g)) { notifies = true }
         }
         return notifies
     }
@@ -753,8 +789,8 @@ extension Messenger {
     // ---------------------------------------------------------------- Namen und Hinweise
 
     /// Name eines Mitglieds für Hinweise: eigener „Du“, anonyme gekennzeichnet, sonst Kontakt- bzw. Gruppenname.
-    func memberLabel(_ key: String, names: [String: String], anonymous: Set<String>) -> String {
-        if key == myKey { return String(localized: "Du") }
+    func memberLabel(_ key: String, names: [String: String], anonymous: Set<String>, me: String? = nil) -> String {
+        if key == (me ?? myKey) || isMine(key) { return String(localized: "Du") }
         let name = names[key]?.nilIfEmpty
         if anonymous.contains(key) { return GroupNote.anonymous(name) }
         return store.contact(key)?.displayName.nilIfEmpty.flatMap { $0 == String(key.prefix(8)) ? nil : $0 } ?? name ?? String(key.prefix(8))

@@ -28,11 +28,12 @@ public enum ChatTargets {
     /// ChatTargets.RECENT_LIMIT der App.
     public static let recentLimit = 8
 
-    /// Darf [chat] Ziel sein? [inactiveNet] = verlassene bzw. beendete Netz-Chats, [locked] = gesperrte Chats.
-    public static func eligible(_ chat: ChatSummary, locked: Set<String>, inactiveNet: Set<String>) -> Bool {
+    /// Darf [chat] Ziel sein? [inactiveNet] = verlassene bzw. beendete Netz-Chats, [locked] = gesperrte Chats; Pseudonym-Chats
+    /// (anonyme Gruppen) nur mit [allowAnonymous] (forShare der App; Kurzbefehle und Widgets nie).
+    public static func eligible(_ chat: ChatSummary, locked: Set<String>, inactiveNet: Set<String>, allowAnonymous: Bool = true) -> Bool {
         if locked.contains(chat.id) { return false }
         if chat.contact.blocked { return false }
-        if let g = chat.group { return g.active }
+        if let g = chat.group { return g.active && (allowAnonymous || !g.anonymous) }
         if chat.id.isNetChat { return !inactiveNet.contains(chat.id) }
         return true
     }

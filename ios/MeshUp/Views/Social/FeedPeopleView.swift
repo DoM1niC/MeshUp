@@ -5,6 +5,7 @@ import SwiftUI
 /// „Wer darf mir folgen“ und der „Folge mir“-Link.
 struct FeedPeopleView: View {
     @State private var contacts: [Contact] = []
+    @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
@@ -106,7 +107,7 @@ struct FeedPeopleView: View {
     }
 
     private func row(_ key: String, detail: String?) -> some View {
-        Button { feed.path.append(.person(key)) } label: {
+        Button { feed.open(.person(key), sheet: feedOpen) } label: {
             HStack {
                 personLabel(key)
                 Spacer()

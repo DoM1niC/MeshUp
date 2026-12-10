@@ -70,12 +70,15 @@ extension Messenger {
         }
     }
 
-    /// Verlauf einer Liste: die Originale mit dem Sammelstatus ihrer Kopien.
+    /// Verlauf einer Liste: die Originale mit dem Sammelstatus ihrer Kopien; abgespielt bzw. geöffnet, wenn es alle Kopien sind
+    /// (refreshBroadcastOpened der App).
     func broadcastMessages(_ list: String) -> [ChatMessage] {
         let statuses = store.broadcastStatuses(list: list)
+        let opened = store.broadcastOpened(list: list)
         return store.messages(chat: list).map { m in
             var m = m
             if m.outgoing, m.kind == .text, let s = statuses[m.id] { m.status = s }
+            if opened.contains(m.id) { m.media?.opened = true }
             return m
         }
     }
@@ -115,7 +118,8 @@ extension Messenger {
                                      read: true, replyTo: replyTo, expiresAt: ttl > 0 ? now + ttl : 0, edited: false, deleted: false))
             store.setBroadcastId(chat: recipient, id: id, master: master)
             store.setExtras(chat: recipient, id: id, poll: nil, link: draft.link, thread: nil, forwarded: draft.forwarded)
-            if let image = draft.image { store.setImage(chat: recipient, id: id, data: image, width: draft.imageWidth, height: draft.imageHeight) }
+            // Foto nur einmal gespeichert (beim Original), die Kopie zeigt es über bc_id.
+            if draft.image != nil { store.markImage(chat: recipient, id: id, width: draft.imageWidth, height: draft.imageHeight) }
             var payload = MessagePayload(id: id, sentAt: now, text: draft.image != nil && body.isEmpty ? nil : body, replyTo: replyTo, expiresInMs: ttl)
             payload.image = draft.image
             payload.imageWidth = draft.imageWidth

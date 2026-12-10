@@ -21,8 +21,8 @@ struct ChatView: View {
     @State private var showGroupInfo = false
     @State private var confirmLeaveGroup = false
     @State private var confirmNetBlock = false
-    /// Mitglied angetippt (Name über der Blase, Erwähnung): Kontaktanfrage bzw. Kontakt-Info (Contacts/ContactRequestSheet.swift).
-    @State private var memberTapped: MemberTap?
+    /// Name über der Blase bzw. Erwähnung angetippt: Kontaktanfrage bzw. Kontakt-Info (Views/GroupMemberViews.swift).
+    @State private var memberTarget: GroupMemberTarget?
     @State private var inputFocused = false
     /// Suche, Markierte, Threads, Medien, Hintergrund … (Chats/ChatViewExtras.swift).
     @State private var extras = ChatExtras()
@@ -40,10 +40,12 @@ struct ChatView: View {
             if chat.isNetChat { NetChatBanner(chat: chat) }
             if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
             if let p = pinned { pinnedBanner(p) }
+            // Anonyme Gruppe: „Du bist hier anonym als …“ (Groups/AnonymousViews).
+            if let name = model.anonymousName(chat) { AnonymousGroupBanner(name: name) }
             // Verlauf mit Datums-Chips, Ungelesen-Trenner, Threads, Suche (Chats/ChatViewExtras.swift).
             ChatTimelineList(chat: chat, extras: extras, showsSenders: showsSenders, menu: { menu(for: $0) }, reply: startReply, edit: startEdit,
                              senderTap: { m in
-                                 if group != nil, let key = m.sender, key != model.myKey { memberTapped = MemberTap(key: key, group: chat) }
+                                 if group != nil, let key = m.sender { memberTarget = GroupMemberTarget(key: key, group: chat) }
                              })
             ForEach(model.openScheduled) { s in scheduledRow(s) }
             if group != nil { OngoingGroupCallBanner(groupId: chat) }
@@ -105,7 +107,6 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
-        .contactRequests($memberTapped)
         .sheet(isPresented: $showInfo) {
             if chat.isNetChat { NetChatInfoView(chat: chat) } else { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
         }
@@ -118,7 +119,11 @@ struct ChatView: View {
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .mediaErrors()
+        .feedFromChat()
         .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
+        .groupMemberSheets($memberTarget)
+        // Erwähnungen in Blasen (meshup-member:-Links, Chats/FormattedText.swift) öffnen das Mitglied.
+        .mentionTaps(group == nil ? nil : { memberTarget = GroupMemberTarget(key: $0, group: chat) })
         .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
             Button("Verlassen", role: .destructive) { Task { await model.leaveGroup(chat) } }
         }
@@ -164,6 +169,8 @@ struct ChatView: View {
                 Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
             }
             ShareOutButton(message: m)
+            // „Im Feed posten“ (Views/Social/FeedFromChat.swift).
+            FeedFromChatButton(message: m)
             // Netz-Chats: Anpinnen geht nicht über die Bridge (wie die App).
             if !chat.isNetChat && (group == nil || model.groups.mayPin) {
                 // Dauer wählbar: 24 Stunden, 7 Tage, 30 Tage (Chats/ChatViewExtras.swift).
@@ -396,6 +403,8 @@ struct MessageRow: View {
     /// Gruppen: Name des Absenders über der Blase und des Zitierten (GroupNoteText.swift).
     var sender: String?
     var quotedSender: String?
+    /// Erwähnungen einzelner Mitglieder als meshup-member:-Link (Gruppen; ChatView.mentionTaps öffnet sie).
+    var memberLinks = false
     let vote: ([Int]) -> Void
     /// Gruppen: Name über der Blase antippen (Kontaktanfrage bzw. Kontakt-Info).
     var onSender: (() -> Void)?
@@ -469,6 +478,7 @@ struct MessageRow: View {
                 Text(sender).font(.caption.bold()).foregroundStyle(SenderColor.color(for: message.sender ?? message.chat)).lineLimit(1)
                     .onTapGesture { onSender?() }
                     .accessibilityAddTraits(onSender == nil ? [] : .isButton)
+                    .accessibilityIdentifier("chat.sender")
             }
             if message.forwarded {
                 Label("Weitergeleitet", systemImage: "arrowshape.turn.up.right").font(.caption).foregroundStyle(.secondary)
@@ -506,6 +516,10 @@ struct MessageRow: View {
             Spacer(minLength: 0)
             if starred.contains(message.id) { Image(systemName: "star.fill").accessibilityLabel("Markiert") }
             if message.expiresAt > 0 { Image(systemName: "timer") }
+            // Kopie einer eigenen Rundnachricht: kleines Megafon (wie die App).
+            if message.isBroadcastCopy && !message.deleted {
+                Image(systemName: "megaphone").accessibilityLabel("Über eine Broadcast-Liste gesendet")
+            }
             if message.edited { Text("bearbeitet") }
             Text(Date(timeIntervalSince1970: Double(message.sentAt) / 1000), format: .dateTime.hour().minute())
             if message.outgoing { StatusTicks(status: message.status).pendingTap(message) }
@@ -520,7 +534,7 @@ struct MessageRow: View {
             Label("Diese Nachricht wurde gelöscht.", systemImage: "nosign").italic().foregroundStyle(.secondary)
         } else if let poll = message.poll {
             PollView(question: message.text, poll: poll, counts: message.voteCounts(), mine: message.votes[myKey]?.choices ?? [], closed: message.pollEnded(),
-                     vote: vote, votes: message.votes, outgoing: message.outgoing)
+                     vote: vote, votes: message.votes, outgoing: message.outgoing, me: myKey)
         } else if message.sharedStory, let story = message.storyId {
             // Geteilter Status: nur die Karte – der Text ist bloß der Hinweis für ältere Versionen.
             SharedStoryCard(storyId: story)
@@ -539,10 +553,12 @@ struct MessageRow: View {
                 Label("Medien – in dieser Version noch nicht unterstützt", systemImage: "photo.badge.exclamationmark")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if let link = message.link { LinkCard(link: link) }
-            if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) {
+            // Linkvorschau bzw. geteilter Feed-Beitrag (Views/Social/FeedChatViews.swift) – dann ohne den Link als Text.
+            MessageLinkContent(message: message)
+            if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) && !FeedShareCard.hidesText(message) {
                 // Formatierung, Links, Erwähnungen, Suchtreffer (Chats/FormattedText.swift).
-                Text(ChatText.attributed(message.text, mentions: message.mentions, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor))
+                Text(ChatText.attributed(message.text, mentions: message.mentions, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor,
+                                         memberLinks: memberLinks))
             }
         }
     }

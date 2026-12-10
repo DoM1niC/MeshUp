@@ -19,6 +19,8 @@ public struct GroupInfo: Sendable, Equatable, Identifiable {
     public var announce = false
     public var communityId: String?
     public var callsOff = false
+    /// Anonym beigetreten: eigenes Pseudonym in dieser Gruppe (Hex, ConversationEntity.selfKey); nil = Hauptidentität.
+    public var selfKey: String?
     public var createdAt: Int64
     /// Nur in der Chatliste: Name des Absenders der letzten Nachricht.
     public var lastSender: String?
@@ -32,6 +34,8 @@ public struct GroupInfo: Sendable, Equatable, Identifiable {
     }
 
     public var placeholder: Bool { version <= 0 }
+    /// Man ist hier unter einem Pseudonym (anonym beigetreten).
+    public var anonymous: Bool { selfKey != nil }
     public var rejected: Bool { version < 0 }
     /// Gruppe mit signierter ID (Moderatoren, Ernennungen).
     public var signed: Bool { GroupStateCodec.isSignedId(id) }
@@ -90,6 +94,15 @@ extension Store {
             "ALTER TABLE messages ADD COLUMN mentions TEXT",
             "CREATE INDEX IF NOT EXISTS messages_id ON messages(id)",
         ]),
+        // Anonym beitreten (Groups/Pseudonyms.swift): eigene Pseudonyme – der private Schlüssel mit einem aus der Identität
+        // abgeleiteten Schlüssel versiegelt – und das Pseudonym, unter dem man in einer Gruppe ist.
+        (name: "groups-2-pseudonyms", statements: [
+            """
+            CREATE TABLE IF NOT EXISTS group_pseudonyms(
+              key TEXT PRIMARY KEY, sealed BLOB NOT NULL, name TEXT NOT NULL DEFAULT '', group_id TEXT NOT NULL, created_at INTEGER NOT NULL)
+            """,
+            "ALTER TABLE groups ADD COLUMN pseudonym_self TEXT",
+        ]),
     ]
 
     // ---------------------------------------------------------------- Gruppen
@@ -111,16 +124,18 @@ extension Store {
     func upsertGroup(_ g: GroupInfo) {
         try? db.execute("""
             INSERT INTO groups(id, name, version, active, peer_key, invite_secret, avatar_hash, banner_hash, pin_admins_only, description,
-                               announce, community_id, calls_off, created_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               announce, community_id, calls_off, pseudonym_self, created_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, version = excluded.version, active = excluded.active,
               peer_key = excluded.peer_key, invite_secret = excluded.invite_secret, avatar_hash = excluded.avatar_hash,
               banner_hash = excluded.banner_hash, pin_admins_only = excluded.pin_admins_only, description = excluded.description,
-              announce = excluded.announce, community_id = excluded.community_id, calls_off = excluded.calls_off
+              announce = excluded.announce, community_id = excluded.community_id, calls_off = excluded.calls_off,
+              pseudonym_self = excluded.pseudonym_self
             """, [
                 .text(g.id), .text(g.name), .int(g.version), .bool(g.active), .optionalText(g.peerKey), .optionalText(g.inviteSecret),
                 g.avatarHash.map { .blob($0) } ?? .null, g.bannerHash.map { .blob($0) } ?? .null, .bool(g.pinAdminsOnly),
-                .optionalText(g.description), .bool(g.announce), .optionalText(g.communityId), .bool(g.callsOff), .int(g.createdAt),
+                .optionalText(g.description), .bool(g.announce), .optionalText(g.communityId), .bool(g.callsOff), .optionalText(g.selfKey),
+                .int(g.createdAt),
             ])
     }
 
@@ -146,6 +161,7 @@ extension Store {
         g.announce = r.bool("announce")
         g.communityId = r.text("community_id")
         g.callsOff = r.bool("calls_off")
+        g.selfKey = r.text("pseudonym_self")
         return g
     }
 

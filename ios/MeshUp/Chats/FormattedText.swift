@@ -18,9 +18,10 @@ enum ChatText {
         static let hit = Style(rawValue: 256)
     }
 
-    /// [highlight]: Suchbegriff im Chat (Treffer gelb hinterlegt); [accent]: gewählte Akzentfarbe (nil = Standard).
+    /// [highlight]: Suchbegriff im Chat (Treffer gelb hinterlegt); [accent]: gewählte Akzentfarbe (nil = Standard); [memberLinks]:
+    /// Erwähnungen anderer Mitglieder als meshup-member:-Link (Views/GroupMemberViews.swift, ohne Unterstrich).
     static func attributed(_ text: String, mentions: [Mention] = [], myKey: String = "", highlight: String? = nil, font: Font = .body,
-                           accent: Color? = nil) -> AttributedString {
+                           accent: Color? = nil, memberLinks: Bool = false) -> AttributedString {
         let accent = accent ?? .accentColor
         let (parsed, links) = TextFormat.withLinks(text, find: ChatLinks.find)
         let display = Array(parsed.display.utf16)
@@ -49,7 +50,13 @@ enum ChatText {
         }
         let rawCount = text.utf16.count
         for m in mentions where m.start >= 0 && m.length > 0 && m.start + m.length <= rawCount {
-            mark(m.start, m.start + m.length, m.id == myKey || m.id == Mention.all ? [.mention, .mentionStrong] : .mention)
+            let mine = m.id == myKey || m.id == Mention.all
+            mark(m.start, m.start + m.length, mine ? [.mention, .mentionStrong] : .mention)
+            if memberLinks, !mine, m.id.isMeshKey, let url = MemberLink.url(m.id) {
+                let a = parsed.toDisplay(m.start)
+                let b = parsed.toDisplay(m.start + m.length)
+                if a < b { for i in a..<min(b, n) { urls[i] = url.absoluteString } }
+            }
         }
         for l in links {
             let a = parsed.toDisplay(l.start)
@@ -90,7 +97,7 @@ enum ChatText {
             if s.contains(.hit) { piece.backgroundColor = .yellow.opacity(0.55) }
             if let u = urls[start], let url = URL(string: u) {
                 piece.link = url
-                piece.underlineStyle = .single
+                if url.scheme != MemberLink.scheme { piece.underlineStyle = .single }
             }
             out += piece
             start = end

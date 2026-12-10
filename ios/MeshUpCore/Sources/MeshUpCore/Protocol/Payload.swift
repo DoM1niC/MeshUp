@@ -23,6 +23,8 @@ public enum Payload: Equatable, Sendable {
     case pin(messageId: String, durationMs: Int64, groupId: String? = nil, at: Int64)
     case addLinkPreview(id: String, link: LinkPreview)
     case multiDevice(listVersion: Int64, inner: Data, features: Int)
+    /// Sammel-Ablage (Payload.Shared, Fan/SharedContent.swift): Verweis auf einen Blob im Postfach.
+    case shared(SharedPayload)
     case unknown(type: String)
     /// Inhalte der Ausbaustufen, je Bereich ein eigenes enum in seiner Datei (Groups/, Media/, Status/) – damit sich die
     /// Bereiche hier nicht ins Gehege kommen.
@@ -52,6 +54,7 @@ public enum Payload: Equatable, Sendable {
         case .pin: return "pin"
         case .addLinkPreview: return "link"
         case .multiDevice: return "md"
+        case .shared: return "shared"
         case .unknown(let type): return type
         case .group(let p): return p.serialName
         case .media(let p): return p.serialName
@@ -157,6 +160,7 @@ public enum Payload: Equatable, Sendable {
                 w.text("features")
                 w.int(Int64(features))
             }
+        case .shared(let s): s.write(&w)
         case .unknown(let type):
             throw CBORError("Unbekannter Payload-Typ \(type) lässt sich nicht schreiben")
         case .group(let p): try p.write(&w)
@@ -213,6 +217,7 @@ public enum Payload: Equatable, Sendable {
         case "md":
             guard let inner = try o.bytes("inner") else { throw CBORError("md.inner fehlt") }
             return .multiDevice(listVersion: try o.requiredInt64("listVersion"), inner: inner, features: try o.int("features") ?? 0)
+        case "shared": return .shared(try SharedPayload(o))
         default:
             if let p = try GroupPayload.decode(type, o) { return .group(p) }
             if let p = try MediaPayload.decode(type, o) { return .media(p) }
@@ -379,17 +384,32 @@ public struct MessagePayload: Equatable, Sendable {
 }
 
 /// Postfach eines Geräts auf einem Mesh-Node (MailboxHint): Kennung, Label und Token je 16 Byte, nur für diesen Kontakt.
+/// [shared] = dieses Gerät nimmt dort Sammel-Ablagen an (Payload.Shared, Blob beim Abholen) – ältere Versionen nennen es nicht.
 public struct MailboxHint: Equatable, Sendable, Codable {
     public var node: String
     public var id: Data
     public var label: Data
     public var token: Data
+    public var shared = false
 
-    public init(node: String, id: Data, label: Data, token: Data) {
+    public init(node: String, id: Data, label: Data, token: Data, shared: Bool = false) {
         self.node = node
         self.id = id
         self.label = label
         self.token = token
+        self.shared = shared
+    }
+
+    private enum CodingKeys: String, CodingKey { case node, id, label, token, shared }
+
+    /// Gespeicherte Hinweise älterer Versionen haben kein „shared“ – dann false.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        node = try c.decode(String.self, forKey: .node)
+        id = try c.decode(Data.self, forKey: .id)
+        label = try c.decode(Data.self, forKey: .label)
+        token = try c.decode(Data.self, forKey: .token)
+        shared = try c.decodeIfPresent(Bool.self, forKey: .shared) ?? false
     }
 
     init(_ o: KotlinxObject) throws {
@@ -400,6 +420,7 @@ public struct MailboxHint: Equatable, Sendable, Codable {
         self.id = id
         self.label = label
         self.token = token
+        shared = try o.bool("shared") ?? false
     }
 
     func write(_ w: inout CBORWriter) {
@@ -412,6 +433,10 @@ public struct MailboxHint: Equatable, Sendable, Codable {
         w.bytes(label)
         w.text("token")
         w.bytes(token)
+        if shared {
+            w.text("shared")
+            w.bool(true)
+        }
         w.end()
     }
 

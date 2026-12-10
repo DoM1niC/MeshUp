@@ -126,8 +126,9 @@ public struct GroupInvite: Equatable, Sendable, Identifiable {
 public enum GroupArrival {
     public enum Action: Sendable { case store, hold, drop }
 
-    /// [known] = die Gruppe gibt es hier; [ours] = als Gruppe (iOS: immer die eigene Identität); [banned]/[member] = der Absender
-    /// laut Stand; [version] ≤ 0 = noch kein Stand; [announce] = nur Admins senden, [admin] = Absender ist Admin bzw. Moderator.
+    /// [known] = die Gruppe gibt es hier; [ours] = als Gruppe mit der Identität, an die sie ging (Hauptidentität bzw. Pseudonym);
+    /// [banned]/[member] = der Absender laut Stand; [version] ≤ 0 = noch kein Stand; [main] = an die Hauptidentität (Pseudonyme gibt
+    /// es nur mit ihrer Gruppe); [announce] = nur Admins senden, [admin] = Absender ist Admin bzw. Moderator.
     public static func decide(known: Bool, ours: Bool, banned: Bool, member: Bool, version: Int64, main: Bool,
                               announce: Bool = false, admin: Bool = false) -> Action {
         if !known { return main ? .hold : .drop }
@@ -153,14 +154,18 @@ public struct PendingGroupMessages: Sendable {
         public var payload: Data
         public var receivedAt: Int64
         public var quiet = false
+        /// Eigene Identität, an die sie ging (Entry.self der App): nil = Hauptidentität, sonst das Pseudonym.
+        public var selfKey: String?
 
-        public init(groupId: String, senderKey: String, messageId: String, payload: Data, receivedAt: Int64, quiet: Bool = false) {
+        public init(groupId: String, senderKey: String, messageId: String, payload: Data, receivedAt: Int64, quiet: Bool = false,
+                    selfKey: String? = nil) {
             self.groupId = groupId
             self.senderKey = senderKey
             self.messageId = messageId
             self.payload = payload
             self.receivedAt = receivedAt
             self.quiet = quiet
+            self.selfKey = selfKey
         }
 
         func sameMessage(_ o: Entry) -> Bool { groupId == o.groupId && senderKey == o.senderKey && messageId == o.messageId }
@@ -202,13 +207,14 @@ public struct PendingGroupMessages: Sendable {
         return true
     }
 
-    /// Was in [groupId] jetzt übernommen werden darf (von [members]); was von [banned] kam, fällt weg.
-    public mutating func take(_ groupId: String, members: Set<String>, banned: Set<String>, now: Int64) -> [Entry] {
+    /// Was in [groupId] an [selfKey] (nil = Hauptidentität) ging und jetzt übernommen werden darf (von [members]); was von [banned]
+    /// kam, fällt weg.
+    public mutating func take(_ groupId: String, selfKey: String? = nil, members: Set<String>, banned: Set<String>, now: Int64) -> [Entry] {
         prune(now: now)
         var ready = [Entry]()
         var rest = [Entry]()
         for e in entries {
-            if e.groupId != groupId { rest.append(e); continue }
+            if e.groupId != groupId || e.selfKey != selfKey { rest.append(e); continue }
             if banned.contains(e.senderKey) { continue }
             if members.contains(e.senderKey) { ready.append(e) } else { rest.append(e) }
         }

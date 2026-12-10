@@ -54,8 +54,14 @@ public struct FeedItem: Sendable, Equatable, Identifiable {
     public var width: Int
     public var height: Int
     public var link: LinkPreview?
-    /// Video als Manifest: Vorschaubild und Dauer (die Blöcke lädt iOS noch nicht).
+    /// Video bzw. GIF als Manifest: Vorschaubild, Maße und Dauer.
     public var video: FileOffer?
+    /// Die Datei dazu (Messenger.feedFileProgress/feedFileURL); nil = nicht angenommen – dann bleibt das Vorschaubild.
+    public var videoFile: String?
+    /// GIF: läuft stumm in Schleife.
+    public var gif: Bool
+    /// Fotos in hoher Qualität: je Foto die Datei (Reihenfolge der Fotos); leer = nur die Fotos aus dem Umschlag.
+    public var photoFiles: [String]
     public var poll: FeedPoll?
     public var pollCounts: [Int]
     public var pollVoters: Int
@@ -71,7 +77,7 @@ public struct FeedItem: Sendable, Equatable, Identifiable {
     public var signed: Bool
     /// Weitergereicht von (Verfasser des kommentierten Beitrags).
     public var via: String?
-    /// Teilen geht bei fremden, signierten Beiträgen ohne Video und ohne Foto-Dateien (die lädt iOS noch nicht).
+    /// Teilen geht bei fremden, signierten Beiträgen (mit Video bzw. Fotos in hoher Qualität erst, wenn sie hier ganz liegen).
     public var canBoost: Bool
 
     public struct Boosted: Sendable, Equatable {

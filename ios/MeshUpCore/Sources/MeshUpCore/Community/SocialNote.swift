@@ -17,6 +17,8 @@ public struct SocialNote: Codable, Equatable, Sendable {
         case communityDissolved
         /// Gruppe gehört zur Community [text] (bzw. nicht mehr).
         case groupLinked, groupUnlinked
+        /// [by] hat mich über die Gruppe [text] als Kontakt hinzugefügt (Kontaktanfrage aus einer Gruppe, Groups/GroupContactRequests).
+        case contactViaGroup
     }
 
     public var kind: Kind

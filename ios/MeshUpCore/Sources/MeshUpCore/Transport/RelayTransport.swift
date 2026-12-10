@@ -312,7 +312,7 @@ actor RelayTransport {
             let name = key(of: node)
             Task { [weak self] in await self?.mailboxNews(name) }
         // dir-*: Antworten des Verzeichnisses (Discovery/Messenger+Discovery.swift) über denselben Aufruf.
-        case "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "dir-registered", "dir-removed", "dir-result":
+        case "mbox-opened", "mbox-closed", "mbox-item", "mbox-fetched", "mbox-acked", "mbox-stored", "mbox-fanned", "dir-registered", "dir-removed", "dir-result":
             guard let ref = m.ref, var call = l.calls[ref] else { return }
             call.items.append(m)
             if m.type == call.last {
