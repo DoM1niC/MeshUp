@@ -71,7 +71,10 @@ extension Messenger {
         let messageTag = tag == receiptTag ? nil : tag
         let own = OwnPayload(chat: chat, inner: inner, mirror: false, relay: recipients, tag: messageTag,
                              ttl: ttlMs == Envelope.ttlMs ? 0 : ttlMs, push: pushEndpoint)
-        return try sealToOwnDevice(try Payload.device(.own(own)).encode(), device: primary, messageId: nil, ttlMs: ttlMs)
+        let id = try sealToOwnDevice(try Payload.device(.own(own)).encode(), device: primary, messageId: nil, ttlMs: ttlMs)
+        // „Wartet auf dein Hauptgerät“, bis es den Umschlag abgeholt hat (Devices/Pairing/Messenger+RelayWait.swift).
+        noteRelayWait(envelope: id, recipients: recipients, tag: messageTag, ttlMs: ttlMs)
+        return id
     }
 
     /// Hülle eines Zweitgeräts an ein eigenes Gerät: „mdd“ mit der eigenen Listenversion (Outbox.sealToOwnDevice).

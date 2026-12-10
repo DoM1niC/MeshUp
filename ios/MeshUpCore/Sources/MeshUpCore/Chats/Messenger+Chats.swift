@@ -12,6 +12,8 @@ public struct MessageInfo: Sendable, Equatable {
 
     public var entries: [Entry]
     public var group: Bool
+    /// Zweitgerät: Empfänger (ältere Version), für die das Hauptgerät die Nachricht noch nicht abgeholt hat.
+    public var waitingForPrimary: Set<String> = []
 }
 
 /// Bereich Chats: markierte Nachrichten, Nachrichteninfo (Zeiten und Zustellweg je Empfänger), Favoriten, „ungelesen“, eigene
@@ -40,11 +42,12 @@ extension Messenger {
                 MessageInfo.Entry(peer: key, name: displayName(key, fallback: names[key] ?? ""), status: states[key] ?? .pending,
                                   receipt: receipts[key] ?? MessageReceipt(peer: key))
             }
-            return MessageInfo(entries: entries, group: true)
+            return MessageInfo(entries: entries, group: true, waitingForPrimary: waitingForPrimary(m))
         }
         let r = receipts[m.chat] ?? MessageReceipt(peer: m.chat)
         let name = store.contact(m.chat)?.displayName ?? String(m.chat.prefix(8))
-        return MessageInfo(entries: [MessageInfo.Entry(peer: m.chat, name: name, status: m.status, receipt: r)], group: false)
+        return MessageInfo(entries: [MessageInfo.Entry(peer: m.chat, name: name, status: m.status, receipt: r)], group: false,
+                           waitingForPrimary: waitingForPrimary(m))
     }
 
     /// (Chat, Nachricht) zu einer Umschlag-Kennung: Gruppen „Gruppe/Nachricht“, sonst der Empfänger als Chat.

@@ -187,6 +187,18 @@ final class SecondaryRoutingTests: XCTestCase {
         }
         XCTAssertEqual(relay.first?.relay, [bert.account])
         XCTAssertEqual(relay.first?.tag, id)
+        // „Wartet auf dein Hauptgerät“, bis es den Umschlag abgeholt hat – dann übergeben (✓).
+        let sent = try XCTUnwrap(tablet.core.store.message(id, chat: bert.account))
+        let waiting = await tablet.core.messageInfo(sent).waitingForPrimary
+        XCTAssertEqual(waiting, [bert.account])
+        try await deliver(tablet, main)
+        let picked = try XCTUnwrap(tablet.core.store.message(id, chat: bert.account))
+        let after = await tablet.core.messageInfo(picked)
+        XCTAssertTrue(after.waitingForPrimary.isEmpty)
+        XCTAssertGreaterThanOrEqual(picked.status, .sent)
+        XCTAssertGreaterThan(after.entries.first?.receipt.sentAt ?? 0, 0)
+        let onMain = await main.core.messageInfo(try XCTUnwrap(main.core.store.message(id, chat: bert.account)))
+        XCTAssertTrue(onMain.waitingForPrimary.isEmpty, "nur auf einem Zweitgerät")
         try await settle()
         // Bert bekommt sie vom Konto, als wäre sie vom Hauptgerät.
         XCTAssertNotNil(bert.core.store.message(id, chat: main.account))

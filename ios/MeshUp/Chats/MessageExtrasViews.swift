@@ -28,7 +28,7 @@ struct MessageInfoView: View {
                         .listRowBackground(ChatWallpaperView(chat: message.chat))
                 }
                 if let info {
-                    if info.group { groupSections(info) } else if let e = info.entries.first { singleSection(e) }
+                    if info.group { groupSections(info) } else if let e = info.entries.first { singleSection(e, waiting: info.waitingForPrimary.contains(e.peer)) }
                 } else {
                     ProgressView()
                 }
@@ -41,7 +41,7 @@ struct MessageInfoView: View {
     }
 
     @ViewBuilder
-    private func singleSection(_ e: MessageInfo.Entry) -> some View {
+    private func singleSection(_ e: MessageInfo.Entry, waiting: Bool) -> some View {
         Section {
             if let extra = extraLabel, e.receipt.openedAt > 0 || message.media?.opened == true {
                 line(extra.single, icon: message.media?.voice != nil ? "mic.fill" : "1.circle", time: e.receipt.openedAt, known: e.receipt.openedAt > 0)
@@ -49,7 +49,11 @@ struct MessageInfoView: View {
             line("Gelesen", icon: "checkmark.circle.fill", time: e.receipt.readAt, known: e.receipt.readAt > 0 || e.status < .read, reached: e.status >= .read)
             line("Zugestellt", icon: "checkmark.circle", time: e.receipt.deliveredAt, known: e.receipt.deliveredAt > 0 || e.status < .delivered,
                  reached: e.status >= .delivered, route: DeliveryRouteText.text(e.receipt))
-            if e.status == .pending || e.status == .sent {
+            if waiting && e.status < .delivered {
+                // Zweitgerät, Empfänger mit älterer Version: geht über das Hauptgerät (devices_waiting_primary_hint).
+                Text("Wartet auf dein Hauptgerät – \(e.name) nutzt eine ältere MeshUp-Version. Dein Hauptgerät stellt die Nachricht zu, sobald es online ist.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if e.status == .pending || e.status == .sent {
                 Text(e.status == .pending ? "Wird gesendet …" : "Gesendet – noch nicht zugestellt").font(.footnote).foregroundStyle(.secondary)
             } else if e.status == .failed {
                 Text("Abgelaufen – nicht angekommen. Du kannst sie erneut senden.").font(.footnote).foregroundStyle(.red)
@@ -68,16 +72,19 @@ struct MessageInfoView: View {
         }
         if !read.isEmpty { Section("Gelesen von") { ForEach(read) { member($0, time: $0.receipt.readAt) } } }
         if !delivered.isEmpty { Section("Zugestellt an") { ForEach(delivered) { member($0, time: $0.receipt.deliveredAt, route: true) } } }
-        if !pending.isEmpty { Section("Noch nicht zugestellt") { ForEach(pending) { member($0, time: 0) } } }
+        if !pending.isEmpty {
+            Section("Noch nicht zugestellt") { ForEach(pending) { member($0, time: 0, waiting: info.waitingForPrimary.contains($0.peer)) } }
+        }
         if info.entries.isEmpty { Text("Noch keine Zustellinformationen").foregroundStyle(.secondary) }
     }
 
-    private func member(_ e: MessageInfo.Entry, time: Int64, route: Bool = false) -> some View {
+    private func member(_ e: MessageInfo.Entry, time: Int64, route: Bool = false, waiting: Bool = false) -> some View {
         HStack(spacing: 10) {
             AvatarView(key: e.peer, name: e.name, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.name).font(.body)
                 if route, let r = DeliveryRouteText.text(e.receipt) { Label(r.text, systemImage: r.icon).font(.caption).foregroundStyle(.secondary) }
+                if waiting { Text("Wartet auf dein Hauptgerät").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
             if time > 0 { Text(InfoTime.text(time)).font(.caption).foregroundStyle(.secondary) }

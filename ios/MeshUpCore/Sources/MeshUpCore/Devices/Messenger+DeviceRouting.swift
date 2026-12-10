@@ -82,6 +82,7 @@ extension Messenger {
     /// bzw. eine eigene Nachricht erfahren die anderen eigenen Geräte (own-receipt).
     func deviceEnvelopeDelivered(_ e: StoredEnvelope) {
         store.deviceListEnvelopeDelivered(e.id)
+        relayWaitsPickedUp(e.id)
         if ownRelayDelivered(e.id) { return }
         let account = store.accountOf(e.recipient)
         if let messageId = e.messageId, messageId != receiptTag, account != myKey, !isOwnDevice(e.recipient),
