@@ -6,6 +6,7 @@ struct OnboardingView: View {
     @State private var name = ""
     @State private var busy = false
     @State private var restoring = false
+    @State private var moving = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -53,9 +54,14 @@ struct OnboardingView: View {
             Button("Backup wiederherstellen") { restoring = true }
                 .accessibilityIdentifier("onboarding.restore")
                 .disabled(busy)
+            // Konto umziehen: direkt vom alten Handy (Account/MoveInView.swift).
+            Button("Vom alten Handy übertragen") { moving = true }
+                .accessibilityIdentifier("onboarding.move")
+                .disabled(busy)
         }
         .padding(24)
         .sheet(isPresented: $restoring) { RestoreBackupView() }
+        .sheet(isPresented: $moving) { MoveInView() }
         .onAppear { focused = true }
     }
 

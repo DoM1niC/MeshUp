@@ -127,6 +127,9 @@ extension Messenger {
     /// Ab jetzt nichts mehr annehmen, quittieren oder senden ([on]) – sichtbar auch für die Erweiterungen (Marke neben der
     /// Datenbank).
     func setMoveHold(_ on: Bool) async {
+        // Ein laufender Anruf endet, solange die Gegenseite es noch erfährt: Sein Ton liefe sonst über die schon offene
+        // Verbindung weiter (die App sendet beim Halten nichts Echtzeitiges mehr).
+        if on { await callRuntime.manager.hangUp() }
         MoveMarkers.setHold(on, databasePath: configuration.databasePath)
         await engine.setHolding(on)
     }
