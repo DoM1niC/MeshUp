@@ -46,6 +46,8 @@ struct StorageView: View {
                         }
                     }
                 }
+                // Feed (Account/FeedStorageSection.swift): Medien der Beiträge, die anderer löschen.
+                FeedStorageSection { await reload() }
                 Section {
                     LabeledContent("Zwischenspeicher", value: storageBytes(report.cacheBytes))
                     Button("Leeren") { confirmCache = true }

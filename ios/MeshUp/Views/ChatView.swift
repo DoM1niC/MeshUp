@@ -146,6 +146,7 @@ struct ChatView: View {
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .sheet(item: $details) { d in MessageDetailsSheet(details: d, chat: chat) }
         .mediaErrors()
+        .feedFromChat()
         .sheet(isPresented: $showGroupInfo) { GroupInfoView(chat: chat) { dismiss() } }
         .groupMemberSheets($memberTarget)
         .confirmationDialog("Gruppe „\(title)“ verlassen?", isPresented: $confirmLeaveGroup, titleVisibility: .visible) {
@@ -196,6 +197,7 @@ struct ChatView: View {
                 Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
             }
             ShareOutButton(message: m)
+            FeedFromChatButton(message: m)
             if group == nil || model.groups.mayPin {
                 Button { Task { await model.pin(m, on: m.pinnedUntil <= Store.now()) } } label: {
                     Label(m.pinnedUntil > Store.now() ? "Lösen" : "Anpinnen", systemImage: "pin")
@@ -550,8 +552,9 @@ struct MessageRow: View {
                 Label("Medien – in dieser Version noch nicht unterstützt", systemImage: "photo.badge.exclamationmark")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if let link = message.link { LinkCard(link: link) }
-            if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) {
+            // Linkvorschau bzw. geteilter Feed-Beitrag (Views/Social/FeedChatViews.swift) – dann ohne den Link als Text.
+            MessageLinkContent(message: message)
+            if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) && !FeedShareCard.hidesText(message) {
                 Text(message.mentions.isEmpty ? AttributedString(message.text) : MentionText.attributed(message, myKey: myKey, links: openMember != nil))
                     .mentionTaps(openMember)
             }
