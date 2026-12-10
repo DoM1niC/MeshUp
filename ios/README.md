@@ -48,7 +48,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“) | teilweise – eigene Geräte koppeln, Übergabe des Hauptgeräts und iPhone als Zweitgerät offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen), Regeltests der App portiert, Kerntests (Hauptgerät mit einem Tablet als zweitem Schlüssel seiner Liste), Geräteseite nur gebaut |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss, neue Liste); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte, Brücke, eigener Abgleich und Lückenfüller, Abmelden, entfernt → Daten löschen) | teilweise – Koppeln mit Android, Nachladen in voller Größe (`FETCH`), Übergabe des Hauptgeräts offen; Gruppen, Feed und Anrufe am Zweitgerät nicht angepasst | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung), Regeltests und Kopplungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -88,7 +88,8 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 - **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
   Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
   Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
-- **Mehrere Geräte:** Das iPhone ist immer Hauptgerät seines Kontos. Es signiert eine eigene Geräteliste (Version 1 beim
+- **Mehrere Geräte:** Ein iPhone ist Hauptgerät seines Kontos – oder, mit „Mit bestehendem Konto verknüpfen“ von einem
+  iPhone-Hauptgerät gekoppelt, Zweitgerät (siehe unten). Das Hauptgerät signiert eine eigene Geräteliste (Version 1 beim
   ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`, Umschlag `devices`) und nennt
   im Hello `FEATURE_DEVICE_LISTS`, `FEATURE_MULTI_DEVICE` und `FEATURE_DEVICE_SYNC`: Kontakte mit mehreren Geräten bekommen
   jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
@@ -107,10 +108,24 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   benennt sie um (nur lokal) und entfernt sie (neue signierte Liste mit Widerruf). Nicht genannt: `FEATURE_DEVICE_CALLS`,
   `FEATURE_DEVICE_GROUPS`. Wie eine ältere App-Version überliest iOS im Abgleich: Status aus einem Netz (`own-net-story`),
   Pseudonyme, Communitys und Feeds, Live-Standort eines anderen Geräts, den Standard-Timer neuer Chats, die Einstellungen
-  zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete. Offen:
-  eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss – die Übertragung darunter, `Devices/Pairing/`, nutzt schon der
-  Konto-Umzug; bis dahin kommt kein Zweitgerät in die Liste), ein
-  Zweitgerät sein (eigener Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts und „Mit anderem Konto verknüpfen“.
+  zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete.
+- **Eigene Geräte koppeln** (`Devices/Pairing/`): nur zwischen iOS-Geräten. Die Kopplungsdatei ist eine iOS-Datenbank – ein
+  iPhone-Hauptgerät lehnt ein Android-Gerät nach INFO ab, und die Kopplungsdatei eines Android-Hauptgeräts (Room) nimmt iOS
+  nicht an. Verbunden wird über die WLAN-Adressen im Code (nur lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node;
+  über den Node kommen nur Texte und Vorschaubilder. Nicht umgesetzt: Nachladen von Fotos und Sprachnachrichten in voller Größe
+  (`FETCH`, MediaServe, UnavailableMedia – iOS fragt nicht an und beantwortet keine Anfrage), das Vorab-Versiegeln an das
+  koppelnde Gerät (was zwischen Schnappschuss und neuer Liste geschieht, holt der Lückenfüller nach) und Fortsetzen am neuen
+  Gerät nach einem Neustart der App (der Geräteschlüssel liegt bis zum Abschluss nur im Speicher – danach gibt es einen neuen
+  Code; das Hauptgerät behält seine Datei 48 h). Am neuen Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück;
+  sie kommen beim Zweitgerät an.
+- **Als Zweitgerät** (eigener Geräteschlüssel `device`, Konto `account` im Schlüsselbund): schreibt Kontakten mit
+  Mehrgeräte-Version direkt (`mdd`, Liste bis zur Bestätigung, Push-Adresse), älteren über das Hauptgerät (`own` mit `relay`),
+  empfängt `md` und die Brücke des Hauptgeräts, gleicht mit eigenen Geräten ab, Beitrittsanfragen entscheidet nur das
+  Hauptgerät. „Abmelden“ schickt `devices-leave` ans Hauptgerät und löscht dann alle Kontodaten (wie nach einem Umzug); steht
+  es nicht mehr in der Liste, fragt es nach und löscht ebenso. Nicht angepasst und nicht geprüft: Gruppen gründen und verwalten,
+  Feed-Beiträge und Anrufe signieren bzw. laufen mit dem Geräteschlüssel; kein Backup (nur das Hauptgerät), keine
+  Sammel-Ablage, anonyme Gruppen bleiben auf dem Hauptgerät; „Wartet auf dein Hauptgerät“ zeigt iOS nicht. Offen: Übergabe des
+  Hauptgeräts, ersetztes Hauptgerät, „Mit anderem Konto verknüpfen“.
 - **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
   nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
   Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
@@ -292,6 +307,15 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   Hauptgerät-Kern mit einem Tablet als zweitem Schlüssel seiner Liste: Abgleich in beide Richtungen, eigene Status, Brücke,
   Weiterreichen mit Rückmeldung, Absage einer Beitrittsanfrage, eine Runde des Lückenfüllers (Regeln und Speicher, ohne den
   Weg der Frames über eine Verbindung). Nicht gegen die echte App geprüft; die Geräteseite ist nur gebaut.
+- **Koppeln und Zweitgerät** (`PairCodeTests`, `PairVectorTests`, `PairingSessionTests`, `PairingArchiveTests`,
+  `PairFlowTests`, `SecondaryRoutingTests`; UI `PairUITests`): Vektoren aus `IosPairVectorsTest.kt` (`Vectors/kotlin-pair.json`:
+  Codes und wie sie gelesen werden, mac, Nachweis, Nachrichten, PairContent, Manifest) Byte für Byte, `PairCodeTest` und
+  `PairingSessionTest` der App portiert (Erfolg, Ablehnen auf beiden Seiten, Obergrenze, Widerruf, falsches Geheimnis, Lücken,
+  manipulierte Liste, Auswahl, nur Mesh-Node, Fortsetzen, Abbrechen, Unterbrechen); Bereinigen und Vorschaubilder der
+  Kopplungsdatei; ein ganzer Ablauf zweier iOS-Kerne über einen Speicher-Strom (Code, Rückfragen, Datei, neue Liste, Übernehmen
+  als Zweitgerät, danach: Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt
+  beiden, Lückenfüller holt Späteres nach, Abmelden); Android-Gerät wird abgelehnt. UI: Einstieg „Mit bestehendem Konto
+  verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle).
 - **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
@@ -352,6 +376,14 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   entscheidet iOS jede Beitrittsanfrage sofort (kein Warten wie bei einer verspäteten Anfrage auf einem Zweitgerät der App).
   Die Bestätigung „zugestellt“ eigener Nachrichten geht gesammelt nach 3 s an die anderen Geräte (`own-receipts`), wie in
   der App.
+- Koppeln: Die Kopplungsdatei iOS → iOS hat ein eigenes Format im Container der App (an den Geräteschlüssel verschlüsselt,
+  `manifest.json` mit `mode` „pair“ und `platform` „ios“, `ios/pair.json` mit Gerätenamen und Zeitpunkt des Schnappschusses,
+  `ios/meshup.sqlite`), bereinigt wie `CLEANUP` der App, auf das iOS-Schema übertragen; mit „Vorschaubildern“ werden die Fotos in
+  der Datenbank verkleinert (480 px, JPEG 70) und Sprachnachrichten fallen weg. Einstellungen: `devices.pairedSince`
+  (Gerät → Zeitpunkt des Schnappschusses, wie `pairedSince` der App), `devices.pairNotice` (einmal „Gerät verknüpft“);
+  Schlüsselbund: `device`, `account`, bis zum Übernehmen `pair-device`; Ablage `pairing/` neben der Datenbank (Hauptgerät,
+  höchstens 48 h), `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Migration, keine
+  Info.plist-Schlüssel. Abmelden wartet höchstens 2 s darauf, dass `devices-leave` hinausgeht, und löscht in jedem Fall.
 - Broadcast-Listen: Foto und Anhänge einer Rundnachricht (Ton, Vorschaubild, Einmal-Medium) speichert iOS nur einmal beim
   Original, die Kopien finden sie über `bc_id` – auch nachdem die Liste gelöscht ist; die Bytes gehen erst mit der letzten
   Kopie. Eine Datei hat für alle Empfänger ein Manifest und einen Schlüssel (die App legt sie ebenfalls nur einmal ab). „Einmal
