@@ -100,7 +100,7 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   empfangen, iOS kann beides nicht), Profil, eigene Status samt Ansehen und Likes, Anrufliste, Konto-Einstellungen, eigene
   Chatlisten, Sticker, Broadcast-Listen und Gruppenstände mit Uhren. Anderswo Gelesenes verschwindet auch aus den
   Mitteilungen. Der Lückenfüller (Frame `GAP`, nur eigene Geräte) holt Verpasstes nach: Text 90 Tage, Medien 30 Tage, je
-  Runde begrenzt, höchstens alle 6 Stunden, die erste Runde gleich nach dem Hinzufügen, von Hand mit „Abgleich jetzt“ auf der
+  Runde begrenzt, höchstens alle 6 Stunden, die erste, sobald sich ein neu gekoppeltes Gerät verbindet, von Hand mit „Abgleich jetzt“ auf der
   Geräteseite; Medien nur bis knapp 780 KiB je Stück (größere bleiben weg). Was Kontakte nur dem Hauptgerät schicken (ältere
   Versionen, veraltete Liste), reicht es als `bridged` weiter; was ein Zweitgerät an ältere Kontakte schreibt, versiegelt es
   als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet das iPhone sofort, eine Absage gilt
