@@ -234,8 +234,9 @@ final class SecondaryRoutingTests: XCTestCase {
     // ---------------------------------------------------------------- Abmelden
 
     func testSignOffRemovesTheDeviceOnThePrimary() async throws {
-        let ok = await tablet.core.signOffSecondary()
-        XCTAssertTrue(ok)
+        // Ohne Verbindung keine Zustellquittung: „nicht erreichbar“ (die App zeigt den Hinweis und löscht trotzdem).
+        let ok = await tablet.core.signOffSecondary(timeoutMs: 300)
+        XCTAssertFalse(ok)
         try await settle()
         // Die neue Liste verteilt das Hauptgerät im Hintergrund.
         try await Task.sleep(nanoseconds: 300_000_000)

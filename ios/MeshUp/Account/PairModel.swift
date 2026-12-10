@@ -183,13 +183,13 @@ final class PairModel {
 
     // ---------------------------------------------------------------- Zweitgerät: abmelden, entfernt
 
-    /// „Abmelden“: dem Hauptgerät Bescheid geben, dann alle Kontodaten dieses Geräts löschen. false = das Hauptgerät war nicht
-    /// erreichbar (gelöscht wird trotzdem).
+    /// „Abmelden“: dem Hauptgerät Bescheid geben (bis zu 12 s auf die Zustellquittung warten), dann alle Kontodaten dieses
+    /// Geräts löschen. false = das Hauptgerät war nicht erreichbar – dann löscht erst [reset] nach dem Hinweis (wie die App).
     func leave() async -> Bool {
         guard isSecondary, let m = AppModel.shared.messenger else { return false }
         leaving = true
         let ok = await m.signOffSecondary()
-        await reset()
+        if ok { await reset() }
         return ok
     }
 

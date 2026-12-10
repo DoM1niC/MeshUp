@@ -95,20 +95,25 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Abmelden, entfernt
 
-    /// Zweitgerät meldet sich ab (Verknüpfte Geräte → „Abmelden“): DeviceLeave ans Hauptgerät. Antwortet es nicht, entfernt man
-    /// das Gerät dort von Hand. Danach setzt die App dieses Gerät zurück (AccountReset). false = kein Zweitgerät.
-    public func signOffSecondary() async -> Bool {
+    /// So lange wartet „Abmelden“ auf die Zustellquittung des Hauptgeräts (LEAVE_TIMEOUT_MS der App).
+    public static let leaveTimeoutMs: Int64 = 12_000
+
+    /// Zweitgerät meldet sich ab (Verknüpfte Geräte → „Abmelden“, PairingManager.leave der App): DeviceLeave ans Hauptgerät,
+    /// über jeden Weg. true = es hat ihn bekommen (Zustellquittung binnen [leaveTimeoutMs]); false = nicht erreichbar bzw. kein
+    /// Zweitgerät – dann entfernt man das Gerät dort von Hand. Danach setzt die App dieses Gerät in jedem Fall zurück (AccountReset).
+    public func signOffSecondary(timeoutMs: Int64 = Messenger.leaveTimeoutMs) async -> Bool {
         guard !isPrimary, let primary = primaryDevice() else { return false }
         guard let bytes = try? Payload.device(.deviceLeave(at: Store.now())).encode(),
               let id = try? sealToOwnDevice(bytes, device: primary) else { return false }
         await engine.announce([id])
         await refreshWanted()
-        // Kurz Zeit geben, damit es bei einer offenen Verbindung noch hinausgeht – danach verschwindet alles.
-        for _ in 0..<20 {
-            if store.envelope(id).map({ $0.transmitted }) == true { break }
+        // Zugestellt = die Quittung hat den Umschlag gelöscht (MeshEngine.handleDone).
+        let deadline = Store.now() + timeoutMs
+        while Store.now() < deadline {
+            if store.envelope(id) == nil { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        return true
+        return store.envelope(id) == nil
     }
 
     /// Dieses Zweitgerät steht nicht mehr in der Liste des Kontos (entfernt bzw. widerrufen): die App setzt es zurück.

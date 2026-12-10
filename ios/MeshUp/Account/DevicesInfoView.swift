@@ -15,6 +15,7 @@ struct DevicesInfoView: View {
     @State private var removing: Messenger.OwnDevice?
     @State private var notice: String?
     @State private var leaveAsked = false
+    @State private var leaveUnconfirmed = false
     @State private var pair = PairModel.shared
 
     var body: some View {
@@ -118,11 +119,17 @@ struct DevicesInfoView: View {
         }
         .confirmationDialog("Dieses Gerät abmelden?", isPresented: $leaveAsked, titleVisibility: .visible) {
             Button("Abmelden", role: .destructive) {
-                Task { _ = await pair.leave() }
+                Task { leaveUnconfirmed = !(await pair.leave()) }
             }
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text("Chats, Kontakte und Einstellungen werden von diesem Gerät gelöscht, danach beginnt die Einrichtung neu. Auf deinen anderen Geräten bleibt alles erhalten.")
+        }
+        .alert("Verknüpfte Geräte", isPresented: $leaveUnconfirmed) {
+            // Gelöscht wird trotzdem – am Hauptgerät lässt sich das Gerät auch von Hand entfernen.
+            Button("OK") { Task { await pair.reset() } }
+        } message: {
+            Text("Das Hauptgerät war nicht erreichbar. Entferne dieses Gerät dort unter Verknüpfte Geräte.")
         }
         .alert("Verknüpfte Geräte", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) { notice = nil }
