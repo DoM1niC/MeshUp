@@ -26,9 +26,9 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Videos, Alben, Sprachnachrichten, Dateien/P2P, Musik, Sticker | offen | – |
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild und -banner (mit Zuschneiden), Haken je Mitglied, Nachrichten vor dem Stand, Mitglied antippen (Gruppeninfo, Name über der Blase, Erwähnung): Kontakt-Info bzw. „Kontaktanfrage senden“ mit der Gruppe als Herkunft, Mitgliedersuche ab 15 Mitgliedern (ohne Akzente) | fertig (ohne Gruppenanrufe) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Sammel-Ablage (`FEATURE_SHARED_CONTENT`): was an mehrere geht (Gruppen- und Ankündigungsnachrichten, Steuerinhalte in Gruppen, Gruppen- und Community-Stände), liegt einmal als Blob am Node, je Empfänger ein kleiner Verweis (`mbox-fan`); Empfang mit Blob, Zustellweg und Quittung für den ersetzten Umschlag | fertig (ohne Feed und Status; nur im Speicher) | Vektoren der App und des Nodes, Regeltests der App, mehrere Kerne, Ende-zu-Ende gegen Node und JS |
-| Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
+| Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“; alle Medien des Einzelchats (Fotos und Videos als Album, Dokumente, Sprachnachrichten, Standort, Kontakt, Termin, Videonotiz, „Einmal ansehen“ – ohne Live-Standort und Umfragen, wie die App), Medien nur einmal gespeichert, Empfängersuche, Megafon an der Kopie im Einzelchat | fertig (nur auf diesem Gerät, wie die App) | Kerntests (drei Kerne), Simulator (Empfängersuche) |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig (ohne Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
-| Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
+| Feed: Beiträge mit Fotos (auf Wunsch in voller Qualität als Datei), Videos und GIFs, Umfragen samt „Stimmen ansehen“, Linkvorschau mit Bild und Beschreibung, geplante Beiträge, Entwurf, Erwähnungen (Vorschläge nach „@“ in Beitrag und Kommentar, antippbar, bleiben beim Bearbeiten), Folgen samt Anfragen, Feed-Einstellungen (wer folgen darf, Kontakten automatisch folgen, wie lange Beiträge anderer bleiben, Medien, Benachrichtigungen je Art), Reaktionen mit Zahl je Emoji, Kommentare und Antworten, Teilen im Feed, „In Chat teilen“ (Karte im Chat öffnet den Beitrag), „Im Feed posten“ aus dem Chat, Feed im Kontaktprofil, Blockieren aus dem Beitrag, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1), Feed in „Speicher verwalten“ | fertig (ohne Video zuschneiden, geplante Beiträge bearbeiten, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`FeedUITests`: Beitrag, Entwurf, Teilen, Einstellungen, Speicher) |
 | Benachrichtigungen mit Direktantwort, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse im Kern |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
@@ -234,11 +234,14 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
   `FeedExtrasTest`, `FeedAuthTest` und `TalliesTest` portiert; mehrere Kerne ohne Netz: Rundnachricht mit Kopien und Status,
-  Folgen mit Anfrage, Beitrag, Like, Kommentar, Umfrage; Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen,
+  Folgen mit Anfrage, Beitrag, Like, Kommentar, Umfrage, alle Medien an eine Liste (nur einmal gespeichert, `BroadcastMediaTests`),
+  Erwähnungen (Fälle aus `mention_cases.json`, `MentionEditingTests`), Einstellungen, Entwurf, Stimmen, Blockieren, geteilte
+  Karten und Speicher (`FeedExtrasTests`); Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen,
   Beitritt mit Nachweis, über den Link, Verlassen als letzter Admin, Auflösen; Reaktionen und Stimmen in einer
   Ankündigungsgruppe (nur an die Admins, Zählstand an die Mitglieder, eigene nicht doppelt, Admins mit Namen, Endstand, anonymes
   Mitglied wie bisher). `CommunityUITests` legt im Simulator eine Community mit Gruppe an, zeigt den Link, öffnet die
-  Ankündigungen und löst sie auf.
+  Ankündigungen und löst sie auf; `FeedUITests` sucht Empfänger einer Broadcast-Liste, postet mit Entwurf, öffnet „In Chat
+  teilen“, kommentiert, stellt den Feed ein und zeigt ihn in „Speicher verwalten“.
 - **Sammel-Ablage** (`FanOutTests`, `FanMessengerTests`, `FanInteropTests`): `Vectors/kotlin-shared.json` aus
   `IosSharedVectorsTest.kt` (Payload.Shared, Blob und Verweis, Hinweise mit `shared`) und der Blob-ID-Vektor des Nodes byte-genau,
   die Regeln aus `SharedContentTest` und `FanOutTest` portiert (FanStore, FanPlan, Ergebnisse, Fingerabdruck); mehrere Kerne
@@ -276,8 +279,20 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   deshalb nur Umschläge an Pseudonyme an. In anonymen Gruppen legt iOS – strenger als die App – keine Kontakte für die
   anderen Mitglieder an; Pseudonym-Chats erscheinen nicht in Widgets, Kurzbefehlen und beim Teilen eines Status.
 - Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
-  `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute, Likes, Stimmen), `community-1` (`cm_communities`,
+  `broadcast-2` (Indizes für Medien der Kopien), `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute,
+  Likes, Stimmen), `feed-2` (Video- und Fotodateien), `feed-3` (geplante Beiträge), `community-1` (`cm_communities`,
   `cm_admins`, `cm_groups`, `cm_invites`).
+- Broadcast-Listen: Foto und Anhänge einer Rundnachricht (Ton, Vorschaubild, Einmal-Medium) speichert iOS nur einmal beim
+  Original, die Kopien finden sie über `bc_id` – auch nachdem die Liste gelöscht ist; die Bytes gehen erst mit der letzten
+  Kopie. Eine Datei hat für alle Empfänger ein Manifest und einen Schlüssel (die App legt sie ebenfalls nur einmal ab). „Einmal
+  ansehen“ gilt am Original als geöffnet, wenn alle Kopien geöffnet sind. Umfragen, Live-Standort und die Bitte darum gehen
+  wie in der App nicht an Listen.
+- Feed: Der Entwurf des Composers ist nur Text (wie `feed-draft` der App, ohne Erwähnungen und Medien). Erwähnen lassen sich nur
+  Follower – andere fielen beim Posten weg. „Im Feed posten“ steht im Menü einer einzelnen Nachricht (ein Album zählt mit bis
+  zu vier Fotos als eine) statt in der Mehrfachauswahl der App; ein Video nur, wenn es ganz geladen ist. „In Chat teilen“ geht
+  wie in der App nicht in gesperrte, archivierte, verlassene und Pseudonym-Chats und nicht an Broadcast-Listen, dazu nicht in
+  Netz-Chats (dort gibt es keine Karte); die Karte trägt das erste Foto, sonst das Vorschaubild des Videos bzw. das Linkbild. Blockieren aus einem Beitrag legt einen Verfasser,
+  der kein Kontakt ist, als blockierten Kontakt an.
 - Communitys: Reaktionen und Stimmen in Ankündigungsgruppen wie die App (`Community/Tallies.swift`). Die Platzhalter des
   Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
   Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
