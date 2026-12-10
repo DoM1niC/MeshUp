@@ -69,8 +69,10 @@ final class CallUITests: XCTestCase {
         let high = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Hoch")).firstMatch
         XCTAssertTrue(high.waitForExistence(timeout: 5))
         high.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Hoch – auch in Gruppen")).firstMatch
-            .waitForExistence(timeout: 5))
+        // Der Hinweis steht im Fuß des Abschnitts – je nach Höhe des Bildschirms erst nach dem Rollen in der Liste.
+        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Hoch – auch in Gruppen")).firstMatch
+        for _ in 0..<4 where !footer.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(footer.waitForExistence(timeout: 5))
         screenshot("videoqualitaet")
 
         app.buttons["settings.sos"].tap()
@@ -82,8 +84,9 @@ final class CallUITests: XCTestCase {
         // Zum Home-Bildschirm, App-Symbol lange drücken, „Notruf“ wählen.
         XCUIDevice.shared.press(.home)
         let icon = springboard.icons["MeshUp"].firstMatch
-        for _ in 0..<3 where !icon.isHittable { springboard.swipeLeft() }
         XCTAssertTrue(icon.waitForExistence(timeout: 5))
+        // Liegt das Symbol auf einer anderen Seite, fragt isHittable ins Leere (Fehler statt false): am Rahmen blättern.
+        for _ in 0..<4 where !springboard.frame.contains(icon.frame) { springboard.swipeLeft() }
         icon.press(forDuration: 1.5)
         let action = springboard.buttons["eu.threedns.meshup.ios.sos"]
         XCTAssertTrue(action.waitForExistence(timeout: 5))

@@ -145,6 +145,7 @@ extension Messenger {
         if !p.mentions.isEmpty { store.setGroupMessageInfo(chat: chat, id: p.id, sender: nil, mentions: p.mentions) }
         let recipients = store.groupMembers(chat).map(\.key).filter { $0 != me }
         guard !recipients.isEmpty else {
+            if let selfKey = g.selfKey { pseudonymMirror(selfKey, chat: chat, .message(p)) }
             store.raiseStatus(chat: chat, ids: [p.id], to: .sent)
             emit(.changed(chat: chat))
             return
@@ -157,6 +158,8 @@ extension Messenger {
             if !g.anonymous { ids += (try? await profileIfNeeded(r)) ?? [] }
             ids.append(try seal(.message(p), to: r, messageId: Messenger.groupEnvelopeTag(chat: chat, messageId: p.id), from: keys, fan: fan))
         }
+        // Anonyme Gruppe: an die anderen eigenen Geräte mit dem Pseudonym (Groups/Messenger+PseudonymFanout.swift).
+        if let selfKey = g.selfKey { pseudonymMirror(selfKey, chat: chat, .message(p)) }
         await engine.announce(ids)
         await refreshWanted()
     }
@@ -194,6 +197,8 @@ extension Messenger {
     func sealToGroup(_ payload: Payload, groupId: String, only: [String]? = nil, messageId: String? = nil) -> [String] {
         guard let g = store.group(groupId), let keys = senderKeys(of: g) else { return [] }
         let me = selfKey(of: g)
+        // Anonyme Gruppe: an die anderen eigenen Geräte mit dem Pseudonym (nur, was sie übernehmen – PseudonymRules.mirrorable).
+        if let selfKey = g.selfKey { pseudonymMirror(selfKey, chat: groupId, payload) }
         let recipients = only ?? store.groupMembers(groupId).map(\.key)
         var seen = Set<String>()
         let targets = recipients.filter { $0 != me && $0 != myKey && seen.insert($0).inserted }
@@ -298,9 +303,21 @@ extension Messenger {
         // Niemand zu benachrichtigen (Gruppe nur mit sich selbst): nicht signieren – das geschieht, sobald jemand dazukommt.
         guard members.contains(where: { $0.key != me }) || extraRecipients.contains(where: { $0 != me }) else { return }
         let base = signGroupState(g, groupUpdateOf(g, members: members, bans: store.groupBans(id)))
-        syncOwnGroup(id, base, invite: g.inviteSecret) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncLists.swift)
         let inviteKeys = Set(members.filter { $0.admin || $0.moderator }.map(\.key))
         let images = store.groupImages(id)
+        if let selfKey = g.selfKey {
+            // Anonyme Gruppe: nie im Abgleich des Kontos, sondern an die anderen eigenen Geräte mit dem Pseudonym – wie ein Admin
+            // (mit Einladungsgeheimnis), neue Bilder mit (Groups/Messenger+PseudonymFanout.swift).
+            var own = base
+            if inviteKeys.contains(me), let secret = g.inviteSecret { own.invite = Data(hex: secret) }
+            if imagesChanged {
+                own.avatar = images.avatar
+                own.banner = images.banner
+            }
+            pseudonymMirror(selfKey, chat: id, .group(.update(own)))
+        } else {
+            syncOwnGroup(id, base, invite: g.inviteSecret) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncLists.swift)
+        }
         // Neue Mitglieder einer Gruppe einer Community bekommen deren Stand beigelegt (Community/) – nie unter einem Pseudonym.
         let community = imagesFor.isEmpty || g.anonymous ? nil : communityAttachment(for: id)
         var seen = Set<String>()

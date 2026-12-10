@@ -23,14 +23,17 @@ extension Messenger {
 
     /// Schalter eines Chats (Favorit, gesperrt …) hier geändert.
     func syncChatFlags(_ chat: String, pinned: Bool? = nil, muted: Bool? = nil, favorite: Bool? = nil, locked: Bool? = nil, archived: Bool? = nil) {
-        if BroadcastRules.isListId(chat) { return }
+        // Anonyme Gruppe: nie im Abgleich des Kontos (OwnState.syncChatOf der App).
+        if BroadcastRules.isListId(chat) || isPseudonymChat(chat) { return }
         guard let e = ownEvents.chat(chat, pinned: pinned, muted: muted, favorite: favorite, locked: locked, archived: archived) else { return }
         sendOwnPayload(.device(.ownChat(e)))
     }
 
-    /// Hier gelesen (Messenger.markRead): die anderen Geräte lesen mit, ihre Benachrichtigungen verschwinden.
+    /// Hier gelesen (Messenger.markRead): die anderen Geräte lesen mit, ihre Benachrichtigungen verschwinden. Anonyme Gruppe: nur an
+    /// die Geräte mit dem Pseudonym, nie im Abgleich des Kontos (Groups/Messenger+PseudonymFanout.swift).
     func syncRead(chat: String, ids: [String]) {
         guard !ids.isEmpty else { return }
+        if let p = store.group(chat)?.selfKey { return pseudonymMirror(p, chat: chat, .readReceipt(ids: ids, at: Store.now())) }
         for chunk in stride(from: 0, to: ids.count, by: Messenger.ownMaxReadIds).map({ Array(ids[$0..<min($0 + Messenger.ownMaxReadIds, ids.count)]) }) {
             sendOwnPayload(.readReceipt(ids: chunk, at: Store.now()), chat: chat)
         }
@@ -163,10 +166,10 @@ extension Messenger {
         switch content {
         case .device(.own), .device(.bridged), .device(.deleteMe), .device(.ownReceipt), .device(.ownReceipts), .device(.ownContact), .device(.ownChat),
              .device(.ownSettings), .device(.ownCall), .device(.ownCallDelete), .device(.ownGroup), .device(.ownBroadcast), .device(.ownChatList),
-             .device(.ownStickers):
+             .device(.ownStickers), .device(.pseudonymSync):
             return true
         case .unknown(let type):
-            return type == "own-net-story" || type == "pseudo"
+            return type == "own-net-story"
         default:
             return false
         }

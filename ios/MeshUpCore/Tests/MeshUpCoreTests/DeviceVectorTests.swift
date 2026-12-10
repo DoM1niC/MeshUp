@@ -136,7 +136,7 @@ final class DeviceVectorTests: XCTestCase {
         XCTAssertEqual(hello.devices, 1)
         XCTAssertEqual(hello.features & 3, 3)
         XCTAssertEqual(hello.features & 4, 4, "Abgleich eigener Geräte (wie Android: immer genannt)")
-        XCTAssertEqual(hello.features & 24, 0, "Anrufe und Gruppen mehrerer Geräte noch nicht")
+        XCTAssertEqual(hello.features & 24, 24, "Anrufe auf allen Geräten und Pseudonyme auf allen eigenen Geräten (FEATURE_DEVICE_CALLS, FEATURE_DEVICE_GROUPS)")
         XCTAssertNil(hello.account)
         // Nochmal: bleibt.
         await m.ensureOwnList()

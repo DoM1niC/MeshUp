@@ -389,7 +389,10 @@ extension Messenger {
     // ---------------------------------------------------------------- Senden
 
     /// Abgleich-Inhalt an die anderen eigenen Geräte (OwnPayload mit kodiertem Inhalt).
+    /// Inhalte einer anonymen Gruppe gehen nie in den Abgleich des Kontos – sie verknüpften das Pseudonym mit dem Konto
+    /// (OwnState.syncChatOf der App); dafür gibt es das Weiterreichen über das Pseudonym (Groups/Messenger+PseudonymFanout.swift).
     func sendOwnPayload(_ payload: Payload, chat: String? = nil, ttlMs: Int64 = Envelope.ttlMs) {
+        if let chat, isPseudonymChat(chat) { return }
         guard hasOtherOwnDevices, let inner = try? payload.encode() else { return }
         sendOwn(OwnPayload(chat: chat, inner: inner, push: pushEndpoint), ttlMs: ttlMs)
     }

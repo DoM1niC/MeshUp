@@ -804,7 +804,7 @@ public actor Messenger: MeshEngineDelegate {
         }
         // An ein eigenes Pseudonym: nur, was zu dessen Gruppe gehört (Groups/Pseudonyms.swift) – ohne Mehrgeräte-Hülle.
         if let recipient = arrival.recipient, recipient != myKey {
-            return try await onPseudonymContent(sender, content, recipient: recipient, arrival: arrival)
+            return try await onPseudonymContent(sender, content, recipient: recipient, arrival: arrival, raw: payload)
         }
         // Mehrgeräte-Hülle: der Inhalt steckt darin (verschachtelt nie).
         if case .multiDevice(let listVersion, let inner, let features) = content {

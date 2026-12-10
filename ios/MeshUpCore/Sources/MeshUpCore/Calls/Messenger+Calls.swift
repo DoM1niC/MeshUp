@@ -128,18 +128,24 @@ extension Messenger {
         store.contact(key)?.blocked == true
     }
 
+    /// Push-Adresse zum Wecken von Gerät [key]: beim Konto selbst die des Kontakts, bei Zweitgeräten (auch eigenen) die des
+    /// Geräts (Hinweise aus „mdd“ bzw. dem Abgleich). nil = nicht zu wecken bzw. blockiert.
     func callPushEndpoint(_ key: String) -> String? {
-        guard store.contact(key)?.blocked != true else { return nil }
+        let account = callAccount(key)
+        guard store.contact(account)?.blocked != true else { return nil }
+        if key != account { return store.deviceHint(key)?.push.flatMap { $0.isEmpty ? nil : $0 } }
         return store.peerProfile(key).pushEndpoint
     }
 
     /// Anrufliste und Hinweis im Chat (ChatRepository.logCall). Liefert, was jetzt dasteht (ein Eintrag wird nie schlechter).
+    /// [share] = den anderen eigenen Geräten melden (CallDirectory.shareCall) – nicht, wenn ein anderes eigenes Gerät den Anruf
+    /// geführt hat: Die Dauer kennt nur dieses, es meldet ihn selbst.
     @discardableResult
-    func logCall(_ entry: CallLogEntry) -> CallLogEntry {
+    func logCall(_ entry: CallLogEntry, share: Bool = true) -> CallLogEntry {
         if entry.groupId == nil { ensureContact(entry.peerKey) }
         let logged = store.logCall(entry)
         store.writeCallMessage(logged)
-        syncCall(logged) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
+        if share { syncCall(logged) } // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         emit(.changed(chat: logged.groupId ?? logged.peerKey))
         return logged
     }
@@ -154,9 +160,38 @@ extension Messenger {
         return device
     }
 
-    /// Geräte von [account]: das Konto selbst und seine Zweitgeräte laut Liste.
+    /// Geräte von [account], die Anrufe annehmen können (DeviceLists.callDevicesOf): Handys und Tablets der geprüften Liste, das
+    /// Konto (D0 = A) zuerst; Computer nicht – die nehmen über ihr Handy an. Ohne Liste wie bisher nur das Konto.
     func callDevices(_ account: String) -> [String] {
-        [account] + store.listedDevices(account).map(\.key).filter { $0 != account }
+        let listed = Array(Set(store.listedDevices(account).filter { !$0.desktop }.map(\.key)))
+        if listed.isEmpty { return [account] }
+        return listed.filter { $0 == account } + listed.filter { $0 != account }.sorted()
+    }
+
+    /// Fähigkeiten von Gerät bzw. Konto [key] (Hello, gespeichert; bei Zweitgeräten auch aus ihrer Absender-Hülle).
+    func callFeatures(_ key: String) -> Int {
+        peerFeatures(key) | (store.deviceHint(key)?.features ?? 0)
+    }
+
+    /// Versteht [account] Mehrgeräte-Anrufe (Hello.FEATURE_DEVICE_CALLS)? Laut gespeicherten Fähigkeiten des Kontos oder eines
+    /// seiner Geräte (CallManager.capable).
+    func callCapable(_ account: String) -> Bool {
+        callDevices(account).reduce(callFeatures(account)) { $0 | callFeatures($1) } & CallManager.featureDeviceCalls != 0
+    }
+
+    /// Nennt sich [device] im Hello Zweitgerät eines Kontos, dessen Liste hier noch fehlt (eben erst verbunden)?
+    func callClaimsAccount(_ device: String) -> Bool {
+        devices.hellos[device]?.account != nil && callAccount(device) == device
+    }
+
+    /// Die anderen eigenen Geräte, die Anrufe annehmen (ohne dieses) – mit nur einem Gerät keine.
+    func callOwnDevices() -> [String] {
+        callDevices(myKey).filter { $0 != myDevice }
+    }
+
+    /// Gehört [device] zum eigenen Konto (und ist nicht dieses Gerät)?
+    func callIsOwnDevice(_ device: String) -> Bool {
+        device != myDevice && callAccount(device) == myKey
     }
 
     /// Gruppe für einen Gruppenanruf: anrufbar sind Mitglieder ohne mich und ohne anonyme (callableMembers der App).

@@ -17,6 +17,8 @@ final class DeviceRuntime: @unchecked Sendable {
     var gapSessions = [String: GapSession]()
     var gapScheduled = [String: Task<Void, Never>]()
     var gapCheck: Task<Void, Never>?
+    /// Pseudonyme auf allen eigenen Geräten (Groups/Messenger+PseudonymDevices.swift).
+    let pseudonyms = PseudonymDeviceRuntime()
 }
 
 extension Messenger {
@@ -31,11 +33,12 @@ extension Messenger {
     /// Hello.FEATURE_DEVICE_GROUPS: Gruppenstand mit Uhren, Broadcast-Listen und Pseudonyme auf allen eigenen Geräten.
     static let featureDeviceGroups = 16
 
-    /// Was iOS davon wirklich kann – nur das geht ins Hello und in die Hüllen: Gerätelisten samt Umschlägen je Gerät, die
-    /// Absender-Hülle „mdd“ der Zweitgeräte von Kontakten und als Hauptgerät der Abgleich mit eigenen Geräten samt Brücke und
-    /// Lückenfüller (FEATURE_DEVICE_SYNC). Ohne FEATURE_DEVICE_CALLS, solange Anrufe nicht je Gerät klingeln; ohne
-    /// FEATURE_DEVICE_GROUPS: Pseudonyme (anonyme Gruppen) kennt iOS nicht.
-    static let deviceHelloFeatures = featureDeviceLists | featureMultiDevice | featureDeviceSync
+    /// Was iOS davon kann – das geht ins Hello und in die Hüllen: Gerätelisten samt Umschlägen je Gerät, die Absender-Hülle „mdd“
+    /// der Zweitgeräte von Kontakten, als Hauptgerät der Abgleich mit eigenen Geräten samt Brücke und Lückenfüller
+    /// (FEATURE_DEVICE_SYNC), Anrufe auf allen Geräten eines Kontos (FEATURE_DEVICE_CALLS, Calls/CallManager+Devices.swift) und
+    /// Gruppenstand mit Uhren, Broadcast-Listen und Pseudonyme auf allen eigenen Geräten (FEATURE_DEVICE_GROUPS,
+    /// Groups/Messenger+PseudonymDevices.swift).
+    static let deviceHelloFeatures = featureDeviceLists | featureMultiDevice | featureDeviceSync | featureDeviceCalls | featureDeviceGroups
 
     static let deviceFrameRequest: UInt8 = 0x22
     static let deviceFrameList: UInt8 = 0x23
@@ -217,6 +220,7 @@ extension Messenger {
         let fresh = keys.subtracting(devices.linked)
         devices.linked = keys
         gapPeersChanged(keys)
+        await pseudonymPeersChanged(keys)
         for key in devices.hellos.keys where !keys.contains(key) { devices.hellos[key] = nil }
         for key in fresh {
             guard let hello = devices.hellos[key], hello.features & Messenger.featureDeviceLists != 0 else { continue }
@@ -259,8 +263,11 @@ extension Messenger {
         case Messenger.deviceFramePair, Messenger.deviceFramePairData:
             // Konto-Umzug (Devices/Move/Messenger+Move.swift), sonst Kopplung eigener Geräte (Devices/Pairing).
             await moveFrame(from: key, type: type, body: body)
+        case Messenger.deviceFramePseudonym:
+            // Übergabe eines Pseudonyms von bzw. an ein eigenes Gerät in der Nähe (Groups/Messenger+PseudonymDevices.swift).
+            await pseudonymFrame(from: key, kind: kind, body: body)
         default:
-            // PSEUDONYM: anonyme Gruppen kennt iOS nicht (ohne FEATURE_DEVICE_GROUPS bietet Android keine an).
+            // Unbekannte Gerätframes: überlesen.
             break
         }
     }

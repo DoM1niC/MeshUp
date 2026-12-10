@@ -58,9 +58,10 @@ extension Messenger {
         }
     }
 
-    /// Chat, den der Lückenfüller kennt: Einzelchat (Konto, nie das eigene bzw. ein eigenes Gerät) oder Gruppe.
+    /// Chat, den der Lückenfüller kennt: Einzelchat (Konto, nie das eigene bzw. ein eigenes Gerät) oder Gruppe – keine anonyme
+    /// (OwnGapStore.deliverable der App: sie gleicht sich nur über das Pseudonym ab, Groups/Messenger+PseudonymFanout.swift).
     func gapChat(_ chat: String) -> Bool {
-        if GapItems.isGroup(chat) { return isGroupChat(chat) }
+        if GapItems.isGroup(chat) { return isGroupChat(chat) && !isPseudonymChat(chat) }
         return chat.isMeshKey && chat != myKey && !isOwnDevice(chat)
     }
 
@@ -553,7 +554,7 @@ extension Messenger {
 
     /// Gruppenstand für die eigenen Geräte (mit Einladungsgeheimnis) samt Uhren – unsigniert, nur unter eigenen Geräten.
     private func gapGroupEvent(_ id: String) -> OwnGroup? {
-        guard isGroupChat(id), let g = store.group(id), !g.placeholder else { return nil }
+        guard isGroupChat(id), let g = store.group(id), !g.placeholder, !g.anonymous else { return nil }
         var u = groupUpdateOf(g, members: store.groupMembers(id), bans: store.groupBans(id))
         u.invite = g.inviteSecret.flatMap { Data(hex: $0) }
         let images = store.groupImages(id)

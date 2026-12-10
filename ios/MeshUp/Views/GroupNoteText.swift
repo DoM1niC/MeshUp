@@ -72,6 +72,9 @@ enum GroupNoteText {
             return String(localized: "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe.")
         case .stateConflict:
             return String(localized: "Widersprüchlichen Gruppenstand von \(by) nicht übernommen – laut deinem Stand ist \(by) kein Admin, und der Admin, von dem dein Stand kommt, ist es in seinem nicht. Wer die Gruppe wirklich verwaltet, klärt ihr am besten direkt.")
+        case .pseudonymFromOtherDevice:
+            let name = group.isEmpty ? String(localized: "Anonym") : group
+            return String(localized: "Anonym als „\(name)“ von deinem anderen Gerät übernommen – frühere Nachrichten bleiben dort.")
         }
     }
 

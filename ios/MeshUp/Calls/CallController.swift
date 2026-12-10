@@ -449,7 +449,7 @@ final class CallController: NSObject {
         case .ended, .declined, .busy, .everyoneLeft, .groupOver: .remoteEnded
         case .noAnswer, .missed, .nobodyAnswered: .unanswered
         case .connectionLost, .unreachable, .netFailed, .netUnavailable, .bridgeUnreachable: .failed
-        case .answeredElsewhere, .answeredOnPhone: .answeredElsewhere
+        case .answeredElsewhere, .joinedElsewhere, .answeredOnPhone: .answeredElsewhere
         case .declinedElsewhere, .busyElsewhere, .declinedOnPhone: .declinedElsewhere
         case nil: nil
         }

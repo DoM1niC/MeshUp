@@ -34,6 +34,8 @@ public enum DevicePayload: Equatable, Sendable {
     case ownChatList(OwnChatList)
     /// Eigene Sticker-Sammlung (Payload.OwnStickers, „own-stickers“).
     case ownStickers(OwnStickers)
+    /// Abgleich zwischen den eigenen Geräten mit demselben Pseudonym (Payload.PseudonymSync, „pseudo“; Groups/PseudonymTransfer.swift).
+    case pseudonymSync(PseudonymSync)
 
     var serialName: String {
         switch self {
@@ -54,6 +56,7 @@ public enum DevicePayload: Equatable, Sendable {
         case .ownBroadcast: return "own-broadcast"
         case .ownChatList: return "own-chat-list"
         case .ownStickers: return "own-stickers"
+        case .pseudonymSync: return "pseudo"
         }
     }
 
@@ -149,6 +152,7 @@ public enum DevicePayload: Equatable, Sendable {
         case .ownBroadcast(let b): b.write(&w)
         case .ownChatList(let l): l.write(&w)
         case .ownStickers(let s): s.write(&w)
+        case .pseudonymSync(let s): s.writeFields(&w)
         }
     }
 
@@ -187,6 +191,7 @@ public enum DevicePayload: Equatable, Sendable {
         case "own-broadcast": return .ownBroadcast(try OwnBroadcast(o))
         case "own-chat-list": return .ownChatList(try OwnChatList(o))
         case "own-stickers": return .ownStickers(try OwnStickers(o))
+        case "pseudo": return .pseudonymSync(try PseudonymSync(o))
         default:
             return nil
         }

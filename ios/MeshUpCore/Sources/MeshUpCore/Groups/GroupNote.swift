@@ -27,6 +27,8 @@ public struct GroupNote: Codable, Equatable, Sendable {
         case joinRequested, joinRequestedAnonymous
         case joinRejectedBanned, joinRejectedFull, joinRejectedCommunity, joinRejectedInvalidLink
         case admissionNotConfirmed, stateConflict
+        /// Pseudonym samt Gruppe von einem anderen eigenen Gerät übernommen ([text] = Fantasiename, leer = „Anonym“).
+        case pseudonymFromOtherDevice
     }
 
     public var kind: Kind

@@ -8,8 +8,9 @@ import Foundation
 ///
 /// Abweichung: Die App versiegelt den privaten Schlüssel mit dem Android-Keystore; iOS mit einem aus der eigenen Identität
 /// abgeleiteten Schlüssel ([PseudonymSeal]) – im Klartext steht er nie in der Datenbank, und ein Kontoarchiv (Datenbank samt
-/// Identität) bringt ihn mit zurück. Mehrere eigene Geräte mit demselben Pseudonym (data/PseudonymDevices.kt) gibt es auf iOS
-/// nicht.
+/// Identität) bringt ihn mit zurück. Auf die anderen eigenen Geräte kommt ein Pseudonym nur über eine direkte Verbindung in der
+/// Nähe (Groups/Messenger+PseudonymDevices.swift); danach reichen sie einander weiter, was an P ging bzw. von P kam
+/// (Groups/Messenger+PseudonymFanout.swift).
 enum PseudonymSeal {
     static let label = "MeshUp-pseudonym-seal/1"
     static let nonceSize = 12
@@ -97,6 +98,8 @@ extension Messenger {
         for p in store.pseudonyms() {
             if let keys = pseudonymKeys(p.key) { await engine.addIdentity(keys) }
         }
+        // Zustellschlüssel und Weiterreichen für die anderen eigenen Geräte mit einem Pseudonym.
+        await startPseudonymDevices()
     }
 
     /// Eigener Schlüssel – die Hauptidentität oder ein eigenes Pseudonym (Identities.isMine).
@@ -155,10 +158,20 @@ extension Messenger {
 
     /// Umschlag an das eigene Pseudonym [recipient] (IncomingHandler.dispatch mit pseudonym = true): nur, was zu dessen Gruppe
     /// gehört. Direktnachrichten, Profile, Postfach-Hinweise, Status, Anrufe, Communitys, Feed, Netze und Mehrgeräte-Hüllen
-    /// würden die anonyme Identität mit einer echten verknüpfen – sie fallen still weg (und werden quittiert).
-    func onPseudonymContent(_ sender: String, _ content: Payload, recipient: String, arrival: EnvelopeArrival) async throws {
+    /// würden die anonyme Identität mit einer echten verknüpfen – sie fallen still weg (und werden quittiert). Was zur Gruppe
+    /// gehört, geht danach an die anderen eigenen Geräte mit dem Pseudonym ([raw] = die Bytes, wie sie kamen).
+    func onPseudonymContent(_ sender: String, _ content: Payload, recipient: String, arrival: EnvelopeArrival, raw: Data? = nil) async throws {
+        // An den Zustellschlüssel eines eigenen Pseudonyms: nur der Abgleich zwischen den Geräten mit P.
+        if let p = store.pseudonymOfDelivery(recipient) { return await onPseudonymSync(p, sender: sender, content, arrival: arrival) }
         guard store.pseudonym(recipient) != nil, !isMine(sender) else { return }
         if store.contact(sender)?.blocked == true { return }
+        try await pseudonymDispatch(sender, content, recipient: recipient, arrival: arrival)
+        // An die anderen eigenen Geräte mit diesem Pseudonym (gesammelt, zeitlich entkoppelt).
+        pseudonymForward(recipient, from: sender, content, raw: raw)
+    }
+
+    /// Inhalt von [sender] an das eigene Pseudonym [recipient] verarbeiten (IncomingHandler.dispatch mit pseudonym = true).
+    func pseudonymDispatch(_ sender: String, _ content: Payload, recipient: String, arrival: EnvelopeArrival) async throws {
         switch content {
         case .group(let p):
             try await onGroupPayload(sender, p, arrival: arrival, me: recipient)

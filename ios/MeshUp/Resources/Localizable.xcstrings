@@ -2891,6 +2891,16 @@
         }
       }
     },
+    "Anonym als „%@“ von deinem anderen Gerät übernommen – frühere Nachrichten bleiben dort." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” (anonymous) taken over from your other device – earlier messages stay there."
+          }
+        }
+      }
+    },
     "Anonym beitreten" : {
       "localizations" : {
         "en" : {
@@ -3337,6 +3347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Answered on another device"
+          }
+        }
+      }
+    },
+    "Auf anderem Gerät beigetreten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joined on another device"
           }
         }
       }
@@ -6487,6 +6507,16 @@
         }
       }
     },
+    "Dieser Kontakt nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – ruf ihn von deinem Hauptgerät aus an" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This contact uses an older version of MeshUp and doesn't know your linked devices yet – call them from your main device"
+          }
+        }
+      }
+    },
     "Dieser Link will dein ganzes Konto auf „%@“ umziehen. Mach nur weiter, wenn du den Code gerade selbst vom Bildschirm deines neuen Handys gescannt hast – nie bei einem Link aus einer Nachricht." : {
       "localizations" : {
         "en" : {
@@ -7173,6 +7203,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You're not sharing your live location in any chat."
+          }
+        }
+      }
+    },
+    "Du telefonierst gerade auf einem anderen Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're already on a call on another device"
           }
         }
       }
@@ -10717,6 +10757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Each recipient gets the message individually as a normal direct message – recipients don't see each other, and replies arrive in the individual chat."
+          }
+        }
+      }
+    },
+    "Jemand in dieser Gruppe nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – Gruppenanrufe gehen nur von deinem Hauptgerät aus" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone in this group uses an older version of MeshUp and doesn't know your linked devices yet – start or join group calls from your main device"
           }
         }
       }
