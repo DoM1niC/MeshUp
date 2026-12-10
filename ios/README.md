@@ -48,7 +48,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss, neue Liste); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte, Brücke, eigener Abgleich und Lückenfüller, Abmelden, entfernt → Daten löschen) | teilweise – Koppeln mit Android, Nachladen in voller Größe (`FETCH`), Übergabe des Hauptgeräts offen; Gruppen, Feed und Anrufe am Zweitgerät nicht angepasst | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung), Regeltests und Kopplungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss und nach einem Neustart der App, neue Liste); Android-Hauptgerät → iPhone/iPad (Kopplungsdatei der App, Room, geprüft und übernommen); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte mit „Wartet auf dein Hauptgerät“, Brücke, eigener Abgleich und Lückenfüller, Feed mit Geräteschlüssel signiert, Backup ohne Kontoschlüssel, Sammel-Ablage, Abmelden mit Zustellquittung, entfernt → Daten löschen) | teilweise – ein iPhone-Hauptgerät koppelt kein Android-Gerät; Nachladen in voller Größe (`FETCH`, MediaServe, UnavailableMedia) und Übergabe des Hauptgeräts offen; Gruppen gründen und verwalten, Moderation und Anrufe am Zweitgerät nicht angepasst | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung, Room-Kopplungsdatei, Feed-Gerätesignaturen), Regeltests und Kopplungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät; Android-Hauptgerät nachgebildet über das Kopplungsprotokoll), UI-Test der Einstiege; nicht gegen die echte App gekoppelt |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -89,7 +89,7 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
   Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
 - **Mehrere Geräte:** Ein iPhone ist Hauptgerät seines Kontos – oder, mit „Mit bestehendem Konto verknüpfen“ von einem
-  iPhone-Hauptgerät gekoppelt, Zweitgerät (siehe unten). Das Hauptgerät signiert eine eigene Geräteliste (Version 1 beim
+  iPhone- oder Android-Hauptgerät gekoppelt, Zweitgerät (siehe unten). Das Hauptgerät signiert eine eigene Geräteliste (Version 1 beim
   ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`, Umschlag `devices`) und nennt
   im Hello `FEATURE_DEVICE_LISTS`, `FEATURE_MULTI_DEVICE` und `FEATURE_DEVICE_SYNC`: Kontakte mit mehreren Geräten bekommen
   jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
@@ -109,23 +109,43 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   `FEATURE_DEVICE_GROUPS`. Wie eine ältere App-Version überliest iOS im Abgleich: Status aus einem Netz (`own-net-story`),
   Pseudonyme, Communitys und Feeds, Live-Standort eines anderen Geräts, den Standard-Timer neuer Chats, die Einstellungen
   zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete.
-- **Eigene Geräte koppeln** (`Devices/Pairing/`): nur zwischen iOS-Geräten. Die Kopplungsdatei ist eine iOS-Datenbank – ein
-  iPhone-Hauptgerät lehnt ein Android-Gerät nach INFO ab, und die Kopplungsdatei eines Android-Hauptgeräts (Room) nimmt iOS
-  nicht an. Verbunden wird über die WLAN-Adressen im Code (nur lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node;
-  über den Node kommen nur Texte und Vorschaubilder. Nicht umgesetzt: Nachladen von Fotos und Sprachnachrichten in voller Größe
-  (`FETCH`, MediaServe, UnavailableMedia – iOS fragt nicht an und beantwortet keine Anfrage), das Vorab-Versiegeln an das
-  koppelnde Gerät (was zwischen Schnappschuss und neuer Liste geschieht, holt der Lückenfüller nach) und Fortsetzen am neuen
-  Gerät nach einem Neustart der App (der Geräteschlüssel liegt bis zum Abschluss nur im Speicher – danach gibt es einen neuen
-  Code; das Hauptgerät behält seine Datei 48 h). Am neuen Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück;
-  sie kommen beim Zweitgerät an.
+- **Eigene Geräte koppeln** (`Devices/Pairing/`): iPhone → iPhone/iPad und Android-Hauptgerät → iPhone/iPad. Ein
+  iPhone-Hauptgerät schreibt eine iOS-Datenbank als Kopplungsdatei und lehnt ein Android-Gerät nach INFO ab. Die Kopplungsdatei
+  eines Android-Hauptgeräts (`AndroidPairImport.swift`) prüft iOS wie die App: an den Geräteschlüssel verschlüsselt, dieses
+  Konto, `manifest.json` zuerst, Format und Room-Version höchstens 59 (neuere abgelehnt); es nimmt nur bekannte Einträge
+  (`db/meshup.db`, `account/settings.json`, `files/…` der Ordner Profilbilder, Banner, Sticker, Emoji, Medien, Karten,
+  Sprachnachrichten, Dateien, dazu die Feed-Zustände) – Schlüssel und Fremdes bleiben liegen; dann überträgt es die bereinigte
+  Datenbank auf das iOS-Schema – Profil und die Konto-Einstellungen, die iOS kennt, Kontakte samt
+  Nodes, Postfächern und Gerätelisten, Einzelchats, Gruppen und Broadcast-Listen mit Chat-Schaltern, den Verlauf über den Weg des
+  Lückenfüllers (mit Reaktionen, Umfragen, Häkchen, Erwähnungen, Antworten, Threads, Alben, Dateiangeboten), geltende
+  angepinnte Nachrichten, Anrufliste, eigene Sticker, Chatlisten, Feed (Folgen, Follower, Ausgeblendete, eigene Beiträge mit
+  Kommentaren und Reaktionen, die neuesten der Zeitleiste; Signaturen geprüft) und die logischen Uhren. Was beim Hauptgerät
+  bleibt: Chats aus Netzen (Bridge), Communitys, anonyme Gruppen und Pseudonyme, Status, Geplantes (wie `CLEANUP` der App),
+  Hintergründe der Chats, Standard-Timer, Linkvorschau- und Filter-Einstellungen, Push-Adresse, Feed-Einstellungen und
+  -Entwurf, eigene Emoji, Nachrichten blockierter Kontakte, Anruf- und Systemzeilen der App (jedes Gerät schreibt seine
+  eigenen), die Originale von Rundnachrichten (nur die Kopien samt Liste) und abgelaufene Anpinnungen. Verbunden wird über die
+  WLAN-Adressen im Code (nur lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node; über den Node kommen nur Texte
+  und Vorschaubilder. Was nur als Vorschau bzw. ohne Ton kam, merkt sich das Zweitgerät (`pair_missing`). Nicht umgesetzt:
+  Nachladen von Fotos und Sprachnachrichten in voller Größe (`FETCH`, MediaServe, UnavailableMedia – iOS fragt nicht an und
+  beantwortet keine Anfrage) und das Vorab-Versiegeln an das koppelnde Gerät (was zwischen Schnappschuss und neuer Liste
+  geschieht, holt der Lückenfüller nach). Nach einem Neustart der App setzt das neue Gerät fort: der vorläufige Geräteschlüssel
+  liegt im Schlüsselbund (`pair-device`), der Code bleibt derselbe, schon Übertragenes bleibt (höchstens 48 h, wie die Datei
+  am Hauptgerät). Am neuen Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück; sie kommen beim Zweitgerät an.
 - **Als Zweitgerät** (eigener Geräteschlüssel `device`, Konto `account` im Schlüsselbund): schreibt Kontakten mit
   Mehrgeräte-Version direkt (`mdd`, Liste bis zur Bestätigung, Push-Adresse), älteren über das Hauptgerät (`own` mit `relay`),
   empfängt `md` und die Brücke des Hauptgeräts, gleicht mit eigenen Geräten ab, Beitrittsanfragen entscheidet nur das
-  Hauptgerät. „Abmelden“ schickt `devices-leave` ans Hauptgerät und löscht dann alle Kontodaten (wie nach einem Umzug); steht
-  es nicht mehr in der Liste, fragt es nach und löscht ebenso. Nicht angepasst und nicht geprüft: Gruppen gründen und verwalten,
-  Feed-Beiträge und Anrufe signieren bzw. laufen mit dem Geräteschlüssel; kein Backup (nur das Hauptgerät), keine
-  Sammel-Ablage, anonyme Gruppen bleiben auf dem Hauptgerät; „Wartet auf dein Hauptgerät“ zeigt iOS nicht. Offen: Übergabe des
-  Hauptgeräts, ersetztes Hauptgerät, „Mit anderem Konto verknüpfen“.
+  Hauptgerät. Bis das Hauptgerät einen Umschlag an ältere Kontakte abgeholt hat, zeigt die Nachrichteninfo „Wartet auf dein
+  Hauptgerät“ (danach ✓). Feed-Beiträge und Kommentare signiert es wie die App mit dem Geräteschlüssel samt eigener, vom Konto
+  signierter Liste; Gerätesignaturen anderer prüft iOS gegen deren Liste (ein widerrufenes Gerät gilt nicht). Weiterreichen von
+  Kommentaren, Löschen und Bearbeiten an Follower, die Begrüßung neuer Follower und der gebündelte Stand (Likes, Kommentare,
+  Umfrage) an die Follower bleiben beim Hauptgerät. Backup wie die App: ohne Kontoschlüssel, im Manifest `secondary` mit dem
+  Geräteschlüssel – Wiederherstellen lehnt so ein Backup ab („Backup eines Zweitgeräts“). Was an mehrere geht, legt es in die Sammel-Ablage, der Verweis in derselben Absender-Hülle.
+  „Abmelden“ schickt `devices-leave` ans Hauptgerät und wartet bis zu 12 s auf dessen Quittung; erst dann löscht es alle
+  Kontodaten (wie nach einem Umzug) – kam keine, sagt es, dass das Gerät am Hauptgerät unter „Verknüpfte Geräte“ zu entfernen
+  ist, und löscht nach „OK“. Steht es nicht mehr in der Liste, fragt es nach und löscht ebenso. Nicht angepasst und nicht
+  geprüft: Gruppen gründen und verwalten, Moderation und Gruppenstände signieren (Geräteschlüssel samt Liste) sowie Anrufe mit
+  dem Geräteschlüssel; anonyme Gruppen bleiben auf dem Hauptgerät. Offen: Übergabe des Hauptgeräts, ersetztes Hauptgerät,
+  „Mit anderem Konto verknüpfen“.
 - **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
   nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
   Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
@@ -314,8 +334,18 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   manipulierte Liste, Auswahl, nur Mesh-Node, Fortsetzen, Abbrechen, Unterbrechen); Bereinigen und Vorschaubilder der
   Kopplungsdatei; ein ganzer Ablauf zweier iOS-Kerne über einen Speicher-Strom (Code, Rückfragen, Datei, neue Liste, Übernehmen
   als Zweitgerät, danach: Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt
-  beiden, Lückenfüller holt Späteres nach, Abmelden); Android-Gerät wird abgelehnt. UI: Einstieg „Mit bestehendem Konto
-  verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle).
+  beiden, Lückenfüller holt Späteres nach, Abmelden); ein iPhone-Hauptgerät lehnt ein Android-Gerät ab. Android-Hauptgerät →
+  iPhone (`AndroidPairImportTests`): eine Room-Datenbank aus `IosPairRoomVectorsTest.kt` (`Vectors/kotlin-pair-room.json`,
+  vom Schema der App erzeugt) samt Kopplungsdatei geprüft (fremder Geräteschlüssel bzw. fremdes Konto abgelehnt, nur erlaubte
+  Einträge) und übernommen – die Ablehnung einer zu neuen Room-Version ist nicht eigens getestet; das Kopplungsprotokoll mit
+  einer nachgebildeten Android-Gegenstelle (Hooks wie `PairingPrimary` der App) bis zum Übernehmen mit neuer Liste. Fortsetzen nach Neustart (`PairResumeTests`: derselbe Code, Schlüssel aus dem Schlüsselbund, schon
+  Übertragenes bleibt, nach 48 h verworfen). Zweitgerät (`SecondaryRoutingTests`, `FeedDeviceSignatureTests`,
+  `SecondaryBackupTests`): Feed-Signatur mit Geräteschlüssel gegen `IosFeedDeviceVectorsTest.kt`
+  (`Vectors/kotlin-feed-device.json`) und zwischen Kernen, widerrufenes Gerät abgelehnt; Backup ohne Kontoschlüssel und
+  abgelehntes Wiederherstellen; Sammel-Ablage aus der Absender-Hülle samt Abholung beim Kontakt; „Wartet auf dein
+  Hauptgerät“ bis zur Abholung; Abmelden ohne Quittung meldet „nicht zugestellt“. UI: Einstieg „Mit bestehendem Konto
+  verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle). Nur über Vektoren und nachgebildete
+  Gegenstellen geprüft – nie mit einer echten App gekoppelt.
 - **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
@@ -382,8 +412,14 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   der Datenbank verkleinert (480 px, JPEG 70) und Sprachnachrichten fallen weg. Einstellungen: `devices.pairedSince`
   (Gerät → Zeitpunkt des Schnappschusses, wie `pairedSince` der App), `devices.pairNotice` (einmal „Gerät verknüpft“);
   Schlüsselbund: `device`, `account`, bis zum Übernehmen `pair-device`; Ablage `pairing/` neben der Datenbank (Hauptgerät,
-  höchstens 48 h), `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Migration, keine
-  Info.plist-Schlüssel. Abmelden wartet höchstens 2 s darauf, dass `devices-leave` hinausgeht, und löscht in jedem Fall.
+  höchstens 48 h), `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Info.plist-Schlüssel.
+  Migrationen `account-devices-pair-1` (`pair_missing`: Fotos nur als Vorschau, Sprachnachrichten ohne Ton, dazu welches Gerät
+  sie beim Nachladen nicht hatte) und `account-devices-pair-2` (`own_relay_waits`: was über das Hauptgerät an ältere Kontakte
+  geht, bis es abgeholt ist – in der App `own_relays` mit `origin` null).
+- Kopplungsdatei eines Android-Hauptgeräts: iOS übernimmt die Room-Datenbank bis Version 59 (`DB_VERSION` der App zum Zeitpunkt
+  des Ports); eine neuere lehnt es ab wie die App eine zu neue Datei. Der Verlauf geht über den Lückenfüller-Weg
+  (`gapApply`) – dieselben Regeln wie ein späterer Abgleich, also ohne Nachrichten blockierter Kontakte. `PendingSettings`
+  wird nur gelesen, soweit iOS die Einstellung kennt; der Rest bleibt beim Hauptgerät.
 - Broadcast-Listen: Foto und Anhänge einer Rundnachricht (Ton, Vorschaubild, Einmal-Medium) speichert iOS nur einmal beim
   Original, die Kopien finden sie über `bc_id` – auch nachdem die Liste gelöscht ist; die Bytes gehen erst mit der letzten
   Kopie. Eine Datei hat für alle Empfänger ein Manifest und einen Schlüssel (die App legt sie ebenfalls nur einmal ab). „Einmal
