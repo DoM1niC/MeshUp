@@ -95,6 +95,13 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Abmelden, entfernt
 
+    /// Zweitgerät: die eigene, vom Konto signierte Liste für Feed-Signaturen mit dem Geräteschlüssel (FeedAuth.sign der App);
+    /// am Hauptgerät nil – es signiert mit dem Kontoschlüssel selbst.
+    var feedSignerList: SignedDeviceList? {
+        guard !isPrimary, let list = ownList() else { return nil }
+        return SignedDeviceList(body: list.body, sig: list.sig)
+    }
+
     /// So lange wartet „Abmelden“ auf die Zustellquittung des Hauptgeräts (LEAVE_TIMEOUT_MS der App).
     public static let leaveTimeoutMs: Int64 = 12_000
 

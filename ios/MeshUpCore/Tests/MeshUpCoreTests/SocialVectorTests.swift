@@ -203,7 +203,8 @@ final class SocialVectorTests: XCTestCase {
         var original = try XCTUnwrap(boost.boost)
         original.photos = []
         XCTAssertTrue(FeedAuth.verify(author: annaHex, auth: original.auth, message: FeedAuth.message(of: original)), "vorzeitiges Ende nicht signiert")
-        // Kommentar vom Zweitgerät (signer + Liste): iOS erkennt Gerätesignaturen nicht an.
+        // Kommentar mit fremdem signer, signiert vom Konto: Die Signatur gilt nur für den genannten signer (siehe
+        // FeedDeviceSignatureTests für echte Gerätesignaturen).
         guard case .feed(.post(let comment)) = try Payload.decode(hex(all["feed-post-comment-relayed"]!)) else { return XCTFail("Kommentar") }
         XCTAssertEqual(comment.auth?.sig.hex, f.str("commentSig"))
         XCTAssertFalse(FeedAuth.verify(author: beaHex, auth: comment.auth, message: FeedAuth.message(author: beaHex, of: comment)))
