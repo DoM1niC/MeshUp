@@ -41,7 +41,7 @@ extension Messenger {
         let inner = try payload.encode()
         mirrorChatContent(payload, inner: inner, recipient: recipient, messageId: messageId)
         // Zweitgerät: Absender-Hülle bzw. über das Hauptgerät (Devices/Pairing/Messenger+Secondary.swift).
-        if !isPrimary { return try sealAsSecondary(inner, to: recipient, messageId: messageId, ttlMs: ttlMs) }
+        if !isPrimary { return try sealAsSecondary(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan) }
         var extra = [String]()
         defer {
             if !extra.isEmpty { Task { await self.engine.announce(extra); await self.refreshWanted() } }

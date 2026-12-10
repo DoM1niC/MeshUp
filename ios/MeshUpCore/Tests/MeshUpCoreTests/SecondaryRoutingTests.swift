@@ -231,6 +231,33 @@ final class SecondaryRoutingTests: XCTestCase {
         XCTAssertEqual(pendingCount(tablet), before)
     }
 
+    // ---------------------------------------------------------------- Sammel-Ablage
+
+    /// Wie in der App legt auch ein Zweitgerät Inhalte für mehrere in die Sammel-Ablage: der Blob einmal, der kleine Verweis in
+    /// derselben Absender-Hülle wie der Umschlag. Was über das Hauptgerät geht (ältere Gegenüber), bleibt wie bisher.
+    func testSecondaryUsesSharedContentInItsSenderHull() async throws {
+        let payload = Payload.message(MessagePayload(id: "fan-1", sentAt: Store.now(), text: "an viele"))
+        let id = try await tablet.core.sealRouted(payload, to: anna.account, messageId: "fan-1", ttlMs: Envelope.ttlMs, fan: true)
+        let fans = await tablet.core.mailbox.fans
+        let ref = try XCTUnwrap(fans.ref(id), "Verweis für Annas Gerät gemerkt")
+        guard case .device(.fromDevice(_, let inner, _, _, _, _, _)) = try Payload.decode(ref.payload), case .shared = try Payload.decode(inner) else {
+            return XCTFail("Verweis nicht in der Absender-Hülle")
+        }
+        // Anna holt den kleinen Umschlag samt Blob aus dem Postfach: die Nachricht gilt wie vom Konto, nur einmal.
+        let box = await tablet.core.mailbox
+        let sealed = await box.sealShared(ref, now: Store.now())
+        let small = try XCTUnwrap(sealed)
+        let blob = try XCTUnwrap(fans.content(ref.content)).blob.data
+        // Ohne start(): Die Engine braucht ihren Delegierten, damit Umschläge aus dem „Postfach“ verarbeitet werden.
+        await anna.core.engine.setDelegate(anna.core)
+        let intake = await anna.core.engine.receiveFromMailbox(small, blob: blob)
+        XCTAssertEqual(intake, .accepted)
+        XCTAssertEqual(anna.core.store.message("fan-1", chat: main.account)?.text, "an viele")
+        XCTAssertEqual(anna.core.store.deviceOwner(tablet.key), main.account)
+        let relayed = try await tablet.core.sealRouted(payload, to: bert.account, messageId: "fan-2", ttlMs: Envelope.ttlMs, fan: true)
+        XCTAssertNil(fans.ref(relayed), "über das Hauptgerät ohne Sammel-Ablage")
+    }
+
     // ---------------------------------------------------------------- Abmelden
 
     func testSignOffRemovesTheDeviceOnThePrimary() async throws {

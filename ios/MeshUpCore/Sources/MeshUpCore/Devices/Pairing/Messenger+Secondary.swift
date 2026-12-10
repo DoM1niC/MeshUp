@@ -24,12 +24,12 @@ extension Messenger {
 
     /// Kern von seal auf einem Zweitgerät: über das Hauptgerät bzw. je Gerät in der Absender-Hülle. Liefert die erste Umschlag-ID;
     /// weitere schickt es selbst los. Der Abgleich an die eigenen Geräte ist schon unterwegs (mirrorChatContent).
-    func sealAsSecondary(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64) throws -> String {
+    func sealAsSecondary(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> String {
         if recipient == myKey || isOwnDevice(recipient) {
             return try sealToOwnDevice(inner, device: recipient == myKey ? (primaryDevice() ?? recipient) : recipient, messageId: messageId, ttlMs: ttlMs)
         }
         if needsRelay(recipient), let id = try sealRelay([recipient], inner: inner, tag: messageId, ttlMs: ttlMs) { return id }
-        let ids = try sealFromDevice(inner, to: recipient, messageId: messageId, ttlMs: ttlMs)
+        let ids = try sealFromDevice(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan)
         guard let first = ids.first else { throw ProtocolError("Kein Ziel für \(recipient.prefix(8))") }
         if ids.count > 1 { Task { await self.engine.announce(Array(ids.dropFirst())); await self.refreshWanted() } }
         return first
@@ -37,15 +37,23 @@ extension Messenger {
 
     /// Je Gerät des Empfängers die Absender-Hülle (DeviceEnvelopes.plan mit Sender), dazu die eigene Liste und Push-Adresse, bis
     /// der Empfänger sie bestätigt hat – so ordnet er dieses Gerät dem Konto zu, auch wenn der Umschlag als erster ankommt.
-    func sealFromDevice(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64) throws -> [String] {
+    /// [fan]: derselbe Inhalt geht an mehrere (Gruppe, Stand) – wie in der App auch vom Zweitgerät in die Sammel-Ablage, der
+    /// kleine Verweis in derselben Absender-Hülle (Outbox.sealDirect).
+    func sealFromDevice(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> [String] {
         let targets = deliveryTargets(recipient)
         let list = senderListFor(recipient)
-        let hull = Payload.device(.fromDevice(listVersion: targets.single ? 0 : targets.listVersion, inner: inner, senderVersion: ownListVersion,
-                                              listBody: list?.body, listSig: list?.sig, push: list != nil ? pushEndpoint : nil,
-                                              features: allHelloFeatures))
-        let bytes = try hull.encode()
+        let version = ownListVersion
+        let push = list != nil ? pushEndpoint : nil
+        let features = allHelloFeatures
+        let wrap: (Data) throws -> Data = { content in
+            try Payload.device(.fromDevice(listVersion: targets.single ? 0 : targets.listVersion, inner: content, senderVersion: version,
+                                           listBody: list?.body, listSig: list?.sig, push: push, features: features)).encode()
+        }
+        let bytes = try wrap(inner)
         var ids = [String]()
-        for key in targets.keys { ids.append(try sealRaw(bytes, to: key, messageId: messageId, ttlMs: ttlMs)) }
+        for key in targets.keys {
+            ids.append(try sealRaw(bytes, to: key, messageId: messageId, ttlMs: ttlMs, fan: fan ? FanSeal(inner: inner, wrap: wrap) : nil))
+        }
         if let list, let first = ids.first { store.markDeviceListSent(recipient, version: list.version, envelope: first) }
         return ids
     }
