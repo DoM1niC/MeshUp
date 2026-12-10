@@ -74,7 +74,7 @@ extension Messenger {
     static let moveLinkGrace: TimeInterval = 8
 
     /// Frames PAIR und PAIR_DATA (aus deviceFrame): PROBE beantwortet ein wartendes neues Handy sofort, HERE sammelt die Suche,
-    /// sonst bekommt der laufende Umzug, was zu ihm gehört. Kopplungen eigener Geräte kennt iOS nicht – der Rest fällt weg.
+    /// sonst bekommt der laufende Umzug, was zu ihm gehört – der Rest geht an eine laufende Kopplung (Devices/Pairing).
     func moveFrame(from key: String, type: UInt8, body: Data) async {
         let event: PairEvent
         if type == Messenger.deviceFramePair {
@@ -96,7 +96,7 @@ extension Messenger {
             guard let (offset, bytes) = PairProtocol.parseData(body) else { return }
             event = .data(peer: key, offset: offset, bytes: bytes)
         }
-        moves.route(key, event)
+        if !moves.route(key, event) { pairings.route(event) }
     }
 
     nonisolated func moveLink(_ peer: String) -> PairLink { MoveLink(engine: engine, peer: peer) }

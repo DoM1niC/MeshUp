@@ -82,6 +82,8 @@ public actor Messenger: MeshEngineDelegate {
     var tallyDebounce = TallyDebounce()
     /// Konto umziehen (Devices/Move/Messenger+Move.swift).
     let moves = MoveRuntime()
+    /// Eigene Geräte koppeln (Devices/Pairing/Messenger+Pairing.swift).
+    let pairings = PairRuntime()
     var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
