@@ -5189,6 +5189,16 @@
         }
       }
     },
+    "Das Hauptgerät war nicht erreichbar. Entferne dieses Gerät dort unter Verknüpfte Geräte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The primary device couldn’t be reached. Remove this device there under Linked devices."
+          }
+        }
+      }
+    },
     "Das Passwort geht an deine Bridge, die sich damit bei %@ anmeldet." : {
       "localizations" : {
         "en" : {
@@ -5561,16 +5571,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your request to join was declined. Ask for a new invite link."
-          }
-        }
-      }
-    },
-    "Dein Hauptgerät muss ein iPhone sein. Ein Android-Handy verknüpft nur Android-Geräte." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your main device must be an iPhone. An Android phone only links Android devices."
           }
         }
       }
@@ -6523,6 +6523,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This link wants to move your whole account to “%1$@”. Only continue if you just scanned the code yourself from your new phone’s screen – never for a link from a message."
+          }
+        }
+      }
+    },
+    "Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht – ein Konto lässt sich nur aus einem Backup des Hauptgeräts wiederherstellen. Richte dieses Handy mit „Mit bestehendem Konto verknüpfen“ ein; Chats und Kontakte kommen dann vom Hauptgerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This backup comes from a secondary device and doesn’t contain the account key – an account can only be restored from a backup of the primary device. Set up this phone with “Link to existing account”; chats and contacts then come from the primary device."
           }
         }
       }
@@ -18389,6 +18399,26 @@
         }
       }
     },
+    "Wartet auf dein Hauptgerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your main device"
+          }
+        }
+      }
+    },
+    "Wartet auf dein Hauptgerät – %@ nutzt eine ältere MeshUp-Version. Dein Hauptgerät stellt die Nachricht zu, sobald es online ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your main device – %1$@ uses an older version of MeshUp. Your main device delivers the message as soon as it's online."
+          }
+        }
+      }
+    },
     "Wartet auf den Verfasser …" : {
       "localizations" : {
         "en" : {
@@ -20757,6 +20787,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transfer stopped: %1$@"
+          }
+        }
+      }
+    },
+    "Übertragung von %@ unterbrochen: %@ von %@ sind schon da. Zeig den Code wieder – dein Hauptgerät setzt dort fort." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Übertragung von %1$@ unterbrochen: %2$@ von %3$@ sind schon da. Zeig den Code wieder – dein Hauptgerät setzt dort fort."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer from %1$@ interrupted: %2$@ of %3$@ are already here. Show the code again – your primary device resumes there."
           }
         }
       }

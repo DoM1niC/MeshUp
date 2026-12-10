@@ -403,7 +403,9 @@ public final class PairOutgoing: @unchecked Sendable {
 /// Geräteschlüssel starten (nur im Speicher, ohne Datenbank; er hält alle Umschläge zurück – sie kommen erst beim Zweitgerät
 /// an), den Code als QR zeigen und auf das Hauptgerät warten. Ist die Kopplungsdatei da, geprüft und die neue Liste signiert,
 /// liegt alles bereit ([PairingArchive.finalize]); [finish] bzw. der nächste Start ([applyPending]) richtet das Gerät als
-/// Zweitgerät ein. Reißt die Verbindung ab, wartet es mit demselben Code weiter und setzt fort.
+/// Zweitgerät ein. Reißt die Verbindung ab, wartet es mit demselben Code weiter und setzt fort – auch nach einem Neustart der
+/// App: Solange ein Teilstand höchstens 48 Stunden alt ist (PairProtocol.resumeMaxAgeMs), zeigt es denselben Code mit demselben
+/// vorläufigen Geräteschlüssel (Schlüsselbund „pair-device“), wie die App mit ihrem Teilstand.
 public final class PairIncoming: @unchecked Sendable {
     /// Merker in der übernommenen Datenbank: nach dem Start einmal „Gerät verknüpft“ zeigen.
     public static let noticeSetting = "devices.pairNotice"
@@ -429,7 +431,9 @@ public final class PairIncoming: @unchecked Sendable {
     private let timeouts: PairTimeouts
     private let onChange: @Sendable () -> Void
     private let lock = NSLock()
-    private let device = KeyPair.generate()
+    private let device: KeyPair
+    /// Geheimnis des Codes eines Teilstands (Fortsetzen nach einem Neustart); nil = frisch.
+    private let resumeSecret: Data?
     private let store: PairingStore
     private let question = MoveQuestion<Bool>()
 
@@ -455,6 +459,39 @@ public final class PairIncoming: @unchecked Sendable {
         self.timeouts = timeouts
         self.onChange = onChange
         store = PairingStore(dir: dataDirectory.appendingPathComponent(PairIncoming.workName, isDirectory: true))
+        if let resume = PairIncoming.resumable(store, secrets: secrets) {
+            device = resume.device
+            resumeSecret = resume.secret
+        } else {
+            device = KeyPair.generate()
+            resumeSecret = nil
+        }
+    }
+
+    /// Teilstand, an dem ein Neustart fortsetzen kann: höchstens 48 Stunden alt, mit Geheimnis des Codes und dem passenden
+    /// Geräteschlüssel im Schlüsselbund.
+    static func resumable(_ store: PairingStore, secrets: SecretStore) -> (device: KeyPair, secret: Data)? {
+        guard let meta = store.incoming(), let secret = meta.secret.flatMap({ Data(hex: $0) }), secret.count == PairCode.secretSize,
+              let raw = try? secrets.read(PairingArchive.pendingDeviceName), let device = try? KeyPair.fromPrivate(raw),
+              meta.device == device.publicKey.hex else { return nil }
+        return (device, secret)
+    }
+
+    /// Ein Teilstand zum Fortsetzen liegt bereit (für die Einrichtung: gleich wieder den Code zeigen).
+    public var resuming: Bool { resumeSecret != nil }
+
+    /// Was von einer abgebrochenen Verknüpfung schon da ist (LinkPartial der App): [have] von [size] Byte vom Konto [accountName].
+    public struct Partial: Sendable, Equatable {
+        public let accountName: String
+        public let have: Int64
+        public let size: Int64
+    }
+
+    /// Für die Einrichtung (PairingManager.linkPartial der App): ein Teilstand, an dem der nächste Code fortsetzt.
+    public static func partial(dataDirectory: URL, secrets: SecretStore) -> Partial? {
+        let store = PairingStore(dir: dataDirectory.appendingPathComponent(workName, isDirectory: true))
+        guard resumable(store, secrets: secrets) != nil, let meta = store.incoming() else { return nil }
+        return Partial(accountName: meta.accountName, have: store.have(meta), size: meta.size)
     }
 
     public var state: State? { lock.withLock { current } }
@@ -502,7 +539,7 @@ public final class PairIncoming: @unchecked Sendable {
         await m.start()
         // Bis zum Neustart als Zweitgerät nichts annehmen: Was das Hauptgerät ab der neuen Liste schickt, wartet dort.
         await m.engine.setHolding(true)
-        let code = PairCode(device: device.publicKey, secret: Crypto.randomBytes(PairCode.secretSize), addresses: await m.moveAddresses(),
+        let code = PairCode(device: device.publicKey, secret: resumeSecret ?? Crypto.randomBytes(PairCode.secretSize), addresses: await m.moveAddresses(),
                             name: deviceName.isEmpty ? "iPhone" : deviceName, kind: kind)
         let s = PairingSecondary(code: code, device: device, linkTo: { m.moveLink($0) }, hooks: Hooks(owner: self), appVersion: appVersion,
                                  timeouts: timeouts) { [weak self] st in self?.show { $0.step = st } }
@@ -573,8 +610,11 @@ public final class PairIncoming: @unchecked Sendable {
             applied = (try? PairingArchive.apply(staged: staged, databasePath: databasePath, secrets: secrets)) != nil
         }
         try? fm.removeItem(at: staged)
+        let work = dataDirectory.appendingPathComponent(workName, isDirectory: true)
+        // Ein Teilstand, an dem sich fortsetzen lässt, bleibt samt vorläufigem Geräteschlüssel (höchstens 48 Stunden).
+        if !applied && resumable(PairingStore(dir: work), secrets: secrets) != nil { return false }
         if !applied { try? secrets.delete(PairingArchive.pendingDeviceName) }
-        try? fm.removeItem(at: dataDirectory.appendingPathComponent(workName, isDirectory: true))
+        try? fm.removeItem(at: work)
         return applied
     }
 
@@ -599,14 +639,16 @@ public final class PairIncoming: @unchecked Sendable {
         }
 
         func openSink(account: String, primary: String, accountName: String, offer: PairOffer) throws -> PairSink {
-            guard let owner else { throw PairFailure(PairProtocol.Reason.cancelled) }
-            return try owner.store.openSink(account: account, primary: primary, accountName: accountName, offer: offer)
+            guard let owner, let code = owner.state?.code else { throw PairFailure(PairProtocol.Reason.cancelled) }
+            // Die Datei ist an diesen Schlüssel verschlüsselt: im Schlüsselbund, damit ein Neustart fortsetzen kann.
+            try owner.secrets.write(PairingArchive.pendingDeviceName, owner.device.privateKey)
+            return try owner.store.openSink(account: account, primary: primary, accountName: accountName, offer: offer, code: code)
         }
 
         // Die Datei bleibt bis zur Freigabe: Fehlt danach nur die Liste, setzt ein neuer Versuch am Ende fort.
         func stage(account: String, primary: String) async -> Int? {
             guard let owner else { return PairProtocol.Reason.cancelled }
-            return PairingArchive.stage(file: owner.store.inFile, device: owner.device, account: account, into: owner.stagedDirectory)
+            return await PairingArchive.stage(file: owner.store.inFile, device: owner.device, account: account, into: owner.stagedDirectory)
         }
 
         func finalize(list: VerifiedDeviceList) async -> Int? {

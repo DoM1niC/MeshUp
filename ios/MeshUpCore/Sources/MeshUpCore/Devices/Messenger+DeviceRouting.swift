@@ -41,7 +41,7 @@ extension Messenger {
         let inner = try payload.encode()
         mirrorChatContent(payload, inner: inner, recipient: recipient, messageId: messageId)
         // Zweitgerät: Absender-Hülle bzw. über das Hauptgerät (Devices/Pairing/Messenger+Secondary.swift).
-        if !isPrimary { return try sealAsSecondary(inner, to: recipient, messageId: messageId, ttlMs: ttlMs) }
+        if !isPrimary { return try sealAsSecondary(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan) }
         var extra = [String]()
         defer {
             if !extra.isEmpty { Task { await self.engine.announce(extra); await self.refreshWanted() } }
@@ -82,6 +82,7 @@ extension Messenger {
     /// bzw. eine eigene Nachricht erfahren die anderen eigenen Geräte (own-receipt).
     func deviceEnvelopeDelivered(_ e: StoredEnvelope) {
         store.deviceListEnvelopeDelivered(e.id)
+        relayWaitsPickedUp(e.id)
         if ownRelayDelivered(e.id) { return }
         let account = store.accountOf(e.recipient)
         if let messageId = e.messageId, messageId != receiptTag, account != myKey, !isOwnDevice(e.recipient),

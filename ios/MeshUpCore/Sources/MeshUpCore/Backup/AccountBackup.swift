@@ -48,7 +48,11 @@ public enum AccountBackup {
     public static func write(messenger: Messenger, secrets: SecretStore, recipient: BackupRecipient, includeMedia: Bool, includeVideos: Bool = true,
                              sink: @escaping (Data) throws -> Void, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Int64 {
         let identities = IdentityStore(secrets: secrets)
-        guard let keys = try identities.load() else { throw BackupError(.incomplete, "Keine Identität") }
+        // Zweitgerät (BackupKeys der App): ohne Kontoschlüssel – den hat nur das Hauptgerät –, im Manifest als „secondary“ mit
+        // seinem Geräteschlüssel. Wiederherstellen lässt sich daraus kein Konto (siehe [stage]).
+        let secondary = try identities.loadSecondary()
+        let keys = secondary == nil ? try identities.load() : nil
+        guard let account = secondary?.account ?? keys?.publicKey.hex else { throw BackupError(.incomplete, "Keine Identität") }
         let mailbox = try identities.mailboxSecret()
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -61,17 +65,17 @@ public enum AccountBackup {
         let mediaFiles = includeMedia ? listFiles(filesDir).filter { !skipped.contains(String($0.relative.prefix { $0 != "/" })) } : []
         let dbSize = fileSize(snapshot)
         let total = mediaFiles.reduce(dbSize) { $0 + $1.size }
-        let manifest = BackupManifest(format: format, createdAt: Store.now(), publicKey: keys.publicKey.hex, name: await messenger.profileName,
+        let manifest = BackupManifest(format: format, createdAt: Store.now(), publicKey: account, name: await messenger.profileName,
                                       filesDir: "", media: includeMedia, dbVersion: 0, videos: videos, bytes: total,
                                       appVersion: "ios-" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"),
-                                      secondary: nil, device: nil, mode: nil, platform: "ios")
+                                      secondary: secondary != nil ? true : nil, device: secondary?.device.publicKey.hex, mode: nil, platform: "ios")
         let writer = try BackupWriter(recipient: recipient, sink: sink)
         let zip = ZipWriter { try writer.write($0) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let now = Store.now()
         try zip.add(manifestEntry, data: try encoder.encode(manifest), time: now)
-        try zip.add(keyEntry, data: keys.privateKey, time: now)
+        if let keys { try zip.add(keyEntry, data: keys.privateKey, time: now) }
         try zip.add(pseudonymsEntry, data: Data("[]".utf8), time: now)
         try zip.add(iosMailboxEntry, data: mailbox, time: now)
         var done: Int64 = 0
@@ -168,7 +172,7 @@ public enum AccountBackup {
             case manifestEntry:
                 let m = try JSONDecoder().decode(BackupManifest.self, from: try zip.readAll(limit: 1 << 20))
                 if m.format > format { throw BackupError(.newerVersion) }
-                if m.secondary == true { throw BackupError(.incomplete, "Backup eines Zweitgeräts") }
+                if m.secondary == true { throw BackupError(.incomplete, BackupError.secondaryBackup) }
                 manifest = m
             case keyEntry:
                 key = try zip.readAll(limit: 1024)

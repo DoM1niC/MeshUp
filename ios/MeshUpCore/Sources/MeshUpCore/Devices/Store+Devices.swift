@@ -36,5 +36,19 @@ extension Store {
             // Zeit der letzten Bearbeitung je Nachricht (Zustand im Lückenfüller wie MessageEntity.editedAt der App).
             "CREATE TABLE IF NOT EXISTS own_edits(message_id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
         ]),
+        ("account-devices-pair-1", [
+            // Zweitgerät (Devices/Pairing/Store+PairMissing.swift): Fotos nur als Vorschau bzw. Sprachnachrichten ohne Ton aus der
+            // Kopplungsdatei – „Fotos in voller Größe laden“ holt sie vom Hauptgerät (MediaFetch der App). unavailable_* = das
+            // gefragte Gerät hatte sie nicht (UnavailableMedia der App).
+            "CREATE TABLE IF NOT EXISTS pair_missing(chat TEXT NOT NULL, id TEXT NOT NULL, kind INTEGER NOT NULL, at INTEGER NOT NULL, unavailable_device TEXT, unavailable_since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat, id))",
+            "CREATE INDEX IF NOT EXISTS pair_missing_id ON pair_missing(id)",
+        ]),
+        ("account-devices-pair-2", [
+            // Zweitgerät (Devices/Pairing/Messenger+RelayWait.swift): Umschlag [envelope_id] ans Hauptgerät soll [recipient] (ältere
+            // Version) erreichen – bis das Hauptgerät ihn abgeholt hat, „wartet auf dein Hauptgerät“ (own_relays mit origin = null
+            // in der App). [chat]/[message_id] = die Nachricht dazu.
+            "CREATE TABLE IF NOT EXISTS own_relay_waits(envelope_id TEXT NOT NULL, recipient TEXT NOT NULL, chat TEXT NOT NULL, message_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(envelope_id, recipient))",
+            "CREATE INDEX IF NOT EXISTS own_relay_waits_message ON own_relay_waits(chat, message_id)",
+        ]),
     ]
 }

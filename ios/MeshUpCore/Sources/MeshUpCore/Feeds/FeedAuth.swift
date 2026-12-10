@@ -9,8 +9,8 @@ import Foundation
 ///
 /// Jedes Feld mit Länge davor (Int32, fehlt es: −1), Zeiten als Int64 – beides Big Endian wie DataOutputStream.
 ///
-/// Annahme (Mehrgeräte, wie GroupAuth): iOS signiert immer als Konto; Signaturen eines Zweitgeräts eines Android-Kontos
-/// (`signer` mit Geräteliste) gelten hier nicht als nachgewiesen.
+/// Mehrgeräte (docs/feeds.md#mehrere-geräte): Das Hauptgerät signiert mit dem Kontoschlüssel, ein Zweitgerät mit seinem
+/// Geräteschlüssel – dann mit `signer` und der vom Konto signierten Geräteliste, in der es stehen muss.
 public enum FeedAuth {
     static let label = Data("MeshUp-feed-post/1".utf8)
 
@@ -63,17 +63,26 @@ public enum FeedAuth {
                 file: b.file, reply: nil, quote: nil, poll: b.poll, photos: b.photos)
     }
 
-    /// Signiert [message] für das Konto [author] (Hex) – nur mit dem Kontoschlüssel selbst (sonst nil).
-    public static func sign(author: String, message: Data, keys: KeyPair, random: Data = Crypto.randomBytes(64)) throws -> FeedSignature? {
-        guard keys.publicKey.hex == author.lowercased() else { return nil }
-        return FeedSignature(sig: try XEdDSA.sign(privateKey: keys.privateKey, message: message, random: random))
+    /// Signiert [message] für das Konto [author] (Hex) mit [keys] (FeedAuth.sign der App): mit dem Kontoschlüssel selbst bzw. auf
+    /// einem Zweitgerät mit dem Geräteschlüssel samt eigener, vom Konto signierter Geräteliste [ownList]. nil, wenn ein Zweitgerät
+    /// keine Liste hat.
+    public static func sign(author: String, message: Data, keys: KeyPair, ownList: SignedDeviceList? = nil,
+                            random: Data = Crypto.randomBytes(64)) throws -> FeedSignature? {
+        let isAccount = keys.publicKey.hex == author.lowercased()
+        if !isAccount && ownList == nil { return nil }
+        let sig = try XEdDSA.sign(privateKey: keys.privateKey, message: message, random: random)
+        return isAccount ? FeedSignature(sig: sig) : FeedSignature(sig: sig, signer: keys.publicKey, list: ownList)
     }
 
-    /// Stimmt [auth] für das Konto [author] (Hex) über [message]? Nur Signaturen des Kontos selbst (siehe oben).
-    public static func verify(author: String, auth: FeedSignature?, message: Data) -> Bool {
+    /// Stimmt [auth] für das Konto [author] (Hex) über [message]? Ein Zweitgerät muss in der beigelegten, gültigen Liste des Kontos
+    /// stehen und darf nicht widerrufen sein (FeedAuth.verify der App).
+    public static func verify(author: String, auth: FeedSignature?, message: Data, isRevokedDevice: (String) -> Bool = { _ in false }) -> Bool {
         guard let auth, auth.sig.count == XEdDSA.signatureSize else { return false }
         guard let account = Data(hex: author.lowercased()), account.count == 32 else { return false }
-        if let signer = auth.signer, signer != account { return false }
-        return XEdDSA.verify(publicKey: account, message: message, signature: auth.sig)
+        guard let device = auth.signer, device != account else { return XEdDSA.verify(publicKey: account, message: message, signature: auth.sig) }
+        guard device.count == 32, !isRevokedDevice(device.hex), let list = auth.list,
+              case .success(let checked) = DeviceListRules.check(account: account.hex, body: list.body, sig: list.sig),
+              checked.devices.contains(where: { $0.key == device.hex }), !checked.revoked.contains(device.hex) else { return false }
+        return XEdDSA.verify(publicKey: device, message: message, signature: auth.sig)
     }
 }

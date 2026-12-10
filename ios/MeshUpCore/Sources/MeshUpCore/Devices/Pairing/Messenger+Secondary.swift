@@ -24,12 +24,12 @@ extension Messenger {
 
     /// Kern von seal auf einem Zweitgerät: über das Hauptgerät bzw. je Gerät in der Absender-Hülle. Liefert die erste Umschlag-ID;
     /// weitere schickt es selbst los. Der Abgleich an die eigenen Geräte ist schon unterwegs (mirrorChatContent).
-    func sealAsSecondary(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64) throws -> String {
+    func sealAsSecondary(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> String {
         if recipient == myKey || isOwnDevice(recipient) {
             return try sealToOwnDevice(inner, device: recipient == myKey ? (primaryDevice() ?? recipient) : recipient, messageId: messageId, ttlMs: ttlMs)
         }
         if needsRelay(recipient), let id = try sealRelay([recipient], inner: inner, tag: messageId, ttlMs: ttlMs) { return id }
-        let ids = try sealFromDevice(inner, to: recipient, messageId: messageId, ttlMs: ttlMs)
+        let ids = try sealFromDevice(inner, to: recipient, messageId: messageId, ttlMs: ttlMs, fan: fan)
         guard let first = ids.first else { throw ProtocolError("Kein Ziel für \(recipient.prefix(8))") }
         if ids.count > 1 { Task { await self.engine.announce(Array(ids.dropFirst())); await self.refreshWanted() } }
         return first
@@ -37,15 +37,23 @@ extension Messenger {
 
     /// Je Gerät des Empfängers die Absender-Hülle (DeviceEnvelopes.plan mit Sender), dazu die eigene Liste und Push-Adresse, bis
     /// der Empfänger sie bestätigt hat – so ordnet er dieses Gerät dem Konto zu, auch wenn der Umschlag als erster ankommt.
-    func sealFromDevice(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64) throws -> [String] {
+    /// [fan]: derselbe Inhalt geht an mehrere (Gruppe, Stand) – wie in der App auch vom Zweitgerät in die Sammel-Ablage, der
+    /// kleine Verweis in derselben Absender-Hülle (Outbox.sealDirect).
+    func sealFromDevice(_ inner: Data, to recipient: String, messageId: String?, ttlMs: Int64, fan: Bool = false) throws -> [String] {
         let targets = deliveryTargets(recipient)
         let list = senderListFor(recipient)
-        let hull = Payload.device(.fromDevice(listVersion: targets.single ? 0 : targets.listVersion, inner: inner, senderVersion: ownListVersion,
-                                              listBody: list?.body, listSig: list?.sig, push: list != nil ? pushEndpoint : nil,
-                                              features: allHelloFeatures))
-        let bytes = try hull.encode()
+        let version = ownListVersion
+        let push = list != nil ? pushEndpoint : nil
+        let features = allHelloFeatures
+        let wrap: (Data) throws -> Data = { content in
+            try Payload.device(.fromDevice(listVersion: targets.single ? 0 : targets.listVersion, inner: content, senderVersion: version,
+                                           listBody: list?.body, listSig: list?.sig, push: push, features: features)).encode()
+        }
+        let bytes = try wrap(inner)
         var ids = [String]()
-        for key in targets.keys { ids.append(try sealRaw(bytes, to: key, messageId: messageId, ttlMs: ttlMs)) }
+        for key in targets.keys {
+            ids.append(try sealRaw(bytes, to: key, messageId: messageId, ttlMs: ttlMs, fan: fan ? FanSeal(inner: inner, wrap: wrap) : nil))
+        }
         if let list, let first = ids.first { store.markDeviceListSent(recipient, version: list.version, envelope: first) }
         return ids
     }
@@ -63,7 +71,10 @@ extension Messenger {
         let messageTag = tag == receiptTag ? nil : tag
         let own = OwnPayload(chat: chat, inner: inner, mirror: false, relay: recipients, tag: messageTag,
                              ttl: ttlMs == Envelope.ttlMs ? 0 : ttlMs, push: pushEndpoint)
-        return try sealToOwnDevice(try Payload.device(.own(own)).encode(), device: primary, messageId: nil, ttlMs: ttlMs)
+        let id = try sealToOwnDevice(try Payload.device(.own(own)).encode(), device: primary, messageId: nil, ttlMs: ttlMs)
+        // „Wartet auf dein Hauptgerät“, bis es den Umschlag abgeholt hat (Devices/Pairing/Messenger+RelayWait.swift).
+        noteRelayWait(envelope: id, recipients: recipients, tag: messageTag, ttlMs: ttlMs)
+        return id
     }
 
     /// Hülle eines Zweitgeräts an ein eigenes Gerät: „mdd“ mit der eigenen Listenversion (Outbox.sealToOwnDevice).
@@ -95,20 +106,32 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Abmelden, entfernt
 
-    /// Zweitgerät meldet sich ab (Verknüpfte Geräte → „Abmelden“): DeviceLeave ans Hauptgerät. Antwortet es nicht, entfernt man
-    /// das Gerät dort von Hand. Danach setzt die App dieses Gerät zurück (AccountReset). false = kein Zweitgerät.
-    public func signOffSecondary() async -> Bool {
+    /// Zweitgerät: die eigene, vom Konto signierte Liste für Feed-Signaturen mit dem Geräteschlüssel (FeedAuth.sign der App);
+    /// am Hauptgerät nil – es signiert mit dem Kontoschlüssel selbst.
+    var feedSignerList: SignedDeviceList? {
+        guard !isPrimary, let list = ownList() else { return nil }
+        return SignedDeviceList(body: list.body, sig: list.sig)
+    }
+
+    /// So lange wartet „Abmelden“ auf die Zustellquittung des Hauptgeräts (LEAVE_TIMEOUT_MS der App).
+    public static let leaveTimeoutMs: Int64 = 12_000
+
+    /// Zweitgerät meldet sich ab (Verknüpfte Geräte → „Abmelden“, PairingManager.leave der App): DeviceLeave ans Hauptgerät,
+    /// über jeden Weg. true = es hat ihn bekommen (Zustellquittung binnen [leaveTimeoutMs]); false = nicht erreichbar bzw. kein
+    /// Zweitgerät – dann entfernt man das Gerät dort von Hand. Danach setzt die App dieses Gerät in jedem Fall zurück (AccountReset).
+    public func signOffSecondary(timeoutMs: Int64 = Messenger.leaveTimeoutMs) async -> Bool {
         guard !isPrimary, let primary = primaryDevice() else { return false }
         guard let bytes = try? Payload.device(.deviceLeave(at: Store.now())).encode(),
               let id = try? sealToOwnDevice(bytes, device: primary) else { return false }
         await engine.announce([id])
         await refreshWanted()
-        // Kurz Zeit geben, damit es bei einer offenen Verbindung noch hinausgeht – danach verschwindet alles.
-        for _ in 0..<20 {
-            if store.envelope(id).map({ $0.transmitted }) == true { break }
+        // Zugestellt = die Quittung hat den Umschlag gelöscht (MeshEngine.handleDone).
+        let deadline = Store.now() + timeoutMs
+        while Store.now() < deadline {
+            if store.envelope(id) == nil { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
-        return true
+        return store.envelope(id) == nil
     }
 
     /// Dieses Zweitgerät steht nicht mehr in der Liste des Kontos (entfernt bzw. widerrufen): die App setzt es zurück.

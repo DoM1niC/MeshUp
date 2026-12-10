@@ -44,6 +44,11 @@ final class PairModel {
 
     private var dataDirectory: URL { URL(fileURLWithPath: AppModel.shared.accountStorage.databasePath).deletingLastPathComponent() }
 
+    /// Teilstand einer abgebrochenen Verknüpfung (auch nach einem Neustart): Der nächste Code setzt dort fort.
+    var linkPartial: PairIncoming.Partial? {
+        PairIncoming.partial(dataDirectory: dataDirectory, secrets: AppModel.shared.accountStorage.secrets)
+    }
+
     /// Ein Kern läuft (AppModel.attach): Rolle merken, Ablauf fürs Hauptgerät anlegen, „Gerät verknüpft“ nach dem Übernehmen.
     func attached(_ m: Messenger) async {
         isSecondary = !(await m.isPrimaryDevice)
@@ -183,13 +188,13 @@ final class PairModel {
 
     // ---------------------------------------------------------------- Zweitgerät: abmelden, entfernt
 
-    /// „Abmelden“: dem Hauptgerät Bescheid geben, dann alle Kontodaten dieses Geräts löschen. false = das Hauptgerät war nicht
-    /// erreichbar (gelöscht wird trotzdem).
+    /// „Abmelden“: dem Hauptgerät Bescheid geben (bis zu 12 s auf die Zustellquittung warten), dann alle Kontodaten dieses
+    /// Geräts löschen. false = das Hauptgerät war nicht erreichbar – dann löscht erst [reset] nach dem Hinweis (wie die App).
     func leave() async -> Bool {
         guard isSecondary, let m = AppModel.shared.messenger else { return false }
         leaving = true
         let ok = await m.signOffSecondary()
-        await reset()
+        if ok { await reset() }
         return ok
     }
 

@@ -115,7 +115,7 @@ extension Messenger {
 
     /// Neue eigene Liste signieren, prüfen, speichern und verteilen. nil = nicht Hauptgerät bzw. ungültig.
     @discardableResult
-    func publishOwnList(_ body: DeviceListBody, distribute: Bool = true) -> VerifiedDeviceList? {
+    func publishOwnList(_ body: DeviceListBody, distribute: Bool = true, startGap: Bool = true) -> VerifiedDeviceList? {
         guard isPrimary else { return nil }
         let bytes = body.encode()
         guard let sig = try? DeviceListBody.sign(bytes, accountKeys: identity),
@@ -131,7 +131,7 @@ extension Messenger {
         if distribute { Task { await self.distributeOwnList(list, dropped: dropped) } }
         // Neu gekoppelt und schon verbunden: die erste Runde des Lückenfüllers gleich (GapRules.due: noch keine seit dem Koppeln).
         let added = listed.subtracting(previous).subtracting([myDevice])
-        if !added.isEmpty { Task { for key in added { await self.gapMaybeStart(key) } } }
+        if startGap, !added.isEmpty { Task { for key in added { await self.gapMaybeStart(key) } } }
         for key in dropped { devices.gapSessions[key] = nil }
         emit(.changed(chat: nil))
         return list
@@ -146,7 +146,10 @@ extension Messenger {
         body.issuedAt = now
         body.devices.append(DeviceListBody.Entry(key: key, kind: kind, flags: 0, addedAt: now, proof: proof))
         body.revoked.removeAll { $0 == key }
-        return publishOwnList(body)
+        // Gekoppelt wird über den Übergangs-Kern des neuen Geräts – er beantwortet keinen Lückenfüller. Eine Runde mit ihm bliebe
+        // 60 s offen und hielte die erste des Zweitgeräts auf (bei gleichzeitigen Runden gilt die des kleineren Schlüssels).
+        // Die erste Runde beginnt, sobald sich das Zweitgerät selbst verbindet (wie die App: nur bei einer neuen Verbindung).
+        return publishOwnList(body, startGap: false)
     }
 
     /// Gerät entfernen und dauerhaft sperren (DeviceLists.removeDevice): die neuesten 32 Widerrufe bleiben in der Liste.

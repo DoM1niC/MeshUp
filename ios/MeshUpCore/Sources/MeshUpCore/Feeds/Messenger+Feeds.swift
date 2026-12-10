@@ -72,8 +72,9 @@ extension Messenger {
             } else {
                 feedNotice(.comment, actor: sender, postAuthor: myKey, postId: reply.id, text: stored.text, itemId: stored.id)
             }
-            // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen.
-            if stored.signed { await relayComment(sender, p) }
+            // Weitergereicht wird nur, was der Verfasser signiert hat – sonst könnten es die Follower nicht prüfen. Nur das
+            // Hauptgerät reicht weiter (wie die App) – sonst bekämen Follower es von jedem eigenen Gerät.
+            if stored.signed && isPrimary { await relayComment(sender, p) }
         }
     }
 
@@ -85,9 +86,9 @@ extension Messenger {
         // Signatur: beim Abbild über die Felder des Originals. Was nicht direkt vom Verfasser kommt, gilt nur mit gültiger.
         let valid: Bool
         if let boost {
-            valid = FeedAuth.verify(author: boost.author, auth: boost.auth, message: FeedAuth.message(of: boost))
+            valid = FeedAuth.verify(author: boost.author, auth: boost.auth, message: FeedAuth.message(of: boost), isRevokedDevice: store.isRevokedDevice)
         } else {
-            valid = FeedAuth.verify(author: author, auth: p.auth, message: FeedAuth.message(author: author, of: p))
+            valid = FeedAuth.verify(author: author, auth: p.auth, message: FeedAuth.message(author: author, of: p), isRevokedDevice: store.isRevokedDevice)
         }
         if !valid && (boost != nil || via != nil) {
             log.info("Feed-Beitrag \(String(p.id.prefix(8)), privacy: .public) ohne gültige Signatur verworfen")
@@ -207,6 +208,7 @@ extension Messenger {
         let mine = own.filter { $0.post.reply?.author == myKey }
         guard !mine.isEmpty else { return }
         for replyId in Set(mine.compactMap { $0.post.reply?.id }) { recountFeed(replyId) }
+        guard isPrimary else { return }
         let targets = feedFollowers().filter { $0 != sender }
         await sendFeed(.delete(ids: mine.map(\.id)), to: targets, tag: FeedRules.envelopeTag(mine[0].id))
     }
@@ -221,7 +223,7 @@ extension Messenger {
         var post = row.post
         post.text = e.text
         post.auth = e.auth
-        let valid = FeedAuth.verify(author: author, auth: e.auth, message: FeedAuth.message(author: author, of: post))
+        let valid = FeedAuth.verify(author: author, auth: e.auth, message: FeedAuth.message(author: author, of: post), isRevokedDevice: store.isRevokedDevice)
         // Weitergereicht: nur unter einem Beitrag des Weiterreichenden und nur mit gültiger Signatur.
         if author != sender && (!valid || row.post.reply?.author != sender) { return }
         if !valid { post.auth = nil }
@@ -229,7 +231,7 @@ extension Messenger {
         store.updateFeedPayload(author, e.id, post: post, signed: valid, editedAt: e.at)
         if row.post.reply == nil { feedSharedEdited(author: author, id: e.id, text: text) }
         // Kommentar unter einem meiner Beiträge: an meine Follower weiterreichen.
-        if row.post.reply?.author == myKey && valid {
+        if row.post.reply?.author == myKey && valid && isPrimary {
             var forwarded = e
             forwarded.author = sender
             await sendFeed(.edit(forwarded), to: feedFollowers().filter { $0 != sender }, tag: FeedRules.envelopeTag(e.id))
@@ -262,7 +264,8 @@ extension Messenger {
         guard follow else { return }
         // Kontakte folgen einander von selbst – das ist keine Neuigkeit. Bescheid gibt es nur, wenn ein Fremder folgt.
         if contact?.saved != true { feedNotice(.follow, actor: sender) }
-        await welcome(sender, at: at, approved: false)
+        // Begrüßen (eigene Beiträge nachliefern) nur vom Hauptgerät, wie die App.
+        if isPrimary { await welcome(sender, at: at, approved: false) }
     }
 
     /// Neuem Follower bestätigen und die letzten eigenen Beiträge nachliefern (älteste zuerst).
@@ -509,7 +512,7 @@ extension Messenger {
         post.poll = question
         post.file = file?.offer
         post.photos = photos.map(\.offer)
-        post.auth = try FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity)
+        post.auth = try FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity, ownList: feedSignerList)
         post.mentions = mentioned
         var row = FeedRow(author: myKey, id: id, at: now, receivedAt: now, post: post)
         row.signed = true
@@ -605,7 +608,8 @@ extension Messenger {
         var post = row.post
         post.text = body
         post.mentions = []
-        guard let auth = try? FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity) else { return false }
+        guard let auth = try? FeedAuth.sign(author: myKey, message: FeedAuth.message(author: myKey, of: post), keys: identity, ownList: feedSignerList)
+        else { return false }
         post.auth = auth
         post.mentions = mentioned
         store.updateFeedPayload(myKey, id, post: post, signed: true, editedAt: at)
@@ -704,6 +708,8 @@ extension Messenger {
         let at = FeedRules.nextAt(last: row.statsAt, now: Store.now())
         store.setFeedStats(myKey, id, likes: likes, replies: replies, reactions: reactions, at: at)
         if options > 0 { store.setFeedPollCounts(myKey, id, counts: votes, voters: cast.count) }
+        // Den Stand an die Follower schickt nur das Hauptgerät (wie die App).
+        guard isPrimary else { return }
         // Je mehr Follower, desto länger gesammelt: ein Stand kostet einen Umschlag je Follower.
         let delay = Messenger.feedStatsDelayMs + min(Int64(feedFollowers().count) * Messenger.feedStatsPerFollowerMs, Messenger.feedStatsMaxExtraMs)
         store.scheduleFeedStats(id, dueAt: Store.now() + delay)
