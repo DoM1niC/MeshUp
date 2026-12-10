@@ -41,6 +41,12 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             return (h, content)
         }
         guard let (handler, content) = pending else { return }
+        // Benachrichtigungen aus (Einstellungen → Benachrichtigungen): Verwerfen kann die Erweiterung den Weckruf nicht – er kommt
+        // still und ohne Inhalt, die App räumt ihn beim nächsten Nachsehen weg (MeshUp/Notifications/NotificationContent.swift).
+        guard NotificationContent.prefs.enabled else {
+            NotificationContent.silence(content)
+            return handler(content)
+        }
         guard let first = found.first else { return handler(content) }
         NotificationFetch.fill(content, with: first)
         for more in found.dropFirst() {
@@ -65,7 +71,7 @@ enum NotificationFetch {
         var person: CommunicationNotifications.Sender?
         /// Foto der Nachricht (verkleinerte Kopie, MeshUpCore NotificationImages) – nie bei gesperrten Chats.
         var image: URL?
-        /// Gesperrter Chat (Privacy/ChatLock.swift): ohne Absender, Inhalt und Direktantwort.
+        /// Gesperrter Chat (Privacy/ChatLock.swift) bzw. App-Sperre ohne Inhalt: ohne Absender, Inhalt und Direktantwort.
         var locked = false
     }
 
@@ -96,16 +102,23 @@ enum NotificationFetch {
         collector.cancel()
         // Gesperrte Chats: weder Absender noch Inhalt (Privacy/ChatLock.swift) – auch nicht als Person der Mitteilung.
         let locked = await messenger.lockedChats()
+        let hidden = NotificationContent.prefs.hideContent
         var items = [Item]()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notify", isDirectory: true)
         for var item in await collector.value {
             if locked.contains(item.chat) {
                 item = Item(chat: item.chat, messageId: item.messageId, sender: "MeshUp", preview: "", person: nil, locked: true)
+            } else if hidden {
+                // Ohne Namen und Text erst in fill – die Widgets nehmen weiter Name und Vorschau.
+                item.person = nil
+                item.locked = true
             } else if !item.messageId.hasPrefix(storyPrefix) {
                 item.image = await messenger.notificationImage(chat: item.chat, messageId: item.messageId, directory: directory)
             }
             items.append(item)
         }
+        // Was inzwischen erledigt ist (gelesen, Status abgelaufen …), weg – die App läuft ja nicht (Notifications/NotificationContent.swift).
+        await NotificationContent.review(messenger)
         // Widgets nachziehen, solange die App schläft (Intents/WidgetNudge.swift).
         await WidgetNudge.apply(items.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) }, messenger: messenger)
         return items
@@ -121,6 +134,8 @@ enum NotificationFetch {
             content.body = String(localized: "Tippe, um den Status anzusehen")
             content.categoryIdentifier = ""
             content.userInfo = ["chat": item.chat, "story": String(item.messageId.dropFirst(storyPrefix.count))]
+            content.threadIdentifier = NotificationKeys.storyMentionThread
+            if item.locked { NotificationContent.conceal(content) }
             return
         }
         content.title = item.sender
@@ -128,9 +143,11 @@ enum NotificationFetch {
         // Gesperrter Chat (ohne Absender): keine Direktantwort, wie in der App (AccountModel.protect).
         content.categoryIdentifier = item.locked ? "" : "message"
         // Markierung: Sobald der Chat gelesen ist, räumt die App die Benachrichtigung weg (Notifications/NotificationCleanup.swift).
-        content.userInfo = ["chat": item.chat, "kind": "message"]
+        content.userInfo = ["chat": item.chat, "kind": "message", NotificationKeys.messageIdKey: item.messageId]
         if let image = item.image, let attachment = try? UNNotificationAttachment(identifier: "image", url: image, options: nil) {
             content.attachments = [attachment]
         }
+        // Ohne Namen und Text wie in der App: eigener Stapel, Markierung für das Aufräumen.
+        if item.locked { NotificationContent.conceal(content) }
     }
 }

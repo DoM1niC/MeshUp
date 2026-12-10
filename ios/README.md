@@ -30,7 +30,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“ | fertig (nur auf diesem Gerät, wie die App) | Kerntests, Oberfläche nur gebaut |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen | fertig (ohne Reaktionen nur an Admins, Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos, Umfragen und Linkvorschau, Folgen samt Anfragen, „Wer darf mir folgen“, Likes, Kommentare und Antworten, Teilen, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1) | fertig (ohne Videos und Fotos in voller Qualität, Benachrichtigungen, geplante Beiträge, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Oberfläche nur gebaut |
-| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, weg nach dem Lesen, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse und Bildregeln im Kern |
+| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank), UI-Test `NotificationUITests`, sonst Simulator (Bau) |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
@@ -143,7 +143,7 @@ ios/
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist;
                               Intents/ (Widget-Schnappschuss, Kurzbefehle, Vorschläge, Teilen aus MeshUp), Networks/ (verbundene
                               Netze), Bluetooth/ (Einstellung), Nearby/ („In der Nähe“, Zustellgründe), Connections/ (Proxy,
-                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (Aufräumen, Fotos)
+                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (folgen dem Stand, Einstellungen, Fotos)
   Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
   ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
@@ -287,5 +287,27 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   (`tally`, `FEATURE_ANNOUNCE_TALLY`) verwirft es und nennt das Merkmal nicht. Bei Nachrichten, die ein Admin der App dafür
   markiert, sieht ein iOS-Mitglied deshalb nur die Reaktionen, die an alle gingen. Einladungen erscheinen nur im Reiter
   „Communitys“ (ohne Benachrichtigung); eigene weitere Geräte gleicht iOS nicht ab.
+- Benachrichtigungen (Notifier, NotificationGroups der App, MeshUpCore `Notifications/`): Aus einer Android-ID wird die Kennung,
+  aus einer Gruppe der `threadIdentifier` – je Chat ein Stapel (iOS fasst selbst zusammen, eine Zusammenfassung, die beim
+  Wegnehmen Kinder mitnimmt, gibt es nicht; darum wird nie umgehängt), ohne Inhalt alle in `~hidden`, Status-Erwähnungen in
+  `~status-mentions`, Feed in `~feed`, Einladungen in `~community`, verpasste Anrufe am Chat. Was eine Benachrichtigung zeigt,
+  steht zusätzlich in `userInfo` (die erste nach einem Weckruf trägt die Kennung des Weckrufs). Ersetzt wird still (ohne Ton,
+  `interruptionLevel` passiv, im Vordergrund ohne Banner); dieselbe Nachricht, derselbe Anruf und weitere Reaktionen auf
+  denselben Feed-Beitrag melden sich nie zweimal. Die Feed- und Einladungs-Benachrichtigungen des Social-Zweigs sollen dafür
+  `NotificationContent.add` statt `UNUserNotificationCenter.add` nehmen.
+- „Benachrichtigungen aus“ und „Inhalt in Benachrichtigungen anzeigen“ (App-Sperre) liegen in der App Group, damit die
+  Notification Service Extension sie liest. Verwerfen kann sie einen Weckruf ohne Apples Filter-Berechtigung
+  (`com.apple.developer.usernotifications.filtering`) nicht: Bei ausgeschalteten Benachrichtigungen kommt er still und ohne Inhalt,
+  die App räumt ihn beim nächsten Nachsehen weg. Neue verpasste Anrufe kommen wie in der App auch dann (nur beim Ausschalten
+  gehen die offenen). Ohne Inhalt zeigt iOS je Nachricht „MeshUp – Neue Nachricht“ statt einer Sammel-Benachrichtigung mit Zahl.
+- Ein Zeitlimit für gezeigte Benachrichtigungen (`setTimeoutAfter`) kennt iOS nicht: Zum Ablauf eines Status bzw. einer
+  selbstlöschenden Nachricht sieht die App selbst nach, ohne laufende App die Erweiterung beim nächsten Weckruf.
+- Ohne iOS-Gegenstück: die Warnung „Anrufe erscheinen nicht im Vollbild“ (iOS zeigt Anrufe über CallKit, eine eigene Erlaubnis
+  gibt es nicht), Kanäle je Chatart (der Kanal der Nachricht für die Benachrichtigungen ohne Inhalt), die Funk-Benachrichtigung
+  (Funk spielt nur bei offenem Chat, siehe oben) und Benachrichtigungen zu Reaktionen auf eigene Nachrichten – iOS zeigt keine,
+  also auch kein „Reaktion zurückgenommen“. Chats leeren bzw. löschen kann iOS noch nicht (`NotificationCleanup.chatCleared`
+  steht bereit), eigene weitere Geräte gibt es noch nicht (`NotificationCleanup.chatChanged` für den Abgleich; was als
+  `MessengerEvent.changed` kommt, greift ohnehin). Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
+  wie dessen Nachrichten (in der App nur die App).
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.
