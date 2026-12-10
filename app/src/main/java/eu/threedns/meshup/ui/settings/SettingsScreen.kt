@@ -1,5 +1,8 @@
 package eu.threedns.meshup.ui.settings
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material.icons.outlined.WarningAmber
 import android.app.LocaleManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -541,6 +544,47 @@ private fun NotificationsPage() {
     // Namen der Töne im Hintergrund (RingtoneManager fragt den Medienspeicher ab – auf dem Hauptthread hing die Seite kurz).
     val tones by produceState(ToneTitles.cached(channels.values), channels) {
         value = ToneTitles.load(context, channels.values)
+    }
+    // Android lässt nichts durch (Berechtigung abgelehnt bzw. für die App ausgeschaltet) oder zeigt Anrufe nicht im Vollbild
+    // (ab Android 14 entziehbar): sagen und gleich dorthin führen – sonst bleibt es einfach still.
+    val blocked = remember(refresh) { !androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val noFullScreen = remember(refresh) {
+        Build.VERSION.SDK_INT >= 34 && context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == false
+    }
+    fun openAppNotifications() {
+        runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+    }
+    // Lässt sich die Berechtigung nicht mehr erfragen (zweimal abgelehnt), antwortet Android sofort mit „nein“: dann die Einstellungen.
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) refresh++ else openAppNotifications()
+    }
+    if (blocked || noFullScreen) {
+        SettingsGroup {
+            if (blocked) {
+                SettingsRow(
+                    stringResource(R.string.settings_notifications_blocked),
+                    stringResource(R.string.settings_notifications_blocked_summary),
+                    Icons.Outlined.WarningAmber,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) else openAppNotifications()
+                    },
+                )
+            }
+            if (noFullScreen) {
+                SettingsRow(
+                    stringResource(R.string.settings_fullscreen_blocked),
+                    stringResource(R.string.settings_fullscreen_blocked_summary),
+                    Icons.Outlined.WarningAmber,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.fromParts("package", context.packageName, null)))
+                        }.onFailure { openAppNotifications() }
+                    },
+                )
+            }
+        }
     }
     SettingsGroup {
         SwitchRow(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), stringResource(R.string.settings_notifications_enabled_summary), settings.notifications) {

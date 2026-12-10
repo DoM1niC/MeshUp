@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.update
  */
 class DeviceSyncWork(private val onStart: () -> Unit = {}) {
     /** Was läuft – in der Reihenfolge, in der die Benachrichtigung es nennt (Koppeln vor Nachladen vor Abgleich). */
-    enum class Kind { ADDING, LINKING, MEDIA, GAPS }
+    enum class Kind { ADDING, LINKING, MEDIA, GAPS, MOVING }
 
     /** Eine laufende Aufgabe; [done]/[total] in Byte bzw. Nachrichten, 0/0 = ohne Fortschritt. */
     data class Task(val kind: Kind, val done: Long = 0, val total: Long = 0)

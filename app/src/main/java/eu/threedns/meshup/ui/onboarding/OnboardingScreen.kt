@@ -167,6 +167,8 @@ private fun Welcome(onNext: () -> Unit) {
             onClick = { nav.open(eu.threedns.meshup.ui.nav.Backup(restoreOnly = true)) },
             modifier = Modifier.padding(top = 8.dp),
         ) { Text(stringResource(R.string.onboarding_restore)) }
+        // Konto umziehen: alles direkt vom alten Handy (WLAN, Hotspot, Bluetooth); das alte setzt sich danach zurück.
+        MoveInButton()
         // Mehrgeräte (Vorschau): dieses Gerät als weiteres Gerät eines bestehenden Kontos einrichten.
         LinkAccountButton()
     }

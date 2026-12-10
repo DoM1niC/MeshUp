@@ -62,7 +62,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             else !text.isNullOrBlank() && container.feeds.answerFromNotice(author, item, text)
                         }.getOrDefault(false)
                         val id = intent.getIntExtra(Notifier.EXTRA_NOTIFICATION_ID, 0)
-                        if (intent.action == ACTION_FEED_REPLY) container.notifier.feedReplied(id, text, done) else container.notifier.cancel(id)
+                        if (intent.action == ACTION_FEED_REPLY) container.notifier.feedReplied(id, text, done) else container.notifier.cancelAlone(id)
                         if (done) {
                             // Die App ist zu: kurz verbinden wie bei einer Antwort im Chat, sonst bliebe es bis zum nächsten Öffnen liegen.
                             container.controller.onScheduledSend()

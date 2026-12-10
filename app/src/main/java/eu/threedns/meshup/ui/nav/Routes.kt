@@ -211,6 +211,17 @@ data class NewCommunityGroup(val id: String) : NavKey
 @Serializable
 data class SettingsPage(val page: String) : NavKey
 
+/**
+ * Konto umziehen, altes Handy: QR-Code des neuen scannen oder per Zahl verbinden, dann zurücksetzen; [uri] = schon
+ * gescannter Umzugscode (Kamera-App, meshup://move?…).
+ */
+@Serializable
+data class MoveOut(val uri: String? = null) : NavKey
+
+/** Konto umziehen, neues Handy (Einrichtung): Code und Zahl zeigen, Konto empfangen. */
+@Serializable
+data object MoveIn : NavKey
+
 /** Konto als verschlüsselte Datei exportieren bzw. wiederherstellen; [restoreOnly] beim Einrichten. */
 @Serializable
 data class AccountTransfer(val restoreOnly: Boolean = false) : NavKey

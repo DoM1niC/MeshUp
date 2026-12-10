@@ -2824,6 +2824,9 @@ class ChatRepository(
      */
     var onMessagesDeleted: ((conversationId: String, ids: List<String>?) -> Unit)? = null
 
+    /** Chat hier stummgeschaltet: Seine offene Benachrichtigung passt sich an (Notifier.onChatMuted). */
+    var onChatMuted: ((conversationId: String) -> Unit)? = null
+
     /**
      * Nur eigene Nachrichten; die Empfänger ersetzen sie durch „Diese Nachricht wurde gelöscht". Bei
      * einer Rundnachricht auch jede Kopie bei ihrem Empfänger (die Kopien im Einzelchat gleich mit).
@@ -3178,6 +3181,7 @@ class ChatRepository(
         conversations.get(conversationId)?.takeIf { it.type == ConversationType.NETWORK }?.let { conv ->
             if (networks?.setChatMuted(conv, muted) == false) conversations.setMuted(conversationId, !muted)
         }
+        if (muted) onChatMuted?.invoke(conversationId)
     }
 
     /**

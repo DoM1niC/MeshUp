@@ -217,7 +217,7 @@ fun HandoverDialogs() {
         AlertDialog(
             onDismissRequest = handover::dismissNotice,
             icon = { Icon(Icons.Outlined.PhonelinkSetup, null) },
-            title = { Text(stringResource(R.string.handover_notice_title)) },
+            title = { Text(stringResource(if (n == HandoverManager.Notice.MOVED) R.string.move_notice_title else R.string.handover_notice_title)) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -227,6 +227,7 @@ fun HandoverDialogs() {
                                 HandoverManager.Notice.BECAME_SECONDARY -> R.string.handover_notice_secondary
                                 HandoverManager.Notice.TOOK_OVER -> R.string.handover_notice_took_over
                                 HandoverManager.Notice.REISSUED -> R.string.handover_notice_reissued
+                                HandoverManager.Notice.MOVED -> R.string.move_notice_text
                             },
                         ),
                     )

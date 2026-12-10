@@ -1309,6 +1309,8 @@ class Networks(
         if (existing != null && existing.at > at) return
         if (r.emoji.isEmpty()) {
             db.reactions().delete(m.id, sender)
+            // Zurückgenommen: Die Benachrichtigung darüber verschwindet.
+            if (existing != null) notifier.onReactionRemoved(conv.id, m.id, sender)
             return
         }
         // Eigenes Emoji des Netzes (Gateway): Der Kurzname bleibt die Kennung – länger als ein gewöhnliches Emoji.

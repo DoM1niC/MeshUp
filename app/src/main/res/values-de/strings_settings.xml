@@ -42,7 +42,7 @@
     <string name="settings_copied">%1$s kopiert</string>
     <string name="settings_my_qr_code_summary">Zum Hinzufügen per Kamera oder NFC</string>
     <string name="settings_transfer_account">Konto übertragen</string>
-    <string name="settings_transfer_account_summary">Auf ein neues Gerät umziehen: als verschlüsselte Datei exportieren oder wiederherstellen</string>
+    <string name="settings_transfer_account_summary">Auf ein neues Gerät umziehen: direkt per WLAN oder Bluetooth oder als verschlüsselte Datei</string>
     <string name="settings_public_key">Öffentlicher Schlüssel</string>
     <string name="settings_public_key_info">Deine Identität ist dieses Schlüsselpaar — es gibt kein Konto, und eine Telefonnummer brauchst du nur, wenn Freunde dich darüber finden sollen. Der private Schlüssel verlässt das Gerät nie.</string>
 
@@ -114,6 +114,10 @@
     <string name="settings_reaction_notifications">Benachrichtigungen bei Reaktionen</string>
     <string name="settings_reaction_notifications_summary">Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen</string>
     <string name="settings_notification_channels">Alle Kanäle in Android</string>
+    <string name="settings_notifications_blocked">Benachrichtigungen sind blockiert</string>
+    <string name="settings_notifications_blocked_summary">Android lässt für MeshUp keine Benachrichtigungen zu – neue Nachrichten und Anrufe melden sich nicht. Tippen zum Erlauben.</string>
+    <string name="settings_fullscreen_blocked">Anrufe erscheinen nicht im Vollbild</string>
+    <string name="settings_fullscreen_blocked_summary">Auf dem Sperrbildschirm klingelt ein Anruf nur als kleine Benachrichtigung. Tippen, um Vollbild-Benachrichtigungen zu erlauben.</string>
     <string name="settings_notification_channels_summary">Weitere Einstellungen der App-Benachrichtigungen</string>
 
     <!-- Android Auto (nur, wenn es auf dem Gerät ist; notifications.AndroidAuto) -->
@@ -219,7 +223,7 @@
     <!-- Konto übertragen -->
     <string name="settings_transfer_restore_title">Konto wiederherstellen</string>
     <string name="settings_transfer_headline">Auf ein neues Gerät umziehen</string>
-    <string name="settings_transfer_intro">Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.</string>
+    <string name="settings_transfer_intro">Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Zieh direkt aufs neue Handy um, oder pack Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.</string>
     <string name="settings_transfer_export">Exportieren</string>
     <string name="settings_transfer_include_media">Fotos, Videos und Dateien mitnehmen</string>
     <!-- %1$s = Größe -->

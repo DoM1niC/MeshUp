@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Konto umziehen: das neue Handy öffnet einen eigenen Hotspot (LocalOnlyHotspot), das alte tritt ihm bei. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
     <!-- Ab Android 17: Zugriff aufs lokale Netz (mDNS, TCP zu Geräten im WLAN) -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
@@ -171,6 +177,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="meshup" android:host="pair" />
+            </intent-filter>
+            <!-- Konto umziehen: QR-Code am neuen Handy (meshup://move?…), mit der Kamera-App gescannt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="meshup" android:host="move" />
             </intent-filter>
             <!-- Netze über eine Bridge: Kopplungslink (meshup://bridge?k&s&a&n&v=1, „Verbundene Netze“). -->
             <intent-filter>

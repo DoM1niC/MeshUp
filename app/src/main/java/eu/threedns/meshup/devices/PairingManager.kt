@@ -228,6 +228,8 @@ class PairingManager(private val c: AppContainer) : PairingHandler {
         } ?: return
         // Phase 8: Übertragung des Hauptgeräts (eigene Nachrichtentypen; CANCEL, solange sie mit diesem Gerät läuft).
         if (event is PairEvent.Message && c.handover.claims(peerKey, event.message)) return
+        // Konto umziehen (eigene Nachrichtentypen; alles vom Gegenüber, solange der Umzug läuft).
+        if (c.move.claims(peerKey, event)) return
         // Nachladen mit einem eigenen Gerät (Phase 5a) läuft neben einer Kopplung, getrennt nach Gerät.
         fetches[peerKey]?.let {
             it.deliver(event)

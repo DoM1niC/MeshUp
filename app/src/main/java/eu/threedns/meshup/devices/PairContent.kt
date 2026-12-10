@@ -55,9 +55,9 @@ data class PairOffer(
     val resumable: Boolean get() = snapshot != null && blocks != null
 
     companion object {
-        /** Aus OFFER; null, wenn Größe oder Prüfsummen nicht stimmen. */
-        fun of(m: PairMessage): PairOffer? {
-            if (m.size <= 0 || m.size > PairProtocol.MAX_SIZE) return null
+        /** Aus OFFER; null, wenn Größe oder Prüfsummen nicht stimmen. [maxSize]: beim Konto-Umzug größer ([MoveProtocol.MAX_SIZE]). */
+        fun of(m: PairMessage, maxSize: Long = PairProtocol.MAX_SIZE): PairOffer? {
+            if (m.size <= 0 || m.size > maxSize) return null
             val blocks = m.hashes?.let { PairBlocks.parse(m.size, m.block, it) ?: return null }
             val snapshot = m.sid?.takeIf { it.size == PairProtocol.SNAPSHOT_SIZE && blocks != null }
             return PairOffer(m.size, snapshot?.copyOf(), m.at, blocks, PairContent.of(m.media))

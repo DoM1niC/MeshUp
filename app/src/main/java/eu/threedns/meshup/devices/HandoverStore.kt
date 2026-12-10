@@ -113,9 +113,12 @@ class HandoverStore(
         fun base() = if (baseBody != null && baseSig != null) SignedDeviceList(baseBody.hexToBytes(), baseSig.hexToBytes()) else null
     }
 
-    /** Nach dem Wiederherstellen: [previous] = Geräteschlüssel dieses Handys davor, falls es Zweitgerät desselben Kontos war. */
+    /**
+     * Nach dem Wiederherstellen: [previous] = Geräteschlüssel dieses Handys davor, falls es Zweitgerät desselben Kontos war;
+     * [moved] = das Konto kam per Umzug vom alten Handy (MoveManager), das sich schon zurücksetzt.
+     */
     @Serializable
-    data class Reissue(val previous: String? = null)
+    data class Reissue(val previous: String? = null, val moved: Boolean = false)
 
     /** Ersetzt durch Liste [version] (von wem auch immer überbracht, von A signiert). */
     @Serializable

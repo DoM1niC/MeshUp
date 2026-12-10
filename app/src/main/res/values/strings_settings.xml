@@ -42,7 +42,7 @@
     <string name="settings_copied">%1$s copied</string>
     <string name="settings_my_qr_code_summary">Let others add you by camera or NFC</string>
     <string name="settings_transfer_account">Transfer account</string>
-    <string name="settings_transfer_account_summary">Move to a new device: export as an encrypted file or restore</string>
+    <string name="settings_transfer_account_summary">Move to a new device: directly over Wi‑Fi or Bluetooth, or as an encrypted file</string>
     <string name="settings_public_key">Public key</string>
     <string name="settings_public_key_info">Your identity is this key pair — there is no account, and you only need a phone number if friends should find you by it. The private key never leaves the device.</string>
 
@@ -114,6 +114,10 @@
     <string name="settings_reaction_notifications">Reaction notifications</string>
     <string name="settings_reaction_notifications_summary">Show notifications for reactions to messages you send</string>
     <string name="settings_notification_channels">All channels in Android</string>
+    <string name="settings_notifications_blocked">Notifications are blocked</string>
+    <string name="settings_notifications_blocked_summary">Android doesn’t allow notifications for MeshUp – new messages and calls stay silent. Tap to allow.</string>
+    <string name="settings_fullscreen_blocked">Calls don’t appear full screen</string>
+    <string name="settings_fullscreen_blocked_summary">On the lock screen a call only rings as a small notification. Tap to allow full-screen notifications.</string>
     <string name="settings_notification_channels_summary">More app notification settings</string>
 
     <!-- Android Auto (only when it is on the device; notifications.AndroidAuto) -->
@@ -219,7 +223,7 @@
     <!-- Konto übertragen -->
     <string name="settings_transfer_restore_title">Restore account</string>
     <string name="settings_transfer_headline">Move to a new device</string>
-    <string name="settings_transfer_intro">Your account is your key – it exists only on this device. For the move, MeshUp packs your key, contacts, groups, chats and, if you like, media into one file, encrypted with your password.</string>
+    <string name="settings_transfer_intro">Your account is your key – it exists only on this device. Move straight to the new phone, or pack your key, contacts, groups, chats and, if you like, media into one file, encrypted with your password.</string>
     <string name="settings_transfer_export">Export</string>
     <string name="settings_transfer_include_media">Include photos, videos and files</string>
     <!-- %1$s = Größe -->

@@ -138,6 +138,9 @@ class Mailbox(
     }
 
     private suspend fun syncOwn(nodes: Map<String, RelayTransport.MailboxNode>, enabled: Boolean, push: String?, blocked: Set<String>) {
+        // Konto zieht um (MeshEngine.holding): das Postfach gehört gleich dem neuen Handy mit demselben Schlüssel – nicht
+        // einrichten (der Node zöge sonst dessen Inhalt zurück in dieses). Bricht der Umzug ab, verbindet die Engine neu.
+        if (engine.holding) return
         if (!enabled) {
             // Kontakte erfahren sofort, dass es keins mehr gibt; die Nodes schließen beim nächsten Verbinden.
             if (opened.value.isNotEmpty()) {
@@ -206,7 +209,7 @@ class Mailbox(
      * nicht angenommen wird, bleibt liegen. In Runden zu höchstens einigen Umschlägen (der Node begrenzt), weiter ab dem letzten.
      */
     suspend fun fetch(node: String) {
-        if (!settings.settings.value.mailboxEnabled || !engine.running) return
+        if (!settings.settings.value.mailboxEnabled || !engine.running || engine.holding) return
         fetchLock.withLock {
             var after: Pair<String, Long>? = null
             var total = 0
@@ -302,7 +305,7 @@ class Mailbox(
     }
 
     private suspend fun deposit(beforeSleep: Boolean): Int = courierLock.withLock {
-        if (!settings.settings.value.mailboxEnabled || !engine.running) return 0
+        if (!settings.settings.value.mailboxEnabled || !engine.running || engine.holding) return 0
         val nodes = relay.mailboxNodes.value
         if (nodes.isEmpty()) return 0
         val now = System.currentTimeMillis()

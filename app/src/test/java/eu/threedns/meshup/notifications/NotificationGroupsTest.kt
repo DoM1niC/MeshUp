@@ -7,54 +7,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
 
-/** Je Chat genau eine Benachrichtigung, Zusammenfassung erst ab zwei – und nie geht eine verloren. */
+/** Je Chat genau eine Benachrichtigung, alle in einer Gruppe mit Zusammenfassung – nie wird eine umgehängt, nie geht eine verloren. */
 class NotificationGroupsTest {
     private val common = "msgs"
     private val g = NotificationGroups(common)
 
     @Test
-    fun singleChatHasItsOwnGroupAndNoSummary() {
-        assertEquals(listOf(Step.Post(1, g.own(1))), g.post(1))
-        assertFalse(g.summary)
-        // Neue Nachricht im selben Chat: dieselbe Benachrichtigung, weiter ohne Zusammenfassung.
-        assertEquals(listOf(Step.Post(1, g.own(1))), g.post(1))
-        assertFalse(g.summary)
+    fun singleChatSitsInTheCommonGroupWithItsSummary() {
+        assertEquals(listOf(Step.PostSummary, Step.Post(1, common)), g.post(1))
+        assertTrue(g.summary)
+        // Neue Nachricht im selben Chat: dieselbe Benachrichtigung.
+        assertEquals(listOf(Step.PostSummary, Step.Post(1, common)), g.post(1))
     }
 
     @Test
-    fun secondChatBringsTheSummaryFirstAndMovesTheFirstChat() {
+    fun secondChatMovesNothing() {
         g.post(1)
-        assertEquals(listOf(Step.PostSummary, Step.Regroup(1, common), Step.Post(2, common)), g.post(2))
-        assertTrue(g.summary)
+        assertEquals(listOf(Step.PostSummary, Step.Post(2, common)), g.post(2))
         assertEquals(listOf(Step.PostSummary, Step.Post(3, common)), g.post(3))
         assertEquals(listOf(Step.PostSummary, Step.Post(2, common)), g.post(2))
     }
 
     @Test
-    fun lastRemainingChatLeavesTheGroupBeforeTheSummaryGoes() {
+    fun lastRemainingChatStaysWhereItIs() {
         g.post(1)
         g.post(2)
         g.post(3)
         assertEquals(listOf(Step.Cancel(3), Step.PostSummary), g.remove(3, cancel = true))
-        // Weggewischt: die übrige wechselt erst in ihre eigene Gruppe, dann geht die Zusammenfassung.
-        assertEquals(listOf(Step.Regroup(1, g.own(1)), Step.CancelSummary), g.remove(2, cancel = false))
+        // Chat 2 gelesen bzw. weggewischt: Die von Chat 1 wird nicht angefasst – sonst verschwände sie kurz.
+        assertEquals(listOf(Step.PostSummary), g.remove(2, cancel = false))
+        assertTrue(g.summary)
+        assertEquals(listOf(Step.Cancel(1), Step.CancelSummary), g.remove(1, cancel = true))
         assertFalse(g.summary)
-        assertEquals(listOf(Step.Cancel(1)), g.remove(1, cancel = true))
         assertEquals(emptySet<Int>(), g.members)
     }
 
     @Test
-    fun removingSeveralAtOnceNeverMovesARemovedOne() {
+    fun removingSeveralAtOnceNeverMovesAnything() {
         g.post(1)
         g.post(2)
         g.post(3)
-        // Ganze Gruppe weggewischt: alle auf einmal, nichts wird verschoben (und damit wieder gezeigt).
+        // Ganze Gruppe weggewischt: alle auf einmal.
         assertEquals(listOf(Step.CancelSummary), g.removeAll(listOf(1, 2, 3), cancel = false))
         g.post(1)
         g.post(2)
         g.post(3)
-        // Chat und Reaktion darin: übrig bleibt eine, die erst ihre Gruppe wechselt.
-        assertEquals(listOf(Step.Cancel(2), Step.Cancel(3), Step.Regroup(1, g.own(1)), Step.CancelSummary), g.removeAll(listOf(2, 3), cancel = true))
+        // Chat und Reaktion darin: Die übrige bleibt, nur die Zusammenfassung zeigt neue Zeilen.
+        assertEquals(listOf(Step.Cancel(2), Step.Cancel(3), Step.PostSummary), g.removeAll(listOf(2, 3), cancel = true))
     }
 
     @Test
@@ -66,20 +65,24 @@ class NotificationGroupsTest {
     }
 
     @Test
-    fun restoredStateIsRepairedOnTheNextChange() {
-        // Nach einem Neustart: eine einzelne hing noch in der gemeinsamen Gruppe samt Zusammenfassung.
+    fun restoredStateOfAnOlderVersionMovesOnce() {
+        // Nach einem Neustart: eine einzelne in der gemeinsamen Gruppe samt Zusammenfassung – bleibt so.
         g.restore(mapOf(1 to common), summaryActive = true)
-        assertEquals(listOf(Step.Post(1, g.own(1)), Step.CancelSummary), g.post(1))
+        assertEquals(listOf(Step.PostSummary, Step.Post(1, common)), g.post(1))
+        // Ältere Version: eine einzelne in ihrer eigenen Gruppe, ohne Zusammenfassung.
         val other = NotificationGroups(common)
-        other.restore(mapOf(1 to common, 2 to common, 3 to null), summaryActive = true)
+        other.restore(mapOf(3 to null), summaryActive = false)
         assertEquals(other.own(3), other.groupOf(3))
+        // Etwas anderes geht weg: nichts zu tun, keine Zusammenfassung.
+        assertEquals(emptyList<Step>(), other.remove(9, cancel = false))
         assertEquals(listOf(Step.PostSummary, Step.Regroup(3, common), Step.Post(4, common)), other.post(4))
+        assertEquals(listOf(Step.PostSummary), other.remove(4, cancel = false))
     }
 
     /**
      * Zufällige Abläufe gegen ein Modell der Benachrichtigungsleiste mit Androids Regel „wer die
      * Zusammenfassung entfernt, entfernt alle Kinder ihrer Gruppe“: Keine Benachrichtigung geht verloren,
-     * ab zwei gibt es genau eine Zusammenfassung über allen, eine einzelne steht immer allein.
+     * über allen steht genau eine Zusammenfassung, und nie wird eine Benachrichtigung umgehängt.
      */
     @Test
     fun randomSequencesNeverLoseANotificationAndNeverShowTwoForOneChat() {
@@ -121,10 +124,7 @@ class NotificationGroupsTest {
                             shade[step.id] = step.group
                             posted = true
                         }
-                        is Step.Regroup -> {
-                            assertTrue("verschiebt nur Gezeigte", shade.containsKey(step.id))
-                            shade[step.id] = step.group
-                        }
+                        is Step.Regroup -> throw AssertionError("nichts wird umgehängt")
                         is Step.Cancel -> shade.remove(step.id)
                         Step.PostSummary -> {
                             assertFalse("Zusammenfassung vor dem Kind", posted)
@@ -138,9 +138,8 @@ class NotificationGroupsTest {
                 }
                 assertEquals("nichts verloren, nichts zu viel", groups.members, shade.keys)
                 assertEquals(groups.summary, summary)
-                assertEquals("Zusammenfassung genau ab zwei", shade.size >= 2, summary)
-                if (summary) assertTrue(shade.values.all { it == common })
-                if (shade.size == 1) assertEquals(groups.own(shade.keys.first()), shade.values.first())
+                assertEquals("Zusammenfassung, solange etwas offen ist", shade.isNotEmpty(), summary)
+                assertTrue(shade.values.all { it == common })
             }
         }
     }

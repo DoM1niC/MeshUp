@@ -484,20 +484,21 @@ class RadioManager(
     /** Im Hintergrund: „Anna spricht …“, solange der Funkspruch läuft (Antippen öffnet den Chat). */
     private suspend fun showNotification(chatId: String, speaker: String) {
         val conv = repo.getConversation(chatId)
-        val title = if (conv?.type == ConversationType.GROUP) conv.title ?: Strings.get(R.string.radio_title) else speaker
+        // Ohne Inhalt in Benachrichtigungen (App-Sperre) und in gesperrten Chats: kein Name – nur „Funk“.
+        val hidden = settings.settings.value.hideNotificationContent || conv?.locked == true
+        val title = if (hidden || conv?.type == ConversationType.GROUP) conv?.title?.takeIf { !hidden } ?: Strings.get(R.string.radio_title) else speaker
         val open = PendingIntent.getActivity(
             context,
             Notifier.ID_RADIO,
             Intent(context, MainActivity::class.java)
-                .setAction(Notifier.ACTION_OPEN_CHAT)
-                .putExtra(Notifier.EXTRA_CONVERSATION, chatId)
+                .apply { if (conv?.locked != true) setAction(Notifier.ACTION_OPEN_CHAT).putExtra(Notifier.EXTRA_CONVERSATION, chatId) }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, Notifier.CHANNEL_RADIO)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(Strings.get(R.string.radio_speaking, speaker))
+            .setContentText(if (hidden) null else Strings.get(R.string.radio_speaking, speaker))
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)

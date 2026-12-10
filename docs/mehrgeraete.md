@@ -238,6 +238,34 @@ erkennt die neuere Liste (eigene Geräte und Kontakte geben sie ihm, auch im sel
 Verbindung desselben Schlüssels, die eine andere Liste nennt, bleibt vor dem Trennen kurz für den
 Listenvergleich offen), verbindet sich nicht mehr und bietet „Daten löschen“ an.
 
+## Konto auf ein neues Handy umziehen
+
+Einstellungen → Konto → Konto übertragen → **„Auf neues Handy umziehen“** (nur am Hauptgerät), auf dem neuen
+Handy bei der Einrichtung **„Vom alten Handy übertragen“**. Das ganze Konto (wie ein Backup, Videos und Medien
+abwählbar) geht direkt hinüber – ohne Datei und Passwort, verschlüsselt für den Geräteschlüssel des neuen Handys –,
+danach setzt sich das alte zurück wie nach einer Neuinstallation (`devices/MoveProtocol.kt`, `MoveManager.kt`).
+
+- **Verbinden:** Das neue Handy zeigt einen QR-Code (Geräteschlüssel, Geheimnis, WLAN-Adressen; auf Wunsch auch
+  Name und Passwort eines **eigenen Hotspots**, LocalOnlyHotspot). Das alte scannt ihn – oder sucht per **„Mit Zahl
+  verbinden“** neue Handys in der Nähe (WLAN, Bluetooth) und man tippt die **sechsstellige Zahl** ab, die das neue
+  zeigt (Commitment-Verfahren wie bei Bluetooth: die Zahl hängt an beiden Schlüsseln und Zufallszahlen beider
+  Seiten, das alte legt sich vorher fest; drei Versuche). Ist das neue Handy nicht im selben WLAN erreichbar, tritt
+  das alte nach ein paar Sekunden dem Hotspot bei (Android fragt einmal nach). Die Daten gehen nie über den Mesh-Node.
+  Gewählt werden nur Adressen im lokalen Netz; ein Code aus einem Link (`meshup://move?…`) startet nie von selbst, sondern
+  fragt erst nach – ein Link aus einer Nachricht soll kein Konto wegschicken können.
+- **Bestätigen:** Am alten Auswahl und Größe, Fingerabdruck bzw. PIN (wenn das Handy gesichert ist); am neuen
+  „Konto … übernehmen?“. Ab der Bestätigung nimmt das alte Handy **keine Nachrichten mehr an** (keine Quittung,
+  kein Abgleich, kein Abholen aus dem Postfach am Node) – sie bleiben bei den Absendern, im Postfach am Mesh-Node bzw. in der
+  Warteschlange des Gateways und kommen auf dem neuen Handy an. Das hat denselben Geräteschlüssel (Kontoschlüssel): Der Node
+  zieht beim ersten Einrichten den Inhalt des alten Postfachs in das neue um, das Gateway stellt nach Schlüssel zu – an Node
+  und Bridge ist nichts anzupassen. Nach dem Festhalten geht das alte Handy sofort offline, damit sich beide am Node nicht
+  gegenseitig verdrängen.
+- **Festhalten:** Das neue packt das Konto aus und meldet sich bereit; erst dann merkt sich das alte das Zurücksetzen
+  vor und bestätigt. Reißt die Verbindung vorher ab, setzt die Übertragung beim Neuverbinden fort (ohne neue
+  Rückfrage); Zeitüberschreitung und Abriss gehen dabei nie als Abbruch hinüber. Ist alles übertragen, lässt sich am alten
+  Handy nicht mehr abbrechen. Reißt sie genau zwischen „bereit“ und Bestätigung ab, startet das neue trotzdem mit dem Konto, und
+  das alte fragt „Umzug fertig?“ – ein falsches „Nein“ fängt die Geräteliste ab (ersetztes Hauptgerät, siehe oben).
+
 ## Backups
 
 Backups je Gerät mit eigener Kennung im Dateinamen, auf Zweitgeräten ohne Kontoschlüssel; nach dem

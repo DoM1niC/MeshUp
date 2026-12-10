@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.SendToMobile
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Password
@@ -70,6 +71,7 @@ import eu.threedns.meshup.backup.AccountBackup
 import eu.threedns.meshup.backup.BackupPassword
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.components.SettingsGroup
+import eu.threedns.meshup.ui.components.SettingsRow
 import eu.threedns.meshup.ui.components.SettingsItem
 import eu.threedns.meshup.ui.components.SettingsNote
 import eu.threedns.meshup.ui.components.SettingsSwitch
@@ -191,6 +193,16 @@ fun AccountTransferScreen(restoreOnly: Boolean) {
             )
 
             if (!restoreOnly) {
+                // Konto umziehen: direkt aufs neue Handy (WLAN, Hotspot, Bluetooth), ohne Datei und Passwort.
+                SettingsGroup(stringResource(R.string.settings_transfer_direct)) {
+                    SettingsRow(
+                        title = stringResource(R.string.settings_transfer_direct_row),
+                        subtitle = stringResource(R.string.settings_transfer_direct_summary),
+                        icon = Icons.AutoMirrored.Outlined.SendToMobile,
+                        enabled = progress == null,
+                        onClick = { nav.open(eu.threedns.meshup.ui.nav.MoveOut()) },
+                    )
+                }
                 SettingsGroup(stringResource(R.string.settings_transfer_export)) {
                     SettingsSwitch(
                         stringResource(R.string.settings_transfer_include_media),

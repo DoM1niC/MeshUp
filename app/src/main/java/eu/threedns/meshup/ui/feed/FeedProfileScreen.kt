@@ -60,6 +60,7 @@ fun FeedProfileScreen(key: String) {
     val people by vm.people.collectAsStateWithLifecycle()
     val posts by remember(key) { vm.postsOf(key) }.collectAsStateWithLifecycle(emptyList())
     FeedMessages(vm)
+    androidx.compose.runtime.LaunchedEffect(key) { container.notifier.cancelFeedPerson(key) }
     val me = key == vm.myKey
     val person = FeedLists.person(key, vm.myKey, profile, contacts)
     val state = people[key]

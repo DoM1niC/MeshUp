@@ -63,7 +63,7 @@ class HandoverManager(private val c: AppContainer) {
     data class Pending(val outgoing: HandoverStore.Outgoing? = null, val incoming: HandoverStore.Incoming? = null)
 
     /** Einmal nach dem Neustart zeigen, was sich geändert hat. */
-    enum class Notice { BECAME_PRIMARY, BECAME_SECONDARY, TOOK_OVER, REISSUED }
+    enum class Notice { BECAME_PRIMARY, BECAME_SECONDARY, TOOK_OVER, REISSUED, MOVED }
 
     private val _transfer = MutableStateFlow<Transfer?>(null)
     val transfer: StateFlow<Transfer?> = _transfer.asStateFlow()
@@ -101,6 +101,12 @@ class HandoverManager(private val c: AppContainer) {
 
     @Volatile
     private var question: CompletableDeferred<Boolean>? = null
+
+    /**
+     * Zuletzt verbundene Geräte – geklärt wird nur, wenn das andere Gerät neu dazukommt. Steht vor init: Das Beobachten dort
+     * startet sofort (anderer Thread) und fand das Feld sonst manchmal noch ungesetzt (null).
+     */
+    private var connected = emptySet<String>()
 
     init {
         if (store.replaced() != null && c.local.isPrimary) {
@@ -144,7 +150,7 @@ class HandoverManager(private val c: AppContainer) {
         store.reissue()?.let { r ->
             if (local.isPrimary && lists.becomePrimary(null, r.previous) != null) {
                 r.previous?.let { c.db.pushEndpoints().delete(it) }
-                _notice.value = Notice.REISSUED
+                _notice.value = if (r.moved) Notice.MOVED else Notice.REISSUED
                 changed = true
             }
             store.dropReissue()
@@ -288,9 +294,6 @@ class HandoverManager(private val c: AppContainer) {
             Handover.Reply.STAGED -> link.send(PairMessage(PairProtocol.Type.HANDOVER_STAGED, sid = sid, push = c.settings.settings.value.advertisedPushEndpoint))
         }
     }
-
-    /** Zuletzt verbundene Geräte – geklärt wird nur, wenn das andere Gerät neu dazukommt. */
-    private var connected = emptySet<String>()
 
     /** Neu verbunden: einen offenen Stand mit dem anderen Gerät klären ([all] = alle Verbundenen, auch schon bekannte). */
     private suspend fun onPeers(all: Set<String>, force: Boolean = false) = mutex.withLock {

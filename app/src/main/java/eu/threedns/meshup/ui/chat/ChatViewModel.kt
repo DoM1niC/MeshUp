@@ -618,6 +618,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         // Mehrgeräte: Zeigte der Chat eine Benachrichtigung, verschwindet sie auch auf den anderen eigenen Geräten.
         val shown = c.notifier.showing(conversationId)
         c.notifier.cancelConversation(conversationId)
+        // Ein verpasster Anruf aus diesem Chat ist damit gesehen.
+        c.notifier.cancelMissedCall(conversationId)
         // Erst gelesen markieren, wenn die Zahl für den Trenner feststeht.
         viewModelScope.launch {
             unreadKnown.await()

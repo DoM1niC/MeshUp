@@ -7,6 +7,7 @@
     <string name="device_sync_linking">Mit deinem Konto verknüpfen</string>
     <string name="device_sync_media">Fotos in voller Größe werden geladen</string>
     <string name="device_sync_gaps">Abgleich mit deinen Geräten</string>
+    <string name="device_sync_moving">Konto zieht um</string>
     <string name="device_sync_progress">%1$d %%</string>
     <string name="device_sync_keep">Läuft auch im Hintergrund weiter</string>
     <string name="devices_gap_sync">Fehlendes jetzt abgleichen</string>

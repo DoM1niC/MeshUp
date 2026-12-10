@@ -113,6 +113,19 @@ fun pairReasonText(reason: Int): String = stringResource(
     },
 )
 
+/** Grund, warum ein Konto-Umzug nicht ging oder abbrach (eigene Gründe des Umzugs, sonst wie beim Koppeln). */
+@Composable
+fun moveReasonText(reason: Int): String = when (reason) {
+    eu.threedns.meshup.devices.MoveProtocol.WRONG_NUMBER -> stringResource(R.string.move_reason_wrong_number)
+    eu.threedns.meshup.devices.MoveProtocol.BUSY -> stringResource(R.string.move_reason_busy)
+    eu.threedns.meshup.devices.MoveProtocol.OTHER_ACCOUNT -> stringResource(R.string.move_reason_other_account)
+    PairProtocol.Reason.NOT_PRIMARY -> stringResource(R.string.move_reason_not_primary)
+    eu.threedns.meshup.devices.MoveManager.BUSY_HERE -> stringResource(R.string.move_reason_busy_here)
+    eu.threedns.meshup.devices.MoveManager.BACKUP_RUNNING -> stringResource(R.string.move_reason_backup)
+    eu.threedns.meshup.devices.MoveManager.UNREACHABLE -> stringResource(R.string.move_reason_unreachable)
+    else -> pairReasonText(reason)
+}
+
 /**
  * Gescannter oder geöffneter Kopplungscode eines neuen Handys: am Hauptgerät koppeln, an einem Zweitgerät nur der
  * Hinweis „Am Hauptgerät hinzufügen“.

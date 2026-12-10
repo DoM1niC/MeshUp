@@ -214,9 +214,17 @@ class DesktopBridge(
     /** [push]: die Push-Adresse aus unserem Hello – damit kann der Computer uns ab jetzt wecken. */
     private class Pending(val link: DesktopLink, val address: String, val buffered: List<JsonObject>, val push: String?)
 
+    private val paused = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    /** Verbindungen zu den Computern trennen und nicht neu aufbauen ([on]) bzw. wieder zulassen. */
+    fun pause(on: Boolean) {
+        paused.value = on
+    }
+
     fun start() {
         scope.launch { api.cleanUploads() }
-        scope.launch { store.devices.collect { sync(it) } }
+        // Angehalten (Konto zieht um): keine Verbindungen – wie ohne verknüpfte Computer.
+        scope.launch { kotlinx.coroutines.flow.combine(store.devices, paused) { d, p -> if (p) emptyList() else d }.collect { sync(it) } }
         // Netz gewechselt (anderes WLAN, Mobilfunk, neue Adresse): prüfen, neu suchen, sofort verbinden.
         scope.launch { defaultNetworkChanges(context).collect { nudge(networkChanged = true) } }
         // Bildschirm an: Das Handy lag vielleicht lange im Standby – gleich nachsehen.
