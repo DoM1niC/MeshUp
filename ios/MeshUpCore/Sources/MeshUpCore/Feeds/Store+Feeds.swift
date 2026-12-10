@@ -342,9 +342,10 @@ extension Store {
                         [.text(postId), .text(voter), .int(Int64(choice)), .int(at)])
     }
 
-    /// Wer wie gestimmt hat (nur gültige Stimmen), älteste zuerst.
+    /// Wer wie gestimmt hat (nur gültige Stimmen), die neueste Stimme zuerst wie observeVotes der App; bei gleicher Zeit die
+    /// zuletzt hier gespeicherte.
     func feedVoters(_ postId: String) -> [(key: String, choice: Int)] {
-        ((try? db.query("SELECT voter, choice FROM fd_votes WHERE post_id = ? AND choice > 0 ORDER BY at", [.text(postId)])) ?? [])
+        ((try? db.query("SELECT voter, choice FROM fd_votes WHERE post_id = ? AND choice > 0 ORDER BY at DESC, rowid DESC", [.text(postId)])) ?? [])
             .compactMap { r in r.text("voter").map { ($0, Int(r.int("choice"))) } }
     }
 

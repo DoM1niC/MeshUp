@@ -156,7 +156,7 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Umfragen
 
-    /// Stimmen der Umfrage am eigenen Beitrag [id] (FeedVotersSheet der App), in der Reihenfolge ihres Eingangs.
+    /// Stimmen der Umfrage am eigenen Beitrag [id] (FeedVotersSheet der App), die neueste zuerst.
     public func feedVoters(_ id: String) -> [FeedVoter] {
         guard store.feedRow(myKey, id)?.post.poll != nil else { return [] }
         return store.feedVoters(id).map { FeedVoter(key: $0.key, name: feedName($0.key), choice: $0.choice) }

@@ -96,10 +96,11 @@ final class FeedExtrasTests: XCTestCase {
         await anna.core.voteInFeed(ref, mask: 1)
         await ben.core.voteInFeed(ref, mask: 2)
         try await SocialNet.settle([me, anna, ben])
+        // Reihenfolge: neueste Stimme zuerst – beide können dieselbe Millisekunde tragen, daher hier ohne Reihenfolge.
         let voters = await me.core.feedVoters(pollId)
-        XCTAssertEqual(voters.map(\.key), [anna.key, ben.key])
-        XCTAssertEqual(voters.map(\.choice), [1, 2])
-        XCTAssertEqual(voters.map(\.name), ["Anna", "Ben"])
+        XCTAssertEqual(voters.count, 2)
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: voters.map { ($0.key, $0.choice) }), [anna.key: 1, ben.key: 2])
+        XCTAssertEqual(Set(voters.map(\.name)), ["Anna", "Ben"])
         let foreignVoters = await anna.core.feedVoters(pollId)
         XCTAssertTrue(foreignVoters.isEmpty)
 
