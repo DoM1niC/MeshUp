@@ -85,16 +85,7 @@ struct FeedView: View {
                 }
             }
             .refreshable { await feed.refresh() }
-            .navigationDestination(for: FeedRoute.self) { route in
-                switch route {
-                case .post(let ref): FeedPostView(ref: ref)
-                case .person(let key): FeedProfileView(key: key)
-                case .people: FeedPeopleView()
-                case .tag(let tag): FeedTagView(tag: tag)
-                case .settings: FeedSettingsView()
-                case .scheduled: FeedScheduledView()
-                }
-            }
+            .feedDestinations()
             .sheet(isPresented: $composing) { FeedComposerView() }
             // Solange der Feed sichtbar ist, gelten neue Beiträge als gesehen.
             .onAppear {
@@ -163,6 +154,10 @@ struct FeedCard: View {
     @State private var editing = false
     @State private var boosting = false
     @State private var showLikers = false
+    @State private var sharing = false
+    @State private var showVoters = false
+    @State private var confirmBlock = false
+    @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
     static let reactions = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🔥", "👏"]
@@ -196,10 +191,23 @@ struct FeedCard: View {
             Button("Löschen", role: .destructive) { Task { await feed.removeComment(item) } }
             Button("Abbrechen", role: .cancel) {}
         }
+        .alert("\(item.authorName) blockieren?", isPresented: $confirmBlock) {
+            Button("Blockieren", role: .destructive) { Task { await feed.block(item.author) } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("\(item.authorName) blockieren? Er kann dir nicht mehr folgen oder schreiben, und seine Beiträge und Kommentare verschwinden hier.")
+        }
         .sheet(isPresented: $editing) { FeedEditView(item: item) }
         .sheet(isPresented: $boosting) { FeedBoostView(item: item) }
         .sheet(isPresented: $showLikers) { FeedLikersView(id: item.postId) }
+        .sheet(isPresented: $sharing) { FeedShareSheet(item: item) }
+        .sheet(isPresented: $showVoters) {
+            if let poll = item.poll { FeedVotersView(item: item, poll: poll).environment(\.feedOpen, feedOpen) }
+        }
     }
+
+    /// Eigene Umfrage (nicht geteilt): nur der Verfasser sieht, wer wie gestimmt hat.
+    private var ownPoll: Bool { item.mine && item.boost == nil && item.poll != nil }
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -226,25 +234,21 @@ struct FeedCard: View {
             Text("Antwort an \(quote)").font(.caption).foregroundStyle(.secondary)
         }
         if let text = item.text {
-            Text(FeedText.styled(text))
+            // Erwähnungen hervorgehoben und antippbar (öffnen das Profil im Feed), Hashtags farbig.
+            Text(FeedText.styled(text, mentions: item.mentions))
                 .lineLimit(detail ? nil : 12)
                 .textSelection(.enabled)
+                .environment(\.openURL, OpenURLAction { url in
+                    guard let key = FeedText.person(url) else { return .systemAction }
+                    open(.person(key))
+                    return .handled
+                })
         }
         if item.imageCount > 0 { FeedPhotosView(item: item) }
         if let video = item.video { FeedVideoView(item: item, video: video) }
-        if let link = item.link, let url = URL(string: link.url) {
-            Link(destination: url) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let title = link.title { Text(title).font(.subheadline.bold()).lineLimit(2) }
-                    Text(url.host() ?? link.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-        }
-        if let poll = item.poll { FeedPollView(item: item, poll: poll) }
+        if let link = item.link, let url = URL(string: link.url) { FeedLinkCard(link: link, url: url) }
+        if let poll = item.poll { FeedPollView(item: item, poll: poll, showVoters: ownPoll ? { showVoters = true } : nil) }
+        FeedReactionChips(item: item) { emoji in react(item.myReaction == emoji ? nil : emoji) }
     }
 
     private var actions: some View {
@@ -293,6 +297,10 @@ struct FeedCard: View {
             if item.mine && item.likes > 0 && item.boost == nil {
                 Button { showLikers = true } label: { Label("Reaktionen", systemImage: "heart.text.square") }
             }
+            Button { sharing = true } label: { Label("In Chat teilen", systemImage: "paperplane") }
+            if ownPoll {
+                Button { showVoters = true } label: { Label("Stimmen ansehen", systemImage: "list.bullet.rectangle") }
+            }
             if item.mine && item.boost == nil {
                 Button { editing = true } label: { Label("Bearbeiten", systemImage: "pencil") }
             }
@@ -308,6 +316,12 @@ struct FeedCard: View {
                         Label("Beiträge von \(item.authorName) ausblenden", systemImage: "eye.slash")
                     }
                 }
+                // Blockieren wie in der App nur an Beiträgen, nicht an Kommentaren.
+                if !item.isComment {
+                    Button(role: .destructive) { confirmBlock = true } label: {
+                        Label("\(item.authorName) blockieren", systemImage: "hand.raised")
+                    }
+                }
             }
         } label: {
             Image(systemName: "ellipsis").frame(minWidth: 28, minHeight: 24)
@@ -319,8 +333,68 @@ struct FeedCard: View {
         Task { await feed.react(item, emoji: emoji) }
     }
 
-    private func open(_ route: FeedRoute) {
-        if feed.path.last != route { feed.path.append(route) }
+    private func open(_ route: FeedRoute) { feed.open(route, sheet: feedOpen) }
+}
+
+/// Linkvorschau eines Beitrags (FeedLinkCard der App): Bild links, Titel, Beschreibung und Adresse.
+struct FeedLinkCard: View {
+    let link: LinkPreview
+    let url: URL
+
+    var body: some View {
+        Link(destination: url) {
+            HStack(alignment: .top, spacing: 10) {
+                if let data = link.image, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 76, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = link.title { Text(title).font(.subheadline.bold()).lineLimit(2) }
+                    if let text = link.description { Text(text).font(.caption).lineLimit(2) }
+                    Text(url.host() ?? link.url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Reaktionen je Emoji unter dem Beitrag (FeedReactionChips der App): die eigene hervorgehoben, antippen setzt sie bzw. nimmt
+/// sie zurück. Nur Herzen: die Zahl am Herz genügt.
+struct FeedReactionChips: View {
+    let item: FeedItem
+    let pick: (String) -> Void
+
+    var body: some View {
+        let counts = item.reactions.filter { $0.count > 0 }
+        if !counts.isEmpty && !(counts.count == 1 && counts[0].emoji == FeedRules.defaultReaction) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(counts, id: \.emoji) { r in
+                        let own = r.emoji == item.myReaction
+                        Button { pick(r.emoji) } label: {
+                            HStack(spacing: 4) {
+                                Text(r.emoji)
+                                Text("\(r.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(own ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.6)), in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(r.emoji) \(r.count)")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -338,17 +412,32 @@ enum FeedTime {
     }
 }
 
-/// Text eines Beitrags mit hervorgehobenen Hashtags.
+/// Text eines Beitrags mit hervorgehobenen Hashtags und Erwähnungen (fett, antippbar über einen Link auf die Person).
 enum FeedText {
-    static func styled(_ text: String) -> AttributedString {
+    private static let personScheme = "meshup-feed-person"
+
+    static func styled(_ text: String, mentions: [Mention] = []) -> AttributedString {
         var out = AttributedString(text)
         let ns = text as NSString
-        guard let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) else { return out }
-        for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
+        if let regex = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}_#])#[\p{L}\p{N}_]{2,50}"#) {
+            for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                guard let r = Range(m.range, in: text), let a = Range(r, in: out) else { continue }
+                out[a].foregroundColor = .accentColor
+            }
+        }
+        for m in Mention.clean(mentions, text: text) {
+            guard let r = Range(NSRange(location: m.start, length: m.length), in: text), let a = Range(r, in: out) else { continue }
             out[a].foregroundColor = .accentColor
+            out[a].inlinePresentationIntent = .stronglyEmphasized
+            if m.id != Mention.all { out[a].link = URL(string: "\(personScheme)://\(m.id)") }
         }
         return out
+    }
+
+    /// Schlüssel hinter einem Erwähnungs-Link aus [styled], sonst nil.
+    static func person(_ url: URL) -> String? {
+        guard url.scheme == personScheme, let key = url.host(), FeedRules.validKey(key) else { return nil }
+        return key
     }
 }
 
@@ -452,6 +541,8 @@ struct FeedPhotoViewer: View {
 struct FeedPollView: View {
     let item: FeedItem
     let poll: FeedPoll
+    /// Eigene Umfrage: „Stimmen ansehen“ (die Zahl der Stimmen antippen).
+    var showVoters: (() -> Void)?
     @State private var confirmEnd = false
     private var feed: FeedModel { FeedModel.shared }
 
@@ -488,7 +579,14 @@ struct FeedPollView: View {
                 .disabled(item.pollEnded)
             }
             HStack(spacing: 4) {
-                Text(total == 0 ? String(localized: "Noch keine Stimmen") : total == 1 ? String(localized: "1 Stimme") : String(localized: "\(total) Stimmen"))
+                let votes = Text(total == 0 ? String(localized: "Noch keine Stimmen") : total == 1 ? String(localized: "1 Stimme") : String(localized: "\(total) Stimmen"))
+                if let showVoters, total > 0 {
+                    Button(action: showVoters) { votes.underline() }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Stimmen ansehen")
+                } else {
+                    votes
+                }
                 if item.pollEnded {
                     Text("· Umfrage beendet")
                 } else if poll.endsAt > 0 {
@@ -518,10 +616,14 @@ struct FeedPostView: View {
     @State private var loaded = false
     @State private var comments: [FeedItem] = []
     @State private var draft = ""
+    /// Erwähnungen im Kommentar (nach „@“ aus den Followern gewählt, wie im Composer).
+    @State private var mentions: [Mention] = []
+    @State private var caret = 0
+    /// „Antworten“: das Feld bekommt den Fokus.
+    @State private var focus = 0
     @State private var answering: FeedItem?
     @State private var sending = false
     @State private var failed = false
-    @FocusState private var focused: Bool
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
@@ -537,7 +639,7 @@ struct FeedPostView: View {
                             FeedCard(item: comment, detail: true)
                             Button("Antworten") {
                                 answering = comment
-                                focused = true
+                                focus += 1
                             }
                             .buttonStyle(.borderless)
                             .font(.caption)
@@ -574,12 +676,26 @@ struct FeedPostView: View {
                         .accessibilityLabel("Abbrechen")
                 }
             }
+            if let query = MentionEditing.query(draft, cursor: caret, mentions: mentions) {
+                MentionSuggestions(query: query) { person, name in
+                    let inserted = MentionEditing.insert(draft, mentions: mentions, query: query, id: person.key, name: name)
+                    mentions = inserted.mentions
+                    caret = inserted.caret
+                    draft = inserted.text
+                }
+                .buttonStyle(.borderless)
+            }
             HStack(alignment: .bottom) {
-                TextField("Kommentar schreiben …", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .accessibilityIdentifier("feed.comment")
+                MentionTextView(text: $draft, mentions: $mentions, caret: $caret, minHeight: 36, maxHeight: 120, identifier: "feed.comment",
+                                focusToken: focus)
+                    .padding(.horizontal, 8)
+                    .overlay(alignment: .leading) {
+                        if draft.isEmpty {
+                            Text("Kommentar schreiben …").foregroundStyle(.tertiary).padding(.horizontal, 8).allowsHitTesting(false)
+                        }
+                    }
+                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(.separator), lineWidth: 0.5))
                 Button {
                     send()
                 } label: {
@@ -587,6 +703,7 @@ struct FeedPostView: View {
                 }
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Kommentieren")
+                .accessibilityIdentifier("feed.comment.send")
             }
         }
         .padding(.horizontal)
@@ -595,12 +712,13 @@ struct FeedPostView: View {
     }
 
     private func send() {
-        let text = draft
+        let (text, spans) = MentionEditing.trimmed(draft, mentions, maxLength: FeedRules.maxText)
         let quote = answering?.ref
         sending = true
         Task {
-            if await feed.post(text: text, reply: ref, quote: quote) {
+            if await feed.post(text: text, reply: ref, quote: quote, mentions: spans) {
                 draft = ""
+                mentions = []
                 answering = nil
             } else {
                 failed = true

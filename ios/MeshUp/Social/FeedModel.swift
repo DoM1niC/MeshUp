@@ -17,6 +17,8 @@ final class FeedModel {
     private(set) var notify = FeedNotifySettings()
     /// Medien: Fotos in hoher Qualität, Videos automatisch abspielen (Feed-Einstellungen).
     private(set) var media = FeedMediaSettings()
+    /// Kontakten automatisch folgen, wie lange Beiträge anderer bleiben (Feed-Einstellungen).
+    private(set) var prefs = FeedPrefs()
     private(set) var newCount = 0
     /// Geplante Beiträge, der nächste zuerst (Liste „Geplant“).
     private(set) var scheduled: [FeedScheduledPost] = []
@@ -51,6 +53,7 @@ final class FeedModel {
         policy = await m.feedFollowPolicy
         notify = await m.feedNotifySettings
         media = await m.feedMediaSettings
+        prefs = await m.feedPrefs
         newCount = await m.newFeedCount()
         scheduled = await m.scheduledFeedPosts()
         tags = await m.feedTopTags()
@@ -79,6 +82,9 @@ final class FeedModel {
     func setPolicy(_ policy: FeedFollowPolicy) async { await messenger?.setFeedFollowPolicy(policy) }
     func setNotify(_ notify: FeedNotifySettings) async { await messenger?.setFeedNotifySettings(notify) }
     func setMedia(_ media: FeedMediaSettings) async { await messenger?.setFeedMediaSettings(media) }
+    func setPrefs(_ prefs: FeedPrefs) async { await messenger?.setFeedPrefs(prefs) }
+    /// Aus dem Feed blockieren: als Kontakt blockiert, seine Beiträge verschwinden hier.
+    func block(_ key: String) async { await messenger?.blockFeedAuthor(key) }
 
     /// Gespeicherte Kontakte, denen ich noch nicht folge – zum Folgen aus der Leute-Liste.
     func unfollowedContacts() async -> [Contact] {
@@ -107,6 +113,30 @@ final class FeedModel {
     func posts(of key: String) async -> [FeedItem] { await messenger?.feedPosts(of: key) ?? [] }
     func search(_ query: String) async -> [FeedItem] { await messenger?.searchFeed(query) ?? [] }
     func likers(_ id: String) async -> [FeedLiker] { await messenger?.feedLikers(id) ?? [] }
+    func voters(_ id: String) async -> [FeedVoter] { await messenger?.feedVoters(id) ?? [] }
+
+    /// Angefangener neuer Beitrag (nur Text).
+    func draft() async -> String { await messenger?.feedDraft() ?? "" }
+    func saveDraft(_ text: String) async { await messenger?.saveFeedDraft(text) }
+
+    /// „In Chat teilen“ (shareMessage der App): je Chat eine Nachricht mit dem Link und der Karte (Verfasser, Text, Bild klein –
+    /// das erste Foto, sonst das Vorschaubild des Videos bzw. das Linkbild). false = ging bei mindestens einem Chat nicht.
+    func share(_ item: FeedItem, to chats: [String]) async -> Bool {
+        guard let m = messenger else { return false }
+        let picture = item.imageCount > 0 ? await images(item).first : (item.video?.thumbnail ?? item.link?.image).flatMap(UIImage.init(data:))
+        let image = picture.flatMap(LinkPreviews.small)
+        let message = FeedRules.share(item, image: image)
+        var ok = true
+        for chat in chats {
+            do { _ = try await m.send(OutgoingMessage(text: message.text, link: message.link), to: chat) } catch { ok = false }
+        }
+        return ok
+    }
+
+    // ---------------------------------------------------------------- Speicher
+
+    func storage() async -> FeedUsage { await messenger?.feedStorage() ?? FeedUsage() }
+    func deleteForeignMedia() async -> Int { await messenger?.deleteForeignFeedMedia() ?? 0 }
 
     /// Fotos eines Beitrags (geteilt: die des Originals), dekodiert und gemerkt.
     func images(_ item: FeedItem) async -> [UIImage] {
@@ -122,7 +152,7 @@ final class FeedModel {
 
     /// Neuer Beitrag bzw. Kommentar. Fotos werden für den Umschlag verkleinert (zusammen höchstens FeedRules.imageBudget); mit
     /// „Fotos in hoher Qualität“ reist im Umschlag je Foto nur eine Vorschau, das Foto selbst als Datei (FeedMedia.highQuality).
-    func post(text: String, photos: [Data] = [], poll: FeedPoll? = nil, reply: FeedRef? = nil, quote: FeedRef? = nil) async -> Bool {
+    func post(text: String, photos: [Data] = [], poll: FeedPoll? = nil, reply: FeedRef? = nil, quote: FeedRef? = nil, mentions: [Mention] = []) async -> Bool {
         guard let m = messenger else { return false }
         let picked = Array(photos.prefix(FeedRules.maxImages))
         guard let prepared = await preparePhotos(picked) else { return false }
@@ -130,7 +160,8 @@ final class FeedModel {
         // Linkvorschau wie im Chat (LinkPreviews), nur an Beiträgen ohne Fotos.
         let link = picked.isEmpty && reply == nil ? await LinkPreviews.fetch(for: text) : nil
         do {
-            try await m.postToFeed(text: text, images: prepared.images, link: link, reply: reply, quote: quote, poll: poll, photos: prepared.files)
+            try await m.postToFeed(text: text, images: prepared.images, link: link, reply: reply, quote: quote, mentions: mentions, poll: poll,
+                                   photos: prepared.files)
             return true
         } catch {
             return false
@@ -151,8 +182,8 @@ final class FeedModel {
 
     /// Neuer Beitrag mit einem Video bzw. GIF (FeedMedia.video bzw. .gif hat es vorbereitet); gepostet geht die Kopie weg (der
     /// Kern hat seine eigene), sonst bleibt sie für einen neuen Versuch.
-    func postVideo(text: String, video: FileDraft, poll: FeedPoll? = nil) async -> Bool {
-        guard let m = messenger, (try? await m.postVideoToFeed(text: text, video: video, poll: poll)) != nil else { return false }
+    func postVideo(text: String, video: FileDraft, poll: FeedPoll? = nil, mentions: [Mention] = []) async -> Bool {
+        guard let m = messenger, (try? await m.postVideoToFeed(text: text, video: video, mentions: mentions, poll: poll)) != nil else { return false }
         FeedMedia.remove([video.url])
         return true
     }
@@ -162,14 +193,14 @@ final class FeedModel {
     /// Beitrag für [date] planen. Anders als Android werden Fotos schon jetzt vorbereitet wie beim Posten (Vorschau, Datei in
     /// voller Qualität), ein Video ist es schon; der Kern legt Kopien ab und postet zum Zeitpunkt. Die Umfrage geht als
     /// Antworten und Laufzeit mit – sie zählt ab dem Posten.
-    func schedule(text: String, photos: [Data] = [], video: FileDraft? = nil, pollOptions: [String] = [], pollDays: Int = 0,
+    func schedule(text: String, photos: [Data] = [], video: FileDraft? = nil, mentions: [Mention] = [], pollOptions: [String] = [], pollDays: Int = 0,
                   pollMulti: Bool = false, at date: Date) async -> Bool {
         guard let m = messenger else { return false }
         let picked = video != nil ? [] : Array(photos.prefix(FeedRules.maxImages))
         guard let prepared = await preparePhotos(picked) else { return false }
         defer { FeedMedia.remove(prepared.files.map(\.url)) }
         let at = Int64(date.timeIntervalSince1970 * 1000)
-        guard (try? await m.scheduleFeedPost(text: text, at: at, images: prepared.images, photos: prepared.files, video: video,
+        guard (try? await m.scheduleFeedPost(text: text, at: at, images: prepared.images, photos: prepared.files, video: video, mentions: mentions,
                                              pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti)) != nil else { return false }
         if let video { FeedMedia.remove([video.url]) }
         return true
@@ -190,7 +221,9 @@ final class FeedModel {
     func boost(_ item: FeedItem, comment: String?) async -> Bool { await messenger?.boostInFeed(item.ref, comment: comment) != nil }
     func delete(_ item: FeedItem) async { await messenger?.deleteFeedPost(item.postId) }
     func removeComment(_ item: FeedItem) async { await messenger?.removeFeedComment(item.ref) }
-    func edit(_ item: FeedItem, text: String) async -> Bool { await messenger?.editFeedPost(item.postId, text: text) ?? false }
+    func edit(_ item: FeedItem, text: String, mentions: [Mention] = []) async -> Bool {
+        await messenger?.editFeedPost(item.postId, text: text, mentions: mentions) ?? false
+    }
     func react(_ item: FeedItem, emoji: String?) async { await messenger?.reactInFeed(item.ref, emoji: emoji) }
 
     func vote(_ item: FeedItem, index: Int) async {

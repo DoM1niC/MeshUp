@@ -2,11 +2,25 @@ import MeshUpCore
 import PhotosUI
 import SwiftUI
 
+/// Inhalt für einen neuen Beitrag aus einem Chat („Im Feed posten“, ChatScreen der App): Text bzw. Bildunterschrift, Fotos
+/// (höchstens FeedRules.maxImages) oder ein Video (die geladene Datei des Chats – der Composer wandelt eine Kopie um).
+struct FeedSeed: Identifiable {
+    let id = UUID()
+    var text: String
+    var photos: [Data] = []
+    var videoURL: URL?
+}
+
 /// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF und auf Wunsch eine Umfrage (die
 /// Frage ist der Text) – sofort oder „Später posten“ (Schnellwahl bzw. Datum und Uhrzeit).
 struct FeedComposerView: View {
+    /// „Im Feed posten“ aus einem Chat: Text, Fotos bzw. Video vorab (ohne Entwurf).
+    var seed: FeedSeed?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    /// Erwähnungen im Text (nach „@“ aus den Followern gewählt).
+    @State private var mentions: [Mention] = []
+    @State private var loaded = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var photos: [Photo] = []
     /// Video bzw. GIF – fertig vorbereitet; ein Beitrag hat Fotos oder ein Video, nicht beides.
@@ -30,6 +44,9 @@ struct FeedComposerView: View {
 
     private var body_: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Text und Erwähnungen, wie sie gepostet werden (Leerraum außen weg, Bereiche rücken mit).
+    private var outgoing: (text: String, mentions: [Mention]) { MentionEditing.trimmed(text, mentions, maxLength: FeedRules.maxText) }
+
     private var poll: FeedPoll? {
         pollOn ? FeedRules.newPoll(options, days: days, now: Int64(Date().timeIntervalSince1970 * 1000), multi: multi) : nil
     }
@@ -44,9 +61,7 @@ struct FeedComposerView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Schreib etwas …", text: $text, axis: .vertical)
-                        .lineLimit(4...14)
-                        .accessibilityIdentifier("feed.compose.text")
+                    MentionField(text: $text, mentions: $mentions)
                 } footer: {
                     Text("Deine Beiträge sieht jeder, der dir folgt. Sie sind nicht vertraulich wie ein Chat: Follower können sie teilen.")
                 }
@@ -141,7 +156,29 @@ struct FeedComposerView: View {
             }
             .alert("Der Beitrag konnte nicht gesendet werden.", isPresented: $failed) { Button("OK") {} }
             .interactiveDismissDisabled(sending || preparing)
-            .onDisappear { if !posted, let video { FeedMedia.remove([video.url]) } }
+            .task { await load() }
+            .onDisappear {
+                if !posted, let video { FeedMedia.remove([video.url]) }
+                // Entwurf (nur Text) für den gewöhnlichen neuen Beitrag – bleibt, bis er gepostet oder geleert wird.
+                if seed == nil && loaded { Task { await FeedModel.shared.saveDraft(posted ? "" : text) } }
+            }
+        }
+    }
+
+    /// Beim Öffnen: Entwurf bzw. Inhalt aus dem Chat übernehmen.
+    private func load() async {
+        guard !loaded else { return }
+        defer { loaded = true }
+        guard let seed else {
+            text = await FeedModel.shared.draft()
+            return
+        }
+        text = seed.text
+        photos = seed.photos.prefix(FeedRules.maxImages).compactMap { data in UIImage(data: data).map { Photo(data: data, image: $0) } }
+        if let url = seed.videoURL {
+            preparing = true
+            defer { preparing = false }
+            if let draft = try? await FeedMedia.video(url) { setVideo(draft) } else { failed = true }
         }
     }
 
@@ -228,14 +265,15 @@ struct FeedComposerView: View {
 
     private func schedule(at date: Date) {
         sending = true
-        let text = body_
+        let (text, mentions) = outgoing
         let data = photos.map(\.data)
         let video = video
         let options = pollOn ? options : []
         let days = days
         let multi = multi && pollOn
         Task {
-            if await FeedModel.shared.schedule(text: text, photos: data, video: video, pollOptions: options, pollDays: days, pollMulti: multi, at: date) {
+            if await FeedModel.shared.schedule(text: text, photos: data, video: video, mentions: mentions, pollOptions: options, pollDays: days,
+                                               pollMulti: multi, at: date) {
                 posted = true
                 dismiss()
             } else {
@@ -247,15 +285,15 @@ struct FeedComposerView: View {
 
     private func post() {
         sending = true
-        let text = body_
+        let (text, mentions) = outgoing
         let data = photos.map(\.data)
         let poll = poll
         let video = video
         Task {
             let ok = if let video {
-                await FeedModel.shared.postVideo(text: text, video: video, poll: poll)
+                await FeedModel.shared.postVideo(text: text, video: video, poll: poll, mentions: mentions)
             } else {
-                await FeedModel.shared.post(text: text, photos: data, poll: poll)
+                await FeedModel.shared.post(text: text, photos: data, poll: poll, mentions: mentions)
             }
             if ok {
                 posted = true
@@ -298,17 +336,18 @@ struct FeedScheduleTimeSheet: View {
     }
 }
 
-/// Text eines eigenen Beitrags bzw. Kommentars ändern.
+/// Text eines eigenen Beitrags bzw. Kommentars ändern; Erwähnungen bleiben (und lassen sich ergänzen).
 struct FeedEditView: View {
     let item: FeedItem
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var mentions: [Mention] = []
     @State private var saving = false
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Schreib etwas …", text: $text, axis: .vertical).lineLimit(4...14)
+                MentionField(text: $text, mentions: $mentions, identifier: "feed.edit.text")
             }
             .navigationTitle("Bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
@@ -317,15 +356,19 @@ struct FeedEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
                         saving = true
+                        let (body, spans) = MentionEditing.trimmed(text, mentions, maxLength: FeedRules.maxText)
                         Task {
-                            _ = await FeedModel.shared.edit(item, text: text)
+                            _ = await FeedModel.shared.edit(item, text: body, mentions: spans)
                             dismiss()
                         }
                     }
-                    .disabled(saving || text == (item.text ?? ""))
+                    .disabled(saving || text == (item.text ?? "") && mentions == item.mentions)
                 }
             }
-            .onAppear { text = item.text ?? "" }
+            .onAppear {
+                text = item.text ?? ""
+                mentions = Mention.clean(item.mentions, text: text)
+            }
         }
     }
 }
