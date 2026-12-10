@@ -48,7 +48,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten | teilweise – eigene Geräte koppeln, Übergabe und Abgleich offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, Gruppen), Kerntests |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“) | teilweise – eigene Geräte koppeln, Übergabe des Hauptgeräts und iPhone als Zweitgerät offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen), Regeltests der App portiert, Kerntests (Hauptgerät mit einem Tablet als zweitem Schlüssel seiner Liste), Geräteseite nur gebaut |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -88,15 +88,29 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 - **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
   Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
   Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
-- **Mehrere Geräte:** Das iPhone ist immer das einzige Gerät und Hauptgerät seines Kontos. Es signiert eine eigene
-  Geräteliste (Version 1 beim ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`,
-  Umschlag `devices`) und nennt im Hello `FEATURE_DEVICE_LISTS` und `FEATURE_MULTI_DEVICE`: Kontakte mit mehreren Geräten
-  bekommen jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
-  Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Nicht genannt: `FEATURE_DEVICE_SYNC`, `FEATURE_DEVICE_CALLS`,
-  `FEATURE_DEVICE_GROUPS`. Offen: eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss – die Übertragung darunter,
-  `Devices/Pairing/`, nutzt schon der Konto-Umzug), ein Zweitgerät sein (eigener
-  Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts, „Mit anderem Konto verknüpfen“ und der Abgleich eigener Geräte
-  (`own`, `bridged`, GAP – Runden beantwortet iOS mit BUSY).
+- **Mehrere Geräte:** Das iPhone ist immer Hauptgerät seines Kontos. Es signiert eine eigene Geräteliste (Version 1 beim
+  ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`, Umschlag `devices`) und nennt
+  im Hello `FEATURE_DEVICE_LISTS`, `FEATURE_MULTI_DEVICE` und `FEATURE_DEVICE_SYNC`: Kontakte mit mehreren Geräten bekommen
+  jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
+  Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Mit eigenen Zweitgeräten (Geräte der App in der eigenen
+  Liste) gleicht es in beide Richtungen ab (`own`; je Wert gewinnt die letzte Änderung, logische Uhren): Nachrichten samt
+  Bearbeiten, Löschen, Reaktionen, Stimmen, Anpinnen, Gelesen, Abgespielt und Einmal-Ansicht, Timer; Kontakte (Name,
+  Blockieren; Entfernen nur empfangen), Chat-Schalter (angeheftet, stumm, Favorit, gesperrt, archiviert – Leeren und Löschen nur
+  empfangen, iOS kann beides nicht), Profil, eigene Status samt Ansehen und Likes, Anrufliste, Konto-Einstellungen, eigene
+  Chatlisten, Sticker, Broadcast-Listen und Gruppenstände mit Uhren. Anderswo Gelesenes verschwindet auch aus den
+  Mitteilungen. Der Lückenfüller (Frame `GAP`, nur eigene Geräte) holt Verpasstes nach: Text 90 Tage, Medien 30 Tage, je
+  Runde begrenzt, höchstens alle 6 Stunden, die erste Runde gleich nach dem Hinzufügen, von Hand mit „Abgleich jetzt“ auf der
+  Geräteseite; Medien nur bis knapp 780 KiB je Stück (größere bleiben weg). Was Kontakte nur dem Hauptgerät schicken (ältere
+  Versionen, veraltete Liste), reicht es als `bridged` weiter; was ein Zweitgerät an ältere Kontakte schreibt, versiegelt es
+  als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet das iPhone sofort, eine Absage gilt
+  für alle eigenen Geräte (keine zweite). Die Geräteseite listet die eigenen Geräte mit Stand und letztem Abgleich,
+  benennt sie um (nur lokal) und entfernt sie (neue signierte Liste mit Widerruf). Nicht genannt: `FEATURE_DEVICE_CALLS`,
+  `FEATURE_DEVICE_GROUPS`. Wie eine ältere App-Version überliest iOS im Abgleich: Status aus einem Netz (`own-net-story`),
+  Pseudonyme, Communitys und Feeds, Live-Standort eines anderen Geräts, den Standard-Timer neuer Chats, die Einstellungen
+  zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete. Offen:
+  eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss – die Übertragung darunter, `Devices/Pairing/`, nutzt schon der
+  Konto-Umzug; bis dahin kommt kein Zweitgerät in die Liste), ein
+  Zweitgerät sein (eigener Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts und „Mit anderem Konto verknüpfen“.
 - **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
   nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
   Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
@@ -271,6 +285,13 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   `relay/test/vectors/kotlin.json` hin und zurück Byte für Byte (auch NetBatch, Einladungen, Frames 0x32–0x34); ein Kern mit
   nachgebildeter Bridge: Kopplung, Schnappschuss, Chats, Ereignisse, Senden mit Quittung, Bearbeiten, Reaktion, Lesen,
   Stumm/Anheften als Befehl, Kopplung aufheben; die Regeln des Cookie-Logins wie `CookieLogin` der App.
+- **Mehrere Geräte** (`DeviceVectorTests`, `OwnSyncVectorTests`, `OwnSyncRulesTests`, `GapSyncTests`,
+  `OwnSyncMessengerTests`): Vektoren aus `IosDevicesVectorsTest.kt` und `IosOwnSyncVectorsTest.kt`
+  (`Vectors/kotlin-devices.json`, `Vectors/kotlin-ownsync.json`: Listen, Hüllen, `own…`, `bridged`, `GAP`) Byte für Byte; die
+  Regeltests der App (Uhren, Kontakte, Chats, Einstellungen, Gruppen, Broadcast- und Chatlisten, Lückenfüller) portiert; ein
+  Hauptgerät-Kern mit einem Tablet als zweitem Schlüssel seiner Liste: Abgleich in beide Richtungen, eigene Status, Brücke,
+  Weiterreichen mit Rückmeldung, Absage einer Beitrittsanfrage, eine Runde des Lückenfüllers (Regeln und Speicher, ohne den
+  Weg der Frames über eine Verbindung). Nicht gegen die echte App geprüft; die Geräteseite ist nur gebaut.
 - **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
@@ -322,7 +343,15 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Neue Tabellen bzw. Spalten liegen in eigenen Migrationen neben `Store.migrate()`: `broadcast-1` (Spalte `bc_id`, Listen),
   `broadcast-2` (Indizes für Medien der Kopien), `social-peers-1` (Merkmale der Gegenstellen), `feed-1` (Beiträge, Leute,
   Likes, Stimmen), `feed-2` (Video- und Fotodateien), `feed-3` (geplante Beiträge), `community-1` (`cm_communities`,
-  `cm_admins`, `cm_groups`, `cm_invites`), `account-devices-2` (`device_revocations`, `device_list_shares`, `device_hints`).
+  `cm_admins`, `cm_groups`, `cm_invites`), `account-devices-2` (`device_revocations`, `device_list_shares`, `device_hints`),
+  `account-devices-3` (`own_clocks`, `own_pending`, `own_relays`, `own_edits` für den Abgleich eigener Geräte).
+- Abgleich eigener Geräte: Was sich an Konto-Einstellungen geändert hat, erkennt iOS am Unterschied zum letzten Stand
+  (Einstellung `devices.snap.settings`), nicht an jeder einzelnen Stelle; den letzten Lauf des Lückenfüllers je Gerät merkt
+  es sich in `devices.gap`, eigene Namen der Geräte in `devices.customNames` (nur auf diesem Gerät); eine anderswo
+  abgelehnte Beitrittsanfrage gilt wie eine hier abgelehnte (`groups.rejected.<Schlüssel>`, eine Stunde). Als Hauptgerät
+  entscheidet iOS jede Beitrittsanfrage sofort (kein Warten wie bei einer verspäteten Anfrage auf einem Zweitgerät der App).
+  Die Bestätigung „zugestellt“ eigener Nachrichten geht gesammelt nach 3 s an die anderen Geräte (`own-receipts`), wie in
+  der App.
 - Broadcast-Listen: Foto und Anhänge einer Rundnachricht (Ton, Vorschaubild, Einmal-Medium) speichert iOS nur einmal beim
   Original, die Kopien finden sie über `bc_id` – auch nachdem die Liste gelöscht ist; die Bytes gehen erst mit der letzten
   Kopie. Eine Datei hat für alle Empfänger ein Manifest und einen Schlüssel (die App legt sie ebenfalls nur einmal ab). „Einmal
@@ -337,7 +366,7 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Communitys: Reaktionen und Stimmen in Ankündigungsgruppen wie die App (`Community/Tallies.swift`). Die Platzhalter des
   Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
   Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
-  verteilt immer als Hauptgerät (keine weiteren eigenen Geräte). Die Details öffnen sich über das Kontextmenü der Nachricht
+  verteilt immer als Hauptgerät. Die Details öffnen sich über das Kontextmenü der Nachricht
   („Reaktionen“, „Stimmen ansehen“). Eigene weitere Geräte gleicht iOS bei Communitys nicht ab.
 - Sammel-Ablage: gesammelt abgelegt werden Gruppen- und Ankündigungsnachrichten, Reaktionen und Stimmen von Admins, Zählstände
   der Ankündigungen, Steuerinhalte in Gruppen, Gruppenstände (ohne die für Admins, Moderatoren und neue Mitglieder) und
@@ -364,8 +393,7 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   gibt es nicht), Kanäle je Chatart (der Kanal der Nachricht für die Benachrichtigungen ohne Inhalt), die Funk-Benachrichtigung
   (Funk spielt nur bei offenem Chat, siehe oben) und Benachrichtigungen zu Reaktionen auf eigene Nachrichten – iOS zeigt keine,
   also auch kein „Reaktion zurückgenommen“. Chats leeren bzw. löschen kann iOS noch nicht (`NotificationCleanup.chatCleared`
-  steht bereit), eigene weitere Geräte gibt es noch nicht (`NotificationCleanup.chatChanged` für den Abgleich; was als
-  `MessengerEvent.changed` kommt, greift ohnehin). Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
+  steht bereit); was eigene weitere Geräte gelesen haben, nimmt der Abgleich über `MessengerEvent.changed` weg. Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
   wie dessen Nachrichten (in der App nur die App).
 - Konto umziehen: Ein iPhone erkennt die Gegenseite an der App-Version in HELLO bzw. INFO (`app` beginnt mit „ios-“, wie im
   Manifest der Backups); alles andere gilt als Android. Eigene Gründe ab 50 (unerreichbar, hier läuft schon etwas, Backup

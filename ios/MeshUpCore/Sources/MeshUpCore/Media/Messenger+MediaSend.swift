@@ -169,6 +169,7 @@ extension Messenger {
     }
 
     func sendOpened(_ ids: [String], to chat: String) async {
+        syncOpened(ids, chat: chat) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         guard let c = store.contact(chat), !c.blocked else { return }
         if let id = try? seal(.media(.opened(ids: ids, at: Store.now())), to: chat, messageId: receiptTag) {
             await engine.announce([id])

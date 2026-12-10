@@ -286,6 +286,7 @@ public actor Messenger: MeshEngineDelegate {
         if c.name.isEmpty { c.name = String(card.name.prefix(Messenger.maxName)) }
         if !card.nodes.isEmpty && c.nodes.isEmpty { c.nodes = card.nodes }
         store.upsert(c)
+        syncContact(c.key, saved: true, blocked: false, verified: verified ? true : nil) // Devices/Messenger+OwnSyncSend.swift
         if !wasSaved { try await introduce(c.key) }
         await contactsChanged()
         emit(.changed(chat: c.key))
@@ -298,6 +299,7 @@ public actor Messenger: MeshEngineDelegate {
         c.saved = true
         c.blocked = false
         store.upsert(c)
+        syncContact(key, saved: true, blocked: false)
         try await introduce(key)
         await contactsChanged()
         emit(.changed(chat: key))
@@ -308,6 +310,7 @@ public actor Messenger: MeshEngineDelegate {
         c.blocked = blocked
         if blocked { c.saved = false }
         store.upsert(c)
+        syncContact(key, saved: blocked ? false : nil, blocked: blocked)
         if blocked {
             // Laufende Status zurückziehen (Messenger+Status), Profil und Online-Status zurücknehmen und trennen (Messenger+Profile).
             await withdrawStories(from: key)
@@ -324,6 +327,7 @@ public actor Messenger: MeshEngineDelegate {
         guard var c = store.contact(key) else { return }
         c.alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         store.upsert(c)
+        syncContact(key, alias: c.alias ?? "")
         emit(.changed(chat: key))
     }
 
@@ -331,6 +335,7 @@ public actor Messenger: MeshEngineDelegate {
         guard var c = store.contact(key) else { return }
         c.verified = true
         store.upsert(c)
+        syncContact(key, verified: true)
         emit(.changed(chat: key))
     }
 
@@ -470,6 +475,7 @@ public actor Messenger: MeshEngineDelegate {
     /// Nur auf diesem Gerät löschen.
     public func deleteForMe(_ ids: [String], in chat: String) {
         store.removeMessages(chat: chat, ids: ids)
+        syncDeleteForMe(ids, chat: chat)
         emit(.changed(chat: chat))
     }
 
@@ -512,7 +518,7 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Selbstlöschende Nachrichten im Chat an (Dauer in ms) bzw. aus (0) – gilt für beide Seiten.
     public func setTimer(_ ms: Int64, in chat: String) async throws {
-        let now = Store.now()
+        let now = ownEvents.timer(chat, fallback: Store.now())
         applyTimer(chat: chat, ms: ms, at: now, byMe: true)
         try await sendControl(.timer(disappearingMs: ms, at: now), to: chat)
     }
@@ -548,6 +554,7 @@ public actor Messenger: MeshEngineDelegate {
         let before = store.chatSettings(chat)
         store.updateChatSettings(chat, change)
         if chat.isNetChat { netChatSettingsChanged(chat, from: before) }
+        syncChatSettings(chat, before: before)
         emit(.changed(chat: chat))
     }
 
@@ -590,6 +597,7 @@ public actor Messenger: MeshEngineDelegate {
         let ids = store.markRead(chat: chat)
         guard !ids.isEmpty else { return }
         emit(.changed(chat: chat))
+        syncRead(chat: chat, ids: ids)
         if chat.isNetChat { return await sendNetRead(chat) }
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }
@@ -892,8 +900,11 @@ public actor Messenger: MeshEngineDelegate {
         kind = m.unsupported.isEmpty ? .text : .unsupported
         // Live gehörter Funkspruch (Calls/RadioManager): still und als gehört.
         let heardLive = radioHeardLive(m, incoming)
+        // Auf einem anderen eigenen Gerät schon gelesen bzw. gelöscht (Devices/Messenger+OwnSyncSend.swift).
+        let ahead = ownArrival(m.id)
+        if ahead.drop { return }
         // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
-        let read = (openChat == sender && foreground && (m.thread == nil || m.thread == m.id)) || heardLive
+        let read = (openChat == sender && foreground && (m.thread == nil || m.thread == m.id)) || heardLive || ahead.read
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
             read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
@@ -911,6 +922,7 @@ public actor Messenger: MeshEngineDelegate {
             store.setImage(chat: sender, id: m.id, data: image, width: m.imageWidth, height: m.imageHeight)
         }
         await applyIncomingMedia(sender, m.id, incoming, now: now)
+        ownArrived(chat: sender, id: m.id, ahead)
         if heardLive { markRadioHeard(chat: sender, id: m.id) }
         emit(.changed(chat: sender))
         if !read && !store.chatSettings(sender).muted {

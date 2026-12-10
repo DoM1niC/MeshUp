@@ -298,6 +298,7 @@ extension Messenger {
         // Niemand zu benachrichtigen (Gruppe nur mit sich selbst): nicht signieren – das geschieht, sobald jemand dazukommt.
         guard members.contains(where: { $0.key != me }) || extraRecipients.contains(where: { $0 != me }) else { return }
         let base = signGroupState(g, groupUpdateOf(g, members: members, bans: store.groupBans(id)))
+        syncOwnGroup(id, base, invite: g.inviteSecret) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncLists.swift)
         let inviteKeys = Set(members.filter { $0.admin || $0.moderator }.map(\.key))
         let images = store.groupImages(id)
         // Neue Mitglieder einer Gruppe einer Community bekommen deren Stand beigelegt (Community/) – nie unter einem Pseudonym.

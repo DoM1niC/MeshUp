@@ -26,6 +26,7 @@ extension Messenger {
         store.setSetting("privacy.groupsAdd", p.groupsAdd == .everyone ? nil : "1")
         store.setSetting("privacy.silenceUnknown", p.silenceUnknownCallers ? "1" : nil)
         store.setSetting("privacy.mapPreviews", p.mapPreviews ? nil : "0")
+        syncChangedSettings() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         if p.lastSeen != old.lastSeen || p.online != old.online { await engine.broadcastPresence() }
         emit(.changed(chat: nil))
     }

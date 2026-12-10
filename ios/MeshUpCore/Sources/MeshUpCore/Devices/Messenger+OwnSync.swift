@@ -1,12 +1,19 @@
 import Foundation
 
-/// Eingang mit Mehrgeräte-Bezug: Hüllen „md“ und „mdd“, Inhalte gesperrter Geräte, Lücken-Abgleich. Eigene Geräte koppelt
-/// iOS nicht (keine Frames PAIR/PAIR_DATA) – ihr Abgleich („own“ …) wird darum nicht angewandt.
+/// Eingang mit Mehrgeräte-Bezug: Hüllen „md“ und „mdd“, Inhalte gesperrter Geräte, Abgleich eigener Geräte („own“), Brücke
+/// des Hauptgeräts und Lücken-Abgleich (GAP).
+enum DeviceBridge {
+    /// Schon über die Hülle „mdd“ entschieden: der Inhalt geht danach ohne Hülle durch envelopeOpened.
+    @TaskLocal static var decided = false
+}
+
 extension Messenger {
     /// Beim Start (Messenger.start): eigenes Konto für den Store merken, eigene Liste anlegen, Frames 0x22–0x27 annehmen.
     func startDevices() async {
         if store.setting("devices.account") != myKey { store.setSetting("devices.account", myKey) }
         ensureOwnList()
+        if store.setting("devices.snap.settings") == nil { refreshSettingsSnapshot() }
+        startGapChecks()
         await engine.setDeviceFrames { [weak self] key, kind, type, body in
             await self?.deviceFrame(from: key, kind: kind, type: type, body: body)
         }
@@ -20,7 +27,8 @@ extension Messenger {
             try await ownDeviceOpened(sender, content, inner: inner, arrival: arrival)
             return true
         }
-        if case .device = content { return false }
+        // Für eine ältere eigene Liste versiegelt: nur dieses Hauptgerät hat es (DeviceRouting.needsBridge).
+        bridgeIfNeeded(store.accountOf(sender), device: sender, content, listVersion: listVersion, expiresAt: arrival.expiresAt)
         return false
     }
 
@@ -32,11 +40,15 @@ extension Messenger {
             log.info("Inhalt eines entfernten Geräts \(String(sender.prefix(8)), privacy: .public) verworfen")
             return true
         }
+        // Ohne Hülle: nur dieses Hauptgerät hat es.
+        if !DeviceBridge.decided, !Messenger.ownOnly(content) {
+            bridgeIfNeeded(sender, device: sender, content, listVersion: nil, expiresAt: arrival.expiresAt)
+        }
         return false
     }
 
     /// Hülle „mdd“ eines Zweitgeräts [device]: angehängte Liste zuerst, dann der Inhalt im Namen des Kontos (DeviceRouting.openFromDevice).
-    func fromDeviceOpened(_ device: String, inner: Data, listBody: Data?, listSig: Data?, push: String?, features: Int,
+    func fromDeviceOpened(_ device: String, listVersion: Int64 = 0, inner: Data, listBody: Data?, listSig: Data?, push: String?, features: Int,
                           arrival: EnvelopeArrival) async throws {
         if let listBody, let listSig, let o = try? KotlinxObject(data: listBody, context: "devices"), let claimed = try? o.bytes("account") {
             if claimed.hex == myKey { receiveOwnList(from: device, body: listBody, sig: listSig) } else { receiveDeviceList(from: device, body: listBody, sig: listSig) }
@@ -59,11 +71,15 @@ extension Messenger {
         guard let scoped = deviceScoped(inner, account: account, device: device), let decoded = try? Payload.decode(scoped) else { return }
         switch decoded {
         case .multiDevice, .device(.fromDevice), .device(.own), .device(.bridged): return // nie verschachtelt, Abgleich nur unter eigenen
-        default: try await envelopeOpened(sender: account, payload: scoped, arrival: arrival)
+        default:
+            bridgeIfNeeded(account, device: device, decoded, listVersion: listVersion, expiresAt: arrival.expiresAt)
+            try await DeviceBridge.$decided.withValue(true) {
+                try await envelopeOpened(sender: account, payload: scoped, arrival: arrival)
+            }
         }
     }
 
-    /// Inhalt von einem eigenen Gerät – ohne gekoppelte Geräte kommt nichts davon an (Kopplung: Devices/Pairing).
+    /// Inhalt von einem eigenen Gerät (steht in der eigenen Liste): Liste, Abmeldung, Abgleich.
     func ownDeviceOpened(_ device: String, _ content: Payload, inner: Data, arrival: EnvelopeArrival) async throws {
         switch content {
         case .device(.deviceList(let body, let sig)):
@@ -71,20 +87,17 @@ extension Messenger {
         case .device(.deviceLeave):
             // Ein eigenes Zweitgerät meldet sich ab (DeviceLists.onLeave): aus der Liste nehmen.
             if isPrimary { removeOwnDevice(device) }
+        case .device(.own(let own)):
+            await onOwn(from: device, own)
+        case .device(.bridged):
+            // Brücke gibt es nur vom Hauptgerät an Zweitgeräte – ein iPhone als Zweitgerät kommt später (D3).
+            log.info("Brücke von eigenem Gerät \(String(device.prefix(8)), privacy: .public) überlesen (dieses Gerät ist Hauptgerät)")
         default:
-            // Abgleich eigener Geräte („own“, „bridged“ …): iOS koppelt keine eigenen Geräte, also kommt keiner an.
-            log.info("Abgleich von eigenem Gerät \(String(device.prefix(8)), privacy: .public) nicht unterstützt")
+            log.info("Inhalt \(content.debugName, privacy: .public) von eigenem Gerät \(String(device.prefix(8)), privacy: .public) überlesen")
         }
     }
 
     // ---------------------------------------------------------------- Lücken-Abgleich (GAP)
-
-    /// GAP-Frames gibt es nur zwischen eigenen Geräten (GapSync der App). iOS führt den Abgleich nicht: auf eine Runde (SUMMARY)
-    /// kommt BUSY, alles andere wird verworfen.
-    func gapFrame(from key: String, body: Data) async {
-        guard isOwnDevice(key), let reply = Messenger.gapBusyReply(to: body) else { return }
-        await engine.sendFrame(to: key, Messenger.deviceFrameGap, reply)
-    }
 
     /// BUSY {t: 7, round} auf ein SUMMARY {t: 1, round …} (GapProtocol.Type, kotlinx ohne Vorgabewerte); nil = keine Runde.
     static func gapBusyReply(to body: Data) -> Data? {

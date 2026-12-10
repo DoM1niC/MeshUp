@@ -1,21 +1,31 @@
 import MeshUpCore
 import SwiftUI
 
-/// Einstellungen → Verknüpfte Geräte: was die iOS-App bei mehreren Geräten kann. Dieses iPhone ist immer das einzige Gerät
-/// seines Kontos (Hauptgerät, mit eigener signierter Geräteliste); Kontakte mit mehreren Geräten erreicht es auf jedem Gerät
-/// direkt, und ihre Zweitgeräte schreiben ihm direkt.
+/// Einstellungen → Verknüpfte Geräte: die eigenen Geräte (dieses iPhone ist das Hauptgerät mit der signierten Geräteliste) –
+/// umbenennen (nur hier), entfernen (neue Liste mit Widerruf) und „Abgleich jetzt“ (Lückenfüller mit einem verbundenen
+/// Gerät). Dazu, was die iOS-App mit Kontakten mit mehreren Geräten tut.
 struct DevicesInfoView: View {
     @Environment(AppModel.self) private var model
     @State private var lists: [String: [ListedDevice]] = [:]
+    @State private var own: [Messenger.OwnDevice] = []
+    @State private var primary = true
+    @State private var renaming: Messenger.OwnDevice?
+    @State private var newName = ""
+    @State private var removing: Messenger.OwnDevice?
+    @State private var notice: String?
 
     var body: some View {
         Form {
             Section {
-                Label("Dieses iPhone", systemImage: "iphone")
-                Text("Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht; ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“.")
-                    .foregroundStyle(.secondary)
+                ForEach(own) { device in
+                    deviceRow(device)
+                }
             } header: {
                 Text("Handys und Tablets")
+            } footer: {
+                Text(own.count > 1
+                     ? "Nachrichten, Gelesen, Kontakte, Chats, Einstellungen und Anrufliste gleichen sich zwischen deinen Geräten ab. Was nur dieses iPhone erreicht, reicht es an die anderen weiter; verbundene Geräte füllen Lücken (bis 90 Tage) selbst."
+                     : "Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“.")
             }
             Section {
                 Text("MeshUp am Computer und im Browser spiegelt ein Handy, das dafür ständig erreichbar sein muss. iOS hält im Hintergrund keine Verbindung offen – darum gibt es das für das iPhone nicht.")
@@ -43,7 +53,117 @@ struct DevicesInfoView: View {
             }
         }
         .navigationTitle("Verknüpfte Geräte")
-        .task { lists = (await model.messenger?.contactDeviceLists() ?? [:]).filter { $0.value.count > 1 } }
+        .task { await reload() }
+        .refreshable { await reload() }
+        .alert("Gerät umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Abbrechen", role: .cancel) { renaming = nil }
+            Button("Sichern") {
+                guard let device = renaming else { return }
+                renaming = nil
+                Task {
+                    await model.messenger?.renameOwnDevice(device.key, newName)
+                    await reload()
+                }
+            }
+        } message: {
+            Text("Der Name gilt nur auf diesem iPhone. Leer zeigt wieder den Namen, den das Gerät selbst meldet.")
+        }
+        .confirmationDialog("Gerät entfernen?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Entfernen", role: .destructive) {
+                guard let device = removing else { return }
+                removing = nil
+                Task {
+                    let ok = await model.messenger?.unlinkDevice(device.key) ?? false
+                    notice = ok ? nil : "Das Gerät ließ sich nicht entfernen."
+                    await reload()
+                }
+            }
+            Button("Abbrechen", role: .cancel) { removing = nil }
+        } message: {
+            Text("Es erhält keine Nachrichten mehr und kann nicht mehr in deinem Namen schreiben. Deine Kontakte erfahren es mit der neuen, signierten Geräteliste.")
+        }
+        .alert("Verknüpfte Geräte", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK", role: .cancel) { notice = nil }
+        } message: {
+            Text(notice ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func deviceRow(_ device: Messenger.OwnDevice) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: device.kind == 2 ? "ipad" : "iphone")
+                .font(.title2)
+                .foregroundStyle(device.online || device.isThis ? Color.accentColor : .secondary)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title(device))
+                Text(subtitle(device)).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .contextMenu {
+            if !device.isThis { actions(device) }
+        }
+        .swipeActions {
+            if !device.isThis && primary {
+                Button("Entfernen", role: .destructive) { removing = device }
+            }
+            if !device.isThis {
+                Button("Umbenennen") {
+                    newName = device.name
+                    renaming = device
+                }
+            }
+        }
+        if !device.isThis {
+            Button {
+                Task {
+                    let started = await model.messenger?.syncOwnDeviceNow(device.key) ?? false
+                    notice = started ? "Abgleich mit „\(title(device))“ läuft." : "Abgleich geht gerade nicht – das Gerät ist nicht verbunden oder gleicht schon ab."
+                }
+            } label: {
+                Label("Abgleich jetzt", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(!device.online)
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ device: Messenger.OwnDevice) -> some View {
+        Button {
+            newName = device.name
+            renaming = device
+        } label: {
+            Label("Umbenennen", systemImage: "pencil")
+        }
+        if primary {
+            Button(role: .destructive) { removing = device } label: {
+                Label("Entfernen", systemImage: "trash")
+            }
+        }
+    }
+
+    private func title(_ device: Messenger.OwnDevice) -> String {
+        if device.isThis { return String(localized: "Dieses iPhone") }
+        if !device.name.isEmpty { return device.name }
+        return device.kind == 2 ? String(localized: "Tablet") : String(localized: "Handy")
+    }
+
+    private func subtitle(_ device: Messenger.OwnDevice) -> String {
+        if device.isThis { return device.primary ? String(localized: "Hauptgerät") : String(localized: "Zweitgerät") }
+        let state = device.online ? String(localized: "verbunden") : String(localized: "nicht verbunden")
+        guard device.lastSync > 0 else { return state }
+        let when = Date(timeIntervalSince1970: TimeInterval(device.lastSync) / 1000).formatted(.relative(presentation: .named))
+        return String(localized: "\(state) · Abgleich \(when)")
+    }
+
+    private func reload() async {
+        guard let messenger = model.messenger else { return }
+        own = await messenger.ownDevices()
+        primary = await messenger.isPrimaryDevice
+        lists = (await messenger.contactDeviceLists()).filter { $0.value.count > 1 }
     }
 
     private func devicesText(_ devices: [ListedDevice]) -> String {

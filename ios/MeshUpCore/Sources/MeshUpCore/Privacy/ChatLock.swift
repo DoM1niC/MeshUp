@@ -100,6 +100,7 @@ extension Messenger {
 
     public func setChatLocked(_ chat: String, _ locked: Bool) {
         store.setChatLocked(chat, locked)
+        syncChatFlags(chat, locked: locked) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         emit(.changed(chat: chat))
     }
 

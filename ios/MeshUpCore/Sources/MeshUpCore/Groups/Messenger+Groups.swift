@@ -476,6 +476,7 @@ extension Messenger {
         if let last = store.setting(key).flatMap({ Int64($0) }), now - last < Messenger.rejectionWindowMs { return }
         store.setSetting(key, String(now))
         guard let keys = senderKeys(in: groupId) else { return }
+        syncJoinRejected(groupId, requester: requester) // entschieden – auch für die eigenen Geräte (Devices/Messenger+OwnSyncLists.swift)
         if let id = try? seal(.group(.joinRejected(groupId: groupId, reason: reason)), to: requester, messageId: nil, from: keys) {
             await engine.announce([id])
             await refreshWanted()
@@ -684,7 +685,10 @@ extension Messenger {
         let text = String((m.text ?? "").prefix(Messenger.maxText))
         // Live gehörter Funkspruch (Calls/Messenger+GroupRadio): still und als gehört. Antworten in einem Thread zählen erst im Thread.
         let heardLive = groupVoiceHeardLive(m)
-        let read = (openChat == groupId && foreground && (m.thread == nil || m.thread == m.id)) || heardLive
+        // Auf einem anderen eigenen Gerät schon gelesen bzw. gelöscht (Devices/Messenger+OwnSyncSend.swift).
+        let ahead = ownArrival(m.id)
+        if ahead.drop { return false }
+        let read = (openChat == groupId && foreground && (m.thread == nil || m.thread == m.id)) || heardLive || ahead.read
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: now, status: .delivered, read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
@@ -710,6 +714,7 @@ extension Messenger {
         }
         // Sprachnachricht im Umschlag (Funkspruch u. a., Calls/Messenger+GroupRadio).
         let voice = await applyGroupVoice(groupId, message.id, m, heard: heardLive)
+        ownArrived(chat: groupId, id: message.id, ahead)
         emit(.changed(chat: groupId))
         let notifies = !read && !quiet
         if notifies && notify && !store.chatSettings(groupId).muted {

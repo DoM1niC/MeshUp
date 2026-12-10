@@ -11,6 +11,12 @@ final class DeviceRuntime: @unchecked Sendable {
     var requested = [String: Date]()
     /// Zuletzt gespiegelte Inhalte (Prüfsummen): Ein Gruppeninhalt geht je Mitglied durch seal, gespiegelt wird er einmal.
     var mirrored = [Data]()
+    /// Zustellquittungen eigener Nachrichten für die anderen eigenen Geräte (gesammelt, OwnReceiptBatch).
+    let receipts = OwnReceiptBatch()
+    /// Lückenfüller je eigenem Gerät, geplante Prüfungen nach dem Verbinden und die gelegentliche Prüfung (Messenger+GapManager).
+    var gapSessions = [String: GapSession]()
+    var gapScheduled = [String: Task<Void, Never>]()
+    var gapCheck: Task<Void, Never>?
 }
 
 extension Messenger {
@@ -25,11 +31,11 @@ extension Messenger {
     /// Hello.FEATURE_DEVICE_GROUPS: Gruppenstand mit Uhren, Broadcast-Listen und Pseudonyme auf allen eigenen Geräten.
     static let featureDeviceGroups = 16
 
-    /// Was iOS davon wirklich kann – nur das geht ins Hello und in die Hüllen: Gerätelisten samt Umschlägen je Gerät und die
-    /// Absender-Hülle „mdd“ der Zweitgeräte von Kontakten. Ohne FEATURE_DEVICE_SYNC und FEATURE_DEVICE_CALLS, solange iOS keine
-    /// eigenen Geräte koppelt bzw. Anrufe nicht je Gerät klingeln; ohne FEATURE_DEVICE_GROUPS: Pseudonyme (anonyme Gruppen)
-    /// kennt iOS nicht.
-    static let deviceHelloFeatures = featureDeviceLists | featureMultiDevice
+    /// Was iOS davon wirklich kann – nur das geht ins Hello und in die Hüllen: Gerätelisten samt Umschlägen je Gerät, die
+    /// Absender-Hülle „mdd“ der Zweitgeräte von Kontakten und als Hauptgerät der Abgleich mit eigenen Geräten samt Brücke und
+    /// Lückenfüller (FEATURE_DEVICE_SYNC). Ohne FEATURE_DEVICE_CALLS, solange Anrufe nicht je Gerät klingeln; ohne
+    /// FEATURE_DEVICE_GROUPS: Pseudonyme (anonyme Gruppen) kennt iOS nicht.
+    static let deviceHelloFeatures = featureDeviceLists | featureMultiDevice | featureDeviceSync
 
     static let deviceFrameRequest: UInt8 = 0x22
     static let deviceFrameList: UInt8 = 0x23
@@ -120,6 +126,11 @@ extension Messenger {
         store.applyDeviceList(list, devices: list.devices, newlyRevoked: Set(list.revoked + dropped).subtracting([myKey]), wasDevice: Set(dropped))
         store.setSetting("devices.ownVersion", String(list.version))
         if distribute { Task { await self.distributeOwnList(list, dropped: dropped) } }
+        // Neu gekoppelt und schon verbunden: die erste Runde des Lückenfüllers gleich (GapRules.due: noch keine seit dem Koppeln).
+        let added = listed.subtracting(previous).subtracting([myDevice])
+        if !added.isEmpty { Task { for key in added { await self.gapMaybeStart(key) } } }
+        for key in dropped { devices.gapSessions[key] = nil }
+        emit(.changed(chat: nil))
         return list
     }
 
@@ -205,6 +216,7 @@ extension Messenger {
     func devicesPeersChanged(_ keys: Set<String>) async {
         let fresh = keys.subtracting(devices.linked)
         devices.linked = keys
+        gapPeersChanged(keys)
         for key in devices.hellos.keys where !keys.contains(key) { devices.hellos[key] = nil }
         for key in fresh {
             guard let hello = devices.hellos[key], hello.features & Messenger.featureDeviceLists != 0 else { continue }
@@ -305,15 +317,35 @@ extension Messenger {
         public var name: String
         public var isThis: Bool
         public var online: Bool
+        /// Letzte Runde des Lückenfüllers mit diesem Gerät (0 = noch keine).
+        public var lastSync: Int64 = 0
     }
 
     public func ownDevices() async -> [OwnDevice] {
         let names = ownDeviceNames()
+        let custom = ownDeviceCustomNames()
         let linked = await engine.linkedKeys
         return store.listedDevices(myKey).map { d in
-            OwnDevice(key: d.key, kind: d.kind, primary: d.primary, addedAt: d.addedAt, name: names[d.key] ?? "",
-                      isThis: d.key == myDevice, online: linked.contains(d.key))
+            OwnDevice(key: d.key, kind: d.kind, primary: d.primary, addedAt: d.addedAt, name: custom[d.key] ?? names[d.key] ?? "",
+                      isThis: d.key == myDevice, online: linked.contains(d.key), lastSync: lastGapRound(d.key))
         }.sorted { ($0.isThis ? 0 : 1, $0.addedAt) < ($1.isThis ? 0 : 1, $1.addedAt) }
+    }
+
+    /// Lokale Namen (OwnDeviceNotes.customName der App): nur auf diesem Gerät, vor dem gemeldeten Namen.
+    func ownDeviceCustomNames() -> [String: String] {
+        guard let data = store.setting("devices.customNames")?.data(using: .utf8),
+              let names = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return names
+    }
+
+    /// Eigenes Gerät hier umbenennen (OwnDeviceNotes.rename): ohne Steuerzeichen, höchstens 64 Zeichen; leer = wieder den
+    /// gemeldeten Namen zeigen.
+    public func renameOwnDevice(_ key: String, _ name: String) {
+        let clean = String(String(name.unicodeScalars.filter { $0.properties.generalCategory != .control }).trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+        var names = ownDeviceCustomNames().filter { k, _ in store.listedDevices(myKey).contains { $0.key == k } }
+        names[key] = clean.isEmpty ? nil : clean
+        if let data = try? JSONEncoder().encode(names) { store.setSetting("devices.customNames", String(decoding: data, as: UTF8.self)) }
+        emit(.changed(chat: nil))
     }
 
     /// Namen der eigenen Geräte (ownDevicesJson der App).
@@ -332,8 +364,11 @@ extension Messenger {
     /// Ein anderes Gerät hat das Konto übernommen (neuere eigene Liste gesehen).
     public var replacedByOtherPrimary: Bool { store.setting("devices.replaced") != nil }
 
-    /// Verknüpftes Gerät entfernen (nur Hauptgerät).
+    /// Verknüpftes Gerät entfernen (nur Hauptgerät): neue signierte Liste mit Widerruf – an Kontakte und eigene Geräte verteilt.
     public func unlinkDevice(_ key: String) async -> Bool {
         removeOwnDevice(key) != nil
     }
+
+    /// Ist dieses Gerät das Hauptgerät des Kontos (nur dann lassen sich Geräte entfernen)?
+    public var isPrimaryDevice: Bool { isPrimary }
 }

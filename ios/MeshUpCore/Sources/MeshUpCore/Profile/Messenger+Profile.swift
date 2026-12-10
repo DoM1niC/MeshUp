@@ -68,6 +68,7 @@ extension Messenger {
         guard photo != photoVisibility || about != aboutVisibility else { return }
         store.setSetting("privacy.photo", String(photo.rawValue))
         store.setSetting("privacy.about", String(about.rawValue))
+        syncChangedSettings() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         bumpProfileVersion()
         await engine.broadcastProfile()
         var ids = [String]()
@@ -83,6 +84,7 @@ extension Messenger {
     /// Neue Profilversion wie SettingsRepository: max(jetzt, alte + 1) – Empfänger übernehmen nur größere.
     func bumpProfileVersion() {
         store.setSetting("profile.version", String(max(Store.now(), profileVersion + 1)))
+        Task { await self.syncOwnProfile() } // an die anderen eigenen Geräte (Devices/Messenger+OwnSyncSend.swift)
     }
 
     // ---------------------------------------------------------------- weitergeben

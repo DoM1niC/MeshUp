@@ -138,6 +138,7 @@ extension Messenger {
 
     public func setFavorite(_ chat: String, _ on: Bool) {
         store.updateChatFlags(chat) { $0.favorite = on }
+        syncChatFlags(chat, favorite: on) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         emit(.changed(chat: nil))
     }
 
@@ -166,16 +167,19 @@ extension Messenger {
 
     public func saveChatList(_ list: ChatList) {
         store.saveChatList(list)
+        syncChatList(list.id)
         emit(.changed(chat: nil))
     }
 
     public func deleteChatList(_ id: String) {
         store.deleteChatList(id)
+        syncChatList(id)
         emit(.changed(chat: nil))
     }
 
     public func addToChatList(_ id: String, chats: [String]) {
         store.addToChatList(id, chats: chats)
+        syncChatList(id)
         emit(.changed(chat: nil))
     }
 
@@ -190,6 +194,7 @@ extension Messenger {
         let rows = store.markThreadRead(chat: chat, root: root)
         guard !rows.isEmpty else { return }
         emit(.changed(chat: chat))
+        syncRead(chat: chat, ids: rows.map(\.id))
         if chat.isNetChat { return }
         let ids = rows.map(\.id)
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }

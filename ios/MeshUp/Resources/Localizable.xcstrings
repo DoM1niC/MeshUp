@@ -986,6 +986,22 @@
         }
       }
     },
+    "%@ · Abgleich %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Abgleich %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · synced %2$@"
+          }
+        }
+      }
+    },
     "%@ · am Handy abgelehnt" : {
       "localizations" : {
         "en" : {
@@ -2125,6 +2141,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Played by"
+          }
+        }
+      }
+    },
+    "Abgleich jetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync now"
           }
         }
       }
@@ -5377,12 +5403,12 @@
         }
       }
     },
-    "Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Weitere Handys, Tablets oder einen Computer mit diesem Konto zu verknüpfen, geht in der iOS-App noch nicht; ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“." : {
+    "Dein Konto läuft nur auf diesem iPhone – es ist das Hauptgerät deines Kontos. Ein Umzug auf ein anderes Gerät geht mit „Konto übertragen“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your account only runs on this iPhone – it's your account's primary device. Linking other phones, tablets or a computer to this account isn't possible in the iOS app yet; to move to another device, use “Transfer account”."
+            "value" : "Your account runs only on this iPhone – it's your account's main device. To move to another device, use “Transfer account”."
           }
         }
       }
@@ -5543,6 +5569,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The group call has ended"
+          }
+        }
+      }
+    },
+    "Der Name gilt nur auf diesem iPhone. Leer zeigt wieder den Namen, den das Gerät selbst meldet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name applies only on this iPhone. Leave it empty to show the name the device reports itself."
           }
         }
       }
@@ -7659,6 +7695,16 @@
         }
       }
     },
+    "Es erhält keine Nachrichten mehr und kann nicht mehr in deinem Namen schreiben. Deine Kontakte erfahren es mit der neuen, signierten Geräteliste." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will no longer receive messages and can no longer write on your behalf. Your contacts learn about it with the new, signed device list."
+          }
+        }
+      }
+    },
     "Es fehlt noch: %@" : {
       "localizations" : {
         "en" : {
@@ -8685,6 +8731,26 @@
         }
       }
     },
+    "Gerät entfernen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove device?"
+          }
+        }
+      }
+    },
+    "Gerät umbenennen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename device"
+          }
+        }
+      }
+    },
     "Geräte in der Nähe" : {
       "localizations" : {
         "en" : {
@@ -9525,6 +9591,16 @@
         }
       }
     },
+    "Handy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone"
+          }
+        }
+      }
+    },
     "Handy seit %lld Tagen offline" : {
       "localizations" : {
         "en" : {
@@ -9561,6 +9637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "That didn’t work"
+          }
+        }
+      }
+    },
+    "Hauptgerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary device"
           }
         }
       }
@@ -12849,6 +12935,16 @@
         }
       }
     },
+    "Nachrichten, Gelesen, Kontakte, Chats, Einstellungen und Anrufliste gleichen sich zwischen deinen Geräten ab. Was nur dieses iPhone erreicht, reicht es an die anderen weiter; verbundene Geräte füllen Lücken (bis 90 Tage) selbst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages, read status, contacts, chats, settings and call history sync between your devices. Whatever only reaches this iPhone it passes on to the others; connected devices fill gaps (up to 90 days) themselves."
+          }
+        }
+      }
+    },
     "Nachrichteninfo" : {
       "localizations" : {
         "en" : {
@@ -16019,6 +16115,16 @@
         }
       }
     },
+    "Tablet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tablet"
+          }
+        }
+      }
+    },
     "Teilen" : {
       "localizations" : {
         "en" : {
@@ -18685,6 +18791,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Agree"
+          }
+        }
+      }
+    },
+    "Zweitgerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secondary device"
           }
         }
       }
