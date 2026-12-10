@@ -26,6 +26,14 @@ public enum DevicePayload: Equatable, Sendable {
     case ownCall(OwnCall)
     /// Anrufe aus der Liste löschen (Payload.OwnCallDelete, „own-call-delete“): [upTo] > 0 = alle bis dahin.
     case ownCallDelete(ids: [String], upTo: Int64)
+    /// Gruppenstand mit Uhren je Eintrag (Payload.OwnGroup, „own-group“).
+    case ownGroup(OwnGroup)
+    /// Broadcast-Liste mit Uhren (Payload.OwnBroadcast, „own-broadcast“).
+    case ownBroadcast(OwnBroadcast)
+    /// Eigene Liste der Chatliste (Payload.OwnChatList, „own-chat-list“).
+    case ownChatList(OwnChatList)
+    /// Eigene Sticker-Sammlung (Payload.OwnStickers, „own-stickers“).
+    case ownStickers(OwnStickers)
 
     var serialName: String {
         switch self {
@@ -42,6 +50,10 @@ public enum DevicePayload: Equatable, Sendable {
         case .ownSettings: return "own-settings"
         case .ownCall: return "own-call"
         case .ownCallDelete: return "own-call-delete"
+        case .ownGroup: return "own-group"
+        case .ownBroadcast: return "own-broadcast"
+        case .ownChatList: return "own-chat-list"
+        case .ownStickers: return "own-stickers"
         }
     }
 
@@ -133,6 +145,10 @@ public enum DevicePayload: Equatable, Sendable {
                 w.text("upTo")
                 w.int(upTo)
             }
+        case .ownGroup(let g): g.write(&w)
+        case .ownBroadcast(let b): b.write(&w)
+        case .ownChatList(let l): l.write(&w)
+        case .ownStickers(let s): s.write(&w)
         }
     }
 
@@ -167,6 +183,10 @@ public enum DevicePayload: Equatable, Sendable {
             })
         case "own-call": return .ownCall(try OwnCall(o))
         case "own-call-delete": return .ownCallDelete(ids: try o.stringList("ids") ?? [], upTo: try o.int64("upTo") ?? 0)
+        case "own-group": return .ownGroup(try OwnGroup(o))
+        case "own-broadcast": return .ownBroadcast(try OwnBroadcast(o))
+        case "own-chat-list": return .ownChatList(try OwnChatList(o))
+        case "own-stickers": return .ownStickers(try OwnStickers(o))
         default:
             return nil
         }
