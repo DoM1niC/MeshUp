@@ -23,6 +23,7 @@ extension Messenger {
         let list = BroadcastInfo(id: BroadcastRules.newListId(), name: Self.cleanListName(name), recipients: targets, createdAt: now)
         store.saveBroadcastList(list)
         addSocialNote(list.id, SocialNote(.broadcastCreated, count: targets.count))
+        syncBroadcast(list.id) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncLists.swift)
         emit(.changed(chat: list.id))
         return list.id
     }
@@ -39,11 +40,13 @@ extension Messenger {
         store.saveBroadcastList(list)
         if added > 0 { addSocialNote(id, SocialNote(.broadcastAdded, count: added)) }
         if removed > 0 { addSocialNote(id, SocialNote(.broadcastRemoved, count: removed)) }
+        syncBroadcast(id)
         emit(.changed(chat: id))
     }
 
     public func deleteBroadcastList(_ id: String) {
         store.deleteBroadcastList(id)
+        syncBroadcast(id)
         emit(.changed(chat: nil))
     }
 

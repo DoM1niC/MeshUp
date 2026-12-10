@@ -139,6 +139,7 @@ extension Messenger {
         if entry.groupId == nil { ensureContact(entry.peerKey) }
         let logged = store.logCall(entry)
         store.writeCallMessage(logged)
+        syncCall(logged) // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         emit(.changed(chat: logged.groupId ?? logged.peerKey))
         return logged
     }
@@ -197,11 +198,13 @@ extension Messenger {
     /// Einträge aus der Anrufliste löschen (der Hinweis im Chat bleibt, wie in der App).
     public func deleteCalls(_ ids: [String]) {
         store.deleteCalls(ids)
+        syncCallDelete(ids)
     }
 
     /// „Anrufliste löschen“ (mit Rückfrage in der Oberfläche): alles bis zum jüngsten Anruf.
     public func clearCallLog() {
         store.clearCalls()
+        syncCallDelete([], upTo: store.callsClearedUpTo())
     }
 
     // ---------------------------------------------------------------- Umschläge

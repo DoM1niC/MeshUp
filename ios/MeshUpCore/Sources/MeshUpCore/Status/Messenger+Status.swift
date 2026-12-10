@@ -123,6 +123,7 @@ extension Messenger {
         setStatusKeys("status.except", p.except)
         setStatusKeys("status.only", p.only)
         store.setSetting("status.allowSave", p.allowSave ? "1" : "0")
+        syncChangedSettings() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         emit(.changed(chat: nil))
     }
 
@@ -131,6 +132,7 @@ extension Messenger {
 
     public func setStoryAuthorMuted(_ author: String, _ muted: Bool) {
         store.setStoryAuthorMuted(author, muted)
+        syncChangedSettings()
         emit(.changed(chat: nil))
     }
 
@@ -174,6 +176,7 @@ extension Messenger {
         if draft.kind == StoryKind.video { thumbnail = try await attachStoryVideo(draft, to: &s) }
         store.insertStory(s, image: draft.kind == StoryKind.image ? draft.image : thumbnail)
         emit(.changed(chat: nil))
+        syncOwnStory(id) // auch auf den anderen eigenen Geräten (Devices/Messenger+OwnStories.swift)
         guard let payload = storyPayload(s, remaining: StoryRules.ttlMs) else { return id }
         var ids = [String]()
         for key in recipients {
@@ -190,6 +193,7 @@ extension Messenger {
         // Im Netz gepostet (Networks/): dort löschen, an MeshUp-Kontakte ging er nie. Ging er auch ins Netz: dort ebenfalls.
         if await deleteNetStory(id) { return }
         store.deleteStories([id])
+        syncOwnStoryDelete(id) // Devices/Messenger+OwnStories.swift
         if let f = s.file { await files.delete(f.fileId.hex) }
         emit(.changed(chat: nil))
         var ids = [String]()
@@ -210,6 +214,7 @@ extension Messenger {
         if await markNetStoryViewed(s) { return }
         guard let c = store.contact(s.author), !c.blocked else { return }
         let now = Store.now()
+        syncOwnStoryView(id, at: now, liked: nil) // Devices/Messenger+OwnStories.swift
         let ttl = min(max(s.expiresAt - now, 60_000), StoryRules.ttlMs)
         if let e = try? seal(.status(.storyView(storyId: s.originalId, at: now, liked: nil)), to: s.author, messageId: StoryRules.envelopeTag(s.id), ttlMs: ttl) {
             await engine.announce([e])
@@ -226,6 +231,7 @@ extension Messenger {
         let at = StoryRules.nextLikeAt(last: old?.likedAt ?? 0, now: now)
         store.upsertStoryView(id, StoryViewer(viewer: myKey, viewedAt: old?.viewedAt ?? now, liked: liked, likedAt: at))
         emit(.changed(chat: nil))
+        syncOwnStoryView(id, at: at, liked: liked) // Devices/Messenger+OwnStories.swift
         guard let c = store.contact(s.author), !c.blocked else { return }
         let ttl = min(max(s.expiresAt - now, 60_000), StoryRules.ttlMs)
         if let e = try? seal(.status(.storyView(storyId: s.originalId, at: at, liked: liked)), to: s.author, messageId: StoryRules.envelopeTag(s.id), ttlMs: ttl) {

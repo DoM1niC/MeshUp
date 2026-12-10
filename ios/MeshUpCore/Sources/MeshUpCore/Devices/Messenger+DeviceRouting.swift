@@ -3,7 +3,7 @@ import Foundation
 
 /// Versiegeln je Gerät (Outbox.sealDirect, DeviceEnvelopes der App): Kennt dieses Gerät die Liste des Empfängers, bekommt jedes
 /// seiner Geräte einen eigenen Umschlag mit der Hülle „md“, dazu einmal die eigene Liste. Chat-Inhalte gingen außerdem an weitere
-/// eigene Geräte („own“) – iOS koppelt keine, die Spiegelung bleibt darum leer.
+/// eigene Geräte („own“) – an die eines iPhones als Hauptgerät (Abgleich: Messenger+OwnSyncSend.swift).
 extension Messenger {
     /// Inhalt als Umschlag an genau einen Schlüssel versiegeln und ablegen (ohne Hülle, ohne Abgleich).
     func sealRaw(_ payload: Data, to key: String, messageId: String?, ttlMs: Int64 = Envelope.ttlMs) throws -> String {
@@ -64,9 +64,16 @@ extension Messenger {
         return c
     }
 
-    /// DONE eines eigenen Umschlags: die eigene Liste gilt beim Kontakt als angekommen.
+    /// DONE eines eigenen Umschlags: die eigene Liste gilt beim Kontakt als angekommen; im Auftrag eines Zweitgeräts Versiegeltes
+    /// bzw. eine eigene Nachricht erfahren die anderen eigenen Geräte (own-receipt).
     func deviceEnvelopeDelivered(_ e: StoredEnvelope) {
         store.deviceListEnvelopeDelivered(e.id)
+        if ownRelayDelivered(e.id) { return }
+        let account = store.accountOf(e.recipient)
+        if let messageId = e.messageId, messageId != receiptTag, account != myKey, !isOwnDevice(e.recipient),
+           store.chatOfMessage(messageId).flatMap({ store.message(messageId, chat: $0) })?.outgoing == true {
+            noteOwnDelivered(messageId, recipient: account)
+        }
     }
 
     // ---------------------------------------------------------------- Abgleich: senden
@@ -91,21 +98,25 @@ extension Messenger {
         case .edit, .delete, .reaction, .vote, .pollClose, .pin, .timer, .addLinkPreview: tag = messageId == receiptTag ? nil : messageId
         default: return
         }
+        if case .edit(let id, _, let editedAt, _) = payload { store.noteEdited(id, at: editedAt) }
         let chat = chatOf(payload, recipient: recipient)
         let digest = Data(SHA256.hash(data: Data(chat.utf8) + inner)).prefix(16)
         if devices.mirrored.contains(digest) { return }
         devices.mirrored.append(digest)
         if devices.mirrored.count > 128 { devices.mirrored.removeFirst(devices.mirrored.count - 128) }
-        sendOwn(OwnPayload(chat: chat, inner: inner, tag: tag, push: pushEndpoint))
+        // Kopie einer Rundnachricht: das Original in der Liste gehört dazu (Own.broadcast).
+        var broadcast: OwnPayload.BroadcastRef?
+        if case .message(let m) = payload, m.groupId == nil { broadcast = store.broadcastRef(chat: recipient, id: m.id) }
+        sendOwn(OwnPayload(chat: chat, inner: inner, tag: tag, push: pushEndpoint, broadcast: broadcast))
     }
 
     /// Ein Abgleich an alle anderen eigenen Handys und Tablets (DeviceLists.syncDevices); nichts, wenn es keine gibt.
-    func sendOwn(_ own: OwnPayload) {
+    func sendOwn(_ own: OwnPayload, ttlMs: Int64 = Envelope.ttlMs) {
         let targets = otherOwnDevices()
         guard !targets.isEmpty, let bytes = try? Payload.device(.own(own)).encode() else { return }
         var ids = [String]()
         for d in targets {
-            if let id = try? sealToOwnDevice(bytes, device: d.key) { ids.append(id) }
+            if let id = try? sealToOwnDevice(bytes, device: d.key, ttlMs: ttlMs) { ids.append(id) }
         }
         if !ids.isEmpty { Task { await self.engine.announce(ids); await self.refreshWanted() } }
     }

@@ -26,5 +26,15 @@ extension Store {
             // Je Gerät eines Kontakts (bzw. eigenes Gerät): Nodes, Postfächer, Push-Adresse und Fähigkeiten aus seiner Hülle.
             "CREATE TABLE IF NOT EXISTS device_hints(key TEXT PRIMARY KEY, account TEXT NOT NULL, nodes TEXT NOT NULL DEFAULT '', mailboxes BLOB, push TEXT, features INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)",
         ]),
+        ("account-devices-3", [
+            // Abgleich eigener Geräte (Devices/Store+OwnSync.swift): logische Uhr je abgeglichenem Wert (own_clocks der App).
+            "CREATE TABLE IF NOT EXISTS own_clocks(item TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+            // Zustand einer Nachricht, die hier noch fehlt (gelesen, geöffnet, für mich gelöscht, Häkchen je Empfänger).
+            "CREATE TABLE IF NOT EXISTS own_pending(message_id TEXT NOT NULL, kind INTEGER NOT NULL, recipient TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(message_id, kind, recipient))",
+            // Weitergaben des Hauptgeräts an ältere Gegenüber im Namen eines Zweitgeräts (Häkchen zurück ans Zweitgerät).
+            "CREATE TABLE IF NOT EXISTS own_relays(envelope_id TEXT PRIMARY KEY, recipient TEXT NOT NULL, message_id TEXT, origin TEXT NOT NULL, created_at INTEGER NOT NULL)",
+            // Zeit der letzten Bearbeitung je Nachricht (Zustand im Lückenfüller wie MessageEntity.editedAt der App).
+            "CREATE TABLE IF NOT EXISTS own_edits(message_id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+        ]),
     ]
 }

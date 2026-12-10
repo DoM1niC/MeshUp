@@ -135,7 +135,8 @@ final class DeviceVectorTests: XCTestCase {
         let hello = await m.currentHello()
         XCTAssertEqual(hello.devices, 1)
         XCTAssertEqual(hello.features & 3, 3)
-        XCTAssertEqual(hello.features & 4, 0, "ohne eigene Geräte kein Abgleich")
+        XCTAssertEqual(hello.features & 4, 4, "Abgleich eigener Geräte (wie Android: immer genannt)")
+        XCTAssertEqual(hello.features & 24, 0, "Anrufe und Gruppen mehrerer Geräte noch nicht")
         XCTAssertNil(hello.account)
         // Nochmal: bleibt.
         await m.ensureOwnList()

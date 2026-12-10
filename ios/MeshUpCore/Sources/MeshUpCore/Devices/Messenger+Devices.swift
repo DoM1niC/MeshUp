@@ -6,9 +6,10 @@ extension Messenger {
         switch payload {
         case .deviceList(let body, let sig):
             receiveDeviceList(from: sender, body: body, sig: sig)
-        case .fromDevice(_, let inner, _, let listBody, let listSig, let push, let features):
+        case .fromDevice(let listVersion, let inner, _, let listBody, let listSig, let push, let features):
             // Ein Zweitgerät schreibt im Namen seines Kontos (Devices/Messenger+OwnSync.swift).
-            try await fromDeviceOpened(sender, inner: inner, listBody: listBody, listSig: listSig, push: push, features: features, arrival: arrival)
+            try await fromDeviceOpened(sender, listVersion: listVersion, inner: inner, listBody: listBody, listSig: listSig, push: push,
+                                       features: features, arrival: arrival)
         case .deviceLeave:
             // Abmeldung eines eigenen Zweitgeräts kommt nur in dessen Hülle (ownDeviceOpened).
             return

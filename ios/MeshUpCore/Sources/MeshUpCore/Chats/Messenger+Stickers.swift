@@ -70,6 +70,7 @@ extension Messenger {
         let id = Crypto.sha256(data).hex
         store.insertMySticker(id: id, mime: mime, data: data, emoji: StickerRules.clip(emoji, StickerRules.maxEmoji), favorite: favorite, at: Store.now())
         if let pack { store.addToMyStickerPack(pack, sticker: id, max: StickerRules.maxPerPack) }
+        syncStickers() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncLists.swift)
         emit(.changed(chat: nil))
         return store.mySticker(id)
     }
@@ -92,6 +93,7 @@ extension Messenger {
 
     public func setStickerFavorite(_ id: String, _ on: Bool) {
         store.setMyStickerFavorite(id, on)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
@@ -108,6 +110,7 @@ extension Messenger {
 
     public func deleteMySticker(_ id: String) {
         store.deleteMySticker(id)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
@@ -133,6 +136,7 @@ extension Messenger {
     public func createStickerPack(_ name: String) -> String {
         let id = UUID().uuidString.lowercased()
         store.insertMyStickerPack(id: id, name: StickerRules.clip(name, StickerRules.maxName) ?? "Sticker", publisher: nil, at: Store.now())
+        syncStickers()
         emit(.changed(chat: nil))
         return id
     }
@@ -140,23 +144,27 @@ extension Messenger {
     public func renameStickerPack(_ id: String, _ name: String) {
         guard let n = StickerRules.clip(name, StickerRules.maxName) else { return }
         store.renameMyStickerPack(id, n)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
     public func deleteStickerPack(_ id: String) {
         store.deleteMyStickerPack(id)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
     @discardableResult
     public func addStickerToPack(_ sticker: String, pack: String) -> Bool {
         let ok = store.addToMyStickerPack(pack, sticker: sticker, max: StickerRules.maxPerPack)
+        syncStickers()
         emit(.changed(chat: nil))
         return ok
     }
 
     public func removeStickerFromPack(_ sticker: String, pack: String) {
         store.removeFromMyStickerPack(pack, sticker: sticker)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
@@ -167,6 +175,7 @@ extension Messenger {
         guard items.indices.contains(j) else { return }
         items.swapAt(i, j)
         store.orderMyStickerPack(pack, items)
+        syncStickers()
         emit(.changed(chat: nil))
     }
 
@@ -204,6 +213,7 @@ extension Messenger {
         guard !ids.isEmpty else { return 0 }
         store.insertMyStickerPack(id: localId, name: name, publisher: StickerRules.clip(file.publisher, StickerRules.maxName), at: now)
         for id in ids { store.addToMyStickerPack(localId, sticker: id, max: StickerRules.maxPerPack) }
+        syncStickers()
         emit(.changed(chat: nil))
         return ids.count
     }
