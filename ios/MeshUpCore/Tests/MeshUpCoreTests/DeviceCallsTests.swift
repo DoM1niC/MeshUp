@@ -260,8 +260,6 @@ final class DeviceCallsTests: XCTestCase {
         await link(carl, tablet)
         let expected = Set([anna.myKey, tablet.myKey] + more.map(\.publicKey.hex))
         try await eventually("Carl kennt Annas Geräte") { Set(carl.store.listedDevices(anna.myKey).map(\.key)) == expected }
-        let features = carl.store.peerFeatures(tablet.myKey)
-        carl.store.setPeerFeatures(tablet.myKey, features | CallManager.featureDeviceCalls)
         try await eventually("Namen") { await carl.contact(anna.myKey)?.name == "Anna" }
         return World(anna: anna, tablet: tablet, carl: carl, log: log)
     }

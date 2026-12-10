@@ -40,7 +40,8 @@ extension Messenger {
         return chat.isMeshKey && chat != myKey && !isOwnDevice(chat) ? chat : nil
     }
 
-    private func mirrorOwn(from device: String, chat: String?, _ inner: Payload, broadcast: OwnPayload.BroadcastRef? = nil) async {
+    /// [me]: eigene Identität im Chat – das Konto bzw. in einer anonymen Gruppe das Pseudonym (Groups/Messenger+PseudonymFanout.swift).
+    func mirrorOwn(from device: String, chat: String?, _ inner: Payload, broadcast: OwnPayload.BroadcastRef? = nil, me: String? = nil) async {
         switch inner {
         case .message(let m): await mirrorMessage(chat: chat, m, broadcast: broadcast)
         case .edit(let id, let text, let editedAt, _):
@@ -57,10 +58,10 @@ extension Messenger {
             applyDeleteForMe(Array(ids.prefix(Messenger.ownMaxIds)))
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard let c = ownChat(chat, groupId: groupId), emoji.isEmpty || ReactionRules.accepts(emoji) else { return }
-            if store.setReaction(chat: c, messageId: messageId, from: myKey, emoji: emoji, at: at) { emit(.changed(chat: c)) }
+            if store.setReaction(chat: c, messageId: messageId, from: me ?? myKey, emoji: emoji, at: at) { emit(.changed(chat: c)) }
         case .vote(let pollId, let choices, let groupId, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }
-            if store.setVote(chat: c, pollId: pollId, voter: myKey, choices: choices, at: at) { emit(.changed(chat: c)) }
+            if store.setVote(chat: c, pollId: pollId, voter: me ?? myKey, choices: choices, at: at) { emit(.changed(chat: c)) }
         case .pollClose(let pollId, let groupId, _, let votes):
             guard let c = ownChat(chat, groupId: groupId), let poll = store.message(pollId, chat: c), poll.outgoing, poll.poll != nil else { return }
             var final = [String: ChatMessage.Vote]()

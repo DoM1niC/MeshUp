@@ -17,6 +17,9 @@ extension Messenger {
              .ownBroadcast, .ownChatList, .ownStickers:
             // Abgleich eigener Geräte nur in einer Hülle eines eigenen Geräts.
             return
+        case .pseudonymSync:
+            // Nur an den Zustellschlüssel eines eigenen Pseudonyms (Groups/Messenger+PseudonymFanout.swift), nie an das Konto.
+            return
         }
     }
 

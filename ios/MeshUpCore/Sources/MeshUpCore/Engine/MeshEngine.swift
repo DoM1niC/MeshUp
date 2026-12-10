@@ -154,6 +154,12 @@ actor MeshEngine {
 
     func setDeferRemote(_ check: @escaping @Sendable (String) -> Bool) { deferRemote = check }
 
+    /// Ist der Schlüssel ein anderes eigenes Gerät (Groups/Messenger+PseudonymDevices.swift)? Von ihm holt das Inventar alles an
+    /// eine eigene Identität ohne Tarnabruf (MeshEngine.ownDevice der App).
+    private var ownDevice: (@Sendable (String) -> Bool)?
+
+    func setOwnDeviceCheck(_ check: @escaping @Sendable (String) -> Bool) { ownDevice = check }
+
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
     static let replyWindow: TimeInterval = 5
@@ -259,6 +265,16 @@ actor MeshEngine {
     @discardableResult
     func sendFrame(to key: String, _ type: UInt8, _ body: Data) -> Bool {
         guard !holding || MeshEngine.holdFrames.contains(type), let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return false }
+        send(s, type, body)
+        return !s.closed
+    }
+
+    /// Frame an [key] nur über eine Verbindung in der Nähe (WLAN, Bluetooth – nie über einen Mesh-Node), die beste; false = keine.
+    /// Die Übergabe eines Pseudonyms (Groups/Messenger+PseudonymDevices.swift, MeshEngine.sendPseudonymFrame der App).
+    @discardableResult
+    func sendNearbyFrame(to key: String, _ type: UInt8, _ body: Data) -> Bool {
+        guard !holding || MeshEngine.holdFrames.contains(type),
+              let s = sessions.values.filter({ !$0.closed && $0.key == key && $0.kind.nearby }).max(by: { $0.kind.medium < $1.kind.medium }) else { return false }
         send(s, type, body)
         return !s.closed
     }
@@ -491,7 +507,9 @@ actor MeshEngine {
         //    (der Empfänger holt es gerade dort) – sonst trüge der Tunnel den ganzen Inhalt doch noch einmal.
         let now = Store.now()
         let deferred = s.kind.nearby ? nil : deferRemote
-        let direct = Array(store.envelopeIds(tag: s.tag, now: now).filter { deferred?($0) != true }.prefix(MeshEngine.directPushLimit))
+        //    Dazu der Abgleich eines Pseudonyms an den Zustellschlüssel dieses Geräts (Groups/Messenger+PseudonymFanout.swift).
+        let addressed = store.envelopeIds(tag: s.tag, now: now) + store.deviceEnvelopeIds(device: s.key, tag: s.tag, now: now)
+        let direct = Array(addressed.filter { deferred?($0) != true }.prefix(MeshEngine.directPushLimit))
         for id in direct { await sendEnvelope(s, id) }
         // 2. Inventar: Umschläge für andere reicht der iOS-Client nicht weiter – angeboten wird nur, was an Pseudonyme anderer geht
         //    (das Gegenüber könnte es sein, ohne dass wir es ihm ansehen), nicht in der Nähe mit den Größen davor.
@@ -560,7 +578,8 @@ actor MeshEngine {
     /// an ein Pseudonym (die Gegenseite könnte es sein).
     private func sendEnvelope(_ s: Session, _ id: String) async {
         guard !holding, let e = store.envelope(id) else { return }
-        if e.tag != s.tag {
+        // An die Gegenseite: ihr Tag – oder ein Pseudonym-Abgleich, der für dieses Gerät abgelegt ist.
+        if e.tag != s.tag && e.recipient != s.key {
             guard await hiddenTags().contains(e.tag) else { return }
         }
         s.known.insert(id)
@@ -583,7 +602,11 @@ actor MeshEngine {
             if relevant && store.tombstone(hex) == nil && !inFlight.contains(hex) && !store.envelopeExists(hex) { fresh.append((hex, tag)) }
             i += 32
         }
-        let want = pseudonyms.want(fresh, myTag: myTag, nearby: s.kind.nearby, sizes: s.offeredSizes, now: Store.now()).compactMap { Data(hex: $0) }
+        // Von einem eigenen Gerät über den Mesh-Node: alles an eine eigene Identität – es kennt die eigenen Pseudonyme ohnehin; so kommt
+        // auch der Pseudonym-Abgleich an den Zustellschlüssel durch den Tunnel.
+        let fromOwnDevice = !s.kind.nearby && ownDevice?(s.key) == true
+        let want = (fromOwnDevice ? fresh.filter { $0.tag == myTag || pseudonyms.owner($0.tag) != nil }.map(\.id)
+                                  : pseudonyms.want(fresh, myTag: myTag, nearby: s.kind.nearby, sizes: s.offeredSizes, now: Store.now())).compactMap { Data(hex: $0) }
         if !want.isEmpty { send(s, FrameType.want, want.prefix(MeshEngine.maxWant).reduce(Data(), +)) }
     }
 
@@ -680,7 +703,7 @@ actor MeshEngine {
         for id in ids {
             guard let e = store.envelope(id) else { continue }
             for s in sessions.values where !s.closed && !s.known.contains(id) {
-                if s.tag == e.tag {
+                if s.tag == e.tag || e.recipient == s.key {
                     await sendEnvelope(s, id)
                     continue
                 }

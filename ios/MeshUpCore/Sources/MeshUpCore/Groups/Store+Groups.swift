@@ -103,6 +103,20 @@ extension Store {
             """,
             "ALTER TABLE groups ADD COLUMN pseudonym_self TEXT",
         ]),
+        // Pseudonyme auf allen eigenen Geräten (Groups/Messenger+PseudonymDevices.swift, PseudonymDeviceEntity der App): je
+        // Pseudonym die Zustellschlüssel der Geräte – beim eigenen samt versiegeltem privatem Schlüssel – und was zum
+        // Weiterreichen wartet (Groups/Messenger+PseudonymFanout.swift).
+        (name: "groups-3-pseudonym-devices", statements: [
+            """
+            CREATE TABLE IF NOT EXISTS pseudonym_devices(
+              pseudonym TEXT NOT NULL, delivery_key TEXT NOT NULL, device_key TEXT NOT NULL, sealed BLOB, added_at INTEGER NOT NULL,
+              PRIMARY KEY(pseudonym, delivery_key))
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS pseudonym_fanout(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, pseudonym TEXT NOT NULL, chat TEXT NOT NULL, inner BLOB NOT NULL, from_key TEXT)
+            """,
+        ]),
     ]
 
     // ---------------------------------------------------------------- Gruppen
