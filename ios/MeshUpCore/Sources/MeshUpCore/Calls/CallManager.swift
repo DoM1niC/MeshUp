@@ -13,7 +13,9 @@ import os
 /// - **Netz-Anrufe** über die eigene Bridge (FEATURE_NET_CALLS): Die Bridge ist das Gerät der Gegenseite, jedes Signal trägt
 ///   den Netz-Chat (CallSignal.net). Den Verlauf schreibt nur die Bridge (NetCall-Ereignisse, Messenger+NetCalls).
 ///
-/// Der iOS-Client ist immer das einzige Gerät seines Kontos: DEVICE_STATE (Abgleich eigener Geräte) gibt es hier nicht.
+/// - **Eigene Geräte** (CallManager+Devices.swift): Sie melden einander ihren Anrufstand (DEVICE_STATE). Telefoniert eins,
+///   bekommen neue Anrufe auf allen „besetzt“; nimmt eins an oder lehnt ab, verstummen die anderen auch ohne den Anrufer.
+///   [myKey] ist dieses Gerät, [myAccount] das Konto (auf dem Hauptgerät derselbe Schlüssel).
 public actor CallManager {
     // Fristen der App (CallManager.kt).
     static let ringTimeout: TimeInterval = 45
@@ -103,6 +105,15 @@ public actor CallManager {
     var ongoingTask: Task<Void, Never>?
     var groupToneTask: Task<Void, Never>?
 
+    // Mehrgeräte (CallManager+Devices.swift): Anrufstand der anderen eigenen Geräte (Gerät → Anruf, gemeldet um), was dieses
+    // Gerät zuletzt gemeldet hat, die verbundenen eigenen Geräte und – im Gruppenanruf – eingeladene Geräte je Konto.
+    var ownBusy = [String: (callId: String, at: Date)]()
+    var announced: String?
+    var announceTask: Task<Void, Never>?
+    var ownLinked = Set<String>()
+    var invitedDevices = [String: Set<String>]()
+    var groupFanOut = false
+
     init(engine: MeshEngine, relay: RelayTransport, myKey: String) {
         self.engine = engine
         self.relay = relay
@@ -149,56 +160,52 @@ public actor CallManager {
 
     /// Versteht [device] Mehrgeräte-Anrufe (Hello.FEATURE_DEVICE_CALLS)?
     func supportsDeviceCalls(_ device: String) async -> Bool {
-        (await host?.peerFeatures(device) ?? 0) & CallManager.featureDeviceCalls != 0
-    }
-
-    /// Verbundene Geräte von [account], auf denen ein Anruf klingeln darf: das Konto selbst und Zweitgeräte, die es verstehen.
-    private func ringTargets(_ account: String) async -> [String] {
-        var out = [String]()
-        for d in await host?.callDevices(account) ?? [account] where await engine.hasLink(d) {
-            if d == account {
-                out.append(d)
-            } else if await supportsDeviceCalls(d) {
-                out.append(d)
-            }
-        }
-        return out
+        (await host?.callFeatures(device) ?? 0) & CallManager.featureDeviceCalls != 0
     }
 
     // ---------------------------------------------------------------- Bedienung
 
-    /// Anruf an [peer] beginnen (ohne Verbindung: wecken und bis zu 25 s warten). Liefert die Anruf-ID.
+    /// Anruf an [peer] beginnen (ohne Verbindung: wecken und bis zu 25 s warten). Liefert die Anruf-ID. Mehrgeräte: klingelt
+    /// auf allen passenden Geräten des Kontos, schlafende werden je Gerät geweckt.
     public func startCall(_ peer: String, video: Bool = false) async throws -> String {
         guard state == nil else { throw CallStartError.alreadyInCall }
-        guard let host, peer != myKey else { throw CallStartError.notAllowed }
+        guard let host, peer != myKey, peer != myAccount else { throw CallStartError.notAllowed }
         // Kontakte in einem anderen Netz ruft man über ihren Netz-Chat an (startNetCall).
         if peer.isNetChat { return try await startNetCall(peer, video: video) }
         guard peer.isMeshKey else { throw CallStartError.notAllowed }
         // Die Bridge selbst ist kein Gesprächspartner – das Gateway lehnte ab, ohne dass es je klingelt.
         if await host.isCallBridge(peer) { throw CallStartError.bridgeContact }
-        guard await !host.callBlocked(peer) else { throw CallStartError.notAllowed }
-        let online = await ringTargets(peer)
-        let push = await host.callPushEndpoint(peer)
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if accountBusy(nil) { throw CallStartError.otherDevice }
+        let account = await accountOf(peer)
+        guard account != myAccount, await !host.callBlocked(account) else { throw CallStartError.notAllowed }
+        // Ältere Versionen kennen Zweitgeräte nicht – für sie riefe ein Unbekannter an. Sie erreicht nur das Hauptgerät.
+        if myKey != myAccount, await !capable(account) { throw CallStartError.olderPeer }
+        let online = await ringTargets(account)
+        let wake = await wakeTargets(account)
         let relayUp = await !relay.connectedNodes.isEmpty
-        guard !online.isEmpty || push != nil || relayUp else { throw CallStartError.unreachable }
+        guard !online.isEmpty || !wake.isEmpty || relayUp else { throw CallStartError.unreachable }
         guard state == nil else { throw CallStartError.alreadyInCall }
+        if accountBusy(nil) { throw CallStartError.otherDevice }
         let callId = UUID().uuidString.lowercased()
         resetCall()
-        waking = online.contains(peer) ? [] : [peer]
-        var s = CallState(callId: callId, peerKey: peer, name: await host.callName(peer), outgoing: true, phase: .calling, startedAt: Store.now())
-        s.transport = await engine.transport(to: online.first ?? peer)
+        // Geweckte Geräte klingeln, sobald sie verbunden sind; das Konto selbst fragt der Mesh-Node notfalls per Tunnel an.
+        waking = Set(wake)
+        if !online.contains(account) { waking.insert(account) }
+        var s = CallState(callId: callId, peerKey: account, name: await host.callName(account), outgoing: true, phase: .calling, startedAt: Store.now())
+        s.transport = await engine.transport(to: online.first ?? account)
         s.video = video
         s.cameraOn = video
         state = s
         startWatch()
         await changed()
-        log.info("Anruf \(callId.prefix(8), privacy: .public) an \(peer.prefix(8), privacy: .public)\(video ? " (Video)" : "", privacy: .public)\(online.count > 1 ? " auf \(online.count) Geräten" : "", privacy: .public)")
+        log.info("Anruf \(callId.prefix(8), privacy: .public) an \(account.prefix(8), privacy: .public)\(video ? " (Video)" : "", privacy: .public)\(online.count + wake.count > 1 ? ": \(online.count) Geräte klingeln, \(wake.count) werden geweckt" : "", privacy: .public)")
         for d in online { await offerTo(callId, d) }
         if offered.isEmpty {
-            // Erst klingeln, sobald das geweckte Gerät verbunden ist (linksChanged).
+            // Erst klingeln, sobald ein geweckter Empfänger verbunden ist (linksChanged).
             timeoutTask = after(CallManager.wakeTimeout) { m in await m.wakeExpired(callId) }
         }
-        if !online.contains(peer), let push { Task.detached { await CallWake.post(push) } }
+        for d in wake { await self.wake(d) }
         return callId
     }
 
@@ -208,6 +215,8 @@ public actor CallManager {
         guard state == nil else { throw CallStartError.alreadyInCall }
         guard let host else { throw CallStartError.notAllowed }
         guard let target = await host.netCallTarget(chat) else { throw CallStartError.netNotCallable(label: await host.netCallLabel(chat)) }
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if accountBusy(nil) { throw CallStartError.otherDevice }
         guard state == nil else { throw CallStartError.alreadyInCall }
         let callId = UUID().uuidString.lowercased()
         resetCall()
@@ -252,11 +261,14 @@ public actor CallManager {
         if s.group {
             let reject = CallSignal(callId: s.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined, groupId: s.groupId)
             var devices = Set<String>()
-            for account in [s.peerKey] + Array(roster?.audioTargets() ?? []) { devices.formUnion(devicesFor(account)) }
+            for account in [s.peerKey] + Array(roster?.audioTargets() ?? []) { devices.formUnion(await devicesFor(account)) }
             for d in devices { await send(d, reject) }
         } else {
             await send(peerDevice ?? s.peerKey, CallSignal(callId: s.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined))
         }
+        // Die anderen eigenen Geräte verstummen auch (der Anrufer sagt es ihnen ebenfalls, ältere Anrufer nicht).
+        let declined = CallSignal(callId: s.callId, type: CallSignal.deviceState, reason: CallSignal.deviceDeclined)
+        for d in await ownDevices() { await send(d, declined) }
         await finish(.declined, .declined)
     }
 
@@ -506,8 +518,11 @@ public actor CallManager {
     }
 
     private func handleSignal(_ device: String, _ signal: CallSignal) async {
-        // Eigene weitere Geräte hat der iOS-Client nicht: DEVICE_STATE gilt nur zwischen eigenen Geräten.
-        if signal.type == CallSignal.deviceState { return }
+        // Anrufstand eines anderen eigenen Geräts (CallManager+Devices.swift).
+        if signal.type == CallSignal.deviceState {
+            await onDeviceState(device, signal)
+            return
+        }
         if signal.isGroup {
             await handleGroupSignal(device, signal)
             return
@@ -595,7 +610,7 @@ public actor CallManager {
                                                                              net: signal.net).encode())
             return
         }
-        let account = bridge ? device : await accountOf(device)
+        let account = bridge ? device : await accountFor(device)
         // Blockiert: still übergehen (es klingelt beim Anrufer weiter, ohne dass er erfährt, ob wir erreichbar sind).
         if !bridge, await host.callBlocked(account) { return }
         // Datenschutz → „Unbekannte Anrufer stummschalten“: kein Klingeln, nur ein Eintrag in der Anrufliste (Privacy/).
@@ -621,12 +636,20 @@ public actor CallManager {
             }
             return
         }
+        // Mehrgeräte: Ein anderes eigenes Gerät hat diesen Anruf schon angenommen – hier nicht mehr klingeln.
+        if ownDeviceIn(signal.callId) { return }
         if bridge {
             await onNetOffer(device, signal)
             return
         }
+        // Telefoniert ein anderes eigenes Gerät, ist das ganze Konto besetzt.
+        if accountBusy(signal.callId) {
+            await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy))
+            await logMissed(account, signal.callId, video: signal.video)
+            return
+        }
         let name = await host.callName(account)
-        guard state == nil else { return }
+        guard state == nil, !ownDeviceIn(signal.callId) else { return }
         resetCall()
         peerDevice = device
         var n = CallState(callId: signal.callId, peerKey: account, name: name, outgoing: false, phase: .incoming, startedAt: Store.now())
@@ -657,7 +680,7 @@ public actor CallManager {
     private func onNetOffer(_ device: String, _ signal: CallSignal) async {
         guard let ref = signal.net, let host else { return }
         let busy = CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy, net: netReply(signal)).encode()
-        if await !host.bridgeCallsMedia(device) || ref.group || ref.chatId.isEmpty {
+        if await !host.bridgeCallsMedia(device) || ref.group || ref.chatId.isEmpty || accountBusy(signal.callId) {
             await engine.sendFrame(to: device, CallFrame.signal, busy)
             return
         }
@@ -672,8 +695,8 @@ public actor CallManager {
         let peer = chat?.peer ?? ref.sender.map { NetIds.ghost(device, network ?? "net", $0) } ?? chatId
         let name = chat?.title.nilIfEmpty ?? ref.name?.nilIfEmpty ?? label
         let videoCallable = await host.netChatVideoCallable(chatId)
-        guard state == nil else {
-            if state?.callId != signal.callId { await engine.sendFrame(to: device, CallFrame.signal, busy) }
+        guard state == nil, !ownDeviceIn(signal.callId) else {
+            if let s = state, s.callId != signal.callId { await engine.sendFrame(to: device, CallFrame.signal, busy) }
             return
         }
         resetCall()
@@ -708,7 +731,7 @@ public actor CallManager {
         }
         if !s.outgoing {
             switch signal.reason {
-            case CallSignal.reasonElsewhere: return await finish(.completed, .answeredElsewhere, elsewhere: true)
+            case CallSignal.reasonElsewhere: return await finishElsewhere(s)
             case CallSignal.reasonDeclinedElsewhere: return await finish(.declined, .declinedElsewhere)
             case CallSignal.reasonBusy: return await finish(.missed, .busyElsewhere)
             default: break
@@ -854,6 +877,7 @@ public actor CallManager {
 
     /// Die Engine meldet neue bzw. weggefallene Verbindungen.
     func linksChanged(_ keys: Set<String>) async {
+        await ownLinksChanged(keys)
         guard let s = state, s.phase != .ended else { return }
         // Ausgehend, noch nicht angenommen: Ein Zweitgerät des Angerufenen ist neu verbunden – dort klingelt es auch.
         if s.outgoing, !s.group, s.net == nil, peerDevice == nil {
@@ -889,7 +913,7 @@ public actor CallManager {
         guard let s = state, s.phase != .ended else { return [] }
         if s.group {
             var out = Set<String>()
-            for account in roster?.watched() ?? [] { out.formUnion(devicesFor(account)) }
+            for account in roster?.watched() ?? [] { out.formUnion(await devicesFor(account)) }
             return out
         }
         if let peerDevice { return [peerDevice] }
@@ -1091,6 +1115,7 @@ public actor CallManager {
         peerDevice = nil
         roster = nil
         groupDevices = [:]
+        invitedDevices = [:]
         names = [:]
         cameras = [:]
         upgraders = []
@@ -1102,7 +1127,7 @@ public actor CallManager {
             let entry = CallLogEntry(id: s.callId, peerKey: s.peerKey, outgoing: s.outgoing, startedAt: s.startedAt, durationSec: duration,
                                      status: finalStatus, video: s.video, groupId: s.groupId)
             // Eingetragen wird, was mehr sagt: Ein Gruppenanruf, in dem ich schon war, wird durch erneutes Klingeln nicht „verpasst“.
-            let logged = await host?.logCall(entry) ?? entry
+            let logged = await host?.logCall(entry, share: !elsewhere) ?? entry
             events?(.logChanged)
             if logged.unread { events?(.missed(logged, name: s.name)) }
         }
@@ -1141,6 +1166,7 @@ public actor CallManager {
         activeHook?(state != nil)
         await refreshCallPeers()
         await updateMedia()
+        await announceOwn()
     }
 
     /// Eigenes Bild an den Stand anpassen (updateVideo): Profil nach Weg (Gruppe: der langsamste), senden nur verbunden mit
@@ -1154,7 +1180,7 @@ public actor CallManager {
         } else if s.group {
             var kinds = [TransportKind?]()
             for account in audioAccounts {
-                for d in devicesFor(account) { kinds.append(await engine.transport(to: d)) }
+                for d in await devicesFor(account) { kinds.append(await engine.transport(to: d)) }
             }
             profile = VideoProfile.forGroup(kinds, quality: videoQuality)
         } else if s.net != nil {

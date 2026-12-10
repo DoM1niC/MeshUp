@@ -79,6 +79,11 @@ enum CallText {
         case .groupOver: return String(localized: "Der Gruppenanruf ist schon vorbei")
         case .netNotCallable(let label): return String(localized: "Dieser Chat lässt sich nicht über \(label) anrufen")
         case .bridgeContact: return String(localized: "Die Bridge selbst lässt sich nicht anrufen – ruf einen Kontakt im Netz an.")
+        case .otherDevice: return String(localized: "Du telefonierst gerade auf einem anderen Gerät")
+        case .olderPeer:
+            return String(localized: "Dieser Kontakt nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – ruf ihn von deinem Hauptgerät aus an")
+        case .groupOlderPeer:
+            return String(localized: "Jemand in dieser Gruppe nutzt eine ältere MeshUp-Version und kennt deine verknüpften Geräte noch nicht – Gruppenanrufe gehen nur von deinem Hauptgerät aus")
         }
     }
 
@@ -147,6 +152,7 @@ enum CallText {
         case .answeredElsewhere: return String(localized: "Auf anderem Gerät angenommen")
         case .declinedElsewhere: return String(localized: "Auf anderem Gerät abgelehnt")
         case .busyElsewhere: return String(localized: "Besetzt – du telefonierst auf einem anderen Gerät")
+        case .joinedElsewhere: return String(localized: "Auf anderem Gerät beigetreten")
         case .ended, nil: return String(localized: "Anruf beendet")
         }
     }

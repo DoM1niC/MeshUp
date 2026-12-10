@@ -82,6 +82,11 @@ public struct CallSignal: Equatable, Sendable {
     public static let reasonNetUnavailable = 5
     public static let reasonNoAnswer = 6
 
+    // DEVICE_STATE (nur zwischen eigenen Geräten): Anrufstand des Absenders.
+    public static let deviceIdle = 0
+    public static let deviceBusy = 1
+    public static let deviceDeclined = 2
+
     // RESUME: mein Stand.
     public static let stateWaiting = 0
     public static let stateConnected = 1

@@ -2,9 +2,11 @@ import Foundation
 
 /// Gruppenanrufe (CallManager.kt: startGroupCall … forgetOngoing): Wer anruft, lädt Mitglieder ein (INVITE mit groupId); wer
 /// annimmt bzw. beitritt, meldet sich bei allen (JOIN), und wer schon drin ist, antwortet mit PRESENT samt seiner Liste. Jeder
-/// schickt Ton und Bild an jeden (höchstens 8 Teilnehmer, Video bis 4). Teilnehmer sind Konten; der iOS-Client lädt je Konto
-/// nur das Konto selbst ein (Hello.FEATURE_DEVICE_CALLS nennt er nicht), nimmt aber Zweitgeräte, die beitreten, für ihr Konto an.
-/// Anonyme Mitglieder (Pseudonyme) und Gruppen mit ausgeschalteten Anrufen bleiben außen vor.
+/// schickt Ton und Bild an jeden (höchstens 8 Teilnehmer, Video bis 4). Teilnehmer sind Konten: Je Konto tritt ein Gerät bei;
+/// wer einlädt, lädt alle passenden Geräte ein ([candidates]) und lässt die übrigen verstummen, sobald eins antwortet
+/// ([silenceOthers]) – Zweitgeräte anderer Konten nur, wenn alle Mitglieder Mehrgeräte-Anrufe verstehen ([groupFanOut]).
+/// Eigene Geräte nehmen nie gemeinsam teil (DEVICE_STATE, CallManager+Devices.swift). Anonyme Mitglieder (Pseudonyme) und
+/// Gruppen mit ausgeschalteten Anrufen bleiben außen vor.
 extension CallManager {
     static let confirmTimeoutMs: Int64 = 20_000
     static let groupTick: TimeInterval = 1
@@ -19,6 +21,7 @@ extension CallManager {
     /// Gruppenanruf in [groupId] beginnen: ruft [members] an (nil = alle, die man anrufen kann). Liefert die Anruf-ID.
     public func startGroupCall(_ groupId: String, members: [String]? = nil, video: Bool = false) async throws -> String {
         guard state == nil else { throw CallStartError.alreadyInCall }
+        if accountBusy(nil) { throw CallStartError.otherDevice }
         guard let host, let group = await host.callGroup(groupId), group.active else { throw CallStartError.groupNotMember }
         // Gruppenanrufe aus (nur Admins schalten es um): niemand startet hier einen – auch Admins nicht.
         if group.callsOff { throw CallStartError.groupCallsOff }
@@ -27,6 +30,11 @@ extension CallManager {
         if selected.isEmpty { throw CallStartError.groupEmpty }
         if selected.count > CallLimits.maxGroupCall - 1 { throw CallStartError.groupTooMany }
         if video && selected.count > CallLimits.maxGroupVideo - 1 { throw CallStartError.groupVideoTooMany }
+        // Zweitgerät: Ältere Mitglieder kennen es nicht – Gruppenanrufe mit ihnen gehen nur vom Hauptgerät.
+        if myKey != myAccount {
+            for m in selected where await !capable(m) { throw CallStartError.groupOlderPeer }
+        }
+        let fanOut = await fanOutFor(all)
         guard state == nil else { throw CallStartError.alreadyInCall }
         let callId = UUID().uuidString.lowercased()
         resetCall()
@@ -34,9 +42,10 @@ extension CallManager {
         for m in selected { r.invite(m) }
         roster = r
         groupMembers = Set(all)
+        groupFanOut = fanOut
         myInvites.formUnion(selected)
         names = group.names
-        var s = CallState(callId: callId, peerKey: myKey, name: group.name, outgoing: true, phase: .calling, startedAt: Store.now())
+        var s = CallState(callId: callId, peerKey: myAccount, name: group.name, outgoing: true, phase: .calling, startedAt: Store.now())
         s.groupId = groupId
         s.video = video
         s.cameraOn = video
@@ -47,25 +56,33 @@ extension CallManager {
         await sendInvites()
         startGroupLoop()
         events?(.missedCleared(chat: groupId))
-        log.info("Gruppenanruf \(callId.prefix(8), privacy: .public) in \(groupId.prefix(8), privacy: .public) mit \(selected.count) Eingeladenen")
+        log.info("Gruppenanruf \(callId.prefix(8), privacy: .public) in \(groupId.prefix(8), privacy: .public) mit \(selected.count) Eingeladenen\(fanOut ? " (alle Geräte)" : "", privacy: .public)")
         return callId
     }
 
     /// Einem laufenden Gruppenanruf beitreten ([ongoingGroupCalls]). Liefert die Anruf-ID.
     public func joinGroupCall(_ groupId: String) async throws -> String {
         guard state == nil else { throw CallStartError.alreadyInCall }
+        if accountBusy(nil) { throw CallStartError.otherDevice }
         guard let found = ongoing[groupId] else { throw CallStartError.groupOver }
         guard let host, let group = await host.callGroup(groupId), group.active else { throw CallStartError.groupNotMember }
+        if myKey != myAccount {
+            for p in found.participants where p != myAccount {
+                if await !capable(p) { throw CallStartError.groupOlderPeer }
+            }
+        }
+        let fanOut = await fanOutFor(group.callable)
         guard state == nil else { throw CallStartError.alreadyInCall }
         resetCall()
         var r = GroupRoster()
-        for p in found.participants where p != myKey { r.hint(p) }
+        for p in found.participants where p != myAccount { r.hint(p) }
         roster = r
         groupMembers = Set(group.callable)
+        groupFanOut = fanOut
         names = group.names
         ongoing[groupId] = nil
         ongoingObserver?(ongoing)
-        var s = CallState(callId: found.callId, peerKey: myKey, name: group.name, outgoing: false, phase: .connected, startedAt: Store.now())
+        var s = CallState(callId: found.callId, peerKey: myAccount, name: group.name, outgoing: false, phase: .connected, startedAt: Store.now())
         s.connectedAt = Date()
         s.groupId = groupId
         s.video = found.video
@@ -79,7 +96,7 @@ extension CallManager {
         startGroupLoop()
         events?(.missedCleared(chat: groupId))
         // Klingelte er vorhin hier unbeantwortet: in Anrufliste und Chat gleich nicht mehr verpasst.
-        await joinedLater(found.callId)
+        await joinedLater(found.callId, elsewhere: false)
         log.info("Gruppenanruf \(found.callId.prefix(8), privacy: .public) beigetreten")
         return found.callId
     }
@@ -90,22 +107,32 @@ extension CallManager {
         guard let s = state, let groupId = s.groupId, inGroupCall(s), let host, let group = await host.callGroup(groupId) else {
             throw CallStartError.groupOver
         }
-        guard state?.callId == s.callId, var r = roster else { throw CallStartError.groupOver }
+        guard state?.callId == s.callId, let r0 = roster else { throw CallStartError.groupOver }
         var wanted = [String]()
-        for a in accounts where group.callable.contains(a) && !wanted.contains(a) && !(r.state(a)?.inOrRinging ?? false) { wanted.append(a) }
+        for a in accounts where group.callable.contains(a) && !wanted.contains(a) && !(r0.state(a)?.inOrRinging ?? false) { wanted.append(a) }
         if wanted.isEmpty { return }
-        let taken = r.states().filter { $0.state.inOrRinging }.count
+        let taken = r0.states().filter { $0.state.inOrRinging }.count
         if taken + wanted.count + 1 > CallLimits.maxGroupCall { throw CallStartError.groupTooMany }
         if s.video && taken + wanted.count + 1 > CallLimits.maxGroupVideo { throw CallStartError.groupVideoTooMany }
+        // Zweitgerät: Ältere Mitglieder kennen es nicht (wie beim Start).
+        if myKey != myAccount {
+            for a in wanted where await !capable(a) { throw CallStartError.groupOlderPeer }
+        }
+        let fanOut = await fanOutFor(group.callable)
+        guard state?.callId == s.callId, var r = roster else { throw CallStartError.groupOver }
         groupMembers = Set(group.callable)
+        groupFanOut = fanOut
         for (k, v) in group.names where names[k] == nil { names[k] = v }
         for a in wanted {
             r.invite(a, again: true)
             myInvites.insert(a)
             reinvites.insert(a)
-            // Frisch klingeln: Wer schon eine Einladung hatte bzw. geweckt wurde, bekommt eine neue.
-            invitesSent.remove(a)
-            woken.remove(a)
+            // Frisch klingeln: Geräte, die schon eine Einladung hatten bzw. geweckt wurden, bekommen eine neue.
+            if let sent = invitedDevices.removeValue(forKey: a) { invitesSent.subtract(sent) }
+            for d in await candidates(a) {
+                invitesSent.remove(d)
+                woken.remove(d)
+            }
         }
         roster = r
         await publishGroup()
@@ -151,6 +178,8 @@ extension CallManager {
         invitesSent = []
         woken = []
         groupDevices = [:]
+        invitedDevices = [:]
+        groupFanOut = false
         myInvites = []
         reinvites = []
         groupTicks = 0
@@ -174,14 +203,15 @@ extension CallManager {
 
     // ---------------------------------------------------------------- Geräte
 
-    /// Über welche Geräte [account] im Gruppenanruf erreichbar ist: die, mit denen es im Anruf ist, sonst das Konto selbst.
-    func devicesFor(_ account: String) -> Set<String> {
+    /// Über welche Geräte [account] im Gruppenanruf erreichbar ist: die, mit denen es im Anruf ist, sonst alle, die in Frage
+    /// kommen ([candidates]).
+    func devicesFor(_ account: String) async -> Set<String> {
         if let d = groupDevices[account], !d.isEmpty { return d }
-        return [account]
+        return Set(await candidates(account))
     }
 
     func sendToAccount(_ account: String, _ signal: CallSignal) async {
-        for d in devicesFor(account) { await send(d, signal) }
+        for d in await devicesFor(account) { await send(d, signal) }
     }
 
     /// [device] spricht für [account] im Gruppenanruf (JOIN, PRESENT).
@@ -203,7 +233,7 @@ extension CallManager {
         guard let s = state, s.group else { return }
         var list = [CallMedia.Target]()
         for account in audioAccounts {
-            for d in devicesFor(account) {
+            for d in await devicesFor(account) {
                 let best = await engine.bestLink(to: d)
                 list.append(CallMedia.Target(device: d, account: account, link: best?.link, kind: best?.kind))
             }
@@ -217,19 +247,21 @@ extension CallManager {
     /// (die sehen dann, dass ein Anruf läuft bzw. vorbei ist).
     func sendToGroup(_ signal: CallSignal, everyone: Bool) async {
         var devices = Set<String>()
-        for account in roster?.watched() ?? [] { devices.formUnion(devicesFor(account)) }
+        for account in roster?.watched() ?? [] { devices.formUnion(await devicesFor(account)) }
         if everyone {
             for account in groupMembers {
-                for d in devicesFor(account) where await engine.hasLink(d) { devices.insert(d) }
+                for d in await devicesFor(account) where await engine.hasLink(d) { devices.insert(d) }
             }
         }
-        devices.remove(myKey)
-        for d in devices { await send(d, signal) }
+        // Nie an eigene Geräte – die verständigen sich über DEVICE_STATE.
+        for d in devices where d != myKey {
+            if await accountOf(d) != myAccount { await send(d, signal) }
+        }
     }
 
     private func presentSignal(_ s: CallState) -> CallSignal {
         CallSignal(callId: s.callId, type: CallSignal.present, video: s.video, groupId: s.groupId,
-                   members: Array(roster?.audioTargets() ?? []) + [myKey], camera: cameraAnnounced == true, upgrade: true)
+                   members: Array(roster?.audioTargets() ?? []) + [myAccount], camera: cameraAnnounced == true, upgrade: true)
     }
 
     /// PRESENT an [device] – und halte ich gerade, gleich danach HOLD (PRESENT setzt „gehalten“ dort zurück).
@@ -242,21 +274,27 @@ extension CallManager {
         CallSignal(callId: s.callId, type: CallSignal.join, video: s.video, groupId: s.groupId, camera: cameraAnnounced == true, upgrade: true)
     }
 
-    /// Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird per Push geweckt.
+    /// Einladungen an alle, die noch keine haben und jetzt erreichbar sind; wer nicht verbunden ist, wird per Push geweckt. Je
+    /// Konto an jedes passende Gerät ([candidates]).
     func sendInvites() async {
         guard let s = state, let r = roster, inGroupCall(s) else { return }
         let joined = r.audioTargets()
         // Wer angerufen hat, lädt alle ein; wer beigetreten ist, nur die, die er selbst nachträglich eingeladen hat.
         let pending = r.states().filter { ($0.state == .invited || $0.state == .ringing) && (s.outgoing || myInvites.contains($0.key)) }.map(\.key)
-        for account in pending where !invitesSent.contains(account) {
-            if await engine.hasLink(account) {
-                let invite = CallSignal(callId: s.callId, type: CallSignal.invite, video: s.video, groupId: s.groupId,
-                                        members: Array(joined) + [myKey], invited: pending.filter { $0 != account },
-                                        again: reinvites.contains(account), upgrade: true)
-                if await send(account, invite) { invitesSent.insert(account) }
-            } else if !woken.contains(account) {
-                woken.insert(account)
-                if let push = await host?.callPushEndpoint(account) { Task.detached { await CallWake.post(push) } }
+        for account in pending {
+            for device in await candidates(account) where !invitesSent.contains(device) {
+                if await engine.hasLink(device) {
+                    if device != account, await !supportsDeviceCalls(device) { continue }
+                    let invite = CallSignal(callId: s.callId, type: CallSignal.invite, video: s.video, groupId: s.groupId,
+                                            members: Array(joined) + [myAccount], invited: pending.filter { $0 != account },
+                                            again: reinvites.contains(account), upgrade: true)
+                    guard await send(device, invite), state?.callId == s.callId else { continue }
+                    invitesSent.insert(device)
+                    invitedDevices[account, default: []].insert(device)
+                } else if !woken.contains(device), await host?.callPushEndpoint(device) != nil {
+                    woken.insert(device)
+                    await wake(device)
+                }
             }
         }
     }
@@ -284,7 +322,7 @@ extension CallManager {
             if groupTicks % CallManager.heartbeatTicks == 0 {
                 let present = presentSignal(s)
                 for account in groupMembers where r.state(account) != .joined && r.state(account) != .reconnecting {
-                    for d in devicesFor(account) where await engine.hasLink(d) { await send(d, present) }
+                    for d in await devicesFor(account) where await engine.hasLink(d) { await send(d, present) }
                 }
             }
         }
@@ -390,8 +428,10 @@ extension CallManager {
     func handleGroupSignal(_ device: String, _ signal: CallSignal) async {
         guard let groupId = signal.groupId, let host else { return }
         // Teilnehmer sind Konten: Signale eines Zweitgeräts gelten für sein Konto.
-        let account = await accountOf(device)
-        if account == myKey || device == myKey { return }
+        let arrivalType = [CallSignal.invite, CallSignal.join, CallSignal.present].contains(signal.type)
+        let account = arrivalType ? await accountFor(device) : await accountOf(device)
+        // Eigene Geräte nehmen nie gemeinsam an einem Gruppenanruf teil – sie verständigen sich über DEVICE_STATE.
+        if account == myAccount || device == myKey { return }
         let s = state
         let mine = s != nil && s?.callId == signal.callId && s?.groupId == groupId && s?.phase != .ended
         // Nur von Mitgliedern; die des laufenden Anrufs sind bekannt, sonst nachsehen.
@@ -431,7 +471,9 @@ extension CallManager {
                 if status == .declined {
                     await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonDeclined, groupId: groupId))
                 }
-            } else if state != nil {
+            } else if ownDeviceIn(signal.callId) {
+                // Ein anderes eigenes Gerät ist schon drin – hier nicht klingeln.
+            } else if state != nil || accountBusy(signal.callId) {
                 await send(device, CallSignal(callId: signal.callId, type: CallSignal.reject, reason: CallSignal.reasonBusy, groupId: groupId))
                 await logMissedGroup(account, groupId, signal.callId, video: signal.video)
             } else if let group {
@@ -448,6 +490,7 @@ extension CallManager {
             cameras[account] = signal.camera
             if signal.upgrade { upgraders.insert(account) }
             joinedFrom(account, device)
+            await silenceOthers(account, device, CallSignal.reasonElsewhere)
             // Neu bzw. wieder beigetreten: Ein HOLD von vorher gilt nicht mehr, Ton und Bild zählen bei ihm ab 0.
             heldPeers.remove(account)
             media.senderRestarted(account)
@@ -461,9 +504,10 @@ extension CallManager {
                 cameras[account] = signal.camera
                 if signal.upgrade { upgraders.insert(account) }
                 joinedFrom(account, device)
+                await silenceOthers(account, device, CallSignal.reasonElsewhere)
                 // Wer noch hält, schickt gleich danach HOLD – ein UNHOLD kann verloren gegangen sein.
                 heldPeers.remove(account)
-                for m in signal.members ?? [] where m != myKey && m != account && groupMembers.contains(m) { roster?.hint(m) }
+                for m in signal.members ?? [] where m != myAccount && m != account && groupMembers.contains(m) { roster?.hint(m) }
                 await publishGroup()
                 // Der Anruf läuft bei den anderen schon mit Bild: hier auch.
                 if signal.video { await switchGroupToVideo(camera: false) }
@@ -485,7 +529,12 @@ extension CallManager {
             }
         case CallSignal.reject:
             if mine {
-                if groupDevices[account]?.isEmpty ?? true { roster?.rejected(account, busy: signal.reason == CallSignal.reasonBusy) }
+                if groupDevices[account]?.isEmpty ?? true {
+                    let busy = signal.reason == CallSignal.reasonBusy
+                    roster?.rejected(account, busy: busy)
+                    // Abgelehnt bzw. besetzt gilt fürs ganze Konto: Seine anderen Geräte verstummen.
+                    await silenceOthers(account, device, busy ? CallSignal.reasonBusy : CallSignal.reasonDeclinedElsewhere)
+                }
                 await publishGroup()
                 await checkGroupEnd()
             }
@@ -493,7 +542,7 @@ extension CallManager {
             // Mehrgeräte: Wer einlädt, sagt den übrigen Geräten eines Kontos, dass eins geantwortet hat.
             if mine, let s, s.phase == .incoming, account == s.peerKey {
                 switch signal.reason {
-                case CallSignal.reasonElsewhere: await finish(.completed, .answeredElsewhere, elsewhere: true)
+                case CallSignal.reasonElsewhere: await finishElsewhere(s)
                 case CallSignal.reasonDeclinedElsewhere: await finish(.declined, .declinedElsewhere)
                 case CallSignal.reasonBusy: await finish(.missed, .busyElsewhere)
                 default: break
@@ -529,16 +578,18 @@ extension CallManager {
         if await host.callBlocked(account) { return }
         var inviter = group.names[account] ?? ""
         if inviter.isEmpty { inviter = await host.callName(account) }
+        let fanOut = await fanOutFor(group.callable)
         // Während der Abfragen kann ein anderer Anruf begonnen haben.
-        guard state == nil else { return }
+        guard state == nil, !ownDeviceIn(signal.callId) else { return }
         resetCall()
         var r = GroupRoster()
-        for m in signal.members ?? [] where m != myKey && group.callable.contains(m) { r.hint(m) }
-        for m in signal.invited ?? [] where m != myKey && group.callable.contains(m) { r.invite(m) }
+        for m in signal.members ?? [] where m != myAccount && group.callable.contains(m) { r.hint(m) }
+        for m in signal.invited ?? [] where m != myAccount && group.callable.contains(m) { r.invite(m) }
         roster = r
         if signal.upgrade { upgraders.insert(account) }
         joinedFrom(account, device)
         groupMembers = Set(group.callable)
+        groupFanOut = fanOut
         names = group.names
         if signal.video { cameras[account] = true }
         var s = CallState(callId: signal.callId, peerKey: account, name: group.name, outgoing: false, phase: .incoming, startedAt: Store.now())
@@ -602,10 +653,12 @@ extension CallManager {
 
     private func noteOngoing(_ groupId: String, _ callId: String, _ keys: [String], video: Bool) {
         if state?.callId == callId { return }
+        // Ein eigenes Gerät ist drin: kein „Beitreten“ hier.
+        if ownDeviceIn(callId) { return }
         let old = ongoing[groupId].flatMap { $0.callId == callId ? $0 : nil }
         var participants = old?.participants ?? []
         participants.formUnion(keys)
-        participants.remove(myKey)
+        participants.remove(myAccount)
         ongoing[groupId] = OngoingGroupCall(callId: callId, groupId: groupId, participants: participants, seenAt: Store.now(),
                                             video: video || old?.video == true)
         ongoingObserver?(ongoing)
@@ -659,18 +712,19 @@ extension CallManager {
         if logged.unread { events?(.missed(logged, name: await host.callGroup(groupId)?.name ?? "")) }
     }
 
-    /// Anruf [callId], der hier schon als verpasst bzw. abgelehnt endete, läuft doch noch mit mir (nachträglich beigetreten):
-    /// Anrufliste und Chat zeigen ihn gleich als geführt, „Verpasster Gruppenanruf“ verschwindet.
-    private func joinedLater(_ callId: String) async {
+    /// Anruf [callId], der hier schon als verpasst bzw. abgelehnt endete, läuft doch noch mit mir – nachträglich beigetreten,
+    /// hier oder auf einem anderen eigenen Gerät ([elsewhere]): Anrufliste und Chat zeigen ihn gleich als geführt, „Verpasster
+    /// Gruppenanruf“ verschwindet. Die Dauer kommt mit dem Ende (hier [finish], sonst vom anderen Gerät per Abgleich).
+    func joinedLater(_ callId: String, elsewhere: Bool) async {
         guard let host, let local = await host.loggedCall(callId), !local.outgoing, local.status == .missed || local.status == .declined else { return }
         if endedStatus(callId) != nil { setEnded(callId, .completed) }
         var entry = local
         entry.status = .completed
         entry.durationSec = 0
-        await host.logCall(entry)
+        await host.logCall(entry, share: false)
         events?(.logChanged)
         if local.status == .missed { events?(.missedCleared(chat: local.groupId ?? local.peerKey)) }
-        log.info("Anruf \(callId.prefix(8), privacy: .public) doch noch beigetreten – nicht mehr verpasst")
+        log.info("Anruf \(callId.prefix(8), privacy: .public) doch noch beigetreten\(elsewhere ? " (anderes eigenes Gerät)" : "", privacy: .public) – nicht mehr verpasst")
     }
 }
 

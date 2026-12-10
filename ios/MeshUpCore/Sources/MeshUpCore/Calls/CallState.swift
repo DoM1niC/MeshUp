@@ -34,6 +34,8 @@ public enum CallEnd: Sendable, Equatable {
     case answeredElsewhere
     case declinedElsewhere
     case busyElsewhere
+    /// Gruppenanruf: ein anderes eigenes Gerät ist beigetreten.
+    case joinedElsewhere
     /// Gruppenanruf: „Niemand hat abgenommen“, „Alle haben aufgelegt“, „Der Gruppenanruf ist schon vorbei“.
     case nobodyAnswered
     case everyoneLeft
@@ -258,4 +260,10 @@ public enum CallStartError: Error, Sendable, Equatable {
     /// Netz-Chat lässt sich nicht anrufen ([label] = Netz); die Bridge selbst ist kein Gesprächspartner.
     case netNotCallable(label: String)
     case bridgeContact
+    /// Mehrgeräte: Ein anderes eigenes Gerät telefoniert gerade (das ganze Konto ist besetzt).
+    case otherDevice
+    /// Mehrgeräte, auf einem Zweitgerät: Das Gegenüber bzw. ein Gruppenmitglied kennt die eigenen Geräte nicht (ältere
+    /// Version) – nur vom Hauptgerät aus.
+    case olderPeer
+    case groupOlderPeer
 }
