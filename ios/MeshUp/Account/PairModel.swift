@@ -44,6 +44,11 @@ final class PairModel {
 
     private var dataDirectory: URL { URL(fileURLWithPath: AppModel.shared.accountStorage.databasePath).deletingLastPathComponent() }
 
+    /// Teilstand einer abgebrochenen Verknüpfung (auch nach einem Neustart): Der nächste Code setzt dort fort.
+    var linkPartial: PairIncoming.Partial? {
+        PairIncoming.partial(dataDirectory: dataDirectory, secrets: AppModel.shared.accountStorage.secrets)
+    }
+
     /// Ein Kern läuft (AppModel.attach): Rolle merken, Ablauf fürs Hauptgerät anlegen, „Gerät verknüpft“ nach dem Übernehmen.
     func attached(_ m: Messenger) async {
         isSecondary = !(await m.isPrimaryDevice)

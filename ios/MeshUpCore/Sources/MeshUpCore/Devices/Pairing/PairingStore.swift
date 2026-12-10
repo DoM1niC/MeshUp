@@ -21,6 +21,11 @@ public final class PairingStore: @unchecked Sendable {
         /// SHA-256 über alle Prüfsummen ([PairBlocks.fingerprint]).
         var fingerprint: String
         var savedAt: Int64
+        /// Geheimnis des Codes und Geräteschlüssel (öffentlich, hex), an den die Datei verschlüsselt ist: Nach einem Neustart zeigt
+        /// das neue Gerät denselben Code und setzt fort (PairingStore.Incoming.secret der App; der private Schlüssel liegt im
+        /// Schlüsselbund unter [PairingArchive.pendingDeviceName]). Fehlt bei Teilständen älterer Versionen.
+        var secret: String?
+        var device: String?
     }
 
     let dir: URL
@@ -60,7 +65,7 @@ public final class PairingStore: @unchecked Sendable {
 
     /// Senke für [offer]: Gehört der Teilstand zu genau diesem Schnappschuss, geht es hinter dem letzten geprüften Block weiter;
     /// sonst beginnt ein neuer Teilstand.
-    public func openSink(account: String, primary: String, accountName: String, offer: PairOffer) throws -> PairSink {
+    public func openSink(account: String, primary: String, accountName: String, offer: PairOffer, code: PairCode? = nil) throws -> PairSink {
         let meta = incoming()
         var start: Int64 = 0
         if let meta, let blocks = offer.blocks, let snapshot = offer.snapshot, meta.account == account, meta.primary == primary,
@@ -78,7 +83,7 @@ public final class PairingStore: @unchecked Sendable {
             if let blocks = offer.blocks, let snapshot = offer.snapshot {
                 let next = Incoming(account: account, primary: primary, accountName: accountName, snapshot: snapshot.hex,
                                     createdAt: offer.createdAt, content: offer.media, size: offer.size, block: blocks.blockSize,
-                                    fingerprint: blocks.fingerprint().hex, savedAt: clock())
+                                    fingerprint: blocks.fingerprint().hex, savedAt: clock(), secret: code?.secret.hex, device: code?.deviceKey)
                 try JSONEncoder().encode(next).write(to: inMeta, options: .atomic)
             }
         }

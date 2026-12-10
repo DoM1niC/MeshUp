@@ -134,6 +134,11 @@ struct LinkAccountView: View {
                 .padding(.top, 16)
             Text("Dieses Gerät wird ein weiteres Gerät deines MeshUp-Kontos – mit eigenem Schlüssel. Profil, Konto-Einstellungen, Kontakte, Gruppen und Chats kommen von deinem Hauptgerät; dort wählst du, ob auch Fotos und Sprachnachrichten in voller Größe mitkommen.")
                 .multilineTextAlignment(.center)
+            if let partial = pair.linkPartial {
+                MoveCard {
+                    Text("Übertragung von \(partial.accountName) unterbrochen: \(storageBytes(partial.have)) von \(storageBytes(partial.size)) sind schon da. Zeig den Code wieder – dein Hauptgerät setzt dort fort.")
+                }
+            }
             Text("Damit es dein Hauptgerät über WLAN oder Bluetooth findet, fragt MeshUp gleich nach Bluetooth und dem lokalen Netz. Über das Internet (Mesh-Node) klappt es auch ohne.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
