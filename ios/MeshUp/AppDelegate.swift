@@ -67,6 +67,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if notification.request.content.userInfo["t"] as? String == "wake" {
             Task { @MainActor in await AppModel.shared.fetchNow() }
             completionHandler([])
+        } else if notification.request.content.interruptionLevel == .passive {
+            // Still ersetzt (Notifications/NotificationContent.swift): kein Banner, nur in die Mitteilungszentrale.
+            completionHandler([.list])
         } else {
             completionHandler([.banner, .sound, .list])
         }

@@ -45,10 +45,13 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("App-Sperre", isOn: Binding(get: { model.lockSetting }, set: { model.appLock = $0 }))
+                    // Ohne Inhalt in Benachrichtigungen (Notifications/NotificationSettingsView.swift).
+                    AppLockNotificationContentToggle()
                 } footer: {
                     Text("Beim Öffnen Face ID, Touch ID bzw. den Gerätecode verlangen.")
                 }
                 ChatSettingsSection()
+                NotificationSettingsSection()
                 MediaSettingsSection()
                 AccountSettingsSection()
                 CallSettingsSection()

@@ -654,6 +654,8 @@ struct FeedPostView: View {
         .listStyle(.plain)
         .navigationTitle("Beitrag")
         .navigationBarTitleDisplayMode(.inline)
+        // Beitrag offen: Benachrichtigungen dazu sind gesehen (Notifications/NotificationCleanup.swift).
+        .task(id: ref.id) { NotificationCleanup.feedPostOpened(ref.id) }
         .task(id: feed.revision) {
             item = await feed.item(ref)
             comments = await feed.comments(ref)
@@ -783,6 +785,8 @@ struct FeedProfileView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(key == feed.myKey ? String(localized: "Du") : name)
         .navigationBarTitleDisplayMode(.inline)
+        // Feed des Kontos offen: „folgt dir jetzt“, Folge-Anfrage und „angenommen“ sind gesehen.
+        .task(id: key) { NotificationCleanup.feedPersonOpened(key) }
         .task(id: feed.revision) {
             name = await feed.loadName(key)
             posts = await feed.posts(of: key)

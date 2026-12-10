@@ -28,8 +28,9 @@ enum SocialNotifications {
         ]
     }
 
-    /// Hinweis zeigen (aus AppModel.notify); Hinweise derselben Art zum selben Beitrag ersetzen einander.
-    static func post(_ notice: SocialNotice, title: String, body: String) async {
+    /// Hinweis zeigen (aus AppModel.notify, nur mit eingeschalteten Benachrichtigungen); Hinweise derselben Art zum selben Beitrag
+    /// ersetzen einander – weitere Reaktionen still (NotificationContent.add). Ohne Inhalt (App-Sperre): ohne Namen, Text und Knöpfe.
+    static func post(_ notice: SocialNotice, title: String, body: String, prefs: NotificationPrefs) async {
         let content = UNMutableNotificationContent()
         content.sound = .default
         content.title = title
@@ -37,7 +38,8 @@ enum SocialNotifications {
         content.threadIdentifier = notice.chat
         content.categoryIdentifier = notice.category ?? ""
         content.userInfo = [SocialNotice.userInfoKey: notice.messageId]
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.notificationId, content: content, trigger: nil))
+        if prefs.hideContent { NotificationContent.conceal(content) }
+        await NotificationContent.add(UNNotificationRequest(identifier: notice.notificationId, content: content, trigger: nil))
     }
 
     /// Antippen bzw. Knopf an einer Benachrichtigung (AppDelegate.didReceive); false = kein Hinweis aus Feed bzw. Communitys.

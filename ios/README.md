@@ -29,9 +29,9 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild und -banner (mit Zuschneiden), Haken je Mitglied, Nachrichten vor dem Stand, Mitglied antippen (Gruppeninfo, Name über der Blase, Erwähnung): Kontakt-Info bzw. „Kontaktanfrage senden“ mit der Gruppe als Herkunft, Mitgliedersuche ab 15 Mitgliedern (ohne Akzente) | fertig (ohne Gruppenanrufe) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Sammel-Ablage (`FEATURE_SHARED_CONTENT`): was an mehrere geht (Gruppen- und Ankündigungsnachrichten, Steuerinhalte in Gruppen, Gruppen- und Community-Stände), liegt einmal als Blob am Node, je Empfänger ein kleiner Verweis (`mbox-fan`); Empfang mit Blob, Zustellweg und Quittung für den ersetzten Umschlag | fertig (ohne Feed und Status; nur im Speicher) | Vektoren der App und des Nodes, Regeltests der App, mehrere Kerne, Ende-zu-Ende gegen Node und JS |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“; alle Medien des Einzelchats (Fotos und Videos als Album, Dokumente, Sprachnachrichten, Standort, Kontakt, Termin, Videonotiz, „Einmal ansehen“ – ohne Live-Standort und Umfragen, wie die App), Medien nur einmal gespeichert, Empfängersuche, Megafon an der Kopie im Einzelchat | fertig (nur auf diesem Gerät, wie die App) | Kerntests (drei Kerne), Simulator (Empfängersuche) |
-| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig (ohne Abgleich eigener Geräte, Benachrichtigung bei Einladungen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
+| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig (ohne Abgleich eigener Geräte), Einladungen auch als Benachrichtigung (Annehmen, Ablehnen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos (auf Wunsch in voller Qualität als Datei), Videos und GIFs, Umfragen samt „Stimmen ansehen“, Linkvorschau mit Bild und Beschreibung, geplante Beiträge, Entwurf, Erwähnungen (Vorschläge nach „@“ in Beitrag und Kommentar, antippbar, bleiben beim Bearbeiten), Folgen samt Anfragen, Feed-Einstellungen (wer folgen darf, Kontakten automatisch folgen, wie lange Beiträge anderer bleiben, Medien, Benachrichtigungen je Art), Reaktionen mit Zahl je Emoji, Kommentare und Antworten, Teilen im Feed, „In Chat teilen“ (Karte im Chat öffnet den Beitrag), „Im Feed posten“ aus dem Chat, Feed im Kontaktprofil, Blockieren aus dem Beitrag, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1), Feed in „Speicher verwalten“ | fertig (ohne Video zuschneiden, geplante Beiträge bearbeiten, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`FeedUITests`: Beitrag, Entwurf, Teilen, Einstellungen, Speicher) |
-| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, weg nach dem Lesen, Hintergrundabruf (`BGAppRefreshTask`) | fertig | Simulator (Bau), Ereignisse und Bildregeln im Kern |
+| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank), UI-Test `NotificationUITests`, sonst Simulator (Bau) |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
@@ -145,7 +145,7 @@ ios/
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist;
                               Intents/ (Widget-Schnappschuss, Kurzbefehle, Vorschläge, Teilen aus MeshUp), Networks/ (verbundene
                               Netze), Bluetooth/ (Einstellung), Nearby/ („In der Nähe“, Zustellgründe), Connections/ (Proxy,
-                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (Aufräumen, Fotos)
+                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (folgen dem Stand, Einstellungen, Fotos)
   Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
   ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
@@ -324,13 +324,34 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
   Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
   verteilt immer als Hauptgerät (keine weiteren eigenen Geräte). Die Details öffnen sich über das Kontextmenü der Nachricht
-  („Reaktionen“, „Stimmen ansehen“). Einladungen erscheinen nur im Reiter „Communitys“ (ohne Benachrichtigung); eigene weitere
-  Geräte gleicht iOS nicht ab.
+  („Reaktionen“, „Stimmen ansehen“). Eigene weitere Geräte gleicht iOS bei Communitys nicht ab.
 - Sammel-Ablage: gesammelt abgelegt werden Gruppen- und Ankündigungsnachrichten, Reaktionen und Stimmen von Admins, Zählstände
   der Ankündigungen, Steuerinhalte in Gruppen, Gruppenstände (ohne die für Admins, Moderatoren und neue Mitglieder) und
   Community-Stände – Feed und Status nicht. Der Speicher dafür (`FanStore`, 32 MB, höchstens 6 Stunden) liegt wie in der App
   nur im Speicher; nach einem Neustart geht Wartendes einzeln ins Postfach. Den Zustellweg für den ersetzten Umschlag meldet
   iOS bei Einzel- und Gruppennachrichten (die App bei Nachrichten), bei anderen Inhalten nicht – deren gewöhnlicher Umschlag
   wartet beim Absender, bis eine direkte Verbindung ihn mit DONE erledigt.
+- Benachrichtigungen (Notifier, NotificationGroups der App, MeshUpCore `Notifications/`): Aus einer Android-ID wird die Kennung,
+  aus einer Gruppe der `threadIdentifier` – je Chat ein Stapel (iOS fasst selbst zusammen, eine Zusammenfassung, die beim
+  Wegnehmen Kinder mitnimmt, gibt es nicht; darum wird nie umgehängt), ohne Inhalt alle in `~hidden`, Status-Erwähnungen in
+  `~status-mentions`, Feed in `~feed`, Einladungen in `~community`, verpasste Anrufe am Chat. Was eine Benachrichtigung zeigt,
+  steht zusätzlich in `userInfo` (die erste nach einem Weckruf trägt die Kennung des Weckrufs). Ersetzt wird still (ohne Ton,
+  `interruptionLevel` passiv, im Vordergrund ohne Banner); dieselbe Nachricht, derselbe Anruf und weitere Reaktionen auf
+  denselben Feed-Beitrag melden sich nie zweimal. Feed- und Einladungs-Benachrichtigungen
+  (`Social/SocialNotifications.swift`) gehen ebenso über `NotificationContent.add`, ohne Inhalt ohne Namen, Text und Knöpfe.
+- „Benachrichtigungen aus“ und „Inhalt in Benachrichtigungen anzeigen“ (App-Sperre) liegen in der App Group, damit die
+  Notification Service Extension sie liest. Verwerfen kann sie einen Weckruf ohne Apples Filter-Berechtigung
+  (`com.apple.developer.usernotifications.filtering`) nicht: Bei ausgeschalteten Benachrichtigungen kommt er still und ohne Inhalt,
+  die App räumt ihn beim nächsten Nachsehen weg. Neue verpasste Anrufe kommen wie in der App auch dann (nur beim Ausschalten
+  gehen die offenen). Ohne Inhalt zeigt iOS je Nachricht „MeshUp – Neue Nachricht“ statt einer Sammel-Benachrichtigung mit Zahl.
+- Ein Zeitlimit für gezeigte Benachrichtigungen (`setTimeoutAfter`) kennt iOS nicht: Zum Ablauf eines Status bzw. einer
+  selbstlöschenden Nachricht sieht die App selbst nach, ohne laufende App die Erweiterung beim nächsten Weckruf.
+- Ohne iOS-Gegenstück: die Warnung „Anrufe erscheinen nicht im Vollbild“ (iOS zeigt Anrufe über CallKit, eine eigene Erlaubnis
+  gibt es nicht), Kanäle je Chatart (der Kanal der Nachricht für die Benachrichtigungen ohne Inhalt), die Funk-Benachrichtigung
+  (Funk spielt nur bei offenem Chat, siehe oben) und Benachrichtigungen zu Reaktionen auf eigene Nachrichten – iOS zeigt keine,
+  also auch kein „Reaktion zurückgenommen“. Chats leeren bzw. löschen kann iOS noch nicht (`NotificationCleanup.chatCleared`
+  steht bereit), eigene weitere Geräte gibt es noch nicht (`NotificationCleanup.chatChanged` für den Abgleich; was als
+  `MessengerEvent.changed` kommt, greift ohnehin). Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
+  wie dessen Nachrichten (in der App nur die App).
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.

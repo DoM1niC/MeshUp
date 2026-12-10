@@ -254,10 +254,14 @@ final class AppModel {
 
     /// Lokale Benachrichtigung für eine neue Nachricht (Chat nicht offen oder App im Hintergrund), mit „Antworten“.
     private func notify(chat: String, messageId: String, sender: String, preview: String) async {
+        // Benachrichtigungen aus bzw. ohne Namen und Text (App-Sperre ohne Inhalt, gesperrter Chat; Notifications/).
+        let prefs = NotificationContent.prefs
+        guard prefs.enabled else { return }
         // Hinweise aus Feed und Communitys (Social/SocialNotifications.swift).
-        if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview) }
+        if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview, prefs: prefs) }
         let active = UIApplication.shared.applicationState == .active
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
+        let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)
         let content = UNMutableNotificationContent()
         content.sound = .default
         content.threadIdentifier = chat
@@ -266,22 +270,25 @@ final class AppModel {
             content.title = String(localized: "\(sender) hat dich in einem Status erwähnt")
             content.body = String(localized: "Tippe, um den Status anzusehen")
             content.userInfo = ["chat": chat, "story": String(messageId.dropFirst(6))]
+            content.threadIdentifier = NotificationKeys.storyMentionThread
         } else {
             content.title = sender
             content.body = preview.isEmpty ? String(localized: "Neue Nachricht") : preview
             content.categoryIdentifier = AppDelegate.messageCategory
-            content.userInfo = ["chat": chat, NotificationCleanup.marker: NotificationCleanup.message]
+            content.userInfo = ["chat": chat, NotificationCleanup.marker: NotificationCleanup.message, NotificationKeys.messageIdKey: messageId]
             // Gesperrter Chat: weder Absender noch Inhalt (Account/AccountModel.swift) – und kein Foto.
             AccountModel.shared.protect(content, chat: chat)
-            if !AccountModel.shared.locked.contains(chat), let m = messenger,
+            if !concealed, let m = messenger,
                let attachment = await NotificationCleanup.attachment(m, chat: chat, messageId: messageId) {
                 content.attachments = [attachment]
             }
         }
+        if concealed { NotificationContent.conceal(content) }
         // Gesperrter Chat: keine Unterhaltung mit Absender und Bild (wie die Erweiterung, person: nil).
-        let final = AccountModel.shared.isLocked(chat) ? content
+        let final = concealed ? content
             : messenger.map { CommunicationNotifications.decorate(content, CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: $0.store, myKey: myKey)) } ?? content
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(chat)-\(messageId)", content: final, trigger: nil))
+        // Dieselbe Nachricht noch einmal (etwa nach dem Nachholen einer Gruppe): still ersetzen.
+        await NotificationContent.add(UNNotificationRequest(identifier: NotificationKeys.message(chat: chat, id: messageId), content: final, trigger: nil))
     }
 
     /// Direktantwort aus der Benachrichtigung.

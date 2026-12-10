@@ -97,6 +97,8 @@ targets:
       - path: MeshUp/Intents/CommunicationNotifications.swift
       # Widgets nachziehen, während die App schläft
       - path: MeshUp/Intents/WidgetNudge.swift
+      # Ohne Namen und Text, still ersetzen, Erledigtes wegräumen – wie die App
+      - path: MeshUp/Notifications/NotificationContent.swift
     dependencies:
       - package: MeshUpCore
     settings:

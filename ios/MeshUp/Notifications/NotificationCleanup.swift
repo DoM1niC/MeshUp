@@ -1,35 +1,52 @@
 import Foundation
 import MeshUpCore
 import Observation
+import UIKit
 import UserNotifications
 
-/// Chat-Benachrichtigungen wegräumen, sobald der Chat gelesen ist (Notifier.cancel…/NotificationRefresh der Android-App) – in der
-/// App, über „Als gelesen markieren“ oder auf einem anderen Gerät: Dann meldet der Kern den Chat ohne Ungelesenes. Betroffen
-/// sind nur Benachrichtigungen zu Nachrichten (Markierung [marker] in userInfo) – nicht verpasste Anrufe, Notrufe oder
-/// Erwähnungen im Status. Dazu das Foto einer Nachricht als Anhang (MeshUpCore NotificationImages).
+/// Offene Benachrichtigungen folgen dem Stand (Notifier der App, d6d61dec; Regeln in MeshUpCore NotificationRules): Nach jeder
+/// Änderung der Chatliste, der Status, des offenen Chats und der Einstellungen sieht die App nach, was noch gilt –
+/// - Nachrichten gehen, sobald sie gelesen, gelöscht oder abgelaufen sind, der Chat offen, weg oder blockiert ist; ein
+///   stummgeschalteter Chat (hier oder in einem Netz) behält nur, wo ich erwähnt bin;
+/// - Erwähnungen im Status gehen, wenn er angesehen, gelöscht oder abgelaufen ist (zum Ablauf wird eigens nachgesehen);
+/// - verpasste Anrufe gehen mit dem Öffnen des Chats und dem Blockieren;
+/// - Benachrichtigungen aus bzw. App-Sperre ohne Inhalt: Was Namen und Text zeigt, geht bzw. steht still ohne da.
+/// Dazu das Foto einer Nachricht als Anhang (MeshUpCore NotificationImages).
 @MainActor
 final class NotificationCleanup {
     static let shared = NotificationCleanup()
 
     /// Schlüssel und Wert in userInfo, die eine Nachrichten-Benachrichtigung kennzeichnen (App und Notification Service Extension).
-    nonisolated static let marker = "kind"
-    nonisolated static let message = "message"
+    nonisolated static let marker = NotificationKeys.kindKey
+    nonisolated static let message = NotificationKeys.messageKind
     /// Gerade erst gezeigte Benachrichtigungen bleiben – die Chatliste kann der neuen Nachricht noch hinterherhinken.
-    static let settle: TimeInterval = 2
+    static let settle = NotificationContent.settle
 
     private var started = false
     private var pending: Task<Void, Never>?
+    /// Nachsehen, wenn etwas abläuft (Status, selbstlöschende Nachricht).
+    private var timer: Task<Void, Never>?
+    /// Zuletzt gesicherte Einstellungen (für den Vergleich beim Umstellen).
+    private(set) var prefs = NotificationContent.prefs
 
     func start() {
         guard !started else { return }
         started = true
+        // Die App-Sperre steht in den Einstellungen der App – die Erweiterung liest nur die App Group.
+        syncAppLock()
         observe()
+        observeNow()
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in NotificationCleanup.shared.schedule(after: 0) }
+        }
         schedule()
     }
 
+    /// Chatliste und Status: nach der üblichen Sekunde (es kommt oft mehreres kurz nacheinander).
     private func observe() {
         withObservationTracking {
             _ = AppModel.shared.chats
+            _ = StatusModel.shared.stories
         } onChange: {
             Task { @MainActor in
                 NotificationCleanup.shared.schedule()
@@ -38,42 +55,113 @@ final class NotificationCleanup {
         }
     }
 
-    private func schedule() {
-        pending?.cancel()
-        pending = Task {
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            await sweep()
+    /// Offener Chat (ChatViewModel der App: cancelConversation, cancelMissedCall) und App-Sperre: gleich.
+    private func observeNow() {
+        withObservationTracking {
+            _ = AppModel.shared.openChat
+            _ = AppModel.shared.lockSetting
+        } onChange: {
+            Task { @MainActor in
+                NotificationCleanup.shared.syncAppLock()
+                NotificationCleanup.shared.schedule(after: 0)
+                NotificationCleanup.shared.observeNow()
+            }
         }
     }
 
-    /// Benachrichtigungen aller Chats ohne Ungelesenes entfernen.
-    private func sweep() async {
-        let read = Set(AppModel.shared.chats.filter { $0.unread == 0 }.map(\.id))
-        guard !read.isEmpty else { return }
-        let center = UNUserNotificationCenter.current()
-        let delivered = await center.deliveredNotifications()
-        let cutoff = Date().addingTimeInterval(-NotificationCleanup.settle)
-        let ids = delivered.filter { n in
-            guard n.date < cutoff, let chat = NotificationCleanup.chat(of: n.request.content) else { return false }
-            return read.contains(chat)
-        }.map(\.request.identifier)
-        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    private func syncAppLock() {
+        let lock = AppModel.shared.lockSetting
+        var new = prefs
+        new.appLock = lock
+        if new != prefs || NotificationPrefs(defaults: AppGroup.defaults) != new { prefsChanged(new) }
+    }
+
+    /// Einstellungen geändert (Einstellungen → Benachrichtigungen, App-Sperre): sichern und Gezeigtes gleich anpassen.
+    func prefsChanged(_ new: NotificationPrefs) {
+        let change = NotificationPrefs.change(from: prefs, to: new)
+        prefs = new
+        new.save(to: AppGroup.defaults)
+        schedule(after: 0, change: change)
+    }
+
+    /// Stand eines Chats anderswo geändert (Abgleich eigener Geräte: gelesen bzw. stummgeschaltet, OwnState der App) – gleich
+    /// nachsehen. Was als MessengerEvent.changed kommt, merkt die App ohnehin an der Chatliste.
+    func chatChanged(_ chat: String) { schedule(after: 0) }
+
+    /// Höchstens ein Nachsehen wartet; ein früheres ersetzt ein späteres (sonst schöbe jede Änderung es weiter hinaus).
+    private func schedule(after seconds: TimeInterval = 1, change: NotificationPrefs.Change? = nil) {
+        // Ausschalten wiegt schwerer als Verbergen – es geht nicht verloren, wenn gleich danach etwas anderes nachsehen lässt.
+        if let change, pendingChange != .switchedOff { pendingChange = change }
+        let due = Date().addingTimeInterval(seconds)
+        if pending != nil, let pendingDue, pendingDue <= due { return }
+        pending?.cancel()
+        pendingDue = due
+        pending = Task {
+            if seconds > 0 { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            guard !Task.isCancelled else { return }
+            let change = pendingChange
+            pendingChange = nil
+            pending = nil
+            pendingDue = nil
+            await review(change: change)
+        }
+    }
+
+    private var pendingDue: Date?
+    private var pendingChange: NotificationPrefs.Change?
+
+    private func review(change: NotificationPrefs.Change?) async {
+        guard let m = AppModel.shared.messenger else { return }
+        let active = UIApplication.shared.applicationState == .active
+        let next = await NotificationContent.review(m, openChat: active ? AppModel.shared.openChat : nil, appActive: active, change: change)
+        timer?.cancel()
+        guard let next else { return }
+        timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(max(next.timeIntervalSinceNow + 1, 1) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            NotificationCleanup.shared.schedule(after: 0)
+        }
     }
 
     /// Chat einer Nachrichten-Benachrichtigung; nil = keine (Anruf, Notruf, Status).
     nonisolated static func chat(of content: UNNotificationContent) -> String? {
-        guard content.userInfo[marker] as? String == message, content.userInfo["story"] == nil else { return nil }
-        return content.userInfo["chat"] as? String
+        if case .message(let chat, _) = ShownNotification(identifier: "", userInfo: content.userInfo).kind { return chat }
+        return nil
     }
 
     /// Alle Benachrichtigungen zu Nachrichten in [chat] sofort entfernen („Als gelesen markieren“).
     static func remove(chat: String) {
-        let center = UNUserNotificationCenter.current()
         Task {
-            let ids = await center.deliveredNotifications().filter { NotificationCleanup.chat(of: $0.request.content) == chat }.map(\.request.identifier)
-            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+            await NotificationContent.remove { _, kind in
+                if case .message(let c, _) = kind { return c == chat }
+                return false
+            }
         }
+    }
+
+    /// Chat geleert bzw. gelöscht (onMessagesDeleted der App ohne IDs): seine Nachrichten und ein verpasster Anruf daraus sind
+    /// erledigt. iOS kann Chats noch nicht leeren – für den Tag, an dem es das kann (Nachrichten fängt sonst schon das Nachsehen).
+    static func chatCleared(_ chat: String) {
+        Task {
+            await NotificationContent.remove { _, kind in
+                switch kind {
+                case .message(let c, _), .missedCall(let c, _): return c == chat
+                default: return false
+                }
+            }
+        }
+    }
+
+    /// Beitrag [postId] im Feed geöffnet: Kommentar, Antwort, Reaktion und Erwähnung dazu sind gesehen (cancelFeedPost der App).
+    static func feedPostOpened(_ postId: String) {
+        let ids = Set(NotificationKeys.feedPost(postId))
+        Task { await NotificationContent.remove { identifier, kind in ids.contains(identifier) || ShownNotification(kind: kind).feedIdentifier.map(ids.contains) == true } }
+    }
+
+    /// Feed von [key] geöffnet: „folgt dir jetzt“, Folge-Anfrage und „angenommen“ sind gesehen (cancelFeedPerson der App).
+    static func feedPersonOpened(_ key: String) {
+        let ids = Set(NotificationKeys.feedPerson(key))
+        Task { await NotificationContent.remove { identifier, kind in ids.contains(identifier) || ShownNotification(kind: kind).feedIdentifier.map(ids.contains) == true } }
     }
 
     /// Foto der Nachricht als Anhang (verkleinerte, richtig gedrehte Kopie); nil = ohne Bild.

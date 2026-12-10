@@ -546,7 +546,9 @@ final class CallController: NSObject {
         // Anrufe über ein Netz: nur „Nachricht“ (zurückrufen geht über den Chat, wenn die Bridge es kann).
         content.categoryIdentifier = entry.groupId?.isNetChat == true ? CallController.missedNetCategory : CallController.missedCategory
         content.userInfo = ["chat": chat, "missedCall": entry.id, "video": entry.video]
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "call-\(entry.id)", content: content, trigger: nil))
+        // App-Sperre ohne Inhalt bzw. gesperrter Chat: ohne Namen und Knöpfe (Notifications/NotificationContent.swift).
+        if NotificationContent.prefs.hideContent || AccountModel.shared.isLocked(chat) { NotificationContent.conceal(content) }
+        await NotificationContent.add(UNNotificationRequest(identifier: NotificationKeys.missedCall(entry: entry.id), content: content, trigger: nil))
     }
 
     /// Ein verpasster Anruf hat sich erledigt (beigetreten, im Netz doch angenommen, zurückgerufen): Benachrichtigung weg.

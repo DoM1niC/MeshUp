@@ -2,7 +2,6 @@
   "sourceLanguage" : "de",
   "strings" : {
     "" : {
-      "localizations" : {},
       "shouldTranslate" : false
     },
     "${chat} öffnen" : {
@@ -3412,6 +3411,16 @@
         }
       }
     },
+    "Aus: Benachrichtigungen sagen nur, wie viele neue Nachrichten da sind – ohne Namen und Text" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When off, notifications only say how many new messages there are – no names, no text"
+          }
+        }
+      }
+    },
     "Ausblenden" : {
       "localizations" : {
         "en" : {
@@ -3768,6 +3777,16 @@
         }
       }
     },
+    "Bei neuen Nachrichten, Reaktionen und Anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For new messages, reactions and calls"
+          }
+        }
+      }
+    },
     "Bei sehr neuen Nummern lehnt WhatsApp Kopplungscodes ab. Nimm dann den QR-Code und zeig ihn auf einem Tablet oder am Computer an." : {
       "localizations" : {
         "en" : {
@@ -4050,6 +4069,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications"
+          }
+        }
+      }
+    },
+    "Benachrichtigungen sind blockiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are blocked"
           }
         }
       }
@@ -6558,6 +6587,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You leave the announcements and won't see the community any more. If you are the last admin, another member becomes admin."
+          }
+        }
+      }
+    },
+    "Du wurdest in einem Status erwähnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were mentioned in a status"
           }
         }
       }
@@ -9704,6 +9743,16 @@
         }
       }
     },
+    "Inhalt in Benachrichtigungen anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show content in notifications"
+          }
+        }
+      }
+    },
     "Inzwischen angekommen." : {
       "localizations" : {
         "en" : {
@@ -11918,6 +11967,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search members"
+          }
+        }
+      }
+    },
+    "Mitteilungen in iOS" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications in iOS"
           }
         }
       }
@@ -16728,6 +16787,16 @@
         }
       }
     },
+    "Weitere Einstellungen der App-Benachrichtigungen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More app notification settings"
+          }
+        }
+      }
+    },
     "Weitere Reaktionen" : {
       "localizations" : {
         "en" : {
@@ -17912,6 +17981,16 @@
     },
     "host:port" : {
       "shouldTranslate" : false
+    },
+    "iOS lässt für MeshUp keine Benachrichtigungen zu – neue Nachrichten und Anrufe melden sich nicht. Tippen zum Erlauben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS doesn't allow notifications for MeshUp – new messages and calls won't alert you. Tap to allow."
+          }
+        }
+      }
     },
     "iPhone" : {
       "localizations" : {

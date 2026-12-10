@@ -229,6 +229,16 @@
         }
       }
     },
+    "Du wurdest in einem Status erwähnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were mentioned in a status"
+          }
+        }
+      }
+    },
     "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe." : {
       "localizations" : {
         "en" : {
