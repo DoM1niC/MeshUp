@@ -48,7 +48,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss, neue Liste); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte, Brücke, eigener Abgleich und Lückenfüller, Abmelden, entfernt → Daten löschen) | teilweise – Koppeln mit Android, Nachladen in voller Größe (`FETCH`), Übergabe des Hauptgeräts offen; Gruppen, Feed und Anrufe am Zweitgerät nicht angepasst | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung), Regeltests und Kopplungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss, neue Liste); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte, Brücke, eigener Abgleich und Lückenfüller, Abmelden, entfernt → Daten löschen); Hauptgerät übertragen („Zum Hauptgerät machen“ in beide Richtungen, nur über WLAN/Bluetooth, Face ID/Code, Abbrüche klären sich beim nächsten Verbinden), Hauptgerät übernehmen aus einem Backup des Hauptgeräts bzw. ohne Bestätigung, ersetztes Hauptgerät (erkennt die neuere Liste, auch über die zweite Verbindung, verbindet sich nicht mehr, „Daten löschen“), „Mit anderem Konto verknüpfen“ | teilweise – Koppeln mit Android, Nachladen in voller Größe (`FETCH`); Gruppen, Feed und Anrufe am Zweitgerät nicht angepasst; Übertragen nur zwischen iOS-Geräten, Android als Kontakt nur über Vektoren geprüft | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung), aus der App (Listen der Übertragung und Übernahme, HANDOVER-Nachrichten, HandoverExtras), Regeltests, Kopplungs- und Übertragungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät; Übertragen hin und zurück, Übernahme aus einem echten Backup, ersetztes Hauptgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt oder übertragen |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -124,8 +124,19 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Hauptgerät. „Abmelden“ schickt `devices-leave` ans Hauptgerät und löscht dann alle Kontodaten (wie nach einem Umzug); steht
   es nicht mehr in der Liste, fragt es nach und löscht ebenso. Nicht angepasst und nicht geprüft: Gruppen gründen und verwalten,
   Feed-Beiträge und Anrufe signieren bzw. laufen mit dem Geräteschlüssel; kein Backup (nur das Hauptgerät), keine
-  Sammel-Ablage, anonyme Gruppen bleiben auf dem Hauptgerät; „Wartet auf dein Hauptgerät“ zeigt iOS nicht. Offen: Übergabe des
-  Hauptgeräts, ersetztes Hauptgerät, „Mit anderem Konto verknüpfen“.
+  Sammel-Ablage, anonyme Gruppen bleiben auf dem Hauptgerät; „Wartet auf dein Hauptgerät“ zeigt iOS nicht.
+- **Hauptgerät übertragen und übernehmen** (`Devices/Handover/`, Account/Handover*): Ein Neustart heißt auf iOS, den Kern
+  anzuhalten und neu zu laden – die App beendet sich nicht; beim Laden wechseln die Schlüssel (vor dem Öffnen des Kerns). Bis
+  dahin hält die Umzugs-Sperre den Kern an (nur PING und Kopplungs-Frames), endet die App vorher, übernimmt der nächste Start.
+  Übertragen und die Rückfrage am Zielgerät laufen nur bei offener App (wie das Koppeln: etwas Zeit im Hintergrund); offene
+  Stände klären sich beim nächsten Verbinden. Das Mailbox-Geheimnis entsteht beim Rollenwechsel neu (wie beim Koppeln). Ein
+  Backup des Hauptgeräts auf einem Zweitgerät *wiederherzustellen* macht es nicht zum Hauptgerät (Schlüsselbund `device`/
+  `account` hat Vorrang) – dafür gibt es „Hauptgerät übernehmen“, das aus dem Backup nur den Kontoschlüssel liest. Weil iOS nur
+  iOS-Geräte koppelt, gibt es Übertragen und Übernehmen nur zwischen iOS-Geräten; dass Android (als Kontakt) die Listen von
+  Übertragung und Übernahme annimmt, ist nur über die Vektoren geprüft, nicht mit echten Geräten. „Mit anderem Konto
+  verknüpfen“ löscht wie Abmelden (AccountReset) und öffnet danach „Mit bestehendem Konto verknüpfen“ (mit Erklärung und „Code
+  anzeigen“, nicht gleich mit dem Code) – nur im selben Lauf der App (der Vermerk liegt im Speicher, weil das Zurücksetzen auch
+  die UserDefaults löscht). Face ID/Code vor dem Übertragen und Löschen gibt es nur, wenn das Gerät gesichert ist.
 - **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
   nicht oder kam es nicht dazu, holt die App das fällige Backup beim nächsten Öffnen nach. Fortschritt zeigt nur die Seite
   Chat-Backup; ein Fehlschlag im Hintergrund kommt als stille Mitteilung. „Videos mitnehmen“ aus lässt nur empfangene Videos weg
@@ -316,6 +327,19 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   als Zweitgerät, danach: Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt
   beiden, Lückenfüller holt Späteres nach, Abmelden); Android-Gerät wird abgelehnt. UI: Einstieg „Mit bestehendem Konto
   verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle).
+- **Hauptgerät übertragen und übernehmen** (`HandoverVectorTests`, `HandoverRulesTests`, `RelinkTests`,
+  `HandoverSessionTests`, `DeviceListsHandoverTests`, `HandoverFlowTests`): Vektoren aus `IosHandoverVectorsTest.kt`
+  (`Vectors/kotlin-handover.json`: Listen der Übertragung und Übernahme samt Fällen, die nicht passen, Version der Übernahme,
+  HANDOVER-Nachrichten, HandoverExtras, Namen, Antworten beim Klären) Byte für Byte; `HandoverTest`, `RelinkTest` und
+  `HandoverSessionTest` der App portiert (Erfolg, Ablehnen, Abbrüche vor und nach dem Schlüssel, Klären beim Verbinden,
+  Quittungsbremse); Gerätelisten bei Übertragung, Übernahme und Ersetzen, Listenvergleich über eine zweite Verbindung; mit
+  zwei bis drei Kernen: Übertragen hin und zurück samt Neustart und Namen, Ablehnen, nur Mesh-Node, Übernahme aus einem echten
+  Backup (die Kontaktin bekommt die neue Liste, das alte iPhone erfährt es über die zweite Verbindung und bleibt nach dem
+  Neustart offline), Wiederherstellen leert den Stand. UI (`HandoverUITests`, ohne zweites Gerät): Ein Hauptgerät allein zeigt
+  weder „Zum Hauptgerät machen“ noch „Hauptgerät übernehmen“; „Mit anderem Konto verknüpfen“ fragt mit Haken nach, löscht das
+  Konto und öffnet „Mit Konto verknüpfen“. Face ID/Code überspringt der Test (`-MeshUpSkipAuthForTesting`, nur Debug – im
+  Simulator ließe sich die Abfrage nicht bestätigen); Übertragen, Rückfrage am Zielgerät, Übernehmen, Hinweise und „Nicht mehr
+  Hauptgerät“ sind in der Oberfläche nur gebaut, nicht bedient.
 - **Bluetooth** (`BleLinkTests`): Service-Daten wie `BleTransport` der App, Fristen wie `ConnectSchedule`.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
@@ -384,6 +408,15 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   Schlüsselbund: `device`, `account`, bis zum Übernehmen `pair-device`; Ablage `pairing/` neben der Datenbank (Hauptgerät,
   höchstens 48 h), `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Migration, keine
   Info.plist-Schlüssel. Abmelden wartet höchstens 2 s darauf, dass `devices-leave` hinausgeht, und löscht in jedem Fall.
+- Hauptgerät übertragen: Ablage `handover/` neben der Datenbank (`out.json`, `in.json`, `takeover.json` wie der
+  HandoverStore der App; statt `replaced.json` und `reissue.json` die vorhandenen Einstellungen `devices.replaced` und
+  `devices.takeover`); Schlüsselbund `handover-fresh` (frischer Geräteschlüssel des bisherigen Hauptgeräts bis zum Wechsel) und
+  `handover-account` (Kopie des Kontoschlüssels am Zielgerät bzw. bei der Übernahme), beide fallen beim Zurücksetzen weg. Nach
+  dem Wechsel übernimmt das neue Hauptgerät die Auffindbarkeit samt Kennungen (`discovery.*`) und die Namen der eigenen Geräte
+  (`devices.names`, `devices.customNames`, auf die neuen Schlüssel umgestellt) und merkt sich die Push-Adressen beider Geräte;
+  ein wiederhergestelltes Backup leert den Stand. Keine neuen Hello-Bits, keine Migration, keine Info.plist-Schlüssel. Fristen
+  wie in der App (Rückfrage 5 min, Schlüssel 30 s, Bestätigung und Abschluss je 60 s, direkte Verbindung 30 s, Listenvergleich
+  8 s, Quittung eines ABORT ohne Stand einmal je 60 s).
 - Broadcast-Listen: Foto und Anhänge einer Rundnachricht (Ton, Vorschaubild, Einmal-Medium) speichert iOS nur einmal beim
   Original, die Kopien finden sie über `bc_id` – auch nachdem die Liste gelöscht ist; die Bytes gehen erst mit der letzten
   Kopie. Eine Datei hat für alle Empfänger ein Manifest und einen Schlüssel (die App legt sie ebenfalls nur einmal ab). „Einmal
