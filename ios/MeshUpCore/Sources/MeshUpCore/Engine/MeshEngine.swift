@@ -76,6 +76,9 @@ protocol MeshEngineDelegate: AnyObject, Sendable {
     func needsProfileMedia(_ key: String, avatarHash: Data?, bannerHash: Data?) async -> Bool
     /// Schlüssel anonymer Gruppenmitglieder (Pseudonyme anderer) – Umschläge an sie bietet das Inventar an (Groups/Pseudonyms.swift).
     func hiddenRecipients() async -> Set<String>
+    /// Zweite Verbindung zu einem verbundenen Schlüssel mit anderer Listenversion und ihre Gerätelisten-Frames (Devices/Handover).
+    func duplicateLinkUp(_ key: String, hello: Hello, send: @escaping @Sendable (UInt8, Data) -> Bool) async
+    func duplicateFrame(_ key: String, type: UInt8, body: Data, send: @escaping @Sendable (UInt8, Data) -> Bool) async
 }
 
 /// Verbindungen und Umschläge (mesh/MeshEngine.kt, im Umfang des MVP): Handshake, Doppelverbindungen auflösen, beim Verbinden
@@ -327,7 +330,12 @@ actor MeshEngine {
         if let rival = register(session) {
             // Die bestehende gewinnt (beide Seiten entscheiden gleich) – die neue schließen.
             log.debug("Doppelte Verbindung zu \(String(key.prefix(8)), privacy: .public) – behalte #\(rival.id)")
-            session.link.close()
+            // Andere Liste ihres Kontos: zwei Geräte mit demselben Schlüssel – erst vergleichen (Devices/Handover/MeshEngine+ListCheck.swift).
+            if MeshEngine.comparesLists(new: link.remoteHello, existing: rival.link.remoteHello) {
+                compareListsThenClose(session.link, key: key)
+            } else {
+                session.link.close()
+            }
             return key
         }
         log.info("Verbunden mit \(String(key.prefix(8)), privacy: .public) über \(kind == .lan ? "WLAN" : kind == .bluetooth ? "Bluetooth" : "Mesh-Node", privacy: .public)")

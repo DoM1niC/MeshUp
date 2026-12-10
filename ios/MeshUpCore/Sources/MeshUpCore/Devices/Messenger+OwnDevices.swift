@@ -217,6 +217,7 @@ extension Messenger {
         let fresh = keys.subtracting(devices.linked)
         devices.linked = keys
         gapPeersChanged(keys)
+        await handoverPeersChanged(keys)
         for key in devices.hellos.keys where !keys.contains(key) { devices.hellos[key] = nil }
         for key in fresh {
             guard let hello = devices.hellos[key], hello.features & Messenger.featureDeviceLists != 0 else { continue }
@@ -257,7 +258,9 @@ extension Messenger {
         case Messenger.deviceFrameGap:
             await gapFrame(from: key, body: body)
         case Messenger.deviceFramePair, Messenger.deviceFramePairData:
-            // Konto-Umzug (Devices/Move/Messenger+Move.swift), sonst Kopplung eigener Geräte (Devices/Pairing).
+            // Übertragung des Hauptgeräts (Devices/Handover), Konto-Umzug (Devices/Move/Messenger+Move.swift), sonst Kopplung eigener
+            // Geräte (Devices/Pairing).
+            if type == Messenger.deviceFramePair, await handoverFrame(from: key, body: body) { return }
             await moveFrame(from: key, type: type, body: body)
         default:
             // PSEUDONYM: anonyme Gruppen kennt iOS nicht (ohne FEATURE_DEVICE_GROUPS bietet Android keine an).
@@ -279,13 +282,9 @@ extension Messenger {
         guard case .success(let list) = DeviceListRules.check(account: myKey, body: body, sig: sig) else { return }
         let current = ownList()
         if let current, list.version <= current.version { return }
-        if isPrimary {
-            // Signiert hat sie, wer den Kontoschlüssel hat – nicht dieses Gerät: Übergabe bzw. ein wiederhergestelltes Backup.
-            log.warning("Neuere eigene Geräteliste von \(String(key.prefix(8)), privacy: .public) – ein anderes Gerät hat das Konto übernommen")
-            store.setSetting("devices.replaced", String(list.version))
-            emit(.changed(chat: myKey))
-            return
-        }
+        // Signiert hat sie, wer den Kontoschlüssel hat: am Hauptgerät die eigene Übertragung oder ersetzt, an einem Zweitgerät
+        // vielleicht der Abschluss einer Übertragung hierher (Devices/Handover/Messenger+Handover.swift).
+        if handoverGuard(from: key, list: list) || isPrimary { return }
         adoptOwnList(list)
     }
 

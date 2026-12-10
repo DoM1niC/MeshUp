@@ -41,6 +41,7 @@ public enum AccountReset {
             try? fm.removeItem(at: item)
         }
         try? IdentityStore(secrets: secrets).reset()
+        HandoverStore.forgetKeys(secrets: secrets)
         try? fm.removeItem(at: markerURL)
     }
 }
