@@ -84,6 +84,8 @@ public actor Messenger: MeshEngineDelegate {
     let moves = MoveRuntime()
     /// Eigene Geräte koppeln (Devices/Pairing/Messenger+Pairing.swift).
     let pairings = PairRuntime()
+    /// Hauptgerät übertragen, übernehmen, ersetzt (Devices/Handover/Messenger+Handover.swift).
+    let handovers = HandoverRuntime()
     var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
@@ -133,6 +135,8 @@ public actor Messenger: MeshEngineDelegate {
         await engine.setDelegate(self)
         // Konto zieht um bzw. ist umgezogen (Marke neben der Datenbank): gleich halten (Devices/Move/Messenger+Move.swift).
         await applyMoveMarkers()
+        // Rollenwechsel übernehmen; ein ersetztes Hauptgerät verbindet sich nicht mehr (Devices/Handover/Messenger+Handover.swift).
+        if startHandovers() { return }
         await startFan()
         await startPseudonyms()
         await startMedia()
