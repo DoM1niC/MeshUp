@@ -40,6 +40,11 @@ extension Messenger {
             log.info("Inhalt eines entfernten Geräts \(String(sender.prefix(8)), privacy: .public) verworfen")
             return true
         }
+        // Zweitgerät: ohne Hülle vom eigenen Konto kommt nur dessen Liste (DeviceListDistribution) – wie aus einer Hülle.
+        if !isPrimary, isOwnDevice(sender) {
+            try await ownDeviceOpened(sender, content, inner: raw, arrival: arrival)
+            return true
+        }
         // Ohne Hülle: nur dieses Hauptgerät hat es.
         if !DeviceBridge.decided, !Messenger.ownOnly(content) {
             bridgeIfNeeded(sender, device: sender, content, listVersion: nil, expiresAt: arrival.expiresAt)
@@ -89,9 +94,13 @@ extension Messenger {
             if isPrimary { removeOwnDevice(device) }
         case .device(.own(let own)):
             await onOwn(from: device, own)
-        case .device(.bridged):
-            // Brücke gibt es nur vom Hauptgerät an Zweitgeräte – ein iPhone als Zweitgerät kommt später (D3).
-            log.info("Brücke von eigenem Gerät \(String(device.prefix(8)), privacy: .public) überlesen (dieses Gerät ist Hauptgerät)")
+        case .device(.bridged(let from, let origin, let bridged, let features, let quiet)):
+            // Brücke gibt es nur vom Hauptgerät an Zweitgeräte (Devices/Pairing/Messenger+Secondary.swift).
+            guard !isPrimary, device == primaryDevice() else {
+                log.info("Brücke von eigenem Gerät \(String(device.prefix(8)), privacy: .public) überlesen")
+                return
+            }
+            try await onBridged(from: device, sender: from, device: origin, inner: bridged, features: features, quiet: quiet, arrival: arrival)
         default:
             log.info("Inhalt \(content.debugName, privacy: .public) von eigenem Gerät \(String(device.prefix(8)), privacy: .public) überlesen")
         }
