@@ -134,6 +134,10 @@ actor MeshEngine {
     private var netFrames: (@Sendable (String, UInt8, Data) async -> Void)?
     /// Gerätelisten, Kopplung und Lücken-Abgleich (0x22–0x27) – setzt der Messenger (Devices/). Mit der Technik der Verbindung.
     private var deviceFrames: (@Sendable (String, TransportKind, UInt8, Data) async -> Void)?
+    /// Konto zieht um (Devices/Move/Messenger+Move.swift, MeshEngine.holding der App): nur noch [holdFrames] – keine Nachrichten
+    /// annehmen, quittieren oder senden, kein Abgleich beim Verbinden, keine Anrufe.
+    private(set) var holding = false
+    static let holdFrames: Set<UInt8> = [FrameType.ping, FrameType.pong, 0x24, 0x25]
 
     static let handshakeTimeout: TimeInterval = 20
     /// LinkTiming.REPLY_MS: so lange darf eine Antwort auf ein PING (bzw. das Schreiben eines großen Frames) stocken.
@@ -219,7 +223,7 @@ actor MeshEngine {
 
     /// Beste offene Verbindung zu [key] samt Technik – Anrufe schicken Ton und Bild direkt darüber (Calls/CallMedia).
     func bestLink(to key: String) -> (link: SecureLink, kind: TransportKind)? {
-        guard let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return nil }
+        guard !holding, let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return nil }
         return (s.link, s.kind)
     }
 
@@ -231,10 +235,12 @@ actor MeshEngine {
 
     func setDeviceFrames(_ handler: @escaping @Sendable (String, TransportKind, UInt8, Data) async -> Void) { deviceFrames = handler }
 
+    func setHolding(_ on: Bool) { holding = on }
+
     /// Frame an [key] über die beste offene Verbindung (Dateien, Aufnahme-Signal); false = keine.
     @discardableResult
     func sendFrame(to key: String, _ type: UInt8, _ body: Data) -> Bool {
-        guard let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return false }
+        guard !holding || MeshEngine.holdFrames.contains(type), let s = sessions.values.filter({ !$0.closed && $0.key == key }).max(by: { $0.kind.medium < $1.kind.medium }) else { return false }
         send(s, type, body)
         return !s.closed
     }
@@ -443,7 +449,7 @@ actor MeshEngine {
     }
 
     private func send(_ s: Session, _ type: UInt8, _ body: Data = Data()) {
-        guard !s.closed else { return }
+        guard !s.closed, !holding || MeshEngine.holdFrames.contains(type) else { return }
         do {
             try s.link.send(type, body)
             s.lastSent = Date()
@@ -455,6 +461,8 @@ actor MeshEngine {
     // ---------------------------------------------------------------- Abgleich beim Verbinden
 
     private func onLinkUp(_ s: Session) async {
+        // Konto zieht gerade um: kein Abgleich (Nachrichten bleiben, wo sie sind).
+        if holding { return }
         // 0. Eigener Online-Status, als Antwortender die Info (verborgen – der MVP hat keine).
         if let p = await delegate?.presence(for: s.key) { send(s, FrameType.presence, p.encode()) }
         if !s.link.initiator {
@@ -482,6 +490,7 @@ actor MeshEngine {
     private func handle(_ id: Int, _ type: UInt8, _ body: Data) async {
         guard let s = sessions[id], !s.closed else { return }
         s.lastReceived = Date()
+        if holding && !MeshEngine.holdFrames.contains(type) { return }
         switch type {
         case FrameType.ping: send(s, FrameType.pong)
         case FrameType.pong: break
@@ -520,7 +529,7 @@ actor MeshEngine {
 
     /// Eigenen Umschlag [id] über [s] schicken – nur, wenn er an die Gegenseite geht (für andere reicht der MVP nichts weiter).
     private func sendEnvelope(_ s: Session, _ id: String) async {
-        guard let e = store.envelope(id), e.tag == s.tag else { return }
+        guard !holding, let e = store.envelope(id), e.tag == s.tag else { return }
         s.known.insert(id)
         send(s, FrameType.envelope, e.data)
         guard !s.closed else { return }
@@ -618,6 +627,8 @@ actor MeshEngine {
 
     /// Ein Umschlag aus dem Postfach eines Mesh-Nodes: wie ein direkt empfangener, nur ohne Verbindung.
     func receiveFromMailbox(_ bytes: Data) async -> MailboxIntake {
+        // Konto zieht um: nichts annehmen und nichts quittieren – es bleibt im Postfach und geht ans neue Handy.
+        if holding { return .held }
         guard let envelope = try? Envelope.decode(bytes), plausible(envelope), envelope.tag.hex == myTag else { return .invalid }
         let id = envelope.idHex
         if store.tombstone(id) != nil { return .known }

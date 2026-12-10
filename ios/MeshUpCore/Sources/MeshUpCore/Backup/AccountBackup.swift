@@ -139,14 +139,25 @@ public enum AccountBackup {
     }
 
     static func restore(plain: BackupPlaintext, databasePath: String?, secrets: SecretStore, progress: @escaping @Sendable (Int64) -> Void) throws -> Restored {
-        let zip = ZipReader { try plain.read($0) }
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
-        let stagedFiles = work.appendingPathComponent("files", isDirectory: true)
+        let result = try stage(plain: plain, into: work, progress: progress)
+        try apply(staged: work, databasePath: databasePath, secrets: secrets)
+        return result
+    }
+
+    /// Bereitstellen (stageImport der App): entschlüsselt und geprüft nach [dir] – `meshup.sqlite` (ein Android-Archiv schon
+    /// übernommen), `files/`, `identity.key`. Ersetzt noch nichts; [apply] tauscht dann in einem Schritt. Der Konto-Umzug legt
+    /// den Ordner so ab, dass er auch einen Neustart übersteht (Devices/Move/MoveIncoming.swift).
+    static func stage(plain: BackupPlaintext, into dir: URL, progress: @escaping @Sendable (Int64) -> Void) throws -> Restored {
+        let fm = FileManager.default
+        try? fm.removeItem(at: dir)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let zip = ZipReader { try plain.read($0) }
+        let stagedFiles = dir.appendingPathComponent("files", isDirectory: true)
+        let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
         var manifest: BackupManifest?
         var key: Data?
-        var mailbox: Data?
         var iosDatabase: URL?
         var android: AndroidImport?
         var read: Int64 = 0
@@ -161,14 +172,11 @@ public enum AccountBackup {
                 manifest = m
             case keyEntry:
                 key = try zip.readAll(limit: 1024)
-            case iosMailboxEntry:
-                mailbox = try zip.readAll(limit: 1024)
             case iosDatabaseEntry:
-                let url = work.appendingPathComponent("meshup.sqlite")
-                try extract(zip, to: url) { read += $0; progress(read) }
-                iosDatabase = url
+                try extract(zip, to: stagedDatabase) { read += $0; progress(read) }
+                iosDatabase = stagedDatabase
             case androidDatabaseEntry:
-                let url = work.appendingPathComponent("android.db")
+                let url = dir.appendingPathComponent("android.db")
                 try extract(zip, to: url) { read += $0; progress(read) }
                 guard let m = manifest else { throw BackupError(.incomplete, "Manifest fehlt") }
                 android = try AndroidImport(database: url, manifest: m)
@@ -181,7 +189,7 @@ public enum AccountBackup {
                     read += 1
                     progress(read)
                 }
-                // Unbekannte Einträge (neuere Version, andere Plattform) überspringen.
+                // Unbekannte Einträge (neuere Version, andere Plattform, ios/mailbox.key) überspringen.
             }
         }
         // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
@@ -191,41 +199,52 @@ public enum AccountBackup {
         guard try KeyPair.fromPrivate(k).publicKey.hex == m.publicKey else { throw BackupError(.keyMismatch) }
         guard iosDatabase != nil || android != nil else { throw BackupError(.incomplete, "Datenbank fehlt") }
 
-        // Ab hier wird ersetzt: Datenbank, Dateien, Schlüssel.
         var result = Restored(manifest: m, fromAndroid: iosDatabase == nil)
-        if let databasePath {
-            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: databasePath + suffix) }
-            let filesDir = Messenger.mediaDirectory(databasePath)
-            try? FileManager.default.removeItem(at: filesDir)
-            if let db = iosDatabase {
-                try FileManager.default.moveItem(at: db, to: URL(fileURLWithPath: databasePath))
-                if FileManager.default.fileExists(atPath: stagedFiles.path) {
-                    try FileManager.default.createDirectory(at: filesDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try FileManager.default.moveItem(at: stagedFiles, to: filesDir)
-                }
-            }
-        }
         if iosDatabase == nil, let android {
-            let store = try Store(path: databasePath)
+            // Android-Archiv: gleich in eine neue Datenbank im Bereitstellungsordner übernehmen.
+            let store = try Store(path: stagedDatabase.path)
             let counts = android.importInto(store)
             result.contacts = counts.contacts
             result.messages = counts.messages
             result.skipped = counts.skipped
             store.setSetting("profile.name", m.name)
         }
-        if let databasePath, let store = try? Store(path: databasePath) {
-            // Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme, DeviceListRules.takeoverVersion) – ein
-            // früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups bekommen eine eigene Kennung.
-            store.setSetting("devices.takeover", "1")
-            store.setSetting("backup.restored", "1")
+        try? fm.removeItem(at: dir.appendingPathComponent("android.db"))
+        try k.write(to: dir.appendingPathComponent("identity.key"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try JSONEncoder().encode(m).write(to: dir.appendingPathComponent(manifestEntry), options: .atomic)
+        return result
+    }
+
+    /// Bereitgestelltes aus [dir] ([stage]) übernehmen: Datenbank, Dateien und Schlüssel in [databasePath] bzw. [secrets] ersetzen.
+    /// Das Postfach-Geheimnis fällt weg (AccountBackup.applyPending der App): Dieses Gerät richtet ein neues Postfach ein, der Node
+    /// zieht dabei das frühere desselben Kontoschlüssels hinein – mit dem alten Geheimnis gehörte die Kennung am Node womöglich
+    /// einem anderen Schlüssel („taken“), und beim Umzug teilten sich altes und neues Handy dieselbe.
+    static func apply(staged dir: URL, databasePath: String?, secrets: SecretStore) throws {
+        let fm = FileManager.default
+        let k = try Data(contentsOf: dir.appendingPathComponent("identity.key"))
+        let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
+        let stagedFiles = dir.appendingPathComponent("files", isDirectory: true)
+        if let databasePath {
+            for suffix in ["", "-wal", "-shm"] { try? fm.removeItem(atPath: databasePath + suffix) }
+            let filesDir = Messenger.mediaDirectory(databasePath)
+            try? fm.removeItem(at: filesDir)
+            try fm.createDirectory(at: URL(fileURLWithPath: databasePath).deletingLastPathComponent(), withIntermediateDirectories: true)
+            for suffix in ["", "-wal", "-shm"] where fm.fileExists(atPath: stagedDatabase.path + suffix) {
+                try fm.moveItem(atPath: stagedDatabase.path + suffix, toPath: databasePath + suffix)
+            }
+            if fm.fileExists(atPath: stagedFiles.path) {
+                try fm.createDirectory(at: filesDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.moveItem(at: stagedFiles, to: filesDir)
+            }
+            if let store = try? Store(path: databasePath) {
+                // Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme, DeviceListRules.takeoverVersion) – ein
+                // früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups bekommen eine eigene Kennung.
+                store.setSetting("devices.takeover", "1")
+                store.setSetting("backup.restored", "1")
+            }
         }
         try secrets.write(IdentityStore.identityName, k)
-        if let mailbox, mailbox.count == 32 {
-            try secrets.write(IdentityStore.mailboxSecretName, mailbox)
-        } else {
-            try secrets.delete(IdentityStore.mailboxSecretName)
-        }
-        return result
+        try secrets.delete(IdentityStore.mailboxSecretName)
     }
 
     private static func extract(_ zip: ZipReader, to url: URL, count: (Int64) -> Void) throws {

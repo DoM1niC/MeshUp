@@ -1,0 +1,313 @@
+{
+    "account": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+    "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+    "devicePrivate": "2121212121212121212121212121212121212121212121212121212121212121",
+    "secret": "33333333333333333333333333333333",
+    "nonceA": "4444444444444444444444444444444444444444444444444444444444444444",
+    "nonceN": "5555555555555555555555555555555555555555555555555555555555555555",
+    "mac": "a4a04c323db75225adc2cef99afc38721a26b9be2ec7daaf9f539dd6af2227bd",
+    "commit": "2872c5943c8054fe917b21d6b3d54e1e70c39f0e4796cdcbf5f20a05d56cf367",
+    "number": "041931",
+    "numbers": [
+        {
+            "nonceN": "001f3e5d7c9bbad9f81736557493b2d1f00f2e4d6c8baac9e80726456483a2c1",
+            "number": "531949"
+        },
+        {
+            "nonceN": "0726456483a2c1e0ff1e3d5c7b9ab9d8f71635547392b1d0ef0e2d4c6b8aa9c8",
+            "number": "153661"
+        },
+        {
+            "nonceN": "0e2d4c6b8aa9c8e70625446382a1c0dffe1d3c5b7a99b8d7f61534537291b0cf",
+            "number": "211249"
+        },
+        {
+            "nonceN": "1534537291b0cfee0d2c4b6a89a8c7e60524436281a0bfdefd1c3b5a7998b7d6",
+            "number": "354515"
+        },
+        {
+            "nonceN": "1c3b5a7998b7d6f51433527190afceed0c2b4a6988a7c6e504234261809fbedd",
+            "number": "787152"
+        },
+        {
+            "nonceN": "234261809fbeddfc1b3a597897b6d5f4133251708faecdec0b2a496887a6c5e4",
+            "number": "853255"
+        },
+        {
+            "nonceN": "2a496887a6c5e4032241607f9ebddcfb1a39587796b5d4f31231506f8eadcceb",
+            "number": "340420"
+        },
+        {
+            "nonceN": "31506f8eadcceb0a29486786a5c4e30221405f7e9dbcdbfa1938577695b4d3f2",
+            "number": "677134"
+        }
+    ],
+    "codes": [
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1",
+            "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+            "secret": "33333333333333333333333333333333",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Pixel & Co 9 – ä",
+            "kind": 1
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&n=Tablet&k=2&w=DIRECT-ab%20MeshUp&p=pass%20word%2B%26%3D1%25&t=3",
+            "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+            "secret": "33333333333333333333333333333333",
+            "addresses": [],
+            "name": "Tablet",
+            "kind": 2,
+            "hotspot": {
+                "ssid": "DIRECT-ab MeshUp",
+                "passphrase": "pass word+&=1%",
+                "wpa3": true
+            }
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=10.0.0.5%3A47474&n=Neu&k=1&w=Netz&p=12345678&t=2",
+            "device": "7d34a4815fa6b982535e60af3bd9b49556816080f1641ff81d2b7c8ae8268a44",
+            "secret": "33333333333333333333333333333333",
+            "addresses": [
+                "10.0.0.5:47474"
+            ],
+            "name": "Neu",
+            "kind": 1,
+            "hotspot": {
+                "ssid": "Netz",
+                "passphrase": "12345678",
+                "wpa3": false
+            }
+        }
+    ],
+    "parsed": [
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Pixel & Co 9 – ä",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=2&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1",
+            "valid": false
+        },
+        {
+            "uri": "meshup://pair?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1",
+            "valid": false
+        },
+        {
+            "uri": "meshup://move?v=1&d=AAAA&s=BBBB&n=x",
+            "valid": false
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=10.0.0.1%3A1%2C10.0.0.1%3A1%2Ckaputt%2Ca%20b%3A2%2Cx%3A0%2Ch%2Fx%3A5%2C1.2.3.4%3A65535&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1",
+            "addresses": [
+                "10.0.0.1:1",
+                "1.2.3.4:65535"
+            ],
+            "name": "Pixel & Co 9 – ä",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=%20%20%07Name%0A%20&k=1",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Name",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=%20%20%20&k=1",
+            "valid": false
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=9",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Pixel & Co 9 – ä",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&n=Tablet&k=2&w=Netz&p=kurz&t=2",
+            "addresses": [],
+            "name": "Tablet",
+            "kind": 2,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&n=Tablet&k=2&w=&p=12345678&t=2",
+            "addresses": [],
+            "name": "Tablet",
+            "kind": 2,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "  meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1  ",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Pixel & Co 9 – ä",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1&n=Zweiter+Name",
+            "addresses": [
+                "192.168.1.20:47474",
+                "[fd00::5]:47474"
+            ],
+            "name": "Zweiter Name",
+            "kind": 1,
+            "hotspot": false,
+            "valid": true
+        },
+        {
+            "uri": "meshup://move?v=1&d=fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ&s=MzMzMzMzMzMzMzMzMzMzMw&a=192.168.1.20%3A47474%2C%5Bfd00%3A%3A5%5D%3A47474&n=Pixel%20%26%20Co%209%20%E2%80%93%20%C3%A4&k=1&x=%ZZ",
+            "valid": false
+        }
+    ],
+    "messages": [
+        {
+            "name": "probe",
+            "hex": "bf61741828ff"
+        },
+        {
+            "name": "here",
+            "hex": "bf61741829646e616d656b4e657565732048616e6479646b696e6402ff"
+        },
+        {
+            "name": "hello-code",
+            "hex": "bf6174182a636d61635820a4a04c323db75225adc2cef99afc38721a26b9be2ec7daaf9f539dd6af2227bd646e616d6564416e6e616361707065322e342e306565787472616b416c7465732048616e6479ff"
+        },
+        {
+            "name": "hello-number",
+            "hex": "bf6174182a646e616d6564416e6e616361707067696f732d312e30656578747261666950686f6e6566636f6d6d697458202872c5943c8054fe917b21d6b3d54e1e70c39f0e4796cdcbf5f20a05d56cf367ff"
+        },
+        {
+            "name": "hello-known",
+            "hex": "bf6174182a646e616d6564416e6e616565787472616b416c7465732048616e6479ff"
+        },
+        {
+            "name": "nonce",
+            "hex": "bf6174182b656e6f6e636558205555555555555555555555555555555555555555555555555555555555555555ff"
+        },
+        {
+            "name": "reveal",
+            "hex": "bf6174182c656e6f6e636558204444444444444444444444444444444444444444444444444444444444444444ff"
+        },
+        {
+            "name": "verified",
+            "hex": "bf6174182dff"
+        },
+        {
+            "name": "info",
+            "hex": "bf6174182e646e616d656b4e657565732048616e6479646b696e64016361707065322e342e30ff"
+        },
+        {
+            "name": "info-partial",
+            "hex": "bf6174182e646e616d65634e6575646b696e64016473697a651a00300000637369645009090909090909090909090909090909ff"
+        },
+        {
+            "name": "offer",
+            "hex": "bf6174036473697a651b000000012a05f2006373696450010101010101010101010101010101016261741b000001a12b467c1065626c6f636b1a00a0000066686173686573584002020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202656d6564696103ff"
+        },
+        {
+            "name": "accept",
+            "hex": "bf6174046473697a651a00200000ff"
+        },
+        {
+            "name": "accept-start",
+            "hex": "bf617404ff"
+        },
+        {
+            "name": "ack",
+            "hex": "bf6174056473697a651a00020000ff"
+        },
+        {
+            "name": "ack-gap",
+            "hex": "bf6174056473697a651a0001000066726561736f6e1864ff"
+        },
+        {
+            "name": "staged",
+            "hex": "bf6174182fff"
+        },
+        {
+            "name": "done",
+            "hex": "bf61741830ff"
+        },
+        {
+            "name": "cancel-cancelled",
+            "hex": "bf61740966726561736f6e0dff"
+        },
+        {
+            "name": "cancel-wrong-number",
+            "hex": "bf61740966726561736f6e181eff"
+        },
+        {
+            "name": "cancel-busy",
+            "hex": "bf61740966726561736f6e181fff"
+        },
+        {
+            "name": "cancel-other-account",
+            "hex": "bf61740966726561736f6e1820ff"
+        },
+        {
+            "name": "all-fields",
+            "hex": "bf617401636d616358200101010101010101010101010101010101010101010101010101010101010101646e616d65616e646b696e64036570726f6f66584002020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202686c697374426f6479450303030303676c6973745369675840040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404046473697a652066726561736f6e076361707061616373696450050505050505050505050505050505056261740165626c6f636b026668617368657358200606060606060606060606060606060606060606060606060606060606060606656d6564696103636964739f626d31626d32ff636b65795820070707070707070707070707070707070707070707070707070707070707070764707573686968747470733a2f2f70656578747261627b7d656e6f6e63655820080808080808080808080808080808080808080808080808080808080808080866636f6d6d697458200909090909090909090909090909090909090909090909090909090909090909ff"
+        }
+    ],
+    "dataFrame": "00000000000280005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+    "blockSizes": [
+        {
+            "size": 1,
+            "block": 1048576
+        },
+        {
+            "size": 1048576,
+            "block": 1048576
+        },
+        {
+            "size": 536870913,
+            "block": 1081344
+        },
+        {
+            "size": 4294967296,
+            "block": 8388608
+        },
+        {
+            "size": 34359738368,
+            "block": 67108864
+        }
+    ],
+    "blocks": {
+        "size": 2397152,
+        "block": 1048576,
+        "hashes": "74ae267b81e65e38a81b207b952c8ab9d276c7ae78945eb5114be87025ea2e2f1c25e1294a3b5119665bd22f7cdf471b129a7a4950b479cbc1fdaae1f39e78ee4dd5251effd2d60ca8e8944555c23d8381bd41788711fdbb8b70509664471b7b",
+        "fingerprint": "02179e1af50cf8be34ef8f6febb6344990a732e8d46949aec11190aa375e991b"
+    },
+    "content": {
+        "file": "4d45534855504b42020100010000000000030100000000000000000000000000000000fcae48b2b15e586599732af6ade5d640c17d3194f3a496a28f32ee82a04d190800000400c27f67cbc62fc5ca2ab38ca244b9bd8f32d57704e98590a7769af8a5cebb5677000002580111d6ea00f2e4329db1a9dd144b5dbce3007ba1d2ead8e5543685b7086792e2655f5704608d5ccc4a1d0cc32bde44e622089840bdd332bf131cee5b114b4ddec06f0c151a3a6828d0dd2fe7d3bafeea818f14253897874db68b7bcceae6033d47d79a001fa1bbbce01f4a33c85c95d1533426f259cd41bf48a4562e676c1773cde16f6b90423e84f4ad00796a8ce5b8116f2b70107096e0baf91d7db38a543516f0a434a4343421b45fe45bf3bfb7ee12b4bef7e29ae904ebfd696d48ca29b42a3232d011826457bb355df9ffff33264e017c70294d485dde8188b8997000c1242876ddbd6f165d62de95fffede2bb8409df50b0e7a0672230c746f75ae9a1cb0c690a6d68a19a1a249d8274012825ad511545a01ea82bbc7293b01b3c690e10f721408028cb1ca1b4fa9a2e076e2052b001160b5a2fee829a62f9614c6609a286b93b2ec0b488d4f4303eb601ea28b3c8993cd04109aafcfb4885f1cbecfd59f909a7b4584d65e5e626121d1de410e315fea0a7447ef38f795fa76d7a1bd60a54156c7dbc874fa24f25f7bf4197b3cb348fe85b9937b9b540ba68a3e45103da0b362688e638f8a60d2cd5fdad1f8a2eef5a7b456f20a7334969c284470ec3e7ec5b753eb148386cfc0d2dcb99f7e92c5f58c30f0670ef4098f178fce65d2d7ccd42f66cb9fcce06ca43ee11b7de949b218a90e2e9396b66e483fa700786b7e91a20dd0d61ab7a8634295a4debed10eba5b8bf394ca62ad1e8425b1ed79508df96ce2b7b533d7dd9b756340b31990fbb3348d36d6affd858a13b6b7d265077af67ace430b566b22d3b1b6de3350af61abf487b660d88c460d",
+        "manifest": "{\"format\":2,\"createdAt\":1791727402000,\"publicKey\":\"7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13\",\"name\":\"Anna\",\"filesDir\":\"/data/user/0/eu.threedns.meshup/files\",\"media\":false,\"dbVersion\":1,\"appVersion\":\"test\"}"
+    }
+}

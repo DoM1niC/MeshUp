@@ -78,6 +78,8 @@ public actor Messenger: MeshEngineDelegate {
     let devices = DeviceRuntime()
     /// „In der Nähe“, feste Adressen, Netzwechsel (Engine/Messenger+Nearby.swift).
     let nearby = NearbyRuntime()
+    /// Konto umziehen (Devices/Move/Messenger+Move.swift).
+    let moves = MoveRuntime()
     var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?
@@ -125,6 +127,8 @@ public actor Messenger: MeshEngineDelegate {
         running = true
         if configuration.background { foreground = false }
         await engine.setDelegate(self)
+        // Konto zieht um bzw. ist umgezogen (Marke neben der Datenbank): gleich halten (Devices/Move/Messenger+Move.swift).
+        await applyMoveMarkers()
         await startMedia()
         await startCalls()
         await startNetworks()
