@@ -46,6 +46,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Simulator (Einstellungsseiten) |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
+| Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
 | Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten | teilweise – eigene Geräte koppeln, Übergabe und Abgleich offen | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, Gruppen), Kerntests |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
@@ -92,7 +93,8 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Umschlag `devices`) und nennt im Hello `FEATURE_DEVICE_LISTS` und `FEATURE_MULTI_DEVICE`: Kontakte mit mehreren Geräten
   bekommen jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
   Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Nicht genannt: `FEATURE_DEVICE_SYNC`, `FEATURE_DEVICE_CALLS`,
-  `FEATURE_DEVICE_GROUPS`. Offen: eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss), ein Zweitgerät sein (eigener
+  `FEATURE_DEVICE_GROUPS`. Offen: eigene Geräte koppeln (PAIR, PAIR_DATA, Room-Schnappschuss – die Übertragung darunter,
+  `Devices/Pairing/`, nutzt schon der Konto-Umzug), ein Zweitgerät sein (eigener
   Geräteschlüssel neben dem Konto), Übergabe des Hauptgeräts, „Mit anderem Konto verknüpfen“ und der Abgleich eigener Geräte
   (`own`, `bridged`, GAP – Runden beantwortet iOS mit BUSY).
 - **Automatisches Backup** läuft als `BGProcessingTask`: Wann, entscheidet iOS (meist nachts am Ladegerät); reicht die Zeit
@@ -107,6 +109,18 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   eine normale Benachrichtigung – Ton trotz Stummschaltung (kritische Hinweise) bräuchte eine eigene Berechtigung von Apple.
 - **Bildschirm teilen** im Anruf gibt es nicht: iOS teilt den Bildschirm außerhalb der App nur über eine Broadcast Upload
   Extension mit App Group (also ein Apple-Team).
+- **Konto umziehen:** Den Hotspot des neuen Handys betritt ein iPhone nicht selbst – `NEHotspotConfiguration` braucht die
+  Berechtigung „Hotspot Configuration“ (also ein bezahltes Apple-Team und eine Begründung für die App-Prüfung). Nennt der Code
+  einen Hotspot (Android als neues Handy), zeigt die Seite Name und Passwort; man verbindet sich unter Einstellungen → WLAN, die
+  Seite wartet bis zu 3 Min. Ein iPhone als neues Handy kann keinen Hotspot öffnen (keine API) – beide müssen ins selbe WLAN,
+  sonst findet Bluetooth sie (langsam). Vom iPhone auf ein Android-Handy geht es nicht: Android übernimmt nur seine eigene
+  Datenbank (`stageImport` braucht `databases/meshup.db`); das iPhone lehnt nach INFO mit Grund ab und verweist auf die
+  Datei aus „Konto übertragen“ (Android übernimmt daraus Konto und Schlüssel, keine Chats). Von Android aufs iPhone kommt,
+  was der Import aus Android-Backups kann (Kontakte, Einzelchats mit Texten, Fotos, Sprachnachrichten, Standorten, Umfragen) –
+  die Rückfrage warnt, dass Gruppen, Anrufliste, Status und große Dateien fehlen. Einen Vordergrunddienst gibt es nicht:
+  Während des Umzugs bleibt der Bildschirm an; im Hintergrund bleiben rund 30 s, danach setzt der Umzug fort, sobald die App
+  wieder vorn ist (das alte Handy versucht es 3 Min. lang). Neu starten kann sich eine iOS-App nicht: Das neue Handy lädt den
+  Kern mit dem übernommenen Konto neu, das alte löscht Datenordner, Schlüssel und Einstellungen und zeigt die Einrichtung.
 - **Schlüsselbund:** Die Identität überlebt das Löschen der App (so verhält sich iOS). Nach dem Neuinstallieren gilt derselbe
   Schlüssel – Chats und Kontakte sind weg, die App fragt erneut nach dem Namen.
 
@@ -353,5 +367,16 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   steht bereit), eigene weitere Geräte gibt es noch nicht (`NotificationCleanup.chatChanged` für den Abgleich; was als
   `MessengerEvent.changed` kommt, greift ohnehin). Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
   wie dessen Nachrichten (in der App nur die App).
+- Konto umziehen: Ein iPhone erkennt die Gegenseite an der App-Version in HELLO bzw. INFO (`app` beginnt mit „ios-“, wie im
+  Manifest der Backups); alles andere gilt als Android. Eigene Gründe ab 50 (unerreichbar, hier läuft schon etwas, Backup
+  läuft, Android als Ziel) zeigt nur das Gerät selbst – hinüber geht FAILED. Der Geräteschlüssel des neuen Handys liegt nur im
+  Speicher (die Datei ist an ihn verschlüsselt): Ein Umzug übersteht kein Beenden der App, außer das Konto ist schon
+  vorbereitet – dann übernimmt es der nächste Start. Umzugsdateien liegen neben der Datenbank (`move/`, `move-staged/`), die
+  Marken `move-hold` und `move-reset` lassen auch die Erweiterungen halten. Gerätename im Code ist `UIDevice.current.name`
+  (ohne Berechtigung nur „iPhone“). Ein laufender Anruf endet mit der Bestätigung. Keine neuen Hello-Merkmale, Migrationen
+  oder Info.plist-Schlüssel.
+- Nach jedem Übernehmen eines Kontos (Wiederherstellen in Einrichtung und Einstellungen, Umzug) fällt das Postfach-Geheimnis
+  weg wie in der App: Das Gerät richtet ein neues Postfach ein, der Node zieht das frühere desselben Kontoschlüssels hinein
+  (`relay/src/mailbox.js`). iOS-Backups enthalten `ios/mailbox.key` weiterhin, übernommen wird es nicht mehr.
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.

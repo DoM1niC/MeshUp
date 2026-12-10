@@ -6,9 +6,25 @@ struct OnboardingView: View {
     @State private var name = ""
     @State private var busy = false
     @State private var restoring = false
-    @FocusState private var focused: Bool
+    @State private var moving = false
 
     var body: some View {
+        // Ohne Fokus beim Öffnen (wie die App): Die Tastatur verdeckte sonst „Vom alten Handy übertragen“. Rollbar, damit mit
+        // offener Tastatur auf kleinen Displays alles erreichbar bleibt.
+        GeometryReader { geo in
+            ScrollView {
+                content
+                    .padding(24)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(isPresented: $restoring) { RestoreBackupView() }
+        .sheet(isPresented: $moving) { MoveInView() }
+    }
+
+    private var content: some View {
         VStack(spacing: 24) {
             Spacer()
             Image(systemName: "bubble.left.and.text.bubble.right.fill")
@@ -29,7 +45,6 @@ struct OnboardingView: View {
                 TextField("Dein Name", text: $name)
                     .textContentType(.name)
                     .submitLabel(.done)
-                    .focused($focused)
                     .accessibilityIdentifier("onboarding.name")
                     .padding(12)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
@@ -53,10 +68,11 @@ struct OnboardingView: View {
             Button("Backup wiederherstellen") { restoring = true }
                 .accessibilityIdentifier("onboarding.restore")
                 .disabled(busy)
+            // Konto umziehen: direkt vom alten Handy (Account/MoveInView.swift).
+            Button("Vom alten Handy übertragen") { moving = true }
+                .accessibilityIdentifier("onboarding.move")
+                .disabled(busy)
         }
-        .padding(24)
-        .sheet(isPresented: $restoring) { RestoreBackupView() }
-        .onAppear { focused = true }
     }
 
     private func start() {

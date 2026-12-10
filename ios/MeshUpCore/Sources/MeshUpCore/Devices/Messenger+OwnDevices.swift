@@ -244,9 +244,13 @@ extension Messenger {
             }
         case Messenger.deviceFrameGap:
             await gapFrame(from: key, body: body)
+        case Messenger.deviceFramePair, Messenger.deviceFramePairData:
+            // Nur der Konto-Umzug (Devices/Move/Messenger+Move.swift) – eigene Geräte koppelt iOS nicht.
+            await moveFrame(from: key, type: type, body: body)
         default:
-            // PAIR, PAIR_DATA: iOS koppelt keine eigenen Geräte (eine Kopplung beginnt nur mit einem QR-Code, den iOS nicht
-            // zeigt bzw. scannt). PSEUDONYM: anonyme Gruppen kennt iOS nicht (ohne FEATURE_DEVICE_GROUPS bietet Android keine an).
+            // PAIR, PAIR_DATA einer Kopplung: iOS koppelt keine eigenen Geräte (eine Kopplung beginnt nur mit einem QR-Code, den
+            // iOS nicht zeigt bzw. scannt) – der Umzug nimmt sie nicht an. PSEUDONYM: anonyme Gruppen kennt iOS nicht (ohne
+            // FEATURE_DEVICE_GROUPS bietet Android keine an).
             break
         }
     }

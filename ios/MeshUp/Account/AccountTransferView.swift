@@ -24,9 +24,28 @@ struct AccountTransferView: View {
     var body: some View {
         Form {
             Section {
-                Text("Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.")
+                Text("Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Zieh direkt aufs neue Handy um, oder pack Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort.")
             } header: {
                 Text("Auf ein neues Gerät umziehen")
+            }
+            // Konto umziehen: direkt aufs neue Handy (WLAN, Bluetooth), ohne Datei und Passwort (Account/MoveOutView.swift).
+            Section("Direkt aufs neue Handy") {
+                NavigationLink {
+                    MoveOutView()
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Auf neues Handy umziehen")
+                            Text("Über WLAN, Hotspot oder Bluetooth – dieses Handy wird danach zurückgesetzt")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "iphone.and.arrow.forward")
+                    }
+                }
+                .disabled(progress != nil)
+                .accessibilityIdentifier("transfer.move")
             }
             Section {
                 Toggle("Fotos, Videos und Dateien mitnehmen", isOn: $includeMedia)

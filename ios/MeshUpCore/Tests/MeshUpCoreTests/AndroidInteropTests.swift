@@ -217,6 +217,7 @@ struct Android {
         try run(["logcat", "-d", "-s", "MeshUpTest:I", "Mailbox:I"]).split(separator: "\n").map(String.init)
     }
 
+    @discardableResult
     func waitForLog(_ what: String, timeout: TimeInterval = 30, _ match: (String) -> String?) async throws -> String {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {

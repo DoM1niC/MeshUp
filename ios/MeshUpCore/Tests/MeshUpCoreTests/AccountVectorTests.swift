@@ -256,7 +256,11 @@ final class AccountVectorTests: XCTestCase {
         let restored = try AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
         XCTAssertFalse(restored.fromAndroid)
         XCTAssertEqual(try target.read(IdentityStore.identityName), keys.privateKey)
-        XCTAssertEqual(try target.read(IdentityStore.mailboxSecretName), mailbox)
+        // Das Postfach-Geheimnis steht im Backup (für ältere Versionen), wird aber nicht übernommen: Das Gerät richtet ein neues
+        // Postfach ein, der Node zieht das alte desselben Kontos hinein.
+        try target.write(IdentityStore.mailboxSecretName, mailbox)
+        _ = try AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
+        XCTAssertNil(try target.read(IdentityStore.mailboxSecretName))
         let store = try Store(path: restoredPath)
         XCTAssertEqual(store.contact(bea)?.name, "Bea")
         XCTAssertEqual(store.messages(chat: bea).map(\.text), ["Hallo 👋"])

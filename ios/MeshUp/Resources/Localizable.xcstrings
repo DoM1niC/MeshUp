@@ -880,6 +880,54 @@
         }
       }
     },
+    "%@ von %@ empfangen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ von %2$@ empfangen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ received"
+          }
+        }
+      }
+    },
+    "%@ von %@ sind schon da – es geht dort weiter." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ von %2$@ sind schon da – es geht dort weiter."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ are already here – it continues from there."
+          }
+        }
+      }
+    },
+    "%@ von %@ übertragen" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ von %2$@ übertragen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ transferred"
+          }
+        }
+      }
+    },
     "%@ wird aus den Ankündigungen entfernt und sieht die Community nicht mehr – außer in einer ihrer Gruppen, in der %@ bleibt." : {
       "localizations" : {
         "de" : {
@@ -1971,6 +2019,16 @@
         }
       }
     },
+    "Ab jetzt nimmt dieses Handy keine Nachrichten mehr an – sie warten und kommen auf dem neuen Handy an. Danach wird MeshUp hier zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From now on this phone accepts no messages – they wait and arrive on the new phone. Afterwards MeshUp is reset here."
+          }
+        }
+      }
+    },
     "Abbrechen" : {
       "localizations" : {
         "en" : {
@@ -2457,6 +2515,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join on your phone in %@"
+          }
+        }
+      }
+    },
+    "Am anderen Gerät unterbrochen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted on the other device."
           }
         }
       }
@@ -3201,6 +3269,16 @@
         }
       }
     },
+    "Auf dem neuen Handy muss „Vom alten Handy übertragen“ offen sein. Gefunden wird es über WLAN oder Bluetooth." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Transfer from old phone” must be open on the new phone. It is found over Wi‑Fi or Bluetooth."
+          }
+        }
+      }
+    },
     "Auf diesem Gerät nicht verfügbar" : {
       "localizations" : {
         "en" : {
@@ -3217,6 +3295,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Move to a new device"
+          }
+        }
+      }
+    },
+    "Auf neues Handy umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to a new phone"
           }
         }
       }
@@ -3797,6 +3885,16 @@
         }
       }
     },
+    "Beide Handys im selben WLAN – oder das neue öffnet einen eigenen Hotspot. Bluetooth geht auch, ist aber langsamer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Both phones on the same Wi‑Fi – or the new one opens its own hotspot. Bluetooth works too, but is slower."
+          }
+        }
+      }
+    },
     "Beigetreten – wird übertragen" : {
       "localizations" : {
         "en" : {
@@ -4129,6 +4227,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Busy – you're on a call on another device"
+          }
+        }
+      }
+    },
+    "Bestätige den Umzug auf dem neuen Handy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm the move on the new phone."
           }
         }
       }
@@ -4849,6 +4957,16 @@
         }
       }
     },
+    "Danach wird MeshUp auf diesem Handy zurückgesetzt. Dein Konto läuft dann nur noch auf dem neuen Handy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afterwards MeshUp is reset on this phone. Your account then runs only on the new phone."
+          }
+        }
+      }
+    },
     "Darstellung" : {
       "localizations" : {
         "en" : {
@@ -4919,6 +5037,16 @@
         }
       }
     },
+    "Das Hauptgerät hat eine neuere App-Version. Aktualisiere MeshUp auf diesem Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The primary device has a newer app version. Update MeshUp on this device."
+          }
+        }
+      }
+    },
     "Das Passwort geht an deine Bridge, die sich damit bei %@ anmeldet." : {
       "localizations" : {
         "en" : {
@@ -4945,6 +5073,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The video hasn't loaded yet"
+          }
+        }
+      }
+    },
+    "Das andere Gerät antwortet nicht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other device doesn’t respond."
           }
         }
       }
@@ -5039,6 +5177,16 @@
         }
       }
     },
+    "Das ist kein Umzugscode von MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not a MeshUp move code"
+          }
+        }
+      }
+    },
     "Das ist nicht dein Backup-Passwort." : {
       "localizations" : {
         "en" : {
@@ -5055,6 +5203,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This is no longer available."
+          }
+        }
+      }
+    },
+    "Das neue Handy hat einen eigenen Hotspot geöffnet. Verbinde dieses iPhone unter Einstellungen → WLAN damit und komm dann hierher zurück." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new phone has opened its own hotspot. Connect this iPhone to it under Settings → Wi-Fi, then come back here."
+          }
+        }
+      }
+    },
+    "Das neue Handy richtet dein Konto ein …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new phone is setting up your account …"
+          }
+        }
+      }
+    },
+    "Das neue Handy verbindet sich gerade mit einem anderen Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new phone is connecting with another device"
+          }
+        }
+      }
+    },
+    "Das neue Handy verwirft, was schon angekommen ist. Dieses Handy nimmt dann wieder Nachrichten an." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new phone discards what has arrived. This phone accepts messages again."
+          }
+        }
+      }
+    },
+    "Das neue Handy war nicht erreichbar. Sind beide im selben WLAN, ist Bluetooth an oder hat das neue Handy seinen Hotspot geöffnet?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new phone couldn’t be reached. Are both on the same Wi‑Fi, is Bluetooth on, or has the new phone opened its hotspot?"
           }
         }
       }
@@ -5149,12 +5347,32 @@
         }
       }
     },
-    "Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Für den Umzug packt MeshUp Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort." : {
+    "Dein Konto ist dein Schlüssel – es liegt nur auf diesem Gerät. Zieh direkt aufs neue Handy um, oder pack Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Medien in eine Datei, verschlüsselt mit deinem Passwort." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your account is your key – it exists only on this device. For the move, MeshUp packs your key, contacts, groups, chats and, if you like, media into one file, encrypted with your password."
+            "value" : "Your account is your key – it exists only on this device. Move straight to the new phone, or pack your key, contacts, groups, chats and, if you like, media into one file, encrypted with your password."
+          }
+        }
+      }
+    },
+    "Dein Konto läuft jetzt auf diesem Handy – mit allen Chats. Das alte Handy setzt sich zurück; Nachrichten, die in der Zwischenzeit kamen, treffen hier ein." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account now runs on this phone – with all chats. The old phone resets itself; messages that came in meanwhile arrive here."
+          }
+        }
+      }
+    },
+    "Dein Konto läuft jetzt auf „%@“. MeshUp wird auf diesem Handy gleich zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account now runs on “%1$@”. MeshUp will be reset on this phone in a moment."
           }
         }
       }
@@ -5595,6 +5813,16 @@
         }
       }
     },
+    "Die Daten gehören zu einem anderen Konto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The data belongs to a different account"
+          }
+        }
+      }
+    },
     "Die E-Mail-Adresse ist ungültig." : {
       "localizations" : {
         "en" : {
@@ -5741,6 +5969,26 @@
         }
       }
     },
+    "Die Verbindung ist abgerissen, kurz bevor „%@“ fertig war. Läuft MeshUp dort jetzt mit deinem Konto und deinen Chats?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped just before “%1$@” was done. Is MeshUp running there now with your account and chats?"
+          }
+        }
+      }
+    },
+    "Die Verbindung wurde unterbrochen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection was interrupted."
+          }
+        }
+      }
+    },
     "Die Vorschau im Chat sieht nur, wer deinen Status sehen darf (Status-Datenschutz) – für alle anderen ist er nicht verfügbar." : {
       "localizations" : {
         "en" : {
@@ -5757,6 +6005,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only people who may see this status see the preview in the chat – for everyone else it is unavailable. The status itself is not sent along."
+          }
+        }
+      }
+    },
+    "Die Zahl passt nicht – bitte noch einmal genau abtippen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number doesn’t match – please type it again carefully."
+          }
+        }
+      }
+    },
+    "Die Zahl passte nicht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number didn’t match"
           }
         }
       }
@@ -5981,6 +6249,36 @@
         }
       }
     },
+    "Dieser Link will dein ganzes Konto auf „%@“ umziehen. Mach nur weiter, wenn du den Code gerade selbst vom Bildschirm deines neuen Handys gescannt hast – nie bei einem Link aus einer Nachricht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This link wants to move your whole account to “%1$@”. Only continue if you just scanned the code yourself from your new phone’s screen – never for a link from a message."
+          }
+        }
+      }
+    },
+    "Dieses Handy nimmt keine Nachrichten an, bis der Umzug fertig ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone accepts no messages until the move is done."
+          }
+        }
+      }
+    },
+    "Dieses Handy: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone: %1$@"
+          }
+        }
+      }
+    },
     "Dieses Status-Update bei allen löschen, die es bekommen haben?" : {
       "localizations" : {
         "en" : {
@@ -6017,6 +6315,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Direct"
+          }
+        }
+      }
+    },
+    "Direkt aufs neue Handy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Straight to the new phone"
           }
         }
       }
@@ -6741,6 +7049,16 @@
         }
       }
     },
+    "Ein Android-Handy kann ein Konto vom iPhone nicht direkt übernehmen. Exportiere es unter „Konto übertragen“ als Datei – Android übernimmt daraus Konto und Schlüssel, aber keine Chats." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Android phone can't take over an account directly from an iPhone. Export it as a file under “Transfer account” – Android takes the account and keys from it, but no chats."
+          }
+        }
+      }
+    },
     "Ein Backup von MeshUp auf einem iPhone oder Android-Gerät (Datei „MeshUp-Backup-….meshup“)." : {
       "localizations" : {
         "en" : {
@@ -7381,6 +7699,16 @@
         }
       }
     },
+    "Etwa %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %1$@"
+          }
+        }
+      }
+    },
     "Export abgebrochen" : {
       "localizations" : {
         "en" : {
@@ -7477,6 +7805,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Color %lld"
+          }
+        }
+      }
+    },
+    "Fast fertig – warte auf das alte Handy …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Almost done – waiting for the old phone …"
           }
         }
       }
@@ -7847,6 +8185,16 @@
         }
       }
     },
+    "Fotos, Sprachnachrichten und Dateien" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos, voice messages and files"
+          }
+        }
+      }
+    },
     "Fotos, Videos und Dateien mitnehmen" : {
       "localizations" : {
         "en" : {
@@ -8087,6 +8435,16 @@
         }
       }
     },
+    "Gefunden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found"
+          }
+        }
+      }
+    },
     "Gefällt mir" : {
       "localizations" : {
         "en" : {
@@ -8293,6 +8651,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing on the way right now – everything has arrived."
+          }
+        }
+      }
+    },
+    "Gerade läuft ein Backup – warte, bis es fertig ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A backup is running right now – wait until it has finished."
           }
         }
       }
@@ -8523,6 +8891,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opened by"
+          }
+        }
+      }
+    },
+    "Gib die sechsstellige Zahl ein, die „%@“ jetzt zeigt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the six-digit number “%1$@” is showing now."
+          }
+        }
+      }
+    },
+    "Gib diese Zahl am alten Handy ein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter this number on the old phone"
           }
         }
       }
@@ -9227,6 +9615,16 @@
         }
       }
     },
+    "Hier läuft gerade eine Kopplung oder die Übertragung des Hauptgeräts – schließ sie erst ab." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A pairing or main-device transfer is running here – finish it first."
+          }
+        }
+      }
+    },
     "Hintergrund" : {
       "localizations" : {
         "en" : {
@@ -9313,6 +9711,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "High – sharpest: Wi-Fi 1280×960, internet 960×720; uses more data"
+          }
+        }
+      }
+    },
+    "Hol dein Konto mit allen Chats direkt vom alten Handy – über WLAN, einen Hotspot oder Bluetooth. Danach läuft es hier, und das alte Handy wird zurückgesetzt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bring your account with all chats straight from your old phone – over Wi‑Fi, a hotspot or Bluetooth. Afterwards it runs here, and the old phone is reset."
           }
         }
       }
@@ -9753,12 +10161,42 @@
         }
       }
     },
+    "Insgesamt etwa %@. Chats, Kontakte, Gruppen, Einstellungen und Profilbilder kommen immer mit." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About %1$@ in total. Chats, contacts, groups, settings and profile pictures always come along."
+          }
+        }
+      }
+    },
+    "Installiere MeshUp auf dem neuen Handy und tippe bei der Einrichtung auf „Vom alten Handy übertragen“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install MeshUp on the new phone and tap “Transfer from old phone” during setup."
+          }
+        }
+      }
+    },
     "Inzwischen angekommen." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delivered in the meantime."
+          }
+        }
+      }
+    },
+    "Ja – dieses Handy zurücksetzen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes – reset this phone"
           }
         }
       }
@@ -9819,6 +10257,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Back up now"
+          }
+        }
+      }
+    },
+    "Jetzt umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move now"
+          }
+        }
+      }
+    },
+    "Jetzt zurücksetzen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset now"
           }
         }
       }
@@ -10303,6 +10761,16 @@
         }
       }
     },
+    "Keine Kamera? Am alten Handy „Mit Zahl verbinden“ wählen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No camera? Choose “Connect with a number” on the old phone."
+          }
+        }
+      }
+    },
     "Keine Kontakte gefunden" : {
       "localizations" : {
         "en" : {
@@ -10729,6 +11197,26 @@
         }
       }
     },
+    "Konto auf ein neues Handy umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move your account to a new phone"
+          }
+        }
+      }
+    },
+    "Konto auf „%@“ umziehen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move your account to “%1$@”?"
+          }
+        }
+      }
+    },
     "Konto entfernen" : {
       "localizations" : {
         "en" : {
@@ -10759,6 +11247,26 @@
         }
       }
     },
+    "Konto umgezogen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account moved"
+          }
+        }
+      }
+    },
+    "Konto umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move account"
+          }
+        }
+      }
+    },
     "Konto und Daten" : {
       "localizations" : {
         "en" : {
@@ -10769,12 +11277,52 @@
         }
       }
     },
+    "Konto wird eingerichtet …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting up the account …"
+          }
+        }
+      }
+    },
+    "Konto wird vorbereitet … %lld %%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing your account … %1$lld %%"
+          }
+        }
+      }
+    },
     "Konto übertragen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transfer account"
+          }
+        }
+      }
+    },
+    "Konto „%@“ übernehmen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over the account “%1$@”?"
+          }
+        }
+      }
+    },
+    "Konto „%@“ übernommen. MeshUp startet neu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account “%1$@” taken over. MeshUp restarts."
           }
         }
       }
@@ -11651,6 +12199,16 @@
         }
       }
     },
+    "MeshUp bringt dein ganzes Konto – Schlüssel, Kontakte, Gruppen, Chats und auf Wunsch Fotos und Videos – direkt auf das neue Handy. Ohne Datei, ohne Passwort, ohne Internet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp brings your whole account – key, contacts, groups, chats and, if you like, photos and videos – straight to the new phone. No file, no password, no internet."
+          }
+        }
+      }
+    },
     "MeshUp darf nicht auf deine Kontakte zugreifen. Das lässt sich in den Einstellungen von iOS ändern." : {
       "localizations" : {
         "en" : {
@@ -11667,6 +12225,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock MeshUp"
+          }
+        }
+      }
+    },
+    "MeshUp fragt gleich nach Bluetooth und dem lokalen Netz – damit das alte Handy dieses findet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp will ask for Bluetooth and the local network – so the old phone can find this one."
           }
         }
       }
@@ -11851,6 +12419,26 @@
         }
       }
     },
+    "Mit Fotos und Dateien, ohne Videos." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With photos and files, without videos."
+          }
+        }
+      }
+    },
+    "Mit Fotos, Videos und Dateien." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With photos, videos and files."
+          }
+        }
+      }
+    },
     "Mit Hintergrund" : {
       "localizations" : {
         "en" : {
@@ -11877,6 +12465,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "With phone number (code)"
+          }
+        }
+      }
+    },
+    "Mit Zahl verbinden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect with a number"
           }
         }
       }
@@ -12351,6 +12949,16 @@
         }
       }
     },
+    "Nein – hier weitermachen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No – keep using this phone"
+          }
+        }
+      }
+    },
     "Netz" : {
       "localizations" : {
         "en" : {
@@ -12371,12 +12979,32 @@
         }
       }
     },
+    "Neu beginnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start over"
+          }
+        }
+      }
+    },
     "Neu bestimmen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Refresh location"
+          }
+        }
+      }
+    },
+    "Neu starten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart"
           }
         }
       }
@@ -12823,6 +13451,16 @@
         }
       }
     },
+    "Noch %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ left"
+          }
+        }
+      }
+    },
     "Noch kein Backup" : {
       "localizations" : {
         "en" : {
@@ -13263,12 +13901,32 @@
         }
       }
     },
+    "Nur Chats, Kontakte und Profilbilder – ohne Fotos und Videos." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only chats, contacts and profile pictures – no photos or videos."
+          }
+        }
+      }
+    },
     "Nur Vorschau – gilt nicht als gelesen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Preview only – not marked as read"
+          }
+        }
+      }
+    },
+    "Nur das Hauptgerät deines Kontos kann umziehen. Mach dieses Handy unter Verknüpfte Geräte zum Hauptgerät – oder verknüpfe das neue Handy dort als weiteres Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only your account’s main device can move. Make this phone the main device under Linked devices – or link the new phone there as another device."
           }
         }
       }
@@ -13293,12 +13951,32 @@
         }
       }
     },
+    "Nur noch über den Mesh-Node verbunden. Fotos in voller Größe gehen nur über WLAN oder Bluetooth – bring beide Geräte ins selbe WLAN." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now connected only via the mesh node. Full-size photos only go over Wi-Fi or Bluetooth – put both devices on the same Wi-Fi."
+          }
+        }
+      }
+    },
     "Nur teilen mit …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only share with…"
+          }
+        }
+      }
+    },
+    "Nur über Bluetooth verbunden – mit vielen Medien dauert das lange. Schneller geht es im selben WLAN oder über den Hotspot des neuen Handys." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected over Bluetooth only – with lots of media this takes long. It’s faster on the same Wi‑Fi or via the new phone’s hotspot."
           }
         }
       }
@@ -14049,6 +14727,26 @@
         }
       }
     },
+    "QR-Code scannen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan QR code"
+          }
+        }
+      }
+    },
+    "QR-Code zum Umziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR code for moving"
+          }
+        }
+      }
+    },
     "QR-Code zum Verknüpfen" : {
       "localizations" : {
         "en" : {
@@ -14209,12 +14907,42 @@
         }
       }
     },
+    "Scanne den QR-Code auf dem neuen Handy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code on the new phone"
+          }
+        }
+      }
+    },
     "Scanne den QR-Code in der App deines Kontakts („Mein Code“)." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scan the QR code in your contact's app (“My code”)."
+          }
+        }
+      }
+    },
+    "Scanne diesen Code mit dem alten Handy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan this code with the old phone"
+          }
+        }
+      }
+    },
+    "Scanne hier den QR-Code, den das neue Handy zeigt – oder verbinde dich per Zahl." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code the new phone shows – or connect with a number."
           }
         }
       }
@@ -15261,6 +15989,16 @@
         }
       }
     },
+    "Suche neue Handys in der Nähe …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for new phones nearby …"
+          }
+        }
+      }
+    },
     "Suchen" : {
       "localizations" : {
         "en" : {
@@ -15709,6 +16447,56 @@
         }
       }
     },
+    "Umzug abbrechen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the move?"
+          }
+        }
+      }
+    },
+    "Umzug abgebrochen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move stopped: %1$@"
+          }
+        }
+      }
+    },
+    "Umzug abgeschlossen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move complete"
+          }
+        }
+      }
+    },
+    "Umzug fertig?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move finished?"
+          }
+        }
+      }
+    },
+    "Umzugscode geöffnet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move code opened"
+          }
+        }
+      }
+    },
     "Unbekannt" : {
       "localizations" : {
         "en" : {
@@ -15789,6 +16577,32 @@
         }
       }
     },
+    "Unterbrochen (%@) – das alte Handy verbindet sich neu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted (%1$@) – the old phone reconnects."
+          }
+        }
+      }
+    },
+    "Unterbrochen – %@ von %@ sind da. Das alte Handy verbindet sich neu." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unterbrochen – %1$@ von %2$@ sind da. Das alte Handy verbindet sich neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interrupted – %1$@ of %2$@ are here. The old phone reconnects."
+          }
+        }
+      }
+    },
     "Unterbrochen – die Bridge versucht es weiter" : {
       "localizations" : {
         "en" : {
@@ -15845,6 +16659,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connecting to %1$@ …"
+          }
+        }
+      }
+    },
+    "Verbinde mit „%@“ …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to “%1$@” …"
           }
         }
       }
@@ -15935,6 +16759,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Test connection"
+          }
+        }
+      }
+    },
+    "Verbindung unterbrochen – verbinde neu …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection lost – reconnecting …"
           }
         }
       }
@@ -16031,6 +16865,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connected to %1$@ · as guest at %2$@"
+          }
+        }
+      }
+    },
+    "Verbunden mit „%@“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to “%1$@”"
           }
         }
       }
@@ -16483,6 +17327,16 @@
         }
       }
     },
+    "Videos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos"
+          }
+        }
+      }
+    },
     "Videos automatisch abspielen" : {
       "localizations" : {
         "en" : {
@@ -16533,12 +17387,48 @@
         }
       }
     },
+    "Vom Android-Handy kommen Kontakte und Einzelchats mit Texten, Fotos, Sprachnachrichten, Standorten und Umfragen mit – Gruppen, Anrufliste, Status und große Dateien nicht." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the Android phone, contacts and one-to-one chats come along with texts, photos, voice messages, locations and polls – groups, call history, status and large files don't."
+          }
+        }
+      }
+    },
+    "Vom alten Handy übertragen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer from old phone"
+          }
+        }
+      }
+    },
     "Von" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "From"
+          }
+        }
+      }
+    },
+    "Von „%@“, etwa %@. MeshUp startet danach neu und läuft mit diesem Konto; das alte Handy wird zurückgesetzt." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Von „%1$@“, etwa %2$@. MeshUp startet danach neu und läuft mit diesem Konto; das alte Handy wird zurückgesetzt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From “%1$@”, about %2$@. MeshUp then restarts and runs with this account; the old phone is reset."
           }
         }
       }
@@ -16647,12 +17537,32 @@
         }
       }
     },
+    "WLAN und Bluetooth sind weg – warte, bis die Handys sich wieder direkt erreichen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi‑Fi and Bluetooth are gone – waiting until the phones reach each other directly again …"
+          }
+        }
+      }
+    },
     "Warte auf %@ …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waiting for %1$@…"
+          }
+        }
+      }
+    },
+    "Warte auf das alte Handy …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the old phone …"
           }
         }
       }
@@ -16727,12 +17637,32 @@
         }
       }
     },
+    "Was kommt mit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What comes along"
+          }
+        }
+      }
+    },
     "Was noch nicht angekommen ist, bleibt bis zu %lld Tage unterwegs. Kommt es bis dahin nicht an, kannst du es erneut senden. Antippen öffnet den Chat." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anything that hasn't arrived yet stays on the way for up to %1$lld days. If it doesn't arrive by then, you can send it again. Tap to open the chat."
+          }
+        }
+      }
+    },
+    "Was schon angekommen ist, wird gelöscht. Das alte Handy behält sein Konto." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What has arrived is deleted. The old phone keeps its account."
           }
         }
       }
@@ -16863,6 +17793,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Can't forward – has the video loaded yet?"
+          }
+        }
+      }
+    },
+    "Weitermachen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep going"
           }
         }
       }
@@ -17295,6 +18235,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Weekly"
+          }
+        }
+      }
+    },
+    "Zahl" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Number"
+          }
+        }
+      }
+    },
+    "Zahl eingeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the number"
           }
         }
       }
@@ -17745,6 +18705,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear cache?"
+          }
+        }
+      }
+    },
+    "abgebrochen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cancelled."
+          }
+        }
+      }
+    },
+    "abgelehnt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "declined."
           }
         }
       }
@@ -18451,6 +19431,16 @@
         }
       }
     },
+    "unerwarteter Fehler." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "unexpected error."
+          }
+        }
+      }
+    },
     "verbunden" : {
       "localizations" : {
         "en" : {
@@ -18717,6 +19707,16 @@
         }
       }
     },
+    "Öffne auf dem alten Handy MeshUp → Einstellungen → Konto → Konto übertragen → „Auf neues Handy umziehen“." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the old phone open MeshUp → Settings → Account → Transfer account → “Move to a new phone”."
+          }
+        }
+      }
+    },
     "Öffnen" : {
       "localizations" : {
         "en" : {
@@ -18763,6 +19763,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Via %1$@: MeshUp’s encryption reaches up to your bridge. Tap for details."
+          }
+        }
+      }
+    },
+    "Über WLAN, Hotspot oder Bluetooth – dieses Handy wird danach zurückgesetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over Wi‑Fi, hotspot or Bluetooth – this phone is reset afterwards"
           }
         }
       }
@@ -18839,6 +19849,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The account, contacts and individual chats with texts, photos, voice messages, locations and polls are transferred. Groups, calls, statuses and large files stay on Android."
+          }
+        }
+      }
+    },
+    "Übertragung abbrechen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel the transfer?"
+          }
+        }
+      }
+    },
+    "Übertragung abgebrochen: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transfer stopped: %1$@"
           }
         }
       }
@@ -18951,6 +19981,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join “%1$@”?"
+          }
+        }
+      }
+    },
+    "„%@“ fragt nach dieser Zahl." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” is asking for this number."
           }
         }
       }

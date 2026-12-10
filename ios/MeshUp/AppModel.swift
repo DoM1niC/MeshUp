@@ -118,6 +118,8 @@ final class AppModel {
         #endif
         // Identität aus Versionen ohne gemeinsame Schlüsselbund-Gruppe für die Erweiterungen lesbar machen.
         secrets.adoptAccessGroup(IdentityStore.names)
+        // Konto umgezogen: zurücksetzen bzw. übernehmen, bevor ein Kern öffnet (Account/MoveModel.swift).
+        MoveModel.prepareLaunch(databasePath: databaseURL.path, secrets: secrets)
         do {
             // Ohne Profilnamen (etwa nach dem Neuinstallieren – der Schlüssel bleibt im Schlüsselbund) erst die Einrichtung.
             if let m = try Messenger.open(secrets: secrets, configuration: configuration), await !m.profileName.isEmpty {
@@ -169,6 +171,8 @@ final class AppModel {
         nodes = await m.nodes
         await m.start()
         phase = .ready
+        // Konto umziehen (Account/MoveModel.swift): Ablauf fürs alte Handy, „Konto umgezogen“ nach dem Übernehmen.
+        await MoveModel.shared.attached(m)
         // Nicht warten: Bis die Erlaubnis-Abfrage beantwortet ist, kämen sonst keine Ereignisse an (Verlauf stünde still).
         Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).

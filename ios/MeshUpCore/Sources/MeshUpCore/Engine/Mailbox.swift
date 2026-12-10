@@ -160,6 +160,12 @@ actor Mailbox {
         openedWith.removeAll()
     }
 
+    /// Nach einem abgebrochenen Umzug: auf allen verbundenen Nodes neu einrichten und abholen, was liegen blieb.
+    func reopen() async {
+        openedWith.removeAll()
+        await nodesChanged(await relay.connectedNodes)
+    }
+
     /// Nodes, auf denen das eigene Postfach eingerichtet ist.
     var openedNodes: [String] { opened.keys.sorted() }
 
@@ -177,6 +183,9 @@ actor Mailbox {
     func nodesChanged(_ nodes: [String: NodeInfo]) async {
         for node in openedWith.keys where nodes[node] == nil { openedWith[node] = nil }
         for node in closedIn.keys where nodes[node] == nil { closedIn[node] = nil }
+        // Konto zieht um (MeshEngine.holding): das Postfach gehört gleich dem neuen Handy mit demselben Schlüssel – nicht
+        // einrichten (der Node zöge sonst dessen Inhalt zurück in dieses). Bricht der Umzug ab, richtet [reopen] es wieder ein.
+        if await engine.holding { return }
         guard enabled else {
             // Ausgeschaltet: wo noch eins steht, schließen (der Node löscht es samt Inhalt).
             for (node, info) in nodes where info.hasMailbox && closing.contains(node) && closedIn[node] != info.nodeKey.hex {
@@ -261,7 +270,7 @@ actor Mailbox {
     /// Eigenes Postfach auf [node] leeren: abholen, an die Engine geben und bestätigen – was gerade nicht angenommen wird,
     /// bleibt liegen. In Runden (der Node liefert höchstens einige Umschläge je Runde), weiter ab dem letzten.
     func fetch(_ node: String) async {
-        guard enabled, !fetching.contains(node) else { return }
+        guard !(await engine.holding), enabled, !fetching.contains(node) else { return }
         fetching.insert(node)
         defer { fetching.remove(node) }
         var after: (String, Int64)?
@@ -335,7 +344,8 @@ actor Mailbox {
     }
 
     private func runDeposit(beforeSleep: Bool) async -> Int {
-        guard enabled else { return 0 }
+        // Konto zieht um (MeshEngine.holding): nichts mehr ablegen.
+        guard enabled, !(await engine.holding) else { return 0 }
         let nodes = await relay.mailboxNodes.filter { $0.value.hasMailbox }
         guard !nodes.isEmpty else { return 0 }
         let now = Date()
