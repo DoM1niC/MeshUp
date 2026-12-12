@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2d569c3c – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+d347cb0e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6225,7 +6225,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+2d569c3c" : "dev";
+  var VERSION = true ? "0.1.0+d347cb0e" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7631,6 +7631,7 @@
     crop_apply: "Done",
     done: "Done",
     status_privacy: "Status privacy",
+    story_link_hide: "Hide link preview",
     status_privacy_question: "Who can see my status updates?",
     status_privacy_contacts: "My contacts",
     status_privacy_contacts_sub: "Share with all your contacts",
@@ -9245,6 +9246,7 @@
     crop_apply: "Fertig",
     done: "Fertig",
     status_privacy: "Status-Datenschutz",
+    story_link_hide: "Linkvorschau ausblenden",
     status_privacy_question: "Wer kann meine Status sehen?",
     status_privacy_contacts: "Meine Kontakte",
     status_privacy_contacts_sub: "Mit all deinen Kontakten teilen",
@@ -22482,7 +22484,7 @@ function openStoryViewer(authorKey, storyId = null) {
     frame.classList.toggle("sv-on-light", onLight);
     frame.classList.toggle("sv-on-color", s.kind === STORY_KIND.TEXT && !onLight);
     const caption = s.kind !== STORY_KIND.TEXT && s.text ? h("div", { class: "sv-caption" }, MeshTextFormat.render(s.text, { compact: true, links: MeshLinks.findLinks })) : null;
-    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s) : null;
+    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s, null, true) : null;
     if (s.kind === STORY_KIND.TEXT) {
       const text = h(
         "div",
@@ -22661,7 +22663,7 @@ function openStoryViewer(authorKey, storyId = null) {
   resized.observe(stage);
   show();
 }
-function storyLinkEl(s, onImage = null) {
+function storyLinkEl(s, onImage = null, hideable = false) {
   const link = s.link;
   if (!link?.url) return null;
   const card = h(
@@ -22675,6 +22677,19 @@ function storyLinkEl(s, onImage = null) {
       h("div", { class: "lc-host" }, MeshStoryMedia.linkHost(link.url))
     )
   );
+  if (hideable) {
+    card.classList.add("hideable");
+    const hide = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.remove();
+    };
+    card.append(
+      h("button", { class: "sv-link-hide", type: "button", title: t("story_link_hide"), "aria-label": t("story_link_hide"), onclick: hide, onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") hide(e);
+      } }, icon("close"))
+    );
+  }
   loadAvatar(link.imageId)?.then((url) => {
     const img = h("img", { alt: "" });
     img.onload = () => {
