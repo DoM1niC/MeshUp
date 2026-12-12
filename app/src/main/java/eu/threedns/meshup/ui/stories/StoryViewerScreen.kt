@@ -698,9 +698,11 @@ fun StoryViewerScreen(authorKey: String, queue: List<String>, storyId: String? =
                 .padding(bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Linkvorschau zur Bildunterschrift über ihr.
-            if (current.kind != StoryKind.TEXT && current.linkUrl != null) {
-                StoryLinkCard(current, chrome, onOpen = { openLink(it) }, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp))
+            // Linkvorschau zur Bildunterschrift über ihr. Sie liegt über dem Foto bzw. Video – „×“ blendet sie aus, bis der
+            // Status das nächste Mal gezeigt wird (der Link bleibt in der Bildunterschrift antippbar).
+            var linkHidden by remember(current.id) { mutableStateOf(false) }
+            if (current.kind != StoryKind.TEXT && current.linkUrl != null && !linkHidden) {
+                StoryLinkCard(current, chrome, onOpen = { openLink(it) }, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp), onHide = { linkHidden = true })
             }
             if (current.kind != StoryKind.TEXT && !current.text.isNullOrBlank()) {
                 Text(

@@ -214,6 +214,7 @@
     <string name="chat_edit_cancel">Cancel editing</string>
     <string name="chat_preview_loading">Loading preview…</string>
     <string name="chat_preview_remove">Remove preview</string>
+    <string name="story_link_hide">Hide link preview</string>
 
     <!-- Chat: Foto oder Video senden -->
     <string name="chat_quality">Quality</string>

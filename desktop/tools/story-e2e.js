@@ -26,6 +26,8 @@
  *    (MeshUp-Kontakt) über „storyChat“, Oma Gerda über WhatsApp – Bridge nicht erreichbar: Hinweis „Chat konnte nicht
  *    geöffnet werden“, sonst entsteht ihr Einzelchat dort. Eigener Status: nur Anzeige. Dasselbe Handy mit Stufe 19:
  *    Lucas über „startChat“, bei Gerda kein Weg (nur Anzeige, im Menü nur „Stummschalten“),
+ *  - Linkvorschau über einem Foto bzw. Video: „×“ blendet die Karte aus, bis der Status das nächste Mal gezeigt wird (der
+ *    Link bleibt in der Bildunterschrift), am Textstatus ohne „×“,
  *  - Textstatus schreiben wie in der App: Editor in voller Größe im Rahmen des Betrachters, Schrift automatisch nach Länge
  *    und kleiner statt abgeschnitten, „T“ und Palette, Empfänger-Pille, Senden-Knopf erst mit Text; ab Stufe 61 die
  *    Schriftgröße („A“, Strg+Mausrad) als textScale an „storyPost“, darunter gesperrt.
@@ -820,6 +822,37 @@ async function main() {
       !opened.viewer && opened.open === 'aa11' && sim.rpcs.some((r) => r.t === 'startChat' && r.key === sim.lucas) && sim.rpcs.filter((r) => r.t === 'storyChat').length === storyChats,
       JSON.stringify(opened),
     );
+
+    // ------------------------------------------------------------ Linkvorschau über einem Foto ausblenden
+    // Über Foto und Video verdeckt die Linkkarte das Bild: „×“ blendet sie aus – nur bis der Status das nächste Mal gezeigt
+    // wird; es öffnet weder den Link noch blättert es. Am Textstatus (Karte unter dem Text) gibt es kein „×“.
+    const linkOf = { url: 'https://example.org/seite', title: 'Beispielseite', description: 'Eine Beschreibung', imageId: null };
+    sim.state.lucas = [
+      sim.story('lucas-link', { kind: 0, hasMedia: true, w: 800, h: 600, text: 'Schau mal https://example.org/seite', link: linkOf }),
+      sim.story('lucas-textlink', { text: 'Lies https://example.org/seite', background: '#1F7A72', link: linkOf }),
+    ];
+    await page.eval('closeChat(); loadStories()');
+    await waitFor('Status mit Link geladen', () => page.eval("(S.stories || []).some((a) => a.stories.some((s) => s.id === 'lucas-link'))"));
+    const linkCard = () =>
+      page.eval(
+        "(() => { const v = document.querySelector('.story-viewer'); if (!v) return null; const c = v.querySelector('.sv-foot .sv-link'); const t = v.querySelector('.sv-text .sv-link'); const x = c?.querySelector('.sv-link-hide'); const on = [...v.querySelectorAll('.sv-bars .sv-seg')].findIndex((b) => b.classList.contains('on') || b.classList.contains('active')); return { card: !!c, hide: !!x, label: x?.getAttribute('aria-label') || null, inside: !!x && x.getBoundingClientRect().right <= c.getBoundingClientRect().right && x.getBoundingClientRect().top >= c.getBoundingClientRect().top, capLink: !!v.querySelector('.sv-caption a[data-url]'), textCard: !!t, textHide: !!t?.querySelector('.sv-link-hide'), on }; })()",
+      );
+    await page.eval(`openStoryViewer('${sim.lucas}')`);
+    let lc = await waitFor('Foto-Status mit Linkkarte', async () => { const x = await linkCard(); return x?.card ? x : null; }, 5000).catch(() => linkCard());
+    check('Foto-Status mit Link: Karte über der Bildunterschrift, mit „×“ „Linkvorschau ausblenden“ in der Karte', !!lc && lc.card && lc.hide && lc.label === 'Linkvorschau ausblenden' && lc.inside && lc.capLink, JSON.stringify(lc));
+    await page.shot(shots, 'linkkarte');
+    await page.eval("document.querySelector('.story-viewer .sv-link-hide').click()");
+    lc = await linkCard();
+    check('… „×“ blendet die Karte aus: Betrachter bleibt beim selben Status, der Link in der Bildunterschrift bleibt', !!lc && !lc.card && lc.capLink && !lc.textCard, JSON.stringify(lc));
+    await page.shot(shots, 'linkkarte-aus');
+    await page.eval("document.querySelector('.sv-nav.next').click()");
+    lc = await waitFor('Textstatus mit Linkkarte', async () => { const x = await linkCard(); return x?.textCard ? x : null; }, 5000).catch(() => linkCard());
+    check('Textstatus mit Link: Karte unter dem Text, ohne „×“', !!lc && lc.textCard && !lc.textHide, JSON.stringify(lc));
+    await page.eval("document.querySelector('.sv-nav.prev').click()");
+    lc = await waitFor('zurück beim Foto-Status', async () => { const x = await linkCard(); return x?.card ? x : null; }, 5000).catch(() => linkCard());
+    check('… beim nächsten Anzeigen ist die Karte wieder da (nur vorübergehend ausgeblendet)', !!lc && lc.card && lc.hide, JSON.stringify(lc));
+    await page.key('Escape');
+    await waitFor('Betrachter zu', async () => !(await viewerOpen()), 5000).catch(() => null);
 
     // ------------------------------------------------------------ Textstatus schreiben wie in der App
     // Älteres Handy (Stufe 19): der Editor in voller Größe, die Größenwahl gesperrt, „storyPost“ ohne textScale.
