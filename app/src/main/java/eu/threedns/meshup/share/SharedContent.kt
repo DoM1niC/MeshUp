@@ -102,10 +102,14 @@ object ShareRules {
     /**
      * Text eines Teilens: [text] getrimmt; fehlt er, der Betreff ([subject]). Viele Apps schicken
      * den Seitentitel als Betreff und den Link als Text – dann bleibt es beim Link (die
-     * Linkvorschau zeigt den Titel ohnehin).
+     * Linkvorschau zeigt den Titel ohnehin). Mit Dateien ([hasFiles]) zählt der Betreff nicht: Der
+     * Text würde zur Bildunterschrift, und als Betreff kommt dort nur ein Titel, den der Nutzer
+     * nicht geschrieben hat (Androids Screenshot „Screenshot (12.12.2026 …)“, Galerien den
+     * Dateinamen). Die Bildunterschrift bleibt dann leer, bis er selbst etwas tippt.
      */
-    fun textOf(text: CharSequence?, subject: String?, maxLength: Int = 8000): String? {
-        val t = text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: subject?.trim()?.takeIf { it.isNotEmpty() }
+    fun textOf(text: CharSequence?, subject: String?, hasFiles: Boolean = false, maxLength: Int = 8000): String? {
+        val t = text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: subject?.takeUnless { hasFiles }?.trim()?.takeIf { it.isNotEmpty() }
         return t?.take(maxLength)
     }
 
