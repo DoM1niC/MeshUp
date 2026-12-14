@@ -167,6 +167,14 @@ class FileTransfers(
     /** Eine Datei ist vollständig angekommen (lange Sprachnachrichten werden dann zur Tondatei). */
     @Volatile
     var onComplete: ((fileId: String) -> Unit)? = null
+
+    /**
+     * Nach diesen gewünschten, noch unvollständigen Dateien wurde gerade bei den verbundenen Geräten gefragt (neuer Download
+     * bzw. die regelmäßige Nachfrage). Netz-Chats hängen sich hier ein: Kennt das Gateway ein altes Medium nicht mehr, kommt
+     * auf die Frage nie eine Antwort – Networks.mediaQueried lässt es dann wiederherstellen.
+     */
+    @Volatile
+    var onQueried: ((fileIds: List<String>) -> Unit)? = null
     private val _progress = MutableStateFlow<Map<String, TransferInfo>>(emptyMap())
     val progress: StateFlow<Map<String, TransferInfo>> = _progress.asStateFlow()
 
@@ -399,6 +407,7 @@ class FileTransfers(
         a.wanted = true
         dao.setWanted(fileId, true)
         query(listOf(fileId), engine.connectedKeys())
+        onQueried?.invoke(listOf(fileId))
         wake()
     }
 
@@ -823,7 +832,9 @@ class FileTransfers(
 
     private suspend fun requery() {
         val wanted = active.values.filter { it.wanted && !it.complete }.map { it.meta.fileId }
-        if (wanted.isNotEmpty()) query(wanted, engine.connectedKeys())
+        if (wanted.isEmpty()) return
+        query(wanted, engine.connectedKeys())
+        onQueried?.invoke(wanted)
     }
 
     private fun packHave(entries: List<Active>): ByteArray {

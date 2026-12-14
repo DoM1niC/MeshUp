@@ -326,7 +326,7 @@ test('Hängender Upload: nach 10 min ohne Block (verbunden) bzw. nach der Frist 
   s.flush();
 });
 
-test('Index: Einträge ohne Blob nach 30 Tagen ohne Nutzung weg, mit Blob nach Ablauf erst den Blob', (t) => {
+test('Index: Einträge ohne Blob nach 30 Tagen ohne Nutzung in die Ablage, mit Blob nach Ablauf erst den Blob', (t) => {
   const { clock, s } = store(t);
   const never = s.offerRemote({ uri: `mxc://${SERVER}/x`, name: 'v.mp4', mime: 'video/mp4', size: 5000 });
   const kept = s.offerBytes({ name: 'a.bin' }, crypto.randomBytes(1000));
@@ -338,7 +338,10 @@ test('Index: Einträge ohne Blob nach 30 Tagen ohne Nutzung weg, mit Blob nach A
   assert.equal(s.entry(idKept).have, '', 'Blob nach 14 Tagen weg, Eintrag bleibt');
   clock.t += 11 * DAY;
   s.sweep();
-  assert.equal(s.entry(idNever), null, 'nach 31 Tagen ohne Blob weg');
+  assert.equal(s.index.data.files[idNever], undefined, 'nach 31 Tagen ohne Blob aus dem Index');
+  assert.equal(s.index.data.files[idKept], undefined);
+  // Verloren ist nur, was sich nicht wieder holen lässt (ohne Adresse); das Angebot der Bridge kommt aus der Ablage zurück.
   assert.equal(s.entry(idKept), null);
+  assert.equal(s.entry(idNever).uri, `mxc://${SERVER}/x`);
   s.flush();
 });

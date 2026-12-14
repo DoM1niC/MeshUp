@@ -69,6 +69,9 @@ const COMMAND_FEATURES = {
   block: 'block.v1',
   // Seit Bridge-Link 1.21: Nutzer im Netz suchen ({network, login?, query} → {results[]}).
   search_users: 'search.v1',
+  // Seit Bridge-Link 1.31: Adresse des Mediums einer Nachricht neu nennen ({chatId, eventId} → {uri, mime?, size?}) – für
+  // NetCommand media_restore (gateway.js).
+  media_locate: 'medialocate.v1',
   // Seit Bridge-Link 1.21: Ergebnis einer Umfrage, deren Stimmen das Netz nicht einzeln liefert ({chatId, eventId}).
   poll_results: 'pollresults.v1',
   // Seit Bridge-Link 1.23: WhatsApp-Communities verwalten (docs/communities.md). Dazu brauchen create_group mit parent und

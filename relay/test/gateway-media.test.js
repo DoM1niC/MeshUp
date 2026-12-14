@@ -299,3 +299,92 @@ test('Medien-Speicher: Block-Verschlüsselung wie die App, Bitfeld wie java.util
   store.flush();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Vergessenes Angebot: media_restore stellt es mit der Adresse der Bridge wieder her, danach ladbar', async (t) => {
+  const ctx = await setup(t);
+  const doc = crypto.randomBytes(900 * 1024);
+  const uri = ctx.bridge.addMedia(doc, 'image/jpeg');
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: doc.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  const args = { fileId: id, chatId: ctx.chatId, eventId: e, key: Buffer.from(offer.key).toString('hex'), size: offer.size, chunkSize: offer.chunkSize, name: offer.name, mime: offer.mime };
+  const restore = async (replyId, a = args) => {
+    ctx.a.send(ctx.B, { $type: 'net-cmd', id: replyId, cmd: 'media_restore', args: JSON.stringify(a) });
+    return (await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === replyId, 5000, `Antwort ${replyId}`)).payload;
+  };
+  const locates = [];
+  ctx.bridge.commands = {
+    media_locate: (a) => {
+      locates.push(a);
+      return a.eventId === e ? { uri, mime: 'image/jpeg', size: doc.length } : { error: { code: 'no_such_event', message: 'unbekannt' } };
+    },
+  };
+  // Solange das Gateway die Datei kennt: nichts zu tun, die Bridge wird nicht gefragt.
+  let r = await restore('r0');
+  assert.deepEqual([r.ok, JSON.parse(r.data).state], [true, 'known']);
+  // Wie vor der Ablage: Der Eintrag ist ersatzlos aus dem Index gefallen.
+  delete ctx.gw.media.index.data.files[id];
+  assert.equal(ctx.gw.media.entry(id), null);
+  // Eine Bridge ohne medialocate.v1 kann es nicht.
+  r = await restore('r1');
+  assert.deepEqual([r.ok, r.error.code], [false, 'unsupported']);
+  ctx.bridge.features.push('medialocate.v1');
+  ctx.bridge.client.destroy();
+  await until(() => ctx.gw.bridge.connected && ctx.gw.bridge.has('medialocate.v1'), 5000, 'Bridge mit medialocate.v1');
+  // Falsche Angaben: unbekannter Chat, unbekannte Nachricht, Schlüssel fehlt, Blockgröße passt nicht.
+  assert.equal((await restore('r2', { ...args, chatId: '!fremd:x' })).error.code, 'no_such_event');
+  assert.equal((await restore('r3', { ...args, eventId: '$anders:x' })).error.code, 'no_such_event');
+  assert.equal((await restore('r4', { ...args, key: 'zz' })).error.code, 'bad_request');
+  assert.equal((await restore('r5', { ...args, chunkSize: 4096 })).error.code, 'bad_request');
+  assert.equal(ctx.gw.media.entry(id), null);
+  // Wiederherstellen: gleiche Datei-ID, gleicher Schlüssel – das Gerät lädt mit seinem alten Angebot.
+  r = await restore('r6');
+  assert.deepEqual([r.ok, JSON.parse(r.data).state], [true, 'restored']);
+  assert.deepEqual({ ...locates.at(-1) }, { chatId: ctx.chatId, eventId: e });
+  assert.ok((await ctx.filesA.download(offer)).equals(doc));
+  // Das Zweitgerät bekommt es aus dem Speicher.
+  assert.ok((await ctx.filesD1.download(offer)).equals(doc));
+});
+
+test('Ablage: was aus dem Index fällt, kommt bei der nächsten Frage zurück – auch nach einem Neustart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-archive-${process.pid}-`));
+  const DAY = 24 * 3600 * 1000;
+  let now = 1_000_000;
+  const open = () => new MediaStore({ dir, bridge: () => null, now: () => now, sendFrame: () => true });
+  let store = open();
+  const meta = (n) => ({ uri: `mxc://x/d${n}`, name: `Bild ${n} „ä“.jpg`, mime: 'image/jpeg', size: 300_000 + n, width: 640, height: 480, chatId: '!c:x', eventId: `$e${n}:x`, bridge: 'main' });
+  const ids = [1, 2, 3].map((n) => Buffer.from(store.offerRemote(meta(n)).fileId).toString('hex'));
+  const story = Buffer.from(store.offerRemote({ ...meta(9), expiresAt: now + DAY }).fileId).toString('hex');
+  const before = ids.map((id) => ({ ...store.entry(id) }));
+  now += 31 * DAY;
+  store.sweep();
+  assert.deepEqual(Object.keys(store.index.data.files), [], 'Index leer');
+  assert.equal(store.stats().archived, 3, 'Status kommen nicht in die Ablage');
+  // Zurück aus der Ablage: Schlüssel, Adresse und Maße wie zuvor, bereit zum Holen.
+  const back = store.entry(ids[1]);
+  for (const k of ['fileId', 'key', 'uri', 'name', 'mime', 'size', 'chunkSize', 'chunkCount', 'width', 'height', 'chatId', 'eventId', 'bridge']) assert.equal(back[k], before[1][k], k);
+  assert.deepEqual([back.state, back.have, back.lastUsed], ['idle', '', now]);
+  assert.equal(store.entry(story), null);
+  assert.equal(store.entry('ab'.repeat(16)), null);
+  // Erneut ungenutzt: fällt wieder heraus, ohne zweite Zeile in der Ablage.
+  const size = fs.statSync(path.join(dir, 'archive.jsonl')).size;
+  now += 31 * DAY;
+  store.sweep();
+  assert.equal(fs.statSync(path.join(dir, 'archive.jsonl')).size, size);
+  store.flush();
+  // Neustart, dazu eine beim Absturz abgeschnittene Zeile am Ende: Die übrigen Einträge bleiben lesbar, Neues passt dahinter.
+  fs.appendFileSync(path.join(dir, 'archive.jsonl'), '{"fileId":"' + 'cd'.repeat(16) + '","key":"12');
+  store = open();
+  assert.equal(store.stats().archived, 3);
+  assert.equal(store.entry(ids[0]).uri, 'mxc://x/d1');
+  assert.equal(store.entry('cd'.repeat(16)), null);
+  const later = Buffer.from(store.offerRemote(meta(4)).fileId).toString('hex');
+  now += 31 * DAY;
+  store.sweep();
+  store.flush();
+  store = open();
+  assert.equal(store.entry(later).uri, 'mxc://x/d4');
+  assert.equal(store.entry(ids[2]).eventId, '$e3:x');
+  store.flush();
+  fs.rmSync(dir, { recursive: true, force: true });
+});

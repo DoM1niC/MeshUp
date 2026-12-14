@@ -506,7 +506,10 @@ internal class DesktopApi(
         "fileInfo" -> fileInfo(request)
         "fileChunk" -> fileChunk(request)
         "download" -> {
-            transfers.startDownload(fileOf(request))
+            val fileId = fileOf(request)
+            // Medium aus einem Netz-Chat, das dessen Server nicht mehr hat: gleich beim Handy im Netz nachfordern.
+            repo.networks?.wantedByComputer(fileId)
+            transfers.startDownload(fileId)
             obj()
         }
         "search" -> search(request)

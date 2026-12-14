@@ -6,6 +6,7 @@ import eu.threedns.meshup.R
 import eu.threedns.meshup.audio.VoiceLimits
 import eu.threedns.meshup.cards.CardPhotos
 import eu.threedns.meshup.cards.Cards
+import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.ChatRepository
 import eu.threedns.meshup.data.CustomEmojis
 import eu.threedns.meshup.data.IncomingHandler
@@ -608,8 +609,11 @@ class Networks(
                 runCatching { transfers().startDownload(fileId) }
             } else {
                 _mediaProblems.update { it + (fileId to MediaProblem(r.error?.code ?: "internal", mediaErrorText(r.error))) }
-                // Nicht mehr auf dem Server: nicht weiter fragen, bis jemand „Beim Handy nachfordern“ wählt.
-                if (r.error?.code == "media_expired") runCatching { transfers().pauseDownload(fileId) }
+                // Nicht mehr auf dem Server: nicht weiter fragen, bis jemand „Beim Handy nachfordern“ wählt – am Computer gibt es
+                // das nicht, ein von dort gewünschtes Medium wird deshalb gleich nachgefordert (einmal, [wantedByComputer]).
+                if (r.error?.code == "media_expired") {
+                    if (requestWhenExpired.remove(fileId)) requestMedia(fileId) else runCatching { transfers().pauseDownload(fileId) }
+                }
             }
             return
         }
@@ -2661,6 +2665,23 @@ class Networks(
         return o.outWidth > 0 && o.outHeight > 0 && maxOf(o.outWidth, o.outHeight) < SMALL_PREVIEW
     }
 
+    /** Vom Computer gewünschte Dateien, die beim ersten „nicht mehr auf dem Server“ gleich nachgefordert werden. */
+    private val requestWhenExpired: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Der Computer will die Datei [fileId] laden (Anfrage „download“). Er kennt „Beim Handy nachfordern“ nicht: Ist das
+     * Medium nicht mehr auf dem Server des Netzes, fordert die App es selbst nach – jetzt, wenn das Gateway es schon gemeldet
+     * hat, sonst bei seiner Meldung. Dateien, die nicht aus einem Netz-Chat stammen, betrifft das nie (keine Meldung).
+     */
+    fun wantedByComputer(fileId: String) {
+        if (_mediaProblems.value[fileId]?.let { it.code == "media_expired" && !it.requesting } == true) {
+            requestMedia(fileId)
+            return
+        }
+        if (requestWhenExpired.size > MAX_RESTORE_CHECKED) requestWhenExpired.clear()
+        requestWhenExpired.add(fileId)
+    }
+
     /** Medium, das der Server des Netzes nicht mehr hat, beim Handy nachfordern (NetCommand „media_request“). */
     fun requestMedia(fileId: String) {
         scope.launch {
@@ -2676,6 +2697,65 @@ class Networks(
             } else {
                 _mediaProblems.update { it + (fileId to MediaProblem(r?.error?.code ?: "timeout", mediaErrorText(r?.error))) }
             }
+        }
+    }
+
+    /** Datei-ID → wann zuletzt geprüft wurde, ob das Gateway ihr Medium wiederherstellen muss (nur im Speicher). */
+    private val restoreChecked = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Nach diesen gewünschten Dateien wurde gerade gefragt (FileTransfers.onQueried). Kommt für ein Medium aus einem
+     * Netz-Chat danach nichts – kein Block, kein Hinweis des Gateways –, kennt das Gateway das Angebot nicht mehr: Früher
+     * vergaß es Angebote, die 30 Tage niemand abgerufen hatte, und alte Bilder blieben für immer bei 0 %. Dann stellt es
+     * das Angebot wieder her ([restoreMedia]). Je Datei höchstens alle [MEDIA_RESTORE_EVERY_MS] geprüft.
+     */
+    fun mediaQueried(fileIds: List<String>) {
+        val now = System.currentTimeMillis()
+        val due = fileIds.filter { now - (restoreChecked[it] ?: 0L) >= MEDIA_RESTORE_EVERY_MS }
+        if (due.isEmpty()) return
+        if (restoreChecked.size > MAX_RESTORE_CHECKED) restoreChecked.clear()
+        due.forEach { restoreChecked[it] = now }
+        scope.launch {
+            // So lange hat das Gateway Zeit zu antworten (erster Block bzw. „abgelaufen“).
+            delay(MEDIA_RESTORE_WAIT_MS)
+            for (id in due) runCatching { restoreMedia(id) }.onFailure { Log.w(TAG, "Medium wiederherstellen", it) }
+        }
+    }
+
+    /**
+     * Angebot für das Medium [fileId] beim Gateway wiederherstellen (NetCommand „media_restore“, Bridge-Link 1.31): Datei-ID,
+     * Schlüssel und Größe aus dem eigenen Angebot, dazu Chat und Nachricht – die Bridge nennt die Adresse des Mediums neu,
+     * danach lädt es wie gewohnt. Nur, wenn noch nichts angekommen ist und das Gateway kein Problem gemeldet hat; kennt das
+     * Gateway die Datei (noch), ändert sich nichts.
+     */
+    private suspend fun restoreMedia(fileId: String) {
+        if (_mediaProblems.value.containsKey(fileId)) return
+        val f = db.files().get(fileId)?.takeIf { it.wanted && !it.complete && !it.own } ?: return
+        if ((transfers().progress.value[fileId]?.haveCount ?: f.haveCount) > 0) return
+        val m = messages.get(f.messageId ?: return) ?: return
+        val conv = conversations.get(m.conversationId)?.takeIf { it.type == ConversationType.NETWORK } ?: return
+        val bridge = conv.bridgeKey ?: return
+        val chat = conv.remoteChatId ?: return
+        if (net.bridge(bridge)?.let { MEDIA_LOCATE in featuresOf(it) } != true) return
+        val args = buildJsonObject {
+            put("fileId", fileId)
+            put("chatId", chat)
+            put("eventId", m.id)
+            put("key", f.key.toHex())
+            put("size", f.size)
+            put("chunkSize", f.chunkSize)
+            put("name", f.name)
+            put("mime", f.mime)
+        }
+        val r = command(bridge, "media_restore", args, timeoutMs = MEDIA_RESTORE_TIMEOUT_MS) ?: return
+        when {
+            r.ok -> if (dataOf(r)?.str("state") == "restored") {
+                Log.i(TAG, "Medium ${fileId.take(8)} beim Gateway wiederhergestellt")
+                transfers().startDownload(fileId)
+            }
+            // Die Nachricht bzw. ihr Medium gibt es bei der Bridge nicht mehr: sagen statt für immer 0 %.
+            r.error?.code == "no_such_event" -> _mediaProblems.update { it + (fileId to MediaProblem("no_such_event", Strings.get(R.string.net_media_gone))) }
+            else -> Log.d(TAG, "Medium ${fileId.take(8)} nicht wiederhergestellt: ${r.error?.code}")
         }
     }
 
@@ -3317,6 +3397,9 @@ class Networks(
         /** Feature des Bridge-Links für den Online-Status (1.4): NET_WATCH und NET_PRESENCE. */
         const val PRESENCE = "presence.v1"
 
+        /** Feature des Bridge-Links (1.31): Das Gateway stellt vergessene Medien-Angebote wieder her (NetCommand „media_restore“). */
+        const val MEDIA_LOCATE = "medialocate.v1"
+
         /** Feature des Bridge-Links für „abgespielt“ bei Sprachnachrichten (1.20): NetReceipt.played, NetRead.played. */
         const val PLAYED = "played.v1"
 
@@ -3391,6 +3474,12 @@ class Networks(
          */
         const val PICKER_START_TIMEOUT_MS = 15_000L
         private const val MEDIA_REQUEST_TIMEOUT_MS = 90_000L
+
+        /** Medium wiederherstellen ([mediaQueried]): so lange nach der Frage ohne Block bzw. Hinweis, je Datei höchstens so oft. */
+        private const val MEDIA_RESTORE_WAIT_MS = 6_000L
+        private const val MEDIA_RESTORE_EVERY_MS = 10 * 60_000L
+        private const val MEDIA_RESTORE_TIMEOUT_MS = 30_000L
+        private const val MAX_RESTORE_CHECKED = 2_000
         private const val BACKFILL_LOADING_MS = 60_000L
         private const val BACKFILL_DONE_MS = 3600_000L
         private const val GHOST_INFO_EVERY_MS = 3 * 3600_000L

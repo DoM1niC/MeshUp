@@ -743,6 +743,8 @@ class AppContainer(val app: Application) {
         // Lange Sprachnachrichten kommen als Datei: vollständig geladen, werden sie zur abspielbaren Tondatei (die beim Start
         // fertigen, während die App nicht lief, holt die Wartung unten nach). Musik ganz da: Eine Benachrichtigung, die sie
         // zeigt, bekommt Titel und Interpret. Bilder aus Netz-Chats ohne Vorschaubild bekommen eine.
+        // Alte Medien aus Netz-Chats, die das Gateway nicht mehr kennt, wiederherstellen lassen (sonst blieben sie bei 0 %).
+        transfers.onQueried = { fileIds -> networks.mediaQueried(fileIds) }
         transfers.onComplete = { fileId ->
             appScope.launch { runCatching { repository.materializeVoices(fileId) }.onFailure { Log.w("MeshUp", "Sprachnachricht", it) } }
             appScope.launch { runCatching { notifier.onFileComplete(fileId) }.onFailure { Log.w("MeshUp", "Benachrichtigung", it) } }

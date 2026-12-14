@@ -1334,6 +1334,7 @@ class Gateway {
         // Medien und Profilbilder macht das Gateway selbst (es hält Speicher und Angebote); alles andere die Bridge.
         if (p.cmd === 'avatar') this.cmdAvatar(sender, p.id, args);
         else if (p.cmd === 'media_request') this.cmdMediaRequest(sender, p.id, args);
+        else if (p.cmd === 'media_restore') this.cmdMediaRestore(sender, p.id, args);
         else if (p.cmd === 'contacts' && this.bridges.multi && !args.network && !args.login) this.cmdContacts(sender, p.id, args);
         // Umfrageergebnisse (pollresults.v1): je Antwort dazu der Index der Option, wie die App sie kennt (gemerkte IDs).
         else if (p.cmd === 'poll_results') this.bridgeRequest('net.cmd', { cmd: p.cmd, args }, sender, p.id, (data) => translate.pollResults(data, this.pollIds(args.eventId)));
@@ -1732,6 +1733,39 @@ class Gateway {
       }
     } catch (err) {
       reply(false, { fileId }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+    }
+  }
+
+  /**
+   * NetCommand „media_restore“: Angebot für ein altes Medium wiederherstellen, das das Gateway nicht mehr kennt (früher
+   * fielen Angebote nach 30 Tagen ohne Abruf ersatzlos aus dem Index – das Gerät fragte ins Leere und blieb bei 0 %). Das
+   * Gerät nennt Datei-ID, Schlüssel und Größe aus seinem Angebot sowie Chat und Nachricht; die Adresse des Mediums nennt
+   * die Bridge neu (net.cmd media_locate, Bridge-Link 1.31, medialocate.v1). Danach lädt das Gerät wie gewohnt
+   * (FILE_QUERY). Antwort {fileId, state}: „known“ = das Gateway kennt die Datei (noch bzw. aus seiner Ablage),
+   * „restored“ = wiederhergestellt. Status vergehen nach 24 h und kommen nicht wieder.
+   */
+  async cmdMediaRestore(device, replyId, args) {
+    const reply = (ok, data, error) =>
+      this.deliver({ forNet: { $type: 'net-result', id: replyId, ok, data: data ? JSON.stringify(data) : null, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' });
+    const fileId = String(args.fileId || '');
+    if (!/^[0-9a-f]{32}$/.test(fileId)) return reply(false, null, { code: 'bad_request', message: 'fileId fehlt' });
+    if (this.media.entry(fileId)) return reply(true, { fileId, state: 'known' });
+    const chatId = typeof args.chatId === 'string' ? args.chatId : '';
+    const eventId = typeof args.eventId === 'string' ? args.eventId : '';
+    const chat = st(this).chats[chatId];
+    if (!chat || !eventId || chat.kind === 'status') return reply(false, { fileId }, { code: 'no_such_event', message: 'Datei unbekannt' });
+    const conn = this.bridges.forChat(chatId);
+    const problem = conn ? conn.check('medialocate.v1') : { code: 'network_error', message: 'Bridge nicht verbunden', retryable: true };
+    if (problem) return reply(false, { fileId }, problem);
+    try {
+      const found = await this.requestVia(conn, 'net.cmd', { cmd: 'media_locate', args: { chatId, eventId } });
+      if (typeof found?.uri !== 'string' || !found.uri) throw Object.assign(new Error('Die Bridge nannte keine Adresse'), { code: 'no_such_event' });
+      const { key, size, chunkSize, name, mime, width, height, durationMs } = args;
+      this.media.restore({ fileId, key, size, chunkSize, name, mime: mime || found.mime, width, height, durationMs, uri: found.uri, bridge: conn.name, chatId, eventId });
+      reply(true, { fileId, state: 'restored' });
+    } catch (err) {
+      this.log(`Medium ${fileId.slice(0, 8)} nicht wiederhergestellt: ${err.detail ?? err.message}`);
+      reply(false, { fileId }, { code: err.code || 'internal', message: err.detail ?? err.message, retryable: !!err.retryable });
     }
   }
 

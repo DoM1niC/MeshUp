@@ -23,8 +23,14 @@
  *  - **Speicher:** <data>/media/blobs/<fileId>.bin in der Block-Anordnung von FileTransfers (Block i an i·(Blockgröße+16)),
  *    Index in media.json. Begrenzt (Standard 2 GiB, das am längsten Ungenutzte fliegt zuerst) und mit Ablauf (Standard
  *    14 Tage ohne Abruf). Ein verdrängtes Medium lässt sich wieder holen, solange das Netz es hat – das Angebot bleibt
- *    gültig, bis es 30 Tage niemand mehr wollte (NO_BLOB_TTL_MS). „Zuletzt benutzt“ steht nur im Speicher und geht alle
- *    zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY die ganze Datei.
+ *    gültig; nach 30 Tagen ohne Abruf (NO_BLOB_TTL_MS) wandert es aus dem Index in die Ablage. „Zuletzt benutzt“ steht
+ *    nur im Speicher und geht alle zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY
+ *    die ganze Datei.
+ *  - **Ablage** (archive.jsonl): Was aus dem Index fällt, bleibt als eine Zeile mit Schlüssel und Adresse liegen (nur
+ *    angehängt, nie neu geschrieben) – fragt ein Gerät nach Monaten doch noch nach einem alten Bild, steht der Eintrag wieder
+ *    im Index (revive) und das Medium wird neu geholt. Früher war das Angebot nach 30 Tagen für immer verloren: Das Gerät
+ *    fragte ins Leere und blieb bei 0 %. Für Angebote aus dieser Zeit gibt es restore (NetCommand „media_restore“): Das
+ *    Gerät nennt Datei-ID, Schlüssel und Nachricht, die Bridge die Adresse neu (medialocate.v1).
  *  - **Status** (expiresAt im Eintrag, 24 h ab der Zeit des Netzes): Danach löscht sweep Blob, Schlüssel und Adresse, und wer
  *    noch fragt, erfährt „abgelaufen“ (expire) – unabhängig von „zuletzt benutzt“, ein Status lebt nicht länger als im Netz.
  *  - **Profil- und Gruppenbilder** holt das Gateway auf Anfrage eines Geräts (NetCommand „avatar“) und hält sie ebenfalls
@@ -68,6 +74,8 @@ const INDEX_TTL_MS = 120 * 24 * 3600 * 1000;
  * nie jemand – bei 120 Tagen wuchs media.json auf viele MB, und jede Änderung schrieb alles neu.
  */
 const NO_BLOB_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Was ein Eintrag der Ablage (archive.jsonl) behält – genug, um das Medium wieder zu holen und dem Gerät zu schicken. */
+const ARCHIVE_FIELDS = ['fileId', 'key', 'name', 'mime', 'size', 'chunkSize', 'chunkCount', 'width', 'height', 'durationMs', 'uri', 'bridge', 'chatId', 'eventId', 'createdAt'];
 /** Abgelaufene Status (expire) bleiben als Eintrag ohne Schlüssel so lange, damit Fragende „abgelaufen“ erfahren. */
 const EXPIRED_KEEP_MS = 3 * 24 * 3600 * 1000;
 /** Ein Gerät, das nach einer abgelaufenen Datei fragt, erfährt das höchstens so oft. */
@@ -236,6 +244,10 @@ class MediaStore {
     this.pinned = new Map();
     /** Profilbild (Schlüssel) → bis wann es als zu groß gilt (nicht erneut holen). */
     this.avatarRefused = new Map();
+    /** Ablage: fileId → [Anfang, Länge] der Zeile in archive.jsonl. */
+    this.archivePath = path.join(dir, 'archive.jsonl');
+    this.archived = new Map();
+    this.loadArchive();
     // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
     for (const e of Object.values(this.index.data.files)) if (e.state === 'fetching') e.state = 'idle';
     // Klartext entschlüsselter Uploads (frühere Versionen legten ihn hier ab, bis zu 24 h): weg damit.
@@ -245,7 +257,125 @@ class MediaStore {
   // ---------------------------------------------------------------- Index
 
   entry(fileId) {
-    return this.index.data.files[fileId] || null;
+    return this.index.data.files[fileId] || this.revive(fileId);
+  }
+
+  // ---------------------------------------------------------------- Ablage
+
+  /** Zeilen der Ablage einlesen: nur, wo welche Datei steht (die späteste Zeile je Datei gilt). */
+  loadArchive() {
+    let data;
+    try {
+      data = fs.readFileSync(this.archivePath);
+    } catch {
+      return;
+    }
+    let start = 0;
+    while (start < data.length) {
+      let end = data.indexOf(0x0a, start);
+      if (end < 0) end = data.length;
+      // {"fileId":"<32 Hex>" steht vorn (ARCHIVE_FIELDS) – eine abgeschnittene bzw. fremde Zeile bleibt unbeachtet.
+      const head = data.toString('latin1', start, Math.min(end, start + 44));
+      const m = /^\{"fileId":"([0-9a-f]{32})"/.exec(head);
+      if (m && data[end - 1] === 0x7d) this.archived.set(m[1], [start, end - start]);
+      start = end + 1;
+    }
+    this.archiveEnd = data.length;
+    // Endet die Datei mitten in einer Zeile (Absturz beim Schreiben), beginnt die nächste trotzdem in einer eigenen.
+    if (data.length && data[data.length - 1] !== 0x0a) this.archiveEnd = this.appendArchive('\n');
+  }
+
+  appendArchive(text) {
+    fs.appendFileSync(this.archivePath, text, { mode: 0o600 });
+    return (this.archiveEnd || 0) + Buffer.byteLength(text);
+  }
+
+  /**
+   * Eintrag, der aus dem Index fällt, in die Ablage: nur, was sich wieder holen lässt (Adresse und Schlüssel) und nicht
+   * ohnehin vergeht (Status, Hochgeladenes). Steht er schon dort (wiedergeholt und erneut ungenutzt), bleibt es dabei.
+   */
+  archive(e) {
+    if (!e.uri || !e.key || e.upload || e.expiresAt || e.expired || this.archived.has(e.fileId)) return false;
+    const row = {};
+    for (const k of ARCHIVE_FIELDS) if (e[k] != null) row[k] = e[k];
+    const line = `${JSON.stringify(row)}\n`;
+    try {
+      const start = this.archiveEnd || 0;
+      this.archiveEnd = this.appendArchive(line);
+      this.archived.set(e.fileId, [start, Buffer.byteLength(line) - 1]);
+      return true;
+    } catch (err) {
+      this.log(`Medien-Ablage nicht beschreibbar (${err.message})`);
+      return false;
+    }
+  }
+
+  /** Eintrag aus der Ablage zurück in den Index (ein Gerät fragt nach einer alten Datei); null = dort nicht bekannt. */
+  revive(fileId) {
+    const at = this.archived?.get(fileId);
+    if (!at) return null;
+    let row;
+    try {
+      const buf = Buffer.alloc(at[1]);
+      const fd = fs.openSync(this.archivePath, 'r');
+      try {
+        fs.readSync(fd, buf, 0, at[1], at[0]);
+      } finally {
+        fs.closeSync(fd);
+      }
+      row = JSON.parse(buf.toString('utf8'));
+    } catch (err) {
+      this.log(`Medien-Ablage: ${fileId.slice(0, 8)} nicht lesbar (${err.message})`);
+      this.archived.delete(fileId);
+      return null;
+    }
+    if (row?.fileId !== fileId || !row.uri || !row.key) return null;
+    const e = { ...row, expiresAt: null, state: 'idle', have: '', lastUsed: this.now() };
+    this.index.data.files[fileId] = e;
+    this.save();
+    return e;
+  }
+
+  /**
+   * Angebot wiederherstellen, das weder im Index noch in der Ablage steht (vor der Ablage vergessen): Datei-ID, Schlüssel
+   * und Größe nennt das Gerät aus seinem Angebot, die Adresse die Bridge (gateway.js, NetCommand „media_restore“). Die
+   * Blockgröße muss die sein, mit der das Gerät rechnet – sonst passten die Blöcke nicht zu seinem Angebot.
+   * meta: {fileId, key, size, chunkSize?, name, mime, uri, bridge, chatId, eventId, width?, height?, durationMs?}
+   */
+  restore(meta) {
+    const known = this.entry(meta.fileId);
+    if (known) return known;
+    const size = Number(meta.size);
+    if (!/^[0-9a-f]{32}$/.test(meta.fileId || '') || !/^[0-9a-f]{64}$/.test(meta.key || '') || !meta.uri) throw new MediaError('bad_request', 'Angaben zur Datei fehlen');
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_FILE) throw new MediaError('bad_request', `Größe ${meta.size}`);
+    const chunkSize = chunkSizeFor(size);
+    if (meta.chunkSize != null && Number(meta.chunkSize) !== chunkSize) throw new MediaError('bad_request', `Blockgröße ${meta.chunkSize} statt ${chunkSize}`);
+    const e = {
+      fileId: meta.fileId,
+      key: meta.key,
+      name: safeName(meta.name),
+      mime: String(meta.mime || 'application/octet-stream').slice(0, 100),
+      size,
+      chunkSize,
+      chunkCount: Math.ceil(size / chunkSize),
+      width: Number(meta.width) || 0,
+      height: Number(meta.height) || 0,
+      durationMs: Number(meta.durationMs) || 0,
+      uri: meta.uri,
+      bridge: meta.bridge || null,
+      chatId: meta.chatId || null,
+      eventId: meta.eventId || null,
+      expiresAt: null,
+      state: 'idle',
+      have: '',
+      createdAt: this.now(),
+      lastUsed: this.now(),
+      restored: true,
+    };
+    this.index.data.files[e.fileId] = e;
+    this.save();
+    this.log(`Medium ${e.fileId.slice(0, 8)} wiederhergestellt (${e.mime}, ${e.size} Byte)`);
+    return e;
   }
 
   bitsOf(e) {
@@ -1112,6 +1242,8 @@ class MediaStore {
       }
       if (unused > INDEX_TTL_MS || (!e.have && unused > NO_BLOB_TTL_MS) || (e.upload && now - (e.createdAt || 0) > 3 * 24 * 3600 * 1000)) {
         this.dropBlob(e);
+        // Nicht verloren: Aus der Ablage kommt der Eintrag zurück, sobald ein Gerät doch noch fragt (revive).
+        this.archive(e);
         delete this.index.data.files[id];
         n++;
       }
@@ -1149,6 +1281,7 @@ class MediaStore {
       fetching: this.fetching.size,
       uploads: this.uploads.size,
       avatars: Object.keys(this.index.data.avatars).length,
+      archived: this.archived.size,
     };
   }
 
