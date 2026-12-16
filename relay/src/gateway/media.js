@@ -809,6 +809,8 @@ class MediaStore {
     if (this.expiredNow(e)) this.expire(e);
     if (e.expired) throw new MediaError('media_expired', EXPIRED_TEXT);
     if (this.isComplete(e)) return 'ok';
+    // Schon als „nur noch auf dem Handy“ bekannt (Knopf aus der Zeit davor): gleich sagen, das Handy nicht umsonst wecken.
+    if (this.shownError(e.error, e)?.code === PHONE_ONLY_CODE) throw new MediaError(PHONE_ONLY_CODE, PHONE_ONLY_TEXT);
     await this.running(e);
     if (this.isComplete(e)) return 'ok';
     e.state = 'idle';

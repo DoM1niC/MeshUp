@@ -247,6 +247,8 @@ test('Altes WhatsApp-Medium: „nur noch auf dem Handy“ statt „Beim Handy na
   assert.equal(res.payload.ok, false);
   assert.equal(res.payload.error.code, PHONE_ONLY_CODE);
   assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+  // … ohne das Handy umsonst zu fragen.
+  assert.ok(!ctx.bridge.mediaGets.some((g) => g.uri === uri && g.request));
   // Abgelaufene Status (eigene Frist des Gateways) bleiben media_expired.
   assert.deepEqual(ctx.gw.media.shownError({ code: 'media_expired', message: 'Status abgelaufen' }, { expired: true }), { code: 'media_expired', message: 'Status abgelaufen' });
 });
