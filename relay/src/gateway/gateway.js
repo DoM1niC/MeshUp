@@ -350,6 +350,7 @@ class Gateway {
       // Das Handy hat ein nachgefordertes Medium doch noch geschickt: alle eigenen Geräte laden es (wie nach media_request).
       onRecovered: (fileId) => this.mediaBack(fileId),
       phonePollMs: o.mediaPhonePollMs,
+      phoneReupload: !!o.mediaPhoneReupload,
     });
     /** Fortschritt des Verlaufs (NetSync): Chats mit Verlauf seit Beginn, fertige, Nachrichten, beteiligte Bridges. */
     this.sync = { chats: new Set(), done: new Set(), bridges: new Set(), messages: 0, lastAt: 0, sentAt: 0, active: false, timer: null };
@@ -1734,7 +1735,8 @@ class Gateway {
       reply(true, { fileId, state });
       if (state === 'ok') this.mediaBack(fileId, device);
     } catch (err) {
-      reply(false, { fileId }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+      const error = { code: err.code || 'internal', message: err.message, retryable: !!err.retryable };
+      reply(false, { fileId }, this.media.shownError(error, this.media.entry(fileId)));
     }
   }
 

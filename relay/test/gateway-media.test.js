@@ -21,7 +21,7 @@ const { KeyPair } = require('../src/noise');
 const { Relay } = require('../src/relay');
 const { Gateway } = require('../src/gateway/gateway');
 const payload = require('../src/mesh/payload');
-const { MediaStore, Bits, chunkSizeFor, sealChunk, openChunk } = require('../src/gateway/media');
+const { MediaStore, Bits, chunkSizeFor, sealChunk, openChunk, PHONE_ONLY_CODE, PHONE_ONLY_TEXT } = require('../src/gateway/media');
 const { FakeBridge, SERVER } = require('./fake-bridge');
 const { SimDevice, signedList, APP_FEATURES, NETWORKS } = require('./sim-device');
 const { SimFiles } = require('./sim-files');
@@ -147,7 +147,8 @@ test('Netz → Geräte: Bild und Sprachnachricht inline, großes Video als Angeb
 });
 
 test('Abgelaufenes Medium: Hinweis an das fragende Gerät, beim Handy nachfordern, danach ladbar', async (t) => {
-  const ctx = await setup(t);
+  // Wie vor dem Herbst 2026, als das Handy alte WhatsApp-Medien noch mit dem alten Schlüssel neu hochlud.
+  const ctx = await setup(t, { mediaPhoneReupload: true });
   const doc = crypto.randomBytes(900 * 1024);
   const uri = ctx.bridge.addMedia(doc, 'application/pdf', { expired: true });
   const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'application/pdf', name: 'Rechnung.pdf', size: doc.length });
@@ -171,7 +172,7 @@ test('Abgelaufenes Medium: Hinweis an das fragende Gerät, beim Handy nachforder
 });
 
 test('Nachfordern, das Handy antwortet erst später: Gateway wartet weiter, ohne Fehler, und meldet das Medium dann allen', async (t) => {
-  const ctx = await setup(t, { mediaPhonePollMs: [150, 300] });
+  const ctx = await setup(t, { mediaPhonePollMs: [150, 300], mediaPhoneReupload: true });
   const photo = jpeg(700 * 1024);
   const uri = ctx.bridge.addMedia(photo, 'image/jpeg', { expired: true, phone: 'late' });
   const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: photo.length });
@@ -211,7 +212,7 @@ test('Nachfordern, das Handy antwortet erst später: Gateway wartet weiter, ohne
 });
 
 test('Nachfordern, das Handy hat es auch nicht mehr: klarer Fehler, kein Warten', async (t) => {
-  const ctx = await setup(t, { mediaPhonePollMs: [150] });
+  const ctx = await setup(t, { mediaPhonePollMs: [150], mediaPhoneReupload: true });
   const doc = crypto.randomBytes(700 * 1024);
   const uri = ctx.bridge.addMedia(doc, 'application/pdf', { expired: true, phone: 'gone' });
   const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'application/pdf', name: 'a.pdf', size: doc.length });
@@ -226,6 +227,30 @@ test('Nachfordern, das Handy hat es auch nicht mehr: klarer Fehler, kein Warten'
   assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
 });
 
+test('Altes WhatsApp-Medium: „nur noch auf dem Handy“ statt „Beim Handy nachfordern“ – auch wenn das Handy neu verschlüsselt', async (t) => {
+  const ctx = await setup(t);
+  const photo = jpeg(700 * 1024);
+  const uri = ctx.bridge.addMedia(photo, 'image/jpeg', { expired: true, phone: 'rekeyed' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: photo.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  ctx.filesA.download(offer, 30000).catch(() => {});
+  // Die App zeigt den Knopf nur bei media_expired: Hier kommt ein eigener Code mit Text (ältere Apps: „Nicht geladen: …“).
+  const problem = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis');
+  assert.equal(problem.payload.ok, false);
+  assert.equal(problem.payload.error.code, PHONE_ONLY_CODE);
+  assert.equal(problem.payload.error.message, PHONE_ONLY_TEXT);
+  assert.equal(problem.payload.error.retryable, false);
+  // Fordert ein Gerät trotzdem nach (ältere App), kommt nach dem Neu-Upload dasselbe statt der englischen mautrix-Meldung.
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'rk1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'rk1', 5000, 'Antwort auf media_request');
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.error.code, PHONE_ONLY_CODE);
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+  // Abgelaufene Status (eigene Frist des Gateways) bleiben media_expired.
+  assert.deepEqual(ctx.gw.media.shownError({ code: 'media_expired', message: 'Status abgelaufen' }, { expired: true }), { code: 'media_expired', message: 'Status abgelaufen' });
+});
+
 test('Warten auf das Handy übersteht einen Neustart und endet nach der Frist mit „nicht mehr auf dem Server“', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-gwm-phone-${process.pid}-`));
   try {
@@ -236,7 +261,7 @@ test('Warten auf das Handy übersteht einen Neustart und endet nach der Frist mi
       throw Object.assign(new Error('Phone did not respond in time'), { code: 'network_error', retryable: true });
     } };
     const problems = [];
-    const make = () => new MediaStore({ dir, bridge: () => link, now: () => now, sendFrame: () => true, onProblem: (d, f, err) => problems.push([d, f, err.code]), phonePollMs: [1000] });
+    const make = () => new MediaStore({ dir, bridge: () => link, now: () => now, sendFrame: () => true, onProblem: (d, f, err) => problems.push([d, f, err.code]), phonePollMs: [1000], phoneReupload: true });
     let store = make();
     const meta = { fileId: 'cd'.repeat(16), key: 'ef'.repeat(32), name: 'x.jpg', mime: 'image/jpeg', size: 1000, chunkSize: 262144, chunkCount: 1, uri: 'mxc://x/y', bridge: null };
     store.index.data.files[meta.fileId] = { ...meta, state: 'idle', createdAt: now };

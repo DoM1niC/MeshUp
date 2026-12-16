@@ -608,7 +608,10 @@ Further flags are in the header of `src/gateway/main.js` (also as `MESHUP_GATEWA
   once the app is open there; the bridge waits just 30 s), the answer is `state: "waiting"`: the gateway keeps waiting
   for up to 24 h, asks again at intervals (1, 2, 5, then every 15 min, every minute while the chat is open), and tells
   all of the owner's devices (`NetResult("file:<id>")` ok) as soon as the medium is there; after that `media_expired`
-  again. Offers nobody fetched for 30 days move from the index into an
+  again. Since autumn 2026 the WhatsApp phone encrypts re-uploaded old media with a new key no linked device learns – they
+  no longer match the message. So instead of `media_expired` (for which the app shows "request from phone") devices get
+  `media_phone_only` with the (German) text "nur noch in WhatsApp auf dem Handy …"; `mediaPhoneReupload` restores the
+  request path. Offers nobody fetched for 30 days move from the index into an
   archive (`media/archive.jsonl`) and come back as soon as a device asks after all; for offers from before that (until
   December 2026 they were lost and old pictures stayed at 0 %), `NetCommand media_restore` restores the offer – the
   device names file ID, key, and message, the bridge the address (`media_locate`, Bridge-Link 1.31, WhatsApp so far).

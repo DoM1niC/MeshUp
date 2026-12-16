@@ -106,6 +106,18 @@ const PHONE_QUERY_POLL_MS = 60 * 1000;
 /** Höchstens so viele Nachfragen gleichzeitig – jede hält die Bridge bis zu 30 s. */
 const PHONE_POLLS = 2;
 
+/**
+ * Alte WhatsApp-Medien (Kopie auf dem Server weg): Das Handy lädt sie auf Nachfrage zwar neu hoch, verschlüsselt sie dabei
+ * aber seit Herbst 2026 mit einem neuen Schlüssel, den kein verknüpftes Gerät erfährt – die Datei passt nicht mehr zur
+ * Nachricht (mautrix: „Media on WhatsApp servers doesn't match the message“; whatsapp-rust #2133, zapo #286, am 2026-12-16
+ * mit den Bildern des Nutzers nachgeprüft). „Beim Handy nachfordern“ führt so nie zum Ziel. Die Geräte erfahren deshalb
+ * statt media_expired (dafür zeigt die App den Knopf) PHONE_ONLY_CODE mit PHONE_ONLY_TEXT (ältere Apps zeigen „Nicht
+ * geladen: …“ ohne Knopf). Ändert WhatsApp das wieder: Option phoneReupload (Gateway: mediaPhoneReupload).
+ */
+const PHONE_ONLY_CODE = 'media_phone_only';
+const PHONE_ONLY_TEXT = 'nur noch in WhatsApp auf dem Handy – WhatsApp gibt alte Medien nicht mehr an verknüpfte Geräte heraus';
+const REKEYED = /doesn't match the message/;
+
 /** Blockgröße wie FileTransfers.chunkSizeFor: 256 KiB, bei sehr großen Dateien mehr – höchstens 4096 Blöcke. */
 function chunkSizeFor(size) {
   const minForCount = Math.ceil(size / 4096);
@@ -229,7 +241,7 @@ class MediaStore {
    *          onProblem?: (device: string, fileId: string, error: object|null) => void, connected?: (device: string) => boolean}} o
    *   connected: Ist das Gerät gerade verbunden? (Hochladen: Stille zählt nur dann als „hängt“.)
    */
-  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, onRecovered = () => {}, connected = () => true, phonePollMs = PHONE_POLL_MS }) {
+  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, onRecovered = () => {}, connected = () => true, phonePollMs = PHONE_POLL_MS, phoneReupload = false }) {
     this.dir = dir;
     this.blobs = path.join(dir, 'blobs');
     ensureDir(this.blobs);
@@ -243,6 +255,7 @@ class MediaStore {
     this.onRecovered = onRecovered;
     this.connected = connected;
     this.phonePollMs = phonePollMs;
+    this.phoneReupload = phoneReupload;
     this.index = new JsonFile(path.join(dir, 'media.json'), {}, { delayMs: 1000 });
     this.index.data.files ??= {};
     this.index.data.avatars ??= {};
@@ -772,7 +785,17 @@ class MediaStore {
     if (this.now() - last < PROBLEM_REPEAT_MS) return;
     this.problemSent.set(k, this.now());
     if (this.problemSent.size > 5000) this.problemSent.clear();
-    this.onProblem(device, e.fileId, e.error);
+    this.onProblem(device, e.fileId, this.shownError(e.error, e));
+  }
+
+  /**
+   * Fehler, wie ihn die Geräte erfahren: „nicht mehr auf dem Server“ bzw. vom Handy neu verschlüsselt → PHONE_ONLY_CODE
+   * (siehe PHONE_ONLY_TEXT), solange phoneReupload aus ist. Abgelaufene Status (eigene Frist des Gateways) bleiben, wie sie sind.
+   */
+  shownError(error, e = null) {
+    if (!error || this.phoneReupload || e?.expired) return error;
+    const gone = error.code === 'media_expired' || (error.code === 'no_such_event' && REKEYED.test(error.message || ''));
+    return gone ? { code: PHONE_ONLY_CODE, message: PHONE_ONLY_TEXT, retryable: false } : error;
   }
 
   /**
@@ -1419,4 +1442,4 @@ class MediaStore {
   }
 }
 
-module.exports = { MediaStore, MediaError, Bits, chunkSizeFor, nonce, sealChunk, openChunk, offerOf, INLINE_MAX, THUMB_MAX, AVATAR_MAX, MAX_FILE };
+module.exports = { MediaStore, MediaError, PHONE_ONLY_CODE, PHONE_ONLY_TEXT, Bits, chunkSizeFor, nonce, sealChunk, openChunk, offerOf, INLINE_MAX, THUMB_MAX, AVATAR_MAX, MAX_FILE };

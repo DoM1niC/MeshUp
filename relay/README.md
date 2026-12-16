@@ -602,7 +602,11 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   (`media.get` mit `request`). Antwortet das Handy nicht gleich (WhatsApp: oft erst, wenn die App dort offen ist; die
   Bridge wartet nur 30 s), lautet die Antwort `state: "waiting"`: Das Gateway wartet bis zu 24 h weiter, fragt in
   Abständen nach (1, 2, 5, dann alle 15 min, bei offenem Chat jede Minute) und meldet das Medium allen eigenen Geräten
-  (`NetResult("file:<id>")` ok), sobald es da ist; danach wieder `media_expired`. Angebote, die 30 Tage niemand abgerufen hat, wandern aus dem Index in eine Ablage
+  (`NetResult("file:<id>")` ok), sobald es da ist; danach wieder `media_expired`. Seit Herbst 2026 verschlüsselt das
+  WhatsApp-Handy neu hochgeladene alte Medien mit einem neuen Schlüssel, den kein verknüpftes Gerät erfährt – sie passen
+  nicht mehr zur Nachricht. Die Geräte erfahren deshalb statt `media_expired` (dafür zeigt die App „Beim Handy
+  nachfordern“) `media_phone_only` mit dem Text „nur noch in WhatsApp auf dem Handy …“; mit `mediaPhoneReupload` gilt
+  wieder das Nachfordern. Angebote, die 30 Tage niemand abgerufen hat, wandern aus dem Index in eine Ablage
   (`media/archive.jsonl`) und kommen von dort zurück, sobald ein Gerät doch noch fragt; für Angebote aus der Zeit davor
   (bis Dezember 2026 gingen sie verloren, alte Bilder blieben bei 0 %) stellt `NetCommand media_restore` das Angebot
   wieder her – das Gerät nennt Datei-ID, Schlüssel und Nachricht, die Bridge die Adresse (`media_locate`, Bridge-Link

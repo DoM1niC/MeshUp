@@ -87,7 +87,8 @@ class FakeBridge extends EventEmitter {
    * Ein Medium, das die Bridge per media.get liefert (expired: nur mit request: true; delayMs: erst so spät; noSize: ohne
    * size im ersten Block). phone (nur mit expired): „late“ = das Handy antwortet erst, wenn der Test phoneAnswers(uri)
    * aufruft – bis dahin wie mautrix-whatsapp „Phone did not respond in time“ (network_error, wiederholbar); „gone“ = das
-   * Handy hat es auch nicht mehr (no_such_event). Liefert die URI.
+   * Handy hat es auch nicht mehr (no_such_event); „rekeyed“ = das Handy lädt es neu hoch, aber neu verschlüsselt (wie
+   * mautrix-whatsapp seit Herbst 2026: no_such_event „… doesn't match the message“). Liefert die URI.
    */
   addMedia(bytes, mime, { expired = false, uri = null, delayMs = 0, noSize = false, phone = null } = {}) {
     const u = uri || `mxc://${SERVER}/d${crypto.randomBytes(9).toString('base64url')}`;
@@ -311,6 +312,7 @@ class FakeBridge extends EventEmitter {
         if (m.expired && !b.request) return result(undefined, { code: 'media_expired', message: 'Media is no longer available' });
         if (m.expired && m.phone === 'late') return result(undefined, { code: 'network_error', message: 'Phone did not respond in time', retryable: true });
         if (m.expired && m.phone === 'gone') return result(undefined, { code: 'no_such_event', message: 'This media was not found on your phone.' });
+        if (m.expired && m.phone === 'rekeyed') return result(undefined, { code: 'no_such_event', message: "M_NOT_FOUND: Media on WhatsApp servers doesn't match the message" });
         if (m.expired && b.request) m.expired = false; // „vom Handy nachgefordert“
         if (!m.delayMs) return this.streamMedia(socket, msg, m, b, result);
         this.activeGets++;
