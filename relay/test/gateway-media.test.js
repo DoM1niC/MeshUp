@@ -170,6 +170,96 @@ test('Abgelaufenes Medium: Hinweis an das fragende Gerät, beim Handy nachforder
   assert.equal(bad.payload.error.code, 'no_such_event');
 });
 
+test('Nachfordern, das Handy antwortet erst später: Gateway wartet weiter, ohne Fehler, und meldet das Medium dann allen', async (t) => {
+  const ctx = await setup(t, { mediaPhonePollMs: [150, 300] });
+  const photo = jpeg(700 * 1024);
+  const uri = ctx.bridge.addMedia(photo, 'image/jpeg', { expired: true, phone: 'late' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: photo.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  const download = ctx.filesA.download(offer, 30000);
+  download.catch(() => {});
+  const problem = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis „abgelaufen“');
+  assert.equal(problem.payload.error.code, 'media_expired');
+  const seen = ctx.a.inbox.length;
+  const plain = () => ctx.bridge.mediaGets.filter((g) => g.uri === uri && !g.request).length;
+  const plainBefore = plain();
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'mw1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'mw1', 5000, 'Antwort auf media_request');
+  // Früher: network_error („Bridge gerade nicht erreichbar“) – jetzt angenommen, das Gateway wartet.
+  assert.equal(res.payload.ok, true);
+  assert.equal(JSON.parse(res.payload.data).state, 'waiting');
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 1);
+  // Das Gateway fragt in Abständen nach (immer mit request), ohne den Geräten einen Fehler zu melden.
+  // (Das Gateway sieht alle 5 s nach – hier schneller von Hand.)
+  const poll = setInterval(() => ctx.gw.media.pollPhone(), 50);
+  t.after(() => clearInterval(poll));
+  await until(() => ctx.bridge.mediaGets.filter((g) => g.uri === uri && g.request).length >= 3, 5000, 'Nachfragen');
+  ctx.gw.media.onQuery(ctx.a.key, Buffer.concat([Buffer.from([0, 1]), Buffer.from(offer.fileId)]));
+  await wait(100);
+  assert.equal(plain(), plainBefore, 'ohne Nachfordern geholt');
+  const errors = ctx.a.inbox.slice(seen).filter((i) => i.payload.$type === 'net-result' && i.payload.id === `file:${id}` && !i.payload.ok);
+  assert.deepEqual(errors, []);
+  // Das Handy antwortet: Das Gateway holt das Medium, meldet „wieder da“ an beide Geräte, das Laden läuft durch.
+  ctx.bridge.phoneAnswers(uri);
+  const back = await ctx.d1.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}` && p.ok, 5000, '„wieder da“ an D1');
+  assert.equal(JSON.parse(back.payload.data).state, 'ok');
+  await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}` && p.ok, 5000, '„wieder da“ an A');
+  assert.ok((await download).equals(photo));
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+  assert.ok(ctx.logs.some((l) => /Antwort vom Handy, geholt/.test(l)));
+});
+
+test('Nachfordern, das Handy hat es auch nicht mehr: klarer Fehler, kein Warten', async (t) => {
+  const ctx = await setup(t, { mediaPhonePollMs: [150] });
+  const doc = crypto.randomBytes(700 * 1024);
+  const uri = ctx.bridge.addMedia(doc, 'application/pdf', { expired: true, phone: 'gone' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'application/pdf', name: 'a.pdf', size: doc.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  ctx.filesA.download(offer, 30000).catch(() => {});
+  await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis „abgelaufen“');
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'mg1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'mg1', 5000, 'Antwort auf media_request');
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.error.code, 'no_such_event');
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+});
+
+test('Warten auf das Handy übersteht einen Neustart und endet nach der Frist mit „nicht mehr auf dem Server“', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-gwm-phone-${process.pid}-`));
+  try {
+    let now = 1_000_000;
+    const gets = [];
+    const link = { connected: true, title: 'Bridge', request: async (type, body) => {
+      gets.push(body);
+      throw Object.assign(new Error('Phone did not respond in time'), { code: 'network_error', retryable: true });
+    } };
+    const problems = [];
+    const make = () => new MediaStore({ dir, bridge: () => link, now: () => now, sendFrame: () => true, onProblem: (d, f, err) => problems.push([d, f, err.code]), phonePollMs: [1000] });
+    let store = make();
+    const meta = { fileId: 'cd'.repeat(16), key: 'ef'.repeat(32), name: 'x.jpg', mime: 'image/jpeg', size: 1000, chunkSize: 262144, chunkCount: 1, uri: 'mxc://x/y', bridge: null };
+    store.index.data.files[meta.fileId] = { ...meta, state: 'idle', createdAt: now };
+    const e = store.entry(meta.fileId);
+    store.awaitPhone(e);
+    store.flush();
+    // Neustart: Die Datei wartet weiter.
+    store = make();
+    assert.equal(store.stats().waitingForPhone, 1);
+    assert.equal(store.entry(meta.fileId).state, 'phone');
+    // Frist um: aufgeben, Fragende erfahren „nicht mehr auf dem Server“ (dann wieder „Beim Handy nachfordern“).
+    store.interested.set(meta.fileId, new Set(['dev']));
+    now += 25 * 3600 * 1000;
+    store.pollPhone();
+    assert.equal(store.stats().waitingForPhone, 0);
+    assert.equal(store.entry(meta.fileId).state, 'expired');
+    assert.deepEqual(problems, [['dev', meta.fileId, 'media_expired']]);
+    assert.equal(gets.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Geräte → Netz: Foto und Sprachnachricht inline, Video als Angebot vom Gerät, Echo mit derselben Datei', async (t) => {
   const ctx = await setup(t);
   // Foto (JPEG aus dem Sendedialog) mit Bildunterschrift und Antwort.

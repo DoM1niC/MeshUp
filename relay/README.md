@@ -599,7 +599,10 @@ Weitere Schalter im Kopf von `src/gateway/main.js` (auch als `MESHUP_GATEWAY_<NA
   Medium von der Bridge, verschlüsselt es blockweise wie `FileTransfers` in seinen Speicher und bedient
   `FILE_HAVE/REQUEST/CHUNK` – für alle eigenen Geräte nur einmal. Hat das Netz es nicht mehr, erfährt das fragende
   Gerät es als `NetResult("file:<id>")` (`media_expired`); `NetCommand media_request` fordert es beim Handy nach
-  (`media.get` mit `request`). Angebote, die 30 Tage niemand abgerufen hat, wandern aus dem Index in eine Ablage
+  (`media.get` mit `request`). Antwortet das Handy nicht gleich (WhatsApp: oft erst, wenn die App dort offen ist; die
+  Bridge wartet nur 30 s), lautet die Antwort `state: "waiting"`: Das Gateway wartet bis zu 24 h weiter, fragt in
+  Abständen nach (1, 2, 5, dann alle 15 min, bei offenem Chat jede Minute) und meldet das Medium allen eigenen Geräten
+  (`NetResult("file:<id>")` ok), sobald es da ist; danach wieder `media_expired`. Angebote, die 30 Tage niemand abgerufen hat, wandern aus dem Index in eine Ablage
   (`media/archive.jsonl`) und kommen von dort zurück, sobald ein Gerät doch noch fragt; für Angebote aus der Zeit davor
   (bis Dezember 2026 gingen sie verloren, alte Bilder blieben bei 0 %) stellt `NetCommand media_restore` das Angebot
   wieder her – das Gerät nennt Datei-ID, Schlüssel und Nachricht, die Bridge die Adresse (`media_locate`, Bridge-Link

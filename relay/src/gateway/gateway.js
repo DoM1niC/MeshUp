@@ -347,6 +347,9 @@ class Gateway {
       connected: (device) => !!this.peers?.hasSession(device),
       onProblem: (device, fileId, error) =>
         this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: false, error: translate.netError(error) }, forCompat: null, only: [device], ttl: SHORT_TTL_MS, kind: 'net' }),
+      // Das Handy hat ein nachgefordertes Medium doch noch geschickt: alle eigenen Geräte laden es (wie nach media_request).
+      onRecovered: (fileId) => this.mediaBack(fileId),
+      phonePollMs: o.mediaPhonePollMs,
     });
     /** Fortschritt des Verlaufs (NetSync): Chats mit Verlauf seit Beginn, fertige, Nachrichten, beteiligte Bridges. */
     this.sync = { chats: new Set(), done: new Set(), bridges: new Set(), messages: 0, lastAt: 0, sentAt: 0, active: false, timer: null };
@@ -1725,14 +1728,20 @@ class Gateway {
     const problem = conn?.check('media.request');
     if (problem) return reply(false, { fileId }, problem);
     try {
-      await this.media.request(fileId);
-      reply(true, { fileId, state: 'ok' });
-      // Alle Geräte, die schon danach gefragt hatten, erfahren es: „wieder da“.
-      for (const d of this.owner.devices()) {
-        if (d !== device) this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: true, data: JSON.stringify({ state: 'ok' }) }, forCompat: null, only: [d], ttl: SHORT_TTL_MS, kind: 'net' });
-      }
+      // „waiting“: Das Handy hat noch nicht geantwortet, das Gateway wartet weiter (media.js, PHONE_WAIT_MS) und meldet das
+      // Medium dann allen Geräten (mediaBack). Ältere Apps lesen nur ok – sie laden weiter und zeigen „wartet“.
+      const state = await this.media.request(fileId);
+      reply(true, { fileId, state });
+      if (state === 'ok') this.mediaBack(fileId, device);
     } catch (err) {
       reply(false, { fileId }, { code: err.code || 'internal', message: err.message, retryable: !!err.retryable });
+    }
+  }
+
+  /** Medium wieder da: alle eigenen Geräte (außer except) erfahren es – „file:<id>“ ok, sie laden es dann. */
+  mediaBack(fileId, except = null) {
+    for (const d of this.owner.devices()) {
+      if (d !== except) this.deliver({ forNet: { $type: 'net-result', id: `file:${fileId}`, ok: true, data: JSON.stringify({ state: 'ok' }) }, forCompat: null, only: [d], ttl: SHORT_TTL_MS, kind: 'net' });
     }
   }
 

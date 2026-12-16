@@ -92,6 +92,20 @@ const FETCH_TOTAL_MS = 60 * 60 * 1000;
 /** Meldung an Fragende nach dem Ablauf eines Status. */
 const EXPIRED_TEXT = 'Status abgelaufen';
 
+/**
+ * „Beim Handy nachfordern“ (media_request): Bei WhatsApp lädt das Handy ein altes Medium neu hoch – aber oft erst, wenn
+ * WhatsApp dort offen ist. Die Bridge wartet darauf nur 30 s („Phone did not respond in time“); früher gab das Gateway dann
+ * auf, die App zeigte „Bridge gerade nicht erreichbar“, und das nächste Nachfordern wartete wieder nur 30 s. Jetzt wartet
+ * das Gateway so lange weiter und fragt in Abständen nach (PHONE_POLL_MS, danach immer der letzte). Antwortet das Handy,
+ * holt es das Medium und meldet es allen eigenen Geräten (onRecovered) – auch wenn niemand mehr im Chat ist.
+ */
+const PHONE_WAIT_MS = 24 * 3600 * 1000;
+const PHONE_POLL_MS = [60 * 1000, 2 * 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+/** Fragt ein Gerät nach so einer Datei (Chat offen), sieht das Gateway frühestens so lange nach der letzten Nachfrage nach. */
+const PHONE_QUERY_POLL_MS = 60 * 1000;
+/** Höchstens so viele Nachfragen gleichzeitig – jede hält die Bridge bis zu 30 s. */
+const PHONE_POLLS = 2;
+
 /** Blockgröße wie FileTransfers.chunkSizeFor: 256 KiB, bei sehr großen Dateien mehr – höchstens 4096 Blöcke. */
 function chunkSizeFor(size) {
   const minForCount = Math.ceil(size / 4096);
@@ -215,7 +229,7 @@ class MediaStore {
    *          onProblem?: (device: string, fileId: string, error: object|null) => void, connected?: (device: string) => boolean}} o
    *   connected: Ist das Gerät gerade verbunden? (Hochladen: Stille zählt nur dann als „hängt“.)
    */
-  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, connected = () => true }) {
+  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, onRecovered = () => {}, connected = () => true, phonePollMs = PHONE_POLL_MS }) {
     this.dir = dir;
     this.blobs = path.join(dir, 'blobs');
     ensureDir(this.blobs);
@@ -226,7 +240,9 @@ class MediaStore {
     this.log = log;
     this.sendFrame = sendFrame;
     this.onProblem = onProblem;
+    this.onRecovered = onRecovered;
     this.connected = connected;
+    this.phonePollMs = phonePollMs;
     this.index = new JsonFile(path.join(dir, 'media.json'), {}, { delayMs: 1000 });
     this.index.data.files ??= {};
     this.index.data.avatars ??= {};
@@ -248,8 +264,13 @@ class MediaStore {
     this.archivePath = path.join(dir, 'archive.jsonl');
     this.archived = new Map();
     this.loadArchive();
-    // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
-    for (const e of Object.values(this.index.data.files)) if (e.state === 'fetching') e.state = 'idle';
+    /** Nachgeforderte Dateien, bei denen das Gateway noch auf das Handy wartet (e.phoneWait, siehe PHONE_WAIT_MS). */
+    this.phoneWaiting = new Set();
+    for (const e of Object.values(this.index.data.files)) {
+      // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
+      if (e.state === 'fetching') e.state = e.phoneWait ? 'phone' : 'idle';
+      if (e.phoneWait) this.phoneWaiting.add(e.fileId);
+    }
     // Klartext entschlüsselter Uploads (frühere Versionen legten ihn hier ab, bis zu 24 h): weg damit.
     fs.rmSync(path.join(dir, 'plain'), { recursive: true, force: true });
   }
@@ -709,11 +730,15 @@ class MediaStore {
     e.have = bits.toString();
     if (!failure && !this.isComplete(e)) failure = new MediaError('internal', `unvollständig (${bits.cardinality()}/${e.chunkCount} Blöcke, ${offset} Byte)`);
     if (failure) {
-      e.state = failure.code === 'media_expired' ? 'expired' : 'failed';
+      // Nachgefordert, aber das Handy hat (noch) nicht geantwortet: kein Problem melden – request bzw. pollPhone warten weiter.
+      const phone = request && !!failure.retryable;
+      e.state = failure.code === 'media_expired' ? 'expired' : phone ? 'phone' : 'failed';
       e.error = { code: failure.code, message: failure.message, retryable: !!failure.retryable };
       this.save();
-      this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): ${failure.message}`);
-      this.reportProblem(e);
+      if (!phone) {
+        this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): ${failure.message}`);
+        this.reportProblem(e);
+      }
       throw failure;
     }
     e.state = 'ok';
@@ -750,18 +775,113 @@ class MediaStore {
     this.onProblem(device, e.fileId, e.error);
   }
 
-  /** Beim Handy nachfordern (NetCommand media_request): erneut holen mit request: true. */
+  /**
+   * Beim Handy nachfordern (NetCommand media_request): erneut holen mit request: true. Liefert „ok“ (geholt) oder „waiting“:
+   * Das Handy hat noch nicht geantwortet, das Gateway wartet weiter (PHONE_WAIT_MS) und meldet das Medium, sobald es da ist.
+   * Wirft bei endgültigen Fehlern (unbekannt, auch auf dem Handy nicht mehr da …).
+   */
   async request(fileId) {
     const e = this.entry(fileId);
     if (!e) throw new MediaError('no_such_event', 'Datei unbekannt');
     if (this.expiredNow(e)) this.expire(e);
     if (e.expired) throw new MediaError('media_expired', EXPIRED_TEXT);
-    if (this.isComplete(e)) return e;
+    if (this.isComplete(e)) return 'ok';
     await this.running(e);
+    if (this.isComplete(e)) return 'ok';
     e.state = 'idle';
     e.error = null;
     for (const k of this.problemSent.keys()) if (k.endsWith(`/${fileId}`)) this.problemSent.delete(k);
-    return this.fetch(e, { request: true });
+    try {
+      await this.fetch(e, { request: true });
+    } catch (err) {
+      const failure = asMediaError(err);
+      if (!failure.retryable) {
+        this.endPhoneWait(e);
+        throw failure;
+      }
+      // Neues Nachfordern: die Wartezeit beginnt von vorn.
+      this.endPhoneWait(e);
+      this.awaitPhone(e);
+      this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): beim Handy nachgefordert, noch keine Antwort (${failure.message}) – Gateway wartet bis zu ${Math.round(PHONE_WAIT_MS / 3600000)} h`);
+      return 'waiting';
+    }
+    this.endPhoneWait(e);
+    return 'ok';
+  }
+
+  /** Wartet das Gateway bei e auf das Handy (nachgefordert, noch keine Antwort)? */
+  waitingForPhone(e) {
+    return !!e.phoneWait && !this.isComplete(e);
+  }
+
+  /** Das Handy hat (noch) nicht geantwortet: weiter warten, nächste Nachfrage nach PHONE_POLL_MS. */
+  awaitPhone(e) {
+    const now = this.now();
+    e.phoneWait ??= { since: now, until: now + PHONE_WAIT_MS, tries: 0, polled: now };
+    const w = e.phoneWait;
+    w.next = now + this.phonePollMs[Math.min(w.tries, this.phonePollMs.length - 1)];
+    w.tries++;
+    e.state = 'phone';
+    // Gilt als benutzt: sweep legt die Datei sonst womöglich mitten im Warten in die Ablage (alt, ohne Blob).
+    e.lastUsed = now;
+    this.phoneWaiting.add(e.fileId);
+    this.save();
+  }
+
+  endPhoneWait(e) {
+    if (!e.phoneWait) return;
+    delete e.phoneWait;
+    this.phoneWaiting.delete(e.fileId);
+    this.save();
+  }
+
+  /**
+   * Nachgeforderte Dateien (tick): fällige Nachfragen bei der Bridge stellen (höchstens PHONE_POLLS gleichzeitig), nach
+   * PHONE_WAIT_MS aufgeben – dann gilt die Datei wieder als „nicht mehr auf dem Server“, und „Beim Handy nachfordern“ fragt
+   * von vorn.
+   */
+  pollPhone() {
+    if (!this.phoneWaiting.size) return;
+    const now = this.now();
+    let running = 0;
+    for (const id of this.phoneWaiting) if (this.fetching.has(id)) running++;
+    for (const id of [...this.phoneWaiting]) {
+      const e = this.index.data.files[id];
+      if (!e?.phoneWait || this.isComplete(e) || e.expired) {
+        if (e) this.endPhoneWait(e);
+        else this.phoneWaiting.delete(id);
+        continue;
+      }
+      if (this.fetching.has(id)) continue;
+      const w = e.phoneWait;
+      if (now >= w.until) {
+        this.endPhoneWait(e);
+        e.state = 'expired';
+        e.error = { code: 'media_expired', message: 'Das Handy hat nicht geantwortet', retryable: false };
+        this.save();
+        this.log(`Medium ${id.slice(0, 8)}: Handy hat in ${Math.round(PHONE_WAIT_MS / 3600000)} h nicht geantwortet – aufgegeben`);
+        this.reportProblem(e);
+        continue;
+      }
+      if (now < w.next || running >= PHONE_POLLS) continue;
+      if (!this.bridge(e.bridge, e.uri)?.connected) continue;
+      running++;
+      w.polled = now;
+      this.fetch(e, { request: true }).then(
+        () => {
+          this.endPhoneWait(e);
+          this.log(`Medium ${id.slice(0, 8)}: Antwort vom Handy, geholt (${w.tries} Nachfragen)`);
+          this.onRecovered(id);
+        },
+        (err) => {
+          if (!e.phoneWait) return;
+          const failure = asMediaError(err);
+          if (failure.retryable) return this.awaitPhone(e);
+          // Endgültig (etwa auch auf dem Handy nicht mehr da): doFetch hat es den Fragenden schon gemeldet.
+          this.endPhoneWait(e);
+        },
+      );
+    }
   }
 
   async running(e) {
@@ -812,6 +932,13 @@ class MediaStore {
       let set = this.interested.get(id);
       if (!set) this.interested.set(id, (set = new Set()));
       set.add(device);
+      if (this.waitingForPhone(e)) {
+        // Nachgefordert, das Handy hat noch nicht geantwortet: ohne Nachfordern zu holen ergäbe nur „nicht mehr auf dem
+        // Server“. Ist der Chat offen, aber bald wieder nachsehen.
+        const w = e.phoneWait;
+        if (this.now() - (w.polled || 0) >= PHONE_QUERY_POLL_MS) w.next = Math.min(w.next || 0, this.now());
+        continue;
+      }
       if (e.state === 'expired' || (e.state === 'failed' && e.error && !e.error.retryable)) {
         this.problemTo(device, e);
         continue;
@@ -1070,6 +1197,7 @@ class MediaStore {
    */
   tick() {
     const now = this.now();
+    this.pollPhone();
     for (const [fileId, up] of [...this.uploads]) {
       if (up.finished) continue;
       if (up.deadline && now > up.deadline) {
@@ -1279,6 +1407,7 @@ class MediaStore {
       bytes: this.usedBytes(),
       maxBytes: this.maxBytes,
       fetching: this.fetching.size,
+      waitingForPhone: this.phoneWaiting.size,
       uploads: this.uploads.size,
       avatars: Object.keys(this.index.data.avatars).length,
       archived: this.archived.size,

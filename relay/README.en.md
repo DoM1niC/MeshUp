@@ -604,7 +604,11 @@ Further flags are in the header of `src/gateway/main.js` (also as `MESHUP_GATEWA
   medium from the bridge, encrypt it block by block like `FileTransfers` into its store, and serve
   `FILE_HAVE/REQUEST/CHUNK` – only once for all of the owner's devices. If the network no longer has it, the
   requesting device learns that as `NetResult("file:<id>")` (`media_expired`); `NetCommand media_request` requests
-  it again from the phone (`media.get` with `request`). Offers nobody fetched for 30 days move from the index into an
+  it again from the phone (`media.get` with `request`). If the phone does not answer right away (WhatsApp: often only
+  once the app is open there; the bridge waits just 30 s), the answer is `state: "waiting"`: the gateway keeps waiting
+  for up to 24 h, asks again at intervals (1, 2, 5, then every 15 min, every minute while the chat is open), and tells
+  all of the owner's devices (`NetResult("file:<id>")` ok) as soon as the medium is there; after that `media_expired`
+  again. Offers nobody fetched for 30 days move from the index into an
   archive (`media/archive.jsonl`) and come back as soon as a device asks after all; for offers from before that (until
   December 2026 they were lost and old pictures stayed at 0 %), `NetCommand media_restore` restores the offer – the
   device names file ID, key, and message, the bridge the address (`media_locate`, Bridge-Link 1.31, WhatsApp so far).
