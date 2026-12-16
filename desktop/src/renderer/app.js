@@ -6,7 +6,7 @@
    MeshNotify, MeshMotion, pollEnded, pollStatus, schedulePollRender, locreqState, locreqUntil, scheduleLocreqRender, locreqConfirm,
    MeshEmoticons, chatRowMenuButton, onChatRowContextMenu, onChatRowMenuKey, MeshImageFile, callDuration, MeshNetCaps,
    videoNoteEl, sweepVideoNotes, MeshVideoNoteState, MeshMentions, attachMentionSuggest, setFieldMentions, fieldMentions, openMention, openSenderInfo, MeshAudioDevices,
-   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, clearCommunitySearch, communitySearchInput, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
+   MeshMediaLoad, MeshLocalCap, MeshSessionPush, MeshPartial, MeshTimelineSync, MeshDelivery, MeshCustomEmoji, MeshCommunities, newCommunityDialog, communityPageOpen, closeCommunityPage, clearCommunitySearch, communitySearchInput, onCommunitiesChanged, communityLockedBar, isSticker, stickerEl, stickerPreview, stickersChanged, stickerPackEl,
    MeshThreads, threadActionFor, threadParams, threadRootNow, threadHeadEl, updateThreadHead, threadSummaryRow, threadSepEl, threadReplyCount,
    leaveThread, closeThread, loadThread, loadMoreThread, openThread, onThreadMessagesEvent, onMainMessagesInThread, markThreadRead,
    scheduleThreadList, refreshThreadBadge, threadListNow, threadsSupported, storyRingOf, storyKeyOf, storyAvatar, refreshStoryRings, loadStories,
@@ -4195,6 +4195,41 @@ function reopenChat() {
 }
 
 /**
+ * Selbstheilung des offenen Verlaufs (timelinesync.js): Kennt die Chatliste eine neuere letzte Nachricht als der Verlauf und
+ * bringt kein „messages“ sie binnen MeshTimelineSync.GRACE_MS, beobachtet das Handy den Chat offenbar nicht mehr – dann ihn
+ * dort neu öffnen (wie nach dem Verbinden, nie als gelesen, solange niemand hinsieht). Höchstens einmal je letzte Nachricht:
+ * Fehlt sie danach immer noch, steht sie hier nicht (kein Grund, das Handy weiter zu fragen).
+ */
+const TS = { timer: null, done: null, openAt: 0 };
+
+function timelineBehind() {
+  // Erstes Laden, Thread davor, im Hintergrund am Handy geschlossen (reopenChat): Da fehlt nichts.
+  if (!S.open || S.thread || !S.app?.connected || S.loading === S.open || S.reopen === S.open) return null;
+  return MeshTimelineSync.behind(currentChat(), S.msgs);
+}
+
+function watchTimelineSync() {
+  if (TS.timer || !timelineBehind()) return;
+  const fire = () => {
+    TS.timer = null;
+    const lastId = timelineBehind();
+    if (!lastId) return;
+    // Eben erst (neu) geöffnet: Dessen Antwort bringt den Stand – danach noch einmal nachsehen.
+    const wait = TS.openAt + MeshTimelineSync.GRACE_MS - Date.now();
+    if (wait > 0) {
+      TS.timer = setTimeout(fire, wait);
+      return;
+    }
+    const key = `${S.open}\n${lastId}`;
+    if (TS.done === key) return;
+    TS.done = key;
+    console.warn('Verlauf hinkt der Chatliste hinterher – Chat am Handy neu geöffnet');
+    openChat(S.open, { reopen: true });
+  };
+  TS.timer = setTimeout(fire, MeshTimelineSync.GRACE_MS);
+}
+
+/**
  * Chat öffnen. Schon einmal offen gewesen: steht sofort da, bei der neuesten Nachricht, und wird mit der Antwort des
  * Handys nur noch auf den neuen Stand gebracht. Zum ersten Mal: Platzhalter, bis der Verlauf da ist.
  * reopen: derselbe Chat noch einmal vom Handy (reopenChat) – nicht vom Nutzer geöffnet, seine Benachrichtigung bleibt.
@@ -4202,6 +4237,7 @@ function reopenChat() {
 async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
+  TS.openAt = Date.now();
   if (S.reopen === id) S.reopen = null;
   if (!reopen) {
     closeFloating();
@@ -4920,6 +4956,8 @@ function onChats(all, lockedHint) {
   const unreadBefore = openBefore?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
+  // Neuere letzte Nachricht im offenen Chat: Kommt sie nicht bald auch im Verlauf an, den Chat am Handy neu öffnen.
+  watchTimelineSync();
   // Offene Netz-Info eines Einzelchats: Online-Status und – bei Steam – das Spiel folgen dem Stand wie in der App (sonst
   // stand dort „spielt …“ von gestern, bis man die Info neu öffnet).
   const openNow = currentChat();
