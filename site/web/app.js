@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+d347cb0e – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f0d76a57 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6225,7 +6225,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+d347cb0e" : "dev";
+  var VERSION = true ? "0.1.0+f0d76a57" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -18381,6 +18381,31 @@ function stickerPackEl(m) {
     return { msgs: [...older, ...incoming, ...pending], joined };
   }
   return Object.freeze({ chats, messages, latest });
+});
+
+
+// ---- src/renderer/timelinesync.js ----
+"use strict";
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MeshTimelineSync = api;
+})(globalThis, () => {
+  const GRACE_MS = 4e3;
+  const isPending = (m) => String(m?.id).startsWith("pending-");
+  function behind(chat, msgs) {
+    const lastId = chat?.lastId;
+    if (typeof lastId !== "string" || !lastId) return null;
+    if (typeof chat.lastThread === "string" && chat.lastThread) return null;
+    let newest = 0;
+    for (const m of msgs || []) {
+      if (!m || isPending(m)) continue;
+      if (m.id === lastId) return null;
+      newest = Math.max(newest, Number(m.time) || 0);
+    }
+    return (Number(chat.lastTime) || 0) > newest ? lastId : null;
+  }
+  return Object.freeze({ behind, GRACE_MS });
 });
 
 
@@ -33935,9 +33960,35 @@ function reopenChat() {
   }
   openChat(S.open, { reopen: true });
 }
+const TS = { timer: null, done: null, openAt: 0 };
+function timelineBehind() {
+  if (!S.open || S.thread || !S.app?.connected || S.loading === S.open || S.reopen === S.open) return null;
+  return MeshTimelineSync.behind(currentChat(), S.msgs);
+}
+function watchTimelineSync() {
+  if (TS.timer || !timelineBehind()) return;
+  const fire = () => {
+    TS.timer = null;
+    const lastId = timelineBehind();
+    if (!lastId) return;
+    const wait = TS.openAt + MeshTimelineSync.GRACE_MS - Date.now();
+    if (wait > 0) {
+      TS.timer = setTimeout(fire, wait);
+      return;
+    }
+    const key = `${S.open}
+${lastId}`;
+    if (TS.done === key) return;
+    TS.done = key;
+    console.warn("Verlauf hinkt der Chatliste hinterher – Chat am Handy neu geöffnet");
+    openChat(S.open, { reopen: true });
+  };
+  TS.timer = setTimeout(fire, MeshTimelineSync.GRACE_MS);
+}
 async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
+  TS.openAt = Date.now();
   if (S.reopen === id) S.reopen = null;
   if (!reopen) {
     closeFloating();
@@ -34524,6 +34575,7 @@ function onChats(all, lockedHint) {
   const unreadBefore = openBefore?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
+  watchTimelineSync();
   const openNow = currentChat();
   if (S.panel === "info" && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.writeSignature(openBefore) !== MeshCommunities.writeSignature(openNow))) {
