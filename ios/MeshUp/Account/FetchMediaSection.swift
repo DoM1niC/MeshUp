@@ -40,10 +40,12 @@ struct FetchMediaSection: View {
                 }
             }
         }
-        // Zählen und Verbindung prüfen: beim Öffnen, wenn eine Runde beginnt oder endet, und solange die Seite offen ist.
+        // Zählen beim Öffnen und wenn eine Runde beginnt oder endet; die Verbindung zum Hauptgerät, solange die Seite offen ist.
         .task(id: running) {
+            guard let m = model.messenger else { return }
+            missing = await m.missingFullMedia()
             while !Task.isCancelled {
-                await refresh()
+                direct = await m.primaryDirectlyLinked()
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
@@ -88,11 +90,5 @@ struct FetchMediaSection: View {
         return s.applied == 1
             ? String(localized: "1 Foto oder Sprachnachricht in voller Größe geladen")
             : String(localized: "\(s.applied) Fotos und Sprachnachrichten in voller Größe geladen")
-    }
-
-    private func refresh() async {
-        guard let m = model.messenger else { return }
-        missing = await m.missingFullMedia()
-        direct = await m.primaryDirectlyLinked()
     }
 }
