@@ -147,7 +147,8 @@ struct MediaSendView: View {
 /// Ein Teil im Sendedialog.
 struct MediaSendItem: Identifiable {
     let id = UUID()
-    let source: PhotosPickerItem
+    /// Aus der Mediathek; nil = Aufnahme der Kamera (Media/ChatCamera.swift).
+    let source: PhotosPickerItem?
     var isVideo: Bool
     var caption = ""
     /// Erwähnungen in der Bildunterschrift (nur Gruppen).
@@ -168,6 +169,12 @@ struct MediaSendItem: Identifiable {
         isVideo = source.supportedContentTypes.contains { $0.conforms(to: .movie) }
     }
 
+    init(source: PhotosPickerItem?, isVideo: Bool, caption: String) {
+        self.source = source
+        self.isVideo = isVideo
+        self.caption = caption
+    }
+
     var preview: UIImage? { edited ?? thumb ?? original }
 
     @MainActor
@@ -175,13 +182,15 @@ struct MediaSendItem: Identifiable {
         var c = self
         guard !ready else { return c }
         if isVideo {
-            if let movie = try? await source.loadTransferable(type: PickedMovie.self) {
-                c.videoURL = movie.url
-                let asset = AVURLAsset(url: movie.url)
+            var url = videoURL
+            if let source, let movie = try? await source.loadTransferable(type: PickedMovie.self) { url = movie.url }
+            if let url {
+                c.videoURL = url
+                let asset = AVURLAsset(url: url)
                 c.duration = (try? await asset.load(.duration).seconds) ?? 0
                 c.thumb = await VideoEncoder.thumbnail(asset).flatMap(UIImage.init(data:))
             }
-        } else if let data = try? await source.loadTransferable(type: Data.self) {
+        } else if let source, let data = try? await source.loadTransferable(type: Data.self) {
             c.original = await Task.detached { UIImage(data: data)?.scaledDown(maxSide: 4096) }.value
             c.thumb = c.original?.preparingThumbnail(of: CGSize(width: 200, height: 200))
         }
@@ -208,6 +217,7 @@ struct MediaSendItem: Identifiable {
             let cut = try await VideoTrim.export(url, range: trim)
             return .file(try await VideoEncoder.prepare(cut, level: level, caption: caption))
         }
+        guard let source else { return try await prepareCaptured(level: level, caption: caption) }
         return try await PickedMedia.prepare(source, level: level, caption: caption)
     }
 }

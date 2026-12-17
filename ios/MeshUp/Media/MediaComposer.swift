@@ -23,6 +23,8 @@ struct AttachmentButton: View {
     @State private var showNoteLibrary = false
     @State private var noteItem: PhotosPickerItem?
     @State private var showCamera = false
+    /// Kamera für Fotos und Videos (Media/ChatCamera.swift).
+    @State private var showPhotoCamera = false
     @State private var showFiles = false
     @State private var showLocation = false
     @State private var showContacts = false
@@ -34,6 +36,7 @@ struct AttachmentButton: View {
 
     var body: some View {
         Menu {
+            Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
             Button { showPhotos = true } label: { Label("Fotos und Videos", systemImage: "photo.on.rectangle") }
             Button { showFiles = true } label: { Label("Dokument", systemImage: "doc") }
             Button { showLocation = true } label: { Label("Standort", systemImage: "location") }
@@ -57,6 +60,7 @@ struct AttachmentButton: View {
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
         .modifier(StickerPanelPresenter(isPresented: $showStickers))
+        .chatCamera(isPresented: $showPhotoCamera, replyTo: $replyTo)
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
@@ -463,6 +467,7 @@ struct EventComposer: View {
 enum VoiceComposer {
     static func begin(model: AppModel, replyTo: Binding<ChatMessage?>) async -> Bool {
         let recorder = MediaModel.shared.recorder
+        VoiceViewOnce.shared.on = false
         guard await recorder.start() else { return false }
         recorder.onLimit = { Task { await send(model: model, replyTo: replyTo) } }
         recorder.signal = Task {
@@ -478,11 +483,13 @@ enum VoiceComposer {
         let recorder = MediaModel.shared.recorder
         guard recorder.active else { return }
         let reply = replyTo.wrappedValue?.id
+        // „Einmal ansehen“ nur, wenn festgestellt gesendet (Media/VoiceViewOnce.swift).
+        let viewOnce = VoiceViewOnce.shared.take(locked: recorder.state == .recording(locked: true))
         let recording = await recorder.finish()
         await model.sendRecording(false)
         guard let recording else { return }
         replyTo.wrappedValue = nil
-        await model.sendVoice(recording, replyTo: reply)
+        await model.sendVoice(recording, replyTo: reply, viewOnce: viewOnce)
     }
 
     static func discard(model: AppModel) {
@@ -593,6 +600,7 @@ struct RecordingBar: View {
                 .onAppear { blink = true }
             Text(MessageMedia.duration(Int64(recorder.elapsed * 1000))).monospacedDigit()
             WaveformView(levels: recorder.levels, progress: 0).frame(height: 24)
+            if locked { VoiceViewOnceToggle(chat: model.openChat) }
             if !locked {
                 Text("‹ Verwerfen").font(.caption).foregroundStyle(.secondary).fixedSize()
             }

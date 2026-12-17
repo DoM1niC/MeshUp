@@ -341,6 +341,8 @@ struct ChatView: View {
                 // Live-Formatierung, Emoticons, Enter zum Senden (Chats/ComposerField.swift).
                 ComposerField(text: $draft, focused: $inputFocused, mentions: mentionInput, onSubmit: send)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    // Kamera für Fotos und Videos im leeren Feld (Media/ChatCamera.swift).
+                    .overlay(alignment: .bottomTrailing) { if draft.isEmpty && editing == nil { ChatCameraButton(replyTo: $replyTo) } }
             }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
                 VoiceRecordButton(replyTo: $replyTo)
