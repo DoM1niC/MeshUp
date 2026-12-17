@@ -1,10 +1,11 @@
 # MeshUp für iOS
 
-Eigenständiger iOS-Client in Swift und SwiftUI – mit eigener Identität, ohne WebView und ohne Umweg über das Handy. Er
-spricht das MeshUp-Protokoll der Android-App (Noise, Umschläge, CBOR wie kotlinx, Mesh-Node, Postfach) und chattet mit ihr
+Eigenständiger iOS-Client in Swift und SwiftUI – mit eigener Identität, ohne WebView und ohne Umweg über das Handy. Er spricht
+das MeshUp-Protokoll der Android-App (Noise, Umschläge, CBOR wie kotlinx, Mesh-Node, Postfach) und chattet mit ihr
 Ende-zu-Ende-verschlüsselt. Stand: Einzelchats mit Text, Fotos und allem rund um Nachrichten, Gruppen, Broadcast-Listen,
-Communitys, Status und Feed, Benachrichtigungen und Push. Zurück zur [README](../README.md); wie das Protokoll
-funktioniert, steht unter [So funktioniert es](../docs/so-funktioniert-es.md) und in [relay/README.md](../relay/README.md).
+Communitys, Status und Feed, Benachrichtigungen und Push, mehrere Geräte (Koppeln, Zweitgerät, Hauptgerät übertragen). Zurück
+zur [README](../README.md); wie das Protokoll funktioniert, steht unter [So funktioniert es](../docs/so-funktioniert-es.md) und
+in [relay/README.md](../relay/README.md).
 
 **Inhalt:** [Stand](#stand) · [Grenzen von iOS](#grenzen-von-ios) ·
 [Zusammenspiel mit Android](#zusammenspiel-mit-android) · [Aufbau](#aufbau) · [Bauen und starten](#bauen-und-starten) ·
@@ -33,9 +34,9 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Feed: Beiträge mit Fotos (auf Wunsch in voller Qualität als Datei), Videos und GIFs, Umfragen samt „Stimmen ansehen“, Linkvorschau mit Bild und Beschreibung, geplante Beiträge, Entwurf, Erwähnungen (Vorschläge nach „@“ in Beitrag und Kommentar, antippbar, bleiben beim Bearbeiten), Folgen samt Anfragen, Feed-Einstellungen (wer folgen darf, Kontakten automatisch folgen, wie lange Beiträge anderer bleiben, Medien, Benachrichtigungen je Art), Reaktionen mit Zahl je Emoji, Kommentare und Antworten, Teilen im Feed, „In Chat teilen“ (Karte im Chat öffnet den Beitrag), „Im Feed posten“ aus dem Chat, Feed im Kontaktprofil, Blockieren aus dem Beitrag, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1), Feed in „Speicher verwalten“ | fertig (ohne Video zuschneiden, geplante Beiträge bearbeiten, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`FeedUITests`: Beitrag, Entwurf, Teilen, Einstellungen, Speicher) |
 | Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank), UI-Test `NotificationUITests`, sonst Simulator (Bau) |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
-| Notification Service Extension, Share Extension | offen (brauchen App Group, also ein Apple-Team) | – |
+| Notification Service Extension (holt beim Weckruf selbst das Postfach ab und zeigt Absender, Text und Foto; ohne Inhalt bei „Inhalt in Benachrichtigungen anzeigen“ aus bzw. im gesperrten Chat), Teilen-Erweiterungen (an Chats, „Als Status teilen“), Widgets – gemeinsame Datenbank und Identität über App Group und Schlüsselbund-Gruppe | fertig (die Capabilities braucht die App-ID im Apple-Team, siehe [Push](#was-für-push-nötig-ist-apple-konto)) | Kerntests (`NotificationRulesTests`, Ziele und Manifest des Teilens), sonst nur gebaut (Simulator ohne Signatur ohne App Group) |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo | fertig | Vektoren, Kerntests, Oberfläche nur gebaut |
-| Status (Text, Foto, Video bis 90 s als P2P-Datei mit Ton-Schalter): Angesehen von, Likes, Antworten, Teilen in Chats, Weiterleiten als Foto/Video, Speichern (auch Textstatus als Bild), Halten zum Anhalten, Zeichnen und Text auf Fotos (verschieben, zoomen, drehen, Papierkorb), aus „Angesehen von“ in den Chat, „Als Status posten“ aus dem Chat, Stumm, Status-Datenschutz, Erwähnungen | fertig (ohne Collage, Sticker im Status, Abspielen während des Ladens) | Vektoren, Kerntests, Oberfläche nur gebaut |
+| Status (Text, Foto, Video bis 90 s als P2P-Datei mit Ton-Schalter): Angesehen von, Likes, Antworten, Teilen in Chats, Weiterleiten als Foto/Video, Speichern (auch Textstatus als Bild), Halten zum Anhalten, Zeichnen und Text auf Fotos (verschieben, zoomen, drehen, Papierkorb), aus „Angesehen von“ in den Chat, „Als Status posten“ aus dem Chat, Stumm, Status-Datenschutz, Erwähnungen, Linkvorschau (über Foto bzw. Video im Betrachter mit „×“ ausblendbar) | fertig (ohne Collage, Sticker im Status, Abspielen während des Ladens) | Vektoren, Kerntests, Oberfläche nur gebaut |
 | Anrufe 1:1: Sprache und Video (H.264), Wechsel zu Video, Wiederaufbau nach Abriss, CallKit, VoIP-Push über den Node, Anrufliste und Einträge im Chat; auf allen Geräten eines Kontos (`FEATURE_DEVICE_CALLS` 8): klingelt überall, das erste Annehmen gewinnt, Ablehnen beendet überall, besetzt gilt fürs ganze Konto, eigene Geräte melden einander ihren Anrufstand | fertig | Vektoren, Kerntests (zwei Swift-Clients über den Node, VoIP-Push mit Apple-Ersatz; Handy, Tablet und Anrufer als drei Kerne), Node-Tests, Oberfläche im Simulator ohne Gegenstelle |
 | Funkgerät (Push-to-Talk) in Einzel- und Gruppenchats (bis 16 erreichbare Mitglieder), Aufnahme als Funk-Sprachnachricht | fertig | Vektoren, Kerntests (zwei bzw. drei Swift-Clients) |
 | Notruf: Notfallkontakte, Standort, Antworten, Baken in der Nähe (WLAN und Bluetooth) | fertig | Vektoren, Kerntests |
@@ -53,7 +54,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
 | Teilen an Chats (bis 30 Teile, „Zuletzt kontaktiert“ und „Weitere Chats“ mit Bildern, Bildunterschrift und Qualität je Foto/Video, ein Manifest für alle Chats, Vorschlag aus dem Teilen-Menü vorgewählt, Zeile „Mein Status“), „Als Status teilen“ (Text, Fotos), Weiterleiten mit Bildern, Teilen aus MeshUp heraus | fertig (Text landet nicht im Eingabefeld: eine Erweiterung kann die App nicht öffnen) | Kerntests (Ziele, Manifest), Oberfläche nur gebaut |
-| Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren, Status (anzeigen, antworten, eigene auch als WhatsApp-Status), Communitys im Community-Tab, Suche und neuer Chat im Netz, „gelesen von allen“ in Gruppen, Medien ohne Prüfsummen | fertig, auch Anrufe über die Bridge (ohne Anpinnen von Nachrichten – geht auch in der App nicht über die Bridge) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
+| Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren, Status (anzeigen, antworten, eigene auch als WhatsApp-Status), Communitys im Community-Tab, Suche und neuer Chat im Netz, „gelesen von allen“ in Gruppen, Medien ohne Prüfsummen, vergessene Medien-Angebote beim Gateway wiederherstellen (`media_restore`, `medialocate.v1`) bzw. „Im Netz nicht mehr vorhanden“ | fertig, auch Anrufe über die Bridge (ohne Anpinnen von Nachrichten – geht auch in der App nicht über die Bridge) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
 | Bluetooth LE (L2CAP wie die App; iPhone wählt Android an, iPhones finden sich über ein GATT-Merkmal) | fertig, nur im Vordergrund | Regeltests, nur gebaut (Simulator ohne Bluetooth) |
 | WLAN (Bonjour `_meshup._tcp`, TCP 47474), feste Adressen (host:port, etwa über VPN), Netzwechsel in Sekunden (NWPathMonitor, Ping der alten Verbindung, Tunnel übernimmt) | fertig | Listener gegen JS, Regeltests, Bonjour nur gebaut |
 | Reiter „In der Nähe“: verbundene Konten (Chat, Anruf, Hinzufügen), Stand von WLAN, Bluetooth und Mesh-Node, eigene Nachrichten unterwegs je Chat mit Grund, „Warum noch nicht zugestellt?“ an der Uhr | fertig (keine Mesh-Weiterleitung für andere, siehe unten) | Regel- und Speichertests, Oberfläche nur gebaut |
@@ -72,9 +73,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   legt die App alles Wartende im Postfach der Empfänger ab (iOS gibt dafür rund 30 s), der Hintergrundabruf
   (`BGAppRefreshTask`, wann genau entscheidet iOS) holt das eigene Postfach und schickt Geplantes.
 - **Wecken nur über APNs.** Mit APNs am eigenen Node (`relay/src/apns.js`) nennt die App ihre Push-Adresse beim Einrichten
-  des Postfachs und im Profil; der Node bzw. die Kontakte wecken darüber. iOS zeigt dann eine Benachrichtigung „Neue
-  Nachricht“ ohne Inhalt (der Node kennt keinen); antippen öffnet die App, die abholt. Eine Notification Service Extension, die
-  schon vorher abholt und den Text zeigt, bräuchte eine App Group (Schlüsselbund und Datenbank teilen) – also ein Apple-Team.
+  des Postfachs und im Profil; der Node bzw. die Kontakte wecken darüber. Der Weckruf kommt ohne Inhalt (der Node kennt
+  keinen) – die Notification Service Extension holt dann selbst das Postfach ab, verarbeitet es wie die App und zeigt
+  Absender und Text. Reicht ihre Zeit nicht (rund 30 s) oder ist die App vorn, bleibt es bei „Neue Nachricht“; antippen öffnet
+  die App, die abholt. App Group und Schlüsselbund-Gruppe dafür brauchen ein Apple-Team.
 - **Bluetooth nur im Vordergrund.** Das iPhone sucht den MeshUp-Dienst (`6d657368-7570-4c32-8000-…`), liest Kurz-ID und
   L2CAP-PSM aus den Service-Daten der Android-App und öffnet einen L2CAP-Kanal, darin dieselbe Geräteverbindung (Noise) wie
   über WLAN. iOS kann keine Service-Daten werben: Android-Geräte wählen ein iPhone deshalb nicht an – es wählt immer das
@@ -88,57 +90,57 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 - **Desktop und Browser:** MeshUp am Computer spiegelt ein Handy, das als Gegenstelle ständig erreichbar sein muss (LAN bzw.
   Tunnel über den Node, dazu das ganze Desktop-Protokoll aus `desktop/`). iOS hält im Hintergrund weder Listener noch
   Verbindungen offen – das iPhone wäre nur bei offener App erreichbar. Darum gibt es die Desktop-Kopplung für iOS nicht.
-- **Mehrere Geräte:** Ein iPhone ist Hauptgerät seines Kontos – oder, mit „Mit bestehendem Konto verknüpfen“ von einem
-  iPhone- oder Android-Hauptgerät gekoppelt, Zweitgerät (siehe unten). Das Hauptgerät signiert eine eigene Geräteliste (Version 1 beim
+- **Mehrere Geräte:** Ein iPhone ist Hauptgerät seines Kontos – oder, mit „Mit bestehendem Konto verknüpfen“ von einem iPhone-
+  oder Android-Hauptgerät gekoppelt, Zweitgerät (siehe unten). Das Hauptgerät signiert eine eigene Geräteliste (Version 1 beim
   ersten Start, nach dem Wiederherstellen eine Übernahme-Version), verteilt sie (Frame `DEVICES`, Umschlag `devices`) und nennt
   im Hello `FEATURE_DEVICE_LISTS`, `FEATURE_MULTI_DEVICE`, `FEATURE_DEVICE_SYNC`, `FEATURE_DEVICE_CALLS` und
-  `FEATURE_DEVICE_GROUPS`: Kontakte mit mehreren Geräten bekommen
-  jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben direkt (`mdd` mit angehängter Liste), Gruppenstände und
-  Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Mit eigenen Zweitgeräten (Geräte der App in der eigenen
-  Liste) gleicht es in beide Richtungen ab (`own`; je Wert gewinnt die letzte Änderung, logische Uhren): Nachrichten samt
-  Bearbeiten, Löschen, Reaktionen, Stimmen, Anpinnen, Gelesen, Abgespielt und Einmal-Ansicht, Timer; Kontakte (Name,
-  Blockieren; Entfernen nur empfangen), Chat-Schalter (angeheftet, stumm, Favorit, gesperrt, archiviert – Leeren und Löschen nur
-  empfangen, iOS kann beides nicht), Profil, eigene Status samt Ansehen und Likes, Anrufliste, Konto-Einstellungen, eigene
-  Chatlisten, Sticker, Broadcast-Listen und Gruppenstände mit Uhren. Anderswo Gelesenes verschwindet auch aus den
-  Mitteilungen. Der Lückenfüller (Frame `GAP`, nur eigene Geräte) holt Verpasstes nach: Text 90 Tage, Medien 30 Tage, je
-  Runde begrenzt, höchstens alle 6 Stunden, die erste, sobald sich ein neu gekoppeltes Gerät verbindet, von Hand mit „Abgleich jetzt“ auf der
-  Geräteseite; Medien nur bis knapp 780 KiB je Stück (größere bleiben weg). Was Kontakte nur dem Hauptgerät schicken (ältere
-  Versionen, veraltete Liste), reicht es als `bridged` weiter; was ein Zweitgerät an ältere Kontakte schreibt, versiegelt es
-  als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet das iPhone sofort, eine Absage gilt
-  für alle eigenen Geräte (keine zweite). Die Geräteseite listet die eigenen Geräte mit Stand und letztem Abgleich,
-  benennt sie um (nur lokal) und entfernt sie (neue signierte Liste mit Widerruf). Anrufe klingeln auf allen Geräten eines
-  Kontos, die das Merkmal nennen (schlafende per Push je Gerät); das erste Annehmen gewinnt, die anderen hören „Auf anderem
-  Gerät angenommen“, Ablehnen beendet überall, und telefoniert ein eigenes Gerät, ist das ganze Konto besetzt
-  (`DEVICE_STATE`). Ein Pseudonym (anonyme Gruppe) geht nur über eine direkte Verbindung in der Nähe (WLAN, Bluetooth, nie
-  über den Mesh-Node) an ein eigenes Gerät, das `FEATURE_DEVICE_GROUPS` nennt – frühestens zehn Minuten nach dem Beitritt und
-  nach einer zufälligen Wartezeit von 30 s bis 3 min ab dem Verbinden, also nur bei offener App auf beiden Seiten. Danach
-  reichen die Geräte einander gesammelt (5–45 s) weiter, was an das Pseudonym ging und was sie als Pseudonym schickten (von P
-  an einen Zustellschlüssel je Gerät, nie ins Postfach); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist.
-  Anonyme Gruppen laufen nie über den Abgleich des Kontos und nicht über den Lückenfüller. Wie eine ältere App-Version überliest iOS im
-  Abgleich: Status aus einem Netz (`own-net-story`), Communitys und Feeds, Live-Standort eines anderen Geräts, den Standard-Timer neuer Chats, die Einstellungen
-  zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete.
+  `FEATURE_DEVICE_GROUPS`: Kontakte mit mehreren Geräten bekommen jeden Inhalt je Gerät (`md`), ihre Zweitgeräte schreiben
+  direkt (`mdd` mit angehängter Liste), Gruppenstände und Moderationen von Zweitgeräten gelten mit mitgeschickter Liste. Mit
+  eigenen Zweitgeräten (Geräte der App in der eigenen Liste) gleicht es in beide Richtungen ab (`own`; je Wert gewinnt die
+  letzte Änderung, logische Uhren): Nachrichten samt Bearbeiten, Löschen, Reaktionen, Stimmen, Anpinnen, Gelesen, Abgespielt und
+  Einmal-Ansicht, Timer; Kontakte (Name, Blockieren; Entfernen nur empfangen), Chat-Schalter (angeheftet, stumm, Favorit,
+  gesperrt, archiviert – Leeren und Löschen nur empfangen, iOS kann beides nicht), Profil, eigene Status samt Ansehen und Likes,
+  Anrufliste, Konto-Einstellungen, eigene Chatlisten, Sticker, Broadcast-Listen und Gruppenstände mit Uhren. Anderswo Gelesenes
+  verschwindet auch aus den Mitteilungen. Der Lückenfüller (Frame `GAP`, nur eigene Geräte) holt Verpasstes nach: Text 90 Tage,
+  Medien 30 Tage, je Runde begrenzt, höchstens alle 6 Stunden, die erste, sobald sich ein neu gekoppeltes Gerät verbindet, von
+  Hand mit „Abgleich jetzt“ auf der Geräteseite; Medien nur bis knapp 780 KiB je Stück (größere bleiben weg). Was Kontakte nur
+  dem Hauptgerät schicken (ältere Versionen, veraltete Liste), reicht es als `bridged` weiter; was ein Zweitgerät an ältere
+  Kontakte schreibt, versiegelt es als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet das
+  iPhone sofort, eine Absage gilt für alle eigenen Geräte (keine zweite). Die Geräteseite listet die eigenen Geräte mit Stand
+  und letztem Abgleich, benennt sie um (nur lokal) und entfernt sie (neue signierte Liste mit Widerruf). Anrufe klingeln auf
+  allen Geräten eines Kontos, die das Merkmal nennen (schlafende per Push je Gerät); das erste Annehmen gewinnt, die anderen
+  hören „Auf anderem Gerät angenommen“, Ablehnen beendet überall, und telefoniert ein eigenes Gerät, ist das ganze Konto besetzt
+  (`DEVICE_STATE`). Ein Pseudonym (anonyme Gruppe) geht nur über eine direkte Verbindung in der Nähe (WLAN, Bluetooth, nie über
+  den Mesh-Node) an ein eigenes Gerät, das `FEATURE_DEVICE_GROUPS` nennt – frühestens zehn Minuten nach dem Beitritt und nach
+  einer zufälligen Wartezeit von 30 s bis 3 min ab dem Verbinden, also nur bei offener App auf beiden Seiten. Danach reichen die
+  Geräte einander gesammelt (5–45 s) weiter, was an das Pseudonym ging und was sie als Pseudonym schickten (von P an einen
+  Zustellschlüssel je Gerät, nie ins Postfach); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist. Anonyme Gruppen
+  laufen nie über den Abgleich des Kontos und nicht über den Lückenfüller. Wie eine ältere App-Version überliest iOS im
+  Abgleich: Status aus einem Netz (`own-net-story`), Communitys und Feeds, Live-Standort eines anderen Geräts, den
+  Standard-Timer neuer Chats, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die
+  Reihenfolge der Sticker-Pakete.
 - **Eigene Geräte koppeln** (`Devices/Pairing/`): iPhone → iPhone/iPad und Android-Hauptgerät → iPhone/iPad. Ein
   iPhone-Hauptgerät schreibt eine iOS-Datenbank als Kopplungsdatei und lehnt ein Android-Gerät nach INFO ab. Die Kopplungsdatei
   eines Android-Hauptgeräts (`AndroidPairImport.swift`) prüft iOS wie die App: an den Geräteschlüssel verschlüsselt, dieses
   Konto, `manifest.json` zuerst, Format und Room-Version höchstens 59 (neuere abgelehnt); es nimmt nur bekannte Einträge
   (`db/meshup.db`, `account/settings.json`, `files/…` der Ordner Profilbilder, Banner, Sticker, Emoji, Medien, Karten,
   Sprachnachrichten, Dateien, dazu die Feed-Zustände) – Schlüssel und Fremdes bleiben liegen; dann überträgt es die bereinigte
-  Datenbank auf das iOS-Schema – Profil und die Konto-Einstellungen, die iOS kennt, Kontakte samt
-  Nodes, Postfächern und Gerätelisten, Einzelchats, Gruppen und Broadcast-Listen mit Chat-Schaltern, den Verlauf über den Weg des
-  Lückenfüllers (mit Reaktionen, Umfragen, Häkchen, Erwähnungen, Antworten, Threads, Alben, Dateiangeboten), geltende
-  angepinnte Nachrichten, Anrufliste, eigene Sticker, Chatlisten, Feed (Folgen, Follower, Ausgeblendete, eigene Beiträge mit
-  Kommentaren und Reaktionen, die neuesten der Zeitleiste; Signaturen geprüft) und die logischen Uhren. Was beim Hauptgerät
-  bleibt: Chats aus Netzen (Bridge), Communitys, anonyme Gruppen und Pseudonyme, Status, Geplantes (wie `CLEANUP` der App),
-  Hintergründe der Chats, Standard-Timer, Linkvorschau- und Filter-Einstellungen, Push-Adresse, Feed-Einstellungen und
-  -Entwurf, eigene Emoji, Nachrichten blockierter Kontakte, Anruf- und Systemzeilen der App (jedes Gerät schreibt seine
-  eigenen), die Originale von Rundnachrichten (nur die Kopien samt Liste) und abgelaufene Anpinnungen. Verbunden wird über die
-  WLAN-Adressen im Code (nur lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node; über den Node kommen nur Texte
-  und Vorschaubilder. Was nur als Vorschau bzw. ohne Ton kam, merkt sich das Zweitgerät (`pair_missing`). Nicht umgesetzt:
-  Nachladen von Fotos und Sprachnachrichten in voller Größe (`FETCH`, MediaServe, UnavailableMedia – iOS fragt nicht an und
-  beantwortet keine Anfrage) und das Vorab-Versiegeln an das koppelnde Gerät (was zwischen Schnappschuss und neuer Liste
-  geschieht, holt der Lückenfüller nach). Nach einem Neustart der App setzt das neue Gerät fort: der vorläufige Geräteschlüssel
-  liegt im Schlüsselbund (`pair-device`), der Code bleibt derselbe, schon Übertragenes bleibt (höchstens 48 h, wie die Datei
-  am Hauptgerät). Am neuen Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück; sie kommen beim Zweitgerät an.
+  Datenbank auf das iOS-Schema – Profil und die Konto-Einstellungen, die iOS kennt, Kontakte samt Nodes, Postfächern und
+  Gerätelisten, Einzelchats, Gruppen und Broadcast-Listen mit Chat-Schaltern, den Verlauf über den Weg des Lückenfüllers (mit
+  Reaktionen, Umfragen, Häkchen, Erwähnungen, Antworten, Threads, Alben, Dateiangeboten), geltende angepinnte Nachrichten,
+  Anrufliste, eigene Sticker, Chatlisten, Feed (Folgen, Follower, Ausgeblendete, eigene Beiträge mit Kommentaren und Reaktionen,
+  die neuesten der Zeitleiste; Signaturen geprüft) und die logischen Uhren. Was beim Hauptgerät bleibt: Chats aus Netzen
+  (Bridge), Communitys, anonyme Gruppen und Pseudonyme, Status, Geplantes (wie `CLEANUP` der App), Hintergründe der Chats,
+  Standard-Timer, Linkvorschau- und Filter-Einstellungen, Push-Adresse, Feed-Einstellungen und -Entwurf, eigene Emoji,
+  Nachrichten blockierter Kontakte, Anruf- und Systemzeilen der App (jedes Gerät schreibt seine eigenen), die Originale von
+  Rundnachrichten (nur die Kopien samt Liste) und abgelaufene Anpinnungen. Verbunden wird über die WLAN-Adressen im Code (nur
+  lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node; über den Node kommen nur Texte und Vorschaubilder. Was nur
+  als Vorschau bzw. ohne Ton kam, merkt sich das Zweitgerät (`pair_missing`). Nicht umgesetzt: Nachladen von Fotos und
+  Sprachnachrichten in voller Größe (`FETCH`, MediaServe, UnavailableMedia – iOS fragt nicht an und beantwortet keine Anfrage)
+  und das Vorab-Versiegeln an das koppelnde Gerät (was zwischen Schnappschuss und neuer Liste geschieht, holt der Lückenfüller
+  nach). Nach einem Neustart der App setzt das neue Gerät fort: der vorläufige Geräteschlüssel liegt im Schlüsselbund
+  (`pair-device`), der Code bleibt derselbe, schon Übertragenes bleibt (höchstens 48 h, wie die Datei am Hauptgerät). Am neuen
+  Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück; sie kommen beim Zweitgerät an.
 - **Als Zweitgerät** (eigener Geräteschlüssel `device`, Konto `account` im Schlüsselbund): schreibt Kontakten mit
   Mehrgeräte-Version direkt (`mdd`, Liste bis zur Bestätigung, Push-Adresse), älteren über das Hauptgerät (`own` mit `relay`),
   empfängt `md` und die Brücke des Hauptgeräts, gleicht mit eigenen Geräten ab, Beitrittsanfragen entscheidet nur das
@@ -147,12 +149,12 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   signierter Liste; Gerätesignaturen anderer prüft iOS gegen deren Liste (ein widerrufenes Gerät gilt nicht). Weiterreichen von
   Kommentaren, Löschen und Bearbeiten an Follower, die Begrüßung neuer Follower und der gebündelte Stand (Likes, Kommentare,
   Umfrage) an die Follower bleiben beim Hauptgerät. Backup wie die App: ohne Kontoschlüssel, im Manifest `secondary` mit dem
-  Geräteschlüssel – Wiederherstellen lehnt so ein Backup ab („Backup eines Zweitgeräts“). Was an mehrere geht, legt es in die Sammel-Ablage, der Verweis in derselben Absender-Hülle.
-  „Abmelden“ schickt `devices-leave` ans Hauptgerät und wartet bis zu 12 s auf dessen Quittung; erst dann löscht es alle
-  Kontodaten (wie nach einem Umzug) – kam keine, sagt es, dass das Gerät am Hauptgerät unter „Verknüpfte Geräte“ zu entfernen
-  ist, und löscht nach „OK“. Steht es nicht mehr in der Liste, fragt es nach und löscht ebenso. Nicht angepasst und nicht
-  geprüft: Gruppen gründen und verwalten, Moderation und Gruppenstände signieren (Geräteschlüssel samt
-  Liste).
+  Geräteschlüssel – Wiederherstellen lehnt so ein Backup ab („Backup eines Zweitgeräts“). Was an mehrere geht, legt es in die
+  Sammel-Ablage, der Verweis in derselben Absender-Hülle. „Abmelden“ schickt `devices-leave` ans Hauptgerät und wartet bis zu 12
+  s auf dessen Quittung; erst dann löscht es alle Kontodaten (wie nach einem Umzug) – kam keine, sagt es, dass das Gerät am
+  Hauptgerät unter „Verknüpfte Geräte“ zu entfernen ist, und löscht nach „OK“. Steht es nicht mehr in der Liste, fragt es nach
+  und löscht ebenso. Nicht angepasst und nicht geprüft: Gruppen gründen und verwalten, Moderation und Gruppenstände signieren
+  (Geräteschlüssel samt Liste).
 - **Hauptgerät übertragen und übernehmen** (`Devices/Handover/`, Account/Handover*): Ein Neustart heißt auf iOS, den Kern
   anzuhalten und neu zu laden – die App beendet sich nicht; beim Laden wechseln die Schlüssel (vor dem Öffnen des Kerns). Bis
   dahin hält die Umzugs-Sperre den Kern an (nur PING und Kopplungs-Frames), endet die App vorher, übernimmt der nächste Start.
@@ -209,7 +211,7 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
 
 | Schicht | Was der iOS-Client tut |
 |---|---|
-| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 16352}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – `FEATURE_NETWORKS` (32), `FEATURE_NET_CALLS` (64) und `FEATURE_NET_BATCH` (128) (net-* der eigenen Bridge, gebündelte Schnappschüsse), `FEATURE_GROUP_SIGNATURES` (256), `FEATURE_COMMUNITIES` (512), `FEATURE_COMMUNITY_INVITES` (1024), `FEATURE_SHARED_CONTENT` (2048, Sammel-Ablage), `FEATURE_ANNOUNCE_TALLY` (4096, Reaktionen und Stimmen in Ankündigungsgruppen nur an die Admins) und `FEATURE_FEEDS` (8192), dazu die Gerätebits 1, 2, 4, 8 und 16 (siehe Mehrere Geräte; zusammen 16383). Sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Die Merkmale der Gegenstellen merkt sich der Kern (`peerFeatures`). Über WLAN, Bluetooth (L2CAP) und Mesh-Node gleich |
+| Verbindung | `MSHU` 0x01, Noise_XX mit Prolog `MeshUp-link/1`, Hello `{name, relay: false, features: 16383}` mit Info bzw. `aboutHidden` und Prüfsummen der Profilbilder – die Gerätebits `FEATURE_DEVICE_LISTS` (1), `FEATURE_MULTI_DEVICE` (2), `FEATURE_DEVICE_SYNC` (4), `FEATURE_DEVICE_CALLS` (8) und `FEATURE_DEVICE_GROUPS` (16) (siehe Mehrere Geräte), `FEATURE_NETWORKS` (32), `FEATURE_NET_CALLS` (64) und `FEATURE_NET_BATCH` (128) (net-* der eigenen Bridge, gebündelte Schnappschüsse), `FEATURE_GROUP_SIGNATURES` (256), `FEATURE_COMMUNITIES` (512), `FEATURE_COMMUNITY_INVITES` (1024), `FEATURE_SHARED_CONTENT` (2048, Sammel-Ablage), `FEATURE_ANNOUNCE_TALLY` (4096, Reaktionen und Stimmen in Ankündigungsgruppen nur an die Admins) und `FEATURE_FEEDS` (8192). Sonst behandelt die App ihn wie eine ältere Version und schickt nur, was jede versteht. Die Merkmale der Gegenstellen merkt sich der Kern (`peerFeatures`). Über WLAN, Bluetooth (L2CAP) und Mesh-Node gleich |
 | Frames | PING/PONG, ENVELOPE, INVENTORY → WANT (nur eigene), DONE, PROFILE_REQUEST/PROFILE (beantwortet höchstens alle 30 s; fragt selbst, wenn die Bild-Prüfsummen im Hello neu sind), PRESENCE, TYPING, Datei-Frames 0x50–0x53, Frames der eigenen Bridge 0x32–0x34; ABOUT als Antwortender (je nach Sichtbarkeit); Anrufe CALL_SIGNAL/CALL_AUDIO/CALL_VIDEO (0x40–0x42, ADPCM 16 kHz, H.264 mit 18-Byte-Kopf), Funkgerät 0x43/0x44, Notruf-Bake 0x60 (nur WLAN und Bluetooth). Unbekannte Frames ignoriert er, ohne zu trennen |
 | Umschläge | Noise_X an den Empfängerschlüssel, Kopf als Prolog, Auffüllen auf 128 Byte, ID aus dem Inhalt, Quittungsgeheimnis; zufälliger Start-Hop 0–3; 14 Tage gültig |
 | Inhalte | `msg` (Text, Foto, Medien, Antwort, Thread, Weitergeleitet, Linkvorschau, Umfrage, Erwähnungen, selbstlöschend, Status-Antwort, geteilter Status), `read`, `profile` (mit Profilbild, Banner, Info, `nodes`, `mailboxes`, `pushEndpoint`), `story`, `story-view`, `story-delete` (nur direkt, nie ins Postfach), `opened`, `loc`, `loc-answer`, `nodes`, `route`, `seen`, `delete`, `edit`, `react`, `vote`, `poll-close`, `timer`, `pin`, `link`, `md` (nur auspacken), `shared` (nur aus dem Postfach, mit Blob), `sos`, `sos-reply`, Gruppen: `group`, `groupmod`, `join` (auch mit Community-Nachweis bzw. Einladung), `join-rejected`, `leave` und die Gruppenvarianten der Inhalte; Communitys: `community`, `community-invite-answer`, `msg` mit `communityInvite`, `tally` (Zählstand einer Ankündigung) und `msg` mit `tally`; Feed: `feed-post`, `-follow`, `-followed`, `-like`, `-vote`, `-poll-end`, `-delete`, `-edit`, `-own`, `-stats`; CBOR genau wie kotlinx (Maps unbestimmter Länge, Standardwerte fehlen, Medien als Zahlenliste). Unbekannte Inhalte: still verwerfen, quittieren |
@@ -227,11 +229,14 @@ ios/
                               Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist;
                               Intents/ (Widget-Schnappschuss, Kurzbefehle, Vorschläge, Teilen aus MeshUp), Networks/ (verbundene
                               Netze), Bluetooth/ (Einstellung), Nearby/ („In der Nähe“, Zustellgründe), Connections/ (Proxy,
-                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (folgen dem Stand, Einstellungen, Fotos)
-  Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
-  ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
-                              Sicherheitsnummer, Einstellungen), Resources (Symbol, Farben, String Catalogs de/en), Info.plist
+                              Gast-Nodes, Postfach), Contacts/ (Kontaktanfrage aus der Gruppe), Notifications/ (folgen dem
+                              Stand, Einstellungen, Fotos), Account/ (Backup, Umzug, Koppeln, Hauptgerät übertragen), Calls/,
+                              Status/
     Social/, Views/Social/    FeedModel und CommunityModel, Oberflächen für Broadcast-Listen, Feed und Communitys
+  NotificationService/        Notification Service Extension: holt beim Weckruf das Postfach ab, zeigt Absender und Text
+  ShareExtension/             Teilen-Erweiterung „An Chats teilen“ (Ziele, Bildunterschriften, Qualität)
+  ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
+  Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
   MeshUpUITests/              UI-Tests im Simulator (Einrichtung, Kontaktkarte, Chat mit der Demo-Gegenstelle)
   MeshUpCore/                 Swift Package – der Kern, auf dem Mac mit `swift test` prüfbar
     Sources/MeshUpCore/
@@ -250,6 +255,19 @@ ios/
       Community/              Communitys (MeshCommunities.kt, CommunityInvites.kt), Zählstände (Tallies.kt), Merkmale, Hinweise
       Feeds/                  Feed (Feeds.kt): Inhalte, Signaturen, Regeln, Zeitleiste
       Fan/                    Sammel-Ablage (SharedContent.kt, FanStore, FanPlan, MailboxRules): Blob, Verweis, Ablage, Empfang
+      Chats/                  Umfragen, Live-Karte, Geplantes, Sticker, Emoticons und Formatierung, Chat-Links
+      Media/                  Fotos, Videos, Sprachnachrichten (Opus), Karten; Dateien über P2P (FileTransfers, FileCrypto)
+      Calls/                  Anrufe 1:1 und in Gruppen, auf allen Geräten eines Kontos, Signale, ADPCM, Funkgerät, Notruf
+      Status/                 Status (StatusPayload, StoryRules), Videos als P2P-Datei
+      Profile/, Contacts/     Profil, Bilder und Sichtbarkeit; Kontaktanfragen
+      Privacy/                Datenschutz-Einstellungen, Chat-Sperre (Geheimcode)
+      Notifications/          Regeln der Mitteilungen (folgen dem Stand), Gruppierung, Bilder
+      Devices/                Mehrere Geräte: Gerätelisten, Routing (`md`/`mdd`), Abgleich (`own`), Lückenfüller (`GAP`),
+                              Pairing/ (Koppeln, Android-Kopplungsdatei), Handover/ (Hauptgerät übertragen), Move/ (Umzug)
+      Backup/, Archive/       Backup im Format der App, Import aus Android-Backups, Zeitplan; ZIP und Inflate
+      Export/, Discovery/     Chat exportieren; Kontakte finden (Argon2id, Verzeichnis der Nodes)
+      Share/, Shared/         Teilen-Ziele; App Group und Widget-Schnappschuss für die Erweiterungen
+      Usage/                  Speicher verwalten
     Tests/MeshUpCoreTests/    Vektor-, Speicher- und Ende-zu-Ende-Tests; Vectors/kotlin-extra.json
     Tests/Interop/peer.js     Gegenstelle für die Ende-zu-Ende-Tests: lokaler Mesh-Node + Gerät mit relay/src/mesh
   tools/demo-peer.js          lokaler Mesh-Node mit einer Gegenstelle zum Ausprobieren im Simulator
@@ -346,33 +364,33 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   Hauptgerät-Kern mit einem Tablet als zweitem Schlüssel seiner Liste: Abgleich in beide Richtungen, eigene Status, Brücke,
   Weiterreichen mit Rückmeldung, Absage einer Beitrittsanfrage, eine Runde des Lückenfüllers (Regeln und Speicher, ohne den
   Weg der Frames über eine Verbindung). Nicht gegen die echte App geprüft; die Geräteseite ist nur gebaut.
-- **Koppeln und Zweitgerät** (`PairCodeTests`, `PairVectorTests`, `PairingSessionTests`, `PairingArchiveTests`,
-  `PairFlowTests`, `SecondaryRoutingTests`; UI `PairUITests`): Vektoren aus `IosPairVectorsTest.kt` (`Vectors/kotlin-pair.json`:
-  Codes und wie sie gelesen werden, mac, Nachweis, Nachrichten, PairContent, Manifest) Byte für Byte, `PairCodeTest` und
-  `PairingSessionTest` der App portiert (Erfolg, Ablehnen auf beiden Seiten, Obergrenze, Widerruf, falsches Geheimnis, Lücken,
-  manipulierte Liste, Auswahl, nur Mesh-Node, Fortsetzen, Abbrechen, Unterbrechen); Bereinigen und Vorschaubilder der
-  Kopplungsdatei; ein ganzer Ablauf zweier iOS-Kerne über einen Speicher-Strom (Code, Rückfragen, Datei, neue Liste, Übernehmen
-  als Zweitgerät, danach: Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt
-  beiden, Lückenfüller holt Späteres nach, Abmelden); ein iPhone-Hauptgerät lehnt ein Android-Gerät ab. Android-Hauptgerät →
-  iPhone (`AndroidPairImportTests`): eine Room-Datenbank aus `IosPairRoomVectorsTest.kt` (`Vectors/kotlin-pair-room.json`,
-  vom Schema der App erzeugt) samt Kopplungsdatei geprüft (fremder Geräteschlüssel bzw. fremdes Konto abgelehnt, nur erlaubte
-  Einträge) und übernommen – die Ablehnung einer zu neuen Room-Version ist nicht eigens getestet; das Kopplungsprotokoll mit
-  einer nachgebildeten Android-Gegenstelle (Hooks wie `PairingPrimary` der App) bis zum Übernehmen mit neuer Liste. Fortsetzen nach Neustart (`PairResumeTests`: derselbe Code, Schlüssel aus dem Schlüsselbund, schon
-  Übertragenes bleibt, nach 48 h verworfen). Zweitgerät (`SecondaryRoutingTests`, `FeedDeviceSignatureTests`,
-  `SecondaryBackupTests`): Feed-Signatur mit Geräteschlüssel gegen `IosFeedDeviceVectorsTest.kt`
-  (`Vectors/kotlin-feed-device.json`) und zwischen Kernen, widerrufenes Gerät abgelehnt; Backup ohne Kontoschlüssel und
-  abgelehntes Wiederherstellen; Sammel-Ablage aus der Absender-Hülle samt Abholung beim Kontakt; „Wartet auf dein
-  Hauptgerät“ bis zur Abholung; Abmelden ohne Quittung meldet „nicht zugestellt“. UI: Einstieg „Mit bestehendem Konto
-  verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle). Nur über Vektoren und nachgebildete
+- **Koppeln und Zweitgerät** (`PairCodeTests`, `PairVectorTests`, `PairingSessionTests`, `PairingArchiveTests`, `PairFlowTests`,
+  `SecondaryRoutingTests`; UI `PairUITests`): Vektoren aus `IosPairVectorsTest.kt` (`Vectors/kotlin-pair.json`: Codes und wie
+  sie gelesen werden, mac, Nachweis, Nachrichten, PairContent, Manifest) Byte für Byte, `PairCodeTest` und `PairingSessionTest`
+  der App portiert (Erfolg, Ablehnen auf beiden Seiten, Obergrenze, Widerruf, falsches Geheimnis, Lücken, manipulierte Liste,
+  Auswahl, nur Mesh-Node, Fortsetzen, Abbrechen, Unterbrechen); Bereinigen und Vorschaubilder der Kopplungsdatei; ein ganzer
+  Ablauf zweier iOS-Kerne über einen Speicher-Strom (Code, Rückfragen, Datei, neue Liste, Übernehmen als Zweitgerät, danach:
+  Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt beiden, Lückenfüller holt
+  Späteres nach, Abmelden); ein iPhone-Hauptgerät lehnt ein Android-Gerät ab. Android-Hauptgerät → iPhone
+  (`AndroidPairImportTests`): eine Room-Datenbank aus `IosPairRoomVectorsTest.kt` (`Vectors/kotlin-pair-room.json`, vom Schema
+  der App erzeugt) samt Kopplungsdatei geprüft (fremder Geräteschlüssel bzw. fremdes Konto abgelehnt, nur erlaubte Einträge) und
+  übernommen – die Ablehnung einer zu neuen Room-Version ist nicht eigens getestet; das Kopplungsprotokoll mit einer
+  nachgebildeten Android-Gegenstelle (Hooks wie `PairingPrimary` der App) bis zum Übernehmen mit neuer Liste. Fortsetzen nach
+  Neustart (`PairResumeTests`: derselbe Code, Schlüssel aus dem Schlüsselbund, schon Übertragenes bleibt, nach 48 h verworfen).
+  Zweitgerät (`SecondaryRoutingTests`, `FeedDeviceSignatureTests`, `SecondaryBackupTests`): Feed-Signatur mit Geräteschlüssel
+  gegen `IosFeedDeviceVectorsTest.kt` (`Vectors/kotlin-feed-device.json`) und zwischen Kernen, widerrufenes Gerät abgelehnt;
+  Backup ohne Kontoschlüssel und abgelehntes Wiederherstellen; Sammel-Ablage aus der Absender-Hülle samt Abholung beim Kontakt;
+  „Wartet auf dein Hauptgerät“ bis zur Abholung; Abmelden ohne Quittung meldet „nicht zugestellt“. UI: Einstieg „Mit bestehendem
+  Konto verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle). Nur über Vektoren und nachgebildete
   Gegenstellen geprüft – nie mit einer echten App gekoppelt.
-- **Anrufe und Pseudonyme auf mehreren Geräten:** Anrufe auf allen Geräten (`DeviceCallsTests`, Handy, Tablet und Carl als Kerne über
-  Speicher-Verbindungen): erstes Annehmen gewinnt, Ablehnen beendet überall, besetzt, Annehmen bzw. Ablehnen auf einem anderen
-  eigenen Gerät, Gruppenanruf mit Einladung an alle Geräte. Pseudonyme auf allen eigenen Geräten (`PseudonymDevicesTests`,
-  `MultiDeviceVectorTests` gegen `Vectors/kotlin-multidevice.json` aus `IosMultiDeviceVectorsTest.kt`): `PseudonymDevicesTest`
-  der App portiert (Regeln, Wartezeiten, ein Umschlag an P, Abgleich ohne Konto- und Geräteschlüssel, Ziele, Stapel),
-  `DEVICE_STATE`, `END` anderswo, `pseudo` und `PSEUDONYM` Byte für Byte; Kerne Anna (Handy und Tablet) und Carl: Übergabe
-  in der Nähe samt Gruppe, Weiterreichen in beide Richtungen, das Tablet schreibt als Pseudonym, Angebote über den Mesh-Node
-  bzw. von Fremden verworfen. Nicht gegen die echte App geprüft (nur die Vektoren).
+- **Anrufe und Pseudonyme auf mehreren Geräten:** Anrufe auf allen Geräten (`DeviceCallsTests`, Handy, Tablet und Carl als Kerne
+  über Speicher-Verbindungen): erstes Annehmen gewinnt, Ablehnen beendet überall, besetzt, Annehmen bzw. Ablehnen auf einem
+  anderen eigenen Gerät, Gruppenanruf mit Einladung an alle Geräte. Pseudonyme auf allen eigenen Geräten
+  (`PseudonymDevicesTests`, `MultiDeviceVectorTests` gegen `Vectors/kotlin-multidevice.json` aus
+  `IosMultiDeviceVectorsTest.kt`): `PseudonymDevicesTest` der App portiert (Regeln, Wartezeiten, ein Umschlag an P, Abgleich
+  ohne Konto- und Geräteschlüssel, Ziele, Stapel), `DEVICE_STATE`, `END` anderswo, `pseudo` und `PSEUDONYM` Byte für Byte; Kerne
+  Anna (Handy und Tablet) und Carl: Übergabe in der Nähe samt Gruppe, Weiterreichen in beide Richtungen, das Tablet schreibt als
+  Pseudonym, Angebote über den Mesh-Node bzw. von Fremden verworfen. Nicht gegen die echte App geprüft (nur die Vektoren).
 - **Hauptgerät übertragen und übernehmen** (`HandoverVectorTests`, `HandoverRulesTests`, `RelinkTests`,
   `HandoverSessionTests`, `DeviceListsHandoverTests`, `HandoverFlowTests`): Vektoren aus `IosHandoverVectorsTest.kt`
   (`Vectors/kotlin-handover.json`: Listen der Übertragung und Übernahme samt Fällen, die nicht passen, Version der Übernahme,
@@ -390,22 +408,22 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
 - **Broadcast, Feed, Communitys** (`SocialVectorTests`, `BroadcastTests`, `Feed*Tests`, `Community*Tests`, `Tall*Tests`):
   Vektoren aus `IosSocialVectorsTest.kt` (`Vectors/kotlin-social.json`, auch das Signieren), die Regeltests aus `FeedsTest`,
   `FeedExtrasTest`, `FeedAuthTest` und `TalliesTest` portiert; mehrere Kerne ohne Netz: Rundnachricht mit Kopien und Status,
-  Folgen mit Anfrage, Beitrag, Like, Kommentar, Umfrage, alle Medien an eine Liste (nur einmal gespeichert, `BroadcastMediaTests`),
-  Erwähnungen (Fälle aus `mention_cases.json`, `MentionEditingTests`), Einstellungen, Entwurf, Stimmen, Blockieren, geteilte
-  Karten und Speicher (`FeedExtrasTests`); Community anlegen, Gruppe darin, Einladung annehmen bzw. ablehnen,
-  Beitritt mit Nachweis, über den Link, Verlassen als letzter Admin, Auflösen; Reaktionen und Stimmen in einer
+  Folgen mit Anfrage, Beitrag, Like, Kommentar, Umfrage, alle Medien an eine Liste (nur einmal gespeichert,
+  `BroadcastMediaTests`), Erwähnungen (Fälle aus `mention_cases.json`, `MentionEditingTests`), Einstellungen, Entwurf, Stimmen,
+  Blockieren, geteilte Karten und Speicher (`FeedExtrasTests`); Community anlegen, Gruppe darin, Einladung annehmen bzw.
+  ablehnen, Beitritt mit Nachweis, über den Link, Verlassen als letzter Admin, Auflösen; Reaktionen und Stimmen in einer
   Ankündigungsgruppe (nur an die Admins, Zählstand an die Mitglieder, eigene nicht doppelt, Admins mit Namen, Endstand, anonymes
   Mitglied wie bisher). `CommunityUITests` legt im Simulator eine Community mit Gruppe an, zeigt den Link, öffnet die
   Ankündigungen und löst sie auf; `FeedUITests` sucht Empfänger einer Broadcast-Liste, postet mit Entwurf, öffnet „In Chat
   teilen“, kommentiert, stellt den Feed ein und zeigt ihn in „Speicher verwalten“.
 - **Sammel-Ablage** (`FanOutTests`, `FanMessengerTests`, `FanInteropTests`): `Vectors/kotlin-shared.json` aus
-  `IosSharedVectorsTest.kt` (Payload.Shared, Blob und Verweis, Hinweise mit `shared`) und der Blob-ID-Vektor des Nodes byte-genau,
-  die Regeln aus `SharedContentTest` und `FanOutTest` portiert (FanStore, FanPlan, Ergebnisse, Fingerabdruck); mehrere Kerne
-  ohne Netz: Gruppennachricht per Blob, Grabstein, ✓✓ über den Zustellweg, falscher Blob, Pseudonyme und Einzelnachrichten wie
-  bisher. Ende-zu-Ende gegen den Node aus `relay/src`: Swift schickt eine Gruppennachricht an zwei abwesende Mitglieder (eine
-  `mbox-fan`-Anfrage, ein Blob, zwei Einträge) – die JS-Gegenstelle öffnet den Blob und quittiert über den Zustellweg, ein
-  zweiter Swift-Client holt nach dem Neustart ab, beide ✓✓; andersherum legt die Gegenstelle wie die App gesammelt bei Swift ab
-  (Zustellweg mit Quittung des ersetzten Umschlags, der gewöhnliche danach nur noch DONE).
+  `IosSharedVectorsTest.kt` (Payload.Shared, Blob und Verweis, Hinweise mit `shared`) und der Blob-ID-Vektor des Nodes
+  byte-genau, die Regeln aus `SharedContentTest` und `FanOutTest` portiert (FanStore, FanPlan, Ergebnisse, Fingerabdruck);
+  mehrere Kerne ohne Netz: Gruppennachricht per Blob, Grabstein, ✓✓ über den Zustellweg, falscher Blob, Pseudonyme und
+  Einzelnachrichten wie bisher. Ende-zu-Ende gegen den Node aus `relay/src`: Swift schickt eine Gruppennachricht an zwei
+  abwesende Mitglieder (eine `mbox-fan`-Anfrage, ein Blob, zwei Einträge) – die JS-Gegenstelle öffnet den Blob und quittiert
+  über den Zustellweg, ein zweiter Swift-Client holt nach dem Neustart ab, beide ✓✓; andersherum legt die Gegenstelle wie die
+  App gesammelt bei Swift ab (Zustellweg mit Quittung des ersetzten Umschlags, der gewöhnliche danach nur noch DONE).
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -458,14 +476,14 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   der App.
 - Koppeln: Die Kopplungsdatei iOS → iOS hat ein eigenes Format im Container der App (an den Geräteschlüssel verschlüsselt,
   `manifest.json` mit `mode` „pair“ und `platform` „ios“, `ios/pair.json` mit Gerätenamen und Zeitpunkt des Schnappschusses,
-  `ios/meshup.sqlite`), bereinigt wie `CLEANUP` der App, auf das iOS-Schema übertragen; mit „Vorschaubildern“ werden die Fotos in
-  der Datenbank verkleinert (480 px, JPEG 70) und Sprachnachrichten fallen weg. Einstellungen: `devices.pairedSince`
-  (Gerät → Zeitpunkt des Schnappschusses, wie `pairedSince` der App), `devices.pairNotice` (einmal „Gerät verknüpft“);
-  Schlüsselbund: `device`, `account`, bis zum Übernehmen `pair-device`; Ablage `pairing/` neben der Datenbank (Hauptgerät,
-  höchstens 48 h), `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Info.plist-Schlüssel.
-  Migrationen `account-devices-pair-1` (`pair_missing`: Fotos nur als Vorschau, Sprachnachrichten ohne Ton, dazu welches Gerät
-  sie beim Nachladen nicht hatte) und `account-devices-pair-2` (`own_relay_waits`: was über das Hauptgerät an ältere Kontakte
-  geht, bis es abgeholt ist – in der App `own_relays` mit `origin` null).
+  `ios/meshup.sqlite`), bereinigt wie `CLEANUP` der App, auf das iOS-Schema übertragen; mit „Vorschaubildern“ werden die Fotos
+  in der Datenbank verkleinert (480 px, JPEG 70) und Sprachnachrichten fallen weg. Einstellungen: `devices.pairedSince` (Gerät →
+  Zeitpunkt des Schnappschusses, wie `pairedSince` der App), `devices.pairNotice` (einmal „Gerät verknüpft“); Schlüsselbund:
+  `device`, `account`, bis zum Übernehmen `pair-device`; Ablage `pairing/` neben der Datenbank (Hauptgerät, höchstens 48 h),
+  `pairing-in/` und `pair-staged/` am neuen Gerät. Keine neuen Hello-Bits, keine Info.plist-Schlüssel. Migrationen
+  `account-devices-pair-1` (`pair_missing`: Fotos nur als Vorschau, Sprachnachrichten ohne Ton, dazu welches Gerät sie beim
+  Nachladen nicht hatte) und `account-devices-pair-2` (`own_relay_waits`: was über das Hauptgerät an ältere Kontakte geht, bis
+  es abgeholt ist – in der App `own_relays` mit `origin` null).
 - Kopplungsdatei eines Android-Hauptgeräts: iOS übernimmt die Room-Datenbank bis Version 59 (`DB_VERSION` der App zum Zeitpunkt
   des Ports); eine neuere lehnt es ab wie die App eine zu neue Datei. Der Verlauf geht über den Lückenfüller-Weg
   (`gapApply`) – dieselben Regeln wie ein späterer Abgleich, also ohne Nachrichten blockierter Kontakte. `PendingSettings`
@@ -485,11 +503,11 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   ansehen“ gilt am Original als geöffnet, wenn alle Kopien geöffnet sind. Umfragen, Live-Standort und die Bitte darum gehen
   wie in der App nicht an Listen.
 - Feed: Der Entwurf des Composers ist nur Text (wie `feed-draft` der App, ohne Erwähnungen und Medien). Erwähnen lassen sich nur
-  Follower – andere fielen beim Posten weg. „Im Feed posten“ steht im Menü einer einzelnen Nachricht (ein Album zählt mit bis
-  zu vier Fotos als eine) statt in der Mehrfachauswahl der App; ein Video nur, wenn es ganz geladen ist. „In Chat teilen“ geht
-  wie in der App nicht in gesperrte, archivierte, verlassene und Pseudonym-Chats und nicht an Broadcast-Listen, dazu nicht in
-  Netz-Chats (dort gibt es keine Karte); die Karte trägt das erste Foto, sonst das Vorschaubild des Videos bzw. das Linkbild. Blockieren aus einem Beitrag legt einen Verfasser,
-  der kein Kontakt ist, als blockierten Kontakt an.
+  Follower – andere fielen beim Posten weg. „Im Feed posten“ steht im Menü einer einzelnen Nachricht (ein Album zählt mit bis zu
+  vier Fotos als eine) statt in der Mehrfachauswahl der App; ein Video nur, wenn es ganz geladen ist. „In Chat teilen“ geht wie
+  in der App nicht in gesperrte, archivierte, verlassene und Pseudonym-Chats und nicht an Broadcast-Listen, dazu nicht in
+  Netz-Chats (dort gibt es keine Karte); die Karte trägt das erste Foto, sonst das Vorschaubild des Videos bzw. das Linkbild.
+  Blockieren aus einem Beitrag legt einen Verfasser, der kein Kontakt ist, als blockierten Kontakt an.
 - Communitys: Reaktionen und Stimmen in Ankündigungsgruppen wie die App (`Community/Tallies.swift`). Die Platzhalter des
   Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
   Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
@@ -511,17 +529,18 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   (`Social/SocialNotifications.swift`) gehen ebenso über `NotificationContent.add`, ohne Inhalt ohne Namen, Text und Knöpfe.
 - „Benachrichtigungen aus“ und „Inhalt in Benachrichtigungen anzeigen“ (App-Sperre) liegen in der App Group, damit die
   Notification Service Extension sie liest. Verwerfen kann sie einen Weckruf ohne Apples Filter-Berechtigung
-  (`com.apple.developer.usernotifications.filtering`) nicht: Bei ausgeschalteten Benachrichtigungen kommt er still und ohne Inhalt,
-  die App räumt ihn beim nächsten Nachsehen weg. Neue verpasste Anrufe kommen wie in der App auch dann (nur beim Ausschalten
-  gehen die offenen). Ohne Inhalt zeigt iOS je Nachricht „MeshUp – Neue Nachricht“ statt einer Sammel-Benachrichtigung mit Zahl.
+  (`com.apple.developer.usernotifications.filtering`) nicht: Bei ausgeschalteten Benachrichtigungen kommt er still und ohne
+  Inhalt, die App räumt ihn beim nächsten Nachsehen weg. Neue verpasste Anrufe kommen wie in der App auch dann (nur beim
+  Ausschalten gehen die offenen). Ohne Inhalt zeigt iOS je Nachricht „MeshUp – Neue Nachricht“ statt einer
+  Sammel-Benachrichtigung mit Zahl.
 - Ein Zeitlimit für gezeigte Benachrichtigungen (`setTimeoutAfter`) kennt iOS nicht: Zum Ablauf eines Status bzw. einer
   selbstlöschenden Nachricht sieht die App selbst nach, ohne laufende App die Erweiterung beim nächsten Weckruf.
 - Ohne iOS-Gegenstück: die Warnung „Anrufe erscheinen nicht im Vollbild“ (iOS zeigt Anrufe über CallKit, eine eigene Erlaubnis
   gibt es nicht), Kanäle je Chatart (der Kanal der Nachricht für die Benachrichtigungen ohne Inhalt), die Funk-Benachrichtigung
   (Funk spielt nur bei offenem Chat, siehe oben) und Benachrichtigungen zu Reaktionen auf eigene Nachrichten – iOS zeigt keine,
   also auch kein „Reaktion zurückgenommen“. Chats leeren bzw. löschen kann iOS noch nicht (`NotificationCleanup.chatCleared`
-  steht bereit); was eigene weitere Geräte gelesen haben, nimmt der Abgleich über `MessengerEvent.changed` weg. Ein verpasster Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat
-  wie dessen Nachrichten (in der App nur die App).
+  steht bereit); was eigene weitere Geräte gelesen haben, nimmt der Abgleich über `MessengerEvent.changed` weg. Ein verpasster
+  Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat wie dessen Nachrichten (in der App nur die App).
 - Konto umziehen: Ein iPhone erkennt die Gegenseite an der App-Version in HELLO bzw. INFO (`app` beginnt mit „ios-“, wie im
   Manifest der Backups); alles andere gilt als Android. Eigene Gründe ab 50 (unerreichbar, hier läuft schon etwas, Backup
   läuft, Android als Ziel) zeigt nur das Gerät selbst – hinüber geht FAILED. Der Geräteschlüssel des neuen Handys liegt nur im
