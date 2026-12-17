@@ -188,4 +188,77 @@ final class RoomArchiveTests: XCTestCase {
         XCTAssertEqual(try DataStorePreferences.decode(extra).count, entries.count)
         XCTAssertThrowsError(try DataStorePreferences.decode(Data([0x0A, 0x7F, 0x01])))
     }
+
+    /// Schreibt Vectors/ios-room.json (MESHUP_WRITE_IOS_VECTORS=1): Kopplungs- und Umzugsdatei eines iPhones mit Konto 0x11 an
+    /// den Geräteschlüssel 0x21, gefüllt wie [fillRoomTestData] – IosRoomVectorsTest.kt öffnet beide mit dem Code der App
+    /// (Manifest, Einstellungen, DataStore, Schema gegen 59.json, Zeilen mit der Bedeutung der DAOs, CLEANUP). Sonst prüft er die
+    /// eingecheckte Datei mit dem Core: Einträge, Schema, und dass sie sich wie eine Datei der App bereitstellen lassen.
+    func testIosRoomFilesForAndroid() async throws {
+        let url = Repo.root.appendingPathComponent("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/ios-room.json")
+        let device = try KeyPair.fromPrivate(Data(repeating: 0x21, count: 32))
+        if ProcessInfo.processInfo.environment["MESHUP_WRITE_IOS_VECTORS"] == "1" {
+            let dir = try tempDir()
+            let secrets = MemorySecretStore()
+            try secrets.write(IdentityStore.identityName, Data(repeating: 0x11, count: 32))
+            let m = try Self.primary(dir.appendingPathComponent("a.sqlite"), secrets: secrets)
+            await m.ensureOwnList()
+            let d = try await m.fillRoomTestData(dir: dir)
+            let snapshotAt: Int64 = 1_791_727_402_000
+            let names = [m.myKey: "iPhone von Anna", device.publicKey.hex: "Pixel 8"]
+            let pair = dir.appendingPathComponent("pair.meshup")
+            _ = try await RoomArchive.writePair(messenger: m, device: device.publicKey, target: pair, names: names, content: .full,
+                                                snapshotAt: snapshotAt, appVersion: "ios-1.0")
+            var move = Data()
+            _ = try await RoomArchive.writeMove(messenger: m, secrets: secrets, recipient: BackupFormat.recipientForKey(device.publicKey), media: true,
+                                                videos: true, appVersion: "ios-1.0") { move.append($0) }
+            let fileId = try XCTUnwrap(m.store.message(d.ids["file"]!, chat: d.bert)?.media?.file?.fileId)
+            let original = try XCTUnwrap(m.store.file(fileId))
+            let plain = try Data(contentsOf: await m.files.plainURL(fileId: fileId, name: original.name))
+            let expect: [String: Any] = [
+                "bert": d.bert, "carla": d.carla, "group": d.group, "list": String(d.list.dropFirst(BroadcastRules.idPrefix.count)),
+                "chatList": d.chatList, "post": d.post, "ids": d.ids, "fileId": fileId, "fileSha256": Crypto.sha256(plain).hex,
+                "fileName": original.name,
+            ]
+            let json: [String: Any] = [
+                "account": m.myKey, "device": device.publicKey.hex, "devicePrivate": device.privateKey.hex, "filesDir": RoomExport.filesDir,
+                "snapshotAt": snapshotAt, "names": names, "pair": try Data(contentsOf: pair).hex, "move": move.hex, "expect": expect,
+            ]
+            try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]).write(to: url)
+        }
+        guard let data = try? Data(contentsOf: url) else { throw XCTSkip("Vectors/ios-room.json fehlt") }
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let account = o.str("account")
+        let e = o.dict("expect")
+        let dir = try tempDir()
+
+        // Kopplungsdatei: wie PairingArchive.write der App, Schema 59; bereitgestellt wie eine Datei der App.
+        let pairEntries = try Self.entries(hex(o.str("pair")), devicePrivate: device.privateKey)
+        XCTAssertEqual(pairEntries.prefix(3).map(\.name), ["manifest.json", "account/settings.json", "db/meshup.db"])
+        let pairManifest = try JSONDecoder().decode(BackupManifest.self, from: pairEntries[0].data)
+        XCTAssertEqual(pairManifest.mode, "pair")
+        XCTAssertEqual(pairManifest.publicKey, account)
+        XCTAssertEqual(pairManifest.dbVersion, RoomSchema.version)
+        let pairDB = dir.appendingPathComponent("pair.db")
+        try pairEntries[2].data.write(to: pairDB)
+        XCTAssertEqual(try RoomExportTests.schemaProblems(try SQLiteDatabase(path: pairDB.path), version: RoomSchema.version), [])
+        let pairFile = dir.appendingPathComponent("pair.meshup")
+        try hex(o.str("pair")).write(to: pairFile)
+        let staged = dir.appendingPathComponent("staged")
+        let reason = await PairingArchive.stage(file: pairFile, device: device, account: account, into: staged)
+        XCTAssertNil(reason)
+        let copy = try Store(path: staged.appendingPathComponent("meshup.sqlite").path)
+        XCTAssertNotNil(copy.message(e.dict("ids").str("photo"), chat: e.str("bert")))
+        XCTAssertTrue(Set(copy.groupMembers(e.str("group")).map(\.key)).isSuperset(of: [e.str("bert"), e.str("carla")]))
+
+        // Umzugsdatei: wie AccountBackup.export der App, mit Kontoschlüssel; bereitgestellt wie eine Umzugsdatei der App.
+        let moveEntries = try Self.entries(hex(o.str("move")), devicePrivate: device.privateKey)
+        XCTAssertEqual(moveEntries.prefix(5).map(\.name), ["manifest.json", "keys/identity.key", "keys/pseudonyms.json", RoomArchive.dataStoreEntry,
+                                                           "db/meshup.db"])
+        XCTAssertEqual(try KeyPair.fromPrivate(moveEntries[1].data).publicKey.hex, account)
+        XCTAssertNotNil(moveEntries.first { $0.name == "files/files/\(e.str("fileId")).bin" })
+        let plain = try BackupFormat.open(data: hex(o.str("move"))).decrypt(privateKey: device.privateKey)
+        let restored = try await AndroidMoveImport.stage(plain: plain, into: dir.appendingPathComponent("moved"))
+        XCTAssertEqual(restored.manifest.publicKey, account)
+        XCTAssertGreaterThan(restored.messages, 0)
+    }
 }
