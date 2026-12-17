@@ -457,15 +457,17 @@ public actor Messenger: MeshEngineDelegate {
         try await sendControl(.reaction(messageId: messageId, emoji: emoji, at: now), to: chat)
     }
 
-    /// Eigene Textnachricht bearbeiten.
-    public func edit(_ messageId: String, in chat: String, text: String) async throws {
+    /// Eigene Textnachricht bearbeiten; [mentions] = Erwähnungen im neuen Text (nur in Gruppen, Groups/MentionPeople.swift).
+    public func edit(_ messageId: String, in chat: String, text: String, mentions: [Mention] = []) async throws {
         if BroadcastRules.isListId(chat) { return try await editBroadcast(messageId, list: chat, text: text) }
         guard let m = store.message(messageId, chat: chat), m.outgoing, !m.deleted, m.poll == nil else { return }
         let body = String(text.prefix(Messenger.maxText))
-        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text else { return }
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, body != m.text || mentions != m.mentions else { return }
+        let spans = isGroupChat(chat) ? Mention.clean(mentions, text: body) : []
         store.editOwn(chat: chat, id: messageId, text: body)
+        if isGroupChat(chat) { store.setGroupMessageInfo(chat: chat, id: messageId, sender: nil, mentions: spans) }
         emit(.changed(chat: chat))
-        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now()), to: chat)
+        try await sendControl(.edit(id: messageId, text: body, editedAt: Store.now(), mentions: spans), to: chat)
     }
 
     /// Eigene Nachrichten für alle löschen.

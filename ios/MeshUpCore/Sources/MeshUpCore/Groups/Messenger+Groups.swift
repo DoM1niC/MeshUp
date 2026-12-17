@@ -738,12 +738,14 @@ extension Messenger {
         }
         // Sprachnachricht im Umschlag (Funkspruch u. a., Calls/Messenger+GroupRadio).
         let voice = await applyGroupVoice(groupId, message.id, m, heard: heardLive)
+        // Weitere Medien: Alben, Dateien, Karten, Standort, Sticker, Einmal-Medien (Groups/Messenger+GroupMedia.swift).
+        let mediaPreview = await applyGroupMedia(groupId, message.id, m, anonymous: g.anonymous, now: now)
         ownArrived(chat: groupId, id: message.id, ahead)
         emit(.changed(chat: groupId))
         let notifies = !read && !quiet
         if notifies && notify && !store.chatSettings(groupId).muted {
             let name = member.map { $0.anonymous ? GroupNote.anonymous($0.name.nilIfEmpty) : displayName(sender, fallback: $0.name) } ?? displayName(sender)
-            let body = m.poll != nil ? "📊 " + text : (m.image != nil ? "📷 " + text : voice ?? text)
+            let body = m.poll != nil ? "📊 " + text : (mediaPreview ?? (m.image != nil ? "📷 " + text : voice ?? text))
             emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(body)"))
         }
         if read { await sendGroupReadReceipts(groupId, ids: [message.id]) }

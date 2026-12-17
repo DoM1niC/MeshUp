@@ -82,7 +82,8 @@ extension Messenger {
     /// Kontakte, von denen wir gerade eine Datei laden – zu ihnen fragt der Node einen Tunnel an (wie für Wartendes).
     func fileSources() async -> Set<String> {
         // Netz-Chats laden von ihrer Bridge (Networks/).
-        Set(await self.files.chatsWithWantedFiles().map { netFileSource($0) ?? $0 })
+        // Gruppen laden vom Absender der Nachricht (Groups/Messenger+GroupMedia.swift).
+        Set(await self.files.chatsWithWantedFiles().filter { !isGroupChat($0) }.map { netFileSource($0) ?? $0 }).union(groupFileSources())
     }
 
     // ---------------------------------------------------------------- Inhalte des Bereichs
