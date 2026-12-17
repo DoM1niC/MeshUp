@@ -16,6 +16,8 @@ final class NetRuntime {
     var typingUntil = [String: Date]()
     /// Medien, die die Bridge nicht holen konnte (Datei-ID → Fehler; NetResult „file:<id>“).
     var mediaProblems = [String: NetError]()
+    /// Datei-ID → wann zuletzt geprüft wurde, ob das Gateway ihr Medium wiederherstellen muss (nur im Speicher).
+    var restoreChecked = [String: Date]()
     /// Man selbst je Bridge (eigenes Konto, weitere eigene Nummern) – kurz zwischengespeichert.
     var ownKeys = [String: (at: Date, keys: Set<String>)]()
     /// Kontaktlisten der Netze (Bridge|Netz → Liste, Zeit), zehn Minuten frisch (NetContactBook).

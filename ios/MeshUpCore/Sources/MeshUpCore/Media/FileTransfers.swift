@@ -75,6 +75,9 @@ actor FileTransfers {
     private var completed: (@Sendable (String) async -> Void)?
     /// Fortschritt hat sich geändert (Chat) – die Oberfläche lädt neu.
     private var changed: (@Sendable (String) async -> Void)?
+    /// Nach diesen gewünschten, noch unvollständigen Dateien wurde gerade gefragt (neuer Download bzw. die regelmäßige
+    /// Nachfrage; FileTransfers.onQueried der App) – Netz-Chats lassen damit vergessene Medien-Angebote wiederherstellen.
+    private var queried: (@Sendable ([String]) async -> Void)?
 
     init(store: Store, engine: MeshEngine, dir: URL) {
         self.store = store
@@ -83,9 +86,16 @@ actor FileTransfers {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    func setCallbacks(completed: @escaping @Sendable (String) async -> Void, changed: @escaping @Sendable (String) async -> Void) {
+    func setCallbacks(completed: @escaping @Sendable (String) async -> Void, changed: @escaping @Sendable (String) async -> Void,
+                      queried: (@Sendable ([String]) async -> Void)? = nil) {
         self.completed = completed
         self.changed = changed
+        self.queried = queried
+    }
+
+    private func noteQueried(_ ids: [String]) {
+        guard let queried, !ids.isEmpty else { return }
+        Task { await queried(ids) }
     }
 
     func stop() {
@@ -192,6 +202,7 @@ actor FileTransfers {
         a.meta.wanted = true
         store.setFileWanted(fileId, true)
         query([fileId], to: Array(linked))
+        noteQueried([fileId])
         wake()
     }
 
@@ -479,6 +490,7 @@ actor FileTransfers {
         if now.timeIntervalSince(lastQuery) >= FileTransfers.requery && !busy.isEmpty {
             lastQuery = now
             query(busy.map(\.meta.fileId), to: Array(linked))
+            noteQueried(busy.map(\.meta.fileId))
         }
         await schedule(now)
         flush(force: false)

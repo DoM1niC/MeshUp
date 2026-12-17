@@ -42,6 +42,13 @@ extension Messenger {
     public static let netContactsTimeout: TimeInterval = 45
     static let netSearchTimeout: TimeInterval = 70
     static let netMediaRequestTimeout: TimeInterval = 90
+    /// Medium wiederherstellen (netMediaQueried): so lange nach der Frage ohne Block bzw. Hinweis, je Datei höchstens so oft.
+    static let netMediaRestoreWait: TimeInterval = 6
+    static let netMediaRestoreEvery: TimeInterval = 600
+    static let netMediaRestoreTimeout: TimeInterval = 30
+    static let netMaxRestoreChecked = 2000
+    /// Feature des Bridge-Links (1.31): Das Gateway stellt vergessene Medien-Angebote wieder her (NetCommand „media_restore“).
+    static let netMediaLocate = "medialocate.v1"
     static let netCommunityTimeout: TimeInterval = 70
     static let netContactsFresh: TimeInterval = 600
     static let netOwnKeysFresh: TimeInterval = 60
@@ -86,6 +93,49 @@ extension Messenger {
         await refreshWanted()
         emit(.changed(chat: row.chat))
         return nil
+    }
+
+    /// Nach diesen gewünschten Dateien wurde gerade gefragt (FileTransfers). Kommt für ein Medium aus einem Netz-Chat danach
+    /// nichts – kein Block, kein Hinweis des Gateways –, kennt das Gateway das Angebot nicht mehr: Früher vergaß es Angebote,
+    /// die 30 Tage niemand abgerufen hatte, und alte Bilder blieben für immer bei 0 %. Dann stellt es das Angebot wieder her
+    /// (restoreNetMedia). Je Datei höchstens alle netMediaRestoreEvery geprüft (Networks.mediaQueried der App).
+    func netMediaQueried(_ ids: [String]) {
+        let now = Date()
+        let due = ids.filter { id in
+            now.timeIntervalSince(net.restoreChecked[id] ?? .distantPast) >= Messenger.netMediaRestoreEvery
+                && store.file(id)?.chat.isNetChat == true
+        }
+        guard !due.isEmpty else { return }
+        if net.restoreChecked.count > Messenger.netMaxRestoreChecked { net.restoreChecked.removeAll() }
+        for id in due { net.restoreChecked[id] = now }
+        Task { [weak self] in
+            // So lange hat das Gateway Zeit zu antworten (erster Block bzw. „abgelaufen“).
+            try? await Task.sleep(nanoseconds: UInt64(Messenger.netMediaRestoreWait * 1_000_000_000))
+            for id in due { await self?.restoreNetMedia(id) }
+        }
+    }
+
+    /// Angebot für das Medium [fileId] beim Gateway wiederherstellen (NetCommand „media_restore“, Bridge-Link 1.31): Datei-ID,
+    /// Schlüssel und Größe aus dem eigenen Angebot, dazu Chat und Nachricht – die Bridge nennt die Adresse des Mediums neu,
+    /// danach lädt es wie gewohnt. Nur, wenn noch nichts angekommen ist und das Gateway kein Problem gemeldet hat.
+    func restoreNetMedia(_ fileId: String) async {
+        guard net.mediaProblems[fileId] == nil, let row = store.file(fileId), row.wanted, !row.complete, !row.own,
+              let c = store.netChat(row.chat), store.netBridge(c.bridge)?.has(Messenger.netMediaLocate) == true else { return }
+        if ((await files.progress(fileId))?.have ?? row.haveCount) > 0 { return }
+        let args: [String: Any] = [
+            "fileId": fileId, "chatId": c.remoteId, "eventId": row.messageId, "key": row.key.hex,
+            "size": row.size, "chunkSize": row.chunkSize, "name": row.name, "mime": row.mime,
+        ]
+        guard let r = await netCommand(c.bridge, "media_restore", args, timeout: Messenger.netMediaRestoreTimeout) else { return }
+        if r.ok {
+            guard Messenger.netData(r)?["state"] as? String == "restored" else { return }
+            log.info("Medium \(String(fileId.prefix(8)), privacy: .public) beim Gateway wiederhergestellt")
+            await files.startDownload(fileId)
+        } else if r.error?.code == "no_such_event" {
+            // Die Nachricht bzw. ihr Medium gibt es bei der Bridge nicht mehr: sagen statt für immer 0 %.
+            net.mediaProblems[fileId] = r.error
+            emit(.changed(chat: row.chat))
+        }
     }
 
     // ---------------------------------------------------------------- Gruppen: blau erst, wenn alle gelesen haben

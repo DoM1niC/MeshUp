@@ -437,6 +437,45 @@ final class NetExtrasTests: XCTestCase {
         XCTAssertNil(solved[fileId.hex])
     }
 
+    /// Vergessenes Angebot (Networks.restoreMedia der App): „media_restore“ mit Datei-ID, Schlüssel, Chat und Nachricht;
+    /// „restored“ lädt weiter, „no_such_event“ wird zum Hinweis statt für immer 0 %.
+    func testForgottenNetMediaIsRestored() async throws {
+        let (phone, bridge) = try await paired(features: [Messenger.netMediaLocate])
+        var dm = NetChat(chatId: "!dm:bridge.meshup.invalid", network: "whatsapp", kind: "dm")
+        dm.dmWith = Self.anna
+        var offers = [FileOffer]()
+        for event in ["$old1", "$old2"] {
+            let offer = FileOffer(fileId: Crypto.randomBytes(16), name: "Foto.jpg", mime: "image/jpeg", size: 200_000, chunkSize: 65_536,
+                                  key: Crypto.randomBytes(32), hashes: Data())
+            var message = MessagePayload(id: event, sentAt: Store.now(), text: nil)
+            message.file = offer
+            var ev = NetEvent(chatId: dm.chatId, eventId: event, sender: Self.anna, at: Store.now())
+            ev.inner = try Payload.message(message).encode()
+            try await bridgeSends(bridge, phone, [.chat(dm), .event(ev)])
+            offers.append(offer)
+        }
+        let restored = offers[0].fileId.hex, gone = offers[1].fileId.hex
+        for id in [restored, gone] { await phone.core.files.startDownload(id) }
+
+        async let first: Void = phone.core.restoreNetMedia(restored)
+        let args = try await answer(bridge, phone, cmd: "media_restore", data: #"{"state":"restored"}"#)
+        await first
+        XCTAssertEqual(args["fileId"] as? String, restored)
+        XCTAssertEqual(args["chatId"] as? String, dm.chatId)
+        XCTAssertEqual(args["eventId"] as? String, "$old1")
+        XCTAssertEqual(args["key"] as? String, offers[0].key.hex)
+        XCTAssertEqual((args["size"] as? NSNumber)?.int64Value, 200_000)
+        XCTAssertEqual(args["mime"] as? String, "image/jpeg")
+        let none = await phone.core.netMediaProblems()
+        XCTAssertNil(none[restored])
+
+        async let second: Void = phone.core.restoreNetMedia(gone)
+        _ = try await answer(bridge, phone, cmd: "media_restore", data: nil, ok: false, error: NetError(code: "no_such_event"))
+        await second
+        let problems = await phone.core.netMediaProblems()
+        XCTAssertEqual(problems[gone]?.code, "no_such_event")
+    }
+
     func testNewChatContactsSearchAndCommunities() async throws {
         let (phone, bridge) = try await paired(features: ["search.v1", "community.v1"],
                                                caps: #"{"search":true,"community":true,"communityCmds":["community_join"]}"#)

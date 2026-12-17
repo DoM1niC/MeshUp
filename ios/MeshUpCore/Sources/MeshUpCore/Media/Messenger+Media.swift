@@ -63,7 +63,8 @@ extension Messenger {
         await engine.setFileLinkUp { peer in await files.linkUp(peer) }
         await files.setCallbacks(
             completed: { [weak self] id in await self?.fileCompleted(id) },
-            changed: { [weak self] chat in await self?.emit(.changed(chat: chat)) }
+            changed: { [weak self] chat in await self?.emit(.changed(chat: chat)) },
+            queried: { [weak self] ids in await self?.netMediaQueried(ids) }
         )
         await cleanupMedia()
     }

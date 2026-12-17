@@ -10855,6 +10855,16 @@
         }
       }
     },
+    "Im Netz nicht mehr vorhanden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer available on the network"
+          }
+        }
+      }
+    },
     "Im Netz nicht übernommen: %@" : {
       "localizations" : {
         "en" : {
@@ -12697,6 +12707,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Links"
+          }
+        }
+      }
+    },
+    "Linkvorschau ausblenden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide link preview"
           }
         }
       }

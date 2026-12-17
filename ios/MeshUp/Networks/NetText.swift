@@ -105,6 +105,7 @@ enum NetText {
     static func mediaError(_ e: NetError?) -> String {
         switch e?.code {
         case "media_expired": return String(localized: "Nicht mehr auf dem Server des Netzes")
+        case "no_such_event": return String(localized: "Im Netz nicht mehr vorhanden")
         case "not_logged_in": return errorText(code: "not_logged_in")
         case nil, "network_error", "timeout": return String(localized: "Bridge gerade nicht erreichbar")
         default:

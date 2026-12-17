@@ -22,6 +22,8 @@ struct StoryViewerView: View {
     @State private var holding = false
     @State private var heldAt: Date?
     @State private var showForward = false
+    /// „×“ an der Linkvorschau über Foto bzw. Video: ausgeblendet, bis der Status das nächste Mal gezeigt wird (StoryViewerScreen).
+    @State private var linkHidden = false
     @FocusState private var replyFocused: Bool
 
     init(target: StatusModel.ViewerTarget) {
@@ -139,7 +141,20 @@ struct StoryViewerView: View {
                 if story.kind == StoryKind.video { StoryVideoView(story: story, paused: paused, progress: $progress) { next() } }
                 VStack {
                     Spacer()
-                    if let link = story.link { LinkCard(link: link).padding(.horizontal, 24) }
+                    // Sie liegt über dem Foto bzw. Video – „×“ blendet sie aus (am Status ändert sich nichts).
+                    if let link = story.link, !linkHidden {
+                        LinkCard(link: link)
+                            .overlay(alignment: .topTrailing) {
+                                Button { linkHidden = true } label: {
+                                    Image(systemName: "xmark.circle.fill").font(.title2).symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, .black.opacity(0.55))
+                                }
+                                .padding(6)
+                                .accessibilityLabel("Linkvorschau ausblenden")
+                                .accessibilityIdentifier("story.link.hide")
+                            }
+                            .padding(.horizontal, 24)
+                    }
                     if let caption = story.text, !caption.isEmpty {
                         Text(caption)
                             .foregroundStyle(.white)
@@ -313,6 +328,7 @@ struct StoryViewerView: View {
         guard let story = current else { return }
         progress = 0
         image = nil
+        linkHidden = false
         if story.hasImage { image = await status.image(story.id) }
         if Task.isCancelled { return }
         if !mine {
