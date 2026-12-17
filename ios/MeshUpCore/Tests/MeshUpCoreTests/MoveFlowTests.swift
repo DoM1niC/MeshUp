@@ -182,39 +182,9 @@ final class MoveFlowTests: XCTestCase {
         XCTAssertFalse(again, "„Konto umgezogen“ nur einmal")
     }
 
-    /// iPhone → Android geht nicht (Android liest nur seine eigene Datenbank): Das iPhone lehnt nach INFO ab, bevor es hält oder
-    /// etwas baut; hinüber geht FAILED (der eigene Grund ist für Android unbekannt).
-    func testIphoneRefusesAndroidTarget() async throws {
-        let root = try tempDir()
-        let secretsA = MemorySecretStore()
-        let keys = try IdentityStore(secrets: secretsA).create()
-        let a = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
-        await a.start()
-        let n = incoming(root, appVersion: "2.7.0")
-        n.start()
-        try await waitFor("Code") { n.state?.code != nil && n.messenger != nil }
-        let nm = try XCTUnwrap(n.messenger)
-        try await link(a, nm)
-        let out = MoveOutgoing(messenger: a, secrets: secretsA, dataDirectory: nil, ownName: "iPhone", appVersion: "ios-test",
-                               timeouts: MoveOutgoing.timeouts)
-        out.startCode(try XCTUnwrap(n.state?.code))
-        try await waitFor("Abbruch am alten Handy") {
-            if case .failed = out.state?.step { return true }
-            return false
-        }
-        XCTAssertEqual(out.state?.step, .failed(reason: MoveProtocol.androidTarget, fromPeer: false, unsure: false))
-        let holding = await a.engine.holding
-        XCTAssertFalse(holding)
-        XCTAssertFalse(out.committed)
-        try await waitFor("Abbruch am neuen Handy") {
-            if case .failed = n.state?.step { return true }
-            return false
-        }
-        XCTAssertEqual(n.state?.step, .failed(reason: PairProtocol.Reason.failed, fromPeer: true))
-    }
-
     /// Android → iPhone: Das alte Handy (hier der Sender mit Android-Version) schickt ein Android-Archiv an den Geräteschlüssel;
-    /// das iPhone warnt, übernimmt Kontakte und Chats – und, endet die App nach dem Vorbereiten, beim nächsten Start.
+    /// das iPhone warnt, übernimmt es wie eine Kopplungsdatei der App ([AndroidMoveImport]) – und, endet die App nach dem
+    /// Vorbereiten, beim nächsten Start. (iPhone → Android: RoomFlowTests.)
     func testAndroidToIphoneAppliesAtNextLaunch() async throws {
         let root = try tempDir()
         let account = KeyPair.generate()

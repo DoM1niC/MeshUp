@@ -127,4 +127,82 @@ final class RoomFlowTests: XCTestCase {
         XCTAssertEqual(sec.store.listedDevices(a.myKey).map(\.key).sorted(), [a.myKey, code.deviceKey].sorted())
         await a.stop()
     }
+
+    private func isConfirm(_ s: MoveSenderState?) -> Bool {
+        if case .confirm = s { return true }
+        return false
+    }
+
+    private func isDone(_ s: MoveSenderState?) -> Bool {
+        if case .done = s { return true }
+        return false
+    }
+
+    private func isConfirm(_ s: MoveReceiverState?) -> Bool {
+        if case .confirm = s { return true }
+        return false
+    }
+
+    private func isDone(_ s: MoveReceiverState?) -> Bool {
+        if case .done = s { return true }
+        return false
+    }
+
+    /// Konto vom iPhone auf ein Android-Handy umziehen: Das neue Handy bekommt die Umzugsdatei der App (Schlüssel, DataStore,
+    /// Room-Datenbank, Dateien), übernimmt sie als Hauptgerät; das iPhone hält fest und setzt sich zurück. Dabei: Entwürfe, Sterne,
+    /// Geplantes und die eigene P2P-Datei (versiegelt, wieder geöffnet).
+    func testIphoneMovesToAndroid() async throws {
+        let root = try tempDir()
+        let dirA = root.appendingPathComponent("a", isDirectory: true)
+        let dirN = root.appendingPathComponent("n", isDirectory: true)
+        try FileManager.default.createDirectory(at: dirN, withIntermediateDirectories: true)
+        let secretsA = MemorySecretStore()
+        let (a, d) = try await primary(dirA, secrets: secretsA)
+        await a.saveDraft("Bis morgen", chat: d.carla)
+        a.store.setStarred(chat: d.bert, id: "in-1", true)
+        await a.schedule("Später", to: d.bert, at: Store.now() + 3_600_000)
+        await a.start()
+
+        let n = MoveIncoming(dataDirectory: dirN, configuration: MessengerConfiguration(databasePath: nil, nodes: []), deviceName: "Pixel 9",
+                             kind: MoveCode.phone, appVersion: "2.7.0", timeouts: MoveIncoming.timeouts)
+        n.start()
+        try await waitFor("Code") { n.state?.code != nil && n.messenger != nil }
+        let code = try XCTUnwrap(n.state?.code)
+        try await link(a, try XCTUnwrap(n.messenger))
+        let out = MoveOutgoing(messenger: a, secrets: secretsA, dataDirectory: dirA, ownName: "iPhone", appVersion: "ios-test", timeouts: MoveOutgoing.timeouts)
+        out.offlineAfter = 0.1
+        out.resetAfter = 0.3
+        let noRefusal = await out.refusal()
+        XCTAssertNil(noRefusal)
+        out.startCode(code)
+        try await waitFor("Rückfrage am iPhone") { isConfirm(out.state?.step) }
+        out.answer(MoveOptions(media: true, videos: true))
+        try await waitFor("Rückfrage am neuen Handy") { isConfirm(n.state?.step) }
+        n.accept(true)
+        try await waitFor("fertig am iPhone") { isDone(out.state?.step) }
+        try await waitFor("fertig am neuen Handy") { isDone(n.state?.step) }
+        XCTAssertTrue(out.committed)
+
+        let secretsN = MemorySecretStore()
+        let pathN = dirN.appendingPathComponent("meshup.sqlite").path
+        try await n.finish(databasePath: pathN, secrets: secretsN)
+        XCTAssertEqual(try secretsN.read(IdentityStore.identityName), try secretsA.read(IdentityStore.identityName))
+        let moved = try XCTUnwrap(try Messenger.open(secrets: secretsN, configuration: MessengerConfiguration(databasePath: pathN, nodes: [])))
+        XCTAssertEqual(moved.myKey, a.myKey)
+        let primary = await moved.isPrimary
+        XCTAssertTrue(primary)
+        assertSameAccount(moved.store, a.store, d, myKey: a.myKey)
+        XCTAssertEqual(moved.store.chatSettings(d.carla).draft, "Bis morgen")
+        XCTAssertEqual(moved.store.starredIds(chat: d.bert), ["in-1"])
+        XCTAssertEqual(moved.store.scheduled(chat: d.bert).map(\.text), ["Später"])
+        let fileId = try XCTUnwrap(a.store.message(d.ids["file"]!, chat: d.bert)?.media?.file?.fileId)
+        let row = try XCTUnwrap(moved.store.file(fileId))
+        XCTAssertTrue(row.complete && row.own, "eigene Datei fertig und weiter lieferbar")
+        let original = try XCTUnwrap(a.store.file(fileId))
+        let plainA = await a.files.plainURL(fileId: fileId, name: original.name)
+        let plainN = await moved.files.plainURL(fileId: fileId, name: row.name)
+        XCTAssertEqual(try Data(contentsOf: plainN), try Data(contentsOf: plainA))
+        let notice = await moved.takeMoveNotice()
+        XCTAssertTrue(notice)
+    }
 }
