@@ -795,6 +795,7 @@ class DesktopBridge(
     ) : DesktopApi.Session {
         private val avatars = ConcurrentHashMap<String, String>()
         override var openJob: Job? = null
+        override val watchOrder = DesktopWatchOrder()
         override val deviceName: String = link.remoteInfo.str("name")?.takeIf { it.isNotBlank() } ?: Strings.get(R.string.desktop_default_name)
         val remoteKeyHex: String = link.remoteKey.toHex()
 
@@ -999,9 +1000,12 @@ class DesktopBridge(
                 // Eine Anfrage: wach, bis sie beantwortet ist, und noch einen Moment – am Computer wird gerade gearbeitet.
                 else -> {
                     awake.hold(LinkAwake.REQUEST_MS)
+                    // „open“/„close“: Platz in der Reihenfolge schon jetzt, beim Ankommen – die Coroutinen erreichen den Mutex der
+                    // Beobachtung nicht unbedingt in dieser Folge ([DesktopWatchOrder]).
+                    val ticket = if (DesktopWatchOrder.ordered(message.str("t"))) watchOrder.ticket() else null
                     scope.launchAwake {
                         try {
-                            handle(scope, message)
+                            handle(scope, message, ticket)
                         } finally {
                             awake.hold(LinkAwake.REQUEST_MS)
                         }
@@ -1016,10 +1020,10 @@ class DesktopBridge(
             launch { block() }.invokeOnCompletion { awake.end() }
         }
 
-        private suspend fun handle(scope: CoroutineScope, request: JsonObject) {
+        private suspend fun handle(scope: CoroutineScope, request: JsonObject, ticket: Long? = null) {
             val id = (request["id"] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull ?: return
             val response = try {
-                val result = api.handle(this, scope, request)
+                val result = api.handle(this, scope, request, ticket)
                 JsonObject(result + ("id" to JsonPrimitive(id)) + ("ok" to JsonPrimitive(true)))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

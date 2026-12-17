@@ -73,6 +73,15 @@ class ShareRulesTest {
     }
 
     @Test
+    fun subjectIsNoCaptionForFiles() {
+        // Androids Screenshot schickt nur einen Betreff mit – die Bildunterschrift bleibt leer.
+        assertNull(ShareRules.textOf(null, "Screenshot (12.12.2026, 10:15:23)", hasFiles = true))
+        assertNull(ShareRules.textOf("  ", "IMG_2041.jpg", hasFiles = true))
+        // Echter Text der teilenden App bleibt die Bildunterschrift.
+        assertEquals("Schau mal", ShareRules.textOf(" Schau mal ", "Screenshot", hasFiles = true))
+    }
+
+    @Test
     fun safeFileNames() {
         assertEquals("Rechnung.pdf", ShareRules.fileName("Rechnung.pdf", "application/pdf", "x"))
         // Pfade und verbotene Zeichen fallen weg.

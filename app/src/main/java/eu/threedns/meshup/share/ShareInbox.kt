@@ -130,8 +130,11 @@ class ShareInbox(private val context: Context, private val scope: CoroutineScope
     /** Ein Teilen-Intent; null, wenn er nichts Brauchbares enthält. */
     fun receive(intent: Intent): Session? {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
-        val text = ShareRules.textOf(textOf(intent), intent.getStringExtra(Intent.EXTRA_SUBJECT))
-        val all = streamsOf(intent, text != null)
+        val shared = textOf(intent)
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val all = streamsOf(intent, ShareRules.textOf(shared, subject) != null)
+        // Mit Dateien kein Betreff als Bildunterschrift (etwa „Screenshot (…)“ beim Teilen eines Screenshots).
+        val text = ShareRules.textOf(shared, subject, hasFiles = all.isNotEmpty())
         // Nur ContentProvider-Inhalte: „file://“ könnte auf eigene, private Dateien zeigen.
         val accepted = all.filter { ShareRules.acceptsScheme(it.scheme) }
         val streams = accepted.take(ShareRules.MAX_ITEMS)

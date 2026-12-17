@@ -23,8 +23,14 @@
  *  - **Speicher:** <data>/media/blobs/<fileId>.bin in der Block-Anordnung von FileTransfers (Block i an i·(Blockgröße+16)),
  *    Index in media.json. Begrenzt (Standard 2 GiB, das am längsten Ungenutzte fliegt zuerst) und mit Ablauf (Standard
  *    14 Tage ohne Abruf). Ein verdrängtes Medium lässt sich wieder holen, solange das Netz es hat – das Angebot bleibt
- *    gültig, bis es 30 Tage niemand mehr wollte (NO_BLOB_TTL_MS). „Zuletzt benutzt“ steht nur im Speicher und geht alle
- *    zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY die ganze Datei.
+ *    gültig; nach 30 Tagen ohne Abruf (NO_BLOB_TTL_MS) wandert es aus dem Index in die Ablage. „Zuletzt benutzt“ steht
+ *    nur im Speicher und geht alle zehn Minuten (sweep) bzw. beim Beenden in media.json – früher schrieb jedes FILE_QUERY
+ *    die ganze Datei.
+ *  - **Ablage** (archive.jsonl): Was aus dem Index fällt, bleibt als eine Zeile mit Schlüssel und Adresse liegen (nur
+ *    angehängt, nie neu geschrieben) – fragt ein Gerät nach Monaten doch noch nach einem alten Bild, steht der Eintrag wieder
+ *    im Index (revive) und das Medium wird neu geholt. Früher war das Angebot nach 30 Tagen für immer verloren: Das Gerät
+ *    fragte ins Leere und blieb bei 0 %. Für Angebote aus dieser Zeit gibt es restore (NetCommand „media_restore“): Das
+ *    Gerät nennt Datei-ID, Schlüssel und Nachricht, die Bridge die Adresse neu (medialocate.v1).
  *  - **Status** (expiresAt im Eintrag, 24 h ab der Zeit des Netzes): Danach löscht sweep Blob, Schlüssel und Adresse, und wer
  *    noch fragt, erfährt „abgelaufen“ (expire) – unabhängig von „zuletzt benutzt“, ein Status lebt nicht länger als im Netz.
  *  - **Profil- und Gruppenbilder** holt das Gateway auf Anfrage eines Geräts (NetCommand „avatar“) und hält sie ebenfalls
@@ -68,6 +74,8 @@ const INDEX_TTL_MS = 120 * 24 * 3600 * 1000;
  * nie jemand – bei 120 Tagen wuchs media.json auf viele MB, und jede Änderung schrieb alles neu.
  */
 const NO_BLOB_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Was ein Eintrag der Ablage (archive.jsonl) behält – genug, um das Medium wieder zu holen und dem Gerät zu schicken. */
+const ARCHIVE_FIELDS = ['fileId', 'key', 'name', 'mime', 'size', 'chunkSize', 'chunkCount', 'width', 'height', 'durationMs', 'uri', 'bridge', 'chatId', 'eventId', 'createdAt'];
 /** Abgelaufene Status (expire) bleiben als Eintrag ohne Schlüssel so lange, damit Fragende „abgelaufen“ erfahren. */
 const EXPIRED_KEEP_MS = 3 * 24 * 3600 * 1000;
 /** Ein Gerät, das nach einer abgelaufenen Datei fragt, erfährt das höchstens so oft. */
@@ -83,6 +91,32 @@ const FETCH_TOTAL_MS = 60 * 60 * 1000;
 
 /** Meldung an Fragende nach dem Ablauf eines Status. */
 const EXPIRED_TEXT = 'Status abgelaufen';
+
+/**
+ * „Beim Handy nachfordern“ (media_request): Bei WhatsApp lädt das Handy ein altes Medium neu hoch – aber oft erst, wenn
+ * WhatsApp dort offen ist. Die Bridge wartet darauf nur 30 s („Phone did not respond in time“); früher gab das Gateway dann
+ * auf, die App zeigte „Bridge gerade nicht erreichbar“, und das nächste Nachfordern wartete wieder nur 30 s. Jetzt wartet
+ * das Gateway so lange weiter und fragt in Abständen nach (PHONE_POLL_MS, danach immer der letzte). Antwortet das Handy,
+ * holt es das Medium und meldet es allen eigenen Geräten (onRecovered) – auch wenn niemand mehr im Chat ist.
+ */
+const PHONE_WAIT_MS = 24 * 3600 * 1000;
+const PHONE_POLL_MS = [60 * 1000, 2 * 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
+/** Fragt ein Gerät nach so einer Datei (Chat offen), sieht das Gateway frühestens so lange nach der letzten Nachfrage nach. */
+const PHONE_QUERY_POLL_MS = 60 * 1000;
+/** Höchstens so viele Nachfragen gleichzeitig – jede hält die Bridge bis zu 30 s. */
+const PHONE_POLLS = 2;
+
+/**
+ * Alte WhatsApp-Medien (Kopie auf dem Server weg): Das Handy lädt sie auf Nachfrage zwar neu hoch, verschlüsselt sie dabei
+ * aber seit Herbst 2026 mit einem neuen Schlüssel, den kein verknüpftes Gerät erfährt – die Datei passt nicht mehr zur
+ * Nachricht (mautrix: „Media on WhatsApp servers doesn't match the message“; whatsapp-rust #2133, zapo #286, am 2026-12-16
+ * mit den Bildern des Nutzers nachgeprüft). „Beim Handy nachfordern“ führt so nie zum Ziel. Die Geräte erfahren deshalb
+ * statt media_expired (dafür zeigt die App den Knopf) PHONE_ONLY_CODE mit PHONE_ONLY_TEXT (ältere Apps zeigen „Nicht
+ * geladen: …“ ohne Knopf). Ändert WhatsApp das wieder: Option phoneReupload (Gateway: mediaPhoneReupload).
+ */
+const PHONE_ONLY_CODE = 'media_phone_only';
+const PHONE_ONLY_TEXT = 'nur noch in WhatsApp auf dem Handy – WhatsApp gibt alte Medien nicht mehr an verknüpfte Geräte heraus';
+const REKEYED = /doesn't match the message/;
 
 /** Blockgröße wie FileTransfers.chunkSizeFor: 256 KiB, bei sehr großen Dateien mehr – höchstens 4096 Blöcke. */
 function chunkSizeFor(size) {
@@ -207,7 +241,7 @@ class MediaStore {
    *          onProblem?: (device: string, fileId: string, error: object|null) => void, connected?: (device: string) => boolean}} o
    *   connected: Ist das Gerät gerade verbunden? (Hochladen: Stille zählt nur dann als „hängt“.)
    */
-  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, connected = () => true }) {
+  constructor({ dir, bridge, maxBytes = 2048 * MiB, ttlMs = 14 * 24 * 3600 * 1000, now = () => Date.now(), log = () => {}, sendFrame, onProblem = () => {}, onRecovered = () => {}, connected = () => true, phonePollMs = PHONE_POLL_MS, phoneReupload = false }) {
     this.dir = dir;
     this.blobs = path.join(dir, 'blobs');
     ensureDir(this.blobs);
@@ -218,7 +252,10 @@ class MediaStore {
     this.log = log;
     this.sendFrame = sendFrame;
     this.onProblem = onProblem;
+    this.onRecovered = onRecovered;
     this.connected = connected;
+    this.phonePollMs = phonePollMs;
+    this.phoneReupload = phoneReupload;
     this.index = new JsonFile(path.join(dir, 'media.json'), {}, { delayMs: 1000 });
     this.index.data.files ??= {};
     this.index.data.avatars ??= {};
@@ -236,8 +273,17 @@ class MediaStore {
     this.pinned = new Map();
     /** Profilbild (Schlüssel) → bis wann es als zu groß gilt (nicht erneut holen). */
     this.avatarRefused = new Map();
-    // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
-    for (const e of Object.values(this.index.data.files)) if (e.state === 'fetching') e.state = 'idle';
+    /** Ablage: fileId → [Anfang, Länge] der Zeile in archive.jsonl. */
+    this.archivePath = path.join(dir, 'archive.jsonl');
+    this.archived = new Map();
+    this.loadArchive();
+    /** Nachgeforderte Dateien, bei denen das Gateway noch auf das Handy wartet (e.phoneWait, siehe PHONE_WAIT_MS). */
+    this.phoneWaiting = new Set();
+    for (const e of Object.values(this.index.data.files)) {
+      // Abrufe, die beim Beenden liefen, gelten als unterbrochen.
+      if (e.state === 'fetching') e.state = e.phoneWait ? 'phone' : 'idle';
+      if (e.phoneWait) this.phoneWaiting.add(e.fileId);
+    }
     // Klartext entschlüsselter Uploads (frühere Versionen legten ihn hier ab, bis zu 24 h): weg damit.
     fs.rmSync(path.join(dir, 'plain'), { recursive: true, force: true });
   }
@@ -245,7 +291,125 @@ class MediaStore {
   // ---------------------------------------------------------------- Index
 
   entry(fileId) {
-    return this.index.data.files[fileId] || null;
+    return this.index.data.files[fileId] || this.revive(fileId);
+  }
+
+  // ---------------------------------------------------------------- Ablage
+
+  /** Zeilen der Ablage einlesen: nur, wo welche Datei steht (die späteste Zeile je Datei gilt). */
+  loadArchive() {
+    let data;
+    try {
+      data = fs.readFileSync(this.archivePath);
+    } catch {
+      return;
+    }
+    let start = 0;
+    while (start < data.length) {
+      let end = data.indexOf(0x0a, start);
+      if (end < 0) end = data.length;
+      // {"fileId":"<32 Hex>" steht vorn (ARCHIVE_FIELDS) – eine abgeschnittene bzw. fremde Zeile bleibt unbeachtet.
+      const head = data.toString('latin1', start, Math.min(end, start + 44));
+      const m = /^\{"fileId":"([0-9a-f]{32})"/.exec(head);
+      if (m && data[end - 1] === 0x7d) this.archived.set(m[1], [start, end - start]);
+      start = end + 1;
+    }
+    this.archiveEnd = data.length;
+    // Endet die Datei mitten in einer Zeile (Absturz beim Schreiben), beginnt die nächste trotzdem in einer eigenen.
+    if (data.length && data[data.length - 1] !== 0x0a) this.archiveEnd = this.appendArchive('\n');
+  }
+
+  appendArchive(text) {
+    fs.appendFileSync(this.archivePath, text, { mode: 0o600 });
+    return (this.archiveEnd || 0) + Buffer.byteLength(text);
+  }
+
+  /**
+   * Eintrag, der aus dem Index fällt, in die Ablage: nur, was sich wieder holen lässt (Adresse und Schlüssel) und nicht
+   * ohnehin vergeht (Status, Hochgeladenes). Steht er schon dort (wiedergeholt und erneut ungenutzt), bleibt es dabei.
+   */
+  archive(e) {
+    if (!e.uri || !e.key || e.upload || e.expiresAt || e.expired || this.archived.has(e.fileId)) return false;
+    const row = {};
+    for (const k of ARCHIVE_FIELDS) if (e[k] != null) row[k] = e[k];
+    const line = `${JSON.stringify(row)}\n`;
+    try {
+      const start = this.archiveEnd || 0;
+      this.archiveEnd = this.appendArchive(line);
+      this.archived.set(e.fileId, [start, Buffer.byteLength(line) - 1]);
+      return true;
+    } catch (err) {
+      this.log(`Medien-Ablage nicht beschreibbar (${err.message})`);
+      return false;
+    }
+  }
+
+  /** Eintrag aus der Ablage zurück in den Index (ein Gerät fragt nach einer alten Datei); null = dort nicht bekannt. */
+  revive(fileId) {
+    const at = this.archived?.get(fileId);
+    if (!at) return null;
+    let row;
+    try {
+      const buf = Buffer.alloc(at[1]);
+      const fd = fs.openSync(this.archivePath, 'r');
+      try {
+        fs.readSync(fd, buf, 0, at[1], at[0]);
+      } finally {
+        fs.closeSync(fd);
+      }
+      row = JSON.parse(buf.toString('utf8'));
+    } catch (err) {
+      this.log(`Medien-Ablage: ${fileId.slice(0, 8)} nicht lesbar (${err.message})`);
+      this.archived.delete(fileId);
+      return null;
+    }
+    if (row?.fileId !== fileId || !row.uri || !row.key) return null;
+    const e = { ...row, expiresAt: null, state: 'idle', have: '', lastUsed: this.now() };
+    this.index.data.files[fileId] = e;
+    this.save();
+    return e;
+  }
+
+  /**
+   * Angebot wiederherstellen, das weder im Index noch in der Ablage steht (vor der Ablage vergessen): Datei-ID, Schlüssel
+   * und Größe nennt das Gerät aus seinem Angebot, die Adresse die Bridge (gateway.js, NetCommand „media_restore“). Die
+   * Blockgröße muss die sein, mit der das Gerät rechnet – sonst passten die Blöcke nicht zu seinem Angebot.
+   * meta: {fileId, key, size, chunkSize?, name, mime, uri, bridge, chatId, eventId, width?, height?, durationMs?}
+   */
+  restore(meta) {
+    const known = this.entry(meta.fileId);
+    if (known) return known;
+    const size = Number(meta.size);
+    if (!/^[0-9a-f]{32}$/.test(meta.fileId || '') || !/^[0-9a-f]{64}$/.test(meta.key || '') || !meta.uri) throw new MediaError('bad_request', 'Angaben zur Datei fehlen');
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_FILE) throw new MediaError('bad_request', `Größe ${meta.size}`);
+    const chunkSize = chunkSizeFor(size);
+    if (meta.chunkSize != null && Number(meta.chunkSize) !== chunkSize) throw new MediaError('bad_request', `Blockgröße ${meta.chunkSize} statt ${chunkSize}`);
+    const e = {
+      fileId: meta.fileId,
+      key: meta.key,
+      name: safeName(meta.name),
+      mime: String(meta.mime || 'application/octet-stream').slice(0, 100),
+      size,
+      chunkSize,
+      chunkCount: Math.ceil(size / chunkSize),
+      width: Number(meta.width) || 0,
+      height: Number(meta.height) || 0,
+      durationMs: Number(meta.durationMs) || 0,
+      uri: meta.uri,
+      bridge: meta.bridge || null,
+      chatId: meta.chatId || null,
+      eventId: meta.eventId || null,
+      expiresAt: null,
+      state: 'idle',
+      have: '',
+      createdAt: this.now(),
+      lastUsed: this.now(),
+      restored: true,
+    };
+    this.index.data.files[e.fileId] = e;
+    this.save();
+    this.log(`Medium ${e.fileId.slice(0, 8)} wiederhergestellt (${e.mime}, ${e.size} Byte)`);
+    return e;
   }
 
   bitsOf(e) {
@@ -579,11 +743,15 @@ class MediaStore {
     e.have = bits.toString();
     if (!failure && !this.isComplete(e)) failure = new MediaError('internal', `unvollständig (${bits.cardinality()}/${e.chunkCount} Blöcke, ${offset} Byte)`);
     if (failure) {
-      e.state = failure.code === 'media_expired' ? 'expired' : 'failed';
+      // Nachgefordert, aber das Handy hat (noch) nicht geantwortet: kein Problem melden – request bzw. pollPhone warten weiter.
+      const phone = request && !!failure.retryable;
+      e.state = failure.code === 'media_expired' ? 'expired' : phone ? 'phone' : 'failed';
       e.error = { code: failure.code, message: failure.message, retryable: !!failure.retryable };
       this.save();
-      this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): ${failure.message}`);
-      this.reportProblem(e);
+      if (!phone) {
+        this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): ${failure.message}`);
+        this.reportProblem(e);
+      }
       throw failure;
     }
     e.state = 'ok';
@@ -617,21 +785,128 @@ class MediaStore {
     if (this.now() - last < PROBLEM_REPEAT_MS) return;
     this.problemSent.set(k, this.now());
     if (this.problemSent.size > 5000) this.problemSent.clear();
-    this.onProblem(device, e.fileId, e.error);
+    this.onProblem(device, e.fileId, this.shownError(e.error, e));
   }
 
-  /** Beim Handy nachfordern (NetCommand media_request): erneut holen mit request: true. */
+  /**
+   * Fehler, wie ihn die Geräte erfahren: „nicht mehr auf dem Server“ bzw. vom Handy neu verschlüsselt → PHONE_ONLY_CODE
+   * (siehe PHONE_ONLY_TEXT), solange phoneReupload aus ist. Abgelaufene Status (eigene Frist des Gateways) bleiben, wie sie sind.
+   */
+  shownError(error, e = null) {
+    if (!error || this.phoneReupload || e?.expired) return error;
+    const gone = error.code === 'media_expired' || (error.code === 'no_such_event' && REKEYED.test(error.message || ''));
+    return gone ? { code: PHONE_ONLY_CODE, message: PHONE_ONLY_TEXT, retryable: false } : error;
+  }
+
+  /**
+   * Beim Handy nachfordern (NetCommand media_request): erneut holen mit request: true. Liefert „ok“ (geholt) oder „waiting“:
+   * Das Handy hat noch nicht geantwortet, das Gateway wartet weiter (PHONE_WAIT_MS) und meldet das Medium, sobald es da ist.
+   * Wirft bei endgültigen Fehlern (unbekannt, auch auf dem Handy nicht mehr da …).
+   */
   async request(fileId) {
     const e = this.entry(fileId);
     if (!e) throw new MediaError('no_such_event', 'Datei unbekannt');
     if (this.expiredNow(e)) this.expire(e);
     if (e.expired) throw new MediaError('media_expired', EXPIRED_TEXT);
-    if (this.isComplete(e)) return e;
+    if (this.isComplete(e)) return 'ok';
+    // Schon als „nur noch auf dem Handy“ bekannt (Knopf aus der Zeit davor): gleich sagen, das Handy nicht umsonst wecken.
+    if (this.shownError(e.error, e)?.code === PHONE_ONLY_CODE) throw new MediaError(PHONE_ONLY_CODE, PHONE_ONLY_TEXT);
     await this.running(e);
+    if (this.isComplete(e)) return 'ok';
     e.state = 'idle';
     e.error = null;
     for (const k of this.problemSent.keys()) if (k.endsWith(`/${fileId}`)) this.problemSent.delete(k);
-    return this.fetch(e, { request: true });
+    try {
+      await this.fetch(e, { request: true });
+    } catch (err) {
+      const failure = asMediaError(err);
+      if (!failure.retryable) {
+        this.endPhoneWait(e);
+        throw failure;
+      }
+      // Neues Nachfordern: die Wartezeit beginnt von vorn.
+      this.endPhoneWait(e);
+      this.awaitPhone(e);
+      this.log(`Medium ${e.fileId.slice(0, 8)} (${e.mime}, ${e.size} Byte): beim Handy nachgefordert, noch keine Antwort (${failure.message}) – Gateway wartet bis zu ${Math.round(PHONE_WAIT_MS / 3600000)} h`);
+      return 'waiting';
+    }
+    this.endPhoneWait(e);
+    return 'ok';
+  }
+
+  /** Wartet das Gateway bei e auf das Handy (nachgefordert, noch keine Antwort)? */
+  waitingForPhone(e) {
+    return !!e.phoneWait && !this.isComplete(e);
+  }
+
+  /** Das Handy hat (noch) nicht geantwortet: weiter warten, nächste Nachfrage nach PHONE_POLL_MS. */
+  awaitPhone(e) {
+    const now = this.now();
+    e.phoneWait ??= { since: now, until: now + PHONE_WAIT_MS, tries: 0, polled: now };
+    const w = e.phoneWait;
+    w.next = now + this.phonePollMs[Math.min(w.tries, this.phonePollMs.length - 1)];
+    w.tries++;
+    e.state = 'phone';
+    // Gilt als benutzt: sweep legt die Datei sonst womöglich mitten im Warten in die Ablage (alt, ohne Blob).
+    e.lastUsed = now;
+    this.phoneWaiting.add(e.fileId);
+    this.save();
+  }
+
+  endPhoneWait(e) {
+    if (!e.phoneWait) return;
+    delete e.phoneWait;
+    this.phoneWaiting.delete(e.fileId);
+    this.save();
+  }
+
+  /**
+   * Nachgeforderte Dateien (tick): fällige Nachfragen bei der Bridge stellen (höchstens PHONE_POLLS gleichzeitig), nach
+   * PHONE_WAIT_MS aufgeben – dann gilt die Datei wieder als „nicht mehr auf dem Server“, und „Beim Handy nachfordern“ fragt
+   * von vorn.
+   */
+  pollPhone() {
+    if (!this.phoneWaiting.size) return;
+    const now = this.now();
+    let running = 0;
+    for (const id of this.phoneWaiting) if (this.fetching.has(id)) running++;
+    for (const id of [...this.phoneWaiting]) {
+      const e = this.index.data.files[id];
+      if (!e?.phoneWait || this.isComplete(e) || e.expired) {
+        if (e) this.endPhoneWait(e);
+        else this.phoneWaiting.delete(id);
+        continue;
+      }
+      if (this.fetching.has(id)) continue;
+      const w = e.phoneWait;
+      if (now >= w.until) {
+        this.endPhoneWait(e);
+        e.state = 'expired';
+        e.error = { code: 'media_expired', message: 'Das Handy hat nicht geantwortet', retryable: false };
+        this.save();
+        this.log(`Medium ${id.slice(0, 8)}: Handy hat in ${Math.round(PHONE_WAIT_MS / 3600000)} h nicht geantwortet – aufgegeben`);
+        this.reportProblem(e);
+        continue;
+      }
+      if (now < w.next || running >= PHONE_POLLS) continue;
+      if (!this.bridge(e.bridge, e.uri)?.connected) continue;
+      running++;
+      w.polled = now;
+      this.fetch(e, { request: true }).then(
+        () => {
+          this.endPhoneWait(e);
+          this.log(`Medium ${id.slice(0, 8)}: Antwort vom Handy, geholt (${w.tries} Nachfragen)`);
+          this.onRecovered(id);
+        },
+        (err) => {
+          if (!e.phoneWait) return;
+          const failure = asMediaError(err);
+          if (failure.retryable) return this.awaitPhone(e);
+          // Endgültig (etwa auch auf dem Handy nicht mehr da): doFetch hat es den Fragenden schon gemeldet.
+          this.endPhoneWait(e);
+        },
+      );
+    }
   }
 
   async running(e) {
@@ -682,6 +957,13 @@ class MediaStore {
       let set = this.interested.get(id);
       if (!set) this.interested.set(id, (set = new Set()));
       set.add(device);
+      if (this.waitingForPhone(e)) {
+        // Nachgefordert, das Handy hat noch nicht geantwortet: ohne Nachfordern zu holen ergäbe nur „nicht mehr auf dem
+        // Server“. Ist der Chat offen, aber bald wieder nachsehen.
+        const w = e.phoneWait;
+        if (this.now() - (w.polled || 0) >= PHONE_QUERY_POLL_MS) w.next = Math.min(w.next || 0, this.now());
+        continue;
+      }
       if (e.state === 'expired' || (e.state === 'failed' && e.error && !e.error.retryable)) {
         this.problemTo(device, e);
         continue;
@@ -940,6 +1222,7 @@ class MediaStore {
    */
   tick() {
     const now = this.now();
+    this.pollPhone();
     for (const [fileId, up] of [...this.uploads]) {
       if (up.finished) continue;
       if (up.deadline && now > up.deadline) {
@@ -1112,6 +1395,8 @@ class MediaStore {
       }
       if (unused > INDEX_TTL_MS || (!e.have && unused > NO_BLOB_TTL_MS) || (e.upload && now - (e.createdAt || 0) > 3 * 24 * 3600 * 1000)) {
         this.dropBlob(e);
+        // Nicht verloren: Aus der Ablage kommt der Eintrag zurück, sobald ein Gerät doch noch fragt (revive).
+        this.archive(e);
         delete this.index.data.files[id];
         n++;
       }
@@ -1147,8 +1432,10 @@ class MediaStore {
       bytes: this.usedBytes(),
       maxBytes: this.maxBytes,
       fetching: this.fetching.size,
+      waitingForPhone: this.phoneWaiting.size,
       uploads: this.uploads.size,
       avatars: Object.keys(this.index.data.avatars).length,
+      archived: this.archived.size,
     };
   }
 
@@ -1157,4 +1444,4 @@ class MediaStore {
   }
 }
 
-module.exports = { MediaStore, MediaError, Bits, chunkSizeFor, nonce, sealChunk, openChunk, offerOf, INLINE_MAX, THUMB_MAX, AVATAR_MAX, MAX_FILE };
+module.exports = { MediaStore, MediaError, PHONE_ONLY_CODE, PHONE_ONLY_TEXT, Bits, chunkSizeFor, nonce, sealChunk, openChunk, offerOf, INLINE_MAX, THUMB_MAX, AVATAR_MAX, MAX_FILE };

@@ -9043,6 +9043,40 @@ button.sv-author[aria-busy='true'] {
   color: var(--sv-ink-2);
 }
 
+/* „×“ an der Linkvorschau über Foto und Video: blendet sie aus (storyLinkEl hideable). */
+.sv-link.hideable {
+  position: relative;
+}
+
+.sv-link.hideable:not(.wide) .lc-body {
+  padding-right: 40px;
+}
+
+.sv-link-hide {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sv-card);
+  color: var(--sv-ink);
+  cursor: pointer;
+}
+
+.sv-link-hide:hover {
+  background: rgb(0 0 0 / 0.7);
+}
+
+.sv-link-hide svg {
+  width: 16px;
+  height: 16px;
+}
+
 .sv-foot {
   grid-row: 4;
   grid-column: 1;

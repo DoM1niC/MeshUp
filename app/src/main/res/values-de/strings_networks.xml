@@ -221,6 +221,7 @@
     <string name="net_error_no_answer">keine Antwort von der Bridge – später noch einmal</string>
     <string name="net_setting_failed">Im Netz nicht übernommen: %1$s</string>
     <string name="net_media_expired">Nicht mehr auf dem Server des Netzes</string>
+    <string name="net_media_gone">Im Netz nicht mehr vorhanden</string>
     <string name="net_media_unreachable">Bridge gerade nicht erreichbar</string>
     <string name="net_media_failed">Nicht geladen: %1$s</string>
     <string name="net_media_request">Beim Handy nachfordern</string>

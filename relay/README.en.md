@@ -604,7 +604,18 @@ Further flags are in the header of `src/gateway/main.js` (also as `MESHUP_GATEWA
   medium from the bridge, encrypt it block by block like `FileTransfers` into its store, and serve
   `FILE_HAVE/REQUEST/CHUNK` – only once for all of the owner's devices. If the network no longer has it, the
   requesting device learns that as `NetResult("file:<id>")` (`media_expired`); `NetCommand media_request` requests
-  it again from the phone (`media.get` with `request`). Media from the devices: photo and voice message from the
+  it again from the phone (`media.get` with `request`). If the phone does not answer right away (WhatsApp: often only
+  once the app is open there; the bridge waits just 30 s), the answer is `state: "waiting"`: the gateway keeps waiting
+  for up to 24 h, asks again at intervals (1, 2, 5, then every 15 min, every minute while the chat is open), and tells
+  all of the owner's devices (`NetResult("file:<id>")` ok) as soon as the medium is there; after that `media_expired`
+  again. Since autumn 2026 the WhatsApp phone encrypts re-uploaded old media with a new key no linked device learns – they
+  no longer match the message. So instead of `media_expired` (for which the app shows "request from phone") devices get
+  `media_phone_only` with the (German) text "nur noch in WhatsApp auf dem Handy …"; `mediaPhoneReupload` restores the
+  request path. Offers nobody fetched for 30 days move from the index into an
+  archive (`media/archive.jsonl`) and come back as soon as a device asks after all; for offers from before that (until
+  December 2026 they were lost and old pictures stayed at 0 %), `NetCommand media_restore` restores the offer – the
+  device names file ID, key, and message, the bridge the address (`media_locate`, Bridge-Link 1.31, WhatsApp so far).
+  Media from the devices: photo and voice message from the
   message; file offers (video, document, long voice message) are downloaded by the gateway from the device like a
   recipient would; then `media.put`/`media.chunk` and `net.send` with the URI. GIF, WebM, and QuickTime only go as
   video if the bridge reports ffmpeg, otherwise as a file.
@@ -691,7 +702,7 @@ Further flags are in the header of `src/gateway/main.js` (also as `MESHUP_GATEWA
   bridge (default `auto`: path from the hello).
 - **Commands** (`NetCommand`, passed through to the bridge): `contacts`, `resolve_identifier`, `create_dm`,
   `backfill`, `ghost_info`, `mute`, `pin`, `archive`, `mark_unread`, `status_chat`, `block`, `search_users`; answered
-  by the gateway itself: `avatar`, `media_request`.
+  by the gateway itself: `avatar`, `media_request`, `media_restore`.
 - Flags: `--media-max <MiB>` (default 2048), `--media-ttl <days>` (default 14; after that a medium is fetched
   from the bridge again when needed).
 - **Cookie login (bridge link 1.11, `cookielogin.v1`):** The gateway lists `cookielogin.v1` in the hello and passes

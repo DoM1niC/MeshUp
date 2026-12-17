@@ -1,4 +1,4 @@
-/*! MeshUp im Browser 0.1.0+2d569c3c – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
+/*! MeshUp im Browser 0.1.0+f0d76a57 – Quelltext: https://git.3dns.eu/dom1nic/meshup (desktop/src/web, desktop/src/shared, desktop/src/renderer) */
 // ---- src/web (esbuild) ----
 "use strict";
 (() => {
@@ -6225,7 +6225,7 @@
   var { webUpdater } = require_update();
   var NOTIFY_ASKED_KEY = "meshup.notifyAsked";
   var DEFAULT_RELAY = true ? "wss://mesh-node1.3xd.eu/ws" : "wss://mesh-node1.3xd.eu/ws";
-  var VERSION = true ? "0.1.0+2d569c3c" : "dev";
+  var VERSION = true ? "0.1.0+f0d76a57" : "dev";
   window.meshupUpdate = webUpdater({ version: VERSION });
   function storage(fn, fallback = null) {
     try {
@@ -7631,6 +7631,7 @@
     crop_apply: "Done",
     done: "Done",
     status_privacy: "Status privacy",
+    story_link_hide: "Hide link preview",
     status_privacy_question: "Who can see my status updates?",
     status_privacy_contacts: "My contacts",
     status_privacy_contacts_sub: "Share with all your contacts",
@@ -9245,6 +9246,7 @@
     crop_apply: "Fertig",
     done: "Fertig",
     status_privacy: "Status-Datenschutz",
+    story_link_hide: "Linkvorschau ausblenden",
     status_privacy_question: "Wer kann meine Status sehen?",
     status_privacy_contacts: "Meine Kontakte",
     status_privacy_contacts_sub: "Mit all deinen Kontakten teilen",
@@ -18382,6 +18384,31 @@ function stickerPackEl(m) {
 });
 
 
+// ---- src/renderer/timelinesync.js ----
+"use strict";
+(function(root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.MeshTimelineSync = api;
+})(globalThis, () => {
+  const GRACE_MS = 4e3;
+  const isPending = (m) => String(m?.id).startsWith("pending-");
+  function behind(chat, msgs) {
+    const lastId = chat?.lastId;
+    if (typeof lastId !== "string" || !lastId) return null;
+    if (typeof chat.lastThread === "string" && chat.lastThread) return null;
+    let newest = 0;
+    for (const m of msgs || []) {
+      if (!m || isPending(m)) continue;
+      if (m.id === lastId) return null;
+      newest = Math.max(newest, Number(m.time) || 0);
+    }
+    return (Number(chat.lastTime) || 0) > newest ? lastId : null;
+  }
+  return Object.freeze({ behind, GRACE_MS });
+});
+
+
 // ---- src/renderer/musicinfo.js ----
 "use strict";
 (function(root, factory) {
@@ -22482,7 +22509,7 @@ function openStoryViewer(authorKey, storyId = null) {
     frame.classList.toggle("sv-on-light", onLight);
     frame.classList.toggle("sv-on-color", s.kind === STORY_KIND.TEXT && !onLight);
     const caption = s.kind !== STORY_KIND.TEXT && s.text ? h("div", { class: "sv-caption" }, MeshTextFormat.render(s.text, { compact: true, links: MeshLinks.findLinks })) : null;
-    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s) : null;
+    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s, null, true) : null;
     if (s.kind === STORY_KIND.TEXT) {
       const text = h(
         "div",
@@ -22661,7 +22688,7 @@ function openStoryViewer(authorKey, storyId = null) {
   resized.observe(stage);
   show();
 }
-function storyLinkEl(s, onImage = null) {
+function storyLinkEl(s, onImage = null, hideable = false) {
   const link = s.link;
   if (!link?.url) return null;
   const card = h(
@@ -22675,6 +22702,19 @@ function storyLinkEl(s, onImage = null) {
       h("div", { class: "lc-host" }, MeshStoryMedia.linkHost(link.url))
     )
   );
+  if (hideable) {
+    card.classList.add("hideable");
+    const hide = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.remove();
+    };
+    card.append(
+      h("button", { class: "sv-link-hide", type: "button", title: t("story_link_hide"), "aria-label": t("story_link_hide"), onclick: hide, onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") hide(e);
+      } }, icon("close"))
+    );
+  }
   loadAvatar(link.imageId)?.then((url) => {
     const img = h("img", { alt: "" });
     img.onload = () => {
@@ -33920,9 +33960,35 @@ function reopenChat() {
   }
   openChat(S.open, { reopen: true });
 }
+const TS = { timer: null, done: null, openAt: 0 };
+function timelineBehind() {
+  if (!S.open || S.thread || !S.app?.connected || S.loading === S.open || S.reopen === S.open) return null;
+  return MeshTimelineSync.behind(currentChat(), S.msgs);
+}
+function watchTimelineSync() {
+  if (TS.timer || !timelineBehind()) return;
+  const fire = () => {
+    TS.timer = null;
+    const lastId = timelineBehind();
+    if (!lastId) return;
+    const wait = TS.openAt + MeshTimelineSync.GRACE_MS - Date.now();
+    if (wait > 0) {
+      TS.timer = setTimeout(fire, wait);
+      return;
+    }
+    const key = `${S.open}
+${lastId}`;
+    if (TS.done === key) return;
+    TS.done = key;
+    console.warn("Verlauf hinkt der Chatliste hinterher – Chat am Handy neu geöffnet");
+    openChat(S.open, { reopen: true });
+  };
+  TS.timer = setTimeout(fire, MeshTimelineSync.GRACE_MS);
+}
 async function openChat(id, { reopen = false } = {}) {
   if (!id) return;
   const started = performance.now();
+  TS.openAt = Date.now();
   if (S.reopen === id) S.reopen = null;
   if (!reopen) {
     closeFloating();
@@ -34509,6 +34575,7 @@ function onChats(all, lockedHint) {
   const unreadBefore = openBefore?.unread;
   S.chats = chats;
   S.chatsLoaded = true;
+  watchTimelineSync();
   const openNow = currentChat();
   if (S.panel === "info" && openNow?.network && !openNow.group && openBefore && openBefore.status !== openNow.status) reloadInfo(S.open);
   if (openBefore && openNow && (MeshNetBlock.signature(openBefore) !== MeshNetBlock.signature(openNow) || MeshCommunities.writeSignature(openBefore) !== MeshCommunities.writeSignature(openNow))) {

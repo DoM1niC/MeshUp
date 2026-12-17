@@ -21,7 +21,7 @@
  * Lesbar, nicht verkleinert (der Code lässt sich prüfen): Die Oberfläche (src/renderer, auch die nachgeladenen Teile) kommt ohne
  * Kommentare, aber mit allen Namen und lesbar formatiert (esbuild ohne Verkleinern, [stripComments]) – die Kommentare stehen im
  * Quelltext; das spart gut 30 % (komprimiert). --keep-comments lässt sie drin, --minify verkleinert nur den gebündelten Teil.
- * site/web/README.md bleibt stehen, alles andere im Zielordner wird ersetzt.
+ * site/web/README.md und README.en.md bleiben stehen, alles andere im Zielordner wird ersetzt.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -194,7 +194,7 @@ async function build({ out, relay, minify = false, quiet = false, precompress = 
 
   fs.mkdirSync(out, { recursive: true });
   for (const name of fs.readdirSync(out)) {
-    if (name === 'README.md') continue;
+    if (name === 'README.md' || name === 'README.en.md') continue;
     fs.rmSync(path.join(out, name), { recursive: true, force: true });
   }
   for (const [name, data] of files) {

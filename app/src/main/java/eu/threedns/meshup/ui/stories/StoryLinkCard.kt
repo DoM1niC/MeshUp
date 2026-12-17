@@ -43,13 +43,15 @@ import eu.threedns.meshup.ui.components.rememberLocalImage
 /**
  * Linkvorschau eines Status (vom Verfasser, wie an Nachrichten): Bild, Titel, Beschreibung und Domain – breite Bilder groß
  * darüber, quadratische klein daneben wie im Chat (LinkCard). Ein Tipp öffnet den Link ([onOpen]) – er blättert nicht weiter
- * (die Karte verbraucht den Tipp, der Betrachter läuft nur weiter). Aussehen siehe [LinkCardBody].
+ * (die Karte verbraucht den Tipp, der Betrachter läuft nur weiter). Mit [onHide] hat sie ein „×“: über einem Foto bzw. Video
+ * blendet es die Karte aus, damit man das Bild darunter sieht (nur im Betrachter, am Status ändert sich nichts). Aussehen
+ * siehe [LinkCardBody].
  */
 @Composable
-fun StoryLinkCard(story: StoryEntity, chrome: StoryChrome, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun StoryLinkCard(story: StoryEntity, chrome: StoryChrome, onOpen: (String) -> Unit, modifier: Modifier = Modifier, onHide: (() -> Unit)? = null) {
     val url = story.linkUrl ?: return
     val image = rememberLocalImage(story.linkImagePath, 720)
-    LinkCardBody(url, story.linkTitle, story.linkDescription, image, chrome, modifier, onClick = { onOpen(url) })
+    LinkCardBody(url, story.linkTitle, story.linkDescription, image, chrome, modifier, onClick = { onOpen(url) }, onClose = onHide, closeLabel = R.string.story_link_hide)
 }
 
 /**
@@ -83,6 +85,7 @@ private fun LinkCardBody(
     loading: Boolean = false,
     onClick: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    closeLabel: Int = R.string.chat_preview_remove,
 ) {
     val host = remember(url) { runCatching { java.net.URI(url).host?.removePrefix("www.") }.getOrNull() ?: url }
     val wide = image != null && image.width.toFloat() / image.height.coerceAtLeast(1) >= 1.3f
@@ -97,7 +100,7 @@ private fun LinkCardBody(
         }
         Text(host, color = chrome.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    // Rechts Platz für das „×“ des Entwurfs.
+    // Rechts Platz für das „×“ (Entwurf verwerfen bzw. Karte im Betrachter ausblenden).
     val textPadding = Modifier.padding(start = 12.dp, end = if (onClose != null) 40.dp else 12.dp, top = 8.dp, bottom = 8.dp)
     Box(
         modifier
@@ -136,7 +139,7 @@ private fun LinkCardBody(
             IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).size(40.dp)) {
                 Icon(
                     Icons.Filled.Close,
-                    stringResource(R.string.chat_preview_remove),
+                    stringResource(closeLabel),
                     tint = chrome.content,
                     modifier = Modifier
                         .size(26.dp)

@@ -21,7 +21,7 @@ const { KeyPair } = require('../src/noise');
 const { Relay } = require('../src/relay');
 const { Gateway } = require('../src/gateway/gateway');
 const payload = require('../src/mesh/payload');
-const { MediaStore, Bits, chunkSizeFor, sealChunk, openChunk } = require('../src/gateway/media');
+const { MediaStore, Bits, chunkSizeFor, sealChunk, openChunk, PHONE_ONLY_CODE, PHONE_ONLY_TEXT } = require('../src/gateway/media');
 const { FakeBridge, SERVER } = require('./fake-bridge');
 const { SimDevice, signedList, APP_FEATURES, NETWORKS } = require('./sim-device');
 const { SimFiles } = require('./sim-files');
@@ -147,7 +147,8 @@ test('Netz → Geräte: Bild und Sprachnachricht inline, großes Video als Angeb
 });
 
 test('Abgelaufenes Medium: Hinweis an das fragende Gerät, beim Handy nachfordern, danach ladbar', async (t) => {
-  const ctx = await setup(t);
+  // Wie vor dem Herbst 2026, als das Handy alte WhatsApp-Medien noch mit dem alten Schlüssel neu hochlud.
+  const ctx = await setup(t, { mediaPhoneReupload: true });
   const doc = crypto.randomBytes(900 * 1024);
   const uri = ctx.bridge.addMedia(doc, 'application/pdf', { expired: true });
   const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'application/pdf', name: 'Rechnung.pdf', size: doc.length });
@@ -168,6 +169,122 @@ test('Abgelaufenes Medium: Hinweis an das fragende Gerät, beim Handy nachforder
   const bad = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'mr2', 5000);
   assert.equal(bad.payload.ok, false);
   assert.equal(bad.payload.error.code, 'no_such_event');
+});
+
+test('Nachfordern, das Handy antwortet erst später: Gateway wartet weiter, ohne Fehler, und meldet das Medium dann allen', async (t) => {
+  const ctx = await setup(t, { mediaPhonePollMs: [150, 300], mediaPhoneReupload: true });
+  const photo = jpeg(700 * 1024);
+  const uri = ctx.bridge.addMedia(photo, 'image/jpeg', { expired: true, phone: 'late' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: photo.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  const download = ctx.filesA.download(offer, 30000);
+  download.catch(() => {});
+  const problem = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis „abgelaufen“');
+  assert.equal(problem.payload.error.code, 'media_expired');
+  const seen = ctx.a.inbox.length;
+  const plain = () => ctx.bridge.mediaGets.filter((g) => g.uri === uri && !g.request).length;
+  const plainBefore = plain();
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'mw1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'mw1', 5000, 'Antwort auf media_request');
+  // Früher: network_error („Bridge gerade nicht erreichbar“) – jetzt angenommen, das Gateway wartet.
+  assert.equal(res.payload.ok, true);
+  assert.equal(JSON.parse(res.payload.data).state, 'waiting');
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 1);
+  // Das Gateway fragt in Abständen nach (immer mit request), ohne den Geräten einen Fehler zu melden.
+  // (Das Gateway sieht alle 5 s nach – hier schneller von Hand.)
+  const poll = setInterval(() => ctx.gw.media.pollPhone(), 50);
+  t.after(() => clearInterval(poll));
+  await until(() => ctx.bridge.mediaGets.filter((g) => g.uri === uri && g.request).length >= 3, 5000, 'Nachfragen');
+  ctx.gw.media.onQuery(ctx.a.key, Buffer.concat([Buffer.from([0, 1]), Buffer.from(offer.fileId)]));
+  await wait(100);
+  assert.equal(plain(), plainBefore, 'ohne Nachfordern geholt');
+  const errors = ctx.a.inbox.slice(seen).filter((i) => i.payload.$type === 'net-result' && i.payload.id === `file:${id}` && !i.payload.ok);
+  assert.deepEqual(errors, []);
+  // Das Handy antwortet: Das Gateway holt das Medium, meldet „wieder da“ an beide Geräte, das Laden läuft durch.
+  ctx.bridge.phoneAnswers(uri);
+  const back = await ctx.d1.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}` && p.ok, 5000, '„wieder da“ an D1');
+  assert.equal(JSON.parse(back.payload.data).state, 'ok');
+  await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}` && p.ok, 5000, '„wieder da“ an A');
+  assert.ok((await download).equals(photo));
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+  assert.ok(ctx.logs.some((l) => /Antwort vom Handy, geholt/.test(l)));
+});
+
+test('Nachfordern, das Handy hat es auch nicht mehr: klarer Fehler, kein Warten', async (t) => {
+  const ctx = await setup(t, { mediaPhonePollMs: [150], mediaPhoneReupload: true });
+  const doc = crypto.randomBytes(700 * 1024);
+  const uri = ctx.bridge.addMedia(doc, 'application/pdf', { expired: true, phone: 'gone' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'application/pdf', name: 'a.pdf', size: doc.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  ctx.filesA.download(offer, 30000).catch(() => {});
+  await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis „abgelaufen“');
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'mg1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'mg1', 5000, 'Antwort auf media_request');
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.error.code, 'no_such_event');
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+});
+
+test('Altes WhatsApp-Medium: „nur noch auf dem Handy“ statt „Beim Handy nachfordern“ – auch wenn das Handy neu verschlüsselt', async (t) => {
+  const ctx = await setup(t);
+  const photo = jpeg(700 * 1024);
+  const uri = ctx.bridge.addMedia(photo, 'image/jpeg', { expired: true, phone: 'rekeyed' });
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: photo.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  ctx.filesA.download(offer, 30000).catch(() => {});
+  // Die App zeigt den Knopf nur bei media_expired: Hier kommt ein eigener Code mit Text (ältere Apps: „Nicht geladen: …“).
+  const problem = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === `file:${id}`, 5000, 'Hinweis');
+  assert.equal(problem.payload.ok, false);
+  assert.equal(problem.payload.error.code, PHONE_ONLY_CODE);
+  assert.equal(problem.payload.error.message, PHONE_ONLY_TEXT);
+  assert.equal(problem.payload.error.retryable, false);
+  // Fordert ein Gerät trotzdem nach (ältere App), kommt nach dem Neu-Upload dasselbe statt der englischen mautrix-Meldung.
+  ctx.a.send(ctx.B, { $type: 'net-cmd', id: 'rk1', cmd: 'media_request', args: JSON.stringify({ fileId: id }) });
+  const res = await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === 'rk1', 5000, 'Antwort auf media_request');
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.error.code, PHONE_ONLY_CODE);
+  assert.equal(ctx.gw.media.stats().waitingForPhone, 0);
+  // … ohne das Handy umsonst zu fragen.
+  assert.ok(!ctx.bridge.mediaGets.some((g) => g.uri === uri && g.request));
+  // Abgelaufene Status (eigene Frist des Gateways) bleiben media_expired.
+  assert.deepEqual(ctx.gw.media.shownError({ code: 'media_expired', message: 'Status abgelaufen' }, { expired: true }), { code: 'media_expired', message: 'Status abgelaufen' });
+});
+
+test('Warten auf das Handy übersteht einen Neustart und endet nach der Frist mit „nicht mehr auf dem Server“', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-gwm-phone-${process.pid}-`));
+  try {
+    let now = 1_000_000;
+    const gets = [];
+    const link = { connected: true, title: 'Bridge', request: async (type, body) => {
+      gets.push(body);
+      throw Object.assign(new Error('Phone did not respond in time'), { code: 'network_error', retryable: true });
+    } };
+    const problems = [];
+    const make = () => new MediaStore({ dir, bridge: () => link, now: () => now, sendFrame: () => true, onProblem: (d, f, err) => problems.push([d, f, err.code]), phonePollMs: [1000], phoneReupload: true });
+    let store = make();
+    const meta = { fileId: 'cd'.repeat(16), key: 'ef'.repeat(32), name: 'x.jpg', mime: 'image/jpeg', size: 1000, chunkSize: 262144, chunkCount: 1, uri: 'mxc://x/y', bridge: null };
+    store.index.data.files[meta.fileId] = { ...meta, state: 'idle', createdAt: now };
+    const e = store.entry(meta.fileId);
+    store.awaitPhone(e);
+    store.flush();
+    // Neustart: Die Datei wartet weiter.
+    store = make();
+    assert.equal(store.stats().waitingForPhone, 1);
+    assert.equal(store.entry(meta.fileId).state, 'phone');
+    // Frist um: aufgeben, Fragende erfahren „nicht mehr auf dem Server“ (dann wieder „Beim Handy nachfordern“).
+    store.interested.set(meta.fileId, new Set(['dev']));
+    now += 25 * 3600 * 1000;
+    store.pollPhone();
+    assert.equal(store.stats().waitingForPhone, 0);
+    assert.equal(store.entry(meta.fileId).state, 'expired');
+    assert.deepEqual(problems, [['dev', meta.fileId, 'media_expired']]);
+    assert.equal(gets.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Geräte → Netz: Foto und Sprachnachricht inline, Video als Angebot vom Gerät, Echo mit derselben Datei', async (t) => {
@@ -296,6 +413,95 @@ test('Medien-Speicher: Block-Verschlüsselung wie die App, Bitfeld wie java.util
   assert.ok(store.sweep() >= 1);
   assert.equal(store.entry(id2).have, '');
   assert.ok(store.entry(id1), 'Index-Eintrag bleibt für erneutes Holen');
+  store.flush();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Vergessenes Angebot: media_restore stellt es mit der Adresse der Bridge wieder her, danach ladbar', async (t) => {
+  const ctx = await setup(t);
+  const doc = crypto.randomBytes(900 * 1024);
+  const uri = ctx.bridge.addMedia(doc, 'image/jpeg');
+  const e = incomingMedia(ctx, { uri, kind: 'file', mime: 'image/jpeg', name: 'image.jpg', size: doc.length });
+  const offer = (await message(ctx.a, e)).file;
+  const id = Buffer.from(offer.fileId).toString('hex');
+  const args = { fileId: id, chatId: ctx.chatId, eventId: e, key: Buffer.from(offer.key).toString('hex'), size: offer.size, chunkSize: offer.chunkSize, name: offer.name, mime: offer.mime };
+  const restore = async (replyId, a = args) => {
+    ctx.a.send(ctx.B, { $type: 'net-cmd', id: replyId, cmd: 'media_restore', args: JSON.stringify(a) });
+    return (await ctx.a.waitFor((p) => p.$type === 'net-result' && p.id === replyId, 5000, `Antwort ${replyId}`)).payload;
+  };
+  const locates = [];
+  ctx.bridge.commands = {
+    media_locate: (a) => {
+      locates.push(a);
+      return a.eventId === e ? { uri, mime: 'image/jpeg', size: doc.length } : { error: { code: 'no_such_event', message: 'unbekannt' } };
+    },
+  };
+  // Solange das Gateway die Datei kennt: nichts zu tun, die Bridge wird nicht gefragt.
+  let r = await restore('r0');
+  assert.deepEqual([r.ok, JSON.parse(r.data).state], [true, 'known']);
+  // Wie vor der Ablage: Der Eintrag ist ersatzlos aus dem Index gefallen.
+  delete ctx.gw.media.index.data.files[id];
+  assert.equal(ctx.gw.media.entry(id), null);
+  // Eine Bridge ohne medialocate.v1 kann es nicht.
+  r = await restore('r1');
+  assert.deepEqual([r.ok, r.error.code], [false, 'unsupported']);
+  ctx.bridge.features.push('medialocate.v1');
+  ctx.bridge.client.destroy();
+  await until(() => ctx.gw.bridge.connected && ctx.gw.bridge.has('medialocate.v1'), 5000, 'Bridge mit medialocate.v1');
+  // Falsche Angaben: unbekannter Chat, unbekannte Nachricht, Schlüssel fehlt, Blockgröße passt nicht.
+  assert.equal((await restore('r2', { ...args, chatId: '!fremd:x' })).error.code, 'no_such_event');
+  assert.equal((await restore('r3', { ...args, eventId: '$anders:x' })).error.code, 'no_such_event');
+  assert.equal((await restore('r4', { ...args, key: 'zz' })).error.code, 'bad_request');
+  assert.equal((await restore('r5', { ...args, chunkSize: 4096 })).error.code, 'bad_request');
+  assert.equal(ctx.gw.media.entry(id), null);
+  // Wiederherstellen: gleiche Datei-ID, gleicher Schlüssel – das Gerät lädt mit seinem alten Angebot.
+  r = await restore('r6');
+  assert.deepEqual([r.ok, JSON.parse(r.data).state], [true, 'restored']);
+  assert.deepEqual({ ...locates.at(-1) }, { chatId: ctx.chatId, eventId: e });
+  assert.ok((await ctx.filesA.download(offer)).equals(doc));
+  // Das Zweitgerät bekommt es aus dem Speicher.
+  assert.ok((await ctx.filesD1.download(offer)).equals(doc));
+});
+
+test('Ablage: was aus dem Index fällt, kommt bei der nächsten Frage zurück – auch nach einem Neustart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `meshup-archive-${process.pid}-`));
+  const DAY = 24 * 3600 * 1000;
+  let now = 1_000_000;
+  const open = () => new MediaStore({ dir, bridge: () => null, now: () => now, sendFrame: () => true });
+  let store = open();
+  const meta = (n) => ({ uri: `mxc://x/d${n}`, name: `Bild ${n} „ä“.jpg`, mime: 'image/jpeg', size: 300_000 + n, width: 640, height: 480, chatId: '!c:x', eventId: `$e${n}:x`, bridge: 'main' });
+  const ids = [1, 2, 3].map((n) => Buffer.from(store.offerRemote(meta(n)).fileId).toString('hex'));
+  const story = Buffer.from(store.offerRemote({ ...meta(9), expiresAt: now + DAY }).fileId).toString('hex');
+  const before = ids.map((id) => ({ ...store.entry(id) }));
+  now += 31 * DAY;
+  store.sweep();
+  assert.deepEqual(Object.keys(store.index.data.files), [], 'Index leer');
+  assert.equal(store.stats().archived, 3, 'Status kommen nicht in die Ablage');
+  // Zurück aus der Ablage: Schlüssel, Adresse und Maße wie zuvor, bereit zum Holen.
+  const back = store.entry(ids[1]);
+  for (const k of ['fileId', 'key', 'uri', 'name', 'mime', 'size', 'chunkSize', 'chunkCount', 'width', 'height', 'chatId', 'eventId', 'bridge']) assert.equal(back[k], before[1][k], k);
+  assert.deepEqual([back.state, back.have, back.lastUsed], ['idle', '', now]);
+  assert.equal(store.entry(story), null);
+  assert.equal(store.entry('ab'.repeat(16)), null);
+  // Erneut ungenutzt: fällt wieder heraus, ohne zweite Zeile in der Ablage.
+  const size = fs.statSync(path.join(dir, 'archive.jsonl')).size;
+  now += 31 * DAY;
+  store.sweep();
+  assert.equal(fs.statSync(path.join(dir, 'archive.jsonl')).size, size);
+  store.flush();
+  // Neustart, dazu eine beim Absturz abgeschnittene Zeile am Ende: Die übrigen Einträge bleiben lesbar, Neues passt dahinter.
+  fs.appendFileSync(path.join(dir, 'archive.jsonl'), '{"fileId":"' + 'cd'.repeat(16) + '","key":"12');
+  store = open();
+  assert.equal(store.stats().archived, 3);
+  assert.equal(store.entry(ids[0]).uri, 'mxc://x/d1');
+  assert.equal(store.entry('cd'.repeat(16)), null);
+  const later = Buffer.from(store.offerRemote(meta(4)).fileId).toString('hex');
+  now += 31 * DAY;
+  store.sweep();
+  store.flush();
+  store = open();
+  assert.equal(store.entry(later).uri, 'mxc://x/d4');
+  assert.equal(store.entry(ids[2]).eventId, '$e3:x');
   store.flush();
   fs.rmSync(dir, { recursive: true, force: true });
 });

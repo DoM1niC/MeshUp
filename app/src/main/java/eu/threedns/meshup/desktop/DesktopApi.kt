@@ -109,6 +109,7 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -181,6 +182,9 @@ internal class DesktopApi(
         /** Beobachtung des geöffneten Chats – eine je Verbindung. */
         var openJob: Job?
 
+        /** Reihenfolge von „open“ und „close“ dieser Verbindung, wie sie ankamen ([DesktopWatchOrder]). */
+        val watchOrder: DesktopWatchOrder
+
         /** Funktionsstufe des Computers (aus seiner Info im Handshake); null = ältere ohne Angabe. */
         val remoteApiLevel: Int? get() = null
     }
@@ -213,28 +217,29 @@ internal class DesktopApi(
      * Eine Anfrage des Computers. Gesperrte Chats gibt es dort nicht ([DesktopChatLocks]): Was einen davon nennt, scheitert mit
      * CHAT_NOT_FOUND; eine Antwort, die auf einen führen würde, mit PHONE_ONLY.
      */
-    suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject {
+    suspend fun handle(session: Session, scope: CoroutineScope, request: JsonObject, ticket: Long? = null): JsonObject {
         val locked = db.conversations().lockedIds().toHashSet()
         if (DesktopChatLocks.touches(request, locked) { repo.getMessage(it)?.conversationId }) fail(R.string.desktop_error_chat_not_found)
         // Auch eine geplante Nachricht in einem (inzwischen) gesperrten Chat: nicht ändern, löschen oder senden.
         if (locked.isNotEmpty() && request.str("scheduled")?.let { scheduler.conversationOf(it) } in locked) fail(R.string.desktop_error_chat_not_found)
-        val response = dispatch(session, scope, request)
+        val response = dispatch(session, scope, request, ticket)
         if (locked.isEmpty()) return response
         return DesktopChatLocks.response(request.str("t"), response, locked) ?: fail(R.string.desktop_error_phone_only)
     }
 
-    private suspend fun dispatch(session: Session, scope: CoroutineScope, request: JsonObject): JsonObject = when (request.str("t")) {
+    private suspend fun dispatch(session: Session, scope: CoroutineScope, request: JsonObject, ticket: Long?): JsonObject = when (request.str("t")) {
         "profile" -> profileJson(session)
         "chats" -> chatsJson(session).let { (chats, hint) -> DesktopChatLocks.withHint(obj("chats" to chats), hint) }
         "avatar" -> media(session.pathOf(request.str("avatarId")), "image/jpeg")
         // read: false (ohne neue Stufe) – der Computer öffnet den Chat, ohne dass jemand hinsieht (neu verbunden, Fenster nicht
         // vorn): nicht als gelesen markieren; das meldet er mit „read“, sobald sein Fenster vorn ist. Ältere Computer: gelesen.
         // Der Reihe nach je Verbindung: Zwei schnelle „open“ (bzw. „open“ und „close“) ließen sonst einen Beobachter übrig.
+        // Und in der Reihenfolge, in der sie ankamen ([DesktopWatchOrder], ticket): Eine ältere ändert nach einer neueren nichts mehr.
         "open" -> openLock(session).withLock {
-            open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false)
+            open(session, scope, chatOf(request), request.int("limit") ?: DEFAULT_LIMIT, read = request.bool("read") != false, ticket = ticket)
         }
         "close" -> openLock(session).withLock {
-            session.openJob?.cancel()
+            if (session.watchOrder.take(ticket)) session.openJob?.cancel()
             obj()
         }
         "more" -> more(session, chatOf(request), request.long("before") ?: Long.MAX_VALUE, request.int("limit") ?: DEFAULT_LIMIT)
@@ -506,7 +511,10 @@ internal class DesktopApi(
         "fileInfo" -> fileInfo(request)
         "fileChunk" -> fileChunk(request)
         "download" -> {
-            transfers.startDownload(fileOf(request))
+            val fileId = fileOf(request)
+            // Medium aus einem Netz-Chat, das dessen Server nicht mehr hat: gleich beim Handy im Netz nachfordern.
+            repo.networks?.wantedByComputer(fileId)
+            transfers.startDownload(fileId)
             obj()
         }
         "search" -> search(request)
@@ -1542,10 +1550,11 @@ internal class DesktopApi(
     private fun timelineOf(session: Session, chat: String, limit: Int): kotlinx.coroutines.flow.Flow<List<MessageRow>> =
         if (DesktopThreads.wanted(session.remoteApiLevel)) repo.mainMessages(chat, limit) else repo.messages(chat, limit)
 
-    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int, read: Boolean = true): JsonObject {
+    private suspend fun open(session: Session, scope: CoroutineScope, chat: String, limit: Int, read: Boolean = true, ticket: Long? = null): JsonObject {
         val conv = repo.getConversation(chat) ?: fail(R.string.desktop_error_chat_not_found)
         val n = limit.coerceIn(1, MAX_LIMIT)
-        session.openJob?.cancel()
+        // Die bisherige Beobachtung läuft weiter, bis die neue startet (unten): Scheitert oder hängt das Markieren bzw. Laden,
+        // bekäme der Computer sonst gar keine Änderungen mehr – der Verlauf stünde still, während die Chatliste weiterläuft.
         val threads = DesktopThreads.wanted(session.remoteApiLevel)
         // Ab Stufe 36 wie in der App: den Chat öffnen liest nur die Haupt-Timeline – ältere Computer zeigen alles, also alles.
         if (read) markRead(conv.id, if (threads) Timeline.Main else Timeline.All)
@@ -1554,6 +1563,11 @@ internal class DesktopApi(
         val partial = DesktopDiff.wanted(session.remoteApiLevel)
         var last: Map<String, JsonObject> = DesktopDiff.byId(initial)
         var lastExtras: JsonObject? = null
+        val response = JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(session, conv.id))
+        // Inzwischen kam schon ein neueres „open“ bzw. „close“ an die Reihe: Die Beobachtung bleibt, wie es sie gesetzt hat. Die
+        // Antwort übergeht der Computer (dort ist längst ein anderer Chat offen bzw. derselbe neu geladen).
+        if (!session.watchOrder.take(ticket)) return response
+        session.openJob?.cancel()
         session.openJob = scope.launch {
             combine(
                 listOf<kotlinx.coroutines.flow.Flow<Any?>>(
@@ -1582,9 +1596,10 @@ internal class DesktopApi(
                 .drop(1)
                 .paced()
                 .collect {
-                    // Inzwischen gesperrt: Am Computer gibt es ihn nicht mehr – nichts mehr schicken.
+                    // Inzwischen gesperrt: Am Computer gibt es ihn nicht mehr – nichts mehr schicken. Nur diese Beobachtung beenden
+                    // (session.openJob kann schon die eines danach geöffneten Chats sein).
                     if (db.conversations().isLocked(conv.id) == true) {
-                        session.openJob?.cancel()
+                        currentCoroutineContext().job.cancel()
                         return@collect
                     }
                     val messages = messagesJson(session, conv.id, timelineOf(session, conv.id, n).first())
@@ -1604,7 +1619,7 @@ internal class DesktopApi(
                     session.send(JsonObject(body + extras))
                 }
         }
-        return JsonObject(obj("chat" to conv.id, "messages" to initial) + chatExtrasJson(session, conv.id))
+        return response
     }
 
     /**

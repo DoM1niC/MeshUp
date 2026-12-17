@@ -240,6 +240,16 @@ einem Tablet oder am Computer zeigen. Verlassen der Seite bricht den Vorgang ab
   Der Verlauf lädt nie von selbst.
 - **Nicht mehr auf dem Server:** Meldet das Gateway `NetResult("file:<id>")` mit `media_expired`, steht unter der
   Blase „Nicht mehr auf dem Server des Netzes“ mit „Beim Handy nachfordern“ (`NetCommand media_request`).
+  WhatsApp-Handys antworten darauf oft erst, wenn WhatsApp dort offen ist. Antwortet das Handy nicht binnen 30 s,
+  sagt das Gateway `state: "waiting"` und wartet bis zu 24 h weiter. Sobald das Medium da ist, lädt es von selbst.
+  **Seit Herbst 2026 bei WhatsApp zwecklos:** Das Handy lädt alte Medien zwar neu hoch, verschlüsselt sie aber mit
+  einem neuen Schlüssel, den kein verknüpftes Gerät erfährt (am 2026-12-16 nachgeprüft; whatsapp-rust #2133). Das
+  Gateway meldet deshalb `media_phone_only` („Nicht geladen: nur noch in WhatsApp auf dem Handy …“, ohne Knopf).
+  Wünscht der Computer das Medium (dort gibt es den Knopf nicht), fordert die App es gleich selbst nach.
+- **Alte Medien:** Kommt auf die Frage nach einem gewünschten Medium nichts – kein Block, kein Hinweis –, kennt das
+  Gateway das Angebot nicht mehr (bis Dezember 2026 vergaß es Angebote nach 30 Tagen ohne Abruf). Die App lässt es dann
+  wiederherstellen (`NetCommand media_restore` mit Datei-ID, Schlüssel und Nachricht; nur mit `medialocate.v1`, bisher
+  WhatsApp) und lädt weiter. Gibt es die Nachricht bei der Bridge nicht mehr, steht „Im Netz nicht mehr vorhanden“ da.
 - **Senden:** wie in MeshUp-Chats vorbereitet (Qualität aus dem Sendedialog, Videos umkodiert, lange
   Sprachnachrichten als Datei) und als `NetSend` mit dem gewohnten `Message`-Payload; Datei-Angebote holt sich das
   Gateway mit dem Datei-Protokoll von diesem Gerät. „Einmal ansehen“ siehe nächster Punkt.

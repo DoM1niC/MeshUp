@@ -37,7 +37,7 @@ const { ByteQueue } = require('./bytequeue');
 
 const MAGIC = Buffer.from([0x4d, 0x53, 0x48, 0x42, 0x01]); // „MSHB“ 1
 const PROTO = 1;
-const MINOR = 30;
+const MINOR = 31;
 /**
  * media.request, ghost.info, cmd.chat seit 1.1 (P5: Medien nachfordern, Kontakt-Info, Chat-Befehle); story.style und
  * status.v1 seit 1.2 (P6: Status in beide Richtungen, Gestaltung von Text-Status); rich.v1 seit 1.3 (P7: Standort,
@@ -128,6 +128,8 @@ const FEATURES = [
   'spaceinvite.v1',
   // Bridge-Link 1.28: Einladungen in Gruppen als Karte, Einmal-Ansicht nur im Netz, Kommentare in Ankündigungsgruppen.
   'groupinvite.v1', 'viewonceunavailable.v1', 'threadreplies.v1',
+  // Bridge-Link 1.31: Adresse eines alten Mediums neu nennen (net.cmd media_locate, für NetCommand media_restore).
+  'medialocate.v1',
 ];
 /** Features nur zwischen Gateway und Bridge – nicht im NetHello an die Geräte. */
 const LINK_ONLY = new Set(['tenant.v1']);

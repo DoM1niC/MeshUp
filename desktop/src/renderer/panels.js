@@ -3189,7 +3189,8 @@ function openStoryViewer(authorKey, storyId = null) {
     // Bildunterschrift unten über dem Antwortfeld bzw. den Aufrufen – das Medium reicht bis unter den Fuß. Links darin
     // anklickbar wie im Chat, die Linkvorschau (ältere Handys schicken keine) darüber.
     const caption = s.kind !== STORY_KIND.TEXT && s.text ? h('div', { class: 'sv-caption' }, MeshTextFormat.render(s.text, { compact: true, links: MeshLinks.findLinks })) : null;
-    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s) : null;
+    // Über einem Foto bzw. Video verdeckt sie das Bild: „×“ blendet sie aus, bis der Status das nächste Mal gezeigt wird.
+    const linkCard = s.kind !== STORY_KIND.TEXT ? storyLinkEl(s, null, true) : null;
     if (s.kind === STORY_KIND.TEXT) {
       // Ein Kind für das Raster: sonst stünde jedes formatierte Stück (etwa *fett*) in einer eigenen Zeile. Die
       // Linkvorschau steht als zweites darunter.
@@ -3403,8 +3404,10 @@ function openStoryViewer(authorKey, storyId = null) {
  * Linkvorschau eines Status (vom Verfasser, `link` vom Handy): Bild, Titel, Beschreibung, Domain – breite Bilder groß
  * darüber, quadratische klein daneben, wie im Chat. Lesbar auf jedem Hintergrund (halbdurchsichtig, Farben aus .sv-frame).
  * Das Bild kommt wie Profilbilder per „avatar“; ist es da, ruft es onImage (der Textstatus passt seine Größe an). Null ohne.
+ * hideable: mit „×“ oben rechts, das die Karte ausblendet (über Foto und Video, wie StoryLinkCard mit onHide in der App) –
+ * nur hier im Betrachter, am Status ändert sich nichts; der Link bleibt in der Bildunterschrift anklickbar.
  */
-function storyLinkEl(s, onImage = null) {
+function storyLinkEl(s, onImage = null, hideable = false) {
   const link = s.link;
   if (!link?.url) return null;
   const card = h(
@@ -3418,6 +3421,18 @@ function storyLinkEl(s, onImage = null) {
       h('div', { class: 'lc-host' }, MeshStoryMedia.linkHost(link.url)),
     ),
   );
+  if (hideable) {
+    card.classList.add('hideable');
+    // Kein Link-Klick (der Betrachter öffnete sonst die Adresse) und kein Blättern.
+    const hide = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      card.remove();
+    };
+    card.append(
+      h('button', { class: 'sv-link-hide', type: 'button', title: t('story_link_hide'), 'aria-label': t('story_link_hide'), onclick: hide, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') hide(e); } }, icon('close')),
+    );
+  }
   loadAvatar(link.imageId)
     ?.then((url) => {
       const img = h('img', { alt: '' });
