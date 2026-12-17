@@ -314,6 +314,8 @@ extension Messenger {
                 let removed = store.clearMessages(chat: chat, upTo: cutoff)
                 let now = Store.now()
                 for id in removed { store.addOwnPending(id, kind: OwnPending.deleted, at: now) }
+                // Gelöscht: Der Chat verschwindet, wenn danach nichts mehr darin steht (Chats/Messenger+ChatDelete.swift).
+                if u.delete { removeChatFromOwnDevice(chat) }
             }
             clearDeliveredNotifications(chats: [chat])
         }
