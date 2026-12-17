@@ -28,10 +28,14 @@ final class PairModel {
     var removed = false
     /// Nach dem Übernehmen einmal „Gerät verknüpft“ zeigen.
     var notice = false
+    /// Zweitgerät: „Fotos in voller Größe laden“ (nil = noch nicht gestartet, Account/FetchMediaSection.swift).
+    private(set) var fetching: FullMediaFetch.State?
 
     private var outgoing: PairOutgoing?
     private var incoming: PairIncoming?
     private var background: BackgroundTask?
+    private var fetch: FullMediaFetch?
+    private var fetchBackground: BackgroundTask?
     private var restartTask: Task<Void, Never>?
     private var resetting = false
 
@@ -57,6 +61,11 @@ final class PairModel {
             Task { @MainActor in PairModel.shared.addChanged() }
         }
         adding = nil
+        // Hauptgerät: Ein abgebrochenes Hinzufügen, das sich fortsetzen lässt, bekommt weiter vorab, was hier geschieht.
+        await outgoing?.restore()
+        fetch?.cancel()
+        fetch = isSecondary ? FullMediaFetch(messenger: m) { Task { @MainActor in PairModel.shared.fetchChanged() } } : nil
+        fetchChanged()
         if incoming != nil {
             incoming = nil
             linking = nil
@@ -208,9 +217,35 @@ final class PairModel {
         await model.detachForRestore()
         outgoing = nil
         adding = nil
+        fetch?.cancel()
+        fetch = nil
+        fetchChanged()
         isSecondary = false
         await model.reloadAfterRestore()
         leaving = false
+    }
+
+    // ---------------------------------------------------------------- Zweitgerät: Fotos in voller Größe
+
+    /// Fotos und Sprachnachrichten in voller Größe vom Hauptgerät laden (fetchFullMedia der App).
+    func startFetch() {
+        fetch?.start()
+        fetchChanged()
+    }
+
+    /// Abbrechen: die laufende Runde endet, Übernommenes bleibt.
+    func cancelFetch() { fetch?.cancel() }
+
+    /// Solange geladen wird, bleibt beim Wechsel in den Hintergrund etwas Zeit.
+    private func fetchChanged() {
+        fetching = fetch?.state
+        let on = fetching?.running == true
+        if on, fetchBackground == nil {
+            fetchBackground = BackgroundTask(name: "Fotos in voller Größe werden geladen")
+        } else if !on {
+            fetchBackground?.end()
+            fetchBackground = nil
+        }
     }
 
     // ---------------------------------------------------------------- Wach bleiben

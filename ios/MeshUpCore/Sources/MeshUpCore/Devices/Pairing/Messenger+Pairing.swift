@@ -1,15 +1,40 @@
 import Foundation
 
 /// Laufende Kopplung (gehört dem Messenger): höchstens ein Ablauf je Kern – am Hauptgerät [PairingPrimary], am neuen Gerät
-/// [PairingSecondary]. Was er nicht erwartet ([PairingSession.expects]), fällt weg.
+/// [PairingSecondary]. Was er nicht erwartet ([PairingSession.expects]), fällt weg. Daneben das Nachladen je eigenem Gerät
+/// ([MediaFetch] bzw. [MediaServe], Devices/Pairing/Messenger+MediaFetch.swift) und das Gerät, das gerade gekoppelt wird
+/// (Devices/Pairing/Messenger+PairPreseal.swift).
 final class PairRuntime: @unchecked Sendable {
     private let lock = NSLock()
     private var session: PairingSession?
+    private var fetches = [String: PairingSession]()
+    private var preparing: String?
 
     func set(_ s: PairingSession?) { lock.withLock { session = s } }
 
     func route(_ event: PairEvent) {
         lock.withLock { session }?.deliver(event)
+    }
+
+    /// Nachladen mit Gerät [peer] eintragen; false = es läuft schon eines.
+    func addFetch(_ peer: String, _ s: PairingSession) -> Bool {
+        lock.withLock {
+            guard fetches[peer] == nil else { return false }
+            fetches[peer] = s
+            return true
+        }
+    }
+
+    func removeFetch(_ peer: String, _ s: PairingSession) {
+        lock.withLock { if fetches[peer] === s { fetches[peer] = nil } }
+    }
+
+    func fetch(_ peer: String) -> PairingSession? { lock.withLock { fetches[peer] } }
+
+    /// Hauptgerät: Gerät, das gerade gekoppelt wird (pairingDevice der App) – es bekommt Abgleich und Brücke schon vorab.
+    var pairingDevice: String? {
+        get { lock.withLock { preparing } }
+        set { lock.withLock { preparing = newValue } }
     }
 }
 
@@ -109,6 +134,12 @@ extension PairingStore {
     func dropOutgoing() {
         try? FileManager.default.removeItem(at: outMeta)
         try? FileManager.default.removeItem(at: outFile)
+    }
+
+    /// Gerät einer Kopplungsdatei, deren Angaben noch liegen, die aber veraltet oder unvollständig ist ([outgoing] = nil).
+    func staleOutgoingDevice(now: Int64 = Store.now()) -> String? {
+        guard outgoing(now: now) == nil, let data = try? Data(contentsOf: outMeta) else { return nil }
+        return (try? JSONDecoder().decode(Outgoing.self, from: data))?.device
     }
 
     /// Die gespeicherte Datei zum Senden (liest sie einmal für die Prüfsummen).
@@ -221,6 +252,19 @@ public final class PairOutgoing: @unchecked Sendable {
         lock.withLock { if current != nil { task = t } }
     }
 
+    /// Beim Start (PairingManager der App: restorePairingDevice und cleanup): Lässt sich eine abgebrochene Kopplung fortsetzen,
+    /// bekommt ihr Gerät weiter vorab, was hier geschieht (Devices/Pairing/Messenger+PairPreseal.swift); ist ihre Datei veraltet,
+    /// fällt sie samt der vorab versiegelten Umschläge weg.
+    public func restore() async {
+        guard !running else { return }
+        if let meta = store.outgoing() {
+            if meta.account == messenger.myKey { await messenger.restorePairingDevice(meta.device) }
+        } else if let stale = store.staleOutgoingDevice() {
+            store.dropOutgoing()
+            await messenger.forgetPairingDevice(stale)
+        }
+    }
+
     /// Antwort auf „Gerät hinzufügen?“: was mitkommt, nil = ablehnen.
     public func answer(_ content: PairContent?) {
         question.answer(content)
@@ -265,7 +309,10 @@ public final class PairOutgoing: @unchecked Sendable {
                 if hooks.answered == nil { return isStopped() ? PairProtocol.Reason.cancelled : PairOutgoing.unreachable }
                 if isStopped() || Date() > reconnectUntil {
                     let (wasAborted, s, t) = lock.withLock { (aborted, sent, total) }
-                    if wasAborted { store.dropOutgoing() }
+                    if wasAborted {
+                        store.dropOutgoing()
+                        await messenger.forgetPairingDevice(code.deviceKey)
+                    }
                     show(State(code: code, step: .failed(reason: wasAborted ? PairProtocol.Reason.cancelled : PairProtocol.Reason.disconnected, fromPeer: false),
                                sent: s, total: t))
                     return nil
@@ -318,6 +365,11 @@ public final class PairOutgoing: @unchecked Sendable {
                 }
             }
             if lock.withLock({ aborted }) { store.dropOutgoing() }
+            // Phase 5b: Ohne Datei für einen neuen Versuch ist die Kopplung vorbei – mit Erfolg oder ohne. Sonst bekommt das Gerät
+            // weiter vorab, was hier geschieht.
+            var done = false
+            if case .done = result { done = true }
+            if done || store.outgoing()?.device != code.deviceKey { await messenger.forgetPairingDevice(code.deviceKey) }
             if case .done(let name, _, let confirmed, let snapshotAt) = result {
                 await messenger.notePairedDevice(code.deviceKey, name: name, snapshotAt: snapshotAt)
                 messenger.log.info("Gerät gekoppelt (\(confirmed ? "bestätigt" : "ohne Bestätigung", privacy: .public))")
@@ -371,6 +423,9 @@ public final class PairOutgoing: @unchecked Sendable {
             let m = owner.messenger
             let names = await m.pairNames(ownName: owner.ownName, device: code.deviceKey, deviceName: code.name)
             let createdAt = Store.now()
+            // Was danach hier geschieht, bekommt das neue Gerät nachgeliefert (Phase 5b): ab jetzt vorab versiegelt, noch vor dem
+            // Schnappschuss – lieber etwas doppelt als eine Lücke.
+            await m.beginPairingDevice(code.deviceKey)
             let size = try await PairingArchive.write(messenger: m, device: code.device, target: owner.store.outFile, names: names,
                                                       content: content, snapshotAt: createdAt, appVersion: owner.appVersion)
             let meta = PairingStore.Outgoing(device: code.deviceKey, account: m.myKey, snapshot: Crypto.randomBytes(PairProtocol.snapshotSize).hex,
