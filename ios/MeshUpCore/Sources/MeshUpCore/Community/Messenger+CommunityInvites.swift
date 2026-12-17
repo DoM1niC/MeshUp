@@ -110,7 +110,8 @@ extension Messenger {
     func onCommunityInvite(_ sender: String, _ m: MessagePayload) {
         guard let inv = m.communityInvite, !isBlocked(sender) else { return }
         let now = Store.now()
-        if let reason = CommunityInviteRules.check(inv, sender: sender, known: communityKnown(inv.communityId), member: isCommunityMember(inv.communityId), now: now) {
+        if let reason = CommunityInviteRules.check(inv, sender: sender, known: communityKnown(inv.communityId), member: isCommunityMember(inv.communityId), now: now,
+                                                 isRevokedDevice: revokedDevice) {
             log.info("Einladung \(String(inv.id.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) verworfen: \(reason, privacy: .public)")
             return
         }

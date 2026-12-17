@@ -94,21 +94,23 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Empfang des Stands
 
-    /// Community-Stand [c] von [sender]; [intro] = lag dem eben übernommenen Stand der Gruppe [intro] bei, die dieselbe Community
-    /// nennt (Einführung, auch von einem Gruppen-Admin ohne Community-Rechte).
-    func onCommunityUpdate(_ sender: String, _ c: CommunityUpdate, intro: String? = nil) async {
+    /// Community-Stand [c] von [sender] (Kontakt bzw. eigenes Gerät mit [own], dort zählt nur die Version); [intro] = lag dem eben
+    /// übernommenen Stand der Gruppe [intro] bei, die dieselbe Community nennt (Einführung, auch von einem Gruppen-Admin ohne
+    /// Community-Rechte).
+    func onCommunityUpdate(_ sender: String, _ c: CommunityUpdate, own: Bool = false, intro: String? = nil) async {
         guard CommunityCodec.isValidId(c.communityId), GroupStateCodec.isValidGroupId(c.announcement) else { return }
         let existing = store.community(c.communityId)
         let trust = store.communityTrust(c.communityId) ?? GroupTrust()
         let known = communityKnown(c.communityId)
         let announcement = store.group(c.announcement)
-        // Die genannte Ankündigungsgruppe muss, wenn es sie hier gibt, selbst zu dieser Community gehören.
-        if let a = announcement, !CommunityRules.announcementFits(communityId: c.communityId, isGroup: true, version: a.version, parentId: a.communityId) {
+        // Die genannte Ankündigungsgruppe muss, wenn es sie hier gibt, selbst zu dieser Community gehören. Eigene Geräte: Dort kann
+        // der Stand der Community vor dem der Gruppe ankommen.
+        if !own, let a = announcement, !CommunityRules.announcementFits(communityId: c.communityId, isGroup: true, version: a.version, parentId: a.communityId) {
             log.warning("Community-Stand \(String(c.communityId.prefix(8)), privacy: .public): Ankündigungsgruppe gehört nicht dazu")
             return
         }
         let welcome = intro != nil || announcement.map { $0.active || $0.version == 0 } == true
-        let decision = CommunityRules.decide(c, known: known, own: false, welcome: welcome, now: Store.now())
+        let decision = CommunityRules.decide(c, known: known, own: own, welcome: welcome, now: Store.now(), isRevokedDevice: revokedDevice)
         if case .reject(let reason, let suspicious, _, let chained) = decision {
             if suspicious { log.warning("Community-Stand \(String(c.communityId.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             if chained, let known, existing != nil { store.saveCommunityTrust(c.communityId, trust.adoptCommunity(c.communityId, auth: c.auth, admins: known.admins)) }
@@ -116,7 +118,8 @@ extension Messenger {
         }
         applyCommunity(c, existing: existing, trust: trust)
         if c.dissolved {
-            await afterCommunityDissolved(c.communityId, by: c.auth?.by?.hex, publish: true)
+            // Ein anderes eigenes Gerät hat aufgelöst: dort gingen die Stände der Gruppen schon hinaus.
+            await afterCommunityDissolved(c.communityId, by: c.auth?.by?.hex, publish: !own)
             emit(.changed(chat: Messenger.communityEventChat))
             return
         }
@@ -263,7 +266,7 @@ extension Messenger {
             targetId: g.id, targetCommunity: g.communityId, community: info?.id, announcement: announcement, groups: linked,
             localMembers: local, localVersions: versions, banned: store.groupBans(g.id).contains { $0.key == requester },
             memberCount: store.groupMembers(g.id).count)
-        return CommunityRules.join(r, requester: requester, ctx: ctx)
+        return CommunityRules.join(r, requester: requester, ctx: ctx, isRevokedDevice: revokedDevice)
     }
 
     /// Ich bin nicht (mehr) Mitglied der Gruppe [groupId]: War es die Ankündigungsgruppe, ist die Community hier weg – außer ich
@@ -307,12 +310,16 @@ extension Messenger {
     }
 
     /// Signierter Stand: als Admin frisch signiert (Ernennungen gemerkt), sonst der zuletzt angenommene – so kann ihn auch ein
-    /// Gruppen-Admin ohne Community-Rechte weitergeben.
+    /// Gruppen-Admin ohne Community-Rechte weitergeben. Auf einem Zweitgerät mit dem Geräteschlüssel samt eigener Liste
+    /// (Groups/Messenger+GroupDevices.swift).
     func signedCommunityState(_ id: String) -> CommunityUpdate? {
         guard let u = communityStateOf(id), let trust = store.communityTrust(id), let founder = trust.founder, let nonce = trust.nonce,
               CommunityCodec.binds(id, founder: founder, nonce: nonce) else { return nil }
         guard isCommunityAdmin(id) else { return storedCommunityState(id) }
-        guard let signed = (try? CommunityAuth.sign(u, founder: founder, nonce: nonce, keys: identity, known: trust.certs)) ?? nil else {
+        guard let signer = accountSigner,
+              let signed = (try? CommunityAuth.sign(u, founder: founder, nonce: nonce, signer: signer, known: trust.certs, lists: trust.lists,
+                                                     isRevokedDevice: revokedDevice)) ?? nil else {
+            if !isPrimary && feedSignerList == nil { log.warning("Community \(String(id.prefix(8)), privacy: .public): Stand nicht signiert (Geräteliste fehlt)") }
             return storedCommunityState(id)
         }
         if !signed.unchained.isEmpty {
@@ -320,6 +327,7 @@ extension Messenger {
         }
         var next = trust
         next.certs = signed.certs
+        next.lists = signed.lists
         next.lastBy = myKey
         next.adminState = Messenger.encodeCommunity(signed.update)
         store.saveCommunityTrust(id, next.pruned(Set(u.admins.map(\.key.hex))))
@@ -364,6 +372,8 @@ extension Messenger {
             let payload = imagesChanged || imagesFor.contains(r) ? full : state
             if let e = try? seal(.community(.update(payload)), to: r, messageId: nil, fan: fan) { ids.append(e) }
         }
+        // Eigene Geräte: mit Bildern (falls neu) – dort zählt nur die Version (MeshCommunities.broadcast).
+        syncOwnCommunity(id, imagesChanged ? full : state)
         await engine.announce(ids)
         emit(.changed(chat: Messenger.communityEventChat))
     }
@@ -385,7 +395,8 @@ extension Messenger {
     public func createCommunity(name: String, description: String? = nil, avatar: Data? = nil) async throws -> String {
         guard let clean = CommunityRules.cleanName(name) else { throw ProtocolError("Community ohne Namen") }
         let nonce = Crypto.randomBytes(GroupStateCodec.nonceSize)
-        let id = CommunityCodec.communityId(founder: identity.publicKey, nonce: nonce)
+        // Gründer ist das Konto, auch auf einem Zweitgerät (MeshCommunities.create).
+        let id = CommunityCodec.communityId(founder: founderKey, nonce: nonce)
         let a = try await createGroup(name: clean, members: [], announce: true, communityId: id)
         let now = Store.now()
         var info = CommunityInfo(id: id, name: clean, version: now, createdAt: now)
@@ -395,8 +406,10 @@ extension Messenger {
         info.avatarHash = avatar.map(Messenger.imageHash)
         store.saveCommunity(info)
         if let avatar { store.setCommunityAvatar(id, avatar) }
-        store.saveCommunityTrust(id, GroupTrust(founder: identity.publicKey, nonce: nonce, lastBy: myKey))
+        store.saveCommunityTrust(id, GroupTrust(founder: founderKey, nonce: nonce, lastBy: myKey))
         addSocialNote(a, SocialNote(.communityCreated, text: clean))
+        // Signierter Stand – mit Mitgliedern erst später, die eigenen anderen Geräte bekommen ihn gleich (MeshCommunities.create).
+        await broadcastCommunity(id, imagesChanged: true)
         log.info("Community \(String(id.prefix(8)), privacy: .public) mit Ankündigungsgruppe \(String(a.prefix(8)), privacy: .public) angelegt")
         emit(.changed(chat: a))
         emit(.changed(chat: Messenger.communityEventChat))
@@ -740,6 +753,7 @@ extension GroupTrust {
             r.nonce = auth.nonce
         }
         r.certs = Array(auth.certs.prefix(GroupAuth.maxCerts)) + certs
+        r.lists = Array(auth.lists.prefix(GroupAuth.maxLists)) + lists
         return r.pruned(admins)
     }
 }
