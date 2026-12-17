@@ -24,7 +24,8 @@ public enum CommunityRules {
     /// [welcome] = eine unbekannte Community darf kommen (Mitglied bzw. wartend in ihrer Ankündigungsgruppe, oder der Stand lag
     /// einem eben übernommenen Gruppenstand bei, der dieselbe Community nennt). Wer zustellt, ist egal – es zählt die Signatur
     /// eines Admins (beim ersten Stand mit Kette bis zum Gründer). Aufgelöst bleibt aufgelöst.
-    public static func decide(_ c: CommunityUpdate, known: Known?, own: Bool, welcome: Bool, now: Int64) -> GroupStateRules.Decision {
+    public static func decide(_ c: CommunityUpdate, known: Known?, own: Bool, welcome: Bool, now: Int64,
+                              isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> GroupStateRules.Decision {
         guard CommunityCodec.isValidId(c.communityId) else { return .reject(reason: "Community-ID") }
         guard GroupStateCodec.isValidGroupId(c.announcement) else { return .reject(reason: "Ankündigungsgruppe") }
         if c.version > now + GroupStateRules.maxVersionSkewMs { return .reject(reason: "Version in der Zukunft") }
@@ -35,13 +36,15 @@ public enum CommunityRules {
             return .accept(first: first)
         }
         let by: String
-        switch CommunityAuth.verify(c, chain: first) {
+        switch CommunityAuth.verify(c, chain: first, isRevokedDevice: isRevokedDevice) {
         case .invalid(let reason): return .reject(reason: reason, suspicious: true)
         case .valid(let signer, _): by = signer
         }
         if let known {
             if !known.admins.contains(by) {
-                if case .valid = CommunityAuth.verify(c, chain: true) { return .reject(reason: "laut eigenem Stand kein Admin", chained: true) }
+                if case .valid = CommunityAuth.verify(c, chain: true, isRevokedDevice: isRevokedDevice) {
+                    return .reject(reason: "laut eigenem Stand kein Admin", chained: true)
+                }
                 return .reject(reason: "laut eigenem Stand kein Admin")
             }
             if c.version <= known.version { return .reject(reason: "nicht neuer") }
@@ -101,7 +104,7 @@ public enum CommunityRules {
 
     /// Beitrittsanfrage [r] von [requester] über die Community (leeres Geheimnis): Zur Ankündigungsgruppe weist eine verknüpfte
     /// Gruppe nach, zu einer verknüpften Gruppe die Ankündigungsgruppe – laut eigenem Stand oder mit [JoinRequest.proof].
-    public static func join(_ r: JoinRequest, requester: String, ctx: JoinContext) -> Join {
+    public static func join(_ r: JoinRequest, requester: String, ctx: JoinContext, isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Join {
         guard let community = r.community else { return .reject(reason: JoinRejection.invalidLink, why: "ohne Community", silent: true) }
         guard let known = ctx.community, known == community, let announcement = ctx.announcement else {
             return .reject(reason: JoinRejection.notInCommunity, why: "Community hier unbekannt")
@@ -114,18 +117,19 @@ public enum CommunityRules {
         if toAnnouncement && ctx.memberCount >= maxMembers { return .reject(reason: JoinRejection.full, why: "voll") }
         if ctx.localMembers.contains(requester) { return .accept }
         let sources = toAnnouncement ? ctx.groups : [announcement]
-        return proves(r.proof, requester: requester, groupIds: sources, communityId: community, knownVersions: ctx.localVersions)
+        return proves(r.proof, requester: requester, groupIds: sources, communityId: community, knownVersions: ctx.localVersions,
+                      isRevokedDevice: isRevokedDevice)
             ? .accept : .reject(reason: JoinRejection.notInCommunity, why: "kein Nachweis")
     }
 
     /// Weist [proof] nach, dass [requester] Mitglied einer der Gruppen [groupIds] der Community [communityId] ist? Nur signierte
     /// Stände mit Format 2 und Kette bis zum Gründer; kennt das Gerät die Gruppe selbst, zählt nur ein neuerer Stand.
     public static func proves(_ proof: GroupUpdate?, requester: String, groupIds: Set<String>, communityId: String,
-                              knownVersions: [String: Int64] = [:]) -> Bool {
+                              knownVersions: [String: Int64] = [:], isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Bool {
         guard let proof, groupIds.contains(proof.groupId), proof.communityId == communityId else { return false }
         if let known = knownVersions[proof.groupId], proof.version <= known { return false }
         guard GroupStateCodec.isSignedId(proof.groupId), proof.auth?.sig2 != nil else { return false }
-        guard case .valid = GroupAuth.verify(proof, chain: true) else { return false }
+        guard case .valid = GroupAuth.verify(proof, chain: true, isRevokedDevice: isRevokedDevice) else { return false }
         return proof.members.contains { $0.key.hex == requester } && !proof.anonymous.contains { $0.hex == requester }
     }
 
@@ -166,7 +170,8 @@ public enum CommunityInviteRules {
     /// Eingehende Einladung [i] von [sender]: gültig, wenn sie den Link vollständig trägt, ihr Stand gültig signiert ist (Kette bis
     /// zum Gründer), [sender] darin Admin ist und – kennt das Gerät die Community – auch laut eigenem Stand. nil = gültig, sonst der
     /// Grund.
-    public static func check(_ i: CommunityInvitation, sender: String, known: CommunityRules.Known?, member: Bool, now: Int64) -> String? {
+    public static func check(_ i: CommunityInvitation, sender: String, known: CommunityRules.Known?, member: Bool, now: Int64,
+                             isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> String? {
         guard isValidId(i.id) else { return "ID" }
         guard CommunityCodec.isValidId(i.communityId) else { return "Community-ID" }
         guard GroupStateCodec.isSignedId(i.announcement), GroupStateCodec.isValidGroupId(i.announcement), i.announcement != i.communityId else {
@@ -176,7 +181,7 @@ public enum CommunityInviteRules {
         guard let state = i.state else { return "ohne Stand" }
         guard state.communityId == i.communityId, state.announcement == i.announcement else { return "Stand passt nicht" }
         if state.version > now + GroupStateRules.maxVersionSkewMs { return "Version in der Zukunft" }
-        guard case .valid = CommunityAuth.verify(state, chain: true) else { return "Signatur" }
+        guard case .valid = CommunityAuth.verify(state, chain: true, isRevokedDevice: isRevokedDevice) else { return "Signatur" }
         guard state.admins.contains(where: { $0.key.hex == sender }) else { return "Absender kein Admin" }
         if let known, !known.admins.contains(sender) { return "laut eigenem Stand kein Admin" }
         if known?.dissolved == true || state.dissolved { return "aufgelöst" }

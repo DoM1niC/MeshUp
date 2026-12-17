@@ -41,8 +41,9 @@ public enum GroupStateRules {
     }
 
     /// Stand [u] von [senderKey] (Hex, aus dem Umschlag) für die eigene Identität [me]; [known] = nil bei unbekannter Gruppe;
-    /// [mayAdd] = [senderKey] darf einen in Gruppen aufnehmen.
-    public static func decide(_ u: GroupUpdate, senderKey: String, me: String, known: Known?, mayAdd: Bool, now: Int64) -> Decision {
+    /// [mayAdd] = [senderKey] darf einen in Gruppen aufnehmen; [isRevokedDevice] = hier als widerrufen bekannte Geräteschlüssel.
+    public static func decide(_ u: GroupUpdate, senderKey: String, me: String, known: Known?, mayAdd: Bool, now: Int64,
+                              isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Decision {
         guard GroupStateCodec.isValidGroupId(u.groupId) else { return .reject(reason: "Gruppen-ID") }
         if u.version > now + maxVersionSkewMs { return .reject(reason: "Version in der Zukunft") }
         let admins = Set(u.admins.filter { $0.count == GroupStateCodec.keySize }.map(\.hex))
@@ -51,7 +52,7 @@ public enum GroupStateRules {
         let first = known == nil || known!.placeholder
         let signed = GroupStateCodec.isSignedId(u.groupId)
         if signed {
-            switch GroupAuth.verify(u, chain: first) {
+            switch GroupAuth.verify(u, chain: first, isRevokedDevice: isRevokedDevice) {
             case .invalid(let reason): return .reject(reason: reason, suspicious: true)
             case .valid(let by, _): if by != senderKey { return .reject(reason: "nicht vom Admin selbst zugestellt", suspicious: true) }
             }
@@ -59,7 +60,7 @@ public enum GroupStateRules {
         if let known {
             if known.placeholder, let link = known.linkAdmin, link != senderKey { return .reject(reason: "nicht der Admin aus dem Link") }
             if !known.placeholder && !known.admins.contains(senderKey) {
-                let chained = signed && GroupAuth.verify(u, chain: true).isValid
+                let chained = signed && GroupAuth.verify(u, chain: true, isRevokedDevice: isRevokedDevice).isValid
                 let conflict = conflicting(u, senderKey: senderKey, known: known, admins: admins, signed: signed, chained: chained)
                 return .reject(reason: "laut eigenem Stand kein Admin", conflict: conflict, chained: chained)
             }
@@ -126,14 +127,15 @@ public enum GroupModRules {
         case reject(reason: String, suspicious: Bool = false)
     }
 
-    public static func decide(_ m: GroupModeration, senderKey: String, known: Known, now: Int64) -> Decision {
+    public static func decide(_ m: GroupModeration, senderKey: String, known: Known, now: Int64,
+                              isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> Decision {
         guard m.by.count == GroupStateCodec.keySize else { return .reject(reason: "Länge", suspicious: true) }
         let by = m.by.hex
         guard by == senderKey else { return .reject(reason: "nicht vom Moderator selbst zugestellt", suspicious: true) }
         guard known.moderators.contains(by) else { return .reject(reason: "laut eigenem Stand kein Moderator") }
         guard m.version > known.version else { return .reject(reason: "nicht neuer") }
         if m.version > now + GroupStateRules.maxVersionSkewMs { return .reject(reason: "Version in der Zukunft") }
-        if case .invalid(let reason) = GroupAuth.verifyModeration(m) { return .reject(reason: reason, suspicious: true) }
+        if case .invalid(let reason) = GroupAuth.verifyModeration(m, isRevokedDevice: isRevokedDevice) { return .reject(reason: reason, suspicious: true) }
         if let p = problem(m, known: known) { return .reject(reason: p, suspicious: true) }
         return .accept(changesOf(m, known: known))
     }

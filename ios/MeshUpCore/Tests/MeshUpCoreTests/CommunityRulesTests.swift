@@ -79,6 +79,29 @@ final class CommunityRulesTests: XCTestCase {
         XCTAssertEqual(rejection(CommunityRules.decide(community(), known: known(now - 5), own: false, welcome: true, now: now))?.suspicious, true)
     }
 
+    /// CommunityStateTest.secondDeviceSignsWithItsDeviceList: ein Zweitgerät signiert mit seinem Geräteschlüssel samt Liste des
+    /// Kontos; ein hier als widerrufen bekanntes Gerät zählt nicht.
+    func testSecondDeviceSignsWithItsDeviceList() throws {
+        let device = KeyPair.generate()
+        let body = DeviceListBody(account: anna.key, version: 1, issuedAt: now, devices: [
+            .init(key: anna.key, kind: DeviceListBody.phone, flags: DeviceListBody.primaryFlag, addedAt: now - 60_000),
+            .init(key: device.publicKey, kind: DeviceListBody.tablet, addedAt: now - 1_000, proof: try DeviceListBody.proof(deviceKeys: device, account: anna.key)),
+        ]).encode()
+        let list = SignedDeviceList(body: body, sig: try DeviceListBody.sign(body, accountKeys: anna.keys))
+        let signer = GroupAuth.Signer(by: anna.key, keys: device, deviceList: list)
+        let c = try XCTUnwrap(try CommunityAuth.sign(community(), founder: anna.key, nonce: nonce, signer: signer, known: [], lists: [])).update
+        XCTAssertEqual(c.auth?.signer, device.publicKey)
+        XCTAssertEqual(CommunityAuth.verify(c, chain: true), .valid(by: anna.hex, chained: true))
+        isAccept(CommunityRules.decide(c, known: nil, own: false, welcome: true, now: now))
+        guard case .invalid = CommunityAuth.verify(c, chain: true, isRevokedDevice: { $0 == device.publicKey.hex }) else {
+            return XCTFail("widerrufenes Gerät angenommen")
+        }
+        XCTAssertNotNil(rejection(CommunityRules.decide(c, known: nil, own: false, welcome: true, now: now, isRevokedDevice: { $0 == device.publicKey.hex })))
+        // Ohne Liste signiert ein Gerät nicht.
+        XCTAssertNil(try CommunityAuth.sign(community(), founder: anna.key, nonce: nonce, signer: GroupAuth.Signer(by: anna.key, keys: device, deviceList: nil),
+                                            known: [], lists: []))
+    }
+
     func testDissolvedIsFinal() throws {
         var last = community(version: now + 5)
         last.groups = []

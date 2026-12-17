@@ -6,9 +6,9 @@ import Foundation
 /// der setzende Admin B im Stand Admin ist, B ihn signiert hat und (für Geräte, die die Gruppe noch nicht kennen) eine Kette von
 /// Ernennungen B ← X ← … ← F führt.
 ///
-/// Mehrgeräte: Signiert ein Zweitgerät eines Android-Admins (`signer` ≠ `by`), muss eine mitgeschickte, vom Admin signierte
-/// Geräteliste (`lists`) das Gerät nennen (Verifier.deviceOf wie in der App). iOS selbst signiert immer als Konto (ohne
-/// `signer`) und reicht mitgeschickte Gerätelisten anderer Admins weiter.
+/// Mehrgeräte: Signiert ein Zweitgerät eines Admins (`signer` ≠ `by`), muss eine mitgeschickte, vom Admin signierte Geräteliste
+/// (`lists`) das Gerät nennen (Verifier.deviceOf wie in der App). Ein iOS-Zweitgerät signiert ebenso – mit seinem Geräteschlüssel
+/// und der eigenen, vom Konto signierten Liste ([Signer]); das Hauptgerät signiert als Konto.
 public enum GroupAuth {
     public static let maxCerts = 128
     public static let maxLists = 8
@@ -70,12 +70,15 @@ public enum GroupAuth {
         return .valid(by: m.by.hex, chained: false)
     }
 
-    /// Aktion [m] (Signatur egal) als Moderator [GroupModeration.by] mit [keys] signieren (nur als Konto selbst).
-    public static func signModeration(_ m: GroupModeration, keys: KeyPair, random: Data = Crypto.randomBytes(64)) throws -> GroupModeration? {
-        guard keys.publicKey == m.by else { return nil }
+    /// Aktion [m] (Signatur egal) als Moderator [GroupModeration.by] signieren (GroupAuth.signModeration der App) – mit [keys]
+    /// (er selbst) bzw. als sein Gerät mit der vom Konto signierten [deviceList], die dann mitgeht. nil = Gerät ohne Liste.
+    public static func signModeration(_ m: GroupModeration, keys: KeyPair, deviceList: SignedDeviceList? = nil,
+                                      random: Data = Crypto.randomBytes(64)) throws -> GroupModeration? {
+        let device = keys.publicKey == m.by ? nil : keys.publicKey
+        if device != nil && deviceList == nil { return nil }
         var bare = m
-        bare.signer = nil
-        bare.lists = []
+        bare.signer = device
+        bare.lists = device != nil ? deviceList.map { [$0] } ?? [] : []
         bare.sig = Data(count: XEdDSA.signatureSize)
         bare.sig = try XEdDSA.sign(privateKey: keys.privateKey, message: GroupStateCodec.moderationMessage(bare), random: random)
         return bare
@@ -105,42 +108,124 @@ public enum GroupAuth {
         return nil
     }
 
-    /// Kürzeste gültige Kette für [admin] bis zum Gründer [founder] (leer für den Gründer); nil = keine.
-    public static func chainOf(_ groupId: String, admin: Data, founder: Data, certs: [AdminCert]) -> [AdminCert]? {
-        Verifier(groupId: groupId, certs: certs, budget: maxChecks).chain(admin: admin, founder: founder)
+    /// Kürzeste gültige Kette für [admin] bis zum Gründer [founder] (leer für den Gründer); nil = keine. [lists] = Gerätelisten
+    /// für Ernennungen, die ein Gerät eines Admins signiert hat.
+    public static func chainOf(_ groupId: String, admin: Data, founder: Data, certs: [AdminCert], lists: [SignedDeviceList] = [],
+                               isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> [AdminCert]? {
+        Verifier(groupId: groupId, certs: certs, budget: maxChecks, lists: lists, isRevokedDevice: isRevokedDevice).chain(admin: admin, founder: founder)
     }
 
-    /// Ergebnis von [sign]: [update] mit Signaturen; [certs] = was dieses Gerät danach weiß; [unchained] = Admins ohne Kette bis
-    /// zum Gründer (Neulinge nähmen ihre Stände nicht an).
+    /// Wer signiert (GroupAuth.Signer der App): Admin [by] (Konto bzw. Pseudonym) mit [keys] – by selbst oder ein Gerät von by mit
+    /// der vom Konto signierten [deviceList], die es nennt.
+    public struct Signer: Sendable {
+        public let by: Data
+        public let keys: KeyPair
+        public let deviceList: SignedDeviceList?
+
+        public init(by: Data, keys: KeyPair, deviceList: SignedDeviceList? = nil) {
+            self.by = by
+            self.keys = keys
+            self.deviceList = deviceList
+        }
+
+        /// Als Konto selbst (Hauptgerät, Pseudonym).
+        public init(keys: KeyPair) { self.init(by: keys.publicKey, keys: keys) }
+
+        /// Der Geräteschlüssel, wenn ein Gerät für [by] signiert; nil = by selbst.
+        public var device: Data? { keys.publicKey == by ? nil : keys.publicKey }
+    }
+
+    /// Ergebnis von [sign]: [update] mit Signaturen; [certs] und [lists] = was dieses Gerät danach weiß (neue Ernennungen dazu);
+    /// [unchained] = Admins ohne Kette bis zum Gründer (Neulinge nähmen ihre Stände nicht an).
     public struct Signed: Sendable {
         public var update: GroupUpdate
         public var certs: [AdminCert]
+        public var lists: [SignedDeviceList]
         public var unchained: [String]
     }
 
-    /// Stand [u] als Admin (Konto [keys]) signieren – wie GroupAuth.sign der App: Ketten aller Admins mitschicken, Admins ohne
-    /// Kette selbst ernennen (sofern man selbst eine hat), dann sig…sig4. nil = keine signierte Gruppe, Gründer passt nicht oder
-    /// man ist im Stand kein Admin. [random] liefert je Signatur 64 Byte Zufall (Tests: fest).
+    /// Stand [u] als Admin signieren – wie GroupAuth.sign der App: Für jeden Admin geht eine Kette bis zum Gründer mit; fehlt einem
+    /// eine, ernennt ihn der Signierende (sofern er selbst eine hat), dann sig…sig4. Signiert das Hauptgerät als Konto, ersetzt
+    /// es Ernennungen, die ein Gerät des Kontos ausgestellt hat, durch eigene; ein Gerät legt seine Liste bei (und die Listen der
+    /// Geräte in den Ketten). nil = keine signierte Gruppe, Gründer passt nicht, [signer] ist im Stand kein Admin oder ein Gerät
+    /// ohne Liste. [random] liefert je Signatur 64 Byte Zufall (Tests: fest).
+    public static func sign(_ u: GroupUpdate, founder: Data, nonce: Data, signer: Signer, known: [AdminCert], lists: [SignedDeviceList],
+                            isRevokedDevice: @escaping (String) -> Bool = { _ in false },
+                            random: () -> Data = { Crypto.randomBytes(64) }) throws -> Signed? {
+        guard GroupStateCodec.isSignedId(u.groupId) else { return nil }
+        guard let parts = try signCore(.group, id: u.groupId, admins: u.admins, founder: founder, nonce: nonce, signer: signer, known: known,
+                                       lists: lists, isRevokedDevice: isRevokedDevice, random: random) else { return nil }
+        // Format 1 für ältere Versionen, 2 (Beschreibung, „nur Admins senden“, Community), 3 („Gruppenanrufe“) und 4 (Moderatoren).
+        var bare = u
+        bare.auth = nil
+        var auth = parts.auth
+        auth.sig = try GroupStateCodec.signState(bare, by: signer.by, keys: signer.keys, format: 1, random: random())
+        auth.sig2 = try GroupStateCodec.signState(bare, by: signer.by, keys: signer.keys, format: 2, random: random())
+        auth.sig3 = try GroupStateCodec.signState(bare, by: signer.by, keys: signer.keys, format: 3, random: random())
+        auth.sig4 = try GroupStateCodec.signState(bare, by: signer.by, keys: signer.keys, format: 4, random: random())
+        var signed = u
+        signed.auth = auth
+        return Signed(update: signed, certs: parts.certs, lists: parts.lists, unchained: parts.unchained)
+    }
+
+    /// Als Konto [keys] signieren (Hauptgerät, Pseudonym) – ohne Gerätelisten.
     public static func sign(_ u: GroupUpdate, founder: Data, nonce: Data, keys: KeyPair, known: [AdminCert],
                             random: () -> Data = { Crypto.randomBytes(64) }) throws -> Signed? {
-        guard GroupStateCodec.isSignedId(u.groupId), GroupStateCodec.binds(u.groupId, founder: founder, nonce: nonce) else { return nil }
-        let by = keys.publicKey
-        guard u.admins.contains(by) else { return nil }
-        // Als Konto signiert: Ernennungen, die ein Gerät dieses Kontos ausgestellt hat, durch eigene ersetzen (signCore).
+        try sign(u, founder: founder, nonce: nonce, signer: Signer(keys: keys), known: known, lists: [], random: random)
+    }
+
+    /// Wofür signiert wird: Gruppen und Communitys haben eigene Etiketten für ID und Ernennungen (GroupAuth.Domain der App).
+    enum Domain {
+        case group, community
+
+        var label: Data { self == .group ? GroupStateCodec.adminLabel : CommunityCodec.adminLabel }
+
+        func binds(_ id: String, founder: Data?, nonce: Data?) -> Bool {
+            self == .group ? GroupStateCodec.binds(id, founder: founder, nonce: nonce) : CommunityCodec.binds(id, founder: founder, nonce: nonce)
+        }
+
+        func cert(_ id: String, admin: Data, by: Data, keys: KeyPair, random: Data) throws -> AdminCert {
+            self == .group ? try GroupStateCodec.cert(id, admin: admin, by: by, keys: keys, random: random)
+                : try CommunityCodec.cert(id, admin: admin, by: by, keys: keys, random: random)
+        }
+    }
+
+    /// Gemeinsames Ergebnis beim Signieren: Vertrauensdaten (ohne Signatur des Stands) und was das Gerät danach weiß.
+    struct Parts {
+        var auth: GroupAuthInfo
+        var certs: [AdminCert]
+        var lists: [SignedDeviceList]
+        var unchained: [String]
+    }
+
+    /// signCore der App – für Gruppen und Communitys.
+    static func signCore(_ domain: Domain, id: String, admins: [Data], founder: Data, nonce: Data, signer: Signer, known: [AdminCert],
+                         lists: [SignedDeviceList], isRevokedDevice: @escaping (String) -> Bool, random: () -> Data) throws -> Parts? {
+        guard domain.binds(id, founder: founder, nonce: nonce) else { return nil }
+        let by = signer.by
+        guard admins.contains(by) else { return nil }
+        let device = signer.device
+        if device != nil && signer.deviceList == nil { return nil }
+        var allLists = [SignedDeviceList]()
+        var seenLists = Set<Data>()
+        for l in (signer.deviceList.map { [$0] } ?? []) + lists where seenLists.insert(l.sig).inserted { allLists.append(l) }
+        // Als Konto signiert: Ernennungen, die ein Gerät dieses Kontos ausgestellt hat, durch eigene ersetzen (sie hingen sonst an
+        // einer Geräteliste – ein später widerrufenes Gerät nähme sie mit).
         var certs = [AdminCert]()
         var seen = Set<Data>()
         for c in known {
-            let cert = c.by == by && c.signer != nil ? try GroupStateCodec.cert(u.groupId, admin: c.admin, by: by, keys: keys, random: random()) : c
+            let cert = device == nil && c.by == by && c.signer != nil ? try domain.cert(id, admin: c.admin, by: by, keys: signer.keys, random: random()) : c
             if seen.insert(cert.sig).inserted { certs.append(cert) }
         }
-        let verifier = Verifier(groupId: u.groupId, certs: certs, budget: Int.max)
+        // Beim Signieren ohne Obergrenze: Die Ernennungen kennt dieses Gerät schon, jede wird höchstens einmal geprüft.
+        let verifier = Verifier(groupId: id, certs: certs, budget: Int.max, label: domain.label, lists: allLists, isRevokedDevice: isRevokedDevice)
         let own = verifier.chain(admin: by, founder: founder)
         var chains = [(String, AdminCert)]()
         var unchained = [String]()
-        for admin in u.admins.sorted(by: GroupStateCodec.less) {
+        for admin in admins.sorted(by: GroupStateCodec.less) {
             var chain = verifier.chain(admin: admin, founder: founder)
             if chain == nil, let own, admin != by {
-                let issued = try GroupStateCodec.cert(u.groupId, admin: admin, by: by, keys: keys, random: random())
+                let issued = try domain.cert(id, admin: admin, by: by, keys: signer.keys, random: random())
                 certs.append(issued)
                 verifier.trust(issued)
                 chain = [issued] + own
@@ -152,18 +237,17 @@ public enum GroupAuth {
             }
         }
         let included = chains.map(\.1)
-        // Gerätelisten gehen nur mit, wenn Geräte in den Ketten signiert haben – solche Ernennungen erkennt iOS nicht an (siehe
-        // oben), also nie.
-        var bare = u
-        bare.auth = nil
-        var auth = GroupAuthInfo(founder: founder, nonce: nonce, by: by, signer: nil, certs: Array(included.prefix(maxCerts)), lists: [])
-        auth.sig = try GroupStateCodec.signState(bare, by: by, keys: keys, format: 1, random: random())
-        auth.sig2 = try GroupStateCodec.signState(bare, by: by, keys: keys, format: 2, random: random())
-        auth.sig3 = try GroupStateCodec.signState(bare, by: by, keys: keys, format: 3, random: random())
-        auth.sig4 = try GroupStateCodec.signState(bare, by: by, keys: keys, format: 4, random: random())
-        var signed = u
-        signed.auth = auth
-        return Signed(update: signed, certs: certs, unchained: unchained)
+        // Gerätelisten nur, soweit Geräte signiert haben: dieses selbst und Geräte in den Ketten.
+        var devices = included.compactMap { c in c.signer.map { (c.by, $0) } }
+        if let device { devices.append((by, device)) }
+        devices = devices.filter { $0.0 != $0.1 }
+        let used = allLists.filter { list in
+            guard let body = try? DeviceListBody.decode(list.body) else { return false }
+            return devices.contains { account, key in body.account == account && body.devices.contains { $0.key == key } }
+        }
+        let auth = GroupAuthInfo(founder: founder, nonce: nonce, by: by, signer: device, certs: Array(included.prefix(maxCerts)),
+                                 lists: Array(used.prefix(maxLists)))
+        return Parts(auth: auth, certs: certs, lists: allLists, unchained: unchained)
     }
 
     /// Prüft Ernennungen eines Stands; merkt sich Ergebnisse, zählt Signaturprüfungen bis [budget].
