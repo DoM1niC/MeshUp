@@ -30,7 +30,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe, das an eigene Geräte in der Nähe übergeht), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild und -banner (mit Zuschneiden), Haken je Mitglied, Nachrichten vor dem Stand, Mitglied antippen (Gruppeninfo, Name über der Blase, Erwähnung): Kontakt-Info bzw. „Kontaktanfrage senden“ mit der Gruppe als Herkunft, Mitgliedersuche ab 15 Mitgliedern (ohne Akzente) | fertig (ohne Gruppenanrufe) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Sammel-Ablage (`FEATURE_SHARED_CONTENT`): was an mehrere geht (Gruppen- und Ankündigungsnachrichten, Steuerinhalte in Gruppen, Gruppen- und Community-Stände), liegt einmal als Blob am Node, je Empfänger ein kleiner Verweis (`mbox-fan`); Empfang mit Blob, Zustellweg und Quittung für den ersetzten Umschlag | fertig (ohne Feed und Status; nur im Speicher) | Vektoren der App und des Nodes, Regeltests der App, mehrere Kerne, Ende-zu-Ende gegen Node und JS |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“; alle Medien des Einzelchats (Fotos und Videos als Album, Dokumente, Sprachnachrichten, Standort, Kontakt, Termin, Videonotiz, „Einmal ansehen“ – ohne Live-Standort und Umfragen, wie die App), Medien nur einmal gespeichert, Empfängersuche, Megafon an der Kopie im Einzelchat | fertig (nur auf diesem Gerät, wie die App) | Kerntests (drei Kerne), Simulator (Empfängersuche) |
-| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig (ohne Abgleich eigener Geräte), Einladungen auch als Benachrichtigung (Annehmen, Ablehnen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
+| MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig, auch am Zweitgerät (der Stand geht an die eigenen Geräte; Einladungen gleicht iOS nicht ab), Einladungen auch als Benachrichtigung (Annehmen, Ablehnen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos (auf Wunsch in voller Qualität als Datei), Videos und GIFs, Umfragen samt „Stimmen ansehen“, Linkvorschau mit Bild und Beschreibung, geplante Beiträge, Entwurf, Erwähnungen (Vorschläge nach „@“ in Beitrag und Kommentar, antippbar, bleiben beim Bearbeiten), Folgen samt Anfragen, Feed-Einstellungen (wer folgen darf, Kontakten automatisch folgen, wie lange Beiträge anderer bleiben, Medien, Benachrichtigungen je Art), Reaktionen mit Zahl je Emoji, Kommentare und Antworten, Teilen im Feed, „In Chat teilen“ (Karte im Chat öffnet den Beitrag), „Im Feed posten“ aus dem Chat, Feed im Kontaktprofil, Blockieren aus dem Beitrag, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1), Feed in „Speicher verwalten“ | fertig (ohne Video zuschneiden, geplante Beiträge bearbeiten, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`FeedUITests`: Beitrag, Entwurf, Teilen, Einstellungen, Speicher) |
 | Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank), UI-Test `NotificationUITests`, sonst Simulator (Bau) |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
@@ -49,7 +49,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss und nach einem Neustart der App, neue Liste); Android-Hauptgerät → iPhone/iPad (Kopplungsdatei der App, Room, geprüft und übernommen); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte mit „Wartet auf dein Hauptgerät“, Brücke, eigener Abgleich und Lückenfüller, Feed mit Geräteschlüssel signiert, Backup ohne Kontoschlüssel, Sammel-Ablage, Abmelden mit Zustellquittung, entfernt → Daten löschen); Anrufe auf allen Geräten (`FEATURE_DEVICE_CALLS`); Pseudonyme anonymer Gruppen auf allen eigenen Geräten (`FEATURE_DEVICE_GROUPS`: Übergabe nur in der Nähe, Frame `PSEUDONYM`, danach Weiterreichen über `pseudo`); Hauptgerät übertragen („Zum Hauptgerät machen“ in beide Richtungen, nur über WLAN/Bluetooth, Face ID/Code, Abbrüche klären sich beim nächsten Verbinden), Hauptgerät übernehmen aus einem Backup des Hauptgeräts bzw. ohne Bestätigung, ersetztes Hauptgerät (erkennt die neuere Liste, auch über die zweite Verbindung, verbindet sich nicht mehr, „Daten löschen“), „Mit anderem Konto verknüpfen“ | teilweise – ein iPhone-Hauptgerät koppelt kein Android-Gerät; Nachladen in voller Größe (`FETCH`, MediaServe, UnavailableMedia) offen; Gruppen gründen und verwalten und Moderation am Zweitgerät nicht angepasst; Übertragen des Hauptgeräts nur zwischen iOS-Geräten, Android als Kontakt nur über Vektoren geprüft | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung, Room-Kopplungsdatei, Feed-Gerätesignaturen; `DEVICE_STATE`, `END` anderswo, `pseudo`, `PSEUDONYM`, Listen der Übertragung und Übernahme, HANDOVER-Nachrichten, HandoverExtras aus der App), Regeltests, Kopplungs- und Übertragungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät, auch der Anrufe und der Übergabe eines Pseudonyms; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät; Android-Hauptgerät nachgebildet über das Kopplungsprotokoll; Übertragen hin und zurück, Übernahme aus einem echten Backup, ersetztes Hauptgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt oder übertragen |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss und nach einem Neustart der App, neue Liste); Android-Hauptgerät → iPhone/iPad (Kopplungsdatei der App, Room, geprüft und übernommen); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte mit „Wartet auf dein Hauptgerät“, Brücke, eigener Abgleich und Lückenfüller, Feed mit Geräteschlüssel signiert, Backup ohne Kontoschlüssel, Sammel-Ablage, Abmelden mit Zustellquittung, entfernt → Daten löschen, Gruppen und Communitys gründen und verwalten samt Moderation – signiert mit dem Geräteschlüssel samt Liste, Beitrittsanfragen nach der Regel der App); Anrufe auf allen Geräten (`FEATURE_DEVICE_CALLS`); Pseudonyme anonymer Gruppen auf allen eigenen Geräten (`FEATURE_DEVICE_GROUPS`: Übergabe nur in der Nähe, Frame `PSEUDONYM`, danach Weiterreichen über `pseudo`); Hauptgerät übertragen („Zum Hauptgerät machen“ in beide Richtungen, nur über WLAN/Bluetooth, Face ID/Code, Abbrüche klären sich beim nächsten Verbinden), Hauptgerät übernehmen aus einem Backup des Hauptgeräts bzw. ohne Bestätigung, ersetztes Hauptgerät (erkennt die neuere Liste, auch über die zweite Verbindung, verbindet sich nicht mehr, „Daten löschen“), „Mit anderem Konto verknüpfen“ | teilweise – ein iPhone-Hauptgerät koppelt kein Android-Gerät; Nachladen in voller Größe (`FETCH`, MediaServe, UnavailableMedia) offen; Übertragen des Hauptgeräts nur zwischen iOS-Geräten, Android als Kontakt nur über Vektoren geprüft | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung, Room-Kopplungsdatei, Feed-Gerätesignaturen, Gruppen-, Moderations- und Community-Signaturen eines Zweitgeräts; `DEVICE_STATE`, `END` anderswo, `pseudo`, `PSEUDONYM`, Listen der Übertragung und Übernahme, HANDOVER-Nachrichten, HandoverExtras aus der App), Regeltests, Kopplungs- und Übertragungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät, auch der Anrufe, der Übergabe eines Pseudonyms und der Gruppen, Moderation und Communitys; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät; Android-Hauptgerät nachgebildet über das Kopplungsprotokoll; Übertragen hin und zurück, Übernahme aus einem echten Backup, ersetztes Hauptgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt oder übertragen |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -105,9 +105,12 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Medien 30 Tage, je Runde begrenzt, höchstens alle 6 Stunden, die erste, sobald sich ein neu gekoppeltes Gerät verbindet, von
   Hand mit „Abgleich jetzt“ auf der Geräteseite; Medien nur bis knapp 780 KiB je Stück (größere bleiben weg). Was Kontakte nur
   dem Hauptgerät schicken (ältere Versionen, veraltete Liste), reicht es als `bridged` weiter; was ein Zweitgerät an ältere
-  Kontakte schreibt, versiegelt es als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet das
-  iPhone sofort, eine Absage gilt für alle eigenen Geräte (keine zweite). Die Geräteseite listet die eigenen Geräte mit Stand
-  und letztem Abgleich, benennt sie um (nur lokal) und entfernt sie (neue signierte Liste mit Widerruf). Anrufe klingeln auf
+  Kontakte schreibt, versiegelt es als Konto neu (`relay`) und meldet die Zustellung zurück. Beitrittsanfragen entscheidet genau
+  ein eigenes Gerät (`GroupSync.joinAction` der App): das Hauptgerät sofort (kam eine verspätet und gibt es weitere Geräte, nach
+  15 s), ein Zweitgerät, das sie direkt bekam, nach 20 s – hat bis dahin ein anderes eigenes Gerät entschieden, bleibt es dabei;
+  was über die Brücke kam, entscheidet das Hauptgerät. Eine Absage gilt für alle eigenen Geräte (keine zweite). Die Geräteseite
+  listet die eigenen Geräte mit Stand und letztem Abgleich, benennt sie um (nur lokal) und entfernt sie (neue signierte Liste
+  mit Widerruf). Anrufe klingeln auf
   allen Geräten eines Kontos, die das Merkmal nennen (schlafende per Push je Gerät); das erste Annehmen gewinnt, die anderen
   hören „Auf anderem Gerät angenommen“, Ablehnen beendet überall, und telefoniert ein eigenes Gerät, ist das ganze Konto besetzt
   (`DEVICE_STATE`). Ein Pseudonym (anonyme Gruppe) geht nur über eine direkte Verbindung in der Nähe (WLAN, Bluetooth, nie über
@@ -116,9 +119,9 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Geräte einander gesammelt (5–45 s) weiter, was an das Pseudonym ging und was sie als Pseudonym schickten (von P an einen
   Zustellschlüssel je Gerät, nie ins Postfach); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist. Anonyme Gruppen
   laufen nie über den Abgleich des Kontos und nicht über den Lückenfüller. Wie eine ältere App-Version überliest iOS im
-  Abgleich: Status aus einem Netz (`own-net-story`), Communitys und Feeds, Live-Standort eines anderen Geräts, den
-  Standard-Timer neuer Chats, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker und die
-  Reihenfolge der Sticker-Pakete.
+  Abgleich: Status aus einem Netz (`own-net-story`), Antworten auf Community-Einladungen und Feeds, Live-Standort eines anderen
+  Geräts, den Standard-Timer neuer Chats, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker
+  und die Reihenfolge der Sticker-Pakete.
 - **Eigene Geräte koppeln** (`Devices/Pairing/`): iPhone → iPhone/iPad und Android-Hauptgerät → iPhone/iPad. Ein
   iPhone-Hauptgerät schreibt eine iOS-Datenbank als Kopplungsdatei und lehnt ein Android-Gerät nach INFO ab. Die Kopplungsdatei
   eines Android-Hauptgeräts (`AndroidPairImport.swift`) prüft iOS wie die App: an den Geräteschlüssel verschlüsselt, dieses
@@ -143,9 +146,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Gerät hält ein Übergangs-Kern ohne Datenbank alle Umschläge zurück; sie kommen beim Zweitgerät an.
 - **Als Zweitgerät** (eigener Geräteschlüssel `device`, Konto `account` im Schlüsselbund): schreibt Kontakten mit
   Mehrgeräte-Version direkt (`mdd`, Liste bis zur Bestätigung, Push-Adresse), älteren über das Hauptgerät (`own` mit `relay`),
-  empfängt `md` und die Brücke des Hauptgeräts, gleicht mit eigenen Geräten ab, Beitrittsanfragen entscheidet nur das
-  Hauptgerät. Bis das Hauptgerät einen Umschlag an ältere Kontakte abgeholt hat, zeigt die Nachrichteninfo „Wartet auf dein
-  Hauptgerät“ (danach ✓). Feed-Beiträge und Kommentare signiert es wie die App mit dem Geräteschlüssel samt eigener, vom Konto
+  empfängt `md` und die Brücke des Hauptgeräts, gleicht mit eigenen Geräten ab, Beitrittsanfragen entscheidet es nach der Regel
+  der App (siehe oben). Bis das Hauptgerät einen Umschlag an ältere Kontakte abgeholt hat, zeigt die Nachrichteninfo „Wartet auf
+  dein Hauptgerät“ (danach ✓). Feed-Beiträge und Kommentare signiert es wie die App mit dem Geräteschlüssel samt eigener, vom
+  Konto
   signierter Liste; Gerätesignaturen anderer prüft iOS gegen deren Liste (ein widerrufenes Gerät gilt nicht). Weiterreichen von
   Kommentaren, Löschen und Bearbeiten an Follower, die Begrüßung neuer Follower und der gebündelte Stand (Likes, Kommentare,
   Umfrage) an die Follower bleiben beim Hauptgerät. Backup wie die App: ohne Kontoschlüssel, im Manifest `secondary` mit dem
@@ -153,8 +157,12 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Sammel-Ablage, der Verweis in derselben Absender-Hülle. „Abmelden“ schickt `devices-leave` ans Hauptgerät und wartet bis zu 12
   s auf dessen Quittung; erst dann löscht es alle Kontodaten (wie nach einem Umzug) – kam keine, sagt es, dass das Gerät am
   Hauptgerät unter „Verknüpfte Geräte“ zu entfernen ist, und löscht nach „OK“. Steht es nicht mehr in der Liste, fragt es nach
-  und löscht ebenso. Nicht angepasst und nicht geprüft: Gruppen gründen und verwalten, Moderation und Gruppenstände signieren
-  (Geräteschlüssel samt Liste).
+  und löscht ebenso. Gruppen und Communitys verwaltet es wie die App auf einem Zweitgerät
+  (`Groups/Messenger+GroupDevices.swift`): Gründer neuer Gruppen und Communitys ist das Konto; Stände, Ernennungen und
+  Moderationen signiert es mit dem Geräteschlüssel samt eigener Liste (signiert das Hauptgerät später als Konto, ersetzt es die
+  Ernennungen des Zweitgeräts); Moderationen, ein neues Einladungsgeheimnis, Community-Stände und das Verlassen einer Gruppe
+  gehen auch an die eigenen anderen Geräte. Nach einer Moderation zieht nur das Hauptgerät des Admins den neuen Stand nach,
+  Zählstände der Ankündigungen verteilt nur das Hauptgerät des Verfassers.
 - **Hauptgerät übertragen und übernehmen** (`Devices/Handover/`, Account/Handover*): Ein Neustart heißt auf iOS, den Kern
   anzuhalten und neu zu laden – die App beendet sich nicht; beim Laden wechseln die Schlüssel (vor dem Öffnen des Kerns). Bis
   dahin hält die Umzugs-Sperre den Kern an (nur PING und Kopplungs-Frames), endet die App vorher, übernimmt der nächste Start.
@@ -379,6 +387,16 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   Neustart (`PairResumeTests`: derselbe Code, Schlüssel aus dem Schlüsselbund, schon Übertragenes bleibt, nach 48 h verworfen).
   Zweitgerät (`SecondaryRoutingTests`, `FeedDeviceSignatureTests`, `SecondaryBackupTests`): Feed-Signatur mit Geräteschlüssel
   gegen `IosFeedDeviceVectorsTest.kt` (`Vectors/kotlin-feed-device.json`) und zwischen Kernen, widerrufenes Gerät abgelehnt;
+  Gruppen am Zweitgerät (`GroupDeviceVectorTests`, `SecondaryGroupsTests`): Stände, Ernennungen, Moderationen und
+  Community-Stände mit Geräteschlüssel samt Liste byte-genau gegen `IosGroupDeviceVectorsTest.kt`
+  (`Vectors/kotlin-group-device.json`), umgekehrt prüft die App die von iOS (`Vectors/ios-group-device.json`: `verify`,
+  `GroupStateRules`, `verifyModeration`, `CommunityRules`, widerrufenes Gerät abgelehnt); fehlende, fremde und gefälschte
+  Listen abgelehnt; mehrere Kerne (Hauptgerät, Tablet, zwei Kontakte): das Tablet gründet eine Gruppe, ernennt einen Admin,
+  der selbst weitersigniert, einen Moderator, das Hauptgerät signiert danach als Konto; das Tablet moderiert als Konto in einer
+  fremden Gruppe; eine Beitrittsanfrage an beide Geräte wird einmal entschieden, eine nur beim Tablet nach der Wartezeit, eine
+  über die Brücke nicht; das Tablet tritt über einen Link bei (danach beide Geräte Mitglied); Community anlegen, ändern, Gruppe
+  darin, Verlassen und Auflösen erreichen das jeweils andere Gerät. Die Wartezeiten (20 s, 15 s) sind in den Tests verkürzt, das
+  verspätete Warten des Hauptgeräts nur als Regel geprüft;
   Backup ohne Kontoschlüssel und abgelehntes Wiederherstellen; Sammel-Ablage aus der Absender-Hülle samt Abholung beim Kontakt;
   „Wartet auf dein Hauptgerät“ bis zur Abholung; Abmelden ohne Quittung meldet „nicht zugestellt“. UI: Einstieg „Mit bestehendem
   Konto verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle). Nur über Vektoren und nachgebildete
@@ -445,7 +463,10 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Gruppennachrichten von Nicht-Mitgliedern werden verworfen und quittiert; kommt eine Nachricht vor dem Gruppenstand, wartet sie
   (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
 - Gruppen: Stände und Moderationen, die das Zweitgerät eines Admins signiert hat, gelten mit einer mitgeschickten, vom Konto
-  signierten Geräteliste, die das Gerät nennt (wie `GroupAuth.Verifier.deviceOf` der App).
+  signierten Geräteliste, die das Gerät nennt (wie `GroupAuth.Verifier.deviceOf` der App); ein hier als widerrufen bekanntes
+  Gerät zählt nicht. Die Listen, die Ernennungen durch Zweitgeräte brauchen, merkt sich iOS in den Vertrauensdaten der Gruppe
+  bzw. Community (`GroupTrust.lists`, höchstens 8, im gespeicherten JSON – ohne Migration; ältere Daten ohne Listen lesen sich
+  weiter).
 - Anonyme Mitgliedschaft (Migration `groups-2-pseudonyms`): je Gruppe ein eigenes Schlüsselpaar, der private Schlüssel mit
   einem aus der Identität abgeleiteten Schlüssel versiegelt. Umschläge vom Pseudonym gehen nie ins Postfach; die Verbindung
   läuft immer mit der Hauptidentität, Umschläge an Pseudonyme werden im Inventar angeboten und zur Tarnung mit fremden
@@ -470,10 +491,10 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Abgleich eigener Geräte: Was sich an Konto-Einstellungen geändert hat, erkennt iOS am Unterschied zum letzten Stand
   (Einstellung `devices.snap.settings`), nicht an jeder einzelnen Stelle; den letzten Lauf des Lückenfüllers je Gerät merkt
   es sich in `devices.gap`, eigene Namen der Geräte in `devices.customNames` (nur auf diesem Gerät); eine anderswo
-  abgelehnte Beitrittsanfrage gilt wie eine hier abgelehnte (`groups.rejected.<Schlüssel>`, eine Stunde). Als Hauptgerät
-  entscheidet iOS jede Beitrittsanfrage sofort (kein Warten wie bei einer verspäteten Anfrage auf einem Zweitgerät der App).
-  Die Bestätigung „zugestellt“ eigener Nachrichten geht gesammelt nach 3 s an die anderen Geräte (`own-receipts`), wie in
-  der App.
+  abgelehnte Beitrittsanfrage gilt wie eine hier abgelehnte (`groups.rejected.<Schlüssel>`, eine Stunde). Das Warten vor der
+  Entscheidung über eine Beitrittsanfrage liegt nur im Speicher (wie in der App) – endet die App vorher, entscheidet sie niemand
+  mehr auf diesem Gerät. Die Bestätigung „zugestellt“ eigener Nachrichten geht gesammelt nach 3 s an die anderen Geräte
+  (`own-receipts`), wie in der App.
 - Koppeln: Die Kopplungsdatei iOS → iOS hat ein eigenes Format im Container der App (an den Geräteschlüssel verschlüsselt,
   `manifest.json` mit `mode` „pair“ und `platform` „ios“, `ios/pair.json` mit Gerätenamen und Zeitpunkt des Schnappschusses,
   `ios/meshup.sqlite`), bereinigt wie `CLEANUP` der App, auf das iOS-Schema übertragen; mit „Vorschaubildern“ werden die Fotos
@@ -510,9 +531,10 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   Blockieren aus einem Beitrag legt einen Verfasser, der kein Kontakt ist, als blockierten Kontakt an.
 - Communitys: Reaktionen und Stimmen in Ankündigungsgruppen wie die App (`Community/Tallies.swift`). Die Platzhalter des
   Zählstands („#t:…“) stehen in den gespeicherten Reaktionen bzw. Stimmen der Nachricht (ohne Migration); das Entprellen beim
-  Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. iOS
-  verteilt immer als Hauptgerät. Die Details öffnen sich über das Kontextmenü der Nachricht
-  („Reaktionen“, „Stimmen ansehen“). Eigene weitere Geräte gleicht iOS bei Communitys nicht ab.
+  Verfasser liegt nur im Speicher – ein geplanter Stand geht mit einem Neustart verloren, die nächste Reaktion bringt ihn. Wie in
+  der App verteilt sie nur das Hauptgerät. Die Details öffnen sich über das Kontextmenü der Nachricht
+  („Reaktionen“, „Stimmen ansehen“). Den Community-Stand bekommen die eigenen weiteren Geräte (dort zählt nur die Version);
+  Antworten auf Einladungen gleicht iOS nicht ab.
 - Sammel-Ablage: gesammelt abgelegt werden Gruppen- und Ankündigungsnachrichten, Reaktionen und Stimmen von Admins, Zählstände
   der Ankündigungen, Steuerinhalte in Gruppen, Gruppenstände (ohne die für Admins, Moderatoren und neue Mitglieder) und
   Community-Stände – Feed und Status nicht. Der Speicher dafür (`FanStore`, 32 MB, höchstens 6 Stunden) liegt wie in der App

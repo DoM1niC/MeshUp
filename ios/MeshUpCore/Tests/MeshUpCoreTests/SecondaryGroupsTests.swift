@@ -267,6 +267,20 @@ final class SecondaryGroupsTests: XCTestCase {
         XCTAssertEqual(main.core.store.groupMembers(g).count, 2)
     }
 
+    func testSecondaryJoinsViaLinkForTheAccount() async throws {
+        // Annas Link öffnet das Tablet: die Anfrage kommt vom Konto, aufgenommen sind danach beide eigenen Geräte.
+        let g = try await anna.core.createGroup(name: "Brettspiele", members: [carl.account])
+        let link = await anna.core.groupInvite(g)
+        let invite = try XCTUnwrap(link)
+        try await settle()
+        _ = try await tablet.core.joinGroup(invite, name: "Ich")
+        try await settle()
+        XCTAssertTrue(anna.core.store.groupMembers(g).contains { $0.key == main.account })
+        XCTAssertEqual(tablet.core.store.group(g)?.active, true)
+        XCTAssertEqual(main.core.store.group(g)?.active, true)
+        XCTAssertTrue(carl.core.store.groupMembers(g).contains { $0.key == main.account })
+    }
+
     // ---------------------------------------------------------------- Communitys, Verlassen
 
     func testCommunityAndLeaveReachOwnDevices() async throws {
