@@ -555,6 +555,14 @@ test('Stau zur Bridge: Ton wird verworfen, Signale nicht – und kommen nach dem
   media(cb, a.key, 'c1', true);
   await until(() => ctx.gw.calls.inCall(a.key), 2000, 'media on');
   cb.pause();
+  // Wie voll der Socket war, als das Signal hineinging (danach nimmt der Kernel je nach System noch etwas ab).
+  const link = ctx.gw.calls.links.get('main').link;
+  let sigBacklog = -1;
+  const sendSig = link.sendSig.bind(link);
+  link.sendSig = (key, body) => {
+    sigBacklog = link.backlog;
+    return sendSig(key, body);
+  };
   // Senden, bis das Gateway verwirft: Erst füllt sich der Puffer des Kernels (je nach System 200 KiB bis 16 MiB), dann
   // der des Sockets im Gateway. Große Pakete, damit es schnell geht (das Gateway prüft die Größe nicht).
   const c = ctx.gw.calls.calls.get(a.key);
@@ -569,7 +577,10 @@ test('Stau zur Bridge: Ton wird verworfen, Signale nicht – und kommen nach dem
   a.link.send(FrameType.CALL_SIGNAL, end);
   await until(() => ctx.gw.calls.counts.toBridge === 1, 5000, 'END weitergegeben');
   assert.equal(c.recv, N);
-  assert.ok(ctx.gw.calls.links.get('main').link.backlog > 64 * 1024, 'SIG kam trotz Stau dazu');
+  // Das Signal ging trotz Stau in den Socket, hinter noch ungeschriebenen Ton. Ob danach noch mehr als 64 KiB warten, hängt
+  // vom System ab (macOS puffert Unix-Sockets mit nur 8 KiB, nach dem ersten Verwerfen nimmt der Kernel noch etwas ab).
+  assert.ok(sigBacklog > 0, `SIG kam trotz Stau dazu (${sigBacklog} ungeschrieben)`);
+  assert.equal(cb.sigs.length, 0, 'SIG wartet hinter dem Ton');
   cb.resume();
   await until(() => cb.sigs.length === 1, 4000, 'END trotz Stau');
   assert.deepEqual(cb.sigs[0].body, end);
