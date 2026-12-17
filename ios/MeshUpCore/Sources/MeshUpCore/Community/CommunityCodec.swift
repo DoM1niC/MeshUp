@@ -128,11 +128,11 @@ public enum CommunityCodec {
 }
 
 /// Community-Stände prüfen und signieren (GroupAuth.verifyCommunity/signCommunity der App) – mit dem Ernennungs-Prüfer der Gruppen,
-/// aber eigenem Etikett: Eine Ernennung in einer Gruppe taugt nie für eine Community. Wie bei Gruppen erkennt iOS Stände, die ein
-/// Zweitgerät eines Admins signiert hat, nicht an (keine Gerätelisten).
+/// aber eigenem Etikett: Eine Ernennung in einer Gruppe taugt nie für eine Community. Stände, die ein Zweitgerät eines Admins
+/// signiert hat, gelten wie bei Gruppen mit der mitgeschickten Geräteliste; ein iOS-Zweitgerät signiert ebenso ([GroupAuth.Signer]).
 public enum CommunityAuth {
-    /// Prüft Stand [c]; [chain] = auch die Kette bis zum Gründer verlangen.
-    public static func verify(_ c: CommunityUpdate, chain: Bool) -> GroupAuth.Check {
+    /// Prüft Stand [c]; [chain] = auch die Kette bis zum Gründer verlangen; [isRevokedDevice] = hier als widerrufen bekannte Geräte.
+    public static func verify(_ c: CommunityUpdate, chain: Bool, isRevokedDevice: @escaping (String) -> Bool = { _ in false }) -> GroupAuth.Check {
         guard let a = c.auth else { return .invalid("unsigniert") }
         guard let by = a.by else { return .invalid("ohne Admin") }
         guard a.sig != nil else { return .invalid("ohne Signatur") }
@@ -143,7 +143,8 @@ public enum CommunityAuth {
         if a.certs.count > GroupAuth.maxCerts || a.lists.count > GroupAuth.maxLists { return .invalid("zu viele Ernennungen") }
         if let problem = structureProblem(c) { return .invalid(problem) }
         guard c.admins.contains(where: { $0.key == by }) else { return .invalid("kein Admin im eigenen Stand") }
-        let verifier = GroupAuth.Verifier(groupId: c.communityId, certs: a.certs, budget: GroupAuth.maxChecks, label: CommunityCodec.adminLabel, lists: a.lists)
+        let verifier = GroupAuth.Verifier(groupId: c.communityId, certs: a.certs, budget: GroupAuth.maxChecks, label: CommunityCodec.adminLabel, lists: a.lists,
+                                          isRevokedDevice: isRevokedDevice)
         let signer = a.signer.flatMap { $0 == by ? nil : $0 }
         if let signer, !verifier.deviceOf(account: by, device: signer) { return .invalid("Gerät gehört nicht zum Admin") }
         var required: [(Data?, Int)] = [(a.sig, 1)]
@@ -178,53 +179,39 @@ public enum CommunityAuth {
         return nil
     }
 
-    /// Ergebnis von [sign]: Stand mit Signaturen, was dieses Gerät danach an Ernennungen weiß, Admins ohne Kette.
+    /// Ergebnis von [sign]: Stand mit Signaturen, was dieses Gerät danach an Ernennungen und Gerätelisten weiß, Admins ohne Kette.
     public struct Signed: Sendable {
         public var update: CommunityUpdate
         public var certs: [AdminCert]
+        public var lists: [SignedDeviceList]
         public var unchained: [String]
     }
 
-    /// Stand [c] als Admin (Konto [keys]) signieren – wie GroupAuth.signCommunity der App: Ketten aller Admins mitschicken, Admins
-    /// ohne Kette selbst ernennen (sofern man selbst eine hat), dann sig und sig2. nil = keine Community-ID, Gründer passt nicht
-    /// oder man ist im Stand kein Admin.
-    public static func sign(_ c: CommunityUpdate, founder: Data, nonce: Data, keys: KeyPair, known: [AdminCert],
+    /// Stand [c] als Admin signieren – wie GroupAuth.signCommunity der App (gemeinsamer Kern mit den Gruppen, GroupAuth.signCore):
+    /// Ketten aller Admins mitschicken, Admins ohne Kette selbst ernennen (sofern man selbst eine hat), dann sig und sig2; ein Gerät
+    /// legt seine Liste bei. nil = keine Community-ID, Gründer passt nicht, man ist im Stand kein Admin oder ein Gerät ohne Liste.
+    public static func sign(_ c: CommunityUpdate, founder: Data, nonce: Data, signer: GroupAuth.Signer, known: [AdminCert], lists: [SignedDeviceList],
+                            isRevokedDevice: @escaping (String) -> Bool = { _ in false },
                             random: () -> Data = { Crypto.randomBytes(64) }) throws -> Signed? {
-        guard CommunityCodec.isValidId(c.communityId), CommunityCodec.binds(c.communityId, founder: founder, nonce: nonce) else { return nil }
-        let by = keys.publicKey
-        guard c.admins.contains(where: { $0.key == by }) else { return nil }
-        var certs = [AdminCert]()
-        var seen = Set<Data>()
-        for cert in known {
-            let own = cert.by == by && cert.signer != nil
-                ? try CommunityCodec.cert(c.communityId, admin: cert.admin, by: by, keys: keys, random: random()) : cert
-            if seen.insert(own.sig).inserted { certs.append(own) }
+        guard CommunityCodec.isValidId(c.communityId) else { return nil }
+        guard let parts = try GroupAuth.signCore(.community, id: c.communityId, admins: c.admins.map(\.key), founder: founder, nonce: nonce,
+                                                 signer: signer, known: known, lists: lists, isRevokedDevice: isRevokedDevice, random: random) else {
+            return nil
         }
-        let verifier = GroupAuth.Verifier(groupId: c.communityId, certs: certs, budget: Int.max, label: CommunityCodec.adminLabel)
-        let ownChain = verifier.chain(admin: by, founder: founder)
-        var chains = [(String, AdminCert)]()
-        var unchained = [String]()
-        for admin in c.admins.map(\.key).sorted(by: GroupStateCodec.less) {
-            var chain = verifier.chain(admin: admin, founder: founder)
-            if chain == nil, let ownChain, admin != by {
-                let issued = try CommunityCodec.cert(c.communityId, admin: admin, by: by, keys: keys, random: random())
-                certs.append(issued)
-                verifier.trust(issued)
-                chain = [issued] + ownChain
-            }
-            if let chain {
-                for cert in chain where !chains.contains(where: { $0.0 == cert.sig.hex }) { chains.append((cert.sig.hex, cert)) }
-            } else {
-                unchained.append(admin.hex)
-            }
-        }
+        // Format 1 für ältere Versionen, Format 2 (aufgelöst, Vorschaubilder der Gruppen) für neue.
         var bare = c
         bare.auth = nil
-        var auth = GroupAuthInfo(founder: founder, nonce: nonce, by: by, signer: nil, certs: Array(chains.map(\.1).prefix(GroupAuth.maxCerts)), lists: [])
-        auth.sig = try CommunityCodec.signState(bare, by: by, keys: keys, format: 1, random: random())
-        auth.sig2 = try CommunityCodec.signState(bare, by: by, keys: keys, format: 2, random: random())
+        var auth = parts.auth
+        auth.sig = try CommunityCodec.signState(bare, by: signer.by, keys: signer.keys, format: 1, random: random())
+        auth.sig2 = try CommunityCodec.signState(bare, by: signer.by, keys: signer.keys, format: 2, random: random())
         var signed = c
         signed.auth = auth
-        return Signed(update: signed, certs: certs, unchained: unchained)
+        return Signed(update: signed, certs: parts.certs, lists: parts.lists, unchained: parts.unchained)
+    }
+
+    /// Als Konto [keys] signieren (Hauptgerät) – ohne Gerätelisten.
+    public static func sign(_ c: CommunityUpdate, founder: Data, nonce: Data, keys: KeyPair, known: [AdminCert],
+                            random: () -> Data = { Crypto.randomBytes(64) }) throws -> Signed? {
+        try sign(c, founder: founder, nonce: nonce, signer: GroupAuth.Signer(keys: keys), known: known, lists: [], random: random)
     }
 }

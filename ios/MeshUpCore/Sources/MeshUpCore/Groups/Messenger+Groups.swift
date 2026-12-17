@@ -30,7 +30,7 @@ extension Messenger {
         switch payload {
         case .update(let u): await onGroupUpdate(sender, u, me: me)
         case .moderation(let m): await onGroupModeration(sender, m, me: me)
-        case .join(let r): await onJoinRequest(sender, r, me: me)
+        case .join(let r): await onJoinRequest(sender, r, me: me, arrival: arrival)
         case .joinRejected(let groupId, let reason): await onJoinRejected(sender, groupId: groupId, reason: reason, me: me)
         case .leave(let groupId, _): await onGroupLeave(sender, groupId: groupId, me: me)
         }
@@ -59,7 +59,8 @@ extension Messenger {
                                   lastBy: trust.lastBy, warned: Set(trust.warned))
         }
         let now = Store.now()
-        let decision = GroupStateRules.decide(u, senderKey: sender, me: me, known: known, mayAdd: existing == nil && mayAddToGroup(sender), now: now)
+        let decision = GroupStateRules.decide(u, senderKey: sender, me: me, known: known, mayAdd: existing == nil && mayAddToGroup(sender), now: now,
+                                              isRevokedDevice: revokedDevice)
         if case .reject(let reason, let suspicious, let conflict, let chained) = decision {
             if suspicious { log.warning("Gruppenstand \(String(u.groupId.prefix(8)), privacy: .public) von \(String(sender.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             var adopted = trust
@@ -237,7 +238,7 @@ extension Messenger {
             let members = store.groupMembers(m.groupId)
             let bans = store.groupBans(m.groupId)
             let known = moderationKnown(existing, members: members, bans: bans)
-            switch GroupModRules.decide(m, senderKey: sender, known: known, now: now) {
+            switch GroupModRules.decide(m, senderKey: sender, known: known, now: now, isRevokedDevice: revokedDevice) {
             case .reject(let reason, let suspicious):
                 if suspicious { log.warning("Moderation in \(String(m.groupId.prefix(8)), privacy: .public) abgelehnt: \(reason, privacy: .public)") }
             case .accept(let changes):
@@ -251,11 +252,11 @@ extension Messenger {
         let viaLink = placeholder && existing?.peerKey == sender
         if existing != nil && !placeholder && !rejoin { return }
         if !viaLink && placeholder { return }
-        guard case .valid(let adminBy, _) = GroupAuth.verify(base, chain: true) else {
+        guard case .valid(let adminBy, _) = GroupAuth.verify(base, chain: true, isRevokedDevice: revokedDevice) else {
             log.warning("Aufnahme in \(String(m.groupId.prefix(8)), privacy: .public): beigelegter Stand ungültig")
             return
         }
-        guard case .accept(let changes) = GroupModRules.decide(m, senderKey: sender, known: .of(base), now: now) else { return }
+        guard case .accept(let changes) = GroupModRules.decide(m, senderKey: sender, known: .of(base), now: now, isRevokedDevice: revokedDevice) else { return }
         var merged = GroupModRules.applied(base, changes, version: m.version)
         merged.invite = nil
         let trust = store.groupTrust(m.groupId) ?? GroupTrust()
@@ -378,7 +379,8 @@ extension Messenger {
         if await adoptHeld(g.id) { notifyGroup(g.id, text: nil) }
         emit(.changed(chat: g.id))
         // Admin: Ergebnis als neuen signierten Stand nachziehen – zufällig verzögert; kam bis dahin ein neuerer Stand, entfällt es.
-        if members.contains(where: { $0.key == me && $0.admin }) {
+        // Mit dem Konto nur das Hauptgerät (IncomingHandler.onGroupModeration), damit nicht jedes eigene Gerät neu verteilt.
+        if members.contains(where: { $0.key == me && $0.admin }) && (me != myKey || isPrimary) {
             let delay = Messenger.moderationRepublishMinMs + UInt64.random(in: 0..<Messenger.moderationRepublishSpreadMs)
             let removed = Array(c.removed)
             let added = c.added.map(\.key.hex)
@@ -409,9 +411,25 @@ extension Messenger {
         emit(.changed(chat: groupId))
     }
 
-    func onJoinRequest(_ sender: String, _ r: JoinRequest, me: String) async {
-        // Beitrittsanfragen entscheidet nur das Hauptgerät (Devices/Pairing/Messenger+Secondary.swift).
-        if !isPrimary && me == myKey { return }
+    /// Beitrittsanfrage über den Einladungslink (bzw. Rückfrage oder über die Community). Mit dem Konto erscheint sie auf allen
+    /// eigenen Geräten und wird genau einmal entschieden (IncomingHandler.onJoinRequest, Groups/Messenger+GroupDevices.swift):
+    /// das Hauptgerät gleich (kam sie verspätet und gibt es weitere Geräte, nach kurzer Wartezeit), ein Zweitgerät, das sie direkt
+    /// bekam, nach kurzer Wartezeit – was über die Brücke kam, entscheidet das Hauptgerät.
+    func onJoinRequest(_ sender: String, _ r: JoinRequest, me: String, arrival: EnvelopeArrival? = nil) async {
+        guard GroupStateCodec.isValidGroupId(r.groupId), let g = store.group(r.groupId), g.active, ours(g, me) else { return }
+        guard store.groupMembers(g.id).contains(where: { $0.key == me && ($0.admin || $0.moderator) }) else { return }
+        if me == myKey {
+            guard let wait = joinWaitMs(arrival: arrival) else {
+                log.info("Beitrittsanfrage von \(String(sender.prefix(8)), privacy: .public) für \(String(g.id.prefix(8)), privacy: .public) über die Brücke – entscheidet das Hauptgerät")
+                return
+            }
+            if wait > 0 { return decideJoinLater(sender, r, me: me, waitMs: wait) }
+        }
+        await decideJoin(sender, r, me: me, afterWait: false)
+    }
+
+    /// Entscheiden ([afterWait] = nach der Wartezeit: was ein anderes eigenes Gerät schon entschieden hat, bleibt).
+    func decideJoin(_ sender: String, _ r: JoinRequest, me: String, afterWait: Bool) async {
         guard GroupStateCodec.isValidGroupId(r.groupId), let g = store.group(r.groupId), g.active, ours(g, me) else { return }
         let members = store.groupMembers(g.id)
         let admin = members.contains { $0.key == me && $0.admin }
@@ -423,6 +441,10 @@ extension Messenger {
         }
         if !admin && (!moderator || r.secret.isEmpty) { return }
         let isMember = members.contains { $0.key == sender }
+        if afterWait && joinAlreadyDecided(g.id, requester: sender) {
+            log.info("Beitrittsanfrage von \(String(sender.prefix(8)), privacy: .public) für \(String(g.id.prefix(8)), privacy: .public) hat ein anderes eigenes Gerät schon entschieden")
+            return
+        }
         // Communitys (Community/): über die Community mit Nachweis bzw. mit offener Einladung ohne Geheimnis; volle Ankündigungsgruppe.
         // Nur mit der Hauptidentität (anonym gibt es keine Community).
         let gate = me == myKey ? await communityJoinGate(g, requester: sender, r, admin: admin, isMember: isMember) : nil

@@ -270,9 +270,10 @@ extension Messenger {
     }
 
     /// Reaktionen bzw. Stimmen zur Nachricht [m] haben sich geändert: Ist es eine eigene in einer Ankündigungsgruppe, den Stand
-    /// entprellt an die Mitglieder schicken (iOS hat keine weiteren eigenen Geräte – es ist immer das Hauptgerät).
+    /// entprellt an die Mitglieder schicken – nur das Hauptgerät (IncomingHandler: local.isPrimary), die Reaktionen erreichen jedes
+    /// eigene Gerät.
     func tallyChanged(_ m: ChatMessage) {
-        guard let g = store.group(m.chat), Tallies.distributes(announce: g.announce, outgoing: m.outgoing, primary: true, anonymous: g.anonymous) else { return }
+        guard let g = store.group(m.chat), Tallies.distributes(announce: g.announce, outgoing: m.outgoing, primary: isPrimary, anonymous: g.anonymous) else { return }
         let key = Messenger.groupEnvelopeTag(chat: m.chat, messageId: m.id)
         guard let (wait, token) = tallyDebounce.changed(key, now: Store.now()) else { return }
         Task { [weak self] in

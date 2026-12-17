@@ -4,8 +4,6 @@ import XCTest
 
 /// Moderations-Aktionen (GroupModRulesTest.kt, docs/gruppen-moderatoren.md): Moderatoren entfernen, sperren, entsperren und
 /// nehmen normale Mitglieder auf – signiert, geprüft gegen den eigenen Stand; alles andere wird abgelehnt.
-///
-/// iOS kennt keine Gerätelisten: signedByADeviceOfTheModerator prüft hier nur, dass ein Gerät nie für den Moderator signiert.
 final class GroupModRulesTests: XCTestCase {
     private struct Person {
         let keys: KeyPair
@@ -127,17 +125,26 @@ final class GroupModRulesTests: XCTestCase {
         XCTAssertEqual(reject(asDevice), true)
     }
 
-    /// Angepasst (signedByADeviceOfTheModerator): iOS kennt keine Gerätelisten – ein Gerät signiert nie für den Moderator, und
-    /// eine Aktion mit gültiger Signatur eines Geräts gilt hier nicht.
-    func testDeviceOfTheModeratorIsNotAccepted() throws {
+    func testSignedByADeviceOfTheModerator() throws {
         let device = KeyPair.generate()
-        var m = unsigned(by: mara, version: now + 5)
-        m.remove = [tom.key]
-        XCTAssertNil(try GroupAuth.signModeration(m, keys: device))
-        m.signer = device.publicKey
-        m.sig = try XEdDSA.sign(privateKey: device.privateKey, message: GroupStateCodec.moderationMessage(m))
-        XCTAssertEqual(GroupAuth.verifyModeration(m), .invalid("Gerät gehört nicht zum Moderator"))
-        XCTAssertEqual(reject(m, sender: mara.hex), true)
+        let body = DeviceListBody(account: mara.key, version: 1, issuedAt: now, devices: [
+            .init(key: mara.key, kind: DeviceListBody.phone, flags: DeviceListBody.primaryFlag, addedAt: now - 60_000),
+            .init(key: device.publicKey, kind: DeviceListBody.tablet, addedAt: now - 1_000, proof: try DeviceListBody.proof(deviceKeys: device, account: mara.key)),
+        ]).encode()
+        let list = SignedDeviceList(body: body, sig: try DeviceListBody.sign(body, accountKeys: mara.keys))
+        var unsigned = unsigned(by: mara, version: now + 5)
+        unsigned.remove = [tom.key]
+        let m = try XCTUnwrap(try GroupAuth.signModeration(unsigned, keys: device, deviceList: list))
+        XCTAssertNotNil(accept(m))
+        // Ohne Geräteliste geht es nicht; mit widerrufenem Gerät auch nicht.
+        XCTAssertNil(try GroupAuth.signModeration(unsigned, keys: device))
+        var withoutList = m
+        withoutList.lists = []
+        XCTAssertEqual(GroupAuth.verifyModeration(withoutList), .invalid("Gerät gehört nicht zum Moderator"))
+        XCTAssertEqual(reject(withoutList, sender: mara.hex), true)
+        guard case .reject = GroupModRules.decide(m, senderKey: mara.hex, known: known, now: now, isRevokedDevice: { $0 == device.publicKey.hex }) else {
+            return XCTFail("widerrufenes Gerät angenommen")
+        }
     }
 
     func testAnonymousOnlyForNewMembers() throws {

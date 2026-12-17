@@ -96,14 +96,15 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Gruppe anlegen
 
-    /// Neue Gruppe [name] mit den Kontakten [members] – mit signierter ID (Gründer = eigenes Konto). Liefert die Gruppen-ID.
+    /// Neue Gruppe [name] mit den Kontakten [members] – mit signierter ID (Gründer = eigenes Konto, auch auf einem Zweitgerät).
+    /// Liefert die Gruppen-ID.
     @discardableResult
     public func createGroup(name: String, members: [String], description: String? = nil, announce: Bool = false,
                             communityId: String? = nil) async throws -> String {
         let title = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxName))
         guard !title.isEmpty else { throw ProtocolError("Gruppe ohne Namen") }
         let nonce = Crypto.randomBytes(GroupStateCodec.nonceSize)
-        let id = GroupStateCodec.groupId(founder: identity.publicKey, nonce: nonce)
+        let id = GroupStateCodec.groupId(founder: founderKey, nonce: nonce)
         let now = Store.now()
         var g = GroupInfo(id: id, name: title, version: now, active: true, createdAt: now)
         g.inviteSecret = Crypto.randomBytes(16).hex
@@ -115,7 +116,7 @@ extension Messenger {
         let others = members.filter { $0.isMeshKey && seen.insert($0).inserted }.prefix(Messenger.maxGroupMembers - 1)
         let list = [GroupMemberInfo(key: myKey, name: profileName, admin: true)] + others.map { GroupMemberInfo(key: $0, name: store.contact($0)?.name ?? "") }
         store.saveGroup(g, members: list, bans: [])
-        store.saveGroupTrust(id, GroupTrust(founder: identity.publicKey, nonce: nonce, lastBy: myKey))
+        store.saveGroupTrust(id, GroupTrust(founder: founderKey, nonce: nonce, lastBy: myKey))
         addGroupNote(id, GroupNote(.createdYou, text: title))
         await broadcastGroup(id)
         emit(.changed(chat: id))
@@ -271,23 +272,32 @@ extension Messenger {
         return u
     }
 
-    /// Gruppe mit signierter ID: als Admin signieren (samt Ernennungen); neue merkt sich das Gerät. Sonst unverändert.
+    /// Gruppe mit signierter ID: als eigene Identität signieren (samt Ernennungen; auf einem Zweitgerät mit dem Geräteschlüssel und
+    /// der eigenen Liste, Groups/Messenger+GroupDevices.swift); neue Ernennungen und Listen merkt sich das Gerät. Ist man dort kein
+    /// Admin (bzw. fehlt einem Zweitgerät die Liste), nur die Vertrauensdaten ohne Signatur – für die eigenen Geräte; Mitglieder
+    /// lehnen das ab. Ältere Gruppen: unverändert.
     func signGroupState(_ g: GroupInfo, _ u: GroupUpdate) -> GroupUpdate {
         guard g.signed else { return u }
         guard let trust = store.groupTrust(g.id), trust.anchored(g.id), let founder = trust.founder, let nonce = trust.nonce else {
             log.warning("Gruppe \(String(g.id.prefix(8)), privacy: .public) ohne Gründer – Stand bleibt unsigniert")
             return u
         }
-        guard let keys = senderKeys(of: g), let signed = try? GroupAuth.sign(u, founder: founder, nonce: nonce, keys: keys, known: trust.certs) else {
-            var info = u
-            info.auth = GroupAuthInfo(founder: founder, nonce: nonce, certs: trust.certs)
-            return info
+        var unsigned = u
+        unsigned.auth = trust.info()
+        guard let signer = groupSigner(of: g) else { return unsigned }
+        guard let signed = try? GroupAuth.sign(u, founder: founder, nonce: nonce, signer: signer, known: trust.certs, lists: trust.lists,
+                                               isRevokedDevice: revokedDevice) else {
+            if u.admins.contains(signer.by) {
+                log.warning("Gruppe \(String(g.id.prefix(8)), privacy: .public): Stand nicht signiert (Geräteliste fehlt)")
+            }
+            return unsigned
         }
         if !signed.unchained.isEmpty {
             log.warning("Gruppe \(String(g.id.prefix(8)), privacy: .public): \(signed.unchained.count) Admins ohne Ernennung bis zum Gründer")
         }
         var next = trust
         next.certs = signed.certs
+        next.lists = signed.lists
         next.lastBy = selfKey(of: g)
         if let state = Messenger.adminStateOf(signed.update) { next.adminState = state }
         store.saveGroupTrust(g.id, next.pruned(Set(u.admins.map(\.hex))))
@@ -300,8 +310,10 @@ extension Messenger {
         guard let g = store.group(id), let keys = senderKeys(of: g) else { return }
         let me = selfKey(of: g)
         let members = store.groupMembers(id)
-        // Niemand zu benachrichtigen (Gruppe nur mit sich selbst): nicht signieren – das geschieht, sobald jemand dazukommt.
-        guard members.contains(where: { $0.key != me }) || extraRecipients.contains(where: { $0 != me }) else { return }
+        // Niemand zu benachrichtigen (Gruppe nur mit sich selbst): nicht signieren – das geschieht, sobald jemand dazukommt. Eigene
+        // weitere Geräte bekommen den Stand trotzdem (ChatRepository.broadcastGroup), etwa die neue Ankündigungsgruppe einer Community.
+        let ownDevices = g.selfKey == nil && !otherOwnDevices().isEmpty
+        guard members.contains(where: { $0.key != me }) || extraRecipients.contains(where: { $0 != me }) || ownDevices else { return }
         let base = signGroupState(g, groupUpdateOf(g, members: members, bans: store.groupBans(id)))
         let inviteKeys = Set(members.filter { $0.admin || $0.moderator }.map(\.key))
         let images = store.groupImages(id)
@@ -618,7 +630,9 @@ extension Messenger {
             var seen = Set<String>()
             return keys.filter { seen.insert($0).inserted }.compactMap { Data(hex: $0) }
         }
-        var unsigned = GroupModeration(groupId: id, base: base?.version ?? g.version, version: nextGroupVersion(g), by: keys.publicKey)
+        // Moderator ist die eigene Identität (Konto bzw. Pseudonym) – auf einem Zweitgerät signiert der Geräteschlüssel samt Liste.
+        guard let by = Data(hex: me) else { return false }
+        var unsigned = GroupModeration(groupId: id, base: base?.version ?? g.version, version: nextGroupVersion(g), by: by)
         unsigned.remove = uniq(remove)
         unsigned.ban = uniq(ban).map { GroupMember(key: $0, name: memberName($0.hex, in: id)) }
         unsigned.unban = uniq(unban)
@@ -632,7 +646,10 @@ extension Messenger {
             log.warning("Moderation in \(String(id.prefix(8)), privacy: .public) nicht erlaubt: \(problem, privacy: .public)")
             return false
         }
-        guard let m = try? GroupAuth.signModeration(unsigned, keys: keys) else { return false }
+        guard let m = try? GroupAuth.signModeration(unsigned, keys: keys, deviceList: keys.publicKey == by ? nil : feedSignerList) else {
+            log.warning("Moderation in \(String(id.prefix(8)), privacy: .public) nicht signiert (Geräteliste fehlt)")
+            return false
+        }
         let changes = GroupModRules.changesOf(m, known: known)
         for k in changes.removed { store.deleteGroupMember(id, k) }
         if !changes.banned.isEmpty { store.upsertGroupBans(id, changes.banned.map { GroupMemberInfo(key: $0.key.hex, name: $0.name) }) }
@@ -670,6 +687,8 @@ extension Messenger {
             if let e = try? seal(.group(.moderation(p)), to: r, messageId: nil, from: keys, fan: known.members.count > 2) { ids.append(e) }
         }
         await engine.announce(ids)
+        // Die eigenen anderen Geräte übernehmen das Ergebnis (ChatRepository.moderate: syncGroupToOwnDevices).
+        syncGroupToOwnDevices(id)
         await refreshWanted()
         emit(.changed(chat: id))
         return true
@@ -706,6 +725,8 @@ extension Messenger {
         if g.inviteSecret == nil {
             g.inviteSecret = Crypto.randomBytes(16).hex
             store.upsertGroup(g)
+            // Die eigenen anderen Geräte brauchen dasselbe Geheimnis – sonst wiesen sie Anfragen über diesen Link ab.
+            syncGroupToOwnDevices(id)
         }
         return GroupInvite(groupId: id, secret: g.inviteSecret ?? "", adminKey: me, name: g.name)
     }
@@ -776,7 +797,10 @@ extension Messenger {
             store.upsertGroup(handed)
             await broadcastGroup(id)
         }
-        let ids = sealToGroup(.group(.leave(groupId: id, at: Store.now())), groupId: id)
+        let leftAt = Store.now()
+        let ids = sealToGroup(.group(.leave(groupId: id, at: leftAt)), groupId: id)
+        // Die eigenen anderen Geräte verlassen sie ebenfalls (Groups/Messenger+GroupDevices.swift).
+        syncOwnLeave(g, at: leftAt)
         store.deleteGroupMember(id, me)
         if var left = store.group(id) {
             left.active = false

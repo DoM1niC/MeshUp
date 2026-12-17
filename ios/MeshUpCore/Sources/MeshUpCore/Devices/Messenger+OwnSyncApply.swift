@@ -114,6 +114,11 @@ extension Messenger {
         case .group(.update(let u)):
             // Ältere eigene Geräte schicken den Gruppenstand ohne Uhren.
             await applyOwnGroup(OwnGroup(group: u))
+        case .group(.leave(let groupId, _)) where me == nil:
+            // Gruppe auf einem anderen eigenen Gerät verlassen (Groups/Messenger+GroupDevices.swift).
+            applyOwnLeave(groupId)
+        case .community(.update(let c)) where me == nil:
+            await applyOwnCommunity(c)
         case .device(.ownStickers(let s)):
             await applyOwnStickers(from: device, s)
         case .status(.story(let s)):
@@ -123,7 +128,7 @@ extension Messenger {
         case .status(.storyView(let storyId, let at, let liked)):
             applyOwnStoryView(author: chat, storyId: storyId, at: at, liked: liked)
         default:
-            // Live-Standort, Netz-Status, Communitys, Feeds im Abgleich: kennt iOS nicht als eigene Geräte-Daten.
+            // Live-Standort, Netz-Status, Antworten auf Community-Einladungen, Feeds im Abgleich: kennt iOS nicht als eigene Geräte-Daten.
             log.info("Abgleich \(inner.debugName, privacy: .public) von eigenem Gerät überlesen")
         }
     }

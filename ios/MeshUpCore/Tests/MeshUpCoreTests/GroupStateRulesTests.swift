@@ -6,9 +6,9 @@ import XCTest
 /// ID bindet sie), Bea und Carl sind Mitglieder, Nele kommt neu dazu und kennt die Gruppe noch nicht; Mallory ist Mitglied ohne
 /// Admin-Rechte und will Nele eine falsche Gruppe unterschieben (mit Spion Sam).
 ///
-/// iOS kennt keine Mehrgeräte: Die Fälle mit Zweitgeräten, Gerätelisten und dem Abgleich eigener Geräte
-/// (secondaryDeviceOfAnAdminSignsValidly, ownDevicesNeedNoSignature, `own = true` in replayedOlderStatesAreRejected) fehlen;
-/// devicesOutsideTheAdminsListAreRejected prüft hier, dass Gerätesignaturen nie gelten.
+/// Zweitgeräte signieren mit ihrem Geräteschlüssel samt Liste des Kontos (secondaryDeviceOfAnAdminSignsValidly,
+/// devicesOutsideTheAdminsListAreRejected). Den Abgleich eigener Geräte (ownDevicesNeedNoSignature, `own = true` in
+/// replayedOlderStatesAreRejected) prüft iOS nicht über decide – er läuft über GroupSync (Devices/Messenger+OwnSyncLists.swift).
 final class GroupStateRulesTests: XCTestCase {
     private struct Person {
         let keys: KeyPair
@@ -44,9 +44,21 @@ final class GroupStateRulesTests: XCTestCase {
         return u
     }
 
-    /// Signiert wie die App: als [by] (Konto selbst – iOS signiert nie als Gerät) mit den Ernennungen, die es kennt.
-    private func sign(_ u: GroupUpdate, _ by: Person, known: [AdminCert] = []) throws -> GroupAuth.Signed {
-        try XCTUnwrap(try GroupAuth.sign(u, founder: anna.key, nonce: nonce, keys: by.keys, known: known), "nicht signiert")
+    /// Signiert wie die App: als [by] (mit [keys] – by selbst oder ein Gerät von by samt [list]) mit den Ernennungen, die es kennt.
+    private func sign(_ u: GroupUpdate, _ by: Person, known: [AdminCert] = [], keys: KeyPair? = nil, list: SignedDeviceList? = nil,
+                      lists: [SignedDeviceList] = []) throws -> GroupAuth.Signed {
+        let signer = GroupAuth.Signer(by: by.key, keys: keys ?? by.keys, deviceList: list)
+        return try XCTUnwrap(try GroupAuth.sign(u, founder: anna.key, nonce: nonce, signer: signer, known: known, lists: lists), "nicht signiert")
+    }
+
+    /// Vom Konto [account] signierte Liste (Version [version]) mit dem Hauptgerät und [devices] (mit deren Zustimmung).
+    private func list(_ account: Person, version: Int64 = 2, devices: [KeyPair] = []) throws -> SignedDeviceList {
+        let body = DeviceListBody(account: account.key, version: version, issuedAt: now, devices: [
+            .init(key: account.key, kind: DeviceListBody.phone, flags: DeviceListBody.primaryFlag, addedAt: now - 60_000),
+        ] + (try devices.map { d in
+            .init(key: d.publicKey, kind: DeviceListBody.tablet, addedAt: now - 1_000, proof: try DeviceListBody.proof(deviceKeys: d, account: account.key))
+        })).encode()
+        return SignedDeviceList(body: body, sig: try DeviceListBody.sign(body, accountKeys: account.keys))
     }
 
     /// Was ein Gerät nach dem Stand [u] über die Ernennungen weiß (GroupTrust, wie beim Empfang gespeichert).
@@ -54,8 +66,9 @@ final class GroupStateRulesTests: XCTestCase {
         before.adopt(u.groupId, auth: u.auth, admins: Set(u.admins.map(\.hex)))
     }
 
-    private func newcomer(_ u: GroupUpdate, _ sender: Person, me: Person? = nil, mayAdd: Bool = true) -> Decision {
-        GroupStateRules.decide(u, senderKey: sender.hex, me: (me ?? nele).hex, known: nil, mayAdd: mayAdd, now: now)
+    private func newcomer(_ u: GroupUpdate, _ sender: Person, me: Person? = nil, mayAdd: Bool = true,
+                          revoked: @escaping (String) -> Bool = { _ in false }) -> Decision {
+        GroupStateRules.decide(u, senderKey: sender.hex, me: (me ?? nele).hex, known: nil, mayAdd: mayAdd, now: now, isRevokedDevice: revoked)
     }
 
     private func member(_ u: GroupUpdate, _ sender: Person, _ known: GroupStateRules.Known, me: Person? = nil) -> Decision {
@@ -289,27 +302,55 @@ final class GroupStateRulesTests: XCTestCase {
         XCTAssertEqual(rejected(member(future, anna, carlKnows))?.reason, "Version in der Zukunft")
     }
 
-    // ---------------------------------------------------------------- Geräte (auf iOS: nie)
+    // ---------------------------------------------------------------- Mehrgeräte
 
-    /// Angepasst (devicesOutsideTheAdminsListAreRejected): iOS kennt keine Gerätelisten – ein Stand bzw. eine Ernennung, die ein
-    /// Gerät statt des Kontos signiert hat, gilt hier nie, auch wenn die Signatur selbst stimmt.
-    func testDeviceSignaturesAreNeverAccepted() throws {
+    func testSecondaryDeviceOfAnAdminSignsValidly() throws {
         let tablet = KeyPair.generate()
-        var u = state(2, [anna, bea, nele], admins: [anna])
-        u.auth = nil
-        var auth = GroupAuthInfo(founder: anna.key, nonce: nonce, by: anna.key, signer: tablet.publicKey)
-        auth.sig = try GroupStateCodec.signState(u, by: anna.key, keys: tablet, format: 1)
-        u.auth = auth
-        XCTAssertTrue(XEdDSA.verify(publicKey: tablet.publicKey, message: GroupStateCodec.stateMessage(u, by: anna.key, format: 1),
-                                    signature: try XCTUnwrap(auth.sig)))
-        XCTAssertEqual(rejected(newcomer(u, anna))?.reason, "Gerät gehört nicht zum Admin")
-        XCTAssertEqual(rejected(newcomer(u, anna))?.suspicious, true)
-        // Ernennung von Bea durch Annas Tablet: keine Kette.
-        let byTablet = try GroupStateCodec.cert(groupId, admin: bea.key, by: anna.key, keys: tablet)
-        XCTAssertEqual(byTablet.signer, tablet.publicKey)
-        XCTAssertNil(GroupAuth.chainOf(groupId, admin: bea.key, founder: anna.key, certs: [byTablet]))
-        let byBea = try withCerts(state(3, [anna, bea, nele], admins: [anna, bea]), bea, [byTablet])
-        XCTAssertEqual(rejected(newcomer(byBea, bea))?.reason, "keine Kette von Ernennungen bis zum Gründer")
+        let annas = try list(anna, devices: [tablet])
+        // Annas Tablet setzt den Stand – mit Geräteschlüssel und Annas Liste.
+        let s = try sign(state(2, [anna, bea, nele], admins: [anna, bea]), anna, keys: tablet, list: annas).update
+        XCTAssertEqual(s.auth?.signer, tablet.publicKey)
+        XCTAssertEqual(s.auth?.lists.count, 1)
+        accepted(newcomer(s, anna))
+        // Die Ernennung von Bea hat ebenfalls das Tablet signiert; Bea signiert danach selbst – die Liste geht mit.
+        XCTAssertEqual(s.auth?.certs.count, 1)
+        XCTAssertEqual(s.auth?.certs.first?.signer, tablet.publicKey)
+        let beas = trustAfter(s)
+        XCTAssertEqual(beas.lists.count, 1)
+        let byBea = try sign(state(3, [anna, bea, nele, carl], admins: [anna, bea]), bea, known: beas.certs, lists: beas.lists).update
+        XCTAssertEqual(byBea.auth?.lists.count, 1)
+        accepted(newcomer(byBea, bea, me: carl))
+
+        // Signiert Anna später als Konto (Hauptgerät), ersetzt sie die Ernennungen ihres Tablets durch eigene.
+        let annasTrust = trustAfter(s)
+        let byAnna = try sign(state(4, [anna, bea, nele, carl], admins: [anna, bea]), anna, known: annasTrust.certs, lists: annasTrust.lists)
+        XCTAssertEqual(byAnna.update.auth?.certs.count, 1)
+        XCTAssertNil(byAnna.update.auth?.certs.first?.signer)
+        XCTAssertEqual(byAnna.update.auth?.lists.isEmpty, true)
+        accepted(newcomer(byAnna.update, anna, me: carl))
+    }
+
+    func testDevicesOutsideTheAdminsListAreRejected() throws {
+        let tablet = KeyPair.generate()
+        let u = state(2, [anna, bea, nele], admins: [anna])
+        // Liste ohne das Gerät.
+        let without = try list(anna)
+        XCTAssertEqual(rejected(newcomer(try sign(u, anna, keys: tablet, list: without).update, anna))?.reason, "Gerät gehört nicht zum Admin")
+        // Liste eines anderen Kontos, die das Gerät nennt (Mallory gibt ihr Gerät als Annas aus).
+        let mallorys = try list(mallory, devices: [tablet])
+        rejected(newcomer(try sign(u, anna, keys: tablet, list: mallorys).update, anna))
+        // Gültige Liste, aber hier ist das Gerät inzwischen als widerrufen bekannt.
+        let annas = try list(anna, devices: [tablet])
+        let byTablet = try sign(u, anna, keys: tablet, list: annas).update
+        accepted(newcomer(byTablet, anna))
+        rejected(newcomer(byTablet, anna, revoked: { $0 == tablet.publicKey.hex }))
+        // Liste mit verfälschter Signatur.
+        var forged = byTablet
+        forged.auth?.lists = [SignedDeviceList(body: annas.body, sig: Data(count: 64))]
+        rejected(newcomer(forged, anna))
+        // Ohne Liste signiert ein Gerät gar nicht.
+        XCTAssertNil(try GroupAuth.sign(u, founder: anna.key, nonce: nonce, signer: GroupAuth.Signer(by: anna.key, keys: tablet, deviceList: nil),
+                                        known: [], lists: []))
     }
 
     // ---------------------------------------------------------------- Anonyme Gruppen, alte Gruppen

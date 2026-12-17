@@ -97,9 +97,12 @@ extension Messenger {
         guard Messenger.bridgeable(content), store.contact(from)?.blocked != true else { return }
         learnHullFeatures(from, features)
         log.info("Brücke von \(String(primary.prefix(8)), privacy: .public): \(content.debugName, privacy: .public) von \(String(from.prefix(8)), privacy: .public)")
+        // bridged: Beitrittsanfragen von hier entscheidet das Hauptgerät (Groups/Messenger+GroupDevices.swift).
         try await DeviceBridge.$decided.withValue(true) {
             try await DeviceBridge.$quiet.withValue(quiet) {
-                try await envelopeOpened(sender: from, payload: inner, arrival: arrival)
+                try await DeviceBridge.$bridged.withValue(true) {
+                    try await envelopeOpened(sender: from, payload: inner, arrival: arrival)
+                }
             }
         }
     }

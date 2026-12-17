@@ -233,11 +233,11 @@ final class SecondaryRoutingTests: XCTestCase {
         XCTAssertEqual(bridged.text, "nur ans Konto")
     }
 
-    func testSecondaryDoesNotDecideJoinRequests() async throws {
+    func testSecondaryDoesNotDecideJoinRequestsAtOnce() async throws {
         let g = try await main.core.createGroup(name: "Runde", members: [anna.account])
         try await settle()
-        _ = g
-        // Ohne Gruppe auf dem Tablet gibt es nichts zu entscheiden; geprüft wird nur, dass nichts hinausgeht.
+        // Ein Zweitgerät wartet erst, ob ein anderes eigenes Gerät entscheidet (GroupSync.joinAction, SecondaryGroupsTests):
+        // sofort geht nichts hinaus.
         let before = pendingCount(tablet)
         await tablet.core.onJoinRequest(bert.account, JoinRequest(groupId: g, secret: Data(count: 16), name: "Bert"), me: main.account)
         XCTAssertEqual(pendingCount(tablet), before)
