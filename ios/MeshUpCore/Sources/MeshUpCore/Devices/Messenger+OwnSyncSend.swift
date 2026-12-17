@@ -59,10 +59,14 @@ extension Messenger {
         let old = settingsSnapshot()
         var values = accountSettings()
         storeSettingsSnapshot(values)
-        guard let old else { return }
+        guard var old else { return }
+        // Stand von vor den Filter-Chips: deren Werte gelten als unverändert (sonst überschrieben die Standardzahlen anderswo Verschobenes).
+        if !old.keys.contains(where: ChatFilterSync.isFilterKey) { old.merge(values.filter { ChatFilterSync.isFilterKey($0.key) }) { a, _ in a } }
         let changed = Set(values.keys).union(old.keys).filter { values[$0] != old[$0] }.sorted()
-        // Status wieder laut: „storyMuted:<Schlüssel>“ = "0".
-        for k in changed where values[k] == nil { values[k] = k.hasPrefix(AccountSync.storyMutedPrefix) ? "0" : nil }
+        // Status wieder laut: „storyMuted:<Schlüssel>“ = "0"; Netz-Chip wieder eingeblendet: „chatFilterHidden:@net:…“ = "0".
+        for k in changed where values[k] == nil {
+            values[k] = k.hasPrefix(AccountSync.storyMutedPrefix) || k.hasPrefix(ChatFilterSync.hiddenPrefix) ? "0" : nil
+        }
         guard !changed.isEmpty, let entries = ownEvents.settings(changed, value: { values[$0] }) else { return }
         sendOwnPayload(.device(.ownSettings(entries)))
     }
@@ -74,6 +78,8 @@ extension Messenger {
         var values = [String: String]()
         for k in AccountSync.keys { values[k] = AccountSync.encode(store, k) }
         for author in store.mutedStoryAuthors() { values[AccountSync.storyMutedPrefix + author] = "1" }
+        // Filter-Chips der Chatliste (Chats/Messenger+ChatFilters.swift).
+        values.merge(ChatFilterSync.values(store.chatFilterSettings())) { a, _ in a }
         return values
     }
 

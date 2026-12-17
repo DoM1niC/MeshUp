@@ -2,8 +2,8 @@ import Foundation
 
 /// Welche Konto-Einstellungen sich zwischen den eigenen Geräten abgleichen und wie sie als Text gehen (data.AccountSync der
 /// App, Payload „own-settings“). Die Namen sind die der App; iOS übernimmt die, für die es eine Einstellung hat, und überliest
-/// die übrigen wie eine ältere App-Version unbekannte Namen (Standard-Nachrichtendauer, Linkvorschauen, Filter-Chips) – ihre
-/// Uhr bleibt dann auch hier unberührt.
+/// die übrigen wie eine ältere App-Version unbekannte Namen (Standard-Nachrichtendauer, Linkvorschauen) – ihre Uhr bleibt dann
+/// auch hier unberührt. Die Filter-Chips über der Chatliste (Reihenfolge und „ausgeblendet“) führt Chats/Messenger+ChatFilters.swift.
 public enum AccountSync {
     public static let readReceipts = "readReceipts"
     public static let typing = "typingIndicators"
@@ -55,7 +55,7 @@ public enum AccountSync {
     public static var keys: [String] { kinds.keys.sorted() }
 
     /// Gehört [key] zu den Einstellungen, die iOS abgleicht?
-    public static func isSynced(_ key: String) -> Bool { kinds[key] != nil || storyMutedContact(key) != nil }
+    public static func isSynced(_ key: String) -> Bool { kinds[key] != nil || storyMutedContact(key) != nil || ChatFilterSync.isFilterKey(key) }
 
     static func storyMutedContact(_ key: String) -> String? {
         guard key.hasPrefix(storyMutedPrefix) else { return nil }
@@ -69,6 +69,7 @@ public enum AccountSync {
     /// Wert von [key], wie er hier steht; nil = kein abgeglichener Name.
     static func encode(_ store: Store, _ key: String) -> String? {
         if let contact = storyMutedContact(key) { return store.mutedStoryAuthors().contains(contact) ? "1" : "0" }
+        if ChatFilterSync.isFilterKey(key) { return ChatFilterSync.encode(store, key) }
         switch kinds[key] {
         case .flag(let setting, let defaultOn, let onValue, _):
             guard let raw = store.setting(setting) else { return defaultOn ? "1" : "0" }
@@ -93,6 +94,7 @@ public enum AccountSync {
             store.setStoryAuthorMuted(contact, on)
             return true
         }
+        if ChatFilterSync.isFilterKey(key) { return ChatFilterSync.decode(store, key, value) }
         switch kinds[key] {
         case .flag(let setting, _, let onValue, let offValue):
             guard let on = bool(value) else { return false }
