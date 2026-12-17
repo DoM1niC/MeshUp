@@ -121,9 +121,15 @@ struct ChatView: View {
         .modifier(NetBlockConfirmation(chat: chat, isPresented: $confirmNetBlock))
         .sheet(isPresented: $showPoll) { PollComposer() }
         .sheet(isPresented: $showSchedule) { ScheduleSheet(text: draft) { date in
-            let text = draft
+            // Samt Erwähnungen, Antwort und Thread (Chats/ScheduledMediaViews.swift).
+            let (text, mentions) = mentionInput.finished(draft, memo: ComposerMemo.current)
+            let reply = replyTo?.id
+            let root = thread
             draft = ""
-            Task { await model.schedule(text, at: date) }
+            mentionInput.set("")
+            replyTo = nil
+            thread = nil
+            Task { await model.scheduleText(text, mentions: mentions, replyTo: reply, thread: root, at: date) }
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .mediaErrors()
@@ -290,7 +296,7 @@ struct ChatView: View {
     private func scheduledRow(_ s: ScheduledMessage) -> some View {
         HStack {
             Image(systemName: "clock.badge")
-            Text(s.text).lineLimit(1)
+            ScheduledRowLabel(scheduled: s)
             Spacer()
             Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
                 .font(.caption).foregroundStyle(.secondary)
@@ -649,13 +655,13 @@ struct ScheduleSheet: View {
     @Environment(\.dismiss) private var dismiss
     let text: String
     let schedule: (Date) -> Void
-    @State private var date = Date().addingTimeInterval(3600)
+    @State private var date = Date(timeIntervalSince1970: Double(Scheduling.suggestion(now: Store.now())) / 1000)
 
     var body: some View {
         NavigationStack {
             Form {
                 Text(text).lineLimit(3)
-                DatePicker("Senden am", selection: $date, in: Date()...)
+                DatePicker("Senden am", selection: $date, in: Date()...Date().addingTimeInterval(Double(Scheduling.maxAheadMs) / 1000))
             }
             .navigationTitle("Senden planen")
             .navigationBarTitleDisplayMode(.inline)

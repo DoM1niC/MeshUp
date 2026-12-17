@@ -392,7 +392,10 @@ struct ScheduledRowActions: ViewModifier {
                 }
             }
             .accessibilityAction(named: "Jetzt senden") { Task { await model.messenger?.sendScheduledNow(scheduled.id) } }
-            .sheet(isPresented: $editing) { ScheduledEditSheet(scheduled: scheduled) }
+            .sheet(isPresented: $editing) {
+                // Geplante Medien: Bildunterschriften je Teil (Chats/ScheduledMediaViews.swift).
+                if scheduled.media != nil { ScheduledMediaEditSheet(scheduled: scheduled) } else { ScheduledEditSheet(scheduled: scheduled) }
+            }
     }
 }
 

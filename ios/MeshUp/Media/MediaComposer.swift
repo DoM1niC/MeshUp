@@ -26,6 +26,9 @@ struct AttachmentButton: View {
     /// Kamera für Fotos und Videos (Media/ChatCamera.swift).
     @State private var showPhotoCamera = false
     @State private var showFiles = false
+    /// „Audio“ statt „Dokument“; gewählte Dateien im Dialog (Chats/ScheduledMediaViews.swift).
+    @State private var filesAudio = false
+    @State private var files: PickedFiles?
     @State private var showLocation = false
     @State private var showContacts = false
     @State private var showEvent = false
@@ -38,7 +41,8 @@ struct AttachmentButton: View {
         Menu {
             Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
             Button { showPhotos = true } label: { Label("Fotos und Videos", systemImage: "photo.on.rectangle") }
-            Button { showFiles = true } label: { Label("Dokument", systemImage: "doc") }
+            Button { filesAudio = false; showFiles = true } label: { Label("Dokument", systemImage: "doc") }
+            Button { filesAudio = true; showFiles = true } label: { Label("Audio", systemImage: "music.note") }
             Button { showLocation = true } label: { Label("Standort", systemImage: "location") }
             Button { showContacts = true } label: { Label("Kontakt", systemImage: "person.crop.circle") }
             Button { showEvent = true } label: { Label("Termin", systemImage: "calendar") }
@@ -71,10 +75,13 @@ struct AttachmentButton: View {
             pick = AttachmentPick(items: items.enumerated().map { MediaSendItem($1, caption: $0 == 0 ? caption : "") }, replyTo: replyTo?.id)
         }
         .fullScreenCover(item: $pick) { p in
-            MediaSendView(items: p.items) { items, level in
+            MediaSendView(items: p.items, send: { items, level in
                 _ = take()
                 Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
-            }
+            }, schedule: { items, level, date in
+                _ = take()
+                Task { await AttachmentPick.schedule(items, level: level, replyTo: p.replyTo, at: date) }
+            })
         }
         .photosPicker(isPresented: $showOnce, selection: $onceItem, matching: .any(of: [.images, .videos]))
         .onChange(of: onceItem) { _, item in
@@ -91,10 +98,16 @@ struct AttachmentButton: View {
                 await sendVideoNote(movie.url)
             }
         }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: filesAudio ? [.audio] : [.item], allowsMultipleSelection: !filesAudio) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
-            let (caption, reply) = take()
-            Task { await sendDocuments(urls, caption: caption, replyTo: reply) }
+            let audio = filesAudio
+            let reply = replyTo?.id
+            Task { await pickFiles(urls, audio: audio, replyTo: reply) }
+        }
+        // Erst der Dialog „Datei senden?“ bzw. „Audio senden?“ mit Bildunterschrift und „Senden planen“; der Entwurf wird zur
+        // Bildunterschrift und ist erst nach dem Senden bzw. Planen weg.
+        .sheet(item: $files) { p in
+            FilesSendSheet(picked: p, caption: draft.trimmingCharacters(in: .whitespacesAndNewlines)) { _ = take() }
         }
         .fullScreenCover(isPresented: $showCamera) {
             VideoNoteCamera { url in Task { await sendVideoNote(url) } }.ignoresSafeArea()
@@ -152,15 +165,17 @@ struct AttachmentButton: View {
         }
     }
 
-    private func sendDocuments(_ urls: [URL], caption: String, replyTo: String?) async {
-        for (i, url) in urls.enumerated() {
-            guard var draft = await preparing({ await DocumentFiles.prepare(url) }) else {
+    /// Gewählte Dateien vorbereiten (Kopie, Vorschaubild, Dauer) und im Dialog zeigen.
+    private func pickFiles(_ urls: [URL], audio: Bool, replyTo: String?) async {
+        var drafts = [FileDraft]()
+        for url in urls {
+            guard let draft = await preparing({ await DocumentFiles.prepare(url) }) else {
                 MediaModel.shared.error = String(localized: "„\(url.lastPathComponent)“ lässt sich nicht lesen")
                 continue
             }
-            if i == 0 { draft.caption = caption }
-            await model.sendFile(draft, replyTo: i == 0 ? replyTo : nil)
+            drafts.append(draft)
         }
+        if !drafts.isEmpty { files = PickedFiles(drafts: drafts, audio: audio, replyTo: replyTo) }
     }
 
     private func sendContacts(_ contacts: [CNContact]) async {

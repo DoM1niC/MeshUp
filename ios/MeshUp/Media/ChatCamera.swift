@@ -77,10 +77,13 @@ struct ChatCameraFlow: ViewModifier {
                 .ignoresSafeArea()
             }
             .fullScreenCover(item: $pick) { p in
-                MediaSendView(items: p.items) { items, level in
+                MediaSendView(items: p.items, send: { items, level in
                     replyTo = nil
                     Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
-                }
+                }, schedule: { items, level, date in
+                    replyTo = nil
+                    Task { await AttachmentPick.schedule(items, level: level, replyTo: p.replyTo, at: date) }
+                })
             }
             .onChange(of: isPresented) { _, open in
                 // Ohne Kamera (Simulator, eingeschränkt): Hinweis wie die App.

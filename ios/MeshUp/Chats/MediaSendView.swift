@@ -9,6 +9,9 @@ struct MediaSendView: View {
     @Environment(\.dismiss) private var dismiss
     @State var items: [MediaSendItem]
     let send: ([MediaSendItem], PhotoQuality.Level) -> Void
+    /// „Senden planen“ (langer Druck auf Senden, Chats/ScheduledMediaViews.swift); nil = nicht anbieten.
+    var schedule: (([MediaSendItem], PhotoQuality.Level, Date) -> Void)?
+    @State private var scheduling = false
     @State private var current: UUID?
     @State private var level = MediaModel.shared.quality
     @State private var cropping: MediaSendItem?
@@ -67,6 +70,11 @@ struct MediaSendView: View {
                             dismiss()
                         } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)) }
                             .disabled(items.contains { !$0.ready })
+                            .contextMenu {
+                                if schedule != nil {
+                                    Button { scheduling = true } label: { Label("Senden planen", systemImage: "clock") }
+                                }
+                            }
                             .accessibilityLabel("Senden")
                             .accessibilityIdentifier("send.media")
                     }
@@ -118,6 +126,12 @@ struct MediaSendView: View {
                 for item in items {
                     let loaded = await item.loaded()
                     update(item.id) { $0.apply(loaded) }
+                }
+            }
+            .sheet(isPresented: $scheduling) {
+                SchedulePickerSheet(summary: nil) { date in
+                    schedule?(items, level, date)
+                    dismiss()
                 }
             }
             .fullScreenCover(item: $cropping) { item in
