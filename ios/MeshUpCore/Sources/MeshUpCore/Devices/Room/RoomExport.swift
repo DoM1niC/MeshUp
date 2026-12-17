@@ -34,6 +34,20 @@ struct RoomExportResult: Sendable {
     var skippedMessages: Int
     /// Eigenes Profil und Konto-Einstellungen (Bilder schon unter files/).
     var account: RoomAccount
+    /// Noch zu versiegelnde P2P-Dateien ([RoomExport.export] erledigt sie außerhalb des Kerns).
+    var seals: [RoomSeal]
+}
+
+/// Eine fertige P2P-Datei, die als files/<ID>.bin mitgeht – versiegelt nach dem Export.
+struct RoomSeal: Sendable {
+    var plain: URL
+    /// Pfad unter files/.
+    var relative: String
+    var fileId: Data
+    var key: Data
+    var size: Int64
+    var chunkSize: Int
+    var hashes: Data
 }
 
 /// Room-Datenbank der Android-App aus diesem iPhone (Gegenstück zu [AndroidPairSource]/[Messenger.importAndroidPair]):
@@ -90,6 +104,8 @@ enum RoomExport {
         case int(Int)
         case bool(Bool)
         case strings([String])
+        /// Schon fertiges JSON (verschachteltes Objekt).
+        case raw(String)
     }
 
     /// JSON-Objekt mit Feldern in dieser Reihenfolge – wie kotlinx.serialization sie schreibt (Deklarationsreihenfolge).
@@ -105,6 +121,7 @@ enum RoomExport {
             case .int(let i): v = String(i)
             case .bool(let b): v = b ? "true" : "false"
             case .strings(let list): v = "[" + list.map(quoted).joined(separator: ",") + "]"
+            case .raw(let json): v = json
             }
             return quoted(name) + ":" + v
         }.joined(separator: ",") + "}"
@@ -186,6 +203,7 @@ final class RoomSink {
     let options: RoomExportOptions
     private(set) var files = [String]()
     private(set) var bytes: Int64 = 0
+    private(set) var seals = [RoomSeal]()
     var skippedMessages = 0
 
     init(writer: RoomWriter, root: URL, options: RoomExportOptions) {
@@ -238,6 +256,8 @@ final class RoomSink {
         bytes += size
     }
 
+    func seal(_ job: RoomSeal) { seals.append(job) }
+
     /// Profil- bzw. Gruppenbild unter [dir] (avatars, banners) wie MediaFiles.saveAvatar: „<Besitzer>_<Prüfsumme>.jpg“.
     func image(_ dir: String, owner: String, _ data: Data?) throws -> (path: String, hash: String)? {
         guard let data, !data.isEmpty else { return nil }
@@ -246,8 +266,40 @@ final class RoomSink {
     }
 }
 
+extension RoomExport {
+    /// Room-Datenbank und Dateien des Kerns [messenger] nach [work]: die Zeilen im Kern ([Messenger.roomExport]), das Versiegeln
+    /// der P2P-Dateien danach hier – große Dateien halten den Kern so nicht auf. Eine Datei, die sich nicht (mehr) passend
+    /// versiegeln lässt, gilt in der Datenbank als nicht geladen.
+    static func export(_ messenger: Messenger, into work: URL, options: RoomExportOptions) async throws -> RoomExportResult {
+        var result = try await messenger.roomExport(into: work, options: options)
+        try seal(&result)
+        return result
+    }
+
+    /// Die P2P-Dateien von [result] versiegeln; was scheitert, setzt die Zeile in files auf „nicht geladen“ zurück.
+    static func seal(_ result: inout RoomExportResult) throws {
+        var failed = [RoomSeal]()
+        for job in result.seals {
+            try Task.checkCancellation()
+            let target = result.filesRoot.appendingPathComponent(job.relative)
+            if !sealFile(plain: job.plain, to: target, fileId: job.fileId, key: job.key, size: job.size, chunkSize: job.chunkSize, hashes: job.hashes) {
+                failed.append(job)
+            }
+        }
+        result.seals = []
+        guard !failed.isEmpty else { return }
+        let db = try SQLiteDatabase(path: result.database.path)
+        for job in failed {
+            try db.execute("UPDATE files SET have = X'', haveCount = 0, complete = 0, own = 0 WHERE fileId = ?", [.text(job.fileId.hex)])
+            result.files.removeAll { $0 == job.relative }
+            result.bytes -= job.size + Int64(FileCrypto.chunkCount(size: job.size, chunkSize: job.chunkSize) * FileCrypto.tagSize)
+        }
+    }
+}
+
 extension Messenger {
-    /// Schreibt die Room-Datenbank ([RoomExport.databaseName]) und ihre Dateien (files/…) nach [work].
+    /// Schreibt die Room-Datenbank ([RoomExport.databaseName]) und ihre Dateien (files/…) nach [work] – ohne die P2P-Dateien
+    /// zu versiegeln (das tut [RoomExport.export]).
     func roomExport(into work: URL, options: RoomExportOptions) throws -> RoomExportResult {
         let fm = FileManager.default
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -274,7 +326,7 @@ extension Messenger {
         let rows = writer.written
         try writer.finish()
         return RoomExportResult(database: database, filesRoot: root, files: sink.files, bytes: sink.bytes + AccountBackup.fileSize(database),
-                                rows: rows, skippedMessages: sink.skippedMessages, account: account)
+                                rows: rows, skippedMessages: sink.skippedMessages, account: account, seals: sink.seals)
     }
 
     // ---------------------------------------------------------------- Gerätelisten

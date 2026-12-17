@@ -247,36 +247,6 @@ final class PairFlowTests: XCTestCase {
         await a.stop()
     }
 
-    /// Ein Android-Gerät als neues: Das iPhone lehnt nach INFO ab (es könnte die iOS-Datenbank nicht lesen) – hinüber geht FAILED,
-    /// die Liste bleibt unverändert.
-    func testIphoneRefusesAndroidDevice() async throws {
-        let root = try tempDir()
-        let keys = KeyPair.generate()
-        let a = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
-        await a.ensureOwnList()
-        await a.start()
-        let n = PairIncoming(dataDirectory: root, configuration: MessengerConfiguration(databasePath: nil, nodes: []), secrets: MemorySecretStore(),
-                             deviceName: "Pixel", appVersion: "1.9.0")
-        n.start()
-        try await waitFor("Code") { n.state?.code != nil && n.messenger != nil }
-        let code = try XCTUnwrap(n.state?.code)
-        try await link(a, try XCTUnwrap(n.messenger))
-        let out = PairOutgoing(messenger: a, dataDirectory: root, ownName: "iPhone", appVersion: "ios-test")
-        out.start(code)
-        try await waitFor("abgelehnt") {
-            if case .failed(let reason, false) = out.state?.step { return reason == PairOutgoing.otherPlatform }
-            return false
-        }
-        try await waitFor("Gegenseite erfährt FAILED") {
-            if case .failed(let reason, true) = n.state?.step { return reason == PairProtocol.Reason.failed }
-            return false
-        }
-        let listed = a.store.listedDevices(a.myKey).map(\.key)
-        XCTAssertEqual(listed, [a.myKey])
-        await n.dismiss()
-        await a.stop()
-    }
-
     /// Abgelehnt am neuen Gerät: Das Hauptgerät erfährt „abgelehnt“, die Kopplungsdatei kommt weg, nichts ist übernommen.
     func testDeclinedOnNewDevice() async throws {
         let root = try tempDir()

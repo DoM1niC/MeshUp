@@ -22,8 +22,8 @@ import UniformTypeIdentifiers
 /// Am neuen Gerät: [stage] entschlüsselt und prüft in den Bereitstellungsordner, nach der neuen Liste ([PairIncoming]) kommen
 /// Geräteschlüssel und Liste dazu, dann die Marke „ready“. Der nächste Start ([apply]) tauscht die Datenbank und richtet das
 /// Gerät als Zweitgerät ein. Die Kopplungsdatei eines Android-Hauptgeräts (Room-Datenbank, `account/settings.json`, `files/…`)
-/// übernimmt [stage] dabei gleich in eine neue iOS-Datenbank ([AndroidPairSource]); ein iPhone als Hauptgerät koppelt dagegen
-/// nur iPhones und iPads ([PairOutgoing.otherPlatform]) – die App liest keine iOS-Datenbank.
+/// übernimmt [stage] dabei gleich in eine neue iOS-Datenbank ([AndroidPairSource]). Koppelt ein iPhone als Hauptgerät ein
+/// Android-Gerät, bekommt es statt dieser Datei die der App ([RoomArchive.writePair]) – die App liest keine iOS-Datenbank.
 enum PairingArchive {
     static let mode = "pair"
     private static let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "Pairing")

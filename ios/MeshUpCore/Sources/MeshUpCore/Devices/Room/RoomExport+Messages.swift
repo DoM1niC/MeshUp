@@ -176,16 +176,17 @@ extension Messenger {
     func roomFile(_ sink: RoomSink, _ f: Store.FileRow, messageId: String) throws -> String? {
         guard let id = Data(hex: f.fileId), id.count == 16, f.key.count == 32, f.size > 0 else { return nil }
         let relative = "files/\(f.fileId).bin"
+        let count = FileCrypto.chunkCount(size: f.size, chunkSize: f.chunkSize)
         var complete = false
         if f.complete, sink.p2p(mime: f.mime, own: f.own) {
+            // Versiegelt wird nach dem Export, nicht im Kern ([RoomExport.export]); scheitert es, wird die Zeile zurückgesetzt.
             let plain = files.plainURL(fileId: f.fileId, name: f.name)
-            let target = sink.root.appendingPathComponent(relative)
-            if RoomExport.sealFile(plain: plain, to: target, fileId: id, key: f.key, size: f.size, chunkSize: f.chunkSize, hashes: f.hashes) {
-                sink.note(relative, AccountBackup.fileSize(target))
+            if f.chunkSize > 0, count > 0, f.hashes.count == count * 32, AccountBackup.fileSize(plain) == f.size {
+                sink.seal(RoomSeal(plain: plain, relative: relative, fileId: id, key: f.key, size: f.size, chunkSize: f.chunkSize, hashes: f.hashes))
+                sink.note(relative, f.size + Int64(count * FileCrypto.tagSize))
                 complete = true
             }
         }
-        let count = FileCrypto.chunkCount(size: f.size, chunkSize: f.chunkSize)
         let own = !sink.options.pairing && f.own
         try sink.writer.insert("files", [
             "fileId": .text(f.fileId), "messageId": .text(messageId), "name": .text(f.name), "mime": .text(f.mime), "size": .int(f.size),

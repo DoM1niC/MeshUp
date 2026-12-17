@@ -60,6 +60,53 @@ struct RoomAccount: Sendable, Equatable {
     }
 }
 
+extension RoomAccount {
+    /// Namen im DataStore der App (SettingsRepository.Keys).
+    enum Key {
+        static let name = "profile_name"
+        static let about = "profile_about"
+        static let avatarPath = "profile_avatar_path"
+        static let avatarHash = "profile_avatar_hash"
+        static let bannerPath = "profile_banner_path"
+        static let bannerHash = "profile_banner_hash"
+        static let version = "profile_version"
+        static let onboarded = "onboarded"
+        static let readReceipts = "read_receipts"
+        static let typing = "privacy_typing"
+        static let photo = "privacy_photo"
+        static let aboutVisibility = "privacy_about"
+        static let lastSeen = "privacy_last_seen"
+        static let online = "privacy_online"
+        static let groups = "privacy_groups"
+        static let silenceUnknown = "privacy_silence_unknown"
+        static let mapPreviews = "privacy_map_previews"
+        static let storyPrivacy = "story_privacy"
+        static let storyExcept = "story_except"
+        static let storyOnly = "story_only"
+        static let storyAllowSave = "story_allow_save"
+        static let storyMuted = "story_muted"
+    }
+
+    /// Einträge für den DataStore der App beim Umzug (statt account/settings.json): Profil, Konto-Einstellungen und „eingerichtet“.
+    /// Die Push-Adresse bleibt weg – das neue Handy meldet seine eigene an.
+    var preferences: [(String, DataStorePreferences.Value)] {
+        var p: [(String, DataStorePreferences.Value)] = [(Key.onboarded, .bool(true)), (Key.name, .string(name)), (Key.about, .string(about))]
+        if let avatarPath, let avatarHash {
+            p += [(Key.avatarPath, .string(avatarPath)), (Key.avatarHash, .string(avatarHash))]
+        }
+        if let bannerPath, let bannerHash {
+            p += [(Key.bannerPath, .string(bannerPath)), (Key.bannerHash, .string(bannerHash))]
+        }
+        p += [(Key.version, .long(profileVersion)), (Key.readReceipts, .bool(readReceipts)), (Key.typing, .bool(typingIndicators)),
+              (Key.photo, .int(Int32(profilePhotoVisibility))), (Key.aboutVisibility, .int(Int32(aboutVisibility))),
+              (Key.lastSeen, .int(Int32(lastSeenVisibility))), (Key.online, .int(Int32(onlineVisibility))), (Key.groups, .int(Int32(groupsAddPolicy))),
+              (Key.silenceUnknown, .bool(silenceUnknownCallers)), (Key.mapPreviews, .bool(mapPreviews)), (Key.storyPrivacy, .int(Int32(storyPrivacy))),
+              (Key.storyExcept, .strings(storyExcept)), (Key.storyOnly, .strings(storyOnly)), (Key.storyAllowSave, .bool(storyAllowSave)),
+              (Key.storyMuted, .strings(storyMuted))]
+        return p
+    }
+}
+
 extension Messenger {
     /// Eigenes Profil (Bilder als avatars/me_… bzw. banners/me_… wie MediaFiles der App) und Konto-Einstellungen.
     func roomAccount(_ sink: RoomSink) throws -> RoomAccount {

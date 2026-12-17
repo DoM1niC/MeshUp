@@ -125,7 +125,7 @@ final class RoomExportTests: XCTestCase {
         config.lanBonjour = false
         let core = try Messenger(identity: device, account: account, mailboxSecret: Crypto.randomBytes(32), configuration: config)
         let work = dir.appendingPathComponent("export")
-        let result = try await core.roomExport(into: work, options: RoomExportOptions(purpose: .pair(.full), now: now))
+        let result = try await RoomExport.export(core, into: work, options: RoomExportOptions(purpose: .pair(.full), now: now))
         let out = try SQLiteDatabase(path: result.database.path)
         XCTAssertEqual(try Self.schemaProblems(out, version: RoomSchema.version), [])
         let android = try SQLiteDatabase(path: original.path)
@@ -243,7 +243,7 @@ final class RoomExportTests: XCTestCase {
         let (b, c, g) = (e.str("B"), e.str("C"), e.str("G"))
         try await first.roomTestAdditions(b: b, c: c, group: g, now: now)
 
-        let result = try await first.roomExport(into: dir.appendingPathComponent("export"), options: RoomExportOptions(purpose: .pair(.full), now: now))
+        let result = try await RoomExport.export(first, into: dir.appendingPathComponent("export"), options: RoomExportOptions(purpose: .pair(.full), now: now))
         let source = try AndroidPairSource(database: result.database, files: result.filesRoot, filesDir: RoomExport.filesDir)
         XCTAssertTrue(source.isRoom)
         let second = try core(dir.appendingPathComponent("second.sqlite"), device: device, account: account)
@@ -266,6 +266,18 @@ final class RoomExportTests: XCTestCase {
         XCTAssertEqual(problems, [])
         // Die versiegelte Datei liegt bei: dieselben Blöcke, die das Angebot nennt.
         XCTAssertTrue(result.files.contains("files/\(fileId).bin"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: result.filesRoot.appendingPathComponent("files/\(fileId).bin").path))
+
+        // Passt die Datei nicht mehr zum Angebot, bleibt sie hier und gilt in der App als nicht geladen.
+        var broken = try await first.roomExport(into: dir.appendingPathComponent("broken"), options: RoomExportOptions(purpose: .pair(.full), now: now))
+        XCTAssertEqual(broken.seals.map(\.relative), ["files/\(fileId).bin"])
+        broken.seals[0].hashes = Data(repeating: 0, count: broken.seals[0].hashes.count)
+        try RoomExport.seal(&broken)
+        XCTAssertFalse(broken.files.contains("files/\(fileId).bin"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: broken.filesRoot.appendingPathComponent("files/\(fileId).bin").path))
+        let row = try XCTUnwrap(try SQLiteDatabase(path: broken.database.path).query("SELECT complete, haveCount, length(have) AS n FROM files WHERE fileId = ?",
+                                                                                    [.text(fileId)]).first)
+        XCTAssertEqual([row.int("complete"), row.int("haveCount"), row.int("n")], [0, 0, 0])
     }
 
     /// Unterschiede zwischen zwei iOS-Datenbanken, Zeile für Zeile nach Primärschlüssel; JSON-Text wird vor dem Vergleich
