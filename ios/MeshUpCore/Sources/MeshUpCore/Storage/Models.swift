@@ -171,6 +171,12 @@ public struct ScheduledMessage: Sendable, Equatable, Identifiable {
     public var chat: String
     public var text: String
     public var sendAt: Int64
+    /// Antwort, Thread, Erwähnungen, Medien und Zeitpunkt des Planens (Chats/Store+Scheduled.swift).
+    public var replyTo: String? = nil
+    public var thread: String? = nil
+    public var mentions: [Mention] = []
+    public var media: ScheduledMedia? = nil
+    public var createdAt: Int64 = 0
 }
 
 public struct ChatSummary: Sendable, Equatable, Identifiable {

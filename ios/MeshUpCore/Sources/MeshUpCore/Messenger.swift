@@ -586,17 +586,15 @@ public actor Messenger: MeshEngineDelegate {
     }
 
     public func cancelScheduled(_ id: String) {
+        guard !isSendingScheduled(id) else { return }
         store.unschedule(id)
+        removeScheduledFiles(id) // Kopien geplanter Medien (Chats/Messenger+ScheduledMedia.swift)
         emit(.changed(chat: nil))
     }
 
-    /// Fällige geplante Nachrichten jetzt senden.
+    /// Fällige geplante Nachrichten jetzt senden – Text samt Antwort und Erwähnungen, Medien (Chats/Messenger+ScheduledMedia.swift).
     public func sendDueScheduled() async {
-        let now = Store.now()
-        for s in store.scheduled() where s.sendAt <= now {
-            store.unschedule(s.id)
-            _ = try? await send(OutgoingMessage(text: s.text), to: s.chat)
-        }
+        await sendDueScheduledMessages()
     }
 
     /// Ungelesenes im Chat als gelesen markieren und dem Absender bestätigen (Lesebestätigung). Annahme: Der MVP hat keinen

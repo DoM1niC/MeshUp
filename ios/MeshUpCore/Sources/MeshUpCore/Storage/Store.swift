@@ -426,13 +426,13 @@ public final class Store: @unchecked Sendable {
     // ---------------------------------------------------------------- Geplante Nachrichten
 
     public func schedule(_ m: ScheduledMessage) {
-        try? db.execute("INSERT OR REPLACE INTO scheduled(id, chat, text, send_at) VALUES(?, ?, ?, ?)", [.text(m.id), .text(m.chat), .text(m.text), .int(m.sendAt)])
+        saveScheduled(m) // samt Antwort, Erwähnungen und Medien (Chats/Store+Scheduled.swift)
     }
 
     public func scheduled(chat: String? = nil) -> [ScheduledMessage] {
         let rows = chat.map { (try? db.query("SELECT * FROM scheduled WHERE chat = ? ORDER BY send_at", [.text($0)])) ?? [] }
             ?? ((try? db.query("SELECT * FROM scheduled ORDER BY send_at")) ?? [])
-        return rows.map { ScheduledMessage(id: $0.text("id") ?? "", chat: $0.text("chat") ?? "", text: $0.text("text") ?? "", sendAt: $0.int("send_at")) }
+        return rows.map(Store.scheduledRow)
     }
 
     public func unschedule(_ id: String) {
