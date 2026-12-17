@@ -20,16 +20,19 @@ struct LockedChatsRow: View {
     }
 }
 
-/// Die gesperrten Chats; erst nach Face ID bzw. Gerätecode sichtbar.
+/// Die gesperrten Chats; erst nach Face ID bzw. Gerätecode sichtbar. Auswahl (entsperren, stummschalten, löschen) und
+/// „Jetzt sperren“: Chats/ChatListTools.swift.
 struct LockedChatsView: View {
     @Environment(AppModel.self) private var model
     @State private var account = AccountModel.shared
+    @State private var selection = Set<String>()
+    @State private var editing = false
 
     var body: some View {
         Group {
             if account.chatsUnlocked {
                 let chats = model.chats.filter { account.isLocked($0.contact.key) }
-                List {
+                List(selection: $selection) {
                     if chats.isEmpty {
                         ContentUnavailableView("Keine gesperrten Chats", systemImage: "lock.open",
                                                description: Text("Wähle im Menü eines Chats „Chat sperren“."))
@@ -49,6 +52,7 @@ struct LockedChatsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .lockedChatsTools(selection: $selection, editing: $editing)
             } else {
                 LockedPlaceholder(title: "Gesperrte Chats", text: "Mit Face ID, Touch ID oder Gerätecode öffnest du alle gesperrten Chats, bis du MeshUp verlässt.")
             }
@@ -80,7 +84,7 @@ struct LockedPlaceholder: View {
     }
 }
 
-/// Im Chat-Menü: „Chat sperren“ bzw. „Chat entsperren“ und „Chat exportieren“.
+/// Im Chat-Menü: „Chat sperren“ bzw. „Chat entsperren“, „Chat exportieren“ und „Chat leeren“ (Chats/ChatManage.swift).
 struct AccountChatMenuItems: View {
     let chat: String
     @State private var account = AccountModel.shared
@@ -93,13 +97,16 @@ struct AccountChatMenuItems: View {
         Button { account.exporting = chat } label: {
             Label("Chat exportieren", systemImage: "square.and.arrow.up")
         }
+        ClearChatButton(chat: chat)
     }
 }
 
 extension View {
-    /// Im Chat: gesperrt bis entsperrt (gilt dann für alle gesperrten Chats bis zum Verlassen der App), „Chat exportieren“.
+    /// Im Chat: gesperrt bis entsperrt (gilt dann für alle gesperrten Chats bis zum Verlassen der App), „Chat exportieren“,
+    /// „Chat leeren?“.
     func accountChat(_ chat: String) -> some View {
         modifier(ChatLockGate(chat: chat))
+            .clearChatConfirmation(chat)
             .sheet(isPresented: Binding(get: { AccountModel.shared.exporting == chat }, set: { if !$0 { AccountModel.shared.exporting = nil } })) {
                 ChatExportSheet(chat: chat)
             }

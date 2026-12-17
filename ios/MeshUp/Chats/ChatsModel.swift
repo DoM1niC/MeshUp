@@ -16,6 +16,9 @@ final class ChatsModel {
     private(set) var threads = [String: ThreadSummary]()
     private(set) var flags = [String: Store.ChatFlags]()
     private(set) var lists = [ChatList]()
+    /// Chats mit ungelesener Erwähnung („@“ in der Zeile) und Reihenfolge bzw. Ausgeblendetes der Filter-Chips.
+    private(set) var mentions = Set<String>()
+    private(set) var filters = ChatFilterSettings()
     /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
     var openThread: String?
     /// Laufende Live-Standorte aus allen Chats (Live-Karte, Chats/LiveMap.swift).
@@ -37,6 +40,8 @@ final class ChatsModel {
         }
         flags = await m.chatFlags()
         lists = await m.chatLists()
+        mentions = await m.chatsWithUnreadMention()
+        filters = await m.chatFilterSettings()
         let pins = await m.liveLocations()
         if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }

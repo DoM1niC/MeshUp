@@ -1,7 +1,8 @@
 import MeshUpCore
 import SwiftUI
 
-/// Filter der Chatliste (ChatsTab der App): Alle, Ungelesen, Favoriten, Gruppen, eigene Listen. Die Wahl bleibt gemerkt.
+/// Filter der Chatliste (ChatsTab der App): Alle, Ungelesen, Favoriten, Gruppen, je Netz ein Chip, eigene Listen. Die Wahl bleibt
+/// gemerkt; ein ausgeblendeter gewählter Chip gilt als „Alle“ (ChatFilterOrder.effective).
 @MainActor
 @Observable
 final class ChatListFilter {
@@ -9,7 +10,29 @@ final class ChatListFilter {
 
     enum Choice: Hashable {
         case all, unread, favorites, groups
+        case network(String)
         case list(String)
+
+        /// Schlüssel in der Reihenfolge der Chips (ChatFilterOrder); nil für „Alle“.
+        var key: String? {
+            switch self {
+            case .all: return nil
+            case .unread: return ChatFilterOrder.unread
+            case .favorites: return ChatFilterOrder.favorites
+            case .groups: return ChatFilterOrder.groups
+            case .network(let n): return ChatFilterOrder.netKey(n)
+            case .list(let id): return id
+            }
+        }
+
+        init(key: String) {
+            switch key {
+            case ChatFilterOrder.unread: self = .unread
+            case ChatFilterOrder.favorites: self = .favorites
+            case ChatFilterOrder.groups: self = .groups
+            default: self = ChatFilterOrder.networkOf(key).map { .network($0) } ?? .list(key)
+            }
+        }
     }
 
     var choice: Choice {
@@ -17,6 +40,7 @@ final class ChatListFilter {
     }
     var editing: ChatList?
     var creating = false
+    var ordering = false
 
     private init() {
         let raw = UserDefaults.standard.string(forKey: "chats.filter") ?? ""
@@ -24,7 +48,14 @@ final class ChatListFilter {
         case "unread": choice = .unread
         case "favorites": choice = .favorites
         case "groups": choice = .groups
-        default: choice = raw.hasPrefix("list:") ? .list(String(raw.dropFirst(5))) : .all
+        default:
+            if raw.hasPrefix("list:") {
+                choice = .list(String(raw.dropFirst(5)))
+            } else if raw.hasPrefix("net:") {
+                choice = .network(String(raw.dropFirst(4)))
+            } else {
+                choice = .all
+            }
         }
     }
 
@@ -34,18 +65,27 @@ final class ChatListFilter {
         case .unread: return "unread"
         case .favorites: return "favorites"
         case .groups: return "groups"
+        case .network(let n): return "net:" + n
         case .list(let id): return "list:" + id
         }
+    }
+
+    /// Gewählter Chip, wie er gilt: ausgeblendet „Alle“.
+    var effective: Choice {
+        guard let key = choice.key else { return .all }
+        return ChatFilterOrder.effective(key, hidden: ChatsModel.shared.filters.hidden) == nil ? .all : choice
     }
 
     /// Chats nach dem gewählten Filter (die Liste wählt danach Archiv und Sperre wie bisher).
     func apply(_ chats: [ChatSummary]) -> [ChatSummary] {
         let model = ChatsModel.shared
-        switch choice {
+        switch effective {
         case .all: return chats
         case .unread: return chats.filter { $0.unread > 0 || model.hasUnreadMark($0.id) }
         case .favorites: return chats.filter { model.isFavorite($0.id) }
-        case .groups: return chats.filter { $0.group != nil }
+        // Gruppen auch aus einem Netz (dort ohne Gegenüber).
+        case .groups: return chats.filter { $0.group != nil || NetworksModel.shared.chats[$0.id].map { !$0.isDirect } == true }
+        case .network(let n): return chats.filter { NetworksModel.shared.chats[$0.id]?.network == n }
         case .list(let id):
             guard let list = model.lists.first(where: { $0.id == id }) else { return chats }
             let set = Set(list.chats)
@@ -56,6 +96,30 @@ final class ChatListFilter {
     /// Gelöschte Liste: zurück auf „Alle“.
     func validate() {
         if case .list(let id) = choice, !ChatsModel.shared.lists.contains(where: { $0.id == id }) { choice = .all }
+    }
+
+    /// Netze mit Chats, in der Reihenfolge der Chatliste (je eines ein Chip).
+    static func networks(_ chats: [ChatSummary]) -> [String] {
+        var seen = Set<String>()
+        return chats.compactMap { c in
+            guard c.id.isNetChat, let n = NetworksModel.shared.chats[c.id]?.network, !n.isEmpty, seen.insert(n).inserted else { return nil }
+            return n
+        }
+    }
+
+    /// Name eines Chips (eingebaut, Netz oder Liste).
+    static func title(_ key: String) -> String {
+        switch key {
+        case ChatFilterOrder.unread: return String(localized: "Ungelesen")
+        case ChatFilterOrder.favorites: return String(localized: "Favoriten")
+        case ChatFilterOrder.groups: return String(localized: "Gruppen")
+        default:
+            if let n = ChatFilterOrder.networkOf(key) {
+                let nets = NetworksModel.shared
+                return NetText.networkName(n, bridge: nets.chats.values.first { $0.network == n }.flatMap { nets.bridge($0.bridge) })
+            }
+            return ChatsModel.shared.lists.first { $0.id == key }?.name ?? ""
+        }
     }
 }
 
@@ -70,7 +134,9 @@ enum ChatListColors {
 
 // ---------------------------------------------------------------- Chips
 
-/// Chips über der Chatliste mit Zahlen; „+“ legt eine neue Liste an, langes Drücken auf eine Liste bearbeitet bzw. löscht sie.
+/// Chips über der Chatliste wie bei WhatsApp (ChatsTab der App): „Alle“ vorn, dann eingebaute, Netze und eigene Listen in ihrer
+/// gemeinsamen Reihenfolge (ChatFilterOrder), ausgeblendete nicht; „+“ legt eine neue Liste an. Langes Drücken: „Listen ordnen“,
+/// bei eingebauten und Netzen „Ausblenden“, bei Listen bearbeiten bzw. löschen.
 struct ChatFilterChips: View {
     @Environment(AppModel.self) private var model
     @State private var filter = ChatListFilter.shared
@@ -78,20 +144,33 @@ struct ChatFilterChips: View {
     @State private var deleting: ChatList?
 
     var body: some View {
-        let visible = model.chats.filter { !$0.settings.archived }
+        let visible = model.chats.filter { !$0.settings.archived && !AccountModel.shared.isLocked($0.id) }
+        let networks = ChatListFilter.networks(model.chats)
+        let order = ChatFilterOrder.order(chats.lists.map { ($0.id, Int64($0.position)) }, stored: chats.filters.positions, networks: networks)
+        let shown = ChatFilterOrder.visible(order, hidden: chats.filters.hidden)
+        let unread = visible.filter { $0.unread > 0 || chats.hasUnreadMark($0.id) }
         ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip("Alle", count: 0, .all)
-                chip("Ungelesen", count: visible.filter { $0.unread > 0 || chats.hasUnreadMark($0.id) }.count, .unread)
-                chip("Favoriten", count: 0, .favorites)
-                if visible.contains(where: { $0.group != nil }) { chip("Gruppen", count: 0, .groups) }
-                ForEach(chats.lists) { l in
-                    chip(LocalizedStringKey(l.emoji.isEmpty ? l.name : "\(l.emoji) \(l.name)"), count: 0, .list(l.id), tint: ChatListColors.color(l.color))
-                        .contextMenu {
-                            Button { filter.editing = l } label: { Label("Liste bearbeiten", systemImage: "pencil") }
-                            Button(role: .destructive) { deleting = l } label: { Label("Liste löschen", systemImage: "trash") }
-                        }
+                ForEach(shown, id: \.self) { key in
+                    if let l = chats.lists.first(where: { $0.id == key }) {
+                        chip(LocalizedStringKey(l.emoji.isEmpty ? l.name : "\(l.emoji) \(l.name)"), count: 0, .list(l.id), tint: ChatListColors.color(l.color))
+                            .contextMenu {
+                                Button { filter.editing = l } label: { Label("Liste bearbeiten", systemImage: "pencil") }
+                                Button(role: .destructive) { deleting = l } label: { Label("Liste löschen", systemImage: "trash") }
+                                orderButton
+                            }
+                    } else if ChatFilterOrder.isFixed(key) {
+                        let choice = ChatListFilter.Choice(key: key)
+                        let network = ChatFilterOrder.networkOf(key)
+                        let count = network.map { n in unread.filter { NetworksModel.shared.chats[$0.id]?.network == n }.count } ?? (choice == .unread ? unread.count : 0)
+                        chip(LocalizedStringKey(ChatListFilter.title(key)), count: count, choice, icon: network == nil ? nil : "point.3.connected.trianglepath.dotted")
+                            .contextMenu {
+                                orderButton
+                                Button { hide(key) } label: { Label("Ausblenden", systemImage: "eye.slash") }
+                            }
+                    }
                 }
                 Button { filter.creating = true } label: {
                     Image(systemName: "plus").font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 7)
@@ -105,7 +184,7 @@ struct ChatFilterChips: View {
             .padding(.vertical, 6)
         }
         // Gewählter Chip bleibt sichtbar (z. B. eine neue Liste ganz rechts).
-        .onAppear { proxy.scrollTo(filter.choice, anchor: .center) }
+        .onAppear { proxy.scrollTo(filter.effective, anchor: .center) }
         .onChange(of: filter.choice) { _, c in withAnimation { proxy.scrollTo(c, anchor: .center) } }
         }
         .listRowInsets(EdgeInsets())
@@ -113,6 +192,7 @@ struct ChatFilterChips: View {
         .onChange(of: chats.lists) { _, _ in filter.validate() }
         .sheet(isPresented: $filter.creating) { ChatListEditor(list: nil) }
         .sheet(item: $filter.editing) { l in ChatListEditor(list: l) }
+        .sheet(isPresented: $filter.ordering) { ChatFilterOrderView(networks: networks) }
         .confirmationDialog("Liste „\(deleting?.name ?? "")“ löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
             Button("Löschen", role: .destructive) {
@@ -123,11 +203,31 @@ struct ChatFilterChips: View {
         }
     }
 
-    private func chip(_ title: LocalizedStringKey, count: Int, _ choice: ChatListFilter.Choice, tint: Color? = nil) -> some View {
-        let on = filter.choice == choice
+    private var orderButton: some View {
+        Button { filter.ordering = true } label: { Label("Listen ordnen", systemImage: "arrow.up.arrow.down") }
+    }
+
+    /// Ausblenden mit „Rückgängig“ (chatlists_hidden_done bzw. chatlists_hidden_net_done).
+    private func hide(_ key: String) {
+        guard let m = model.messenger else { return }
+        let name = ChatListFilter.title(key)
+        Task {
+            await m.setChatFilterHidden(key, true)
+            await chats.changed(nil)
+            let text = ChatFilterOrder.isNetwork(key) ? String(localized: "„\(name)“ ausgeblendet – die Chats bleiben unter „Alle“")
+                : String(localized: "„\(name)“ ausgeblendet")
+            ChatManage.shared.show(text) {
+                await m.setChatFilterHidden(key, false)
+                await chats.changed(nil)
+            }
+        }
+    }
+
+    private func chip(_ title: LocalizedStringKey, count: Int, _ choice: ChatListFilter.Choice, tint: Color? = nil, icon: String? = nil) -> some View {
+        let on = filter.effective == choice
         return Button { filter.choice = on && choice != .all ? .all : choice } label: {
             HStack(spacing: 4) {
-                if on { Image(systemName: "checkmark").font(.caption.bold()) }
+                if on { Image(systemName: "checkmark").font(.caption.bold()) } else if let icon { Image(systemName: icon).font(.caption) }
                 Text(title)
                 if count > 0 { Text("\(count)").font(.caption.bold()) }
             }
@@ -139,6 +239,7 @@ struct ChatFilterChips: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("chats.chip")
         .id(choice)
     }
 }
@@ -150,6 +251,8 @@ struct ChatListEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let list: ChatList?
+    /// Neue Liste aus der Auswahl der Chatliste („Zu Liste hinzufügen“ → „Neue Liste“).
+    var preselected: [String] = []
     @State private var name = ""
     @State private var emoji = ""
     @State private var color = 0
@@ -236,7 +339,10 @@ struct ChatListEditor: View {
                 }
             }
             .onAppear {
-                guard let list else { return }
+                guard let list else {
+                    selected = Set(preselected)
+                    return
+                }
                 name = list.name
                 emoji = list.emoji
                 color = list.color
@@ -251,10 +357,12 @@ struct ChatListEditor: View {
 
     private func save() {
         let chats = ChatsModel.shared
-        let position = list?.position ?? ((chats.lists.map(\.position).max() ?? -1) + 1)
-        let l = ChatList(id: list?.id ?? UUID().uuidString.lowercased(), name: name.trimmingCharacters(in: .whitespaces), emoji: emoji,
-                         color: color, position: position, chats: model.chats.map(\.id).filter(selected.contains))
+        let l0 = ChatList(id: list?.id ?? UUID().uuidString.lowercased(), name: name.trimmingCharacters(in: .whitespaces), emoji: emoji,
+                         color: color, position: list?.position ?? 0, chats: model.chats.map(\.id).filter(selected.contains))
         Task {
+            var l = l0
+            // Neue Liste: hinter allen Chips, auch hinter verschobenen eingebauten und Netzen (ChatFilterOrder.newPosition).
+            if list == nil, let m = model.messenger { l.position = await m.newChatListPosition() }
             await chats.saveList(l)
             await chats.changed(nil)
             if list == nil { ChatListFilter.shared.choice = .list(l.id) }
@@ -315,7 +423,7 @@ struct ChatReadButton: View {
     }
 }
 
-/// Punkt für „als ungelesen markiert“ und Herz für Favoriten in der Zeile.
+/// Punkt für „als ungelesen markiert“, Herz für Favoriten und „@“ für eine ungelesene Erwähnung in der Zeile.
 struct ChatRowMarks: View {
     let chat: ChatSummary
     @State private var chats = ChatsModel.shared
@@ -323,6 +431,16 @@ struct ChatRowMarks: View {
     var body: some View {
         if chats.isFavorite(chat.id) {
             Image(systemName: "heart.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Favorit")
+        }
+        // Ungelesene Erwähnung (persönlich oder „@alle“): rundes „@“ vor der Zahl wie bei WhatsApp.
+        if chats.mentions.contains(chat.id) {
+            Text("@")
+                .font(.caption.bold())
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(.tint))
+                .accessibilityLabel("Du wurdest erwähnt")
+                .accessibilityIdentifier("chats.mention")
         }
         if chat.unread == 0 && chats.hasUnreadMark(chat.id) {
             Circle().fill(.tint).frame(width: 12, height: 12).accessibilityLabel("Als ungelesen markiert")
@@ -377,6 +495,8 @@ extension View {
     func chatRowMenu(_ chat: ChatSummary, open: @escaping () -> Void) -> some View {
         contextMenu {
             Button(action: open) { Label("Chat öffnen", systemImage: "bubble.left") }
+            // Mehrfachauswahl (langes Drücken in der App, Chats/ChatListTools.swift).
+            Button { ChatSelection.shared.start(chat.id) } label: { Label("Auswählen", systemImage: "checkmark.circle") }
             ChatRowMenuItems(chat: chat)
         } preview: {
             ChatPeekView(chat: chat).environment(AppModel.shared)

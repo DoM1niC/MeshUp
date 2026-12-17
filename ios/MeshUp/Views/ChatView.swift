@@ -65,6 +65,7 @@ struct ChatView: View {
         }
         .background(ChatWallpaperView(chat: chat).ignoresSafeArea())
         .chatExtras(chat: chat, title: title, extras: extras)
+        .chatListJump(chat: chat, extras: extras)
         .onChange(of: draft) { _, text in extras.typed(text, chat: chat, group: group != nil) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

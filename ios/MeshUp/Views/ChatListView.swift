@@ -10,21 +10,16 @@ struct ChatListView: View {
     @State private var showArchive = false
     @State private var query = ""
     @State private var hits: [ChatMessage] = []
+    /// Mehrfachauswahl (Chats/ChatListTools.swift).
+    @State private var selection = ChatSelection.shared
 
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $path) {
-            List {
+            List(selection: $selection.ids) {
                 if !query.isEmpty {
-                    // Gesperrte Chats nur, solange entsperrt (Account/ChatLockViews.swift).
-                    ForEach(hits.filter { !AccountModel.shared.isLocked($0.chat) || AccountModel.shared.chatsUnlocked }) { m in
-                        NavigationLink(value: m.chat) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(model.name(of: m.chat)).font(.headline)
-                                Text(m.text).lineLimit(2).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    // Chats nach Namen, darunter die Nachrichten mit Sprung (Chats/ChatListTools.swift).
+                    ChatSearchResults(query: query, hits: hits) { path = [$0] }
                 } else if model.chats.isEmpty {
                     emptyState
                 } else {
@@ -64,7 +59,7 @@ struct ChatListView: View {
                 }
             }
             .listStyle(.plain)
-            .searchable(text: $query, prompt: "Nachrichten suchen")
+            .searchable(text: $query, prompt: "Suchen …")
             .onChange(of: query) { _, q in
                 Task {
                     hits = await model.search(q)
@@ -77,7 +72,9 @@ struct ChatListView: View {
                 if BroadcastRules.isListId(key) { BroadcastChatView(list: key) } else { ChatView(chat: key) }
             }
             .lockedChatsDestination()
+            .chatListSelection()
             .toolbar {
+                if !selection.active {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
@@ -98,6 +95,7 @@ struct ChatListView: View {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     ConnectionBadge(status: model.status)
+                }
                 }
             }
             .sheet(isPresented: $showAdd) {
