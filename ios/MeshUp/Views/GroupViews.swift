@@ -42,6 +42,8 @@ struct NewGroupView: View {
     @Environment(AppModel.self) private var model
     let done: (String?) -> Void
     let join: (GroupInvite) -> Void
+    /// Schon gewählte Mitglieder („Gruppe mit … erstellen“ in der Kontaktinfo).
+    var preselected: [String] = []
     @State private var name = ""
     @State private var description = ""
     @State private var announce = false
@@ -105,6 +107,7 @@ struct NewGroupView: View {
                 }
             }
             .navigationTitle("Neue Gruppe")
+            .onAppear { if selected.isEmpty { selected = Set(preselected) } }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { done(nil) } }

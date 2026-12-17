@@ -129,6 +129,25 @@ extension Messenger {
         store.commonGroupIds(with: key).compactMap { store.group($0) }
     }
 
+    /// Aktive Gruppen, in denen man selbst (Hauptidentität, nicht anonym) Admin ist, nach Namen („Zu Gruppen hinzufügen“,
+    /// ConversationDao.observeAdminGroups der App).
+    public func adminGroups() -> [GroupInfo] {
+        store.groups()
+            .filter { $0.active && !$0.anonymous && isGroupAdmin($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// [key] in die Gruppe [groupId] aufnehmen – in die Ankündigungsgruppe einer Community, deren Admin man ist, geht statt dessen
+    /// eine Einladung in die Community (CommunityInvites.addOrInvite der App). Liefert die Community, wenn eingeladen wurde.
+    public func addOrInvite(_ groupId: String, keys: [String]) async -> String? {
+        if let community = communityOfAnnouncement(groupId), isCommunityAdmin(community),
+           await inviteToCommunity(community, keys: keys) >= 0 {
+            return community
+        }
+        await addGroupMembers(groupId, keys: keys)
+        return nil
+    }
+
     // ---------------------------------------------------------------- Chatliste
 
     /// Chats mit ungelesener Erwähnung (persönlich oder „@alle“) – für das „@“ in der Chatliste.

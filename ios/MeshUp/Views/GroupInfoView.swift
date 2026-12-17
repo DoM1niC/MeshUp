@@ -93,7 +93,8 @@ struct GroupInfoView: View {
                 } else {
                     Button(role: .destructive) {
                         Task {
-                            await model.deleteGroup(g.id)
+                            // Wie „Chat löschen“ der App: Nachrichten, Medien, Einstellungen – auch auf den eigenen Geräten.
+                            await ChatManage.shared.delete([g.id])
                             dismiss()
                             closed()
                         }

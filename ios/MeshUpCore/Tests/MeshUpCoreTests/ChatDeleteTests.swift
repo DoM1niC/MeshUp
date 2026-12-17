@@ -156,6 +156,14 @@ final class ChatDeleteTests: XCTestCase {
         let common = await main.core.commonGroups(with: anna.key)
         XCTAssertEqual(common.map(\.id), [group])
         XCTAssertFalse(common.map(\.id).contains(other))
+
+        // „Zu Gruppen hinzufügen“: eigene Admin-Gruppen nach Namen; danach ist Anna auch in der zweiten.
+        let admin = await main.core.adminGroups()
+        XCTAssertEqual(admin.map(\.name), ["Ohne Anna", "Wandern"])
+        let invited = await main.core.addOrInvite(other, keys: [anna.key])
+        XCTAssertNil(invited, "keine Community: direkt hinzugefügt")
+        let both = await main.core.commonGroups(with: anna.key)
+        XCTAssertEqual(Set(both.map(\.id)), [group, other])
     }
 
     // ---------------------------------------------------------------- Abgleich mit dem Tablet
