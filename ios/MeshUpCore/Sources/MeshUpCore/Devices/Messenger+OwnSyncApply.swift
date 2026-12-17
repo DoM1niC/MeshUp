@@ -9,11 +9,12 @@ extension Messenger {
     static let ownMaxReadIds = 500
     static let ownMaxReceipts = 100
 
-    /// Uhren und Ereignisse dieses Geräts (OwnEvents): ohne weitere eigene Handys bzw. Tablets entsteht nichts.
+    /// Uhren und Ereignisse dieses Geräts (OwnEvents): ohne weitere eigene Handys bzw. Tablets (oder eines, das gerade gekoppelt
+    /// wird, Devices/Pairing/Messenger+PairPreseal.swift) entsteht nichts.
     var ownEvents: OwnEvents {
-        let store = self.store, account = myKey, device = myDevice
+        let store = self.store, account = myKey, device = myDevice, pairings = self.pairings, primary = isPrimary
         return OwnEvents(clocks: StoreOwnClocks(store)) {
-            store.listedDevices(account).contains { $0.key != device && !$0.desktop }
+            store.listedDevices(account).contains { $0.key != device && !$0.desktop } || (primary && pairings.pairingDevice != nil)
         }
     }
 

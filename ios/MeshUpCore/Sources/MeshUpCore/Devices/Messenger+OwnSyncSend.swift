@@ -47,7 +47,7 @@ extension Messenger {
 
     /// „Für mich gelöscht“ (Messenger.deleteForMe): gemerkt (der Lückenfüller bringt es sonst zurück) und abgeglichen.
     func syncDeleteForMe(_ ids: [String], chat: String) {
-        guard !ids.isEmpty, !otherOwnDevices().isEmpty else { return }
+        guard !ids.isEmpty, hasSyncDevices else { return }
         let now = Store.now()
         for id in ids { store.addOwnPending(id, kind: OwnPending.deleted, at: now) }
         sendOwnPayload(.device(.deleteMe(ids: Array(ids.prefix(Messenger.ownMaxIds)))), chat: chat)
@@ -111,7 +111,7 @@ extension Messenger {
 
     /// Eigene Nachricht ist bei [recipient] angekommen (DONE): gesammelt an die anderen eigenen Geräte (OwnReceiptBatch).
     func noteOwnDelivered(_ messageId: String, recipient: String) {
-        guard recipient.isMeshKey, !otherOwnDevices().isEmpty else { return }
+        guard recipient.isMeshKey, hasSyncDevices else { return }
         guard devices.receipts.add(messageId, recipient: recipient) else { return }
         Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -148,13 +148,15 @@ extension Messenger {
         if let listVersion, listVersion >= ownListVersion { return }
         guard store.contact(sender)?.blocked != true else { return }
         let targets = otherOwnDevices()
-        guard !targets.isEmpty, let inner = try? content.encode() else { return }
+        // Auch an ein Gerät, das gerade gekoppelt wird – dort ohne Benachrichtigung (Devices/Pairing/Messenger+PairPreseal.swift).
+        guard !targets.isEmpty || pairingSyncDevice() != nil, let inner = try? content.encode() else { return }
         let ttl = min(max(expiresAt - Store.now(), 3600_000), Envelope.ttlMs)
         guard let bytes = try? Payload.device(.bridged(from: sender, device: device, inner: inner, features: peerFeatures(sender))).encode() else { return }
         var ids = [String]()
         for d in targets {
             if let id = try? sealToOwnDevice(bytes, device: d.key, ttlMs: ttl) { ids.append(id) }
         }
+        if let id = bridgeToPairingDevice(from: sender, device: device, inner: inner, ttlMs: ttl) { ids.append(id) }
         if !ids.isEmpty {
             Task { await self.engine.announce(ids); await self.refreshWanted() }
             log.info("Brücke: Inhalt von \(String(sender.prefix(8)), privacy: .public) an \(ids.count) eigene Geräte")

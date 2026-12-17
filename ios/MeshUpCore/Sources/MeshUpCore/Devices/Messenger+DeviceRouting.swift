@@ -106,7 +106,8 @@ extension Messenger {
     /// Reaktion, Stimme, Umfrage beenden, Anpinnen, Nachrichtendauer, Linkvorschau. Gruppeninhalte gehen je Mitglied durch seal –
     /// gespiegelt wird jeder einmal.
     func mirrorChatContent(_ payload: Payload, inner: Data, recipient: String, messageId: String?) {
-        guard recipient != myKey, !isOwnDevice(recipient), !otherOwnDevices().isEmpty else { return }
+        // Auch an ein Gerät, das gerade gekoppelt wird (syncDevices, Devices/Pairing/Messenger+PairPreseal.swift).
+        guard recipient != myKey, !isOwnDevice(recipient), hasSyncDevices else { return }
         let tag: String?
         switch payload {
         case .message(let m): tag = m.id
@@ -127,11 +128,11 @@ extension Messenger {
 
     /// Ein Abgleich an alle anderen eigenen Handys und Tablets (DeviceLists.syncDevices); nichts, wenn es keine gibt.
     func sendOwn(_ own: OwnPayload, ttlMs: Int64 = Envelope.ttlMs) {
-        let targets = otherOwnDevices()
+        let targets = syncDevices()
         guard !targets.isEmpty, let bytes = try? Payload.device(.own(own)).encode() else { return }
         var ids = [String]()
         for d in targets {
-            if let id = try? sealToOwnDevice(bytes, device: d.key, ttlMs: ttlMs) { ids.append(id) }
+            if let id = try? sealToOwnDevice(bytes, device: d, ttlMs: ttlMs) { ids.append(id) }
         }
         if !ids.isEmpty { Task { await self.engine.announce(ids); await self.refreshWanted() } }
     }

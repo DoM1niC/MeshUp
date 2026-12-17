@@ -27,7 +27,7 @@ extension Messenger {
         return clocks
     }
 
-    private var hasOtherOwnDevices: Bool { !otherOwnDevices().isEmpty }
+    private var hasOtherOwnDevices: Bool { hasSyncDevices }
 
     // ---------------------------------------------------------------- Eigene Listen der Chatliste
 
