@@ -96,7 +96,8 @@ extension Messenger {
             guard let (offset, bytes) = PairProtocol.parseData(body) else { return }
             event = .data(peer: key, offset: offset, bytes: bytes)
         }
-        if !moves.route(key, event) { pairings.route(event) }
+        // Nachladen in voller Größe (Devices/Pairing/Messenger+MediaFetch.swift) läuft neben einer Kopplung, getrennt nach Gerät.
+        if !moves.route(key, event), !(await fetchFrame(from: key, event)) { pairings.route(event) }
     }
 
     nonisolated func moveLink(_ peer: String) -> PairLink { MoveLink(engine: engine, peer: peer) }

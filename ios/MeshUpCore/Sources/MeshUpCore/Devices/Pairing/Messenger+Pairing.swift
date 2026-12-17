@@ -1,16 +1,33 @@
 import Foundation
 
 /// Laufende Kopplung (gehört dem Messenger): höchstens ein Ablauf je Kern – am Hauptgerät [PairingPrimary], am neuen Gerät
-/// [PairingSecondary]. Was er nicht erwartet ([PairingSession.expects]), fällt weg.
+/// [PairingSecondary]. Was er nicht erwartet ([PairingSession.expects]), fällt weg. Daneben das Nachladen je eigenem Gerät
+/// ([MediaFetch] bzw. [MediaServe], Devices/Pairing/Messenger+MediaFetch.swift).
 final class PairRuntime: @unchecked Sendable {
     private let lock = NSLock()
     private var session: PairingSession?
+    private var fetches = [String: PairingSession]()
 
     func set(_ s: PairingSession?) { lock.withLock { session = s } }
 
     func route(_ event: PairEvent) {
         lock.withLock { session }?.deliver(event)
     }
+
+    /// Nachladen mit Gerät [peer] eintragen; false = es läuft schon eines.
+    func addFetch(_ peer: String, _ s: PairingSession) -> Bool {
+        lock.withLock {
+            guard fetches[peer] == nil else { return false }
+            fetches[peer] = s
+            return true
+        }
+    }
+
+    func removeFetch(_ peer: String, _ s: PairingSession) {
+        lock.withLock { if fetches[peer] === s { fetches[peer] = nil } }
+    }
+
+    func fetch(_ peer: String) -> PairingSession? { lock.withLock { fetches[peer] } }
 }
 
 extension Messenger {
