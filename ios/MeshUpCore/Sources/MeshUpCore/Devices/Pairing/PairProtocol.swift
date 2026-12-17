@@ -6,8 +6,8 @@ import Foundation
 /// PAIR_DATA (0x25) mit einem Stück einer Datei (`u64 Offset | Bytes`). Ältere Versionen ignorieren beide.
 ///
 /// Gemeinsam für Kopplung und Konto-Umzug ([MoveProtocol]): OFFER (Größe, Schnappschuss, Prüfsummen je Block), ACCEPT (ab hier
-/// senden), Datenstücke im Fenster, ACK (empfangen bis; bei Lücke oder falschem Block ab dort neu) und CANCEL mit Grund. iOS
-/// nutzt davon bisher den Umzug; Kopplung und Übertragung des Hauptgeräts sind nur als Typen da.
+/// senden), Datenstücke im Fenster, ACK (empfangen bis; bei Lücke oder falschem Block ab dort neu) und CANCEL mit Grund – für den
+/// Umzug, die Kopplung ([PairingPrimary], [PairingSecondary]) und das Nachladen in voller Größe (FETCH, [MediaFetch]).
 public enum PairProtocol {
     /// Klartext je PAIR_DATA-Frame – passt in ein Noise-Stück der Verbindung.
     public static let dataChunk = 32 * 1024
@@ -46,7 +46,9 @@ public enum PairProtocol {
         public static let list = 7
         public static let done = 8
         public static let cancel = 9
-        /// Nachladen von Fotos in voller Größe (Phase 5a).
+        /// Nachladen (Phase 5a): Ein eigenes Gerät bittet um Fotos und Sprachnachrichten in voller Größe zu den Nachrichten
+        /// [PairMessage.ids]. Antwort OFFER (dann wie beim Koppeln: ACCEPT, Daten, am Ende DONE vom Anfragenden) oder gleich DONE,
+        /// wenn nichts davon da ist ([MediaFetch], [MediaServe]).
         public static let fetch = 10
         /// Übertragung des Hauptgeräts (Phase 8): 20–26.
         public static let handoverOffer = 20
