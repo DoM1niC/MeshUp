@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Einstellungen → Verknüpfte Geräte: die eigenen Geräte – umbenennen (nur hier), „Abgleich jetzt“ (Lückenfüller mit einem
 /// verbundenen Gerät); am Hauptgerät (signiert die Geräteliste) „Gerät hinzufügen“ (Account/PairAddView.swift) und entfernen
-/// (neue Liste mit Widerruf), an einem Zweitgerät das Hauptgerät und „Abmelden“. Dazu, was die iOS-App mit Kontakten mit mehreren
-/// Geräten tut.
+/// (neue Liste mit Widerruf), an einem Zweitgerät das Hauptgerät, „Fotos in voller Größe laden“ und „Abmelden“. Dazu, was die
+/// iOS-App mit Kontakten mit mehreren Geräten tut.
 struct DevicesInfoView: View {
     @Environment(AppModel.self) private var model
     @State private var lists: [String: [ListedDevice]] = [:]
@@ -49,6 +49,8 @@ struct DevicesInfoView: View {
                     Text("Neues iPhone oder iPad: Dort MeshUp installieren, bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen und den angezeigten QR-Code mit „Gerät hinzufügen“ scannen.")
                 }
             } else {
+                // Fotos und Sprachnachrichten in voller Größe vom Hauptgerät laden (Account/FetchMediaSection.swift).
+                FetchMediaSection()
                 Section {
                     Button(role: .destructive) {
                         leaveAsked = true
