@@ -401,10 +401,16 @@ final class AppModel {
 
     /// Senden mit Antwort bzw. Thread; enthält der Text einen Link, holt die App vorher eine Vorschau (wie die Android-App: vom
     /// Absender erzeugt, höchstens ein paar Sekunden).
-    func send(_ text: String, replyTo: String? = nil, thread: String? = nil) async {
+    /// [mentions]: Erwähnungen in Gruppen; [link]: Vorschau aus dem Entwurf (Chats/DraftLinkPreview.swift), sonst wie bisher.
+    func send(_ text: String, replyTo: String? = nil, thread: String? = nil, mentions: [Mention] = [], link: DraftLinkPreview.Choice = .fetch) async {
         guard let m = messenger, let chat = openChat else { return }
-        var draft = OutgoingMessage(text: text, replyTo: replyTo, thread: thread)
-        draft.link = await LinkPreviews.fetch(for: text)
+        var draft = mentions.isEmpty ? OutgoingMessage(text: text, replyTo: replyTo, thread: thread)
+            : OutgoingMessage.typed(text, mentions: mentions, replyTo: replyTo, thread: thread)
+        switch link {
+        case .ready(let p): draft.link = p
+        case .none: break
+        case .fetch: draft.link = await LinkPreviews.fetch(for: text)
+        }
         _ = try? await m.send(draft, to: chat)
     }
 
@@ -430,7 +436,9 @@ final class AppModel {
         try? await messenger?.react(mine == emoji ? "" : emoji, to: message.id, in: message.chat)
     }
 
-    func edit(_ message: ChatMessage, text: String) async { try? await messenger?.edit(message.id, in: message.chat, text: text) }
+    func edit(_ message: ChatMessage, text: String, mentions: [Mention] = []) async {
+        try? await messenger?.edit(message.id, in: message.chat, text: text, mentions: mentions)
+    }
     func deleteForAll(_ message: ChatMessage) async { try? await messenger?.deleteForAll([message.id], in: message.chat) }
     func deleteForMe(_ message: ChatMessage) async { await messenger?.deleteForMe([message.id], in: message.chat) }
     func forward(_ message: ChatMessage, to chats: [String]) async { try? await messenger?.forward(message.id, from: message.chat, to: chats) }

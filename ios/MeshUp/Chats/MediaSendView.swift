@@ -14,6 +14,8 @@ struct MediaSendView: View {
     @State private var cropping: MediaSendItem?
     @State private var marking: MediaSendItem?
     @State private var trimming: MediaSendItem?
+    /// Gruppen: wen man in Bildunterschriften erwähnen kann (Chats/ComposerMentions.swift); leer = gewöhnliches Feld.
+    @State private var people: [String: MentionPerson] = [:]
 
     private var index: Int? { items.firstIndex { $0.id == current } }
 
@@ -49,12 +51,17 @@ struct MediaSendView: View {
                 }
                 if let i = index {
                     HStack(spacing: 8) {
-                        TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
-                            .lineLimit(1...4)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-                            .accessibilityIdentifier("send.caption")
+                        if people.isEmpty {
+                            TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
+                                .lineLimit(1...4)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                                .accessibilityIdentifier("send.caption")
+                        } else {
+                            CaptionMentionField(text: $items[i].caption, mentions: $items[i].captionMentions, people: people)
+                                .id(items[i].id)
+                        }
                         Button {
                             send(items, level)
                             dismiss()
@@ -106,6 +113,7 @@ struct MediaSendView: View {
             }
             .task {
                 if current == nil { current = items.first?.id }
+                if let chat = AppModel.shared.openChat, let m = AppModel.shared.messenger { people = await m.mentionPeople(chat) }
                 // Nacheinander laden; was der Nutzer inzwischen ändert (Bildunterschrift, Entfernen), bleibt.
                 for item in items {
                     let loaded = await item.loaded()
@@ -142,6 +150,8 @@ struct MediaSendItem: Identifiable {
     let source: PhotosPickerItem
     var isVideo: Bool
     var caption = ""
+    /// Erwähnungen in der Bildunterschrift (nur Gruppen).
+    var captionMentions: [Mention] = []
     var original: UIImage?
     var edited: UIImage?
     var markup: Bool?
@@ -253,9 +263,19 @@ extension AttachmentPick {
     static func send(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?) async {
         MediaModel.shared.preparing += 1
         var parts = [AlbumItem]()
+        var mentions = [[Mention]]()
         for item in items {
             do {
-                if let part = try await item.prepare(level: level, caption: item.caption.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(part) }
+                // Bildunterschrift wie Text: außen ohne Leerraum, Erwähnungen rücken mit.
+                let caption = MentionEditing.trimmed(item.caption, item.captionMentions, maxLength: Messenger.maxChatText)
+                if var part = try await item.prepare(level: level, caption: caption.text) {
+                    if case .file(var draft) = part {
+                        draft.mentions = caption.mentions
+                        part = .file(draft)
+                    }
+                    parts.append(part)
+                    mentions.append(caption.mentions)
+                }
             } catch {
                 MediaModel.shared.error = error.localizedDescription
             }
@@ -265,7 +285,7 @@ extension AttachmentPick {
             if MediaModel.shared.error == nil { MediaModel.shared.error = String(localized: "Fotos bzw. Videos ließen sich nicht laden") }
             return
         }
-        await AppModel.shared.sendAlbum(parts, replyTo: replyTo)
+        await AppModel.shared.sendAlbum(parts, replyTo: replyTo, mentions: mentions)
     }
 }
 
