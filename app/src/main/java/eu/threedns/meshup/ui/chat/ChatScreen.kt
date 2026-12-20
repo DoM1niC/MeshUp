@@ -1542,7 +1542,6 @@ fun ChatScreen(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         // Hintergrund randlos: auch unter der Navigationsleiste und im Querformat seitlich unter Leiste und
         // Kamera-Aussparung – nur nicht unter der oberen Leiste. Verlauf und Eingabe bleiben in den sicheren Rändern.
@@ -1957,6 +1956,9 @@ fun ChatScreen(
                                 .fillMaxWidth(),
                         )
                     }
+                    // Hinweise über dem Eingabefeld statt am unteren Rand: Dort lägen sie auf dem Mikrofon-Knopf und fingen die
+                    // nächste Berührung ab – nach „Halte gedrückt …“ ließ sich ein paar Sekunden lang nicht aufnehmen.
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 }
 
                 // Fortschritt beim Vorbereiten über dem Eingabefeld, mit Bewegung ein- und ausgeblendet;
