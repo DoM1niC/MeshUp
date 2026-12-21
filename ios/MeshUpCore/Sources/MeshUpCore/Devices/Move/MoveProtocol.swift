@@ -67,7 +67,8 @@ public enum MoveProtocol {
     public static let busyHere = 51
     /// Hier läuft gerade ein Backup.
     public static let backupRunning = 52
-    /// Das neue Handy ist ein Android-Handy: Es kann ein iPhone-Konto nicht übernehmen (nur umgekehrt).
+    /// Frühere Versionen: Das neue Handy ist ein Android-Handy und kann ein iPhone-Konto nicht übernehmen. Seit es die Umzugsdatei
+    /// der App bekommt ([RoomArchive.writeMove]), lehnt das iPhone deswegen nicht mehr ab; der Wert bleibt reserviert.
     public static let androidTarget = 53
 
     static func wireReason(_ reason: Int) -> Int { reason >= localReasons ? PairProtocol.Reason.failed : reason }

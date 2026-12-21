@@ -496,8 +496,9 @@ public final class MoveOutgoing: @unchecked Sendable {
         return await confirmQuestion.ask()
     }
 
-    /// Kontodatei bauen, verschlüsselt an den Geräteschlüssel des neuen Handys, und ihre Prüfsummen berechnen.
-    private func prepare(_ t: Target, _ options: MoveOptions, progress: @escaping @Sendable (Double) -> Void) async throws -> PairArchive {
+    /// Kontodatei bauen, verschlüsselt an den Geräteschlüssel des neuen Handys, und ihre Prüfsummen berechnen. [android]: die
+    /// Umzugsdatei der App ([RoomArchive.writeMove]) statt der iOS-Datei.
+    private func prepare(_ t: Target, _ options: MoveOptions, android: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> PairArchive {
         let dir = await messenger.moveDirectory
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -510,10 +511,17 @@ public final class MoveOutgoing: @unchecked Sendable {
             throw PairFailure(PairProtocol.Reason.failed)
         }
         do {
-            _ = try await AccountBackup.write(messenger: messenger, secrets: secrets, recipient: BackupFormat.recipientForKey(t.device),
-                                              includeMedia: options.media, includeVideos: options.videos,
-                                              sink: { try handle.write(contentsOf: $0) },
-                                              progress: { progress($0 * MoveOutgoing.exportShare) })
+            if android {
+                _ = try await RoomArchive.writeMove(messenger: messenger, secrets: secrets, recipient: BackupFormat.recipientForKey(t.device),
+                                                    media: options.media, videos: options.videos, appVersion: appVersion,
+                                                    sink: { try handle.write(contentsOf: $0) },
+                                                    progress: { progress($0 * MoveOutgoing.exportShare) })
+            } else {
+                _ = try await AccountBackup.write(messenger: messenger, secrets: secrets, recipient: BackupFormat.recipientForKey(t.device),
+                                                  includeMedia: options.media, includeVideos: options.videos,
+                                                  sink: { try handle.write(contentsOf: $0) },
+                                                  progress: { progress($0 * MoveOutgoing.exportShare) })
+            }
             try handle.close()
             try? fm.removeItem(at: out)
             try fm.moveItem(at: tmp, to: out)
@@ -542,16 +550,17 @@ public final class MoveOutgoing: @unchecked Sendable {
         reason == PairProtocol.Reason.disconnected || reason == PairProtocol.Reason.timeout || reason == PairProtocol.Reason.relayOnly
     }
 
-    /// Kann ein Gerät mit App-Version [app] (INFO.app) ein iPhone-Konto übernehmen? Nur ein iPhone: Android liest nur seine
-    /// eigene Datenbank (AccountBackup.stageImport der App braucht databases/meshup.db).
-    static func refuseTarget(app: String) -> Int? {
-        app.hasPrefix("ios-") ? nil : MoveProtocol.androidTarget
-    }
+    /// Bekommt das neue Handy mit App-Version [app] (INFO.app) die Umzugsdatei der App (Room-Datenbank, die stageImport der App
+    /// liest) statt der iOS-Datei? Alles, was sich nicht als iOS meldet. Abgelehnt wird deswegen nicht mehr
+    /// ([MoveProtocol.androidTarget] bleibt für frühere Versionen reserviert).
+    static func androidTarget(app: String) -> Bool { !app.hasPrefix("ios-") }
 
     /// Rückfragen und Arbeit des alten Handys für [MoveSender].
     private final class SenderHooks: MoveSenderHooks, @unchecked Sendable {
         private weak var owner: MoveOutgoing?
         private let target: Target
+        private let lock = NSLock()
+        private var app = ""
 
         init(owner: MoveOutgoing, target: Target) {
             self.owner = owner
@@ -576,13 +585,18 @@ public final class MoveOutgoing: @unchecked Sendable {
 
         func prepare(options: MoveOptions, progress: @escaping @Sendable (Double) -> Void) async throws -> PairArchive {
             guard let owner else { throw PairFailure(PairProtocol.Reason.cancelled) }
-            return try await owner.prepare(target, options, progress: progress)
+            let android = MoveOutgoing.androidTarget(app: lock.withLock { app })
+            return try await owner.prepare(target, options, android: android, progress: progress)
         }
 
         func commit() async -> Bool { await owner?.commit() ?? false }
 
         func progress(sent: Int64, total: Int64) {}
 
-        func refuse(app: String, kind: Int) -> Int? { MoveOutgoing.refuseTarget(app: app) }
+        /// Nach INFO, vor dem Bauen der Datei: merkt sich die App des neuen Handys (iOS- oder Android-Datei).
+        func refuse(app: String, kind: Int) -> Int? {
+            lock.withLock { self.app = app }
+            return nil
+        }
     }
 }

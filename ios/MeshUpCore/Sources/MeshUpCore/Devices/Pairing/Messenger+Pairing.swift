@@ -156,7 +156,8 @@ extension PairingStore {
 /// Übertragen ab, verbindet es bis zu [reconnectTime] lang neu und setzt fort, ohne erneute Rückfrage; die Datei bleibt bis zu 48 h
 /// für einen späteren Versuch mit demselben Gerät liegen.
 ///
-/// Nur iOS → iOS: Ein Android-Gerät liest die iOS-Datenbank nicht – nach INFO lehnt dieses Gerät ab ([otherPlatform]).
+/// Das neue Gerät nennt in INFO seine App: Ein iPhone/iPad bekommt die iOS-Datenbank ([PairingArchive]), ein Android-Gerät
+/// die Kopplungsdatei der App mit ihrer Room-Datenbank ([RoomArchive.writePair]).
 public final class PairOutgoing: @unchecked Sendable {
     /// Stand; [step] fehlt, solange verbunden wird. [reason] = Fehler, bevor der Ablauf begann; [reconnecting] = Verbindung weg,
     /// es wird neu verbunden.
@@ -173,7 +174,8 @@ public final class PairOutgoing: @unchecked Sendable {
 
     /// Eigener Grund: das neue Gerät war über keinen Weg erreichbar (UNREACHABLE der App).
     public static let unreachable = 50
-    /// Eigener Grund: das neue Gerät ist kein iPhone/iPad – es könnte die Kopplungsdatei nicht lesen.
+    /// Eigener Grund (frühere Versionen): das neue Gerät ist kein iPhone/iPad. Seit es Android-Kopplungsdateien gibt, lehnt
+    /// dieses Gerät deswegen nicht mehr ab; der Wert bleibt reserviert.
     public static let otherPlatform = 51
 
     static let connectTimeout: TimeInterval = 60
@@ -385,6 +387,7 @@ public final class PairOutgoing: @unchecked Sendable {
         private let code: PairCode
         private let lock = NSLock()
         private var _answered: PairContent?
+        private var _app = ""
 
         init(owner: PairOutgoing, code: PairCode) {
             self.owner = owner
@@ -394,10 +397,13 @@ public final class PairOutgoing: @unchecked Sendable {
         /// In diesem Lauf schon beantwortet (gilt nach einem Neuverbinden weiter).
         var answered: PairContent? { lock.withLock { _answered } }
 
+        /// Bekommt das neue Gerät die Kopplungsdatei der App (Room) statt der iOS-Datenbank? Alles, was sich nicht als iOS
+        /// meldet (INFO.app „ios-…“), ist die App.
+        var android: Bool { lock.withLock { !_app.hasPrefix("ios-") } }
+
         func precheck(kind: Int, proof: Data, app: String) async -> Int? {
             guard let owner else { return PairProtocol.Reason.cancelled }
-            // Die Kopplungsdatei ist eine iOS-Datenbank: Android (und ältere Versionen ohne Kennung) können sie nicht lesen.
-            guard app.hasPrefix("ios-") else { return PairOutgoing.otherPlatform }
+            lock.withLock { _app = app }
             return await owner.messenger.pairRefusal(key: code.deviceKey, kind: kind, proof: proof)
         }
 
@@ -426,8 +432,11 @@ public final class PairOutgoing: @unchecked Sendable {
             // Was danach hier geschieht, bekommt das neue Gerät nachgeliefert (Phase 5b): ab jetzt vorab versiegelt, noch vor dem
             // Schnappschuss – lieber etwas doppelt als eine Lücke.
             await m.beginPairingDevice(code.deviceKey)
-            let size = try await PairingArchive.write(messenger: m, device: code.device, target: owner.store.outFile, names: names,
-                                                      content: content, snapshotAt: createdAt, appVersion: owner.appVersion)
+            let size = android
+                ? try await RoomArchive.writePair(messenger: m, device: code.device, target: owner.store.outFile, names: names, content: content,
+                                                  snapshotAt: createdAt, appVersion: owner.appVersion)
+                : try await PairingArchive.write(messenger: m, device: code.device, target: owner.store.outFile, names: names,
+                                                 content: content, snapshotAt: createdAt, appVersion: owner.appVersion)
             let meta = PairingStore.Outgoing(device: code.deviceKey, account: m.myKey, snapshot: Crypto.randomBytes(PairProtocol.snapshotSize).hex,
                                              createdAt: createdAt, content: content.wire, size: size, savedAt: Store.now())
             try owner.store.saveOutgoing(meta)

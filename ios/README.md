@@ -47,9 +47,9 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Simulator (Einstellungsseiten) |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
-| Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone und Android → iPhone | fertig (ohne eigenen Hotspot; iPhone → Android lehnt das iPhone ab, siehe [Grenzen](#grenzen-von-ios)) | Vektoren in beide Richtungen (`IosMoveVectorsTest`), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone, iPhone → Android abgelehnt), UI-Test `MoveUITests` ohne Gegenstelle |
+| Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone, Android → iPhone (über den Weg der Kopplungsdatei: Chats, Gruppen, Listen, Anrufe, Feed, Entwürfe, Sterne, Geplantes, fertige P2P-Dateien) und iPhone → Android (Umzugsdatei der App mit Room-Datenbank 59 und DataStore) | fertig (ohne eigenen Hotspot); iPhone ↔ Android nicht mit einem echten Android-Handy geprüft | Vektoren in beide Richtungen (`IosMoveVectorsTest`, `IosRoomVectorsTest`: Umzugsdatei des iPhones auf der JVM mit dem Code der App geöffnet), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone; `RoomFlowTests`: iPhone → nachgebildetes Android-Handy), UI-Test `MoveUITests` ohne Gegenstelle |
 | Kontakte finden (Argon2id, Verzeichnis der Nodes, Adressbuch) | fertig | Vektoren, Ende-zu-Ende gegen den Node |
-| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss und nach einem Neustart der App, neue Liste, Vorab-Versiegeln an das koppelnde Gerät ab dem Schnappschuss); „Fotos in voller Größe laden“ am Zweitgerät (`FETCH` an das Hauptgerät, jedes eigene Gerät liefert über WLAN/Bluetooth, Fehlendes 3 Tage „nicht verfügbar“); Android-Hauptgerät → iPhone/iPad (Kopplungsdatei der App, Room, geprüft und übernommen); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte mit „Wartet auf dein Hauptgerät“, Brücke, eigener Abgleich und Lückenfüller, Feed mit Geräteschlüssel signiert, Backup ohne Kontoschlüssel, Sammel-Ablage, Abmelden mit Zustellquittung, entfernt → Daten löschen, Gruppen und Communitys gründen und verwalten samt Moderation – signiert mit dem Geräteschlüssel samt Liste, Beitrittsanfragen nach der Regel der App); Anrufe auf allen Geräten (`FEATURE_DEVICE_CALLS`); Pseudonyme anonymer Gruppen auf allen eigenen Geräten (`FEATURE_DEVICE_GROUPS`: Übergabe nur in der Nähe, Frame `PSEUDONYM`, danach Weiterreichen über `pseudo`); Hauptgerät übertragen („Zum Hauptgerät machen“ in beide Richtungen, nur über WLAN/Bluetooth, Face ID/Code, Abbrüche klären sich beim nächsten Verbinden), Hauptgerät übernehmen aus einem Backup des Hauptgeräts bzw. ohne Bestätigung, ersetztes Hauptgerät (erkennt die neuere Liste, auch über die zweite Verbindung, verbindet sich nicht mehr, „Daten löschen“), „Mit anderem Konto verknüpfen“ | teilweise – ein iPhone-Hauptgerät koppelt kein Android-Gerät; Nachladen von einem Android-Hauptgerät nur über Vektoren geprüft; Übertragen des Hauptgeräts nur zwischen iOS-Geräten, Android als Kontakt nur über Vektoren geprüft | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung, Room-Kopplungsdatei, `FETCH` und Nachlade-Datei, Feed-Gerätesignaturen, Gruppen-, Moderations- und Community-Signaturen eines Zweitgeräts; `DEVICE_STATE`, `END` anderswo, `pseudo`, `PSEUDONYM`, Listen der Übertragung und Übernahme, HANDOVER-Nachrichten, HandoverExtras aus der App), Regeltests, Kopplungs- und Übertragungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät, auch der Anrufe, der Übergabe eines Pseudonyms und der Gruppen, Moderation und Communitys; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät und vorab Versiegeltem; Nachladen zwischen zwei Kernen; Android-Hauptgerät nachgebildet über das Kopplungsprotokoll; Übertragen hin und zurück, Übernahme aus einem echten Backup, ersetztes Hauptgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt oder übertragen |
+| Mehrere Geräte: eigene signierte Geräteliste (Hauptgerät), Gerätelisten von Kontakten, Umschläge je Gerät (`md`), Zweitgeräte von Kontakten direkt (`mdd`), Gruppenstände von Zweitgeräten; iPhone als Hauptgerät eigener Zweitgeräte: Abgleich in beide Richtungen (`own` mit Uhren), Lückenfüller (`GAP`), Brücke (`bridged`) und Weiterreichen, Geräteseite (Umbenennen, Entfernen, „Abgleich jetzt“); Koppeln iPhone → iPhone/iPad („Gerät hinzufügen“ am Hauptgerät, „Mit bestehendem Konto verknüpfen“ bei der Einrichtung: QR-Code, Kopplungsdatei mit Vorschaubildern oder voller Größe, Fortsetzen nach Abriss und nach einem Neustart der App, neue Liste, Vorab-Versiegeln an das koppelnde Gerät ab dem Schnappschuss); „Fotos in voller Größe laden“ am Zweitgerät (`FETCH` an das Hauptgerät, jedes eigene Gerät liefert über WLAN/Bluetooth, Fehlendes 3 Tage „nicht verfügbar“); iPhone-Hauptgerät → Android-Gerät (Kopplungsdatei der App mit Room-Datenbank 59, `Devices/Room/`); Android-Hauptgerät → iPhone/iPad (Kopplungsdatei der App, Room, geprüft und übernommen); iPhone/iPad als Zweitgerät (eigener Geräteschlüssel neben dem Konto, `mdd` mit Liste und Push, über das Hauptgerät an ältere Kontakte mit „Wartet auf dein Hauptgerät“, Brücke, eigener Abgleich und Lückenfüller, Feed mit Geräteschlüssel signiert, Backup ohne Kontoschlüssel, Sammel-Ablage, Abmelden mit Zustellquittung, entfernt → Daten löschen, Gruppen und Communitys gründen und verwalten samt Moderation – signiert mit dem Geräteschlüssel samt Liste, Beitrittsanfragen nach der Regel der App); Anrufe auf allen Geräten (`FEATURE_DEVICE_CALLS`); Pseudonyme anonymer Gruppen auf allen eigenen Geräten (`FEATURE_DEVICE_GROUPS`: Übergabe nur in der Nähe, Frame `PSEUDONYM`, danach Weiterreichen über `pseudo`); Hauptgerät übertragen („Zum Hauptgerät machen“ in beide Richtungen, nur über WLAN/Bluetooth, Face ID/Code, Abbrüche klären sich beim nächsten Verbinden), Hauptgerät übernehmen aus einem Backup des Hauptgeräts bzw. ohne Bestätigung, ersetztes Hauptgerät (erkennt die neuere Liste, auch über die zweite Verbindung, verbindet sich nicht mehr, „Daten löschen“), „Mit anderem Konto verknüpfen“ | fertig – Koppeln, Übertragen und Nachladen zwischen iPhone und Android nur über Vektoren und nachgebildete Gegenstellen geprüft | Vektoren in beide Richtungen (Listen, Signaturen, `md`, `mdd`, `own…`, `bridged`, `GAP`, Gruppen, Kopplung, Room-Kopplungsdatei in beide Richtungen (`IosPairRoomVectorsTest`, `IosRoomVectorsTest`), `FETCH` und Nachlade-Datei, Feed-Gerätesignaturen, Gruppen-, Moderations- und Community-Signaturen eines Zweitgeräts; `DEVICE_STATE`, `END` anderswo, `pseudo`, `PSEUDONYM`, Listen der Übertragung und Übernahme, HANDOVER-Nachrichten, HandoverExtras aus der App), Regeltests, Kopplungs- und Übertragungsprotokoll der App portiert, Kerntests (Tablet als Zweitgerät, auch der Anrufe, der Übergabe eines Pseudonyms und der Gruppen, Moderation und Communitys; ganze Kopplung zweier iOS-Kerne mit Betrieb als Zweitgerät und vorab Versiegeltem; Nachladen zwischen zwei Kernen; Android-Hauptgerät nachgebildet über das Kopplungsprotokoll, ebenso ein Android-Gerät am iPhone-Hauptgerät; Übertragen hin und zurück, Übernahme aus einem echten Backup, ersetztes Hauptgerät), UI-Test der Einstiege; nicht gegen die echte App gekoppelt oder übertragen |
 | NFC: Kontaktkarte vom Android-Handy lesen („Mein Code“) | fertig, nur in diese Richtung (ein iPhone kann kein NFC-Tag sein) | nur gebaut (Simulator ohne NFC) |
 | Desktop-Kopplung | nicht für iOS (siehe [Grenzen](#grenzen-von-ios)) | – |
 | Widgets (Chat, Chats, Kontakte; Start- und Sperrbildschirm), Kurzbefehle und Siri (App Intents), Vorschläge im Teilen-Menü, App-Kurzbefehle am Symbol, Mitteilungen als Unterhaltung (Communication Notifications); ohne blockierte und gesperrte Chats | fertig | Kerntests (Schnappschuss), Oberfläche nur gebaut |
@@ -122,8 +122,15 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Abgleich: Status aus einem Netz (`own-net-story`), Antworten auf Community-Einladungen und Feeds, Live-Standort eines anderen
   Geräts, den Standard-Timer neuer Chats, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker
   und die Reihenfolge der Sticker-Pakete.
-- **Eigene Geräte koppeln** (`Devices/Pairing/`): iPhone → iPhone/iPad und Android-Hauptgerät → iPhone/iPad. Ein
-  iPhone-Hauptgerät schreibt eine iOS-Datenbank als Kopplungsdatei und lehnt ein Android-Gerät nach INFO ab. Die Kopplungsdatei
+- **Eigene Geräte koppeln** (`Devices/Pairing/`, `Devices/Room/`): iPhone → iPhone/iPad, iPhone → Android und
+  Android-Hauptgerät → iPhone/iPad. Einem iOS-Gerät (App-Version mit „ios-“ in INFO) schreibt ein iPhone-Hauptgerät eine
+  iOS-Datenbank als Kopplungsdatei; einem Android-Gerät die Kopplungsdatei der App (`RoomArchive.writePair`, wie
+  `PairingArchive.write`: Manifest mit `mode` „pair“ ohne `platform`, `account/settings.json` als `PendingSettings`, die
+  Room-Datenbank Version 59 aus dem iOS-Speicher, Dateien wie `mediaCopy` – Vorschaubilder bzw. Fotos in voller Größe, Videos
+  nie). Die App prüft die Plattform nicht und übernimmt sie wie ihre eigene. Beim iPhone bleiben dabei: anonyme Gruppen und
+  Pseudonyme, Netz-Chats, Communitys selbst, Status, Notrufe, Live-Standorte, Inhalte von „Einmal ansehen“, Hintergründe,
+  Hinweiszeilen (außer Anrufen; die App schreibt ihre eigenen), Entwürfe, Sterne, Geplantes und von fremden Feed-Beiträgen alle
+  außer den neuesten 100 (wie `CLEANUP` und `feedCleanup` der App). Die Kopplungsdatei
   eines Android-Hauptgeräts (`AndroidPairImport.swift`) prüft iOS wie die App: an den Geräteschlüssel verschlüsselt, dieses
   Konto, `manifest.json` zuerst, Format und Room-Version höchstens 59 (neuere abgelehnt); es nimmt nur bekannte Einträge
   (`db/meshup.db`, `account/settings.json`, `files/…` der Ordner Profilbilder, Banner, Sticker, Emoji, Medien, Karten,
@@ -175,9 +182,12 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Übertragen und die Rückfrage am Zielgerät laufen nur bei offener App (wie das Koppeln: etwas Zeit im Hintergrund); offene
   Stände klären sich beim nächsten Verbinden. Das Mailbox-Geheimnis entsteht beim Rollenwechsel neu (wie beim Koppeln). Ein
   Backup des Hauptgeräts auf einem Zweitgerät *wiederherzustellen* macht es nicht zum Hauptgerät (Schlüsselbund `device`/
-  `account` hat Vorrang) – dafür gibt es „Hauptgerät übernehmen“, das aus dem Backup nur den Kontoschlüssel liest. Weil iOS nur
-  iOS-Geräte koppelt, gibt es Übertragen und Übernehmen nur zwischen iOS-Geräten; dass Android (als Kontakt) die Listen von
-  Übertragung und Übernahme annimmt, ist nur über die Vektoren geprüft, nicht mit echten Geräten. „Mit anderem Konto
+  `account` hat Vorrang) – dafür gibt es „Hauptgerät übernehmen“, das aus dem Backup nur den Kontoschlüssel liest. Übertragen
+  und Übernehmen fragen nicht nach der Plattform: Seit ein iPhone-Hauptgerät auch Android-Geräte koppelt, kann es das
+  Hauptgerät an ein Android-Zweitgerät übertragen und umgekehrt (ein Android-Hauptgerät an ein gekoppeltes iPhone); übernehmen
+  geht aus Backups beider. Geprüft sind die HANDOVER-Nachrichten, Listen, Versionen und HandoverExtras Byte für Byte gegen die
+  App (`HandoverVectorTests`) und der ganze Ablauf zwischen zwei iOS-Kernen – nicht gegen die App selbst und nicht mit echten
+  Geräten. „Mit anderem Konto
   verknüpfen“ löscht wie Abmelden (AccountReset) und öffnet danach „Mit bestehendem Konto verknüpfen“ (mit Erklärung und „Code
   anzeigen“, nicht gleich mit dem Code) – nur im selben Lauf der App (der Vermerk liegt im Speicher, weil das Zurücksetzen auch
   die UserDefaults löscht). Face ID/Code vor dem Übertragen und Löschen gibt es nur, wenn das Gerät gesichert ist.
@@ -197,11 +207,18 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Berechtigung „Hotspot Configuration“ (also ein bezahltes Apple-Team und eine Begründung für die App-Prüfung). Nennt der Code
   einen Hotspot (Android als neues Handy), zeigt die Seite Name und Passwort; man verbindet sich unter Einstellungen → WLAN, die
   Seite wartet bis zu 3 Min. Ein iPhone als neues Handy kann keinen Hotspot öffnen (keine API) – beide müssen ins selbe WLAN,
-  sonst findet Bluetooth sie (langsam). Vom iPhone auf ein Android-Handy geht es nicht: Android übernimmt nur seine eigene
-  Datenbank (`stageImport` braucht `databases/meshup.db`); das iPhone lehnt nach INFO mit Grund ab und verweist auf die
-  Datei aus „Konto übertragen“ (Android übernimmt daraus Konto und Schlüssel, keine Chats). Von Android aufs iPhone kommt,
-  was der Import aus Android-Backups kann (Kontakte, Einzelchats mit Texten, Fotos, Sprachnachrichten, Standorten, Umfragen) –
-  die Rückfrage warnt, dass Gruppen, Anrufliste, Status und große Dateien fehlen. Einen Vordergrunddienst gibt es nicht:
+  sonst findet Bluetooth sie (langsam). Vom iPhone auf ein Android-Handy schreibt das iPhone die Umzugsdatei der App
+  (`RoomArchive.writeMove`, wie `AccountBackup.export`: Manifest, Kontoschlüssel, leere Pseudonyme, DataStore mit Profil und
+  Konto-Einstellungen, Room-Datenbank 59, Dateien samt fertiger P2P-Dateien im Format der App); `stageImport` der App nimmt sie,
+  weil sie die Plattform nicht prüft. Beim iPhone bleiben: anonyme Gruppen und Pseudonyme, Netz-Chats, Communitys selbst,
+  Status, Notrufe, Live-Standorte, Inhalte von „Einmal ansehen“, Hintergründe, Hinweiszeilen (außer Anrufen) und
+  Einstellungen, die es nur auf iOS gibt; Einstellungen nur der App beginnen auf dem Android-Handy mit den Vorgaben, die
+  Push-Adresse meldet es selbst an. Von Android aufs iPhone geht der Umzug über den Weg der Kopplungsdatei
+  (`AndroidMoveImport`: Kontakte, Chats, Gruppen, Broadcast-Listen, Anrufliste, Sticker, Chatlisten, Feed, Gerätelisten, Profil
+  und Konto-Einstellungen aus dem DataStore, dazu Entwürfe, Sterne, geplante Nachrichten und fertige P2P-Dateien); die Rückfrage
+  warnt, dass Status, anonyme Gruppen und Netz-Chats fehlen (dazu bleiben Communitys selbst, Hintergründe, geplante
+  Feed-Beiträge und Einstellungen nur der App). Beide Richtungen sind nur gegen nachgebildete Gegenstellen und den Code der App
+  auf der JVM geprüft, nicht mit einem echten Android-Handy. Einen Vordergrunddienst gibt es nicht:
   Während des Umzugs bleibt der Bildschirm an; im Hintergrund bleiben rund 30 s, danach setzt der Umzug fort, sobald die App
   wieder vorn ist (das alte Handy versucht es 3 Min. lang). Neu starten kann sich eine iOS-App nicht: Das neue Handy lädt den
   Kern mit dem übernommenen Konto neu, das alte löscht Datenordner, Schlüssel und Einstellungen und zeigt die Einrichtung.
@@ -386,7 +403,7 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   Auswahl, nur Mesh-Node, Fortsetzen, Abbrechen, Unterbrechen); Bereinigen und Vorschaubilder der Kopplungsdatei; ein ganzer
   Ablauf zweier iOS-Kerne über einen Speicher-Strom (Code, Rückfragen, Datei, neue Liste, Übernehmen als Zweitgerät, danach:
   Nachricht einer Kontaktin auf beiden Geräten, Brücke für einen älteren Kontakt, Zweitgerät schreibt beiden, Lückenfüller holt
-  Späteres nach, Abmelden); ein iPhone-Hauptgerät lehnt ein Android-Gerät ab. Android-Hauptgerät → iPhone
+  Späteres nach, Abmelden); ein iPhone-Hauptgerät koppelt ein nachgebildetes Android-Gerät (`RoomFlowTests`). Android-Hauptgerät → iPhone
   (`AndroidPairImportTests`): eine Room-Datenbank aus `IosPairRoomVectorsTest.kt` (`Vectors/kotlin-pair-room.json`, vom Schema
   der App erzeugt) samt Kopplungsdatei geprüft (fremder Geräteschlüssel bzw. fremdes Konto abgelehnt, nur erlaubte Einträge) und
   übernommen – die Ablehnung einer zu neuen Room-Version ist nicht eigens getestet; das Kopplungsprotokoll mit einer
@@ -417,6 +434,21 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   „Wartet auf dein Hauptgerät“ bis zur Abholung; Abmelden ohne Quittung meldet „nicht zugestellt“. UI: Einstieg „Mit bestehendem
   Konto verknüpfen“ mit QR-Code und „Gerät hinzufügen“ am Hauptgerät (ohne Gegenstelle). Nur über Vektoren und nachgebildete
   Gegenstellen geprüft – nie mit einer echten App gekoppelt.
+- **Room-Dateien fürs Android-Gerät** (`RoomSchemaTests`, `RoomExportTests`, `RoomArchiveTests`, `RoomFlowTests`;
+  `IosRoomVectorsTest.kt`): Schema aus `59.json` erzeugt und gegen die Datei geprüft (Tabellen, Indizes, Prüfsumme,
+  `user_version`; eine neuere App braucht `Migration(59, …)`); die Kopplungsdatei der App aus `kotlin-pair-room.json` und ein
+  voller iOS-Speicher gehen iOS → Room → iOS ohne Verlust (bis auf benannte Ausnahmen); Kopplungs- und Umzugsdatei haben die
+  Einträge in der Reihenfolge der App, das Manifest, `PendingSettings` und den DataStore wie die App; ohne Kontoschlüssel keine
+  Umzugsdatei. Ganze Abläufe zwischen zwei Kernen: iPhone-Hauptgerät koppelt ein Android-Gerät, iPhone zieht auf ein
+  Android-Handy um (beide nachgebildet: die Gegenstelle ist ein iOS-Kern mit der App-Version der App, der die Datei wie die App
+  liest). `Vectors/ios-room.json` (Kopplungs- und Umzugsdatei des iPhones) öffnet `IosRoomVectorsTest.kt` auf der JVM mit
+  sqlite-jdbc und dem Code der App: Manifest und Einstellungen, jeder Eintrag wie `stage` bzw. `stageImport` ihn nähme, Schema
+  gegen `59.json`, Zeilen mit der Bedeutung der DAOs (Chat- und Nachrichtenarten, Umfragen, Erwähnungen, Sticker, GroupTrust,
+  Geräteliste, Feed-Signatur), `feedCleanup` und `CLEANUP` ändern nichts, `rebaseStatements` erfasst jeden Pfad, nichts fehlt
+  (`markMissing` nachgerechnet), DataStore über `PreferencesFileSerializer`, die P2P-Datei mit `FileTransfers.nonce`
+  entschlüsselt. Nur mit Android-Context und daher nicht geprüft: `checkManifest` selbst (freier Speicher), `stage` und
+  `stageImport`, `prepareDatabase`, `applyPending`, Room öffnen und hochwandern, `applyAccountSettings` – und nichts davon auf
+  einem echten Android-Gerät.
 - **Anrufe und Pseudonyme auf mehreren Geräten:** Anrufe auf allen Geräten (`DeviceCallsTests`, Handy, Tablet und Carl als Kerne
   über Speicher-Verbindungen): erstes Annehmen gewinnt, Ablehnen beendet überall, besetzt, Annehmen bzw. Ablehnen auf einem
   anderen eigenen Gerät, Gruppenanruf mit Einladung an alle Geräte. Pseudonyme auf allen eigenen Geräten
@@ -530,6 +562,17 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   des Ports); eine neuere lehnt es ab wie die App eine zu neue Datei. Der Verlauf geht über den Lückenfüller-Weg
   (`gapApply`) – dieselben Regeln wie ein späterer Abgleich, also ohne Nachrichten blockierter Kontakte. `PendingSettings`
   wird nur gelesen, soweit iOS die Einstellung kennt; der Rest bleibt beim Hauptgerät.
+- Room-Datenbank fürs Android-Gerät (`Devices/Room/`): iOS schreibt Version 59 (`RoomSchema.swift`, erzeugt aus
+  `app/schemas/…/59.json`: Tabellen und Indizes wie Room, `room_master_table` mit der Prüfsumme, `user_version` 59; ohne
+  `android_metadata`, die legt Android beim Öffnen an). Ist die App weiter, wandert sie die Datei beim Öffnen mit ihren
+  Migrationen hoch; eine ältere App lehnt sie mit NEWER_DATABASE ab („App aktualisieren“). Pfade stehen unter
+  `/data/user/0/eu.threedns.meshup/files` (die App schreibt sie auf ihren Ordner um), eigene Bilder als
+  `avatars/me_<Prüfsumme>.jpg`, Bilder fremder Feed-Leute als `feed_<16 Zeichen des Schlüssels>`. Fertige P2P-Dateien
+  versiegelt iOS neu im Format der App (Block i an Stelle i·(Blockgröße+16), dieselbe ID, derselbe Schlüssel); misslingt das,
+  steht die Datei als nicht geladen da. Der DataStore der Umzugsdatei trägt Profil, Konto-Einstellungen und `onboarded`, keine
+  Push-Adresse; `feed-settings` und `feed-draft` schreibt iOS aus seinen Feed-Einstellungen. Ob ein Gerät Android ist, liest
+  iOS an der App-Version in INFO (ohne „ios-“); `otherPlatform` (51) und `androidTarget` (53) bleiben als Gründe reserviert.
+  Keine neue Migration, keine Hello-Bits, keine Info.plist-Schlüssel.
 - Hauptgerät übertragen: Ablage `handover/` neben der Datenbank (`out.json`, `in.json`, `takeover.json` wie der
   HandoverStore der App; statt `replaced.json` und `reissue.json` die vorhandenen Einstellungen `devices.replaced` und
   `devices.takeover`); Schlüsselbund `handover-fresh` (frischer Geräteschlüssel des bisherigen Hauptgeräts bis zum Wechsel) und

@@ -118,7 +118,7 @@ extension Messenger {
     private func gapMediaSize(_ m: ChatMessage, kind: Int) -> Int { gapMedia(m, kind: kind)?.count ?? 0 }
 
     /// Bytes, die mit der Nachricht gehen (GapItem.media): Foto, Ton, Vorschaubild, Karte, Paketdatei.
-    private func gapMedia(_ m: ChatMessage, kind: Int) -> Data? {
+    func gapMedia(_ m: ChatMessage, kind: Int) -> Data? {
         switch kind {
         case GapRules.Kind.image: return m.hasImage ? store.image(chat: m.chat, id: m.id) : nil
         case GapRules.Kind.voice: return m.media?.file == nil ? store.attachment(chat: m.chat, id: m.id, kind: "audio") : nil
@@ -139,7 +139,7 @@ extension Messenger {
         }
     }
 
-    private func gapItem(_ m: ChatMessage, kind: Int, full: Bool, text: Bool) -> GapItem {
+    func gapItem(_ m: ChatMessage, kind: Int, full: Bool, text: Bool) -> GapItem {
         let editedAt = store.editedAt(m.id)
         let withContent = full && !m.deleted
         let media = m.media

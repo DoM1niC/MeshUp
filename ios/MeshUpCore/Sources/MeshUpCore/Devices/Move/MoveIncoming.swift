@@ -22,7 +22,7 @@ public final class MoveIncoming: @unchecked Sendable {
     public static let timeouts = PairTimeouts(info: 30, confirm: 45 * 60, finish: 60)
 
     /// Stand am neuen Handy; [code] fehlt, solange der Kern startet. [fromAndroid] = das alte Handy ist ein Android-Handy
-    /// (HELLO.app ohne „ios-“) – dann kommt nicht alles mit (Gruppen, Anrufliste, Status, große Dateien).
+    /// (HELLO.app ohne „ios-“) – dann kommt nicht alles mit (Status, anonyme Gruppen, Netz-Chats; [AndroidMoveImport]).
     public struct State: Sendable, Equatable {
         public var code: MoveCode?
         public var step: MoveReceiverState
@@ -231,15 +231,18 @@ public final class MoveIncoming: @unchecked Sendable {
         PairingStore(dir: dataDirectory.appendingPathComponent(workName, isDirectory: true)).dropIncoming()
     }
 
-    /// Empfangene Datei mit dem Geräteschlüssel öffnen und neben der Datenbank vorbereiten; nil = gut, sonst Grund.
-    private func stage(account: String) -> Int? {
+    /// Empfangene Datei mit dem Geräteschlüssel öffnen und neben der Datenbank vorbereiten; nil = gut, sonst Grund. Die Datei
+    /// eines Android-Handys übernimmt [AndroidMoveImport] (wie eine Kopplungsdatei der App), die eines iPhones [AccountBackup].
+    private func stage(account: String) async -> Int? {
         let dir = stagedDirectory
         let fm = FileManager.default
         do {
             let handle = try FileHandle(forReadingFrom: store.inFile)
             defer { try? handle.close() }
             let plain = try BackupFormat.open { n in try handle.read(upToCount: n) ?? Data() }.decrypt(privateKey: device.privateKey)
-            let restored = try AccountBackup.stage(plain: plain, into: dir) { _ in }
+            let restored = AndroidMoveImport.isAndroid(file: store.inFile, devicePrivate: device.privateKey)
+                ? try await AndroidMoveImport.stage(plain: plain, into: dir)
+                : try AccountBackup.stage(plain: plain, into: dir) { _ in }
             guard restored.manifest.publicKey == account else {
                 try? fm.removeItem(at: dir)
                 return MoveProtocol.otherAccount
@@ -291,7 +294,7 @@ public final class MoveIncoming: @unchecked Sendable {
 
         func stage(account: String) async -> Int? {
             guard let owner else { return PairProtocol.Reason.cancelled }
-            return owner.stage(account: account)
+            return await owner.stage(account: account)
         }
 
         func unstage() {
