@@ -43,6 +43,8 @@ class Store {
   /** Eigener Schlüssel; beim ersten Start erzeugt. */
   identity() {
     const saved = this.readJson('identity.json');
+    // Da, aber nicht zu lesen: nicht stillschweigend einen neuen Schlüssel anlegen – das Handy kennt dieses Gerät nur am alten.
+    if (!saved && fs.existsSync(this.file('identity.json'))) throw new Error(`Schlüssel nicht lesbar (${this.file('identity.json')}). Ordner ${this.dir} löschen und neu koppeln.`);
     if (saved) {
       try {
         const hex = saved.encrypted ? this.codec.decrypt(Buffer.from(saved.key, 'base64')) : saved.key;

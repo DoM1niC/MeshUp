@@ -192,7 +192,7 @@ async function loadMoreThread() {
   S.loadingMore = true;
   renderMessages();
   try {
-    const r = await api.rpc('threadMore', { chat: th.chat, root: th.root, before: first.time, limit: PAGE });
+    const r = await api.rpc('threadMore', { chat: th.chat, root: th.root, before: first.time + 1, limit: PAGE });
     if (S.thread !== th) return;
     const list = Array.isArray(r.messages) ? r.messages : [];
     S.msgs = MeshThreads.prependOlder(S.msgs, list);
