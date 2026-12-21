@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.ui.components.rememberSheetState
 import eu.threedns.meshup.ui.components.navigationBottom
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -8,7 +9,6 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -391,12 +391,16 @@ private fun CardButton(label: String, onClick: () -> Unit) {
     )
 }
 
+/** Längste Seite, mit der ein Kontaktfoto dekodiert wird (px). */
+private const val CARD_PHOTO_SIDE = 512
+
 /** Rundes Kontaktfoto aus der vCard – ohne Foto Initialen auf einer festen Farbe je Name (wie bei den Kontakten). */
 @Composable
 internal fun CardAvatar(photo: ByteArray?, name: String, size: Dp, modifier: Modifier = Modifier) {
     val image by produceState<ImageBitmap?>(null, photo) {
         value = photo?.let { bytes ->
-            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }
+            // Verkleinert: Ein paar KB PNG können dekodiert über 100 MB groß sein – beim Zeichnen stürzte die App ab.
+            withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(bytes, CARD_PHOTO_SIDE)?.asImageBitmap() }.getOrNull() }
         }
     }
     val colors = MeshTheme.chat

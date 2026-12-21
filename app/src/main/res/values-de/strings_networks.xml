@@ -133,6 +133,7 @@
     <string name="net_cookie_take">Übernehmen</string>
     <string name="net_cookie_hidden">Anmeldung bei %1$s wird geprüft …</string>
     <string name="net_cookie_hidden_failed">Das hat nicht von selbst geklappt. Öffne die Anmeldeseite oder füge die Cookies von Hand ein.</string>
+    <string name="net_cookie_page_crashed">Die Anmeldeseite wurde unerwartet beendet (vielleicht ist der Speicher knapp). Versuch es noch einmal.</string>
     <string name="net_cookie_no_webview">Auf diesem Gerät gibt es keine WebView. Füge die Cookies von Hand ein.</string>
     <string name="net_cookie_bad_url">Die Bridge nennt keine Anmeldeseite, die MeshUp öffnen kann.</string>
     <string name="net_cookie_sending">Angemeldet – deine Bridge verbindet sich jetzt mit %1$s …</string>

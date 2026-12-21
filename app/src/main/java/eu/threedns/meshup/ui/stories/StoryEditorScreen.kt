@@ -1,6 +1,7 @@
 package eu.threedns.meshup.ui.stories
 
 import androidx.compose.foundation.layout.width
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import eu.threedns.meshup.ui.components.rememberWindowShape
 import eu.threedns.meshup.ui.components.KeepPortrait
 import eu.threedns.meshup.ui.components.keepScreenOnWhile
@@ -1209,7 +1210,12 @@ private fun LocalVideoPreview(uri: Uri, clip: ClipRange?, paused: Boolean) {
         player.setMediaItem(item)
         player.prepare()
     }
-    LaunchedEffect(player, paused) { player.playWhenReady = !paused }
+    // Nur solange man hinsieht: Der Prozess läuft im Hintergrund weiter, und mit ihm lief bisher auch der Ton.
+    LifecycleResumeEffect(player, paused) {
+        player.playWhenReady = !paused
+        onPauseOrDispose { player.playWhenReady = false }
+    }
+    eu.threedns.meshup.ui.components.SingleSoundSource(player)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {

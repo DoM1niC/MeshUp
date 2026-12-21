@@ -112,6 +112,7 @@ fun MoveOutScreen(uri: String? = null) {
     val container = LocalContainer.current
     val nav = LocalNavigator.current
     val context = LocalContext.current
+    val lockTitle = stringResource(R.string.move_out_lock_title)
     val activity = LocalActivity.current
     val move = container.move
     val state by move.outgoing.collectAsStateWithLifecycle()
@@ -265,7 +266,7 @@ fun MoveOutScreen(uri: String? = null) {
                     onGo = { options ->
                         val lock = container.appLock
                         if (activity != null && lock.deviceSecure()) {
-                            LockPrompt.show(activity, lock, context.getString(R.string.move_out_lock_title)) { ok, _ -> if (ok) move.answer(options) }
+                            LockPrompt.show(activity, lock, lockTitle) { ok, _ -> if (ok) move.answer(options) }
                         } else {
                             move.answer(options)
                         }

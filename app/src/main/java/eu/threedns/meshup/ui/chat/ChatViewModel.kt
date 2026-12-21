@@ -787,13 +787,12 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         onError: (String) -> Unit,
     ): Job? {
         if (sources.isEmpty()) return null
-        if (prepareJob?.isActive == true) {
-            onError(Strings.get(R.string.chat_wait_previous_file))
-            return null
-        }
+        val previous = previousJob()
         val label = Strings.get(R.string.sched_media_preparing)
-        _preparing.value = Preparing(label, 0f)
+        if (previous == null) _preparing.value = Preparing(label, 0f)
         prepareJob = c.appScope.launch {
+            awaitPrevious(previous)
+            _preparing.value = Preparing(label, 0f)
             try {
                 val id = c.scheduler.scheduleMedia(conversationId, sources, quality, viewOnce, replyTo, at, threadRoot) { _preparing.value = Preparing(label, it) }
                 onResult(id != null)
@@ -969,19 +968,38 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
             // „Einmal ansehen“ gibt es nur für ein einzelnes Foto bzw. Video, ohne Bildunterschrift.
             return items[0].let { sendMedia(it.uri, it.video, quality, it.caption.takeIf { !viewOnce }, replyTo, onError, viewOnce, it.clip, it.mentions.takeIf { !viewOnce }.orEmpty()) }
         }
-        if (prepareJob?.isActive == true) {
-            onError(Strings.get(R.string.chat_wait_previous_file))
-            return null
-        }
+        val previous = previousJob()
         val albumId = java.util.UUID.randomUUID().toString()
         val start = System.currentTimeMillis()
-        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
+        if (previous == null) _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = c.appScope.launch {
             var failed = 0
             var reason: String? = null
             // Mit der Zahl der Teile und Videos: WhatsApp kündigt ein Album damit vor dem ersten Bild an (über die Bridge).
             val videos = items.count { it.video }
             fun albumOf(index: Int) = eu.threedns.meshup.mesh.protocol.AlbumInfo(albumId, index, items.size, videos)
+            // Abgebrochen: Teile, die noch nicht dran waren, kommen als „nicht gesendet“ an ihren Platz.
+            suspend fun keepRest(from: Int) = withContext(kotlinx.coroutines.NonCancellable) {
+                items.withIndex().drop(from).forEach { (index, item) ->
+                    val kind = when {
+                        item.video -> ChatRepository.PartKind.VIDEO
+                        quality == MediaQuality.ORIGINAL -> ChatRepository.PartKind.FILE
+                        else -> ChatRepository.PartKind.IMAGE
+                    }
+                    runCatching {
+                        repo.keepUnsentPart(
+                            conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip, mentions = item.mentions,
+                            thread = threadRoot,
+                        )
+                    }
+                }
+            }
+            try {
+                awaitPrevious(previous)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                keepRest(0)
+                throw e
+            }
             val send: suspend (PreparationJobs.Batch?) -> Unit = { batch ->
                 var next = 0
                 try {
@@ -1017,22 +1035,8 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
                         if (id == null) failed++
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    // Abgebrochen: Der laufende Teil steht schon als „nicht gesendet“ da, die übrigen kommen an ihren Platz.
-                    withContext(kotlinx.coroutines.NonCancellable) {
-                        items.withIndex().drop(next).forEach { (index, item) ->
-                            val kind = when {
-                                item.video -> ChatRepository.PartKind.VIDEO
-                                quality == MediaQuality.ORIGINAL -> ChatRepository.PartKind.FILE
-                                else -> ChatRepository.PartKind.IMAGE
-                            }
-                            runCatching {
-                                repo.keepUnsentPart(
-                                    conversationId, item.uri, kind, quality, item.caption, null, albumOf(index), start + index, clip = item.clip, mentions = item.mentions,
-                                    thread = threadRoot,
-                                )
-                            }
-                        }
-                    }
+                    // Der laufende Teil steht schon als „nicht gesendet“ da.
+                    keepRest(next)
                     throw e
                 }
             }
@@ -1067,18 +1071,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      */
     fun sendFiles(items: List<eu.threedns.meshup.share.SharedItem>, caption: String?, mentions: List<Mention> = emptyList(), onError: (String) -> Unit): Job? {
         if (items.isEmpty()) return null
-        // Zusammen mit Fotos/Videos geteilt: deren Vorbereitung (z. B. Komprimieren) läuft evtl. noch –
-        // die Dateien kommen danach dran, statt abgewiesen zu werden.
-        val previous = prepareJob?.takeIf { it.isActive }
+        // Zusammen mit Fotos/Videos geteilt: deren Vorbereitung (z. B. Komprimieren) läuft evtl. noch.
+        val previous = previousJob()
         if (previous == null) _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = c.appScope.launch {
-            // „Abbrechen“ während des Wartens bricht auch die vorige Vorbereitung ab.
-            try {
-                previous?.join()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                previous?.cancel()
-                throw e
-            }
+            awaitPrevious(previous)
             try {
                 c.mediaPrep.batch(PreparationProgress.Kind.MEDIA, conversationId, items.size) { batch ->
                     var next = 0
@@ -1124,6 +1121,22 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
         return prepareJob
     }
 
+    /** Vorbereitung dieses Chats, die noch läuft (etwa ein Video, das umgewandelt wird). */
+    private fun previousJob(): Job? = prepareJob?.takeIf { it.isActive }
+
+    /**
+     * Neues kommt nach der vorigen Vorbereitung dran, statt abgewiesen zu werden – Auswahl, Texte und eine frisch aufgenommene
+     * Videonotiz wären sonst weg. „Abbrechen“ während des Wartens bricht auch die vorige Vorbereitung ab.
+     */
+    private suspend fun awaitPrevious(previous: Job?) {
+        try {
+            previous?.join()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            previous?.cancel()
+            throw e
+        }
+    }
+
     /** Meldung für die Snackbar; null, wenn es nichts zu melden gibt (abgebrochen – steht als „nicht gesendet“ im Chat). */
     private fun errorText(e: Exception): String? = when (e) {
         is eu.threedns.meshup.files.PreparationCancelledException -> null
@@ -1137,12 +1150,11 @@ class ChatViewModel(private val c: AppContainer, val conversationId: String, val
      * (Video umwandeln mit Benachrichtigung und Vordergrunddienst, MediaPreparation).
      */
     private fun runPreparing(onError: (String) -> Unit, block: suspend () -> Unit): Job? {
-        if (prepareJob?.isActive == true) {
-            onError(Strings.get(R.string.chat_wait_previous_file))
-            return null
-        }
-        _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
+        val previous = previousJob()
+        if (previous == null) _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
         prepareJob = c.appScope.launch {
+            awaitPrevious(previous)
+            _preparing.value = Preparing(Strings.get(R.string.chat_preparing), 0f)
             try {
                 block()
             } catch (e: kotlinx.coroutines.CancellationException) {

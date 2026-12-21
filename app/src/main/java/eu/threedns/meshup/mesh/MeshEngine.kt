@@ -8,6 +8,7 @@ import eu.threedns.meshup.crypto.hexToBytes
 import eu.threedns.meshup.crypto.toHex
 import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.EnvelopeEntity
+import eu.threedns.meshup.data.db.ExpiredEnvelope
 import eu.threedns.meshup.data.db.TombstoneEntity
 import eu.threedns.meshup.data.shortIdOf
 import eu.threedns.meshup.mesh.link.DuplexStream
@@ -102,7 +103,7 @@ interface MeshCallbacks {
      */
     suspend fun onEnvelopeSent(envelopeId: String, via: TransportKind, direct: Boolean, hops: Int)
     suspend fun onEnvelopeDelivered(envelopeId: String)
-    suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>)
+    suspend fun onEnvelopesExpired(envelopes: List<ExpiredEnvelope>)
 
     /**
      * Schlüssel anonymer Gruppenmitglieder (Pseudonyme), deren Gerät wir nicht kennen – nur Umschläge an sie bietet das Inventar
@@ -841,7 +842,8 @@ class MeshEngine(
     }
 
     /** Nur brauchbare Verbindungen – eine hängende zählt nicht als „verbunden“. */
-    private fun publishPeers() {
+    private fun publishPeers() = synchronized(sessionLock) {
+        // Unter der Sperre: Sonst überschriebe ein älterer Stand einen neueren, und ein Gerät bliebe als (nicht) verbunden stehen.
         _peers.value = sessions.values.filter { it.usable && it.shown }.sortedBy { it.since }.map {
             ConnectedPeer(
                 key = it.key,
@@ -1264,7 +1266,10 @@ class MeshEngine(
         val hidden = if (s.kind.nearby) emptySet() else hiddenTags()
         val mine = ownDevice(s)
         val entries = envelopes.headers(now).filter {
-            it.id !in direct && it.receivedFrom != s.key && InventoryRules.offer(it.own, it.tag, s.kind.nearby, mine, hidden)
+            it.id !in direct && it.receivedFrom != s.key && (
+                // Direkt an die Gegenseite, aber über der Grenze von 1. – ohne das bliebe der Rest bis zur nächsten Verbindung liegen.
+                (it.tag == s.tag && (s.kind.nearby || !deferRemote(it.id))) || InventoryRules.offer(it.own, it.tag, s.kind.nearby, mine, hidden)
+                )
         }
         entries.chunked(INVENTORY_CHUNK).forEach { chunk ->
             // Nicht in der Nähe: erst die Größen – wer Pseudonyme hat, holt im Mobilfunk zur Tarnung nur Kleines (CoverRules).

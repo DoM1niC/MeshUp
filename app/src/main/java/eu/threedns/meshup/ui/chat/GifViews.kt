@@ -29,6 +29,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -363,6 +366,10 @@ internal fun rememberGifPlayers(): GifPlayers {
  */
 @Composable
 internal fun GifVideo(fileId: String, mime: String, playing: Boolean, modifier: Modifier = Modifier) {
+    // Im Hintergrund nicht weiter dekodieren (bis zu drei Player je Chat liefen sonst durch).
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    @Suppress("NAME_SHADOWING")
+    val playing = playing && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val pool = LocalGifPlayers.current
     if (pool == null) {
         OwnGifVideo(fileId, mime, playing, modifier)

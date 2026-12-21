@@ -16,7 +16,7 @@ import eu.threedns.meshup.data.db.AppDatabase
 import eu.threedns.meshup.data.db.ContactEntity
 import eu.threedns.meshup.data.db.ConversationEntity
 import eu.threedns.meshup.data.db.ConversationType
-import eu.threedns.meshup.data.db.EnvelopeEntity
+import eu.threedns.meshup.data.db.ExpiredEnvelope
 import eu.threedns.meshup.data.db.GroupBanEntity
 import eu.threedns.meshup.data.db.GroupMemberEntity
 import eu.threedns.meshup.data.db.MessageEntity
@@ -146,6 +146,10 @@ class IncomingHandler(
     private val pollClosesFile = media.stateFile(POLL_CLOSES_FILE)
     private val pollCloses by lazy { PendingPollCloses.decode(runCatching { pollClosesFile.readText() }.getOrNull(), System.currentTimeMillis()) }
 
+    /** Löschungen und Bearbeitungen, die vor ihrer Nachricht kamen ([PendingChanges]) – ebenso. */
+    private val changesFile = media.stateFile(CHANGES_FILE)
+    private val changes by lazy { PendingChanges.decode(runCatching { changesFile.readText() }.getOrNull(), System.currentTimeMillis()) }
+
     /** Geräteschlüssel → Konto; unbekannte Schlüssel und Hauptgeräte (D0 = A) bleiben, wie sie sind. */
     private fun accountOf(deviceKey: String): String = devices.accountOf(deviceKey)
 
@@ -220,7 +224,7 @@ class IncomingHandler(
         val key = accountOf(device)
         val c = contacts.get(key)?.takeIf { !it.blocked } ?: return
         val text = about.about.take(ChatRepository.MAX_ABOUT)
-        if (text != c.about) contacts.upsert(c.copy(about = text))
+        if (text != c.about) db.changeContact(key) { it.copy(about = text) }
     }
 
     override suspend fun onPeerPresence(key: String, active: Boolean, lastActive: Long) {
@@ -254,21 +258,22 @@ class IncomingHandler(
         if (hello.account?.let { contacts.get(it.toHex())?.blocked } == true) return false
         val c = contacts.get(key) ?: return true
         if (c.blocked) return false
-        var updated = c.copy(
-            name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
-            about = if (hello.aboutHidden) c.about else hello.about.take(ChatRepository.MAX_ABOUT),
-        )
         // Bilder, die die Gegenseite entfernt hat, auch hier entfernen.
-        if (hello.avatarHash == null && updated.avatarPath != null) {
-            media.deleteAvatar(key)
-            updated = updated.copy(avatarPath = null, avatarHash = null)
+        val noAvatar = hello.avatarHash == null && c.avatarPath != null
+        val noBanner = hello.bannerHash == null && c.bannerPath != null
+        if (noAvatar) media.deleteAvatar(key)
+        if (noBanner) media.deleteBanner(key)
+        // Schreibt nur bei einer Änderung: Jede Verbindung schrieb sonst zweimal die Zeile (und Chatliste, Kontakte liefen neu).
+        db.changeContact(key) {
+            it.copy(
+                name = hello.name.take(ChatRepository.MAX_NAME).ifBlank { it.name },
+                about = if (hello.aboutHidden) it.about else hello.about.take(ChatRepository.MAX_ABOUT),
+                avatarPath = if (noAvatar) null else it.avatarPath,
+                avatarHash = if (noAvatar) null else it.avatarHash,
+                bannerPath = if (noBanner) null else it.bannerPath,
+                bannerHash = if (noBanner) null else it.bannerHash,
+            )
         }
-        if (hello.bannerHash == null && updated.bannerPath != null) {
-            media.deleteBanner(key)
-            updated = updated.copy(bannerPath = null, bannerHash = null)
-        }
-        // Nur bei einer Änderung schreiben: Jede Verbindung schrieb sonst zweimal die Zeile (und Chatliste, Kontakte liefen neu).
-        if (updated != c) contacts.upsert(updated)
         // Mehrgeräte: Was das Konto versteht – ein Zweitgerät schickt nur Konten mit „mdd“ direkt, sonst über das Hauptgerät.
         learnFeatures(key, hello.features, primaryHello = device == key)
         return true
@@ -318,26 +323,31 @@ class IncomingHandler(
         version: Long? = null,
         complete: Boolean = version != null,
     ) {
-        var updated = c.copy(
-            name = name.take(ChatRepository.MAX_NAME).ifBlank { c.name },
-            about = about.take(ChatRepository.MAX_ABOUT),
-            profileVersion = version ?: c.profileVersion,
-        )
+        // Bilder zuerst (Dateien), dann nur die Felder des Profils in der frisch gelesenen Zeile: Mit dem Stand von vorher
+        // überschriebe das Profil, was der Nutzer inzwischen geändert hat (blockiert, umbenannt, gespeichert).
+        var pictures: (ContactEntity) -> ContactEntity = { it }
         if (avatar != null && avatar.size <= MediaFiles.MAX_AVATAR_BYTES * 2) {
             val (path, hash) = media.saveAvatar(c.key, avatar)
-            updated = updated.copy(avatarPath = path, avatarHash = hash)
+            pictures = { it.copy(avatarPath = path, avatarHash = hash) }
         } else if (avatar == null && complete) {
             media.deleteAvatar(c.key)
-            updated = updated.copy(avatarPath = null, avatarHash = null)
+            pictures = { it.copy(avatarPath = null, avatarHash = null) }
         }
+        val withAvatar = pictures
         if (banner != null && banner.size <= MediaFiles.MAX_BANNER_BYTES * 2) {
             val (path, hash) = media.saveBanner(c.key, banner)
-            updated = updated.copy(bannerPath = path, bannerHash = hash)
+            pictures = { withAvatar(it).copy(bannerPath = path, bannerHash = hash) }
         } else if (banner == null && complete) {
             media.deleteBanner(c.key)
-            updated = updated.copy(bannerPath = null, bannerHash = null)
+            pictures = { withAvatar(it).copy(bannerPath = null, bannerHash = null) }
         }
-        contacts.upsert(updated)
+        db.changeContact(c.key) {
+            pictures(it).copy(
+                name = name.take(ChatRepository.MAX_NAME).ifBlank { it.name },
+                about = about.take(ChatRepository.MAX_ABOUT),
+                profileVersion = version ?: it.profileVersion,
+            )
+        }
     }
 
     // ---------------------------------------------------------------- Zustellstand
@@ -371,20 +381,21 @@ class IncomingHandler(
 
     override suspend fun onEnvelopeDelivered(envelopeId: String) {
         val now = System.currentTimeMillis()
-        receipts.markDelivered(envelopeId, now)
-        receipts.markDeliveredByDevice(envelopeId, now)
-        (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.let {
-            repo.refreshStatus(it.messageId)
-            // Mehrgeräte Phase 4: Die Quittung bekommt nur dieses Gerät – die anderen eigenen erfahren es gesammelt (✓✓ überall).
-            ownState?.delivered(it.messageId, it.recipientKey)
+        // In einem Zug wie markSent – sonst fragte der offene Chat je Quittung dreimal neu ab.
+        val receipt = db.withWriteTransaction {
+            receipts.markDelivered(envelopeId, now)
+            receipts.markDeliveredByDevice(envelopeId, now)
+            (receipts.forEnvelope(envelopeId) ?: receipts.forDeviceEnvelope(envelopeId))?.also { repo.refreshStatus(it.messageId) }
         }
+        // Mehrgeräte Phase 4: Die Quittung bekommt nur dieses Gerät – die anderen eigenen erfahren es gesammelt (✓✓ überall).
+        if (receipt != null) ownState?.delivered(receipt.messageId, receipt.recipientKey)
         // Trug der Umschlag die eigene Geräteliste, hat der Kontakt sie jetzt.
         devices.onEnvelopeDelivered(envelopeId)
         // Mehrgeräte: über das Hauptgerät an ältere Gegenüber (abgeholt bzw. zugestellt).
         ownSync.onEnvelopeDelivered(envelopeId)
     }
 
-    override suspend fun onEnvelopesExpired(envelopes: List<EnvelopeEntity>) {
+    override suspend fun onEnvelopesExpired(envelopes: List<ExpiredEnvelope>) {
         envelopes.mapNotNull { it.messageId }.distinct().forEach { repo.markFailed(it) }
         ownSync.onEnvelopesExpired(envelopes.map { it.id })
     }
@@ -806,6 +817,8 @@ class IncomingHandler(
         val viewOnce = raw.viewOnce != null
         if (!MESSAGE_ID.matches(m.id)) return false
         if (m.groupId != null && !GroupInvite.isValidGroupId(m.groupId)) return false
+        // „Für alle gelöscht“ war schneller hier als die Nachricht selbst: gar nicht erst übernehmen.
+        if (changes.isDeleted(m.id, senderKey, System.currentTimeMillis())) return false
         // Gruppen: nur von Mitgliedern einer Gruppe mit gültigem Stand. Kam der Gruppenstand noch nicht (neues Mitglied
         // schreibt sofort, man ist selbst gerade erst dazugekommen), wartet die Nachricht ohne Benachrichtigung darauf.
         val group = m.groupId?.let { conversations.get(it) }
@@ -1013,6 +1026,13 @@ class IncomingHandler(
             db.polls().insert(PollEntity(stored.id, Polls.encodeOptions(pollOptions), m.poll.multiple, endsAt = m.poll.endsAt?.takeIf { it > 0 } ?: 0))
             applyEarlyPollClose(m.id, senderKey)
         }
+        // Bearbeitet, bevor sie hier ankam: gleich in der neuen Fassung.
+        if (stored.id == m.id) {
+            changes.takeEdit(m.id, senderKey, now)?.let {
+                saveChanges()
+                onEdit(senderKey, it)
+            }
+        }
         if (locationRequest != null) {
             // Eine neue Anfrage löst die offenen älteren desselben Kontakts ab – je Chat ist höchstens eine offen.
             messages.replaceIncomingRequests(conv.id, exceptId = stored.id)
@@ -1082,17 +1102,38 @@ class IncomingHandler(
         val members = groups.members(groupId).map { it.memberKey }.toSet()
         val banned = groups.bans(groupId).map { it.memberKey }.toSet()
         val ready = held.take(groupId, self, members, banned, now)
-        saveHeld()
-        if (ready.isEmpty()) return false
-        var notifies = false
-        for (e in ready) {
-            val raw = runCatching { Codec.decodePayload(e.payload) }.getOrNull() as? Payload.Message ?: continue
-            if (raw.id != e.messageId || raw.groupId != groupId) continue
-            if (self == myKey && contacts.get(e.senderKey)?.blocked == true) continue
-            val fresh = PendingGroupMessages.notifies(e, now)
-            if (onMessage(e.senderKey, raw, self, quiet = !fresh, notify = false)) notifies = true
+        if (ready.isEmpty()) {
+            saveHeld()
+            return false
         }
-        Log.i(TAG, "Gruppe ${groupId.take(8)}: ${ready.size} zurückgehaltene Nachrichten übernommen${if (notifies) "" else " (still)"}")
+        var notifies = false
+        // Die Datei erst danach neu schreiben: Beendet Android die App mitten in der Schleife, stehen alle noch drin (was schon im
+        // Chat ist, erkennt onMessage an der ID). Was scheitert, wartet auf den nächsten Gruppenstand, statt verloren zu gehen –
+        // der Absender hat seine Quittung längst.
+        val open = ArrayDeque(ready)
+        val failed = mutableListOf<PendingGroupMessages.Entry>()
+        try {
+            while (open.isNotEmpty()) {
+                val e = open.first()
+                val raw = runCatching { Codec.decodePayload(e.payload) }.getOrNull() as? Payload.Message
+                if (raw != null && raw.id == e.messageId && raw.groupId == groupId && !(self == myKey && contacts.get(e.senderKey)?.blocked == true)) {
+                    try {
+                        val fresh = PendingGroupMessages.notifies(e, now)
+                        if (onMessage(e.senderKey, raw, self, quiet = !fresh, notify = false)) notifies = true
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        throw c
+                    } catch (x: Exception) {
+                        Log.w(TAG, "Zurückgehaltene Nachricht ${e.messageId.take(8)} nicht übernommen – bleibt zurückgehalten", x)
+                        failed += e
+                    }
+                }
+                open.removeFirst()
+            }
+        } finally {
+            (failed + open).forEach { held.add(it, now) }
+            withContext(kotlinx.coroutines.NonCancellable) { saveHeld() }
+        }
+        Log.i(TAG, "Gruppe ${groupId.take(8)}: ${ready.size - failed.size} zurückgehaltene Nachrichten übernommen${if (notifies) "" else " (still)"}")
         return notifies
     }
 
@@ -2290,10 +2331,37 @@ class IncomingHandler(
         deleted.groupBy { it.conversationId }.forEach { (conv, list) -> notifier.onMessagesDeleted(conv, list.map { it.id }) }
         // Noch vor dem Gruppenstand zurückgehalten: gar nicht erst übernehmen.
         if (missing.isNotEmpty() && !held.isEmpty() && held.remove(senderKey, missing)) saveHeld()
+        // Noch gar nicht hier (anderer Weg, später nachgereicht): merken, sonst erschiene sie danach doch noch.
+        val early = missing.filter { MESSAGE_ID.matches(it) }
+        if (early.isNotEmpty()) {
+            changes.addDeleted(senderKey, early, System.currentTimeMillis())
+            saveChanges()
+        }
     }
 
+    private suspend fun saveChanges() = withContext(Dispatchers.IO) {
+        changesWrite.withLock {
+            val text = changes.encode()
+            runCatching {
+                if (text.isEmpty()) {
+                    changesFile.delete()
+                } else {
+                    val tmp = java.io.File(changesFile.path + ".tmp")
+                    tmp.writeText(text)
+                    tmp.renameTo(changesFile)
+                }
+            }.onFailure { Log.w(TAG, "Vorgezogene Änderungen nicht gespeichert", it) }
+        }
+    }
+
+    private val changesWrite = kotlinx.coroutines.sync.Mutex()
+
     private suspend fun onEdit(senderKey: String, e: Payload.Edit) {
-        val m = messages.get(e.id) ?: return
+        val m = messages.get(e.id) ?: run {
+            // Vor der Nachricht angekommen: merken und anwenden, sobald sie da ist (onMessage) – mit denselben Prüfungen.
+            if (MESSAGE_ID.matches(e.id) && e.text.length <= ChatRepository.MAX_TEXT && changes.addEdit(senderKey, e, System.currentTimeMillis())) saveChanges()
+            return
+        }
         if (m.senderKey != senderKey || m.outgoing || m.deleted) return
         if (m.kind != MessageKind.TEXT && m.kind != MessageKind.IMAGE) return
         // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
@@ -2362,6 +2430,7 @@ class IncomingHandler(
 
         /** Endstände von Umfragen, die vor der Umfrage kamen (PendingPollCloses). */
         private const val POLL_CLOSES_FILE = "pending-poll-closes.json"
+        private const val CHANGES_FILE = "pending-changes.json"
 
         /** Gruppennachrichten, die vor ihrem Gruppenstand kamen (PendingGroupMessages). */
         private const val HELD_MESSAGES_FILE = "pending-group-messages.cbor"

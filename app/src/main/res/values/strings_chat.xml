@@ -159,7 +159,6 @@
     <!-- Chat: Senden und Speichern -->
     <string name="chat_send_image_failed">Couldn\'t send image</string>
     <string name="chat_preparing">Preparing</string>
-    <string name="chat_wait_previous_file">Please wait until the previous file is done</string>
     <string name="chat_file_too_large">File too large</string>
     <string name="chat_not_possible">Not possible</string>
     <string name="chat_send_failed">Sending failed: %1$s</string>

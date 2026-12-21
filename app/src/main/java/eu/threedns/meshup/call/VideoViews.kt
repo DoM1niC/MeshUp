@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -218,7 +219,7 @@ internal fun VideoCallScreen(
         }
         if (showRemote || localFull) {
             AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
-                TopInfo(s.name, status, notice)
+                TopInfo(s.name, status, notice, net = s.net != null)
             }
             AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
                 Column(
@@ -332,7 +333,7 @@ internal fun ZoomSteps(s: CallState, manager: CallManager, cameraOn: Boolean, mo
 
 /** Name und Status über dem Bild, mit Verlauf, damit beides auf hellem Bild lesbar bleibt; links „Verkleinern“. */
 @Composable
-private fun TopInfo(name: String, status: String, notice: String?) {
+private fun TopInfo(name: String, status: String, notice: String?, net: Boolean) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -349,9 +350,10 @@ private fun TopInfo(name: String, status: String, notice: String?) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = Color(0xFFD1D7DB))
+                // Netz-Anrufe laufen über die Bridge – „Ende-zu-Ende“ wäre dort falsch (wie CallHint beim Sprachanruf).
+                Icon(if (net) Icons.Outlined.Hub else Icons.Outlined.Lock, null, Modifier.size(12.dp), tint = Color(0xFFD1D7DB))
                 Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.call_e2e_encrypted), color = Color(0xFFD1D7DB), fontSize = 12.sp, maxLines = 1, style = TextStyle(shadow = shadow))
+                Text(stringResource(if (net) R.string.net_call_video_via_bridge else R.string.call_e2e_encrypted), color = Color(0xFFD1D7DB), fontSize = 12.sp, maxLines = 1, style = TextStyle(shadow = shadow))
             }
             Spacer(Modifier.height(6.dp))
             Text(

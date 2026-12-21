@@ -133,6 +133,7 @@
     <string name="net_cookie_take">Use</string>
     <string name="net_cookie_hidden">Checking the %1$s login …</string>
     <string name="net_cookie_hidden_failed">That didn’t work on its own. Open the login page or paste the cookies by hand.</string>
+    <string name="net_cookie_page_crashed">The login page was closed unexpectedly (the phone may be low on memory). Try again.</string>
     <string name="net_cookie_no_webview">This device has no WebView. Paste the cookies by hand.</string>
     <string name="net_cookie_bad_url">The bridge doesn’t name a login page MeshUp can open.</string>
     <string name="net_cookie_sending">Logged in – your bridge is now connecting to %1$s …</string>

@@ -281,9 +281,16 @@ class VoiceMediaSession(
         }
     }
 
+    /**
+     * Gesperrter Chat bzw. kein Inhalt in Benachrichtigungen (App-Sperre): Weder Namen noch Bild – die Angaben der Sitzung zeigt
+     * der System-Player auch auf dem Sperrbildschirm, dagegen hilft die öffentliche Fassung der Benachrichtigung nicht.
+     */
+    private fun hidden(conv: ConversationEntity?): Boolean = settings.settings.value.hideNotificationContent || conv?.locked == true
+
     private suspend fun load(id: String): Info? {
         val m = repository.getMessage(id) ?: return null
         val conv = repository.getConversation(m.conversationId)
+        if (hidden(conv)) return Info(m.conversationId, defaultTitle(), "", null, null, null)
         val profile = settings.profile.value
         val sender = senderName(m, conv)
         // Im Einzelchat bei eigenen Nachrichten: an wen; in Gruppen: welche Gruppe.
@@ -303,6 +310,7 @@ class VoiceMediaSession(
     private suspend fun loadMusic(s: Now): Info? {
         val m = repository.getMessage(s.messageId) ?: return null
         val conv = repository.getConversation(m.conversationId)
+        if (hidden(conv)) return Info(m.conversationId, defaultTitle(), "", null, noteIcon(), noteIcon())
         // Noch nicht ganz geladen: dann gibt es noch keine Tags – nur, was der Absender mitschickte.
         val read = s.fileId?.let { tags.cached(it) ?: runCatching { tags.read(it) }.getOrNull() }
         val title = AudioFiles.title(read?.title, s.fileName)

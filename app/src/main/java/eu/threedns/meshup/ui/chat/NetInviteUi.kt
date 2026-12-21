@@ -1,6 +1,5 @@
 package eu.threedns.meshup.ui.chat
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,11 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.threedns.meshup.R
 import eu.threedns.meshup.data.db.MessageRow
+import eu.threedns.meshup.files.OrientedImages
 import eu.threedns.meshup.networks.NetGroupInvites
 import eu.threedns.meshup.ui.components.Format
 import eu.threedns.meshup.ui.nav.LocalContainer
 import eu.threedns.meshup.ui.theme.MeshTheme
 import eu.threedns.meshup.util.Strings
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +75,7 @@ internal fun NetInviteContent(row: MessageRow, invite: NetGroupInvites.Invite, a
     val joinable = NetGroupInvites.joinable(invite, m.outgoing, now)
     var busy by remember { mutableStateOf(false) }
     val picture by produceState<ImageBitmap?>(null, m.mediaPath) {
-        value = m.mediaPath?.let { path -> withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() } }
+        value = m.mediaPath?.let { path -> withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(File(path), 1024)?.asImageBitmap() }.getOrNull() } }
     }
     val network = actions.network ?: stringResource(R.string.net_invite_network_fallback)
     val label = stringResource(if (invite.parent) R.string.net_invite_community else R.string.net_invite_group, network)
