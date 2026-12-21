@@ -91,7 +91,7 @@ struct ChatFilterOrderView: View {
         if off { return network != nil ? String(localized: "Ausgeblendet – Chats unter „Alle“") : String(localized: "Ausgeblendet") }
         if ChatFilterOrder.isBuiltin(key) { return String(localized: "Voreingestellt") }
         if let network {
-            let n = model.chats.filter { NetworksModel.shared.chats[$0.id]?.network == network }.count
+            let n = model.chats.filter { NetworksModel.shared.chats[$0.id]?.network == network && !chats.hidden.contains($0.id) }.count
             if n == 0 { return String(localized: "Netz") }
             return n == 1 ? String(localized: "Netz · 1 Chat") : String(localized: "Netz · \(n) Chats")
         }

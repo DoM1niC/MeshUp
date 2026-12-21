@@ -19,6 +19,10 @@ final class ChatsModel {
     /// Chats mit ungelesener Erwähnung („@“ in der Zeile) und Reihenfolge bzw. Ausgeblendetes der Filter-Chips.
     private(set) var mentions = Set<String>()
     private(set) var filters = ChatFilterSettings()
+    /// Gelöschte Einzel- und Netz-Chats ohne neue Nachricht: fehlen in der Chatliste, der Kontakt bleibt wählbar.
+    private(set) var hidden = Set<String>()
+    /// Weder Telefonnummer noch E-Mail für „Kontakte finden“ eingetragen (Karte „Telefonnummer verknüpfen?“).
+    private(set) var discoveryUnlinked = false
     /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
     var openThread: String?
     /// Laufende Live-Standorte aus allen Chats (Live-Karte, Chats/LiveMap.swift).
@@ -42,6 +46,9 @@ final class ChatsModel {
         lists = await m.chatLists()
         mentions = await m.chatsWithUnreadMention()
         filters = await m.chatFilterSettings()
+        hidden = await m.hiddenChats()
+        let discovery = await m.discoverySettings
+        discoveryUnlinked = discovery.phone == nil && discovery.email == nil
         let pins = await m.liveLocations()
         if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
@@ -65,6 +72,9 @@ final class ChatsModel {
     }
 
     // ---------------------------------------------------------------- Aktionen
+
+    /// Gerade gelöscht: gleich ausblenden, bis der Kern den neuen Stand meldet.
+    func hide(_ chats: [String]) { hidden.formUnion(chats) }
 
     func setStarred(_ message: ChatMessage, _ on: Bool) async {
         await messenger?.setStarred([message.id], in: message.chat, on)

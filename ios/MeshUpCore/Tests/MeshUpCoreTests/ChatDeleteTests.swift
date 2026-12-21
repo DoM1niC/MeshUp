@@ -57,7 +57,12 @@ final class ChatDeleteTests: XCTestCase {
         try await main.core.envelopeOpened(sender: anna.key, payload: inner, arrival: arrival())
     }
 
-    private func listed(_ chat: String) async -> Bool { await main.core.chats().contains { $0.id == chat } }
+    /// Steht [chat] in der Chatliste? Gelöschte Einzelchats bleiben als Kontakt in chats(), die Liste blendet sie aus.
+    private func listed(_ chat: String) async -> Bool {
+        let all = await main.core.chats()
+        let hidden = await main.core.hiddenChats()
+        return all.contains { $0.id == chat } && !hidden.contains(chat)
+    }
 
     private func ownChats(_ sent: [(chat: String?, inner: Payload)]) -> [(chat: String?, e: OwnChat)] {
         sent.compactMap { if case .device(.ownChat(let e)) = $0.inner { return ($0.chat, e) } else { return nil } }
@@ -95,6 +100,8 @@ final class ChatDeleteTests: XCTestCase {
         var present = await listed(anna.key)
         XCTAssertFalse(present, "gelöscht")
         XCTAssertNotNil(store.contact(anna.key), "der Kontakt bleibt")
+        let contacts = await main.core.chats()
+        XCTAssertTrue(contacts.contains { $0.id == anna.key }, "als Kontakt weiter wählbar (neue Gruppe, Teilen …)")
         XCTAssertTrue(store.messages(chat: anna.key).isEmpty)
         XCTAssertEqual(store.chatSettings(anna.key), ChatSettings())
         XCTAssertNil(store.chatFlags()[anna.key])

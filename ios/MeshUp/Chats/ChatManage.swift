@@ -30,6 +30,7 @@ final class ChatManage {
     }
 
     func delete(_ chats: [String]) async {
+        ChatsModel.shared.hide(chats)
         for c in chats {
             await messenger?.deleteChat(c)
             NotificationCleanup.chatCleared(c)

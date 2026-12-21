@@ -323,7 +323,8 @@ final class ChatJump {
 }
 
 extension View {
-    /// Im Chat: abgelegtes Sprungziel aus der Suche der Chatliste anspringen (Views/ChatView.swift).
+    /// Im Chat: abgelegtes Sprungziel aus der Suche der Chatliste anspringen; ein gelöschter Chat steht beim Öffnen wieder in der
+    /// Liste (Views/ChatView.swift).
     func chatListJump(chat: String, extras: ChatExtras) -> some View {
         modifier(ChatListJump(chat: chat, extras: extras))
     }
@@ -341,6 +342,10 @@ private struct ChatListJump: ViewModifier {
             // Erst nach dem Aufbau des Verlaufs (sonst springt er gleich wieder ans Ende).
             try? await Task.sleep(for: .milliseconds(400))
             extras.jump = id
+        }
+        // Einen gelöschten Chat wieder öffnen (Suche, Mitglied, Kontaktinfo) holt ihn zurück in die Liste – wie startChat der App.
+        .task {
+            if ChatsModel.shared.hidden.contains(chat) { await model.messenger?.showChat(chat) }
         }
     }
 }

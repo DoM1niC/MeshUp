@@ -77,8 +77,10 @@ final class ChatListFilter {
     }
 
     /// Chats nach dem gewählten Filter (die Liste wählt danach Archiv und Sperre wie bisher).
-    func apply(_ chats: [ChatSummary]) -> [ChatSummary] {
+    func apply(_ all: [ChatSummary]) -> [ChatSummary] {
         let model = ChatsModel.shared
+        // Gelöschte Chats fehlen bis zur nächsten Nachricht (Messenger.hiddenChats).
+        let chats = model.hidden.isEmpty ? all : all.filter { !model.hidden.contains($0.id) }
         switch effective {
         case .all: return chats
         case .unread: return chats.filter { $0.unread > 0 || model.hasUnreadMark($0.id) }
@@ -101,8 +103,9 @@ final class ChatListFilter {
     /// Netze mit Chats, in der Reihenfolge der Chatliste (je eines ein Chip).
     static func networks(_ chats: [ChatSummary]) -> [String] {
         var seen = Set<String>()
+        let hidden = ChatsModel.shared.hidden
         return chats.compactMap { c in
-            guard c.id.isNetChat, let n = NetworksModel.shared.chats[c.id]?.network, !n.isEmpty, seen.insert(n).inserted else { return nil }
+            guard c.id.isNetChat, !hidden.contains(c.id), let n = NetworksModel.shared.chats[c.id]?.network, !n.isEmpty, seen.insert(n).inserted else { return nil }
             return n
         }
     }

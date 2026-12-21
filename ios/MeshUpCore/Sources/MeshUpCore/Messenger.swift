@@ -373,10 +373,7 @@ public actor Messenger: MeshEngineDelegate {
 
     // ---------------------------------------------------------------- Chats
 
-    public func chats() -> [ChatSummary] {
-        // Gelöschte Einzel- und Netz-Chats fehlen bis zur nächsten Nachricht (Chats/Messenger+ChatDelete.swift).
-        withoutDeletedChats(mergeNetChats(mergeBroadcastChats(mergeGroupChats(store.chatSummaries()))))
-    }
+    public func chats() -> [ChatSummary] { mergeNetChats(mergeBroadcastChats(mergeGroupChats(store.chatSummaries()))) }
 
     public func messages(chat: String) -> [ChatMessage] {
         BroadcastRules.isListId(chat) ? broadcastMessages(chat) : store.messages(chat: chat)

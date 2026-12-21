@@ -84,14 +84,10 @@ extension Messenger {
         emit(.changed(chat: chat))
     }
 
-    /// Chatliste ohne gelöschte Einzel- und Netz-Chats, in denen seither nichts Neues kam (Messenger.chats).
-    func withoutDeletedChats(_ chats: [ChatSummary]) -> [ChatSummary] {
-        let deleted = store.deletedChats()
-        guard !deleted.isEmpty else { return chats }
-        return chats.filter { c in
-            guard let at = deleted[c.id] else { return true }
-            return (c.last?.receivedAt ?? 0) > at
-        }
+    /// Gelöschte Einzel- und Netz-Chats, in denen seither nichts Neues kam: Sie fehlen in der Chatliste (ChatListFilter der
+    /// Oberfläche), der Kontakt bleibt aber überall sonst wählbar (neue Gruppe, Teilen, Status) – wie die Kontakte der App.
+    public func hiddenChats() -> Set<String> {
+        Set(store.deletedChats().keys.filter { store.isChatDeleted($0) })
     }
 
     // ---------------------------------------------------------------- Kontakte
