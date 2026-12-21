@@ -234,7 +234,8 @@ final class OwnSyncRulesTests: XCTestCase {
         // Neuer: gilt; „an“ heißt bei den Lesebestätigungen kein Eintrag.
         XCTAssertEqual(AccountSync.apply(store, [OwnSetting(key: AccountSync.readReceipts, value: "1", at: 11)]) { clocks[$0] }.keys.first, AccountSync.readReceipts)
         XCTAssertNil(store.setting("privacy.readReceipts"))
-        XCTAssertFalse(AccountSync.isSynced("chatFilterPos:@unread"))
+        // Filter-Chips gleicht iOS inzwischen ab (ChatFilterOrderTests).
+        XCTAssertTrue(AccountSync.isSynced("chatFilterPos:@unread"))
         XCTAssertTrue(AccountSync.isSynced("storyMuted:x:ab12cd34:telegram:12345"))
     }
 

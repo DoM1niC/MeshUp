@@ -1,0 +1,295 @@
+{
+    "synced": [
+        {
+            "key": "chatFilterPos:@unread",
+            "synced": true
+        },
+        {
+            "key": "chatFilterHidden:@groups",
+            "synced": true
+        },
+        {
+            "key": "chatFilterPos:@net:whatsapp",
+            "synced": true
+        },
+        {
+            "key": "chatFilterHidden:@net:signal",
+            "synced": true
+        },
+        {
+            "key": "chatFilterPos:@archiv",
+            "synced": false
+        },
+        {
+            "key": "chatFilterHidden:0b8a9c1e-1111-4222-8333-944445555666",
+            "synced": false
+        },
+        {
+            "key": "chatFilterPos:@net:",
+            "synced": false
+        },
+        {
+            "key": "chatFilterHidden:@net:Bad",
+            "synced": false
+        },
+        {
+            "key": "chatFilterPos:@net:Neu!",
+            "synced": false
+        }
+    ],
+    "encode": [
+        {
+            "state": "default",
+            "positions": {},
+            "hidden": [],
+            "values": {
+                "chatFilterPos:@unread": "-1099511627776",
+                "chatFilterHidden:@unread": "0",
+                "chatFilterPos:@favorites": "-1099511626752",
+                "chatFilterHidden:@favorites": "0",
+                "chatFilterPos:@groups": "-1099511625728",
+                "chatFilterHidden:@groups": "0",
+                "chatFilterPos:@net:whatsapp": null,
+                "chatFilterHidden:@net:whatsapp": "0",
+                "chatFilterPos:@net:signal": null,
+                "chatFilterHidden:@net:signal": "0"
+            }
+        },
+        {
+            "state": "moved",
+            "positions": {
+                "@unread": 42,
+                "@groups": -7,
+                "@net:whatsapp": -42
+            },
+            "hidden": [
+                "@favorites",
+                "@net:signal"
+            ],
+            "values": {
+                "chatFilterPos:@unread": "42",
+                "chatFilterHidden:@unread": "0",
+                "chatFilterPos:@favorites": "-1099511626752",
+                "chatFilterHidden:@favorites": "1",
+                "chatFilterPos:@groups": "-7",
+                "chatFilterHidden:@groups": "0",
+                "chatFilterPos:@net:whatsapp": "-42",
+                "chatFilterHidden:@net:whatsapp": "0",
+                "chatFilterPos:@net:signal": null,
+                "chatFilterHidden:@net:signal": "1"
+            }
+        }
+    ],
+    "decode": [
+        {
+            "key": "chatFilterPos:@unread",
+            "value": "99",
+            "ok": true,
+            "positions": {
+                "@unread": 99
+            },
+            "hidden": [
+                "@groups"
+            ]
+        },
+        {
+            "key": "chatFilterPos:@net:signal",
+            "value": "-99",
+            "ok": true,
+            "positions": {
+                "@net:signal": -99
+            },
+            "hidden": [
+                "@groups"
+            ]
+        },
+        {
+            "key": "chatFilterHidden:@groups",
+            "value": "1",
+            "ok": true,
+            "positions": {},
+            "hidden": [
+                "@groups"
+            ]
+        },
+        {
+            "key": "chatFilterHidden:@net:whatsapp",
+            "value": "1",
+            "ok": true,
+            "positions": {},
+            "hidden": [
+                "@groups",
+                "@net:whatsapp"
+            ]
+        },
+        {
+            "key": "chatFilterHidden:@groups",
+            "value": "0",
+            "ok": true,
+            "positions": {},
+            "hidden": []
+        },
+        {
+            "key": "chatFilterPos:@unread",
+            "value": "vorn",
+            "ok": false
+        },
+        {
+            "key": "chatFilterHidden:@unread",
+            "value": "ja",
+            "ok": false
+        },
+        {
+            "key": "chatFilterPos:@archiv",
+            "value": "5",
+            "ok": false
+        }
+    ],
+    "reorder": [
+        {
+            "stored": {},
+            "wanted": [
+                "@favorites",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "@unread",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@groups",
+                "@net:whatsapp",
+                "@net:signal"
+            ],
+            "before": [
+                "@unread",
+                "@favorites",
+                "@groups",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:whatsapp",
+                "@net:signal"
+            ],
+            "lists": {},
+            "fixed": {
+                "@unread": 1700000050000,
+                "@groups": 1700000100512
+            }
+        },
+        {
+            "stored": {},
+            "wanted": [
+                "@net:whatsapp",
+                "@unread",
+                "@favorites",
+                "@groups",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:signal"
+            ],
+            "before": [
+                "@unread",
+                "@favorites",
+                "@groups",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:whatsapp",
+                "@net:signal"
+            ],
+            "lists": {},
+            "fixed": {
+                "@net:whatsapp": -1099511628800
+            }
+        },
+        {
+            "stored": {},
+            "wanted": [
+                "@unread",
+                "@favorites",
+                "@groups",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "@net:whatsapp",
+                "@net:signal",
+                "1b8a9c1e-1111-4222-8333-944445555666"
+            ],
+            "before": [
+                "@unread",
+                "@favorites",
+                "@groups",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:whatsapp",
+                "@net:signal"
+            ],
+            "lists": {
+                "1b8a9c1e-1111-4222-8333-944445555666": 1700000103072
+            },
+            "fixed": {
+                "@net:whatsapp": 1700000101024,
+                "@net:signal": 1700000102048
+            }
+        },
+        {
+            "stored": {
+                "@groups": 1700000050000,
+                "@net:whatsapp": -1099511631872
+            },
+            "wanted": [
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "@unread",
+                "@favorites",
+                "@groups",
+                "1b8a9c1e-1111-4222-8333-944445555666"
+            ],
+            "before": [
+                "@net:whatsapp",
+                "@unread",
+                "@favorites",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "@groups",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:signal"
+            ],
+            "lists": {
+                "0b8a9c1e-1111-4222-8333-944445555666": -1099511629824
+            },
+            "fixed": {}
+        },
+        {
+            "stored": {
+                "@groups": 1700000050000,
+                "@net:whatsapp": -1099511631872
+            },
+            "wanted": [
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@archiv",
+                "kaputt"
+            ],
+            "before": [
+                "@net:whatsapp",
+                "@unread",
+                "@favorites",
+                "0b8a9c1e-1111-4222-8333-944445555666",
+                "@groups",
+                "1b8a9c1e-1111-4222-8333-944445555666",
+                "@net:signal"
+            ],
+            "lists": {
+                "1b8a9c1e-1111-4222-8333-944445555666": -1099511629824
+            },
+            "fixed": {}
+        }
+    ],
+    "lists": [
+        [
+            "0b8a9c1e-1111-4222-8333-944445555666",
+            1700000000000
+        ],
+        [
+            "1b8a9c1e-1111-4222-8333-944445555666",
+            1700000100000
+        ]
+    ],
+    "networks": [
+        "whatsapp",
+        "signal"
+    ],
+    "newPosition": 1700000200011,
+    "defaultBase": -1099511627776
+}

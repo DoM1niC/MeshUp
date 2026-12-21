@@ -11,6 +11,8 @@ struct ContactInfoView: View {
     let verified: Bool
     @State private var banner: UIImage?
     @State private var showSafety = false
+    /// Geräte, gemeinsame Gruppen, leeren, blockieren, löschen, „Namen ändern“ (Contacts/ContactInfoExtras.swift).
+    @State private var extras = ContactInfoExtras()
 
     private var about: String { ProfileModel.shared.about(of: key) }
     private var stories: [Story] { StatusModel.shared.stories(of: key) }
@@ -21,7 +23,7 @@ struct ContactInfoView: View {
                 Section {
                     header
                     VStack(spacing: 4) {
-                        Text(name).font(.title2.bold())
+                        Text(extras.contact?.displayName ?? name).font(.title2.bold())
                         if model.isOnline(key) {
                             Text("verbunden").font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -61,6 +63,7 @@ struct ContactInfoView: View {
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
                 }
+                ContactInfoSections(key: key, name: name, extras: extras)
             }
             .navigationTitle("Kontaktinfo")
             .navigationBarTitleDisplayMode(.inline)
@@ -68,6 +71,7 @@ struct ContactInfoView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
             }
             .sheet(isPresented: $showSafety) { SafetyNumberView(key: key, name: name) }
+            .contactInfoExtras(key: key, name: name, extras: extras) { dismiss() }
             .task(id: ProfileModel.shared.profiles[key]?.bannerHash) { banner = await ProfileModel.shared.banner(of: key) }
         }
     }

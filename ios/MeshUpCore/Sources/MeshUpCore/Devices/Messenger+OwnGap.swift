@@ -534,7 +534,8 @@ extension Messenger {
         } else if GapItems.isGroup(local) {
             exists = isGroupChat(local)
         } else {
-            exists = store.contact(local) != nil || local.isNetChat
+            // Gelöschter Einzelchat ohne Neues: gilt als gelöscht (Chats/Messenger+ChatDelete.swift).
+            exists = (store.contact(local) != nil || local.isNetChat) && !store.isChatDeleted(local)
         }
         let s = store.chatSettings(local)
         let flags = store.chatFlags()[local]

@@ -104,6 +104,12 @@ final class AccountModel {
         return chatsUnlocked
     }
 
+    /// „Jetzt sperren“ (Gesperrte Chats, Chats/ChatListTools.swift): die gesperrten Chats gleich wieder zu.
+    func lockChatsNow() {
+        chatsUnlocked = false
+        openLocked = false
+    }
+
     /// Hintergrund: gesperrte Chats wieder zu, ausgeblendete wieder weg.
     func sceneChanged(active: Bool) {
         guard !active else { return }

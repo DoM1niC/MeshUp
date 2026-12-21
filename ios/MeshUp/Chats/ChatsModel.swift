@@ -16,6 +16,13 @@ final class ChatsModel {
     private(set) var threads = [String: ThreadSummary]()
     private(set) var flags = [String: Store.ChatFlags]()
     private(set) var lists = [ChatList]()
+    /// Chats mit ungelesener Erwähnung („@“ in der Zeile) und Reihenfolge bzw. Ausgeblendetes der Filter-Chips.
+    private(set) var mentions = Set<String>()
+    private(set) var filters = ChatFilterSettings()
+    /// Gelöschte Einzel- und Netz-Chats ohne neue Nachricht: fehlen in der Chatliste, der Kontakt bleibt wählbar.
+    private(set) var hidden = Set<String>()
+    /// Karte „Telefonnummer verknüpfen?“ zeigen (Messenger.asksForDiscovery).
+    private(set) var asksForDiscovery = false
     /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
     var openThread: String?
     /// Laufende Live-Standorte aus allen Chats (Live-Karte, Chats/LiveMap.swift).
@@ -37,6 +44,10 @@ final class ChatsModel {
         }
         flags = await m.chatFlags()
         lists = await m.chatLists()
+        mentions = await m.chatsWithUnreadMention()
+        filters = await m.chatFilterSettings()
+        hidden = await m.hiddenChats()
+        asksForDiscovery = await m.asksForDiscovery
         let pins = await m.liveLocations()
         if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
@@ -60,6 +71,15 @@ final class ChatsModel {
     }
 
     // ---------------------------------------------------------------- Aktionen
+
+    /// Frage „Telefonnummer verknüpfen?“ beantwortet.
+    func answerDiscovery() async {
+        withAnimation { asksForDiscovery = false }
+        await messenger?.setDiscoveryAsked()
+    }
+
+    /// Gerade gelöscht: gleich ausblenden, bis der Kern den neuen Stand meldet.
+    func hide(_ chats: [String]) { hidden.formUnion(chats) }
 
     func setStarred(_ message: ChatMessage, _ on: Bool) async {
         await messenger?.setStarred([message.id], in: message.chat, on)

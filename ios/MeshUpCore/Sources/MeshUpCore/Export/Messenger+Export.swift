@@ -38,7 +38,8 @@ extension Messenger {
                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ChatExportResult {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let contact = store.contact(chat)
-        let title = contact?.displayName ?? String(chat.prefix(8))
+        // Broadcast-Liste: ihr Name bzw. „3 Empfänger“ (ChatExporter.title der App).
+        let title = contact?.displayName ?? store.broadcastList(chat)?.title ?? String(chat.prefix(8))
         let own = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
         let ownName = own.isEmpty ? "Du" : own
         var base = ChatExportFormat.safeName("MeshUp-Chat mit \(title)")
