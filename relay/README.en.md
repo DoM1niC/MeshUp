@@ -995,7 +995,8 @@ relay/deploy/gateway/deploy-src.sh messenger
    waiting up to 60 s until the journal contains as many "Bridge-Link … verbunden" lines as
    `MESHUP_GATEWAY_BRIDGE_SOCKET` in `/etc/meshup-gateway.env` lists sockets. If a check fails, the script exits
    with 1 and names the way back
-   (`tar -C /opt/meshup-gateway -xzf <backup> && systemctl restart meshup-gateway`).
+   (`tar -C /opt/meshup-gateway -xzf <backup> && systemctl restart meshup-gateway`). If everything is fine, it deletes the
+   older backups from step 4, only the new one stays.
 
 Environment: `MESHUP_SSH`, `MESHUP_GATEWAY_BASE`, `MESHUP_GATEWAY_UNIT`, `MESHUP_BACKUP_DIR`, `MESHUP_WAIT` (defaults
 in the header of the script). `package.json`, the unit, and `meshup-gateway` are still updated by `install.sh`.

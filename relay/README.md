@@ -1017,7 +1017,8 @@ relay/deploy/gateway/deploy-src.sh messenger
 6. `systemctl restart meshup-gateway`, dann `is-active`, Fehlerzeilen (`journalctl -p err`) seit dem Neustart und bis zu
    60 s warten, bis so viele „Bridge-Link … verbunden“ im Journal stehen, wie `MESHUP_GATEWAY_BRIDGE_SOCKET` in
    `/etc/meshup-gateway.env` Sockets nennt. Scheitert eine Prüfung, endet das Skript mit 1 und nennt den Rückweg
-   (`tar -C /opt/meshup-gateway -xzf <Sicherung> && systemctl restart meshup-gateway`).
+   (`tar -C /opt/meshup-gateway -xzf <Sicherung> && systemctl restart meshup-gateway`). Ist alles in Ordnung, löscht es die
+   älteren Sicherungen aus Schritt 4, nur die neue bleibt.
 
 Umgebung: `MESHUP_SSH`, `MESHUP_GATEWAY_BASE`, `MESHUP_GATEWAY_UNIT`, `MESHUP_BACKUP_DIR`, `MESHUP_WAIT` (Standardwerte
 im Kopf des Skripts). `package.json`, die Unit und `meshup-gateway` aktualisiert weiter `install.sh`.

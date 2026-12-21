@@ -15,6 +15,7 @@
 #  6. meshup-gateway neu starten, Status prüfen, Fehlerzeilen im Journal zeigen und warten, bis so viele Bridge-Links
 #     „verbunden“ melden, wie die wirksame Startzeile mit --bridge-socket nennt (sonst MESHUP_GATEWAY_BRIDGE_SOCKET in
 #     /etc/meshup-gateway.env); gezählt werden nur die eigenen Links, nicht die der Mandanten („Mandant …: Bridge-Link …“).
+#  7. ist alles in Ordnung, ältere Sicherungen aus Schritt 4 löschen – nur die neue bleibt.
 # --dry-run: nur lesen und anzeigen (Schritte 1–2 und der Plan), nichts hochladen, nichts ändern.
 #
 # Anpassbar über die Umgebung: MESHUP_SSH (Standard ssh), MESHUP_GATEWAY_BASE (/opt/meshup-gateway),
@@ -31,7 +32,7 @@ DRY=0
 for a in "$@"; do
 	case $a in
 	--dry-run | -n) DRY=1 ;;
-	-h | --help) sed -n '2,20p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,22p' "$0"; exit 0 ;;
 	-*) usage ;;
 	*) [ -z "$HOST" ] || usage; HOST=$a ;;
 	esac
@@ -195,4 +196,10 @@ if [ "$fail" -ne 0 ]; then
 	say "PRÜFEN: Zurück mit  ssh $HOST 'tar -C $BASE -xzf $backup && systemctl restart $UNIT'"
 	exit 1
 fi
+# Alles in Ordnung: ältere Sicherungen dieses Skripts löschen, nur die eben angelegte bleibt.
+r "cd $(q "$BACKUP_DIR") && for f in meshup-gateway.vor-*.tar.gz; do
+	[ -f \"\$f\" ] && [ \"\$f\" != $(q "${backup##*/}") ] || continue
+	printf '%s\n' \"\$f\" | grep -qE '^meshup-gateway\.vor-[0-9a-f]{7,40}-[0-9]{8}-[0-9]{6}\.tar\.gz\$' || continue
+	rm -f -- \"\$f\" && echo \"alte Sicherung gelöscht: \$f\"
+done" || say "Alte Sicherungen nicht aufgeräumt"
 say "Fertig: $HOST:$BASE/src auf $commit (Sicherung $backup)."
