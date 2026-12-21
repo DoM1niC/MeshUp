@@ -430,7 +430,7 @@ struct MessageRow: View {
                 if message.outgoing { Spacer(minLength: 48) }
                 FailedMarker(message: message)
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 0) {
-                    BigEmojiText(text: message.text, count: BigEmojiText.count(message))
+                    BigEmojiText(text: message.text, count: BigEmojiText.count(message), emojis: message.customEmojis)
                     if !message.reactions.isEmpty { reactions }
                     footer
                 }
@@ -474,7 +474,8 @@ struct MessageRow: View {
         let grouped = Dictionary(grouping: message.reactions.values.map(\.emoji), by: { $0 })
         return HStack(spacing: 2) {
             ForEach(grouped.keys.sorted(), id: \.self) { e in
-                Text(grouped[e]!.count > 1 ? "\(e)\(grouped[e]!.count)" : e).font(.footnote)
+                // Eigene Emoji eines Netzes als Bild (Chats/CustomEmojiViews.swift).
+                ReactionGlyph(emoji: e, count: grouped[e]!.count, image: message.reactionImages[e])
             }
         }
         .padding(.horizontal, 6)
@@ -572,8 +573,8 @@ struct MessageRow: View {
             MessageLinkContent(message: message)
             if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) && !FeedShareCard.hidesText(message) {
                 // Formatierung, Links, Erwähnungen, Suchtreffer (Chats/FormattedText.swift).
-                Text(ChatText.attributed(message.text, mentions: message.mentions, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor,
-                                         memberLinks: memberLinks))
+                // Eigene Emoji eines Netzes als Bild im Text (Chats/CustomEmojiViews.swift).
+                MessageBodyText(message: message, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor, memberLinks: memberLinks)
             }
         }
     }

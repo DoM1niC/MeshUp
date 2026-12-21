@@ -19,9 +19,11 @@ enum ChatText {
     }
 
     /// [highlight]: Suchbegriff im Chat (Treffer gelb hinterlegt); [accent]: gewählte Akzentfarbe (nil = Standard); [memberLinks]:
-    /// Erwähnungen anderer Mitglieder als meshup-member:-Link (Views/GroupMemberViews.swift, ohne Unterstrich).
+    /// Erwähnungen anderer Mitglieder als meshup-member:-Link (Views/GroupMemberViews.swift, ohne Unterstrich); [emojis]: eigene
+    /// Emoji eines Netzes – ihr angezeigter Kurzname bekommt CustomEmojiAttribute (Index in [emojis]), wenn dort genau der Name
+    /// steht (liest die Formatierung darin eine Markierung, bleibt er Text; Chats/CustomEmojiViews.swift setzt das Bild ein).
     static func attributed(_ text: String, mentions: [Mention] = [], myKey: String = "", highlight: String? = nil, font: Font = .body,
-                           accent: Color? = nil, memberLinks: Bool = false) -> AttributedString {
+                           accent: Color? = nil, memberLinks: Bool = false, emojis: [CustomEmojis.Span] = []) -> AttributedString {
         let accent = accent ?? .accentColor
         let (parsed, links) = TextFormat.withLinks(text, find: ChatLinks.find)
         let display = Array(parsed.display.utf16)
@@ -63,6 +65,13 @@ enum ChatText {
             let b = parsed.toDisplay(l.end)
             if a < b { for i in a..<min(b, n) { urls[i] = l.url } }
         }
+        var emojiAt = [Int?](repeating: nil, count: n)
+        for (i, e) in emojis.enumerated() {
+            let a = parsed.toDisplay(e.start)
+            let b = parsed.toDisplay(e.end)
+            guard a >= 0, b <= n, b - a == e.length, Array(display[a..<b]) == Array(e.name.utf16), !emojiAt[a..<b].contains(where: { $0 != nil }) else { continue }
+            for k in a..<b { emojiAt[k] = i }
+        }
         if let q = highlight?.trimmingCharacters(in: .whitespaces), !q.isEmpty {
             let shown = parsed.display as NSString
             var from = 0
@@ -78,7 +87,8 @@ enum ChatText {
         var start = 0
         while start < n {
             var end = start + 1
-            while end < n && (UTF16.isTrailSurrogate(display[end]) || (styles[end] == styles[start] && urls[end] == urls[start] && !quoteStarts.contains(end))) { end += 1 }
+            while end < n && (UTF16.isTrailSurrogate(display[end]) || (styles[end] == styles[start] && urls[end] == urls[start] && emojiAt[end] == emojiAt[start]
+                                                                       && !quoteStarts.contains(end))) { end += 1 }
             if quoteStarts.contains(start) {
                 var bar = AttributedString("▍")
                 bar.foregroundColor = accent
@@ -95,6 +105,7 @@ enum ChatText {
             if s.contains(.quote) { piece.foregroundColor = .secondary }
             if s.contains(.mentionStrong) { piece.foregroundColor = accent }
             if s.contains(.hit) { piece.backgroundColor = .yellow.opacity(0.55) }
+            if let e = emojiAt[start] { piece[CustomEmojiAttribute.self] = e }
             if let u = urls[start], let url = URL(string: u) {
                 piece.link = url
                 if url.scheme != MemberLink.scheme { piece.underlineStyle = .single }
@@ -113,18 +124,26 @@ enum ChatText {
 struct BigEmojiText: View {
     let text: String
     let count: Int
+    /// Eigene Emoji eines Netzes (zählen wie Emoji, groß als Bild – Chats/CustomEmojiViews.swift).
+    var emojis: [CustomEmojis.Span] = []
 
     var body: some View {
-        Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
-            .font(.system(size: count == 1 ? 50 : count == 2 ? 42 : 36))
-            .padding(.horizontal, 2)
-            .accessibilityLabel(text)
+        let size: CGFloat = count == 1 ? 50 : count == 2 ? 42 : 36
+        Group {
+            if emojis.isEmpty {
+                Text(text.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: size))
+            } else {
+                BigCustomEmojiText(text: text, spans: emojis, pointSize: size)
+            }
+        }
+        .padding(.horizontal, 2)
+        .accessibilityLabel(text)
     }
 
     /// Große Emojis nur für schlichte Textnachrichten – Antworten, Weitergeleitetes, Status-Antworten behalten die Blase.
     static func count(_ m: ChatMessage) -> Int {
         guard m.kind == .text, !m.deleted, m.replyTo == nil, m.storyId == nil, !m.forwarded, m.link == nil, m.media == nil, !m.hasImage,
               m.poll == nil, m.mentions.isEmpty else { return 0 }
-        return EmojiOnly.count(m.text)
+        return CustomEmojis.emojiOnlyCount(m.text, custom: m.customEmojis)
     }
 }
