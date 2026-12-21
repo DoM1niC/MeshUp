@@ -13,7 +13,9 @@ final class PairingSessionTests: XCTestCase {
     private let device = KeyPair.generate()
     private let secret = Crypto.randomBytes(16)
     private var code: PairCode { PairCode(device: device.publicKey, secret: secret, addresses: [], name: "Handy B") }
-    private let fast = PairTimeouts(info: 1, confirm: 2, stall: 3, resend: 1, stage: 2, finish: 1, direct: 0.6)
+    /// Kurz, aber nicht zu knapp: Unter starker Last (volle Suite neben Builds) reichte 1 s für INFO nicht – das Hauptgerät gab
+    /// auf, und das neue Gerät wartete wie gewollt auf ein neues HELLO.
+    private let fast = PairTimeouts(info: 4, confirm: 6, stall: 6, resend: 1, stage: 6, finish: 3, direct: 0.6)
     /// Größe der Kopplungsdatei im Test: drei Blöcke (1 MiB, 1 MiB, Rest).
     private let size = 2 * PairProtocol.minBlock + 300_000
 
@@ -270,8 +272,17 @@ final class PairingSessionTests: XCTestCase {
             let p = await primary(w ?? newWire())
             let s = secondary!
             async let second = s.run()
-            async let first = p.run()
-            return await (first, second)
+            let first = await p.run()
+            // Ist das Hauptgerät fertig, folgt das neue Gerät gleich. Sieht es dessen Ende aber als fortsetzbare Unterbrechung
+            // (etwa ein Zeitlimit), wartet es wie gewollt auf ein neues HELLO – der Wächter bricht es dann ab, statt den Test
+            // hängen zu lassen.
+            let watchdog = Task {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                if !Task.isCancelled { s.cancel() }
+            }
+            let result = await second
+            watchdog.cancel()
+            return (first, result)
         }
     }
 

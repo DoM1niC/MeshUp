@@ -10,7 +10,8 @@ final class HandoverSessionTests: XCTestCase {
     private var accountId: String { account.publicKey.hex }
     private let n = KeyPair.generate()
     private var nId: String { n.publicKey.hex }
-    private let fast = PairTimeouts(info: 1.5, confirm: 2, finish: 1.5)
+    /// Kurz, aber nicht zu knapp: unter starker Last (volle Suite neben Builds) liefen die knapperen Grenzen ab.
+    private let fast = PairTimeouts(info: 5, confirm: 8, finish: 4)
     private var main: Messenger!
     private var tablet: Messenger!
     private var old: OldSide!

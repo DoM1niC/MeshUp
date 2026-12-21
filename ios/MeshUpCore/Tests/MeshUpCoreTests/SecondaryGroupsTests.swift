@@ -215,14 +215,21 @@ final class SecondaryGroupsTests: XCTestCase {
         try await settle()
         XCTAssertEqual(main.core.store.group(g)?.inviteSecret, invite.secret)
 
-        try await GroupJoinWait.$overrideMs.withValue(300) {
+        // Die Wartezeit des Tablets endet erst, wenn der Stand des Hauptgeräts angekommen ist (Schranke statt fester Zeit –
+        // unter Last dauerte das Zustellen länger als jede Wartezeit).
+        let gate = GroupJoinWait.Gate()
+        try await GroupJoinWait.$gate.withValue(gate) {
             _ = try await carl.core.joinGroup(invite, name: "Carl")
             XCTAssertFalse(carl.core.store.mailboxCandidates(recipient: tablet.key, now: Store.now()).isEmpty, "auch ans Tablet")
             // Das Hauptgerät entscheidet gleich, das Tablet wartet – und sieht danach, dass Carl schon aufgenommen ist.
             try await deliver(carl, main)
             try await deliver(carl, tablet)
             try await settle()
-            try await Task.sleep(nanoseconds: 700_000_000)
+            gate.open()
+            // Obergrenze, falls das Tablet gar nicht wartet (dann schlägt die Prüfung unten fehl, statt zu hängen).
+            let guardTask = Task { try? await Task.sleep(nanoseconds: 30_000_000_000); gate.markDecided() }
+            await gate.decided()
+            guardTask.cancel()
         }
         XCTAssertEqual(pendingCount(tablet), 0, "das Tablet entscheidet nicht noch einmal")
         try await settle()

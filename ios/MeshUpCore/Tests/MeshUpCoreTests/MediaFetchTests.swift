@@ -6,7 +6,8 @@ import XCTest
 /// ohne passende Dateien, nur über den Mesh-Node, höchstens eine Runde je FETCH. Dazu, was das gefragte Gerät nicht hatte
 /// (UnavailableMediaTest der App, hier in `pair_missing`).
 final class MediaFetchTests: XCTestCase {
-    private let fast = PairTimeouts(info: 1, confirm: 2, stall: 3, resend: 1, stage: 2, finish: 1, direct: 0.6)
+    /// Kurz, aber nicht zu knapp: unter starker Last (volle Suite neben Builds) liefen die knapperen Grenzen ab.
+    private let fast = PairTimeouts(info: 4, confirm: 6, stall: 6, resend: 1, stage: 6, finish: 3, direct: 0.6)
     private let primaryKey = String(repeating: "a", count: 64)
     private let deviceKey = String(repeating: "b", count: 64)
 

@@ -11,7 +11,8 @@ final class MoveSessionTests: XCTestCase {
     private let device = KeyPair.generate()
     private let secret = Crypto.randomBytes(16)
     private lazy var code = MoveCode(device: device.publicKey, secret: secret, addresses: [], name: "Neues Handy")
-    private let fast = PairTimeouts(info: 1, confirm: 3, stall: 3, resend: 1, stage: 2, finish: 1, direct: 0.6)
+    /// Kurz, aber nicht zu knapp: unter starker Last (volle Suite neben Builds) liefen die knapperen Grenzen ab.
+    private let fast = PairTimeouts(info: 3, confirm: 5, stall: 5, resend: 1, stage: 4, finish: 3, direct: 0.6)
     private let size = 2 * PairProtocol.minBlock + 300_000
     private var dirs = [URL]()
 

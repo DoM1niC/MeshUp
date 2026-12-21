@@ -52,9 +52,11 @@ extension Messenger {
     /// Nach [waitMs] entscheiden – hat inzwischen ein anderes eigenes Gerät entschieden (sein Abgleich ist da), bleibt es dabei.
     func decideJoinLater(_ sender: String, _ r: JoinRequest, me: String, waitMs: Int64) {
         log.info("Beitrittsanfrage von \(String(sender.prefix(8)), privacy: .public) für \(String(r.groupId.prefix(8)), privacy: .public) – wartet \(waitMs / 1000) s, ob ein anderes eigenes Gerät schon entschieden hat")
+        let gate = GroupJoinWait.gate
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(0, waitMs)) * 1_000_000)
+            if let gate { await gate.wait() } else { try? await Task.sleep(nanoseconds: UInt64(max(0, waitMs)) * 1_000_000) }
             await self?.decideJoin(sender, r, me: me, afterWait: true)
+            gate?.markDecided()
         }
     }
 
@@ -115,6 +117,58 @@ extension Messenger {
 /// Wartezeit vor der Entscheidung über eine Beitrittsanfrage – Tests setzen sie kurz (Task-lokal, gilt für den verzögerten Task mit).
 enum GroupJoinWait {
     @TaskLocal static var overrideMs: Int64?
+    /// Nur für Tests: statt der Wartezeit auf [Gate.open] warten und danach melden, dass entschieden wurde – unabhängig davon,
+    /// wie lange das Zustellen unter Last dauert.
+    @TaskLocal static var gate: Gate?
+
+    final class Gate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isOpen = false
+        private var decidedCount = 0
+        private var openWaiters: [CheckedContinuation<Void, Never>] = []
+        private var decidedWaiters: [CheckedContinuation<Void, Never>] = []
+
+        func open() {
+            let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                isOpen = true
+                defer { openWaiters = [] }
+                return openWaiters
+            }
+            waiting.forEach { $0.resume() }
+        }
+
+        func wait() async {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let now = lock.withLock { () -> Bool in
+                    if isOpen { return true }
+                    openWaiters.append(c)
+                    return false
+                }
+                if now { c.resume() }
+            }
+        }
+
+        func markDecided() {
+            let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+                decidedCount += 1
+                defer { decidedWaiters = [] }
+                return decidedWaiters
+            }
+            waiting.forEach { $0.resume() }
+        }
+
+        /// Wartet, bis eine verzögerte Entscheidung gelaufen ist.
+        func decided() async {
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                let now = lock.withLock { () -> Bool in
+                    if decidedCount > 0 { return true }
+                    decidedWaiters.append(c)
+                    return false
+                }
+                if now { c.resume() }
+            }
+        }
+    }
 }
 
 extension DeviceBridge {
