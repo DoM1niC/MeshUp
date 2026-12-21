@@ -275,6 +275,10 @@ final class AppModel {
         guard prefs.enabled else { return }
         // Hinweise aus Feed und Communitys (Social/SocialNotifications.swift).
         if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview, prefs: prefs) }
+        // Reaktionen auf eigene Nachrichten (Notifications/ReactionNotifications.swift).
+        if let notice = ReactionNotice(chat: chat, eventId: messageId) {
+            return await ReactionNotifications.post(notice, title: sender, body: preview, prefs: prefs, store: messenger?.store, myKey: myKey)
+        }
         let active = UIApplication.shared.applicationState == .active
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)

@@ -93,6 +93,8 @@ struct NotificationSettingsView: View {
             } footer: {
                 Text("Bei neuen Nachrichten, Reaktionen und Anrufen")
             }
+            // Reaktionen je Einzel- und Gruppenchats (Notifications/NotificationCategoryViews.swift).
+            NotificationCategorySections()
             Section {
                 Button("Mitteilungen in iOS") { settings.openSettings() }
                     .accessibilityIdentifier("notifications.system")

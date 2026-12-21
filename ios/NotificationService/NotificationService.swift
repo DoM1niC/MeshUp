@@ -53,7 +53,9 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             let extra = UNMutableNotificationContent()
             extra.sound = .default
             NotificationFetch.fill(extra, with: more)
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: SocialNotice(messageId: more.messageId)?.notificationId ?? "\(more.chat)-\(more.messageId)",
+            let identifier = SocialNotice(messageId: more.messageId)?.notificationId ?? ReactionNotice(chat: more.chat, eventId: more.messageId)?.notificationId
+                ?? "\(more.chat)-\(more.messageId)"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier,
                                                                          content: CommunicationNotifications.decorate(extra, more.person), trigger: nil))
         }
         // Als Mitteilung einer Unterhaltung: Profilbild des Absenders bzw. der Gruppe (Intents/CommunicationNotifications.swift).
@@ -90,9 +92,11 @@ enum NotificationFetch {
             var items = [Item]()
             for await event in messenger.events {
                 if case .incoming(let chat, let messageId, let sender, let preview) = event {
-                    // Hinweise aus Feed und Communitys kommen ohne Person (kein Gespräch).
+                    // Hinweise aus Feed und Communitys kommen ohne Person (kein Gespräch), Reaktionen mit dem Reagierenden.
+                    let reaction = ReactionNotice(chat: chat, eventId: messageId)
                     let person = SocialNotice(messageId: messageId) != nil ? nil
-                        : CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
+                        : reaction.map { ReactionNotifications.sender($0, title: sender, body: preview, store: messenger.store, myKey: messenger.myKey) }
+                        ?? CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
                     items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person))
                 }
             }
@@ -108,6 +112,11 @@ enum NotificationFetch {
         var items = [Item]()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("notify", isDirectory: true)
         for var item in await collector.value {
+            // Reaktionen: ohne Inhalt gar nicht (ReactionNotifications), sonst ohne Bild und nicht in die Widgets.
+            if ReactionNotice(chat: item.chat, eventId: item.messageId) != nil {
+                if !hidden && !locked.contains(item.chat) { items.append(item) }
+                continue
+            }
             if locked.contains(item.chat) {
                 item = Item(chat: item.chat, messageId: item.messageId, sender: "MeshUp", preview: "", person: nil, locked: true)
             } else if hidden {
@@ -122,7 +131,8 @@ enum NotificationFetch {
         // Was inzwischen erledigt ist (gelesen, Status abgelaufen …), weg – die App läuft ja nicht (Notifications/NotificationContent.swift).
         await NotificationContent.review(messenger)
         // Widgets nachziehen, solange die App schläft (Intents/WidgetNudge.swift).
-        await WidgetNudge.apply(items.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) }, messenger: messenger)
+        await WidgetNudge.apply(items.filter { ReactionNotice(chat: $0.chat, eventId: $0.messageId) == nil }.map { .init(chat: $0.chat, title: $0.sender, preview: $0.preview) },
+                                messenger: messenger)
         return items
     }
 
@@ -140,6 +150,15 @@ enum NotificationFetch {
             content.userInfo = [SocialNotice.userInfoKey: notice.messageId]
             // App-Sperre ohne Inhalt: ohne Namen, Text und Knöpfe (wie AppModel über SocialNotifications.post).
             if item.locked { NotificationContent.conceal(content) }
+            return
+        }
+        if let notice = ReactionNotice(chat: item.chat, eventId: item.messageId),
+           let reaction = ReactionNotifications.content(notice, title: item.sender, body: item.preview, prefs: NotificationContent.prefs) {
+            content.title = reaction.title
+            content.body = reaction.body
+            content.threadIdentifier = reaction.threadIdentifier
+            content.categoryIdentifier = ""
+            content.userInfo = reaction.userInfo
             return
         }
         if item.messageId.hasPrefix(storyPrefix) {

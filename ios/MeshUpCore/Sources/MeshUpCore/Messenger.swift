@@ -856,7 +856,8 @@ public actor Messenger: MeshEngineDelegate {
             emit(.changed(chat: sender))
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard groupId == nil, ReactionRules.accepts(emoji) else { return }
-            if store.setReaction(chat: sender, messageId: messageId, from: sender, emoji: emoji, at: at) { emit(.changed(chat: sender)) }
+            // Mit Benachrichtigung bei Reaktionen auf eigene Nachrichten (Notifications/ReactionNotice.swift).
+            if applyReaction(chat: sender, messageId: messageId, from: sender, emoji: emoji, at: at) { emit(.changed(chat: sender)) }
         case .vote(let pollId, let choices, let groupId, let at):
             guard groupId == nil else { return }
             if store.setVote(chat: sender, pollId: pollId, voter: sender, choices: choices, at: at) { emit(.changed(chat: sender)) }

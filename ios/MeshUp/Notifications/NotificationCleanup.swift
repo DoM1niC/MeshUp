@@ -129,12 +129,15 @@ final class NotificationCleanup {
         return nil
     }
 
-    /// Alle Benachrichtigungen zu Nachrichten in [chat] sofort entfernen („Als gelesen markieren“).
+    /// Alle Benachrichtigungen zu Nachrichten in [chat] sofort entfernen („Als gelesen markieren“) – auch die Reaktion darin
+    /// (cancelConversation der App).
     static func remove(chat: String) {
         Task {
             await NotificationContent.remove { _, kind in
-                if case .message(let c, _) = kind { return c == chat }
-                return false
+                switch kind {
+                case .message(let c, _), .reaction(let c, _, _): return c == chat
+                default: return false
+                }
             }
         }
     }
@@ -145,7 +148,7 @@ final class NotificationCleanup {
         Task {
             await NotificationContent.remove { _, kind in
                 switch kind {
-                case .message(let c, _), .missedCall(let c, _): return c == chat
+                case .message(let c, _), .missedCall(let c, _), .reaction(let c, _, _): return c == chat
                 default: return false
                 }
             }

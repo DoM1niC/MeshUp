@@ -18,6 +18,9 @@ public enum NotificationKeys {
     public static let sosKey = "sos"
     /// Hinweis aus Feed bzw. Communitys (kodiert wie SocialNotice.messageId: „social:Art:Wer:Verfasser:Beitrag:Eintrag:Einladung“).
     public static let socialKey = "social"
+    /// Reaktion auf eine eigene Nachricht: die Nachricht und wer reagiert hat (ReactionNotice).
+    public static let reactionKey = "reaction"
+    public static let reactorKey = "reactor"
     /// Ohne Namen und Text gezeigt (App-Sperre ohne Inhalt, gesperrter Chat) – muss nicht mehr verborgen werden.
     public static let concealedKey = "hidden"
     /// Weckruf des Nodes („t“: „wake“, relay/src/apns.js).
@@ -42,6 +45,8 @@ public enum NotificationKeys {
 
     public static func message(chat: String, id: String) -> String { "\(chat)-\(id)" }
     public static func missedCall(entry: String) -> String { "call-\(entry)" }
+    /// Reaktionen: je Chat eine, die nächste ersetzt die vorige (reactionId der App).
+    public static func reaction(chat: String) -> String { "reaction-\(chat)" }
 
     /// Feed: je Art und Beitrag (bzw. ohne Beitrag je Konto) eine – feedId der App, SocialNotice.notificationId.
     public static func feed(kind: Int, about: String) -> String { "feed:\(kind):\(about)" }
@@ -74,6 +79,8 @@ public struct ShownNotification: Sendable, Equatable {
         case message(chat: String, id: String?)
         case storyMention(author: String, story: String)
         case missedCall(chat: String, entry: String)
+        /// Reaktion von [reactor] auf meine Nachricht [message] in [chat] (ReactionNotice).
+        case reaction(chat: String, message: String, reactor: String)
         /// Feed-Hinweis bzw. Einladung zu einer Community, mit der Kennung, die die App dafür nimmt.
         case feed(kind: Int, about: String)
         case invite(String)
@@ -105,6 +112,8 @@ public struct ShownNotification: Sendable, Equatable {
             // Hinweise einer Gruppe („note-…“) sind keine gespeicherten Nachrichten.
             let id = (userInfo[NotificationKeys.messageIdKey] as? String).flatMap { $0.hasPrefix("note-") ? nil : $0 }
             kind = .message(chat: chat, id: id)
+        } else if let chat, let message = userInfo[NotificationKeys.reactionKey] as? String, let reactor = userInfo[NotificationKeys.reactorKey] as? String {
+            kind = .reaction(chat: chat, message: message, reactor: reactor)
         } else if let chat, let entry = userInfo[NotificationKeys.missedCallKey] as? String {
             kind = .missedCall(chat: chat, entry: entry)
         } else if let social = userInfo[NotificationKeys.socialKey] as? String, let k = ShownNotification.social(social) {
@@ -228,6 +237,8 @@ public struct NotificationFacts: Sendable, Equatable {
     public var blocked: Set<String> = []
     /// Nachrichten nach [key]; fehlt eine, gibt es sie hier nicht (mehr).
     public var messages: [String: Message] = [:]
+    /// Reaktionen, die noch stehen ([reactionKey]): auf eine Nachricht, die es noch gibt.
+    public var reactions: Set<String> = []
     /// Status, deren Erwähnung erledigt ist: angesehen, gelöscht, abgelaufen oder vom Blockierten.
     public var settledStories: Set<String> = []
     /// Offener Chat – nur, solange die App vorn ist.
@@ -240,6 +251,7 @@ public struct NotificationFacts: Sendable, Equatable {
     public init() {}
 
     public static func key(chat: String, id: String) -> String { chat + "\u{1F}" + id }
+    public static func reactionKey(chat: String, id: String, reactor: String) -> String { key(chat: chat, id: id) + "\u{1F}" + reactor }
 }
 
 /// Was mit einer gezeigten Benachrichtigung geschieht.
@@ -256,6 +268,8 @@ public enum NotificationAction: Sendable, Equatable {
 ///   stummgeschalteter Chat (hier oder in einem Netz) behält nur, wo ich erwähnt bin.
 /// - Erwähnungen im Status gehen, wenn er angesehen, gelöscht oder abgelaufen ist.
 /// - Verpasste Anrufe gehen mit dem Öffnen des Chats und dem Blockieren.
+/// - Reaktionen gehen, wenn sie zurückgenommen sind, die Nachricht weg ist, der Chat offen, stummgeschaltet, gesperrt, weg
+///   oder blockiert ist; ohne Inhalt (App-Sperre) und bei ausgeschalteten Benachrichtigungen ganz (die App zeigt sie dann nicht).
 /// - Benachrichtigungen aus: Was Namen und Text zeigt, geht – beim Ausschalten auch verpasste Anrufe, Feed und Einladungen.
 /// - Ohne Inhalt (App-Sperre) bzw. im gesperrten Chat: Nachrichten still ohne Namen und Text, verpasste Anrufe ohne Namen und
 ///   Knöpfe; Erwähnungen im Status gehen. Beim Einschalten gehen auch Feed und Einladungen (sie stehen in der App).
@@ -273,6 +287,11 @@ public enum NotificationRules {
                 if c.muted || (c.unread == 0 && n.settled) { return .remove }
             }
             return (prefs.hideContent || c.locked) && !n.concealed ? .conceal : .keep
+        case .reaction(let chat, let id, let reactor):
+            guard prefs.enabled, !prefs.hideContent, chat != facts.openChat, !facts.blocked.contains(chat), !facts.blocked.contains(reactor) else { return .remove }
+            guard let c = facts.chats[chat] else { return facts.chatsKnown ? .remove : .keep }
+            if c.muted || c.locked { return .remove }
+            return facts.reactions.contains(NotificationFacts.reactionKey(chat: chat, id: id, reactor: reactor)) ? .keep : .remove
         case .storyMention(_, let story):
             guard prefs.enabled, !facts.settledStories.contains(story) else { return .remove }
             return prefs.hideContent && !n.concealed ? .remove : .keep
