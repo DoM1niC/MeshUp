@@ -140,7 +140,7 @@ final class NotificationCleanup {
     }
 
     /// Chat geleert bzw. gelöscht (onMessagesDeleted der App ohne IDs): seine Nachrichten und ein verpasster Anruf daraus sind
-    /// erledigt. iOS kann Chats noch nicht leeren – für den Tag, an dem es das kann (Nachrichten fängt sonst schon das Nachsehen).
+    /// erledigt – nach „Chat leeren“ und „Chat löschen“ (Chats/ChatManage.swift).
     static func chatCleared(_ chat: String) {
         Task {
             await NotificationContent.remove { _, kind in

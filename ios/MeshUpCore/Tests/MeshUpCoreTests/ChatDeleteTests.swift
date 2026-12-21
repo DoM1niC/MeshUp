@@ -209,6 +209,19 @@ final class ChatDeleteTests: XCTestCase {
         XCTAssertTrue(sent.contains { $0.e.chat == Messenger.wireBroadcastId(bc) && $0.e.deleted })
     }
 
+    /// Karte „Telefonnummer verknüpfen?“: nur ohne Nummer und E-Mail und nur, bis sie beantwortet ist.
+    func testDiscoveryPromptUntilAnsweredOrLinked() async {
+        var asks = await main.core.asksForDiscovery
+        XCTAssertTrue(asks)
+        main.core.store.setSetting("discovery.email", "anna@example.org")
+        asks = await main.core.asksForDiscovery
+        XCTAssertFalse(asks, "schon verknüpft")
+        main.core.store.setSetting("discovery.email", nil)
+        await main.core.setDiscoveryAsked()
+        asks = await main.core.asksForDiscovery
+        XCTAssertFalse(asks, "beantwortet")
+    }
+
     /// Broadcast-Liste wie ein Chat: markieren, geplant senden, exportieren (Name der Liste), leeren.
     func testBroadcastListChatFeatures() async throws {
         let bc = try await main.core.createBroadcastList(name: "Rund", recipients: [anna.key])

@@ -147,4 +147,19 @@ extension Messenger {
         let lists = store.chatLists().map { Int64($0.position) }
         return Int(clamping: ChatFilterOrder.newPosition(now: Store.now(), lists: lists, stored: store.chatFilterSettings().positions))
     }
+
+    /// Karte „Telefonnummer verknüpfen?“ in der Chatliste: noch nicht beantwortet und weder Nummer noch E-Mail eingetragen
+    /// (DiscoveryCard der App). Die Antwort gilt für dieses Konto auf diesem Gerät, ohne Abgleich.
+    public var asksForDiscovery: Bool {
+        guard store.setting(Messenger.discoveryAskedKey) != "1" else { return false }
+        let s = discoverySettings
+        return s.phone == nil && s.email == nil
+    }
+
+    /// „Verknüpfen“ oder „Nicht jetzt“: Die Karte kommt nicht wieder.
+    public func setDiscoveryAsked() {
+        store.setSetting(Messenger.discoveryAskedKey, "1")
+    }
+
+    static let discoveryAskedKey = "chatlist.discoveryAsked"
 }

@@ -21,8 +21,8 @@ final class ChatsModel {
     private(set) var filters = ChatFilterSettings()
     /// Gelöschte Einzel- und Netz-Chats ohne neue Nachricht: fehlen in der Chatliste, der Kontakt bleibt wählbar.
     private(set) var hidden = Set<String>()
-    /// Weder Telefonnummer noch E-Mail für „Kontakte finden“ eingetragen (Karte „Telefonnummer verknüpfen?“).
-    private(set) var discoveryUnlinked = false
+    /// Karte „Telefonnummer verknüpfen?“ zeigen (Messenger.asksForDiscovery).
+    private(set) var asksForDiscovery = false
     /// Offener Thread (dessen Antworten gelten beim Ansehen als gelesen).
     var openThread: String?
     /// Laufende Live-Standorte aus allen Chats (Live-Karte, Chats/LiveMap.swift).
@@ -47,8 +47,7 @@ final class ChatsModel {
         mentions = await m.chatsWithUnreadMention()
         filters = await m.chatFilterSettings()
         hidden = await m.hiddenChats()
-        let discovery = await m.discoverySettings
-        discoveryUnlinked = discovery.phone == nil && discovery.email == nil
+        asksForDiscovery = await m.asksForDiscovery
         let pins = await m.liveLocations()
         if pins != live { withAnimation(.easeInOut(duration: 0.8)) { live = pins } }
         if let open = openChat, chat == nil || chat == open { await loadOpen(open, m) }
@@ -72,6 +71,12 @@ final class ChatsModel {
     }
 
     // ---------------------------------------------------------------- Aktionen
+
+    /// Frage „Telefonnummer verknüpfen?“ beantwortet.
+    func answerDiscovery() async {
+        withAnimation { asksForDiscovery = false }
+        await messenger?.setDiscoveryAsked()
+    }
 
     /// Gerade gelöscht: gleich ausblenden, bis der Kern den neuen Stand meldet.
     func hide(_ chats: [String]) { hidden.formUnion(chats) }

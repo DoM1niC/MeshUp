@@ -3,15 +3,15 @@ import SwiftUI
 
 /// Einmalige Frage oben in der Chatliste (DiscoveryCard der App): „Telefonnummer verknüpfen?“, solange weder Nummer noch E-Mail
 /// eingetragen sind. Beide Knöpfe beantworten die Frage – danach erscheint die Karte nicht mehr („Kontakte finden“ in den
-/// Einstellungen bleibt). iOS verrät keine SIM-Karte: Die Karte erscheint statt dessen nur auf dem iPhone.
+/// Einstellungen bleibt; gemerkt beim Konto, Messenger.asksForDiscovery). iOS verrät keine SIM-Karte: Die Karte erscheint statt
+/// dessen nur auf dem iPhone.
 struct DiscoveryPromptCard: View {
-    @AppStorage("chatlist.discoveryAsked") private var asked = false
     @State private var chats = ChatsModel.shared
     @State private var linking = false
 
     var body: some View {
         Group {
-            if !asked && chats.discoveryUnlinked && UIDevice.current.userInterfaceIdiom == .phone {
+            if chats.asksForDiscovery && UIDevice.current.userInterfaceIdiom == .phone {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 14) {
                         Image(systemName: "iphone")
@@ -29,7 +29,7 @@ struct DiscoveryPromptCard: View {
                     }
                     HStack(spacing: 8) {
                         Spacer()
-                        Button("Nicht jetzt") { withAnimation { asked = true } }
+                        Button("Nicht jetzt") { Task { await chats.answerDiscovery() } }
                             .buttonStyle(.borderless)
                             .accessibilityIdentifier("discovery.later")
                         Button("Verknüpfen") {
@@ -47,7 +47,7 @@ struct DiscoveryPromptCard: View {
                 .accessibilityIdentifier("chats.discovery")
             }
         }
-        .sheet(isPresented: $linking, onDismiss: { withAnimation { asked = true } }) {
+        .sheet(isPresented: $linking, onDismiss: { Task { await chats.answerDiscovery() } }) {
             NavigationStack {
                 FindContactsView()
                     .toolbar {
