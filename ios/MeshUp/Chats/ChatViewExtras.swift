@@ -211,6 +211,8 @@ struct ChatTimelineList<RowMenu: View>: View {
         // Auswahl mehrerer Nachrichten: Antippen schaltet um (Chats/MessageSelection.swift).
         .messageSelection(m, parts: album, extras: extras)
         NetMessageAddons(message: m)
+        // Matrix-Gruppen: wer bis hier gelesen hat (Chats/ReadMarksViews.swift).
+        if chat.isNetChat { NetReadMarksRow(chat: chat, ids: album.count > 1 ? album.map(\.id) : [m.id]) }
         if thread == nil, let summary = chats.threads[m.id], summary.replies > 0 {
             HStack {
                 if m.outgoing { Spacer(minLength: 48) }
