@@ -346,8 +346,9 @@ struct LocationSheet: View {
                     Button { send(0) } label: { Label("Aktuellen Standort senden", systemImage: "mappin.circle") }
                         .disabled(location == nil)
                 }
-                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App).
-                if !BroadcastRules.isListId(model.openChat ?? "") {
+                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App);
+                // Gruppen ebenso (Annahme, Groups/Messenger+GroupMedia.swift).
+                if !BroadcastRules.isListId(model.openChat ?? ""), model.openGroup(model.openChat ?? "") == nil {
                     Section {
                         ForEach(LiveDuration.all, id: \.ms) { d in
                             Button { confirmLive = d } label: { Label(d.title, systemImage: "location.fill.viewfinder") }

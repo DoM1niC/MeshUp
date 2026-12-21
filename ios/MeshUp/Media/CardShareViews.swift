@@ -47,7 +47,10 @@ enum ContactCards {
             }
         }
         let urls = has(CNContactUrlAddressesKey) ? c.urlAddresses.map { ($0.value as String).trimmed }.filter { !$0.isEmpty } : []
-        let display = CNContactFormatter.string(from: c, style: .fullName)?.trimmed.orNil
+        // Der Formatierer bricht ab, wenn ihm Felder fehlen – dann der Name aus den Teilen.
+        let formatted = c.areKeysAvailable([CNContactFormatter.descriptorForRequiredKeys(for: .fullName)])
+            ? CNContactFormatter.string(from: c, style: .fullName)?.trimmed.orNil : nil
+        let display = formatted
             ?? name.map { [$0.prefix, $0.given, $0.additional, $0.family, $0.suffix].filter { !$0.isEmpty }.joined(separator: " ") }
             ?? organization ?? phones.first?.value ?? emails.first?.value
         guard let display else { return nil }
@@ -243,7 +246,9 @@ struct ContactShareSheet: View {
                 Spacer()
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.accentColor : .secondary).font(.title3)
             }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityIdentifier("contacts.field.\(index).\(key)")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -314,7 +319,8 @@ struct EventPickerSheet: View {
             ForEach(days.keys.sorted(), id: \.self) { day in
                 Section(Self.dayTitle(day)) {
                     ForEach(days[day] ?? [], id: \.self) { e in
-                        Button { chosen = e } label: { EventRow(event: e) }
+                        Button { chosen = e } label: { EventRow(event: e).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
                             .accessibilityIdentifier("event.row")
                     }
                 }
@@ -422,11 +428,16 @@ final class DeviceCalendar {
         let location = e.location?.trimmingCharacters(in: .whitespacesAndNewlines).orNil
         let notes = e.notes?.trimmingCharacters(in: .whitespacesAndNewlines).orNil
         if e.isAllDay {
-            // Ganztägig endet EventKit am letzten Tag kurz vor Mitternacht; iCalendar zählt den Folgetag (ausschließlich).
-            let start = cal.startOfDay(for: e.startDate)
-            let last = cal.startOfDay(for: e.endDate ?? e.startDate)
-            let end = cal.date(byAdding: .day, value: 1, to: max(start, last)) ?? start.addingTimeInterval(86_400)
-            return Cards.Event(title: title, start: start, end: end, allDay: true, location: location, description: notes, rrule: rrule)
+            // Ganztägig als Datum um Mitternacht UTC (so liest Cards ganztägige Termine); EventKit endet am letzten Tag kurz vor
+            // Mitternacht, iCalendar zählt den Folgetag (ausschließlich).
+            let utcZone = TimeZone(identifier: "UTC") ?? .current
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = utcZone
+            func day(_ d: Date) -> Date { utc.date(from: cal.dateComponents([.year, .month, .day], from: d)) ?? d }
+            let start = day(e.startDate)
+            let last = day(e.endDate ?? e.startDate)
+            let end = utc.date(byAdding: .day, value: 1, to: max(start, last)) ?? start.addingTimeInterval(86_400)
+            return Cards.Event(title: title, start: start, end: end, allDay: true, timeZone: utcZone, location: location, description: notes, rrule: rrule)
         }
         func minute(_ d: Date) -> Date { Date(timeIntervalSince1970: (d.timeIntervalSince1970 / 60).rounded(.down) * 60) }
         let start = minute(e.startDate)
