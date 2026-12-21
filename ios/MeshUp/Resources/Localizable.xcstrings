@@ -148,6 +148,16 @@
         }
       }
     },
+    "%@ anrufen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call %1$@"
+          }
+        }
+      }
+    },
     "%@ anrufen?" : {
       "localizations" : {
         "en" : {
@@ -256,6 +266,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ now follows you"
+          }
+        }
+      }
+    },
+    "%@ freigeben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unblock %1$@"
           }
         }
       }
@@ -1058,6 +1078,22 @@
         }
       }
     },
+    "%@ zu „%@“ hinzugefügt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ zu „%2$@“ hinzugefügt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ added to “%2$@”"
+          }
+        }
+      }
+    },
     "%@ zum Hauptgerät machen?" : {
       "localizations" : {
         "en" : {
@@ -1443,6 +1479,76 @@
         }
       }
     },
+    "%lld Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chats"
+          }
+        }
+      }
+    },
+    "%lld Chats archiviert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chats archived"
+          }
+        }
+      }
+    },
+    "%lld Chats aus dem Archiv geholt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chats unarchived"
+          }
+        }
+      }
+    },
+    "%lld Chats entsperrt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chats unlocked"
+          }
+        }
+      }
+    },
+    "%lld Chats gesperrt – oben unter „Gesperrte Chats“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chats locked – at the top under “Locked chats”"
+          }
+        }
+      }
+    },
+    "%lld Chats löschen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld chats?"
+          }
+        }
+      }
+    },
+    "%lld Computer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld computers"
+          }
+        }
+      }
+    },
     "%lld Cookies erkannt" : {
       "localizations" : {
         "en" : {
@@ -1573,6 +1679,16 @@
         }
       }
     },
+    "%lld Handys" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld phones"
+          }
+        }
+      }
+    },
     "%lld Handys/Tablets, %lld Computer" : {
       "localizations" : {
         "de" : {
@@ -1695,6 +1811,16 @@
         }
       }
     },
+    "%lld Tablets" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tablets"
+          }
+        }
+      }
+    },
     "%lld Tage" : {
       "localizations" : {
         "en" : {
@@ -1747,6 +1873,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld selected"
+          }
+        }
+      }
+    },
+    "%lld gemeinsame Gruppen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld groups in common"
           }
         }
       }
@@ -1885,6 +2021,16 @@
         }
       }
     },
+    "1 Chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 chat"
+          }
+        }
+      }
+    },
     "1 Datei" : {
       "localizations" : {
         "en" : {
@@ -1941,6 +2087,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 group"
+          }
+        }
+      }
+    },
+    "1 Handy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 phone"
+          }
+        }
+      }
+    },
+    "1 Kontakt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 contact"
           }
         }
       }
@@ -2015,6 +2181,16 @@
         }
       }
     },
+    "1 Tablet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 tablet"
+          }
+        }
+      }
+    },
     "1 Tag" : {
       "localizations" : {
         "en" : {
@@ -2041,6 +2217,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 week"
+          }
+        }
+      }
+    },
+    "1 gemeinsame Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 group in common"
           }
         }
       }
@@ -2261,6 +2447,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : ":) turns into 🙂 and <3 into ❤️ as you type – undo (backspace right after) brings the emoticon back."
+          }
+        }
+      }
+    },
+    "@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@"
           }
         }
       }
@@ -2685,6 +2881,16 @@
         }
       }
     },
+    "Alle Nachrichten und Medien dieses Chats werden bei dir gelöscht, nicht beim Gegenüber." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All messages and media in this chat will be deleted for you, not for the other person."
+          }
+        }
+      }
+    },
     "Alle Threads" : {
       "localizations" : {
         "en" : {
@@ -2741,6 +2947,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Everyone has left"
+          }
+        }
+      }
+    },
+    "Alle in der Gruppe können Gruppenanrufe starten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone in the group can start group calls"
           }
         }
       }
@@ -2835,6 +3051,16 @@
         }
       }
     },
+    "Als ungelesen markieren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as unread"
+          }
+        }
+      }
+    },
     "Als ungelesen markiert" : {
       "localizations" : {
         "en" : {
@@ -2891,6 +3117,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Interrupted on the other device."
+          }
+        }
+      }
+    },
+    "An" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On"
           }
         }
       }
@@ -3271,6 +3507,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Call failed"
+          }
+        }
+      }
+    },
+    "Anruf starten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start call"
           }
         }
       }
@@ -3835,6 +4081,16 @@
         }
       }
     },
+    "Aus dem Archiv holen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unarchive"
+          }
+        }
+      }
+    },
     "Aus dem Paket entfernen" : {
       "localizations" : {
         "en" : {
@@ -3931,6 +4187,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide"
+          }
+        }
+      }
+    },
+    "Ausgeblendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden"
+          }
+        }
+      }
+    },
+    "Ausgeblendet – Chats unter „Alle“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden – chats stay in “All”"
           }
         }
       }
@@ -4943,6 +5219,16 @@
         }
       }
     },
+    "Blockierte Kontakte können dich nicht mehr anrufen oder dir Nachrichten senden. Nachrichten für andere leitet dein Gerät weiterhin weiter." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked contacts can no longer call you or send you messages. Your device will still pass on messages for others."
+          }
+        }
+      }
+    },
     "Blockierte erreichen dich nicht mehr – weder direkt noch über dein Postfach." : {
       "localizations" : {
         "en" : {
@@ -5113,6 +5399,26 @@
         }
       }
     },
+    "Chat archiviert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat archived"
+          }
+        }
+      }
+    },
+    "Chat aus dem Archiv geholt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat unarchived"
+          }
+        }
+      }
+    },
     "Chat beginnen" : {
       "localizations" : {
         "en" : {
@@ -5143,12 +5449,52 @@
         }
       }
     },
+    "Chat entsperrt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat unlocked"
+          }
+        }
+      }
+    },
     "Chat exportieren" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export chat"
+          }
+        }
+      }
+    },
+    "Chat gesperrt – oben unter „Gesperrte Chats“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat locked – at the top under “Locked chats”"
+          }
+        }
+      }
+    },
+    "Chat leeren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear chat"
+          }
+        }
+      }
+    },
+    "Chat leeren?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear chat?"
           }
         }
       }
@@ -5219,6 +5565,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chats"
+          }
+        }
+      }
+    },
+    "Chats auswählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select chats"
+          }
+        }
+      }
+    },
+    "Chats entsperren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock chats"
+          }
+        }
+      }
+    },
+    "Chats sperren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock chats"
           }
         }
       }
@@ -5479,6 +5855,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter cookies by hand"
+          }
+        }
+      }
+    },
+    "Damit dich Freunde, die deine Nummer haben, schneller finden. Der Mesh-Node speichert nur Prüfsummen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So friends who have your number find you faster. The mesh node only stores checksums."
           }
         }
       }
@@ -6943,6 +7329,16 @@
         }
       }
     },
+    "Diesen Chat löschen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this chat?"
+          }
+        }
+      }
+    },
     "Diesen Kommentar unter deinem Beitrag für dich und deine Follower entfernen?" : {
       "localizations" : {
         "en" : {
@@ -7889,6 +8285,16 @@
         }
       }
     },
+    "Du wurdest erwähnt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were mentioned"
+          }
+        }
+      }
+    },
     "Du wurdest in einem Status erwähnt" : {
       "localizations" : {
         "en" : {
@@ -8215,6 +8621,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invitation declined"
+          }
+        }
+      }
+    },
+    "Einladung an %@ gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitation sent to %1$@"
           }
         }
       }
@@ -9507,6 +9923,16 @@
         }
       }
     },
+    "Füge diesen Kontakt Gruppen hinzu, in denen du Admin bist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add this contact to groups where you're an admin."
+          }
+        }
+      }
+    },
     "Für Netze ohne Gerätesuche, z. B. VPN, Tailscale oder WireGuard. Port ist standardmäßig 47474." : {
       "localizations" : {
         "en" : {
@@ -9997,6 +10423,16 @@
         }
       }
     },
+    "Geräte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices"
+          }
+        }
+      }
+    },
     "Geräte in der Nähe" : {
       "localizations" : {
         "en" : {
@@ -10337,6 +10773,16 @@
         }
       }
     },
+    "Gruppe mit %@ erstellen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create group with %1$@"
+          }
+        }
+      }
+    },
     "Gruppe ohne Namen" : {
       "localizations" : {
         "en" : {
@@ -10553,6 +10999,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Group call · %1$@ is calling"
+          }
+        }
+      }
+    },
+    "Gruppenanrufe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group calls"
           }
         }
       }
@@ -11753,6 +12209,16 @@
         }
       }
     },
+    "Jetzt sperren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock now"
+          }
+        }
+      }
+    },
     "Jetzt umziehen" : {
       "localizations" : {
         "en" : {
@@ -12393,6 +12859,16 @@
         }
       }
     },
+    "Keine gemeinsamen Gruppen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No groups in common"
+          }
+        }
+      }
+    },
     "Keine gesperrten Chats" : {
       "localizations" : {
         "en" : {
@@ -12575,6 +13051,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't read the contact"
+          }
+        }
+      }
+    },
+    "Kontakt löschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete contact"
           }
         }
       }
@@ -13281,6 +13767,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete list “%@”?"
+          }
+        }
+      }
+    },
+    "Listen ordnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reorder lists"
           }
         }
       }
@@ -14437,6 +14933,16 @@
         }
       }
     },
+    "Nach oben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move up"
+          }
+        }
+      }
+    },
     "Nach unten" : {
       "localizations" : {
         "en" : {
@@ -14537,6 +15043,16 @@
         }
       }
     },
+    "Nachrichten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages"
+          }
+        }
+      }
+    },
     "Nachrichten an sie gehen an jedes ihrer Geräte einzeln; ihre Zweitgeräte schreiben dir direkt. Die Gerätelisten sind vom Konto signiert und hier geprüft – ein entferntes Gerät schreibt nicht mehr in ihrem Namen." : {
       "localizations" : {
         "en" : {
@@ -14577,12 +15093,12 @@
         }
       }
     },
-    "Nachrichten suchen" : {
+    "Nachrichten und Medien werden bei dir gelöscht, nicht beim Gegenüber. Gruppen verlässt du dabei." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search messages"
+            "value" : "Messages and media will be deleted for you, not for the other person. You will also leave any groups."
           }
         }
       }
@@ -14687,6 +15203,16 @@
         }
       }
     },
+    "Namen ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit name"
+          }
+        }
+      }
+    },
     "Navigation" : {
       "localizations" : {
         "en" : {
@@ -14723,6 +15249,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "network currently unreachable"
+          }
+        }
+      }
+    },
+    "Netz · %lld Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network · %lld chats"
+          }
+        }
+      }
+    },
+    "Netz · 1 Chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network · 1 chat"
           }
         }
       }
@@ -14889,6 +15435,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New status updates from %1$@ will appear at the top of the list again."
+          }
+        }
+      }
+    },
+    "Neuer Anruf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New call"
           }
         }
       }
@@ -15119,6 +15675,16 @@
         }
       }
     },
+    "Nicht jetzt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now"
+          }
+        }
+      }
+    },
     "Nicht mehr Hauptgerät" : {
       "localizations" : {
         "en" : {
@@ -15325,6 +15891,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No comments yet."
+          }
+        }
+      }
+    },
+    "Noch keine Kontakte. Scanne den QR-Code eines Freundes, haltet die Handys per NFC aneinander oder schickt euch einen Einladungslink." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No contacts yet. Scan a friend's QR code, hold your phones together for NFC, or send each other an invite link."
+          }
+        }
+      }
+    },
+    "Noch keine Listen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No lists yet"
           }
         }
       }
@@ -15735,6 +16321,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only the newest backup"
+          }
+        }
+      }
+    },
+    "Nur für dich sichtbar." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only visible to you."
           }
         }
       }
@@ -17947,6 +18543,16 @@
         }
       }
     },
+    "Suchen …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search…"
+          }
+        }
+      }
+    },
     "Sucht" : {
       "localizations" : {
         "en" : {
@@ -18059,6 +18665,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phone number in international format, e.g. +49 170 1234567."
+          }
+        }
+      }
+    },
+    "Telefonnummer verknüpfen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link your phone number?"
           }
         }
       }
@@ -19567,6 +20183,16 @@
         }
       }
     },
+    "Von den Admins ausgeschaltet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off by the admins"
+          }
+        }
+      }
+    },
     "Von „%@“, etwa %@. MeshUp startet danach neu und läuft mit diesem Konto; das alte Handy wird zurückgesetzt." : {
       "localizations" : {
         "de" : {
@@ -19579,6 +20205,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "From “%1$@”, about %2$@. MeshUp then restarts and runs with this account; the old phone is reset."
+          }
+        }
+      }
+    },
+    "Voreingestellt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preset"
           }
         }
       }
@@ -20649,6 +21285,16 @@
         }
       }
     },
+    "Ziehe einen Filter, ein Netz oder eine Liste am Griff an seinen Platz; mit dem Auge blendest du Ungelesen, Favoriten, Gruppen oder ein Netz aus. Bei einem Netz verschwindet nur der Chip – seine Chats bleiben unter „Alle“. „Alle“ steht immer vorn. Reihenfolge und Ausgeblendetes gelten auf allen deinen Handys und am Computer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag a filter, network or list by its handle to where you want it; the eye hides Unread, Favorites, Groups or a network. For a network only the chip goes away – its chats stay under “All”. “All” always comes first. Order and hidden filters apply on all your phones and on your computer."
+          }
+        }
+      }
+    },
     "Ziel" : {
       "localizations" : {
         "en" : {
@@ -20665,6 +21311,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add to favourites"
+          }
+        }
+      }
+    },
+    "Zu Favoriten hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Favorites"
+          }
+        }
+      }
+    },
+    "Zu Gruppe hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to group"
+          }
+        }
+      }
+    },
+    "Zu Gruppen hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to groups"
           }
         }
       }
@@ -22481,6 +23157,16 @@
         }
       }
     },
+    "„%@“ anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show “%1$@”"
+          }
+        }
+      }
+    },
     "„%@“ aus „%@“ entfernen?" : {
       "localizations" : {
         "de" : {
@@ -22493,6 +23179,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove “%1$@” from “%2$@”?"
+          }
+        }
+      }
+    },
+    "„%@“ ausgeblendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” hidden"
+          }
+        }
+      }
+    },
+    "„%@“ ausgeblendet – die Chats bleiben unter „Alle“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” hidden – its chats stay under “All”"
           }
         }
       }
