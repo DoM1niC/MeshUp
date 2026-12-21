@@ -146,6 +146,8 @@ public enum CBORDecoder {
                 } else {
                     for _ in 0..<(try length(info)) { out.append(CBORPair(key: try item(depth: depth + 1), value: try item(depth: depth + 1))) }
                 }
+                // Der Vergleich unten ist quadratisch – so große Maps gibt es bei uns nicht.
+                guard out.count <= 4096 else { throw CBORError("CBOR: Map zu groß") }
                 for i in out.indices {
                     for j in out.indices where j > i && out[i].key == out[j].key { throw CBORError("CBOR: Schlüssel doppelt") }
                 }

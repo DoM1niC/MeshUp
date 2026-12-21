@@ -107,7 +107,9 @@ actor FileTransfers {
     // ---------------------------------------------------------------- Pfade
 
     nonisolated func plainURL(fileId: String, name: String) -> URL {
-        dir.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(name)
+        // Früher gespeicherte Namen: „.“ und „..“ wären der Ordner selbst bzw. der darüber.
+        let safe = name == "." || name == ".." ? "Datei" : name
+        return dir.appendingPathComponent(fileId, isDirectory: true).appendingPathComponent(safe)
     }
 
     nonisolated func partURL(_ fileId: String) -> URL { dir.appendingPathComponent(fileId + ".part") }
@@ -383,9 +385,11 @@ actor FileTransfers {
         let target = plainURL(fileId: meta.fileId, name: meta.name)
         let ok = await Task.detached { FileTransfers.decrypt(meta, from: part, to: target) }.value
         guard ok else {
-            // Beschädigt: von vorn.
+            // Beschädigt: von vorn – aber erst, wenn man wieder auf Laden tippt. Von selbst lüde eine kaputte Datei endlos.
             a.have = ChunkBits(count: meta.chunkCount)
             a.haveCount = 0
+            a.meta.wanted = false
+            store.setFileWanted(meta.fileId, false)
             a.dirty = true
             try? FileManager.default.removeItem(at: part)
             flush(force: true)

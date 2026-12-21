@@ -661,7 +661,7 @@ extension Messenger {
         let reply = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
         var message = ChatMessage(id: e.eventId, chat: chat.id, outgoing: outgoing, kind: .text, text: String(text.prefix(Messenger.maxText)), sentAt: e.at,
                                   receivedAt: incoming.receivedAt ?? at, status: outgoing ? .sent : .delivered, read: read, replyTo: reply,
-                                  expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false)
+                                  expiresAt: Messenger.expiry(from: now, after: m.expiresInMs), edited: false, deleted: false)
         message.sender = outgoing || chat.isDirect ? nil : sender
         guard store.insert(message) else { return }
         store.setNetRef(NetMessageRef(chat: chat.id, id: e.eventId, eventId: e.eventId, txn: e.txn))

@@ -102,8 +102,7 @@ actor RelayTransport {
         running = false
         for t in runners.values { t.cancel() }
         runners.removeAll()
-        for l in links.values { l.control.close() }
-        links.removeAll()
+        for node in Array(links.keys) { dropLink(node) }
         stopGuests()
     }
 
@@ -112,8 +111,7 @@ actor RelayTransport {
         guard running else { return }
         for (node, task) in runners where !nodes.contains(node) {
             task.cancel()
-            links[node]?.control.close()
-            links[node] = nil
+            dropLink(node)
             runners[node] = nil
         }
         for node in nodes where runners[node] == nil {
@@ -177,14 +175,21 @@ actor RelayTransport {
             let started = Date()
             do {
                 let control = try await RelayControl.connect(node: node, dial: aliases[node], identity: identity)
+                guard running && !Task.isCancelled else {
+                    // Während des Verbindens beendet bzw. entfernt.
+                    control.close()
+                    return
+                }
                 ownDown.remove(node)
                 log.info("Mesh-Node \(node, privacy: .public) verbunden (\(control.info.features.sorted().joined(separator: ","), privacy: .public))")
                 await serve(node, control)
             } catch {
+                guard !Task.isCancelled else { return }
                 ownDown.insert(node)
                 log.info("Mesh-Node \(node, privacy: .public) nicht erreichbar: \(String(describing: error), privacy: .public)")
             }
-            dropLink(node)
+            // Beendet: Die Verbindung haben stop bzw. setNodes schon entfernt – unter dem Namen kann inzwischen eine neue stehen.
+            if !Task.isCancelled { dropLink(node) }
             await notifyNodes(connectedNodes)
             guard running && !Task.isCancelled else { return }
             if Date().timeIntervalSince(started) > 10 { backoff = 0.5 }
@@ -195,7 +200,7 @@ actor RelayTransport {
 
     private func serve(_ node: String, _ control: RelayControl) async {
         let link = NodeLink(control: control)
-        links[node]?.control.close()
+        dropLink(node)
         links[node] = link
         // Tunnel zu uns erst nach unserer Zusage melden (Node-Fähigkeit „gate“) – sonst verriete schon „ready“ an einen
         // Blockierten, dass wir am Node sind.

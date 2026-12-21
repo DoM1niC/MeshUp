@@ -70,7 +70,7 @@ extension Messenger {
             emit(.changed(chat: c))
         case .pin(let messageId, let durationMs, let groupId, _):
             guard let c = ownChat(chat, groupId: groupId) else { return }
-            store.setPinned(chat: c, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
+            store.setPinned(chat: c, id: messageId, until: Messenger.pinnedUntil(durationMs))
             emit(.changed(chat: c))
         case .timer(let groupId, let disappearingMs, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }
@@ -150,7 +150,7 @@ extension Messenger {
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: c, outgoing: true, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: min(max(m.sentAt, 1), now), status: .sent, read: true, replyTo: m.replyTo,
-            expiresAt: m.expiresInMs > 0 ? max(m.sentAt, 1) + m.expiresInMs : 0, edited: false, deleted: false
+            expiresAt: Messenger.expiry(from: min(max(m.sentAt, 1), now), after: m.expiresInMs), edited: false, deleted: false
         ))
         guard inserted else { return }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }

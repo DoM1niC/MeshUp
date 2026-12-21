@@ -159,22 +159,21 @@ public final class Store: @unchecked Sendable {
 
     // ---------------------------------------------------------------- Nachrichten
 
-    /// false = gab es schon (gleiche ID im selben Chat).
+    /// false = gab es schon (gleiche ID im selben Chat) oder ließ sich nicht speichern.
     @discardableResult
-    public func insert(_ m: ChatMessage) -> Bool {
-        do {
-            try db.execute("""
-                INSERT OR IGNORE INTO messages(id, chat, outgoing, kind, text, sent_at, received_at, status, read, reply_to, expires_at, edited, deleted)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, [
-                    .text(m.id), .text(m.chat), .bool(m.outgoing), .int(Int64(m.kind.rawValue)), .text(m.text), .int(m.sentAt),
-                    .int(m.receivedAt), .int(Int64(m.status.rawValue)), .bool(m.read), .optionalText(m.replyTo), .int(m.expiresAt),
-                    .bool(m.edited), .bool(m.deleted),
-                ])
-            return db.changes > 0
-        } catch {
-            return false
-        }
+    public func insert(_ m: ChatMessage) -> Bool { (try? insertNew(m)) ?? false }
+
+    /// Wie insert, wirft aber, wenn die Datenbank nicht schreiben konnte (voll, gesperrt): Eingehendes darf dann nicht quittiert
+    /// werden – der Absender löschte es, und die Nachricht wäre weg. false = gab es schon.
+    func insertNew(_ m: ChatMessage) throws -> Bool {
+        try db.update("""
+            INSERT OR IGNORE INTO messages(id, chat, outgoing, kind, text, sent_at, received_at, status, read, reply_to, expires_at, edited, deleted)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                .text(m.id), .text(m.chat), .bool(m.outgoing), .int(Int64(m.kind.rawValue)), .text(m.text), .int(m.sentAt),
+                .int(m.receivedAt), .int(Int64(m.status.rawValue)), .bool(m.read), .optionalText(m.replyTo), .int(m.expiresAt),
+                .bool(m.edited), .bool(m.deleted),
+            ]) > 0
     }
 
     public func message(_ id: String, chat: String) -> ChatMessage? {

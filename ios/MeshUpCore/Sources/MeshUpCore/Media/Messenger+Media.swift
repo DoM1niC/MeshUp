@@ -113,7 +113,7 @@ extension Messenger {
                 l.senderAt = u.at
                 l.updatedAt = now
                 // Ende: liveUntil ≤ at. Sonst Restlaufzeit statt Absenderuhr.
-                l.liveUntil = u.liveUntil <= u.at ? min(l.liveUntil, now) : now + min(max(0, u.liveUntil - u.at), Messenger.maxLiveMs)
+                l.liveUntil = u.liveUntil <= u.at ? min(l.liveUntil, now) : now + min(max(0, Messenger.difference(u.liveUntil, u.at)), Messenger.maxLiveMs)
                 media.location = l
             }
             emit(.changed(chat: sender))
@@ -190,14 +190,14 @@ extension Messenger {
         }
         let plain = fileId == nil && !voice && m.image == nil
         if let l = m.location, plain, LocationInfo.valid(lat: l.lat, lon: l.lon) {
-            let until = l.liveUntil > 0 ? now + min(max(0, l.liveUntil - m.sentAt), Messenger.maxLiveMs) : 0
+            let until = l.liveUntil > 0 ? now + min(max(0, Messenger.difference(l.liveUntil, m.sentAt)), Messenger.maxLiveMs) : 0
             media.location = .init(lat: l.lat, lon: l.lon, accuracy: min(max(0, l.accuracy), 100_000), liveUntil: until, updatedAt: now,
                                    requestId: l.requestId, name: l.name.map { String($0.prefix(200)) }, address: l.address.map { String($0.prefix(500)) })
             media.location?.senderAt = m.sentAt
         }
         let pollless = m.poll == nil || (m.text ?? "").isEmpty
         if let r = m.locationRequest, plain, media.location == nil, pollless {
-            media.locationRequest = .init(until: now + min(max(0, r.until - m.sentAt), Messenger.locationRequestMs))
+            media.locationRequest = .init(until: now + min(max(0, Messenger.difference(r.until, m.sentAt)), Messenger.locationRequestMs))
             if (m.text ?? "").isEmpty { result.text = LocationRequestTexts.fallback }
         }
         if plain, media.location == nil, pollless, m.vcard != nil || m.ics != nil, let card = Cards.receive(vcard: m.vcard, ics: m.ics) {

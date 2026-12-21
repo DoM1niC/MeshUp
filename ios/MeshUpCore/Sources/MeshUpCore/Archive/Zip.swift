@@ -335,7 +335,7 @@ public final class ZipReader {
     private func take(_ n: Int) throws -> Data {
         guard try fill(n) else { throw Zip.Failure("ZIP endet zu früh") }
         let out = buffer.prefix(n)
-        buffer.removeFirst(n)
+        buffer.dropFront(n)
         return Data(out)
     }
 

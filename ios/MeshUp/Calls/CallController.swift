@@ -58,6 +58,8 @@ final class CallController: NSObject {
     @ObservationIgnored private var observing: Task<Void, Never>?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var uiVisible = false
+    /// CallKit führt diesen Anruf nicht: Audio-Sitzung und Ton starten und beenden wir selbst.
+    @ObservationIgnored private var manualAudio = false
     @ObservationIgnored private var inBackground = false
     @ObservationIgnored private var lifecycle: [NSObjectProtocol] = []
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
@@ -207,9 +209,7 @@ final class CallController: NSObject {
             } catch {
                 // CallKit lehnt ab (etwa ein Telefonat läuft): ohne CallKit weiter – Ton läuft dann ohne Systemanzeige.
                 logger.error("CallKit: \(error.localizedDescription, privacy: .public)")
-                CallAudio.configureSession(video: video)
-                try? AVAudioSession.sharedInstance().setActive(true)
-                audio?.start()
+                startManualAudio(video: video)
             }
         } catch let e as CallStartError {
             notice = CallText.startError(e)
@@ -344,12 +344,31 @@ final class CallController: NSObject {
         guard let manager = messenger?.callManager else { return }
         Task {
             switch fallback {
-            case .accept: await manager.accept()
+            case .accept:
+                startManualAudio(video: state?.video ?? false)
+                await manager.accept()
             case .hangUp: await manager.hangUp()
             case .mute(let on): await manager.setMuted(on)
             case .none: break
             }
         }
+    }
+
+    /// Ton ohne CallKit – das meldet dann weder den Beginn noch das Ende der Audio-Sitzung.
+    private func startManualAudio(video: Bool) {
+        manualAudio = true
+        CallAudio.configureSession(video: video)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        audio?.start()
+        routeChanged()
+    }
+
+    /// Anruf vorbei: Sonst liefen Mikrofon und Audio-Sitzung weiter.
+    private func stopManualAudio() {
+        guard manualAudio else { return }
+        manualAudio = false
+        audio?.stop()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func routeChanged() {
@@ -378,6 +397,7 @@ final class CallController: NSObject {
             speakingTask?.cancel()
             speakingTask = nil
             audio?.setTone(.none)
+            stopManualAudio()
             if let old, let uuid = uuids.removeValue(forKey: old.callId) { started.remove(uuid) }
             updateProximity()
             return
@@ -693,6 +713,7 @@ final class CallController: NSObject {
     }
 
     fileprivate func audioActivated() {
+        manualAudio = false
         audio?.start()
         routeChanged()
     }
@@ -702,6 +723,7 @@ final class CallController: NSObject {
     }
 
     fileprivate func reset() {
+        stopManualAudio()
         audio?.stop()
         pushCall = nil
         waitingForOffer = false
