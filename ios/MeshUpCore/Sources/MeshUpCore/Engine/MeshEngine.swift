@@ -454,6 +454,11 @@ actor MeshEngine {
         for s in sessions.values where s.key == key { close(s) }
     }
 
+    /// Alle Verbindungen über [kind] trennen (WLAN aus, Transport/Messenger+Lan.swift).
+    func disconnect(kind: TransportKind) {
+        for s in sessions.values where s.kind == kind { close(s) }
+    }
+
     /// Lebenszeichen (LinkTiming): Es pingt, wer verbunden hat; die andere Seite erst nach der anderthalbfachen Zeit. Kommt zu
     /// lange nichts, erst nachfragen, dann trennen. false = Sitzung vorbei.
     private func keepalive(_ id: Int) async -> Bool {
