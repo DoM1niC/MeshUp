@@ -26,6 +26,8 @@ final class ChatExtras {
     var cutout: IdentifiedImage?
     var story: StoryFromChat?
     var thread: ThreadRoot?
+    /// Großansicht aller Fotos und Videos, aufgegangen beim angetippten (Chats/MediaLightbox.swift).
+    var lightbox: ChatMediaView.LightboxStart?
     var top: TopRow?
     var scrolling = false
     var atBottom = true
@@ -322,6 +324,14 @@ struct ChatExtrasSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Foto bzw. Video in einer Blase angetippt: Großansicht mit allen Medien des Chats (Chats/MediaLightbox.swift).
+            .environment(\.chatLightbox) { m in extras.lightbox = .init(id: m.id) }
+            .fullScreenCover(item: $extras.lightbox) { start in
+                MediaLightbox(items: model.messages.filter(LightboxRules.shows), startId: start.id, chat: chat) { m in
+                    extras.lightbox = nil
+                    extras.jump = m.id
+                }
+            }
             .sheet(item: $extras.info) { m in MessageInfoView(message: m) }
             // Wer reagiert hat – in Ankündigungsgruppen mit „N weitere Mitglieder“ (Views/Social/TallyViews.swift).
             .sheet(item: $extras.reactions) { m in MessageDetailsSheet(details: .reactions(m.id), chat: m.chat) }

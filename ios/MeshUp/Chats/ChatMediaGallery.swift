@@ -235,147 +235,6 @@ struct GalleryCell: View {
     }
 }
 
-/// Großansicht mit Wischen zwischen allen Fotos und Videos des Chats: Zoomen, Teilen, In Fotos sichern, Festlegen als
-/// (Profilbild, Chat-Hintergrund), Details, Im Chat zeigen.
-struct MediaLightbox: View {
-    @Environment(\.dismiss) private var dismiss
-    let items: [ChatMessage]
-    let startId: String
-    let chat: String?
-    let showInChat: (ChatMessage) -> Void
-    @State private var current: String = ""
-    @State private var details: [(LocalizedStringKey, String)]?
-    @State private var setAs: SetAsTarget?
-    @State private var toast: String?
-
-    enum SetAsTarget: Identifiable {
-        case avatar(UIImage), chatWallpaper(UIImage), defaultWallpaper(UIImage)
-        var id: Int {
-            switch self {
-            case .avatar: return 0
-            case .chatWallpaper: return 1
-            case .defaultWallpaper: return 2
-            }
-        }
-        var image: UIImage {
-            switch self {
-            case .avatar(let i), .chatWallpaper(let i), .defaultWallpaper(let i): return i
-            }
-        }
-    }
-
-    private var message: ChatMessage? { items.first { $0.id == current } }
-
-    var body: some View {
-        NavigationStack {
-            TabView(selection: $current) {
-                ForEach(items) { m in
-                    LightboxPage(message: m).tag(m.id)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .background(Color.black.ignoresSafeArea())
-            .toolbarBackground(.black, for: .navigationBar, .bottomBar)
-            .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
-            .toolbarColorScheme(.dark, for: .navigationBar, .bottomBar)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Schließen") { dismiss() } }
-                ToolbarItem(placement: .principal) {
-                    if let m = message {
-                        Text(Date(timeIntervalSince1970: Double(m.receivedAt) / 1000).formatted(date: .abbreviated, time: .shortened))
-                            .font(.subheadline).foregroundStyle(.white)
-                    }
-                }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if let m = message {
-                        Button { Task { if await !ShareOut.share(m) { ShareOutFailure.shared.show() } } } label: { Image(systemName: "square.and.arrow.up") }
-                            .accessibilityLabel("Teilen")
-                        Spacer()
-                        Button {
-                            Task { toast = await GalleryMedia.saveToPhotos(m) ? String(localized: "In Fotos gesichert") : String(localized: "Sichern nicht möglich") }
-                        } label: { Image(systemName: "square.and.arrow.down") }
-                            .accessibilityLabel("In Fotos sichern")
-                        Spacer()
-                        Menu {
-                            if !GalleryMedia.isVideo(m) {
-                                Menu {
-                                    Button("Profilbild") { prepare(m) { .avatar($0) } }
-                                    if chat != nil { Button("Hintergrund dieses Chats") { prepare(m) { .chatWallpaper($0) } } }
-                                    Button("Standard-Hintergrund") { prepare(m) { .defaultWallpaper($0) } }
-                                } label: { Label("Festlegen als", systemImage: "photo.badge.checkmark") }
-                            }
-                            Button { Task { details = await GalleryMedia.details(m) } } label: { Label("Details", systemImage: "info.circle") }
-                            Button { showInChat(m) } label: { Label("Im Chat zeigen", systemImage: "text.bubble") }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                            .accessibilityLabel("Mehr")
-                    }
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    Text(toast).font(.footnote).padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(.regularMaterial)).padding(.bottom, 20)
-                        .task {
-                            try? await Task.sleep(for: .seconds(2))
-                            self.toast = nil
-                        }
-                }
-            }
-            .sheet(isPresented: Binding(get: { details != nil }, set: { if !$0 { details = nil } })) {
-                NavigationStack {
-                    List(Array((details ?? []).enumerated()), id: \.offset) { _, row in
-                        LabeledContent(row.0, value: row.1)
-                    }
-                    .navigationTitle("Details")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { details = nil } } }
-                }
-                .presentationDetents([.medium])
-            }
-            .fullScreenCover(item: $setAs) { target in
-                let screen = UIScreen.main.bounds.size
-                switch target {
-                case .avatar(let img):
-                    CropEditorView(image: img, fixedAspect: 1, title: "Profilbild") { cut in
-                        Task { await SetImageAs.avatar(cut); toast = String(localized: "Profilbild geändert") }
-                    }
-                case .chatWallpaper(let img), .defaultWallpaper(let img):
-                    CropEditorView(image: img, fixedAspect: screen.width / max(1, screen.height), title: "Hintergrund") { cut in
-                        if case .chatWallpaper = target, let chat { SetImageAs.wallpaper(cut, chat: chat) } else { SetImageAs.wallpaper(cut, chat: nil) }
-                        toast = String(localized: "Hintergrund festgelegt")
-                    }
-                }
-            }
-            .onAppear { if current.isEmpty { current = startId } }
-        }
-    }
-
-    private func prepare(_ m: ChatMessage, _ make: @escaping (UIImage) -> SetAsTarget) {
-        Task { if let img = await GalleryMedia.image(m) { setAs = make(img) } }
-    }
-}
-
-/// „Festlegen als“: Profilbild bzw. Hintergrund (schon zugeschnitten).
-@MainActor
-enum SetImageAs {
-    static func avatar(_ image: UIImage) async {
-        guard let m = AppModel.shared.messenger else { return }
-        let data = await Task.detached { ProfileImages.avatarJPEG(image) }.value
-        guard let data else { return }
-        await m.updateProfile(name: await m.profileName, about: await m.profileAbout, avatar: .set(data))
-        await AppModel.shared.refresh()
-    }
-
-    static func wallpaper(_ image: UIImage, chat: String?) {
-        let prefs = ChatPreferences.shared
-        guard prefs.storeImage(image, for: chat) else { return }
-        var w = prefs.wallpaper(for: chat)
-        w.image = true
-        if let chat { prefs.setWallpaper(w, for: chat) } else { prefs.wallpaper = w }
-    }
-}
-
 /// Eine Seite: Foto mit Zoomen (Zwei-Finger bzw. Doppeltippen) oder Video mit Abspielen.
 struct LightboxPage: View {
     @Environment(AppModel.self) private var model
@@ -421,6 +280,12 @@ struct LightboxPage: View {
             } else {
                 if let data = await model.thumbnail(message), image == nil { image = UIImage(data: data) }
                 image = await GalleryMedia.image(message) ?? image
+                // Foto in Originalqualität noch nicht da: laden und, sobald fertig, zeigen (wie FileImageContent der App).
+                if message.media?.file != nil, await model.fileURL(message) == nil {
+                    await model.startDownload(message)
+                    while !Task.isCancelled, await model.fileURL(message) == nil { try? await Task.sleep(for: .seconds(1)) }
+                    image = await GalleryMedia.image(message) ?? image
+                }
             }
         }
         .fullScreenCover(isPresented: $playing) { if let videoURL { VideoScreen(url: videoURL) } }

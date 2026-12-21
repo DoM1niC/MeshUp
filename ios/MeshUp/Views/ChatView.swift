@@ -582,6 +582,7 @@ struct MessageRow: View {
 /// Foto in der Blase; antippen zeigt es groß.
 struct MessageImage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.chatLightbox) private var lightbox
     let message: ChatMessage
     @State private var image: UIImage?
     @State private var missing = false
@@ -602,7 +603,8 @@ struct MessageImage: View {
         .aspectRatio(ratio, contentMode: .fit)
         .frame(maxWidth: 260)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture { if image != nil { full = true } }
+        // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
+        .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
         .accessibilityLabel("Foto")
         .task(id: message.id) {
             if let data = await model.imageData(message) { image = UIImage(data: data) } else { missing = true }
