@@ -116,6 +116,8 @@ private struct ChatListSelectionModifier: ViewModifier {
                     ToolbarItemGroup(placement: .bottomBar) { bar }
                 }
             }
+            // Die Leiste unten läge sonst hinter der Tableiste (wie bei WhatsApp verschwindet sie beim Auswählen).
+            .toolbar(selection.active ? .hidden : .automatic, for: .tabBar)
             .deleteChatsConfirmation(Binding(get: { selection.deleting }, set: { selection.deleting = $0 })) { selection.end() }
             .sheet(isPresented: Binding(get: { selection.addToList != nil }, set: { if !$0 { selection.addToList = nil } })) {
                 AddToChatListSheet(chats: selection.addToList ?? []) { selection.end() }
@@ -368,6 +370,7 @@ private struct LockedChatsTools: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.editMode, Binding(get: { editing ? .active : .inactive }, set: { editing = $0 == .active }))
+            .toolbar(editing ? .hidden : .automatic, for: .tabBar)
             .toolbar {
                 if editing {
                     ToolbarItem(placement: .topBarTrailing) {

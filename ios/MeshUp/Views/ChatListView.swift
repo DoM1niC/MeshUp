@@ -16,7 +16,8 @@ struct ChatListView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack(path: $path) {
-            List(selection: $selection.ids) {
+            // Auswählbar nur beim Auswählen – sonst öffnet Antippen den Chat (Chats/ChatListTools.swift).
+            List(selection: selection.active ? $selection.ids : nil) {
                 if !query.isEmpty {
                     // Chats nach Namen, darunter die Nachrichten mit Sprung (Chats/ChatListTools.swift).
                     ChatSearchResults(query: query, hits: hits) { path = [$0] }

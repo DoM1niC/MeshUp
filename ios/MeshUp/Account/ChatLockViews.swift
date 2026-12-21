@@ -32,7 +32,7 @@ struct LockedChatsView: View {
         Group {
             if account.chatsUnlocked {
                 let chats = model.chats.filter { account.isLocked($0.contact.key) }
-                List(selection: $selection) {
+                List(selection: editing ? $selection : nil) {
                     if chats.isEmpty {
                         ContentUnavailableView("Keine gesperrten Chats", systemImage: "lock.open",
                                                description: Text("Wähle im Menü eines Chats „Chat sperren“."))

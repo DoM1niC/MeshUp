@@ -158,21 +158,19 @@ struct ChatFilterChips: View {
                 chip("Alle", count: 0, .all)
                 ForEach(shown, id: \.self) { key in
                     if let l = chats.lists.first(where: { $0.id == key }) {
-                        chip(LocalizedStringKey(l.emoji.isEmpty ? l.name : "\(l.emoji) \(l.name)"), count: 0, .list(l.id), tint: ChatListColors.color(l.color))
-                            .contextMenu {
-                                Button { filter.editing = l } label: { Label("Liste bearbeiten", systemImage: "pencil") }
-                                Button(role: .destructive) { deleting = l } label: { Label("Liste löschen", systemImage: "trash") }
-                                orderButton
-                            }
+                        chip(LocalizedStringKey(l.emoji.isEmpty ? l.name : "\(l.emoji) \(l.name)"), count: 0, .list(l.id), tint: ChatListColors.color(l.color)) {
+                            Button { filter.editing = l } label: { Label("Liste bearbeiten", systemImage: "pencil") }
+                            Button(role: .destructive) { deleting = l } label: { Label("Liste löschen", systemImage: "trash") }
+                            orderButton
+                        }
                     } else if ChatFilterOrder.isFixed(key) {
                         let choice = ChatListFilter.Choice(key: key)
                         let network = ChatFilterOrder.networkOf(key)
                         let count = network.map { n in unread.filter { NetworksModel.shared.chats[$0.id]?.network == n }.count } ?? (choice == .unread ? unread.count : 0)
-                        chip(LocalizedStringKey(ChatListFilter.title(key)), count: count, choice, icon: network == nil ? nil : "point.3.connected.trianglepath.dotted")
-                            .contextMenu {
-                                orderButton
-                                Button { hide(key) } label: { Label("Ausblenden", systemImage: "eye.slash") }
-                            }
+                        chip(LocalizedStringKey(ChatListFilter.title(key)), count: count, choice, icon: network == nil ? nil : "point.3.connected.trianglepath.dotted") {
+                            orderButton
+                            Button { hide(key) } label: { Label("Ausblenden", systemImage: "eye.slash") }
+                        }
                     }
                 }
                 Button { filter.creating = true } label: {
@@ -226,24 +224,48 @@ struct ChatFilterChips: View {
         }
     }
 
+    /// Chip mit Menü bei langem Druck: als Menü mit Hauptaktion – Kontextmenüs mehrerer Chips in einer Zeile der Liste fielen
+    /// sonst zu einem zusammen (das des ersten Chips).
+    private func chip<M: View>(_ title: LocalizedStringKey, count: Int, _ choice: ChatListFilter.Choice, tint: Color? = nil, icon: String? = nil,
+                               @ViewBuilder menu: () -> M) -> some View {
+        let on = filter.effective == choice
+        return Menu {
+            menu()
+        } label: {
+            chipLabel(title, count: count, on: on, tint: tint, icon: icon)
+        } primaryAction: {
+            filter.choice = on ? .all : choice
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("chats.chip")
+        .id(choice)
+    }
+
     private func chip(_ title: LocalizedStringKey, count: Int, _ choice: ChatListFilter.Choice, tint: Color? = nil, icon: String? = nil) -> some View {
         let on = filter.effective == choice
         return Button { filter.choice = on && choice != .all ? .all : choice } label: {
-            HStack(spacing: 4) {
-                if on { Image(systemName: "checkmark").font(.caption.bold()) } else if let icon { Image(systemName: icon).font(.caption) }
-                Text(title)
-                if count > 0 { Text("\(count)").font(.caption.bold()) }
-            }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Capsule().fill(on ? AnyShapeStyle((tint ?? .accentColor).opacity(0.25)) : AnyShapeStyle((tint ?? .secondary).opacity(0.12))))
-            .foregroundStyle(on ? AnyShapeStyle(tint ?? .accentColor) : AnyShapeStyle(.primary))
+            chipLabel(title, count: count, on: on, tint: tint, icon: icon)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("chats.chip")
         .id(choice)
+    }
+
+    private func chipLabel(_ title: LocalizedStringKey, count: Int, on: Bool, tint: Color?, icon: String?) -> some View {
+        HStack(spacing: 4) {
+            if on { Image(systemName: "checkmark").font(.caption.bold()) } else if let icon { Image(systemName: icon).font(.caption) }
+            Text(title)
+            if count > 0 { Text("\(count)").font(.caption.bold()) }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(on ? AnyShapeStyle((tint ?? .accentColor).opacity(0.25)) : AnyShapeStyle((tint ?? .secondary).opacity(0.12))))
+        .foregroundStyle(on ? AnyShapeStyle(tint ?? .accentColor) : AnyShapeStyle(.primary))
     }
 }
 

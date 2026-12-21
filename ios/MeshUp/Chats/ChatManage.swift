@@ -43,7 +43,8 @@ final class ChatManage {
         let n = Notice(text: text, undo: undo)
         withAnimation { notice = n }
         Task {
-            try? await Task.sleep(for: .seconds(4))
+            // Mit „Rückgängig“ länger (Zeit zum Lesen und Antippen, auch mit VoiceOver).
+            try? await Task.sleep(for: .seconds(undo == nil ? 4 : 8))
             if notice?.id == n.id { withAnimation { notice = nil } }
         }
     }
@@ -137,7 +138,7 @@ private struct ChatNotices: ViewModifier {
                 .background(.thickMaterial, in: Capsule())
                 .padding(.bottom, 64)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("chats.notice")
             }
         }
