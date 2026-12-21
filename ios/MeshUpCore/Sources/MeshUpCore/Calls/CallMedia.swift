@@ -298,16 +298,17 @@ public final class CallMedia: @unchecked Sendable {
     }
 
     /// Ein kodiertes Bild (Annex B; [config] = SPS/PPS mit Startcodes, nur beim Schlüsselbild) hinaus – an alle Ziele außer
-    /// über Bluetooth. Liefert die neue Bitrate, wenn sie wegen Rückstau gesenkt wurde.
+    /// über Bluetooth; [screen] = geteilter Bildschirm (FLAG_SCREEN). Liefert die neue Bitrate, wenn sie wegen Rückstau gesenkt
+    /// wurde.
     @discardableResult
-    public func sendVideo(data: Data, config: Data?, keyframe: Bool, rotation: Int, width: Int, height: Int) -> Int? {
+    public func sendVideo(data: Data, config: Data?, keyframe: Bool, rotation: Int, width: Int, height: Int, screen: Bool = false) -> Int? {
         let t = now()
         let plan: ([(String, SecureLink)], [Data], Int, UInt32)? = lock.withLockUnchecked {
             guard sendingVideo, active, !held, let profile = rate.profile, rate.shouldSend(keyframe: keyframe) else { return nil }
             let usable = peers.filter { $0.value.link != nil && $0.value.kind != .bluetooth }
             guard !usable.isEmpty else { return nil }
             let frame = VideoFrame(seq: videoSeq, timestampMs: UInt32(truncatingIfNeeded: t - videoStart), keyframe: keyframe, rotation: rotation,
-                                   width: width, height: height, config: keyframe ? config : nil, data: data)
+                                   width: width, height: height, config: keyframe ? config : nil, data: data, screen: screen)
             let packets = VideoPackets.split(frame, maxPacket: profile.maxPacket)
             let size = packets.reduce(0) { $0 + $1.count }
             var targets = [(String, SecureLink)]()

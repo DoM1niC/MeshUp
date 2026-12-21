@@ -323,7 +323,12 @@ public actor CallManager {
     }
 
     public func switchCamera() async {
-        await update { $0.frontCamera.toggle() }
+        // Die andere Seite hat andere Objektive: wieder mit ihrer Hauptkamera, die Stufen meldet sie neu (Calls/CameraZoom.swift).
+        await update {
+            $0.frontCamera.toggle()
+            $0.zoom = 1
+            $0.zoomSteps = []
+        }
         media.requestKeyframe()
     }
 
@@ -1189,11 +1194,13 @@ public actor CallManager {
             profile = VideoProfile.forTransport(s.transport, quality: videoQuality)
         }
         let camera = s.cameraWanted && cameraPermitted
-        let sending = connected && profile != nil && !s.held && camera && uiVisible
-        media.setVideo(sending: sending, receiving: s.video && (connected || s.phase == .reconnecting), profile: profile)
+        // Bildschirm teilen: eigenes Profil, und auch, wenn der Anrufbildschirm nicht zu sehen ist (Calls/CallManager+Screen.swift).
+        let screen = s.screenSharing && s.video && s.phase != .ended
+        let sending = connected && profile != nil && !s.held && ((camera && uiVisible) || screen)
+        media.setVideo(sending: sending, receiving: s.video && (connected || s.phase == .reconnecting), profile: screen ? profile.map(VideoProfile.screen) : profile)
         if connected && s.video && cameraAnnounced != sending && (s.group || peerDevice != nil) {
             cameraAnnounced = sending
-            let reason = s.cameraOn && cameraPermitted ? CallSignal.reasonPaused : CallSignal.reasonCameraOff
+            let reason = (s.cameraOn && cameraPermitted) || screen ? CallSignal.reasonPaused : CallSignal.reasonCameraOff
             await sendToPeers(s, CallSignal(callId: s.callId, type: sending ? CallSignal.videoOn : CallSignal.videoOff, reason: reason, groupId: s.groupId))
         }
     }
