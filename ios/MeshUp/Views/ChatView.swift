@@ -439,6 +439,7 @@ struct MessageRow: View {
             // Nur Emojis: groß, ohne Blase (Chats/FormattedText.swift).
             HStack {
                 if message.outgoing { Spacer(minLength: 48) }
+                FailedMarker(message: message)
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 0) {
                     BigEmojiText(text: message.text, count: BigEmojiText.count(message))
                     if !message.reactions.isEmpty { reactions }
@@ -461,6 +462,8 @@ struct MessageRow: View {
         } else {
             HStack {
                 if message.outgoing { Spacer(minLength: 48) }
+                // Fehlgeschlagen: rotes Ausrufezeichen mit „Erneut senden“ (Chats/ResendViews.swift).
+                FailedMarker(message: message, album: album)
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: -6) {
                     bubble
                     if !message.reactions.isEmpty { reactions }
