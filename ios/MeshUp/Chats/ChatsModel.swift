@@ -65,6 +65,8 @@ final class ChatsModel {
     private func loadOpen(_ chat: String, _ m: Messenger) async {
         starred = await m.starredIds(chat: chat)
         threads = Dictionary(await m.threads(chat: chat).map { ($0.root, $0) }, uniquingKeysWith: { a, _ in a })
+        // Leser je Nachricht in Matrix-Gruppen (Chats/ReadMarksViews.swift).
+        if chat.isNetChat { await NetReadMarksModel.shared.load(chat, m) }
         if let t = openThread, threads[t]?.unread ?? 0 > 0, UIApplication.shared.applicationState == .active {
             await m.markThreadRead(chat: chat, root: t)
         }

@@ -87,14 +87,18 @@ extension Messenger {
         let ttl = store.chatSettings(chat).disappearingMs
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo, expiresInMs: ttl)
         build(&payload)
+        // Im Thread gesendet (Chats/ThreadRules.swift): Wurzel und Antwortziel bzw. Rückfall auf die Wurzel.
+        let root = mediaThread(chat)
+        let reply = applyMediaThread(root, replyTo: replyTo, chat: chat, id: id, payload: &payload)
         guard Messenger.fitsEnvelope(.message(payload)) else { throw MediaError("Zu groß für eine Nachricht") }
         ensureContact(chat)
         let stored = Store.now()
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: max(stored, now), status: .pending,
-                                 read: true, replyTo: replyTo, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
+                                 read: true, replyTo: reply, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
         if let image { store.setImage(chat: chat, id: id, data: image.data, width: image.width, height: image.height) }
         for a in attachments { store.setAttachment(chat: chat, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: chat, id: id, media)
+        if let root { store.setThread(chat: chat, id: id, root) }
         emit(.changed(chat: chat))
         var ids = try await profileIfNeeded(chat)
         ids.append(try seal(.message(payload), to: chat, messageId: id))
@@ -262,8 +266,9 @@ extension Messenger {
 
     /// Nachricht mit Medien weiterleiten: Datei mit demselben Manifest (fileOfferFor), Ton, Standort, Karte, Sticker; Fotos
     /// wie bisher. Liefert die neue ID, nil = lässt sich nicht weiterleiten (Einmal-Medium, Datei noch nicht da).
+    /// [album]: beim Weiterleiten mehrerer Teile eines Albums das neue Album beim Ziel (Chats/Messenger+Selection.swift).
     @discardableResult
-    public func forwardMedia(_ message: ChatMessage, to target: String) async throws -> String? {
+    public func forwardMedia(_ message: ChatMessage, to target: String, album: AlbumInfo? = nil) async throws -> String? {
         // Fotos ohne weitere Medien gehen mit, wie sie sind (das Weiterleiten des Kerns nimmt nur Text).
         guard let m = message.media ?? (message.hasImage ? MessageMedia() : nil), m.viewOnce == nil, !message.deleted else { return nil }
         var media = MessageMedia()
@@ -299,8 +304,10 @@ extension Messenger {
         let sticker = m.sticker
         let location = media.location
         let finalOffer = offer
+        if let album { media.album = .init(id: album.id, index: album.index, count: album.count) }
         return try await sendMediaMessage(to: target, text: text, media: media, image: image, attachments: attachments) { p in
             p.forwarded = true
+            p.album = album
             p.text = fallback ?? p.text
             p.vcard = card?.vcard
             p.ics = card?.ics

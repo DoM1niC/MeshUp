@@ -574,13 +574,12 @@ extension Messenger {
             guard disappearingMs >= 0 else { return true }
             applyTimer(chat: groupId, ms: disappearingMs, at: at, byMe: false)
             return true
-        case .pin(let messageId, let durationMs, let groupId, _):
+        case .pin(let messageId, let durationMs, let groupId, let at):
             guard let groupId else { return false }
             guard let g = store.group(groupId), ours(g, me), let member = store.groupMembers(groupId).first(where: { $0.key == sender }) else { return true }
             if g.pinAdminsOnly && !member.admin { return true }
             if let local = store.message(messageId, chat: groupId), local.deleted || local.kind == .system { return true }
-            store.setPinned(chat: groupId, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
-            emit(.changed(chat: groupId))
+            if applyPin(chat: groupId, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: groupId)) }
             return true
         case .delete(let ids):
             onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)
@@ -713,10 +712,12 @@ extension Messenger {
         // Auf einem anderen eigenen Gerät schon gelesen bzw. gelöscht (Devices/Messenger+OwnSyncSend.swift).
         let ahead = ownArrival(m.id)
         if ahead.drop { return false }
-        let read = (openChat == groupId && foreground && (m.thread == nil || m.thread == m.id)) || heardLive || ahead.read
+        // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
+        let (thread, replyTo) = incomingThread(m, chat: groupId, id: m.id)
+        let read = (openChat == groupId && foreground && thread == nil) || heardLive || ahead.read
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
-            receivedAt: now, status: .delivered, read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
+            receivedAt: now, status: .delivered, read: read, replyTo: replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
             edited: false, deleted: false
         )
         if !store.insert(message) {
@@ -731,8 +732,8 @@ extension Messenger {
         store.setGroupMessageInfo(chat: groupId, id: message.id, sender: sender, mentions: mentions)
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }
         let poll = m.poll.flatMap { p in text.isEmpty || p.options.count < 2 ? nil : PollInfo(options: Array(p.options.prefix(12)), multiple: p.multiple, endsAt: p.endsAt) }
-        if poll != nil || link != nil || m.thread != nil || m.forwarded {
-            store.setExtras(chat: groupId, id: message.id, poll: poll, link: link, thread: m.thread, forwarded: m.forwarded)
+        if poll != nil || link != nil || thread != nil || m.forwarded {
+            store.setExtras(chat: groupId, id: message.id, poll: poll, link: link, thread: thread, forwarded: m.forwarded)
         }
         if let image = m.image, image.count <= Envelope.maxSize {
             store.setImage(chat: groupId, id: message.id, data: image, width: m.imageWidth, height: m.imageHeight)

@@ -69,10 +69,9 @@ extension Messenger {
             for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
             store.closePoll(chat: c, pollId: pollId, votes: final)
             emit(.changed(chat: c))
-        case .pin(let messageId, let durationMs, let groupId, _):
+        case .pin(let messageId, let durationMs, let groupId, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }
-            store.setPinned(chat: c, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
-            emit(.changed(chat: c))
+            if applyPin(chat: c, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: c)) }
         case .timer(let groupId, let disappearingMs, let at):
             guard let c = ownChat(chat, groupId: groupId) else { return }
             if at > 0 { store.setOwnClocks([OwnStateRules.chatItem(c, OwnStateRules.timer)], at: max(at, store.ownClock(OwnStateRules.chatItem(c, OwnStateRules.timer)) ?? 0)) }

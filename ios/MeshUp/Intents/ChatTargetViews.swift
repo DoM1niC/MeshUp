@@ -46,14 +46,17 @@ struct ChatTargetLabel: View {
     }
 }
 
-/// „Weiterleiten an …“: mehrere Chats wählen, dann senden.
+/// „Weiterleiten an …“: mehrere Chats wählen, dann senden – eine Nachricht bzw. mehrere aus der Auswahl (Chats/MessageSelection.swift).
 struct ForwardTargetsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let message: ChatMessage
+    let messages: [ChatMessage]
     @State private var selected = Set<String>()
     @State private var lastOwn: [String: Int64] = [:]
     @State private var query = ""
+
+    init(message: ChatMessage) { messages = [message] }
+    init(messages: [ChatMessage]) { self.messages = messages }
 
     var body: some View {
         NavigationStack {
@@ -83,7 +86,11 @@ struct ForwardTargetsSheet: View {
                     Button("Senden") {
                         let targets = Array(selected)
                         Task {
-                            await model.forwardWithMedia(message, to: targets)
+                            if messages.count == 1 {
+                                await model.forwardWithMedia(messages[0], to: targets)
+                            } else {
+                                await model.forwardAll(messages, to: targets)
+                            }
                             dismiss()
                         }
                     }

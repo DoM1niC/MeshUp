@@ -591,8 +591,9 @@ extension Messenger {
         case .edit(let id, let text, _, _):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: id), let m = store.message(mid, chat: chat.id), !m.deleted else { return }
             let body = String(text.prefix(Messenger.maxText))
-            if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body) } }
-            else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body) }
+            // Eigene Emoji des Netzes ersetzt die Bearbeitung (Chats/CustomEmojis.swift).
+            if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) } }
+            else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) }
             emit(.changed(chat: chat.id))
         case .delete(let ids):
             let local = ids.prefix(100).compactMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) }
@@ -601,11 +602,16 @@ extension Messenger {
             emit(.changed(chat: chat.id))
         case .reaction(let messageId, let emoji, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: messageId) else { return }
-            let emoji = String(emoji.prefix(16))
+            // Eigenes Emoji des Netzes mit Bild: Der Kurzname bleibt die Kennung – länger als ein gewöhnliches Emoji.
+            let image = NetEmojiWire.reactionImage(innerData)
+            let emoji = String(emoji.prefix(image != nil ? CustomEmojis.maxName : 16))
             // Auf eine eigene Nachricht: Benachrichtigung wie in MeshUp-Chats (Notifications/ReactionNotice.swift).
             let who = chat.isDirect ? nil : netNames(chat.id)[sender] ?? store.netGhost(sender)?.name ?? "?"
             if applyReaction(chat: chat.id, messageId: mid, from: sender, emoji: emoji, at: at > 0 ? at : e.at, quiet: quiet,
-                             net: (title: chat.title, who: who)) { emit(.changed(chat: chat.id)) }
+                             net: (title: chat.title, who: who)) {
+                if let image { applyNetReactionImage(chat: chat.id, id: mid, emoji: emoji, image: image) }
+                emit(.changed(chat: chat.id))
+            }
         case .vote(let pollId, let choices, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: pollId) else { return }
             if store.setVote(chat: chat.id, pollId: mid, voter: sender, choices: choices, at: at > 0 ? at : e.at) { emit(.changed(chat: chat.id)) }
@@ -661,7 +667,13 @@ extension Messenger {
         guard !text.isEmpty || m.image != nil || incoming.media != nil else { return }
         let at = min(max(e.at, 1), now)
         let read = outgoing || backfill || (openChat == chat.id && foreground)
-        let reply = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
+        // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
+        let thread = ThreadRules.incoming(m.thread, messageId: e.eventId, story: m.storyId != nil).map { t in
+            let local = store.netMessageId(chat: chat.id, eventOrTxn: t) ?? t
+            return ThreadRules.normalize(local, known: store.message(local, chat: chat.id))
+        }
+        let quoted = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
+        let reply = ThreadRules.fallback(m.replyFallback, replyTo: quoted, thread: thread) ? thread : quoted
         var message = ChatMessage(id: e.eventId, chat: chat.id, outgoing: outgoing, kind: .text, text: String(text.prefix(Messenger.maxText)), sentAt: e.at,
                                   receivedAt: incoming.receivedAt ?? at, status: outgoing ? .sent : .delivered, read: read, replyTo: reply,
                                   expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false)
@@ -671,7 +683,6 @@ extension Messenger {
         if let invite { store.setNetInvite(chat: chat.id, id: e.eventId, invite) }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }
         let poll = m.poll.flatMap { p in (m.text ?? "").isEmpty || p.options.count < 2 ? nil : PollInfo(options: Array(p.options.prefix(12)), multiple: p.multiple, endsAt: p.endsAt) }
-        let thread = m.thread.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
         if poll != nil || link != nil || thread != nil || m.forwarded {
             store.setExtras(chat: chat.id, id: e.eventId, poll: poll, link: link, thread: thread, forwarded: m.forwarded)
         }
@@ -679,6 +690,10 @@ extension Messenger {
             store.setImage(chat: chat.id, id: e.eventId, data: image, width: m.imageWidth, height: m.imageHeight)
         }
         await applyIncomingMedia(chat.id, e.eventId, incoming, now: now)
+        // Eigene Emoji des Netzes am Text bzw. an der Bildunterschrift (Chats/CustomEmojis.swift).
+        if !m.emojis.isEmpty, m.poll == nil, incoming.media?.card == nil, incoming.media?.location == nil, incoming.media?.sticker == nil {
+            applyNetCustomEmojis(chat: chat.id, id: e.eventId, m.emojis, text: message.text)
+        }
         emit(.changed(chat: chat.id))
         guard !read, !quiet, !store.chatSettings(chat.id).muted else { return }
         let body = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
@@ -877,13 +892,17 @@ extension Messenger {
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 },
                                      expiresInMs: ttl)
         build(&payload)
+        // Im Thread gesendet (Chats/ThreadRules.swift): Wurzel als Ereignis-ID.
+        let root = mediaThread(chat)
+        let reply = applyMediaThread(root, replyTo: replyTo, chat: chat, id: id, payload: &payload)
         guard Messenger.fitsEnvelope(.message(payload)) else { throw MediaError("Zu groß für eine Nachricht") }
         let stored = Store.now()
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: max(stored, now), status: .pending,
-                                 read: true, replyTo: replyTo, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
+                                 read: true, replyTo: reply, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
         if let image { store.setImage(chat: chat, id: id, data: image.data, width: image.width, height: image.height) }
         for a in attachments { store.setAttachment(chat: chat, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: chat, id: id, media)
+        if let root { store.setThread(chat: chat, id: id, root) }
         store.setNetRef(NetMessageRef(chat: chat, id: id, eventId: nil, txn: id))
         emit(.changed(chat: chat))
         try await sendNetPayload(b, c, txn: id, .message(payload), messageId: id)

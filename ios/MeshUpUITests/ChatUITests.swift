@@ -200,7 +200,10 @@ final class ChatUITests: XCTestCase {
         app.buttons["Anpinnen"].tap()
         XCTAssertTrue(app.buttons["24 Stunden"].waitForExistence(timeout: 5))
         app.buttons["24 Stunden"].tap()
-        XCTAssertTrue(app.staticTexts["Angepinnte Nachricht"].waitForExistence(timeout: 10), "Angepinnt fehlt")
+        // Leiste der angepinnten Nachrichten (Chats/PinnedBar.swift): ein Element mit „Angepinnte Nachricht: Absender: Vorschau“.
+        let pinned = app.descendants(matching: .any)["chat.pinned"]
+        XCTAssertTrue(pinned.waitForExistence(timeout: 10), "Angepinnt fehlt")
+        XCTAssertTrue(pinned.label.hasPrefix("Angepinnte Nachricht"), pinned.label)
         screenshot("angepinnt")
     }
 }
