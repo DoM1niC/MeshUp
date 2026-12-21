@@ -21,12 +21,12 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Einrichtung, Identität im Schlüsselbund, Kontaktkarte als QR und Link (`meshup://add?…`; per Kamera gescannt oder per NFC vom Android-Handy gelesen = verifiziert), Kontaktanfragen (auch aus einer Gruppe heraus, mit Herkunft beim Empfänger), Sicherheitsnummer per QR-Scan prüfen, Blockieren | fertig | Android; Kontaktanfrage aus der Gruppe Kerntests |
 | Einzelchat mit Text, Haken bis „gelesen“, Postfach in beide Richtungen, Zustellweg mit Quittung | fertig | Android |
 | Antworten, Reaktionen, Bearbeiten, Löschen für alle/für mich, Weiterleiten, Umfragen (samt Ende), Anpinnen, selbstlöschende Nachrichten | fertig | Android (iOS → App, Bildschirmfoto); App → iOS nur Text steuerbar |
-| Linkvorschau (vom Absender, LinkPresentation), Threads (anzeigen, im Thread antworten), Erwähnungen (Format) | fertig | Vektoren, JS |
-| Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen (bearbeiten, sofort senden) | fertig (nur auf dem Gerät) | Simulator, Speichertests |
+| Linkvorschau (vom Absender, LinkPresentation; im Entwurf als Karte über dem Eingabefeld, mit „×“ entfernbar), Threads (anzeigen, im Thread antworten), Erwähnungen in Gruppen (Vorschläge nach „@“ samt „@alle“, auch in Bildunterschriften, bleiben beim Bearbeiten) | fertig | Vektoren, JS, Kerntests (`MentionPeopleTests`, `GroupMediaMentionsTests`), UI-Test `ChatInputUITests` (Erwähnungen); Linkvorschau im Entwurf nur gebaut |
+| Suche, Anheften/Archiv/Stumm, Entwürfe, Senden planen: Text (samt Antwort und Erwähnungen), Fotos, Videos, Alben, Dokumente und Audio (Bildunterschriften und Zeitpunkt bearbeiten, sofort senden) | fertig (nur auf dem Gerät) | Simulator, Speichertests, Kerntests (`ScheduledMediaTests`), UI-Test `ChatInputUITests` (Text mit Erwähnung, „Jetzt senden“); Planen von Medien in der Oberfläche nur gebaut |
 | Chats wie die App: WhatsApp-Formatierung, Emoticons, große Emojis, Enter sendet, Datums-Chips, schwebendes Datum, Ungelesen-Trenner, Wischen zum Antworten, Markierte Nachrichten, Nachrichteninfo, Threads als Unterchat, Suche im Chat, Medien/Links/Doks, Chat-Hintergrund, Design und Akzentfarbe, Filter-Chips und eigene Listen, Vorschau per langem Druck, Anpinnen mit Dauer, Umfragen mit Ende, Sendedialog mit Zuschneiden, Zeichnen und Video schneiden, Sprachnachrichten am Ohr und nacheinander, Live-Karte | fertig | Kerntests, UI-Test `ChatUITests`, sonst nur gebaut |
 | Sticker: eigene Sticker (Motiv freistellen mit Vision, weißer Rand, Emoji), Favoriten, Zuletzt, Pakete, Pakete teilen (Umschlag bzw. P2P-Datei) und hinzufügen | fertig (ohne Lottie, Radierer, Sticker im Status, Abgleich eigener Geräte) | Kerntests (zwei Swift-Clients über den Node), Oberfläche nur gebaut |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
-| Videos und Videonachrichten, Alben, Sprachnachrichten (Ogg/Opus mit Wellenform), Dateien und große Dateien über P2P, Musik, Einmal ansehen, Standort (auch live) und Standort-Anfrage, Kontakte, Termine | fertig (ohne Abspielen während des Ladens) | Vektoren (`IosMediaVectorsTest`), Kerntests (zwei Swift-Clients, Dateien mit der JS-Gegenstelle), Oberfläche nur gebaut |
+| Videos und Videonachrichten, Alben, Kamera für Fotos und Videos (vorn/hinten, Blitz), Sprachnachrichten (Ogg/Opus mit Wellenform, festgestellt auch als „Einmal ansehen“), Dateien (Dialog „Datei senden?“ bzw. „Audio senden?“) und große Dateien über P2P, Musik, Einmal ansehen, Standort (auch live) und Standort-Anfrage, Kontakte (einzelne Felder abwählbar, mit Foto), Termine (aus dem Kalender mit Zeitzone und Wiederholung, oder selbst eingegeben); alle Medien auch in Gruppen (in anonymen Gruppen ohne große Dateien wie die App, Live-Standort nur im Einzelchat) | fertig (ohne Abspielen während des Ladens) | Vektoren (`IosMediaVectorsTest`, `IosCardsVectorsTest` in beide Richtungen), Kerntests (zwei Swift-Clients, Dateien mit der JS-Gegenstelle, `GroupMediaMentionsTests`, `CardShareTests`), UI-Test `ChatInputUITests` (Kontakt mit Feldwahl, „Termin zum Senden“), sonst nur gebaut (Kamera und Aufnahme im Simulator nicht bedient) |
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe, das an eigene Geräte in der Nähe übergeht), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild und -banner (mit Zuschneiden), Haken je Mitglied, Nachrichten vor dem Stand, Mitglied antippen (Gruppeninfo, Name über der Blase, Erwähnung): Kontakt-Info bzw. „Kontaktanfrage senden“ mit der Gruppe als Herkunft, Mitgliedersuche ab 15 Mitgliedern (ohne Akzente) | fertig (ohne Gruppenanrufe) | Vektoren, Regeltests der App, mehrere Kerne, Simulator |
 | Sammel-Ablage (`FEATURE_SHARED_CONTENT`): was an mehrere geht (Gruppen- und Ankündigungsnachrichten, Steuerinhalte in Gruppen, Gruppen- und Community-Stände), liegt einmal als Blob am Node, je Empfänger ein kleiner Verweis (`mbox-fan`); Empfang mit Blob, Zustellweg und Quittung für den ersetzten Umschlag | fertig (ohne Feed und Status; nur im Speicher) | Vektoren der App und des Nodes, Regeltests der App, mehrere Kerne, Ende-zu-Ende gegen Node und JS |
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“; alle Medien des Einzelchats (Fotos und Videos als Album, Dokumente, Sprachnachrichten, Standort, Kontakt, Termin, Videonotiz, „Einmal ansehen“ – ohne Live-Standort und Umfragen, wie die App), Medien nur einmal gespeichert, Empfängersuche, Megafon an der Kopie im Einzelchat | fertig (nur auf diesem Gerät, wie die App) | Kerntests (drei Kerne), Simulator (Empfängersuche) |
@@ -458,6 +458,20 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   abwesende Mitglieder (eine `mbox-fan`-Anfrage, ein Blob, zwei Einträge) – die JS-Gegenstelle öffnet den Blob und quittiert
   über den Zustellweg, ein zweiter Swift-Client holt nach dem Neustart ab, beide ✓✓; andersherum legt die Gegenstelle wie die
   App gesammelt bei Swift ab (Zustellweg mit Quittung des ersetzten Umschlags, der gewöhnliche danach nur noch DONE).
+- **Eingabefeld** (`MentionPeopleTests`, `GroupMediaMentionsTests`, `ScheduledMediaTests`, `CardShareTests`; UI
+  `ChatInputUITests`): wer sich erwähnen lässt und die Vorschläge wie `MentionPeople` der App, Erwähnungen in Text,
+  Bearbeiten, Bildunterschriften und Alben einer Gruppe über zwei Kerne, Medien in Gruppen (Datei, Karte, Standort, Live-Standort
+  abgelehnt); geplante Medien wie `ScheduledMediaTest` und `SchedulingTest` der App (Reihenfolge, Album, Versuche,
+  Bildunterschriften ändern, ein Ablauf über zwei Kerne); Kontakte und Termine wie `VCardTest`, `ICalTest` und `CardsTest`
+  (Felder abwählen, Fotos weglassen, RRULE aus EventKit-Bausteinen, COUNT ab dem gewählten Vorkommen, VTIMEZONE).
+  `Vectors/kotlin-cards.json` (`IosCardsVectorsTest.kt`: vCard, VTIMEZONE von sechs Zonen und ein Termin Zeile für Zeile wie die
+  App) und umgekehrt `Vectors/ios-cards.json` (vCard und Termine des iOS-Cores, die der Kotlin-Test mit `VCard.parse` und
+  `ICal.parse` liest; neu mit `MESHUP_WRITE_IOS_VECTORS=1 swift test --filter CardShareTests`). Im Simulator: Erwähnung samt
+  „@alle“ in einer Gruppe, geplanter Text mit Erwähnung und „Jetzt senden“, Kontakt mit Feldwahl (Kontakt vorher mit
+  `xcrun simctl addmedia <Gerät> <Datei>.vcf`), „Termin zum Senden“ mit dem ersten kommenden Termin (im Simulator ein Geburtstag
+  der Kontakte, jährlich, samt „Wiederholung mitsenden“) und ein selbst eingegebener Termin (Kalender vorher mit
+  `xcrun simctl privacy <Gerät> grant calendar eu.threedns.meshup.ios`). Kamera, Sprachnachricht „Einmal ansehen“, Linkvorschau
+  im Entwurf, Planen von Medien und Serien mit COUNT aus EventKit sind in der Oberfläche nur gebaut.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -595,5 +609,29 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Nach jedem Übernehmen eines Kontos (Wiederherstellen in Einrichtung und Einstellungen, Umzug) fällt das Postfach-Geheimnis
   weg wie in der App: Das Gerät richtet ein neues Postfach ein, der Node zieht das frühere desselben Kontoschlüssels hinein
   (`relay/src/mailbox.js`). iOS-Backups enthalten `ios/mailbox.key` weiterhin, übernommen wird es nicht mehr.
+- Eingabefeld: Erwähnungen gibt es wie in der App nur in Gruppen; in Netz-Chats und im Eingabefeld eines Threads schlägt iOS
+  niemanden vor (Annahme). Im Entwurf eines Chats bleiben sie nicht gespeichert, und aus dem Entwurf in die erste
+  Bildunterschrift gehen sie nicht mit. Die Linkvorschau im Entwurf lädt nach kurzer Pause (600 ms); ist sie beim Senden noch
+  nicht da, holt sie das Senden selbst wie bisher, mit „×“ entfernt geht keine. Die Kamera ist die des Systems (`UIImagePickerController`: vorn/hinten, Blitz, Foto
+  oder Video – in anonymen Gruppen nur Fotos, denn Videos gingen als Datei); Fotos und Videos laufen danach durch den
+  Sendedialog. Dokumente und Audio gehen erst durch den Dialog „Datei senden?“ bzw. „Audio senden?“ (Bildunterschrift, „Senden
+  planen“). „Einmal ansehen“ für Sprachnachrichten gibt es wie in der App nur bei festgestellter Aufnahme.
+- Medien in Gruppen: alles, was der Einzelchat sendet, geht mit den Gruppenregeln (wer senden darf, Mitglieder je Umschlag); in
+  anonymen Gruppen keine Datei-Angebote (wie die App), Live-Standort und die Bitte darum nur im Einzelchat (Annahme – ihre
+  Aktualisierungen laufen hier nur im Einzelchat). Dateien einer Gruppennachricht lädt iOS beim Absender der Nachricht.
+- Geplante Medien (Migration `scheduled-1`: Spalten `sch_reply_to`, `sch_thread`, `sch_mentions`, `sch_media`, `sch_created`
+  der Tabelle `scheduled`): vorbereitet wird beim Planen (wie bei geplanten Beiträgen) – Kopien in `scheduled/<ID>/` neben der
+  Datenbank (ohne Datenbank im Temp-Ordner); zum Zeitpunkt gehen sie wie beim sofortigen Senden hinaus. Nach zwei begonnenen
+  Versuchen geht eine geplante Nachricht nicht mehr von selbst, sie bleibt mit „Jetzt senden“ stehen.
+- Kontakte teilen: iOS liest die Kontakte aus der Auswahl des Systems (`CNContactPickerViewController`, ohne Kontaktzugriff)
+  statt aus einer eigenen Liste mit Suche; Notizen bleiben weg (wie die App), Apples eingebaute Bezeichnungen werden zu Arten,
+  eigene bleiben Bezeichnung (X-ABLabel). Die vCard schreibt der Kern wie `VCard.write` der App.
+- Termine aus dem Kalender: EventKit mit vollem Lesezugriff (`NSCalendarsFullAccessUsageDescription`, gefragt erst beim
+  Öffnen von „Termin“; abgelehnt mit Weg in die Einstellungen). Die RRULE baut iOS aus den Bausteinen von EventKit (Ausnahmen
+  einer Serie gehen wie in der App nicht mit); bei COUNT zählt iOS die übrigen Vorkommen in Fenstern von knapp vier Jahren (mehr
+  erlaubt EventKit nicht), höchstens bis zum möglichen Ende der Serie. Die VTIMEZONE leitet iOS aus den Umstellungen im Jahr des
+  Termins ab („letzter Sonntag“, wenn keine Woche mehr folgt, sonst „n-ter Sonntag“) – für die heute gültigen Regeln gleich der
+  App (sechs Zonen in den Vektoren), bei Regeln wie „Sonntag ab dem 2.“ eine Näherung. Ohne Zone bzw. bei fester Abweichung
+  bleibt UTC. Selbst eingeben bleibt möglich (auch ohne Kalenderzugriff); die App kennt das nicht.
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.
