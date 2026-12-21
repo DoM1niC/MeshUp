@@ -83,7 +83,11 @@ struct CallLogView: View {
                         .disabled(selection.isEmpty)
                         .accessibilityLabel("Löschen")
                     }
-                } else if !calls.log.isEmpty {
+                } else {
+                    // „Neuer Anruf“ mit Kontaktauswahl (Calls/NewCallPicker.swift).
+                    ToolbarItem(placement: .topBarTrailing) { NewCallButton() }
+                }
+                if !editMode.isEditing && !calls.log.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Auswählen", systemImage: "checkmark.circle") { withAnimation { editMode = .active } }

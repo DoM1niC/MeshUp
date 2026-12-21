@@ -25,6 +25,8 @@ struct ChatListView: View {
                 } else {
                     // Filter-Chips und eigene Listen (Chats/ChatListExtras.swift).
                     ChatFilterChips()
+                    // Einmal fragen: „Telefonnummer verknüpfen?“ (Chats/DiscoveryPromptCard.swift).
+                    DiscoveryPromptCard()
                     LockedChatsRow()
                     let archived = model.chats.filter(\.settings.archived)
                     if !archived.isEmpty {

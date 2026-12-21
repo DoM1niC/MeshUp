@@ -50,7 +50,7 @@ struct GroupInfoView: View {
         return Form {
             header(g)
             descriptionSection(g)
-            if groups.isAdmin && g.active { settingsSection(g) } else if g.announce || g.pinAdminsOnly { settingsInfo(g) }
+            if groups.isAdmin && g.active { settingsSection(g) } else if g.announce || g.pinAdminsOnly || g.callsOff { settingsInfo(g) }
             Section {
                 if manage {
                     Button { showAdd = true } label: { Label("Mitglieder hinzufügen", systemImage: "person.badge.plus") }
@@ -219,6 +219,7 @@ struct GroupInfoView: View {
                 Text("Alle Mitglieder").tag(false)
                 Text("Nur Admins").tag(true)
             }
+            GroupCallsToggle(group: g)
         } header: {
             Text("Gruppeneinstellungen")
         } footer: {
@@ -230,6 +231,7 @@ struct GroupInfoView: View {
         Section("Gruppeneinstellungen") {
             if g.announce { Label("Nur Admins können Nachrichten senden", systemImage: "megaphone") }
             if g.pinAdminsOnly { Label("Nur Admins dürfen Nachrichten anpinnen", systemImage: "pin") }
+            if g.callsOff { GroupCallsOffInfo() }
         }
     }
 
