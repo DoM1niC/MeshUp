@@ -1761,6 +1761,16 @@
         }
       }
     },
+    "%lld Nachrichten löschen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld messages?"
+          }
+        }
+      }
+    },
     "%lld Personen im Anruf" : {
       "localizations" : {
         "en" : {
@@ -1827,6 +1837,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld days"
+          }
+        }
+      }
+    },
+    "%lld Teile lassen sich nicht mehr senden – das Medium ist nicht mehr da" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items can't be sent again – the media is no longer available"
+          }
+        }
+      }
+    },
+    "%lld Teile ließen sich wieder nicht senden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items failed again"
+          }
+        }
+      }
+    },
+    "%lld Teile nicht gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items not sent"
           }
         }
       }
@@ -2841,6 +2881,16 @@
         }
       }
     },
+    "Alle Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All chats"
+          }
+        }
+      }
+    },
     "Alle Cookies (Kopfzeile oder Export)" : {
       "localizations" : {
         "en" : {
@@ -3281,12 +3331,38 @@
         }
       }
     },
+    "Angepinnt bis %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned until %1$@"
+          }
+        }
+      }
+    },
     "Angepinnte Nachricht" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pinned message"
+          }
+        }
+      }
+    },
+    "Angepinnte Nachricht %lld von %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Angepinnte Nachricht %1$lld von %2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned message %1$lld of %2$lld"
           }
         }
       }
@@ -4517,6 +4593,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose banner"
+          }
+        }
+      }
+    },
+    "Banner zuschneiden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop banner"
           }
         }
       }
@@ -6039,6 +6125,16 @@
         }
       }
     },
+    "Das Foto lässt sich nicht öffnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't open the photo"
+          }
+        }
+      }
+    },
     "Das Funkgerät geht in diesem Chat nicht" : {
       "localizations" : {
         "en" : {
@@ -6541,6 +6637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your alert will then also reach people you don’t know: all MeshUp devices nearby see your name, your location and your message until you end the alert, and pass it on to further devices. It is signed, so nobody can alter it."
+          }
+        }
+      }
+    },
+    "Dein Profil" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your profile"
           }
         }
       }
@@ -7465,6 +7571,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This post can't be shared"
+          }
+        }
+      }
+    },
+    "Dieser Chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This chat"
           }
         }
       }
@@ -9095,6 +9211,26 @@
         }
       }
     },
+    "Erneut senden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resend"
+          }
+        }
+      }
+    },
+    "Erneut senden geht nicht mehr – das Medium ist nicht mehr da" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be sent again – the media is no longer available"
+          }
+        }
+      }
+    },
     "Erneut versuchen" : {
       "localizations" : {
         "en" : {
@@ -9581,6 +9717,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Set as"
+          }
+        }
+      }
+    },
+    "Festlegen als …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set as…"
+          }
+        }
+      }
+    },
+    "Festlegen hat nicht geklappt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't set the photo"
           }
         }
       }
@@ -10329,6 +10485,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read by"
+          }
+        }
+      }
+    },
+    "Gelesen von %lld Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read by %lld people"
+          }
+        }
+      }
+    },
+    "Gelesen von 1 Person" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read by 1 person"
           }
         }
       }
@@ -11203,6 +11379,16 @@
         }
       }
     },
+    "Gruppenbanner geändert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group banner updated"
+          }
+        }
+      }
+    },
     "Gruppenbanner zuschneiden" : {
       "localizations" : {
         "en" : {
@@ -11219,6 +11405,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add a group description"
+          }
+        }
+      }
+    },
+    "Gruppenbild" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group photo"
+          }
+        }
+      }
+    },
+    "Gruppenbild geändert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group photo updated"
           }
         }
       }
@@ -11719,16 +11925,6 @@
         }
       }
     },
-    "Hintergrund dieses Chats" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wallpaper for this chat"
-          }
-        }
-      }
-    },
     "Hintergrund festgelegt" : {
       "localizations" : {
         "en" : {
@@ -11755,6 +11951,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Background colour"
+          }
+        }
+      }
+    },
+    "Hintergründe gelten nur auf diesem Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wallpapers only apply on this device."
           }
         }
       }
@@ -12101,6 +12307,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open in maps app"
+          }
+        }
+      }
+    },
+    "In MeshUp schreiben" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message on MeshUp"
           }
         }
       }
@@ -13847,6 +14063,16 @@
         }
       }
     },
+    "Leser anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show who read it"
+          }
+        }
+      }
+    },
     "Letzter Versuch fehlgeschlagen: %@" : {
       "localizations" : {
         "en" : {
@@ -14659,6 +14885,26 @@
         }
       }
     },
+    "MeshUp konnte sie nicht senden. Erneut senden oder löschen? Gelöscht werden sie nur auf deinem Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp couldn't send them. Send them again or delete them? Deleting only removes them on your device."
+          }
+        }
+      }
+    },
+    "MeshUp konnte sie nicht senden. Erneut senden oder löschen? Gelöscht wird sie nur auf deinem Gerät." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp couldn't send it. Send it again or delete it? Deleting only removes it on your device."
+          }
+        }
+      }
+    },
     "MeshUp sonstiges" : {
       "localizations" : {
         "en" : {
@@ -15279,6 +15525,26 @@
         }
       }
     },
+    "Nachricht löschen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete message?"
+          }
+        }
+      }
+    },
+    "Nachricht nicht gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message not sent"
+          }
+        }
+      }
+    },
     "Nachricht schreiben" : {
       "localizations" : {
         "en" : {
@@ -15891,6 +16157,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not posted – “Post now” tries again."
+          }
+        }
+      }
+    },
+    "Nicht gesendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent"
           }
         }
       }
@@ -16897,6 +17173,16 @@
         }
       }
     },
+    "Optionen zur angepinnten Nachricht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options for the pinned message"
+          }
+        }
+      }
+    },
     "Orange" : {
       "localizations" : {
         "en" : {
@@ -17297,6 +17583,26 @@
         }
       }
     },
+    "Profilbanner" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile banner"
+          }
+        }
+      }
+    },
+    "Profilbanner geändert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile banner updated"
+          }
+        }
+      }
+    },
     "Profilbild" : {
       "localizations" : {
         "en" : {
@@ -17343,6 +17649,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose profile photo"
+          }
+        }
+      }
+    },
+    "Profilbild zuschneiden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop profile photo"
           }
         }
       }
@@ -17827,6 +18143,16 @@
         }
       }
     },
+    "Sehen alle Mitglieder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone in the group sees it"
+          }
+        }
+      }
+    },
     "Seit %@" : {
       "localizations" : {
         "en" : {
@@ -17923,6 +18249,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Send on"
+          }
+        }
+      }
+    },
+    "Senden ist wieder fehlgeschlagen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending failed again"
           }
         }
       }
@@ -18323,22 +18659,22 @@
         }
       }
     },
+    "Standard in Einstellungen → Darstellung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default in Settings → Appearance"
+          }
+        }
+      }
+    },
     "Standard verwenden" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use default"
-          }
-        }
-      }
-    },
-    "Standard-Hintergrund" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default wallpaper"
           }
         }
       }
@@ -21977,6 +22313,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp needs location permission to share your location."
+          }
+        }
+      }
+    },
+    "Zur Nachricht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to message"
           }
         }
       }
