@@ -41,8 +41,8 @@ extension AppModel {
     // ---------------------------------------------------------------- Fotos, Videos, Dateien, Alben
 
     /// Fotos und Videos aus der Mediathek: eins = gewöhnliche Nachricht, mehrere = Album. Die Bildunterschrift geht an den ersten Teil.
-    func sendAlbum(_ items: [AlbumItem], replyTo: String?) async {
-        await run(String(localized: "Album")) { m, chat in _ = try await m.sendAlbum(items, to: chat, replyTo: replyTo) }
+    func sendAlbum(_ items: [AlbumItem], replyTo: String?, mentions: [[Mention]] = []) async {
+        await run(String(localized: "Album")) { m, chat in _ = try await m.sendAlbum(items, to: chat, replyTo: replyTo, mentions: mentions) }
     }
 
     func sendFile(_ draft: FileDraft, replyTo: String?, viewOnce: Bool = false) async {

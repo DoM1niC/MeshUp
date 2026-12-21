@@ -73,6 +73,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: MeshUp speichert Fotos und Videos aus Chats und Status in deiner Mediathek, wenn du es möchtest.
         NSContactsUsageDescription: MeshUp legt geteilte Kontakte in deinen Kontakten an und findet auf Wunsch Kontakte, die MeshUp nutzen – dafür verlassen nur Prüfsummen von Nummern und Adressen das Gerät.
         NSCalendarsWriteOnlyAccessUsageDescription: MeshUp trägt geteilte Termine in deinen Kalender ein, wenn du es möchtest.
+        NSCalendarsFullAccessUsageDescription: MeshUp liest deinen Kalender nur auf diesem Gerät, damit du einen Termin in einem Chat senden kannst – hochgeladen wird nichts.
         NSLocalNetworkUsageDescription: MeshUp findet Kontakte im selben WLAN und verbindet sich direkt mit ihnen – ohne Umweg über das Internet.
         # Bluetooth LE zu Geräten in der Nähe (MeshUpCore/Transport/BleTransport.swift) – nur im Vordergrund, ohne Hintergrundmodus
         NSBluetoothAlwaysUsageDescription: MeshUp verbindet sich per Bluetooth direkt mit MeshUp-Geräten in der Nähe – auch ohne Internet und WLAN.

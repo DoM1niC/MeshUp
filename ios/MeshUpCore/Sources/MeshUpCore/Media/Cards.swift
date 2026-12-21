@@ -2,7 +2,7 @@ import Foundation
 
 /// Geteilte Kontakte (vCard) und Termine (iCalendar) wie cards/Cards.kt der App: prüfen, zusammenfassen (Namen bzw. Titel für
 /// Verlauf und Vorschau), den lesbaren Text für ältere Versionen schreiben und einen Termin als iCalendar erzeugen. Die vCards
-/// selbst schreibt die App mit dem Contacts-Framework (CNContactVCardSerialization, vCard 3.0).
+/// schreibt ContactShare (Media/ContactShare.swift, vCard 3.0 wie VCard.write der App).
 public enum Cards {
     /// Größen wie Cards.kt: senden, empfangen, Dateien (.vcf/.ics werden Karten), Kontakte je Nachricht.
     public static let maxCardBytes = 192 * 1024
@@ -281,8 +281,9 @@ public enum Cards {
         return text
     }
 
-    /// Einen Termin als iCalendar (VERSION 2.0, PRODID wie die App, METHOD:PUBLISH, eine VEVENT mit UID …@meshup). Zeiten in
-    /// UTC (ohne VTIMEZONE gültig), ganztägige als Datum.
+    /// Einen Termin als iCalendar (VERSION 2.0, PRODID wie die App, METHOD:PUBLISH, eine VEVENT mit UID …@meshup). Mit
+    /// benannter Zone wie ICal.write der App als Ortszeit mit TZID samt VTIMEZONE (Media/CalendarShare.swift), ohne Zone bzw.
+    /// mit fester Abweichung in UTC, ganztägige als Datum.
     public static func writeEvent(_ e: Event, now: Date = Date()) -> String {
         let utc = DateFormatter()
         utc.locale = Locale(identifier: "en_US_POSIX")
@@ -292,16 +293,28 @@ public enum Cards {
         date.locale = Locale(identifier: "en_US_POSIX")
         date.timeZone = e.timeZone ?? .current
         date.dateFormat = "yyyyMMdd"
-        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//3DNS//MeshUp//EN", "METHOD:PUBLISH", "BEGIN:VEVENT",
-                     "UID:\(UUID().uuidString.lowercased())@meshup", "DTSTAMP:\(utc.string(from: now))"]
+        let region = e.allDay ? nil : e.timeZone.flatMap { CalendarShare.isRegion($0) ? $0 : nil }
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.calendar = Calendar(identifier: .gregorian)
+        local.timeZone = region ?? .current
+        local.dateFormat = "yyyyMMdd'T'HHmmss"
+        var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//3DNS//MeshUp//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"]
+        if let region, let start = e.start {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = region
+            lines += CalendarShare.vtimezone(region, year: cal.component(.year, from: start))
+        }
+        lines += ["BEGIN:VEVENT", "UID:\(UUID().uuidString.lowercased())@meshup", "DTSTAMP:\(utc.string(from: now))"]
+        func time(_ d: Date) -> String { region.map { ";TZID=\($0.identifier):" + local.string(from: d) } ?? ":" + utc.string(from: d) }
         if let start = e.start {
             if e.allDay {
                 lines.append("DTSTART;VALUE=DATE:\(date.string(from: start))")
                 let end = e.end.map { $0 > start ? $0 : start.addingTimeInterval(86_400) } ?? start.addingTimeInterval(86_400)
                 lines.append("DTEND;VALUE=DATE:\(date.string(from: end))")
             } else {
-                lines.append("DTSTART:\(utc.string(from: start))")
-                if let end = e.end, end > start { lines.append("DTEND:\(utc.string(from: end))") }
+                lines.append("DTSTART" + time(start))
+                if let end = e.end, end > start { lines.append("DTEND" + time(end)) }
             }
         }
         lines.append("SUMMARY:" + escape(e.title))

@@ -11,6 +11,8 @@ struct ComposerField: UIViewRepresentable {
     @Binding var focused: Bool
     var placeholder: String = String(localized: "Nachricht")
     var identifier = "chat.input"
+    /// Erwähnungen in Gruppen (Chats/ComposerMentions.swift); nil = keine.
+    var mentions: ComposerMentions?
     /// Senden (Return bzw. ⌘+Return); nil = Return bricht immer um.
     var onSubmit: (() -> Void)?
 
@@ -32,6 +34,8 @@ struct ComposerField: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.text = text
         context.coordinator.reset(text)
+        mentions?.adopt(text)
+        view.mentionSpans = mentions?.mentions ?? []
         view.restyle()
         return view
     }
@@ -41,6 +45,16 @@ struct ComposerField: UIViewRepresentable {
         if view.text != text {
             view.text = text
             context.coordinator.reset(text)
+            mentions?.adopt(text)
+            view.mentionSpans = mentions?.mentions ?? []
+            view.restyle()
+            // Vorschlag eingesetzt: Schreibmarke hinter die Erwähnung.
+            if let caret = mentions?.pendingCaret {
+                mentions?.pendingCaret = nil
+                view.selectedRange = NSRange(location: min(caret, (text as NSString).length), length: 0)
+            }
+        } else if let m = mentions, m.mentions != view.mentionSpans {
+            view.mentionSpans = m.mentions
             view.restyle()
         }
         view.placeholder.isHidden = !text.isEmpty
@@ -125,6 +139,7 @@ struct ComposerField: UIViewRepresentable {
                 value = new
             }
             other = false
+            trackMentions(textView)
             ComposerMemo.current = memo
             view.restyle()
             view.placeholder.isHidden = !textView.text.isEmpty
@@ -132,7 +147,36 @@ struct ComposerField: UIViewRepresentable {
             view.invalidateIntrinsicContentSize()
         }
 
+        /// Erwähnungen wandern mit (EmoticonTyping.trackMentions der App); wer in eine hinein löscht, löscht sie ganz.
+        private func trackMentions(_ textView: UITextView) {
+            guard let m = parent.mentions, let view = textView as? ComposerTextView else { return }
+            let now = textView.text ?? ""
+            let sel = textView.selectedRange
+            // Während der Eingabe zusammengesetzter Zeichen (Vorschlagsleiste, Kana …) nichts ganz löschen.
+            let composing = textView.markedTextRange != nil
+            let change = MentionEditing.edit(old: m.basis, new: now, mentions: m.mentions, caret: sel.length == 0 ? sel.location : nil, expand: !composing)
+            if change.text != now {
+                textView.text = change.text
+                let caret = min(change.caret ?? 0, (change.text as NSString).length)
+                textView.selectedRange = NSRange(location: caret, length: 0)
+                // Für die Emoticons wie Eingefügtes: was dasteht, bleibt.
+                let v = Emoticons.Value(change.text, caret, caret)
+                memo = Emoticons.edit(value, v, memo, other: true).memo
+                value = v
+            }
+            if m.mentions != change.mentions { m.mentions = change.mentions }
+            m.basis = change.text
+            let after = textView.selectedRange
+            m.caret = after.length == 0 ? after.location : -1
+            view.mentionSpans = change.mentions
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
+            if let m = parent.mentions, textView.text == m.basis {
+                let r = textView.selectedRange
+                let caret = r.length == 0 ? r.location : -1
+                if m.caret != caret { m.caret = caret }
+            }
             let sel = textView.selectedRange
             let new = Emoticons.Value(textView.text, sel.location, sel.location + sel.length)
             // Beim Tippen meldet UIKit die Auswahl vor dem Text: Geänderter Text gehört textViewDidChange (sonst sähe der
@@ -173,6 +217,8 @@ enum ComposerMemo {
 final class ComposerTextView: UITextView {
     weak var coordinator: ComposerField.Coordinator?
     let placeholder = UILabel()
+    /// Erwähnungen, die hervorgehoben werden (wie in der Blase).
+    var mentionSpans: [Mention] = []
     /// Umschalt+Return einer Hardware-Tastatur: Zeilenumbruch statt Senden.
     fileprivate var shiftReturn = false
 
@@ -253,6 +299,9 @@ final class ComposerTextView: UITextView {
             for m in parsed.markers where m.end <= storage.length && m.end > m.start {
                 storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel, range: NSRange(location: m.start, length: m.end - m.start))
             }
+        }
+        for m in Mention.clean(mentionSpans, text: text) where m.start + m.length <= storage.length {
+            storage.addAttribute(.foregroundColor, value: UIColor.tintColor, range: NSRange(location: m.start, length: m.length))
         }
         storage.endEditing()
         typingAttributes = [.font: base, .foregroundColor: UIColor.label]

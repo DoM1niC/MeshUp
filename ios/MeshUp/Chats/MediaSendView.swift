@@ -9,11 +9,16 @@ struct MediaSendView: View {
     @Environment(\.dismiss) private var dismiss
     @State var items: [MediaSendItem]
     let send: ([MediaSendItem], PhotoQuality.Level) -> Void
+    /// „Senden planen“ (langer Druck auf Senden, Chats/ScheduledMediaViews.swift); nil = nicht anbieten.
+    var schedule: (([MediaSendItem], PhotoQuality.Level, Date) -> Void)?
+    @State private var scheduling = false
     @State private var current: UUID?
     @State private var level = MediaModel.shared.quality
     @State private var cropping: MediaSendItem?
     @State private var marking: MediaSendItem?
     @State private var trimming: MediaSendItem?
+    /// Gruppen: wen man in Bildunterschriften erwähnen kann (Chats/ComposerMentions.swift); leer = gewöhnliches Feld.
+    @State private var people: [String: MentionPerson] = [:]
 
     private var index: Int? { items.firstIndex { $0.id == current } }
 
@@ -49,17 +54,27 @@ struct MediaSendView: View {
                 }
                 if let i = index {
                     HStack(spacing: 8) {
-                        TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
-                            .lineLimit(1...4)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
-                            .accessibilityIdentifier("send.caption")
+                        if people.isEmpty {
+                            TextField("Bildunterschrift", text: $items[i].caption, axis: .vertical)
+                                .lineLimit(1...4)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                                .accessibilityIdentifier("send.caption")
+                        } else {
+                            CaptionMentionField(text: $items[i].caption, mentions: $items[i].captionMentions, people: people)
+                                .id(items[i].id)
+                        }
                         Button {
                             send(items, level)
                             dismiss()
                         } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 36)) }
                             .disabled(items.contains { !$0.ready })
+                            .contextMenu {
+                                if schedule != nil {
+                                    Button { scheduling = true } label: { Label("Senden planen", systemImage: "clock") }
+                                }
+                            }
                             .accessibilityLabel("Senden")
                             .accessibilityIdentifier("send.media")
                     }
@@ -106,10 +121,17 @@ struct MediaSendView: View {
             }
             .task {
                 if current == nil { current = items.first?.id }
+                if let chat = AppModel.shared.openChat, let m = AppModel.shared.messenger { people = await m.mentionPeople(chat) }
                 // Nacheinander laden; was der Nutzer inzwischen ändert (Bildunterschrift, Entfernen), bleibt.
                 for item in items {
                     let loaded = await item.loaded()
                     update(item.id) { $0.apply(loaded) }
+                }
+            }
+            .sheet(isPresented: $scheduling) {
+                SchedulePickerSheet(summary: nil) { date in
+                    schedule?(items, level, date)
+                    dismiss()
                 }
             }
             .fullScreenCover(item: $cropping) { item in
@@ -139,9 +161,12 @@ struct MediaSendView: View {
 /// Ein Teil im Sendedialog.
 struct MediaSendItem: Identifiable {
     let id = UUID()
-    let source: PhotosPickerItem
+    /// Aus der Mediathek; nil = Aufnahme der Kamera (Media/ChatCamera.swift).
+    let source: PhotosPickerItem?
     var isVideo: Bool
     var caption = ""
+    /// Erwähnungen in der Bildunterschrift (nur Gruppen).
+    var captionMentions: [Mention] = []
     var original: UIImage?
     var edited: UIImage?
     var markup: Bool?
@@ -158,6 +183,12 @@ struct MediaSendItem: Identifiable {
         isVideo = source.supportedContentTypes.contains { $0.conforms(to: .movie) }
     }
 
+    init(source: PhotosPickerItem?, isVideo: Bool, caption: String) {
+        self.source = source
+        self.isVideo = isVideo
+        self.caption = caption
+    }
+
     var preview: UIImage? { edited ?? thumb ?? original }
 
     @MainActor
@@ -165,13 +196,15 @@ struct MediaSendItem: Identifiable {
         var c = self
         guard !ready else { return c }
         if isVideo {
-            if let movie = try? await source.loadTransferable(type: PickedMovie.self) {
-                c.videoURL = movie.url
-                let asset = AVURLAsset(url: movie.url)
+            var url = videoURL
+            if let source, let movie = try? await source.loadTransferable(type: PickedMovie.self) { url = movie.url }
+            if let url {
+                c.videoURL = url
+                let asset = AVURLAsset(url: url)
                 c.duration = (try? await asset.load(.duration).seconds) ?? 0
                 c.thumb = await VideoEncoder.thumbnail(asset).flatMap(UIImage.init(data:))
             }
-        } else if let data = try? await source.loadTransferable(type: Data.self) {
+        } else if let source, let data = try? await source.loadTransferable(type: Data.self) {
             c.original = await Task.detached { UIImage(data: data)?.scaledDown(maxSide: 4096) }.value
             c.thumb = c.original?.preparingThumbnail(of: CGSize(width: 200, height: 200))
         }
@@ -198,6 +231,7 @@ struct MediaSendItem: Identifiable {
             let cut = try await VideoTrim.export(url, range: trim)
             return .file(try await VideoEncoder.prepare(cut, level: level, caption: caption))
         }
+        guard let source else { return try await prepareCaptured(level: level, caption: caption) }
         return try await PickedMedia.prepare(source, level: level, caption: caption)
     }
 }
@@ -253,9 +287,19 @@ extension AttachmentPick {
     static func send(_ items: [MediaSendItem], level: PhotoQuality.Level, replyTo: String?) async {
         MediaModel.shared.preparing += 1
         var parts = [AlbumItem]()
+        var mentions = [[Mention]]()
         for item in items {
             do {
-                if let part = try await item.prepare(level: level, caption: item.caption.trimmingCharacters(in: .whitespacesAndNewlines)) { parts.append(part) }
+                // Bildunterschrift wie Text: außen ohne Leerraum, Erwähnungen rücken mit.
+                let caption = MentionEditing.trimmed(item.caption, item.captionMentions, maxLength: Messenger.maxChatText)
+                if var part = try await item.prepare(level: level, caption: caption.text) {
+                    if case .file(var draft) = part {
+                        draft.mentions = caption.mentions
+                        part = .file(draft)
+                    }
+                    parts.append(part)
+                    mentions.append(caption.mentions)
+                }
             } catch {
                 MediaModel.shared.error = error.localizedDescription
             }
@@ -265,7 +309,7 @@ extension AttachmentPick {
             if MediaModel.shared.error == nil { MediaModel.shared.error = String(localized: "Fotos bzw. Videos ließen sich nicht laden") }
             return
         }
-        await AppModel.shared.sendAlbum(parts, replyTo: replyTo)
+        await AppModel.shared.sendAlbum(parts, replyTo: replyTo, mentions: mentions)
     }
 }
 

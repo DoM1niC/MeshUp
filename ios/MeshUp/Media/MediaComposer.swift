@@ -23,9 +23,16 @@ struct AttachmentButton: View {
     @State private var showNoteLibrary = false
     @State private var noteItem: PhotosPickerItem?
     @State private var showCamera = false
+    /// Kamera für Fotos und Videos (Media/ChatCamera.swift).
+    @State private var showPhotoCamera = false
     @State private var showFiles = false
+    /// „Audio“ statt „Dokument“; gewählte Dateien im Dialog (Chats/ScheduledMediaViews.swift).
+    @State private var filesAudio = false
+    @State private var files: PickedFiles?
     @State private var showLocation = false
     @State private var showContacts = false
+    /// Gewählte Kontakte vor dem Senden (Felder abwählen, Media/CardShareViews.swift).
+    @State private var contactCards: ContactCardsPick?
     @State private var showEvent = false
     /// Auswahl im Sendedialog (Chats/MediaSendView.swift).
     @State private var pick: AttachmentPick?
@@ -34,8 +41,10 @@ struct AttachmentButton: View {
 
     var body: some View {
         Menu {
+            Button { showPhotoCamera = true } label: { Label("Kamera", systemImage: "camera") }
             Button { showPhotos = true } label: { Label("Fotos und Videos", systemImage: "photo.on.rectangle") }
-            Button { showFiles = true } label: { Label("Dokument", systemImage: "doc") }
+            Button { filesAudio = false; showFiles = true } label: { Label("Dokument", systemImage: "doc") }
+            Button { filesAudio = true; showFiles = true } label: { Label("Audio", systemImage: "music.note") }
             Button { showLocation = true } label: { Label("Standort", systemImage: "location") }
             Button { showContacts = true } label: { Label("Kontakt", systemImage: "person.crop.circle") }
             Button { showEvent = true } label: { Label("Termin", systemImage: "calendar") }
@@ -57,6 +66,7 @@ struct AttachmentButton: View {
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
         .modifier(StickerPanelPresenter(isPresented: $showStickers))
+        .chatCamera(isPresented: $showPhotoCamera, replyTo: $replyTo)
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
         .onChange(of: photos) { _, items in
@@ -67,10 +77,13 @@ struct AttachmentButton: View {
             pick = AttachmentPick(items: items.enumerated().map { MediaSendItem($1, caption: $0 == 0 ? caption : "") }, replyTo: replyTo?.id)
         }
         .fullScreenCover(item: $pick) { p in
-            MediaSendView(items: p.items) { items, level in
+            MediaSendView(items: p.items, send: { items, level in
                 _ = take()
                 Task { await AttachmentPick.send(items, level: level, replyTo: p.replyTo) }
-            }
+            }, schedule: { items, level, date in
+                _ = take()
+                Task { await AttachmentPick.schedule(items, level: level, replyTo: p.replyTo, at: date) }
+            })
         }
         .photosPicker(isPresented: $showOnce, selection: $onceItem, matching: .any(of: [.images, .videos]))
         .onChange(of: onceItem) { _, item in
@@ -87,18 +100,26 @@ struct AttachmentButton: View {
                 await sendVideoNote(movie.url)
             }
         }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: filesAudio ? [.audio] : [.item], allowsMultipleSelection: !filesAudio) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
-            let (caption, reply) = take()
-            Task { await sendDocuments(urls, caption: caption, replyTo: reply) }
+            let audio = filesAudio
+            let reply = replyTo?.id
+            Task { await pickFiles(urls, audio: audio, replyTo: reply) }
+        }
+        // Erst der Dialog „Datei senden?“ bzw. „Audio senden?“ mit Bildunterschrift und „Senden planen“; der Entwurf wird zur
+        // Bildunterschrift und ist erst nach dem Senden bzw. Planen weg.
+        .sheet(item: $files) { p in
+            FilesSendSheet(picked: p, caption: draft.trimmingCharacters(in: .whitespacesAndNewlines)) { _ = take() }
         }
         .fullScreenCover(isPresented: $showCamera) {
             VideoNoteCamera { url in Task { await sendVideoNote(url) } }.ignoresSafeArea()
         }
         .sheet(isPresented: $showLocation) { LocationSheet() }
-        .sheet(isPresented: $showEvent) { EventComposer() }
+        // Termin aus dem Kalender (selbst eingeben geht dort auch).
+        .sheet(isPresented: $showEvent) { EventPickerSheet() }
+        .sheet(item: $contactCards) { p in ContactShareSheet(cards: p.cards) }
         .background(ContactPickerPresenter(isPresented: $showContacts) { contacts in
-            Task { await sendContacts(contacts) }
+            pickContacts(contacts)
         })
     }
 
@@ -148,24 +169,29 @@ struct AttachmentButton: View {
         }
     }
 
-    private func sendDocuments(_ urls: [URL], caption: String, replyTo: String?) async {
-        for (i, url) in urls.enumerated() {
-            guard var draft = await preparing({ await DocumentFiles.prepare(url) }) else {
+    /// Gewählte Dateien vorbereiten (Kopie, Vorschaubild, Dauer) und im Dialog zeigen.
+    private func pickFiles(_ urls: [URL], audio: Bool, replyTo: String?) async {
+        var drafts = [FileDraft]()
+        for url in urls {
+            guard let draft = await preparing({ await DocumentFiles.prepare(url) }) else {
                 MediaModel.shared.error = String(localized: "„\(url.lastPathComponent)“ lässt sich nicht lesen")
                 continue
             }
-            if i == 0 { draft.caption = caption }
-            await model.sendFile(draft, replyTo: i == 0 ? replyTo : nil)
+            drafts.append(draft)
         }
+        if !drafts.isEmpty { files = PickedFiles(drafts: drafts, audio: audio, replyTo: replyTo) }
     }
 
-    private func sendContacts(_ contacts: [CNContact]) async {
+    /// Gewählte Kontakte als Karten in die Vorschau, dort lassen sich Felder abwählen (ShareContactsScreen der App).
+    private func pickContacts(_ contacts: [CNContact]) {
         guard !contacts.isEmpty else { return }
-        guard let data = try? CNContactVCardSerialization.data(with: contacts), let text = String(data: data, encoding: .utf8) else {
+        let cards = contacts.compactMap(ContactCards.card)
+        guard !cards.isEmpty else {
             MediaModel.shared.error = String(localized: "Kontakt ließ sich nicht lesen")
             return
         }
-        await model.sendContacts(vcard: VCardText.withoutPhotos(text))
+        // Kurz warten, bis die Auswahl des Systems weg ist – sonst lässt sich das Sheet nicht zeigen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { contactCards = ContactCardsPick(cards: cards) }
     }
 }
 
@@ -195,20 +221,6 @@ enum PickedMedia {
         }
         guard let photo = await Task.detached(operation: { PhotoQuality.encode(data, level: level) }).value else { return nil }
         return .photo(jpeg: photo.jpeg, width: photo.width, height: photo.height, caption: caption)
-    }
-}
-
-/// vCards ohne Kontaktfotos (die blähen die Karte über die Grenze; die App schickt auch keine).
-enum VCardText {
-    static func withoutPhotos(_ text: String) -> String {
-        var out = [Substring]()
-        var skipping = false
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if skipping && (line.hasPrefix(" ") || line.hasPrefix("\t")) { continue }
-            skipping = line.uppercased().hasPrefix("PHOTO")
-            if !skipping { out.append(line) }
-        }
-        return out.joined(separator: "\n")
     }
 }
 
@@ -334,8 +346,9 @@ struct LocationSheet: View {
                     Button { send(0) } label: { Label("Aktuellen Standort senden", systemImage: "mappin.circle") }
                         .disabled(location == nil)
                 }
-                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App).
-                if !BroadcastRules.isListId(model.openChat ?? "") {
+                // Broadcast-Listen: nur der aktuelle Standort (Live-Standort und die Bitte darum gehen nicht an Listen, wie in der App);
+                // Gruppen ebenso (Annahme, Groups/Messenger+GroupMedia.swift).
+                if !BroadcastRules.isListId(model.openChat ?? ""), model.openGroup(model.openChat ?? "") == nil {
                     Section {
                         ForEach(LiveDuration.all, id: \.ms) { d in
                             Button { confirmLive = d } label: { Label(d.title, systemImage: "location.fill.viewfinder") }
@@ -391,16 +404,21 @@ struct LocationSheet: View {
 
 // ---------------------------------------------------------------- Termin anlegen
 
-/// Termin teilen: Titel, Beginn/Ende bzw. ganztägig, Ort, Notiz – geht als iCalendar (UTC) hinaus.
+/// Termin selbst eingeben (aus „Termin zum Senden“): Titel, Beginn/Ende bzw. ganztägig, Ort, Notiz – geht als iCalendar in
+/// der Zone des Geräts hinaus.
 struct EventComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// Nach dem Senden (schließt auch die Terminauswahl).
+    var sent: (() -> Void)?
     @State private var title = ""
     @State private var allDay = false
     @State private var start = EventComposer.nextHour()
     @State private var end = EventComposer.nextHour().addingTimeInterval(3600)
     @State private var place = ""
     @State private var notes = ""
+
+    init(sent: (() -> Void)? = nil) { self.sent = sent }
 
     var body: some View {
         NavigationStack {
@@ -430,6 +448,7 @@ struct EventComposer: View {
                         Task {
                             await model.sendEvent(event)
                             dismiss()
+                            sent?()
                         }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -463,6 +482,7 @@ struct EventComposer: View {
 enum VoiceComposer {
     static func begin(model: AppModel, replyTo: Binding<ChatMessage?>) async -> Bool {
         let recorder = MediaModel.shared.recorder
+        VoiceViewOnce.shared.on = false
         guard await recorder.start() else { return false }
         recorder.onLimit = { Task { await send(model: model, replyTo: replyTo) } }
         recorder.signal = Task {
@@ -478,11 +498,13 @@ enum VoiceComposer {
         let recorder = MediaModel.shared.recorder
         guard recorder.active else { return }
         let reply = replyTo.wrappedValue?.id
+        // „Einmal ansehen“ nur, wenn festgestellt gesendet (Media/VoiceViewOnce.swift).
+        let viewOnce = VoiceViewOnce.shared.take(locked: recorder.state == .recording(locked: true))
         let recording = await recorder.finish()
         await model.sendRecording(false)
         guard let recording else { return }
         replyTo.wrappedValue = nil
-        await model.sendVoice(recording, replyTo: reply)
+        await model.sendVoice(recording, replyTo: reply, viewOnce: viewOnce)
     }
 
     static func discard(model: AppModel) {
@@ -593,6 +615,7 @@ struct RecordingBar: View {
                 .onAppear { blink = true }
             Text(MessageMedia.duration(Int64(recorder.elapsed * 1000))).monospacedDigit()
             WaveformView(levels: recorder.levels, progress: 0).frame(height: 24)
+            if locked { VoiceViewOnceToggle(chat: model.openChat) }
             if !locked {
                 Text("‹ Verwerfen").font(.caption).foregroundStyle(.secondary).fixedSize()
             }

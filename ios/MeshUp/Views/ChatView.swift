@@ -26,6 +26,9 @@ struct ChatView: View {
     @State private var inputFocused = false
     /// Suche, Markierte, Threads, Medien, Hintergrund … (Chats/ChatViewExtras.swift).
     @State private var extras = ChatExtras()
+    /// Erwähnungen und Linkvorschau des Entwurfs (Chats/ComposerMentions.swift, Chats/DraftLinkPreview.swift).
+    @State private var mentionInput = ComposerMentions()
+    @State private var linkDraft = DraftLinkPreview()
 
     private var contact: Contact? { model.openContact }
     /// Gruppen-Chat (GroupInfoView, AppModel+Groups.swift).
@@ -60,12 +63,17 @@ struct ChatView: View {
                     .padding(14)
                     .background(.bar)
             } else {
+                ComposerAccessories(chat: chat, canMention: group != nil && !MediaModel.shared.recorder.active, mentions: mentionInput,
+                                    link: linkDraft, draft: $draft)
                 inputBar
             }
         }
         .background(ChatWallpaperView(chat: chat).ignoresSafeArea())
         .chatExtras(chat: chat, title: title, extras: extras)
-        .onChange(of: draft) { _, text in extras.typed(text, chat: chat, group: group != nil) }
+        .onChange(of: draft) { _, text in
+            extras.typed(text, chat: chat, group: group != nil)
+            linkDraft.update(editing == nil ? text : "")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -113,9 +121,15 @@ struct ChatView: View {
         .modifier(NetBlockConfirmation(chat: chat, isPresented: $confirmNetBlock))
         .sheet(isPresented: $showPoll) { PollComposer() }
         .sheet(isPresented: $showSchedule) { ScheduleSheet(text: draft) { date in
-            let text = draft
+            // Samt Erwähnungen, Antwort und Thread (Chats/ScheduledMediaViews.swift).
+            let (text, mentions) = mentionInput.finished(draft, memo: ComposerMemo.current)
+            let reply = replyTo?.id
+            let root = thread
             draft = ""
-            Task { await model.schedule(text, at: date) }
+            mentionInput.set("")
+            replyTo = nil
+            thread = nil
+            Task { await model.scheduleText(text, mentions: mentions, replyTo: reply, thread: root, at: date) }
         } }
         .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
         .mediaErrors()
@@ -241,6 +255,7 @@ struct ChatView: View {
     private func startEdit(_ m: ChatMessage) {
         editing = m
         replyTo = nil
+        mentionInput.set(m.text, mentions: m.mentions)
         draft = m.text
         inputFocused = true
     }
@@ -281,7 +296,7 @@ struct ChatView: View {
     private func scheduledRow(_ s: ScheduledMessage) -> some View {
         HStack {
             Image(systemName: "clock.badge")
-            Text(s.text).lineLimit(1)
+            ScheduledRowLabel(scheduled: s)
             Spacer()
             Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
                 .font(.caption).foregroundStyle(.secondary)
@@ -307,7 +322,10 @@ struct ChatView: View {
                 }
                 Spacer()
                 Button {
-                    if editing != nil { draft = "" }
+                    if editing != nil {
+                        draft = ""
+                        mentionInput.set("")
+                    }
                     editing = nil
                     replyTo = nil
                     thread = nil
@@ -327,8 +345,10 @@ struct ChatView: View {
             } else {
                 AttachmentButton(draft: $draft, replyTo: $replyTo)
                 // Live-Formatierung, Emoticons, Enter zum Senden (Chats/ComposerField.swift).
-                ComposerField(text: $draft, focused: $inputFocused, onSubmit: send)
+                ComposerField(text: $draft, focused: $inputFocused, mentions: mentionInput, onSubmit: send)
                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+                    // Kamera für Fotos und Videos im leeren Feld (Media/ChatCamera.swift).
+                    .overlay(alignment: .bottomTrailing) { if draft.isEmpty && editing == nil { ChatCameraButton(replyTo: $replyTo) } }
             }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && editing == nil {
                 VoiceRecordButton(replyTo: $replyTo)
@@ -355,19 +375,22 @@ struct ChatView: View {
     }
 
     private func send() {
-        let text = ComposerField.finished(draft, memo: ComposerMemo.current)
+        // Erwähnungen rücken mit, wenn Emoticons beim Senden noch ersetzt werden (Chats/ComposerMentions.swift).
+        let (text, mentions) = mentionInput.finished(draft, memo: ComposerMemo.current)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draft = ""
+        mentionInput.set("")
+        let link = linkDraft.take(for: text)
         let reply = replyTo?.id
         let root = thread
         if let m = editing {
             editing = nil
-            Task { await model.edit(m, text: text) }
+            Task { await model.edit(m, text: text, mentions: mentions) }
             return
         }
         replyTo = nil
         thread = nil
-        Task { await model.send(text, replyTo: reply, thread: root) }
+        Task { await model.send(text, replyTo: reply, thread: root, mentions: mentions, link: link) }
     }
 }
 
@@ -632,13 +655,13 @@ struct ScheduleSheet: View {
     @Environment(\.dismiss) private var dismiss
     let text: String
     let schedule: (Date) -> Void
-    @State private var date = Date().addingTimeInterval(3600)
+    @State private var date = Date(timeIntervalSince1970: Double(Scheduling.suggestion(now: Store.now())) / 1000)
 
     var body: some View {
         NavigationStack {
             Form {
                 Text(text).lineLimit(3)
-                DatePicker("Senden am", selection: $date, in: Date()...)
+                DatePicker("Senden am", selection: $date, in: Date()...Date().addingTimeInterval(Double(Scheduling.maxAheadMs) / 1000))
             }
             .navigationTitle("Senden planen")
             .navigationBarTitleDisplayMode(.inline)

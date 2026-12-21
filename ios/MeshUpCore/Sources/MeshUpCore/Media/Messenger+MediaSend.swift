@@ -13,6 +13,8 @@ public struct FileDraft: Sendable {
     public var durationMs = 0
     public var videoNote = false
     public var gif = false
+    /// Erwähnungen in [caption] (nur Gruppen, Groups/Messenger+GroupMedia.swift).
+    public var mentions: [Mention] = []
 
     public init(url: URL, name: String, mime: String, caption: String = "", thumbnail: Data? = nil, width: Int = 0, height: Int = 0,
                 durationMs: Int = 0, videoNote: Bool = false, gif: Bool = false) {
@@ -66,7 +68,11 @@ extension Messenger {
     @discardableResult
     func sendMediaMessage(id: String = UUID().uuidString.lowercased(), to chat: String, text: String, replyTo: String? = nil, sentAt: Int64? = nil,
                           media: MessageMedia, image: (data: Data, width: Int, height: Int)? = nil, attachments: [IncomingMedia.Attachment] = [],
-                          build: (inout MessagePayload) -> Void) async throws -> String {
+                          mentions: [Mention] = [], build: (inout MessagePayload) -> Void) async throws -> String {
+        if isGroupChat(chat) {
+            return try await sendGroupMedia(id: id, group: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
+                                            attachments: attachments, mentions: mentions, build: build)
+        }
         if chat.isNetChat {
             return try await sendNetMedia(id: id, to: chat, text: text, replyTo: replyTo, sentAt: sentAt, media: media, image: image,
                                           attachments: attachments, build: build)
@@ -211,7 +217,7 @@ extension Messenger {
         let finalOffer = offer
         do {
             return try await sendMediaMessage(id: id, to: chat, text: viewOnce ? "" : draft.caption, replyTo: replyTo, sentAt: sentAt, media: media,
-                                              attachments: attachments) { p in
+                                              attachments: attachments, mentions: viewOnce ? [] : draft.mentions) { p in
                 if viewOnce {
                     p.text = Messenger.viewOnceFallback(.video)
                     p.viewOnce = ViewOnceMedia(file: finalOffer)
@@ -316,30 +322,33 @@ extension Messenger {
 
     /// Fotos und Videos als Album (ChatViewModel.sendAlbum): ein Teil = gewöhnliche Nachricht; sonst gemeinsame ID, Teil i mit
     /// sentAt = Start + i, Antwort nur am ersten, jeder Teil mit eigener Bildunterschrift. Liefert die IDs.
+    /// [mentions]: Erwähnungen je Bildunterschrift eines Fotos (nur Gruppen; Dateien tragen sie in FileDraft.mentions).
     @discardableResult
-    public func sendAlbum(_ items: [AlbumItem], to chat: String, replyTo: String? = nil) async throws -> [String] {
+    public func sendAlbum(_ items: [AlbumItem], to chat: String, replyTo: String? = nil, mentions: [[Mention]] = []) async throws -> [String] {
         let list = Array(items.prefix(30))
         guard !list.isEmpty else { return [] }
-        if list.count == 1 { return [try await sendAlbumPart(list[0], to: chat, replyTo: replyTo, album: nil, sentAt: nil)] }
+        let spans = { (i: Int) in i < mentions.count ? mentions[i] : [] }
+        if list.count == 1 { return [try await sendAlbumPart(list[0], to: chat, replyTo: replyTo, album: nil, sentAt: nil, mentions: spans(0))] }
         let albumId = UUID().uuidString.lowercased()
         let videos = list.filter(\.isVideo).count
         let start = Store.now()
         var ids = [String]()
         for (i, item) in list.enumerated() {
             let album = AlbumInfo(id: albumId, index: i, count: list.count, videos: videos)
-            ids.append(try await sendAlbumPart(item, to: chat, replyTo: i == 0 ? replyTo : nil, album: album, sentAt: start + Int64(i)))
+            ids.append(try await sendAlbumPart(item, to: chat, replyTo: i == 0 ? replyTo : nil, album: album, sentAt: start + Int64(i), mentions: spans(i)))
         }
         return ids
     }
 
-    private func sendAlbumPart(_ item: AlbumItem, to chat: String, replyTo: String?, album: AlbumInfo?, sentAt: Int64?) async throws -> String {
+    private func sendAlbumPart(_ item: AlbumItem, to chat: String, replyTo: String?, album: AlbumInfo?, sentAt: Int64?, mentions: [Mention]) async throws -> String {
         switch item {
         case .file(let draft):
             return try await sendFile(draft, to: chat, replyTo: replyTo, album: album, sentAt: sentAt)
         case .photo(let jpeg, let width, let height, let caption):
             var media = MessageMedia()
             if let album { media.album = .init(id: album.id, index: album.index, count: album.count) }
-            return try await sendMediaMessage(to: chat, text: caption, replyTo: replyTo, sentAt: sentAt, media: media, image: (jpeg, width, height)) { p in
+            return try await sendMediaMessage(to: chat, text: caption, replyTo: replyTo, sentAt: sentAt, media: media, image: (jpeg, width, height),
+                                              mentions: mentions) { p in
                 p.image = jpeg
                 p.imageWidth = width
                 p.imageHeight = height
