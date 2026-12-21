@@ -88,7 +88,14 @@ const KEY_PATTERN = /^[0-9a-f]{64}$/;
 
 const DEFAULT_LIMITS = {
   maxClients: 20000,
+  // Steuerverbindungen je Adresse (IPv6: /64) – sonst belegt ein einzelner Rechner alle Plätze (Schlüssel kosten nichts).
+  // Großzügig: Hinter einem Mobilfunk- oder Firmen-NAT teilen sich viele Geräte eine Adresse.
+  clientsPerIp: 256,
   maxWatch: 5000,
+  // Beobachtete Schlüssel zusammen – je Adresse und insgesamt (je Eintrag rund 200 Byte im Speicher). Was darüber
+  // hinausgeht, wird nicht beobachtet.
+  watchPerIp: 100000,
+  watchTotal: 1000000,
   // watch je Verbindung: Die App schickt es bei jeder Änderung ihrer Kontakte (und beim Verbinden) – mehr als das wird
   // aufgeschoben (das letzte gilt, sobald wieder Platz ist), nicht verworfen. watchWindowMs nur für Tests.
   watchesPerMinute: 30,
@@ -352,6 +359,8 @@ class Relay extends EventEmitter {
     this.pending = new Map(); // Token → {expires, sockets: [], a, b, address, ref, askedAt, gated, accepted, gateTimer}
     this.pendingByIp = new Map(); // Adresse der Anfragenden → Zahl offener Token
     this.watchers = new Map(); // Schlüssel → Set<Client>, die ihn beobachten (leere Sets fliegen raus)
+    this.byIp = new Map(); // Adresse → {clients, watched}: Steuerverbindungen und beobachtete Schlüssel
+    this.watched = 0; // beobachtete Schlüssel aller Verbindungen
     this.servers = [];
     this.wsServers = [];
     this.waker = waker?.enabled ? waker : null;
@@ -380,6 +389,7 @@ class Relay extends EventEmitter {
         dir: mailbox.dir ?? null,
         secret: crypto.createHmac('sha256', identity.privateKey).update('MeshUp-mailbox/1').digest(),
         limits: mailbox.limits,
+        exempt: this.exempt,
         now,
         log,
         waker: this.waker,
@@ -494,6 +504,8 @@ class Relay extends EventEmitter {
     if (magic.equals(MAGIC_DATA)) return this.acceptData(socket, reader, deadline);
     if (!magic.equals(MAGIC_CONTROL)) throw new Error('Unbekanntes Protokoll');
     if (this.clients.size >= this.limits.maxClients) throw new Error('Node voll');
+    const address = addressBucket(socket.remoteAddress);
+    if (!this.exempt.has(address) && (this.byIp.get(address)?.clients ?? 0) >= this.limits.clientsPerIp) throw new Error('Zu viele Verbindungen dieser Adresse');
 
     const hs = new HandshakeState({ initiator: false, prologue: PROLOGUE, s: this.identity });
     hs.readMessage(await reader.readFrame());
@@ -504,6 +516,7 @@ class Relay extends EventEmitter {
     clearTimeout(deadline);
 
     const client = new Client(this, socket, reader, hs.split(), key, browser);
+    this.countIp(client.address, 'clients', 1);
     // Ein Gerät, eine Steuerverbindung: eine ältere wird ersetzt.
     this.clients.get(key)?.close();
     this.clients.set(key, client);
@@ -512,7 +525,16 @@ class Relay extends EventEmitter {
     client.loop().catch(() => client.close());
   }
 
+  /** Zähler je Adresse (byIp) ändern; ohne Rest fliegt der Eintrag raus. */
+  countIp(address, field, n) {
+    const e = this.byIp.get(address) || { clients: 0, watched: 0 };
+    e[field] += n;
+    if (e.clients > 0 || e.watched > 0) this.byIp.set(address, e);
+    else this.byIp.delete(address);
+  }
+
   removeClient(client) {
+    this.countIp(client.address, 'clients', -1);
     this.mailbox?.disconnect(client);
     if (this.clients.get(client.key) !== client) {
       // Schon ersetzt: still austragen, was sie beobachtete.
@@ -536,6 +558,9 @@ class Relay extends EventEmitter {
       set.delete(client);
       if (!set.size) this.watchers.delete(k);
     }
+    this.watched -= client.watch.size;
+    this.countIp(client.address, 'watched', -client.watch.size);
+    client.watch = new Set();
   }
 
   /** Erreichbarkeit nur melden, wenn beide einander beobachten (also Kontakte sind). */
@@ -643,7 +668,10 @@ class Relay extends EventEmitter {
   applyWatch(client, m) {
     const keys = Array.isArray(m.keys) ? m.keys.filter((k) => typeof k === 'string' && KEY_PATTERN.test(k)).slice(0, this.limits.maxWatch) : [];
     this.unwatch(client);
-    client.watch = new Set(keys);
+    const room = Math.min(this.limits.watchTotal - this.watched, this.exempt.has(client.address) ? Infinity : this.limits.watchPerIp - (this.byIp.get(client.address)?.watched ?? 0));
+    client.watch = new Set(keys.slice(0, Math.max(0, room)));
+    this.watched += client.watch.size;
+    this.countIp(client.address, 'watched', client.watch.size);
     for (const k of client.watch) {
       if (!this.watchers.has(k)) this.watchers.set(k, new Set());
       this.watchers.get(k).add(client);

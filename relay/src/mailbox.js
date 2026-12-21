@@ -115,9 +115,12 @@ const DEFAULT_LIMITS = {
   putsPerMinute: 60, // je Verbindung
   fetchesPerMinute: 60, // je Verbindung
   bytesPerIpPerDay: 64 * 1024 * 1024, // abgelegt je Adresse (IPv6: /64) und Tag
+  boxesPerIpPerDay: 200, // neue Postfächer je Adresse und Tag – sonst belegt ein Rechner alle (Schlüssel kosten nichts)
   fetchItems: 16, // je Abholung höchstens …
   fetchBytes: 1536 * 1024, // … und so viele Bytes (mindestens ein Umschlag)
-  inFlightBytes: 16 * 1024 * 1024, // abgeholt, aber noch nicht an das Netz übergeben – alle zusammen
+  inFlightBytes: 16 * 1024 * 1024, // abgeholt, aber noch nicht an das Netz übergeben – alle zusammen …
+  inFlightPerIp: 4 * 1024 * 1024, // … und je Adresse
+  fetchStallMs: 120000, // so lange darf eine Abholung höchstens im Sendepuffer liegen – dann liest die Gegenseite nicht
   maxBlob: 768 * 1024, // Inhalt einer Sammel-Ablage (wie ein Umschlag)
   fanItems: 1024, // Einträge je Sammel-Ablage
   fanEnvelope: 16 * 1024, // ein kleiner Umschlag darin
@@ -154,7 +157,8 @@ function writeAtomic(file, data) {
   const tmp = `${file}.tmp`;
   const fd = fs.openSync(tmp, 'w', 0o600);
   try {
-    fs.writeSync(fd, data);
+    // writeFileSync schreibt alles; writeSync darf mitten in den Daten aufhören und meldet das nur als Zahl.
+    fs.writeFileSync(fd, data);
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -200,7 +204,7 @@ class Mailboxes {
    *   dir: Datenordner des Postfachs (null: nur im Speicher – Tests); secret: aus dem privaten Schlüssel des Nodes; waker:
    *   Weckrufe an die Besitzer (ohne: keine); meter: öffentliche Statistik (nur Zähler).
    */
-  constructor({ dir = null, secret, limits = {}, now = () => Date.now(), log = () => {}, waker = null, meter = null }) {
+  constructor({ dir = null, secret, limits = {}, now = () => Date.now(), log = () => {}, waker = null, meter = null, exempt = new Set() }) {
     if (!Buffer.isBuffer(secret) || secret.length < 32) throw new Error('Postfach braucht ein Geheimnis');
     this.dir = dir;
     this.secret = secret;
@@ -213,6 +217,9 @@ class Mailboxes {
     this.meter = meter;
     /** Abgelegte Bytes je Adresse (IPv6: /64) und Tag – nur im Speicher. */
     this.quota = new DailyQuota(this.limits.bytesPerIpPerDay, now);
+    this.newBoxes = new DailyQuota(this.limits.boxesPerIpPerDay, now);
+    /** Adressen ohne Grenzen je Adresse (--exempt-addresses). */
+    this.exempt = exempt;
     /** Blobs der Sammel-Ablagen: Blob-ID → {size, refs, data?} (data nur ohne Ordner, Tests). */
     this.blobs = new Map();
     /** id → Postfach {id, owner, key, push, voip, revoked, expires, items: Map, bytes, senders: Map, wake} */
@@ -225,6 +232,8 @@ class Mailboxes {
     this.total = 0; // belegte Bytes (Dateien), samt gerade geschriebener
     this.items = 0;
     this.inFlight = 0;
+    this.inFlightByIp = new Map(); // Adresse → Bytes
+    this.fetching = new Map(); // Verbindung → Freigabe ihrer Abholung, solange die nicht ganz an das Netz übergeben ist
     this.counts = { stored: 0, duplicate: 0, replaced: 0, rejected: 0, fetched: 0, pickedUp: 0, expired: 0, woken: 0, fanned: 0, fanItems: 0 };
     this.saveTimer = null;
     this.dirty = false;
@@ -334,6 +343,8 @@ class Mailboxes {
     try {
       data = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (e) {
+      // Gerade nicht lesbar (zu viele offene Dateien, Rechte): nicht mit leerer Liste weiter – sonst gälten alle Umschläge als verwaist.
+      if (e.syscall && e.code !== 'ENOENT') throw new Error(`Postfach: ${file} nicht lesbar: ${e.message}`);
       if (e.code !== 'ENOENT') {
         const aside = `${file}.broken-${this.now()}`;
         try {
@@ -381,6 +392,7 @@ class Mailboxes {
       for (const f of fs.readdirSync(full)) {
         const m = ITEM_FILE.exec(f);
         const item = m ? this.readHeader(path.join(full, f), m[1], now) : null;
+        if (item === undefined) continue; // gerade nicht lesbar: liegen lassen, der nächste Start versucht es wieder
         if (!item || (item.blob && !this.blobs.has(item.blob))) {
           fs.rmSync(path.join(full, f), { force: true });
           removed += 1;
@@ -394,7 +406,7 @@ class Mailboxes {
     this.persist(true);
   }
 
-  /** Kopf einer Umschlag-Datei lesen; null = kaputt oder abgelaufen. */
+  /** Kopf einer Umschlag-Datei lesen; null = kaputt oder abgelaufen, undefined = Lesefehler des Systems. */
   readHeader(file, id, now) {
     let fd;
     try {
@@ -410,8 +422,8 @@ class Mailboxes {
       if (size - 6 - len < MIN_ENVELOPE) return null;
       const blob = typeof h.blob === 'string' && HEX32.test(h.blob) ? h.blob : null;
       return { id, at: h.at, exp: h.exp, from: h.from, wake: !!h.wake, slot: typeof h.slot === 'string' && SLOT.test(h.slot) ? h.slot : null, size, blob };
-    } catch {
-      return null;
+    } catch (e) {
+      return e.syscall && e.code !== 'ENOENT' ? undefined : null;
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
     }
@@ -599,6 +611,7 @@ class Mailboxes {
   /** Steuerverbindung zu: nicht mehr „da“ für ihr Postfach. */
   disconnect(client) {
     this.rates.delete(client);
+    this.fetching.get(client)?.();
     for (const [id, c] of this.online) if (c === client) this.online.delete(id);
   }
 
@@ -626,6 +639,10 @@ class Mailboxes {
     if (!box) {
       const previous = this.boxes.get(this.byOwner.get(owner));
       if (!previous && this.boxes.size >= this.limits.maxBoxes) return { ok: false, error: 'full' };
+      if (!previous && !this.exempt.has(client.address)) {
+        if (this.newBoxes.available(client.address) <= 0) return { ok: false, error: 'limited', retryAfter: this.newBoxes.retryAfter(client.address) };
+        this.newBoxes.consume(client.address, 1);
+      }
       box = this.newBox(m.id, owner, key, push, revoked, expires);
       box.voip = voip;
       if (previous) this.move(previous, box);
@@ -698,15 +715,32 @@ class Mailboxes {
       bytes += weight;
     }
     const more = start + batch.length < order.length;
-    if (this.inFlight + bytes > this.limits.inFlightBytes) {
+    // Je Verbindung eine Abholung zur Zeit, je Adresse ein Teil des Ganzen: Wer anfragt und nicht liest, hielte sonst den Platz
+    // aller anderen besetzt.
+    const ip = client.address;
+    const mine = this.inFlightByIp.get(ip) || 0;
+    if (this.fetching.has(client) || this.inFlight + bytes > this.limits.inFlightBytes || (mine > 0 && mine + bytes > this.limits.inFlightPerIp && !this.exempt.has(ip))) {
       return client.send({ t: 'mbox-fetched', ref, count: 0, more: true, busy: true, retryAfter: 2 });
     }
     this.inFlight += bytes;
+    this.inFlightByIp.set(ip, mine + bytes);
+    const stalled = setTimeout(() => client.close(), this.limits.fetchStallMs);
+    stalled.unref?.();
+    const release = () => {
+      if (this.fetching.get(client) !== release) return;
+      this.fetching.delete(client);
+      clearTimeout(stalled);
+      this.inFlight -= bytes;
+      const left = this.inFlightByIp.get(ip) - bytes;
+      if (left > 0) this.inFlightByIp.set(ip, left);
+      else this.inFlightByIp.delete(ip);
+    };
+    this.fetching.set(client, release);
     // Erst wenn alles an das Netz übergeben ist (oder die Verbindung weg), zählt es nicht mehr als unterwegs.
     let outstanding = 1;
     const flushed = () => {
       outstanding -= 1;
-      if (outstanding === 0) this.inFlight -= bytes;
+      if (outstanding === 0) release();
     };
     let sent = 0;
     try {
@@ -716,7 +750,7 @@ class Mailboxes {
         // Sammel-Ablage: der Blob gleich mit – fehlt er, ist der Eintrag nutzlos und fällt weg.
         const blob = item.blob ? await this.readBlob(item.blob) : null;
         if (item.blob && !blob) {
-          if (box.items.get(item.id) === item) this.dropItem(box, item.id);
+          if (blob === null && box.items.get(item.id) === item) this.dropItem(box, item.id);
           continue;
         }
         outstanding += 1;
@@ -732,28 +766,30 @@ class Mailboxes {
     client.send({ t: 'mbox-fetched', ref, count: sent, more });
   }
 
-  /** Umschlag aus der Datei (ohne Kopf); fehlt die Datei, fällt der Eintrag weg. */
+  /** Umschlag aus der Datei (ohne Kopf); fehlt die Datei oder ist sie kaputt, fällt der Eintrag weg. */
   async readEnvelope(box, item) {
     if (!this.dir) return item.env || null;
     try {
       const raw = await fs.promises.readFile(this.itemFile(box.id, item.id));
       const len = raw.readUInt16BE(4);
       return raw.subarray(6 + len);
-    } catch {
+    } catch (e) {
+      // Lesefehler des Systems (zu viele offene Dateien, Platte): Der Umschlag bleibt, die nächste Abholung bringt ihn.
+      if (e.syscall && e.code !== 'ENOENT') return null;
       if (box.items.get(item.id) === item) this.dropItem(box, item.id);
       return null;
     }
   }
 
-  /** Blob einer Sammel-Ablage; null = fehlt (Datei weg). */
+  /** Blob einer Sammel-Ablage; null = fehlt (Datei weg), undefined = gerade nicht lesbar. */
   async readBlob(blobId) {
     const blob = this.blobs.get(blobId);
     if (!blob) return null;
     if (!this.dir) return blob.data || null;
     try {
       return await fs.promises.readFile(this.blobFile(blobId));
-    } catch {
-      return null;
+    } catch (e) {
+      return e.syscall && e.code !== 'ENOENT' ? undefined : null;
     }
   }
 
@@ -772,6 +808,17 @@ class Mailboxes {
     // Abgeholt: Weckrufe fangen beim nächsten Mal wieder vorn an.
     box.wake = { last: 0, count: 0 };
     return n;
+  }
+
+  /** Umschlag-Datei schreiben; fehlt nur der Ordner des Postfachs (von Hand geleert, Sicherung ohne leere Ordner), ihn anlegen. */
+  async writeItem(box, itemId, data) {
+    try {
+      await writeAtomicAsync(this.itemFile(box.id, itemId), data);
+    } catch (e) {
+      if (e.code !== 'ENOENT' || this.boxes.get(box.id) !== box) throw e;
+      await fs.promises.mkdir(this.boxDir(box.id), { recursive: true, mode: 0o700 });
+      await writeAtomicAsync(this.itemFile(box.id, itemId), data);
+    }
   }
 
   /** Umschlag ablegen; liefert {status, wake?, retryAfter?}. */
@@ -836,7 +883,7 @@ class Mailboxes {
         const head = Buffer.alloc(6);
         ITEM_MAGIC.copy(head, 0);
         head.writeUInt16BE(header.length, 4);
-        await writeAtomicAsync(this.itemFile(box.id, item.id), Buffer.concat([head, header, env]));
+        await this.writeItem(box, item.id, Buffer.concat([head, header, env]));
       } else {
         item.env = env;
       }
@@ -1013,7 +1060,7 @@ class Mailboxes {
               const head = Buffer.alloc(6);
               ITEM_MAGIC.copy(head, 0);
               head.writeUInt16BE(a.header.length, 4);
-              await writeAtomicAsync(this.itemFile(a.box.id, a.item.id), Buffer.concat([head, a.header, a.env]));
+              await this.writeItem(a.box, a.item.id, Buffer.concat([head, a.header, a.env]));
             } else {
               a.item.env = a.env;
             }
@@ -1080,10 +1127,17 @@ class Mailboxes {
     } else if (w.last && now - w.last < MIN_WAKE_GAP_MS) {
       return;
     }
+    if (w.retryAt > now) return;
+    const before = { last: w.last, count: w.count };
     w.last = now;
     w.count += 1;
-    this.counts.woken += 1;
-    this.waker.wake(box.push, { client: `mbox:${box.id}`, address: 'mailbox' }).then((r) => {
+    this.waker.wake(box.push, { client: `mbox:${box.id}`, address: 'mailbox', internal: true }).then((r) => {
+      if (r?.status === 'limited') {
+        // Nicht hinausgegangen: zählt nicht – sonst hieße der nächste Versuch laut Plan erst in Stunden.
+        if (box.wake === w && w.last === now) Object.assign(w, before, { retryAt: now + (r.retryAfter || 60) * 1000 });
+        return;
+      }
+      this.counts.woken += 1;
       // Adresse ungültig oder abgemeldet: vergessen, bis der Besitzer eine neue nennt.
       if (r?.status === 'gone' && this.boxes.get(box.id) === box) {
         box.push = null;
@@ -1129,6 +1183,7 @@ class Mailboxes {
       if (waiting && !this.online.has(box.id)) this.wakeOwner(box, true);
     }
     this.quota.sweep();
+    this.newBoxes.sweep();
   }
 }
 

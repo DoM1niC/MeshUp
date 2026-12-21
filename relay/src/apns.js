@@ -324,8 +324,8 @@ class ApnsGateway {
     this.log(message);
   }
 
-  /** Wecken – im Auftrag von [client] (Adresse für die Begrenzung). Wirft nie. */
-  async wake(rawToken, { ttl = MAX_TTL_S, priority = '10', client = 'unbekannt' } = {}) {
+  /** Wecken – im Auftrag von [client] (Adresse für die Begrenzung; [internal]: das eigene Postfach, ohne sie). Wirft nie. */
+  async wake(rawToken, { ttl = MAX_TTL_S, priority = '10', client = 'unbekannt', internal = false } = {}) {
     const token = String(rawToken || '').toLowerCase();
     if (!TOKEN_PATTERN.test(token)) return { status: 404 };
     if (!this.ready) return { status: 503 };
@@ -336,7 +336,7 @@ class ApnsGateway {
     if (recent) return recent;
     const bucket = addressBucket(client);
     const quotas = [[this.perToken, token], [this.total, '*']];
-    if (!this.exempt.has(bucket)) quotas.push([this.perIp, bucket]);
+    if (!internal && !this.exempt.has(bucket)) quotas.push([this.perIp, bucket]);
     for (const [quota, name] of quotas) {
       if (quota.available(name) <= 0) {
         this.counts.limited += 1;

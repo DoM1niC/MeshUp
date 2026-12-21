@@ -18,6 +18,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ensureDir } = require('./store');
 
+/** Umschläge ohne bekanntes Gerät (devices.json weg) so lange aufheben – länger lebt kein Umschlag. */
+const ORPHAN_MS = 15 * 24 * 3600 * 1000;
+
 const DEFAULT_MAX_PER_DEVICE = 20000;
 const DEFAULT_MAX_BYTES_PER_DEVICE = 512 * 1024 * 1024;
 
@@ -75,6 +78,7 @@ class EnvelopeQueue {
   load() {
     const now = this.now();
     let n = 0;
+    let orphans = 0;
     for (const sub of fs.readdirSync(this.dir, { withFileTypes: true })) {
       if (!sub.isDirectory()) continue;
       const folder = path.join(this.dir, sub.name);
@@ -84,10 +88,16 @@ class EnvelopeQueue {
         const id = name.slice(0, -2);
         const file = path.join(folder, name);
         try {
-          const raw = fs.readFileSync(file);
           // Zum Öffnen braucht es das volle Gerät (zusätzliche Daten); der Ordner nennt nur 16 Hex, devices.json den Rest.
           const device = this.deviceForFolder(sub.name);
-          if (!device) throw new Error('Gerät unbekannt');
+          if (!device) {
+            // devices.json fehlt oder ist kaputt: Die Umschläge sind deshalb nicht verloren – rememberFolder trägt das Gerät
+            // beim nächsten Einreihen wieder ein, der nächste Start lädt sie. Erst nach ihrer Laufzeit fallen sie weg.
+            if (fs.statSync(file).mtimeMs < now - ORPHAN_MS) fs.rmSync(file, { force: true });
+            else orphans++;
+            continue;
+          }
+          const raw = fs.readFileSync(file);
           const { header, envelope } = this.open(device, id, raw);
           if (header.expiresAt <= now) {
             fs.unlinkSync(file);
@@ -95,6 +105,11 @@ class EnvelopeQueue {
           }
           entries.push({ device, id, ...header, size: envelope.length });
         } catch (err) {
+          // Lesefehler des Systems (zu viele offene Dateien, Platte): Die Datei selbst kann in Ordnung sein.
+          if (err.syscall) {
+            this.log(`Warteschlange: ${name} gerade nicht lesbar (${err.code})`);
+            continue;
+          }
           this.log(`Warteschlange: ${name} unlesbar (${err.message}) – entfernt`);
           fs.rmSync(file, { force: true });
         }
@@ -104,6 +119,7 @@ class EnvelopeQueue {
       n += entries.length;
     }
     if (n) this.log(`Warteschlange: ${n} Umschläge geladen`);
+    if (orphans) this.log(`Warteschlange: ${orphans} Umschläge ohne bekanntes Gerät (devices.json) aufgehoben`);
   }
 
   /** Volles Gerät zum Ordnernamen: Der Ordner nennt nur 16 Hex; die vollen Schlüssel stehen in devices.json daneben. */
@@ -186,8 +202,9 @@ class EnvelopeQueue {
     if (!device) return null;
     try {
       return this.open(device, id, fs.readFileSync(this.file(device, id))).envelope;
-    } catch {
-      this.remove(id);
+    } catch (err) {
+      // Nur weg, was fehlt oder sich nicht entschlüsseln lässt – ein Lesefehler des Systems geht vorüber.
+      if (!err.syscall || err.code === 'ENOENT') this.remove(id);
       return null;
     }
   }

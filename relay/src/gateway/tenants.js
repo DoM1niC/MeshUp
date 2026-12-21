@@ -169,7 +169,8 @@ class TenantManager {
     this.now = now;
     this.log = log;
     this.createGateway = createGateway || ((o) => new (require('./gateway').Gateway)(o));
-    this.reg = new JsonFile(path.join(dataDir, 'tenants.json'), { version: 2, open: true, tenants: {} });
+    // strict: Ohne diese Liste hielte der Abgleich alle Mandanten für unbekannt und meldete sie in ihren Netzen ab.
+    this.reg = new JsonFile(path.join(dataDir, 'tenants.json'), { version: 2, open: true, tenants: {} }, { strict: true });
     this.normalize();
     /** id → {gw, started: Promise<gw>} */
     this.instances = new Map();
@@ -830,7 +831,7 @@ class TenantManager {
 
   /**
    * Nach dem Verbinden eines Besitzer-Links (tenant.v1): tenant.list mit der Registry abgleichen. Bei der Bridge, aber hier
-   * unbekannt bzw. ohne diese Bridge in bridges → dort löschen (mit Abmelden); in bridges, aber der Bridge fehlend (nicht
+   * unbekannt (und ohne Datenordner) bzw. ohne diese Bridge in bridges → dort löschen (mit Abmelden); in bridges, aber der Bridge fehlend (nicht
    * deleting) → neu anlegen; deleting → Löschen fortsetzen.
    */
   async reconcile(conn) {
@@ -840,6 +841,11 @@ class TenantManager {
     const jobs = [];
     for (const t of tenants) {
       if (this.tenants[t.id]?.bridges?.[conn.name] || this.creating.has(creatingKey(t.id, conn.name))) continue;
+      if (!this.tenants[t.id] && fs.existsSync(this.dirOf(t.id))) {
+        // Hier liegen noch seine Daten: Dann fehlt er nur in tenants.json (Datei weg, alte Sicherung) – nichts Unwiderrufliches tun.
+        this.log(`Mandanten: ${short(t.id)} steht nicht in tenants.json, seine Daten liegen aber noch hier – bei „${conn.name}“ nicht gelöscht. tenants.json aus einer Sicherung zurückholen oder den Ordner ${this.dirOf(t.id)} entfernen`);
+        continue;
+      }
       const why = this.tenants[t.id] ? 'ist dort nicht angelegt' : 'gibt es nur bei der Bridge';
       this.log(`Mandanten: ${short(t.id)} ${why} „${conn.name}“ – wird dort gelöscht (mit Abmelden)`);
       jobs.push(conn.link.tenantDelete(t.id, true).catch((err) => this.log(`Mandanten: Löschen von ${short(t.id)} bei „${conn.name}“ gescheitert: ${err.message}`)));

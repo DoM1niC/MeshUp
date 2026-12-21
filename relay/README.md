@@ -37,8 +37,8 @@ node src/index.js … --stats-port 47484 # öffentliche Statistik auf 127.0.0.1:
 node src/index.js … --mailbox on      # Postfach (data/mailbox), Grenzen siehe „Postfach“
 node src/index.js … --apns-port 47485 --apns-hosts mesh-node1.3xd.eu --apns-team … --apns-key-id …
                                       # APNs-Weckrufe fürs iPhone (siehe „APNs-Weckrufe“), Schlüssel als .p8
-node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # ohne Grenzen je Adresse (Tunnel-Token, FCM) für diese
-                                      # Absender – ein Gateway mit Mandanten, siehe „Mandanten“ unten; Standard keine
+node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # ohne Grenzen je Adresse (siehe „Mandanten“) für diese
+                                      # Absender – ein Gateway mit Mandanten; Standard keine
 node src/index.js … --proxy socks5://127.0.0.1:9050  # ausgehend über einen Proxy, siehe „Proxy“
 ./deploy/install.sh messenger         # nach /opt/meshup_relay (Daten: /opt/meshup_relay/data), Dienst meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
@@ -307,8 +307,9 @@ Nachricht (mehr Einträge, als in eine Nachricht passen) nennen nur `blobId` (`m
 | `--mailbox-envelope-kb` | 768 | ein Umschlag (höchstens 768) |
 | `--mailbox-boxes` | 10 000 | Postfächer |
 
-Dazu (in `src/mailbox.js`, nur im Speicher): 60 Ablagen und 60 Abholungen je Verbindung und Minute, 64 MB abgelegt je
-Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz übergeben;
+Dazu (in `src/mailbox.js`, nur im Speicher): 60 Ablagen und 60 Abholungen je Verbindung und Minute, 64 MB abgelegt und
+200 neue Postfächer je Adresse (IPv6 je /64) und Tag, höchstens 16 MB gleichzeitig abgeholt, aber noch nicht ans Netz
+übergeben (je Adresse 4 MB, je Verbindung eine Abholung; nimmt der Empfänger 2 Minuten nichts ab, endet sie);
 Sammel-Ablagen höchstens 1024 Einträge, ein Blob bis 768 KiB, ein Eintrag darin bis 16 KiB. Mit der Sammel-Ablage
 müssen die Grenzen nicht steigen: Ein Foto an 255 Mitglieder belegt ~0,4 MB statt ~52 MB. Ist etwas
 voll, antwortet der Node `full` und verdrängt nichts – der Umschlag bleibt beim Absender und geht direkt, sobald es geht.
@@ -937,13 +938,16 @@ meshup-gateway reserve ─control─┴─► TenantManager ──────�
 |---|---|---|
 | `pendingPerIp` 64 offene Tunnel-Token je Adresse | `src/relay.js` | **ja, bei vielen Mandanten:** jede Instanz fragt Tunnel zu ihren Geräten an; ein Token bleibt bis zu 20 s offen, wenn das Gerät nicht antwortet (Handy schläft, Steuerverbindung noch nicht als tot erkannt). Nach einem Neustart von Node oder Gateway fragen alle Instanzen zugleich – ab grob 30 Mandanten mit mehreren Geräten kann das 64 erreichen; dann `unavailable` und neuer Versuch nach 30 s (heilt sich, verzögert aber) |
 | `perIp` 120 Weckrufe je Adresse und Minute | `src/fcm.js` (`/fcm/<Token>`) | **ja, bei vielen FCM-Geräten:** jede Instanz weckt ihre Geräte (höchstens alle 30 s je Gerät, Anrufe alle 5 s); hinter Caddy zählt `X-Real-IP` = die Adresse von messenger. 429 heißt: der nächste Versuch kommt mit der nächsten Runde (jede Minute) |
+| `clientsPerIp` 256 Steuerverbindungen, `watchPerIp` 100 000 beobachtete Schlüssel je Adresse | `src/relay.js` | **erst bei Hunderten Mandanten:** jede Instanz hält eine Steuerverbindung |
+| `perAddress` 120 Weckrufe je Adresse und Minute über den Node | `src/wake.js` | nein – das Gateway weckt seine Geräte selbst (FCM: siehe oben) |
 | `connectsPerMinute`, `maxTunnelsPerClient` | `src/relay.js` | nein – je Verbindung bzw. Schlüssel, jede Instanz hat ihren eigenen |
 | `dirClaimsPerIpPerDay`, `dirLookupsPerIpPerDay` | `src/relay.js` | nein – das Gateway nutzt das Verzeichnis nicht |
 | `bytesPerIpPerDay` (Postfach) | `src/mailbox.js` | nein – das Gateway legt nichts im Postfach ab |
 | `perAddress` 64 (WebSocket) | `src/ws.js` | nein – das Gateway verbindet sich per TCP |
 
-Darum der Node-Schalter `--exempt-addresses <a,…>` (IPv6 je /64): Für diese Absender gelten `pendingPerIp` und FCM-`perIp`
-nicht; Grenzen je Verbindung, Schlüssel bzw. Token und insgesamt bleiben. Standard: keine. Auf messenger passt am
+Darum der Node-Schalter `--exempt-addresses <a,…>` (IPv6 je /64): Für diese Absender gelten `pendingPerIp`, `clientsPerIp`,
+`watchPerIp`, die Weckruf-Grenzen je Adresse (FCM, APNs, Node) und die Postfach-Grenzen `boxesPerIpPerDay` und
+`inFlightPerIp` nicht; Grenzen je Verbindung, Schlüssel bzw. Token und insgesamt bleiben. Standard: keine. Auf messenger passt am
 genauesten: Gateway mit `--node 127.0.0.1:47480 --advertise mesh-node1.3xd.eu:47480` (Node auf demselben Rechner) und am
 Node `--exempt-addresses 127.0.0.1,10.0.0.8,2002:dc3::8` (für FCM zählt die Adresse, mit der messenger beim Router-Caddy
 ankommt – vermutlich 10.0.0.8 bzw. 2002:dc3::8; vor dem Einschalten mit einem Weckruf prüfen).
