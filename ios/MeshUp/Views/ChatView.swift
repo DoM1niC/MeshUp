@@ -36,13 +36,13 @@ struct ChatView: View {
     private var title: String { group?.name ?? contact?.displayName ?? String(chat.prefix(8)) }
     /// Absender über der Blase: in Gruppen und in Gruppen eines verbundenen Netzes.
     private var showsSenders: Bool { group != nil || NetworksModel.shared.showsSenders(chat) }
-    private var pinned: ChatMessage? { model.messages.last { $0.pinnedUntil > Store.now() && !$0.deleted } }
 
     var body: some View {
         VStack(spacing: 0) {
             if chat.isNetChat { NetChatBanner(chat: chat) }
             if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
-            if let p = pinned { pinnedBanner(p) }
+            // Alle angepinnten Nachrichten, antippen springt hin (Chats/PinnedBar.swift).
+            PinnedBar(chat: chat, extras: extras)
             // Anonyme Gruppe: „Du bist hier anonym als …“ (Groups/AnonymousViews).
             if let name = model.anonymousName(chat) { AnonymousGroupBanner(name: name) }
             // Verlauf mit Datums-Chips, Ungelesen-Trenner, Threads, Suche (Chats/ChatViewExtras.swift).
@@ -279,20 +279,6 @@ struct ChatView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(12)
-        .background(.bar)
-    }
-
-    private func pinnedBanner(_ m: ChatMessage) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pin.fill").foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Angepinnte Nachricht").font(.caption.bold()).foregroundStyle(.tint)
-                Text(m.summaryText).font(.subheadline).lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
         .background(.bar)
     }
 
