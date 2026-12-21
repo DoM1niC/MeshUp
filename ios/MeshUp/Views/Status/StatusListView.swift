@@ -3,7 +3,8 @@ import PhotosUI
 import SwiftUI
 
 /// Reiter „Status“ (StoriesScreen der App): oben der eigene Status, darunter neue und angesehene Updates der Kontakte, stumm
-/// geschaltete eingeklappt. Neuer Status als Text oder Foto; Status-Datenschutz oben rechts.
+/// geschaltete eingeklappt. Neuer Status als Text, aus der Kamera (Foto oder Video), aus der Mediathek oder als Collage („Layout“);
+/// sind Status aus einem Netz da, filtern Chips nach „Alle“, „MeshUp“ und je Netz (UpdatesTab der App). Status-Datenschutz oben rechts.
 struct StatusListView: View {
     @State private var showText = false
     @State private var showPrivacy = false
@@ -12,6 +13,28 @@ struct StatusListView: View {
     @State private var showMuted = false
 
     @State private var video: IdentifiedURL?
+    /// Kamera für einen Status (Status/StoryEditorApp.swift) und was sie aufgenommen hat.
+    @State private var camera: CameraMode?
+    @State private var shot: Shot?
+    /// „Layout“: mehrere Fotos zu einer Collage (Status/StoryCollageView.swift).
+    @State private var layoutItems: [PhotosPickerItem] = []
+    @State private var collage: CollageItems?
+    @State private var filter = StoryFilter.all
+
+    private enum CameraMode: String, Identifiable {
+        case photo, video
+        var id: String { rawValue }
+    }
+
+    private struct Shot: Identifiable {
+        let id = UUID()
+        let media: CapturedMedia
+    }
+
+    private struct CollageItems: Identifiable {
+        let id = UUID()
+        let items: [PhotosPickerItem]
+    }
 
     private struct PhotoData: Identifiable {
         let id = UUID()
@@ -27,7 +50,11 @@ struct StatusListView: View {
     private var myKey: String { AppModel.shared.myKey }
 
     var body: some View {
-        let others = status.others
+        let all = status.others
+        // Filter nur, solange Status aus einem Netz da sind; ist das Netz weg, wieder „Alle“.
+        let networks = StoryLists.networks(all.map(\.author))
+        let active = StoryLists.valid(filter, networks: networks)
+        let others = all.filter { StoryLists.matches($0.author, active) }
         let muted = others.filter { status.muted.contains($0.author) }
         let recent = others.filter { !status.muted.contains($0.author) && !$0.allViewed }
         let viewed = others.filter { !status.muted.contains($0.author) && $0.allViewed }
@@ -41,8 +68,19 @@ struct StatusListView: View {
                         Label("Foto- oder Videostatus", systemImage: "photo")
                     }
                     .accessibilityIdentifier("status.newPhoto")
+                    if StoryCameraPicker.available {
+                        Button { camera = .photo } label: { Label("Kamera", systemImage: "camera") }
+                            .accessibilityIdentifier("status.camera")
+                        Button { camera = .video } label: { Label("Video", systemImage: "video") }
+                            .accessibilityIdentifier("status.video")
+                    }
+                    PhotosPicker(selection: $layoutItems, maxSelectionCount: Collage.maxPhotos, matching: .images) {
+                        Label("Layout", systemImage: "square.grid.2x2")
+                    }
+                    .accessibilityIdentifier("status.layout")
                 }
-                if others.isEmpty {
+                if !networks.isEmpty { filterChips(networks, active: active, authors: all.map(\.author)) }
+                if all.isEmpty {
                     Text("Noch keine Updates von deinen Kontakten")
                         .foregroundStyle(.secondary)
                 }
@@ -87,6 +125,26 @@ struct StatusListView: View {
             .fullScreenCover(item: $photo) { PhotoStoryComposer(data: $0.data) }
             // Videostatus (Status/StoryVideo.swift).
             .fullScreenCover(item: $video) { VideoStoryComposer(url: $0.url) }
+            .fullScreenCover(item: $camera) { mode in
+                StoryCameraPicker(video: mode == .video) { shot = Shot(media: $0) }.ignoresSafeArea()
+            }
+            .fullScreenCover(item: $shot) { s in
+                switch s.media {
+                case .photo(let image): PhotoStoryComposer(image: image)
+                case .video(let url): VideoStoryComposer(url: url)
+                }
+            }
+            .fullScreenCover(item: $collage) { StoryCollageView(items: $0.items) }
+            .onChange(of: layoutItems) { _, items in
+                guard !items.isEmpty else { return }
+                layoutItems = []
+                // Ein Foto allein geht gleich in den Editor.
+                if items.count >= Collage.minPhotos {
+                    collage = CollageItems(items: items)
+                } else if let item = items.first {
+                    Task { if let data = try? await item.loadTransferable(type: Data.self) { photo = PhotoData(data: data) } }
+                }
+            }
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 photoItem = nil
@@ -99,6 +157,39 @@ struct StatusListView: View {
                 }
             }
         }
+    }
+
+    /// Chips über der Liste: „Alle“, „MeshUp“ und je Netz mit seinem Namen.
+    private func filterChips(_ networks: [String], active: StoryFilter, authors: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(String(localized: "Alle"), active == .all) { filter = .all }
+                chip(String(localized: "MeshUp"), active == .meshup) { filter = .meshup }
+                ForEach(networks, id: \.self) { n in
+                    let name = authors.first { StoryLists.network(ofAuthor: $0) == n }.flatMap { NetworksModel.shared.networkName(ofGhost: $0) } ?? n.capitalized
+                    chip(name, active == .network(n)) { filter = .network(n) }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .accessibilityIdentifier("status.filters")
+    }
+
+    private func chip(_ label: String, _ selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(selected ? Color.accentColor : Color(.secondarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("status.filter")
     }
 
     private var myRow: some View {
