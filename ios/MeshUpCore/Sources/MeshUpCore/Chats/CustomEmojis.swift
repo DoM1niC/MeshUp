@@ -271,6 +271,23 @@ public enum CustomEmojis {
         return String(decoding: out, as: UTF16.self)
     }
 
+    /// Wo die Bilder im angezeigten Text stehen (CustomEmojiTextTest der App): je Bereich, dessen Kurzname dort unverändert steht,
+    /// Index in [spans] und Stelle in [parsed].display (UTF-16). Liest die Formatierung im Namen eine Markierung (etwa „:_x_:“),
+    /// bleibt er Text; Überlappendes und was außerhalb liegt, fällt weg.
+    public static func displayRanges(_ parsed: TextFormat.Parsed, spans: [Span]) -> [(index: Int, start: Int, end: Int)] {
+        let display = Array(parsed.display.utf16)
+        var used = [Bool](repeating: false, count: display.count)
+        var out = [(index: Int, start: Int, end: Int)]()
+        for (i, e) in spans.enumerated() where e.start >= 0 && e.length > 0 && e.end <= parsed.text.utf16.count {
+            let a = parsed.toDisplay(e.start)
+            let b = parsed.toDisplay(e.end)
+            guard a >= 0, b <= display.count, b - a == e.length, Array(display[a..<b]) == Array(e.name.utf16), !used[a..<b].contains(true) else { continue }
+            for k in a..<b { used[k] = true }
+            out.append((i, a, b))
+        }
+        return out
+    }
+
     /// Wie EmojiOnly.count, dazu eigene Emoji ([custom], geprüft, im Rohtext): Jedes zählt wie ein Emoji.
     public static func emojiOnlyCount(_ text: String?, custom: [Span], max: Int = 3) -> Int {
         guard !custom.isEmpty, let text else { return EmojiOnly.count(text, max: max) }

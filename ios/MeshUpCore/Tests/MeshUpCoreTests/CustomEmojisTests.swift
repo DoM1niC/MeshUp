@@ -315,3 +315,37 @@ final class CustomEmojisTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 }
+
+/// Eigene Emoji im Text der Blase (Port von CustomEmojiTextTest.kt): Das Bild sitzt an der angezeigten Stelle des Kurznamens –
+/// auch in formatierten Stellen und neben Links; liest die Formatierung darin eine Markierung, bleibt er Text.
+final class CustomEmojiTextTests: XCTestCase {
+    private let file = String(repeating: "ab", count: 32) + ".png"
+
+    private func span(_ start: Int, _ end: Int, _ text: String) -> CustomEmojis.Span {
+        let units = Array(text.utf16)
+        return CustomEmojis.Span(start: start, length: end - start, name: String(decoding: units[start..<end], as: UTF16.self), file: file)
+    }
+
+    func testImagesSitOnTheShownName() {
+        let text = "*fett :x:* und :y: 3dns.eu"
+        let (parsed, links) = TextFormat.withLinks(text, find: ChatLinks.find)
+        XCTAssertEqual(parsed.display, "fett :x: und :y: 3dns.eu")
+        let ranges = CustomEmojis.displayRanges(parsed, spans: [span(6, 9, text), span(15, 18, text)])
+        XCTAssertEqual(ranges.map { [$0.index, $0.start, $0.end] }, [[0, 5, 8], [1, 13, 16]])
+        // Fett und Link bleiben.
+        XCTAssertTrue(parsed.spans.contains { $0.style == .bold })
+        XCTAssertEqual(links.count, 1)
+    }
+
+    func testMarkersInsideTheNameKeepTheText() {
+        let text = "a :_x_: b"
+        let (parsed, _) = TextFormat.withLinks(text, find: ChatLinks.find)
+        XCTAssertTrue(CustomEmojis.displayRanges(parsed, spans: [span(2, 7, text)]).isEmpty)
+        // Ohne Markierungen ändert sich nichts außer dem Bild.
+        let (plain, _) = TextFormat.withLinks(":x:", find: ChatLinks.find)
+        XCTAssertEqual(plain.display, ":x:")
+        XCTAssertEqual(CustomEmojis.displayRanges(plain, spans: [span(0, 3, ":x:")]).count, 1)
+        // Außerhalb des Texts.
+        XCTAssertTrue(CustomEmojis.displayRanges(plain, spans: [CustomEmojis.Span(start: 1, length: 4, name: ":x::", file: file)]).isEmpty)
+    }
+}

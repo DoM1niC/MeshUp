@@ -66,11 +66,8 @@ enum ChatText {
             if a < b { for i in a..<min(b, n) { urls[i] = l.url } }
         }
         var emojiAt = [Int?](repeating: nil, count: n)
-        for (i, e) in emojis.enumerated() {
-            let a = parsed.toDisplay(e.start)
-            let b = parsed.toDisplay(e.end)
-            guard a >= 0, b <= n, b - a == e.length, Array(display[a..<b]) == Array(e.name.utf16), !emojiAt[a..<b].contains(where: { $0 != nil }) else { continue }
-            for k in a..<b { emojiAt[k] = i }
+        for r in CustomEmojis.displayRanges(parsed, spans: emojis) {
+            for k in r.start..<min(r.end, n) { emojiAt[k] = r.index }
         }
         if let q = highlight?.trimmingCharacters(in: .whitespaces), !q.isEmpty {
             let shown = parsed.display as NSString
