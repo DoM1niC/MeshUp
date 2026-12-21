@@ -574,13 +574,12 @@ extension Messenger {
             guard disappearingMs >= 0 else { return true }
             applyTimer(chat: groupId, ms: disappearingMs, at: at, byMe: false)
             return true
-        case .pin(let messageId, let durationMs, let groupId, _):
+        case .pin(let messageId, let durationMs, let groupId, let at):
             guard let groupId else { return false }
             guard let g = store.group(groupId), ours(g, me), let member = store.groupMembers(groupId).first(where: { $0.key == sender }) else { return true }
             if g.pinAdminsOnly && !member.admin { return true }
             if let local = store.message(messageId, chat: groupId), local.deleted || local.kind == .system { return true }
-            store.setPinned(chat: groupId, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
-            emit(.changed(chat: groupId))
+            if applyPin(chat: groupId, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: groupId)) }
             return true
         case .delete(let ids):
             onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)

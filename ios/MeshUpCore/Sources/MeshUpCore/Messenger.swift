@@ -519,9 +519,11 @@ public actor Messenger: MeshEngineDelegate {
 
     /// Nachricht für beide anpinnen ([durationMs] > 0) bzw. lösen (0).
     public func pin(_ messageId: String, in chat: String, durationMs: Int64) async throws {
-        store.setPinned(chat: chat, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
+        // Höchstens drei, ältere Änderungen überholen nicht (Chats/Messenger+Pins.swift).
+        let at = Store.now()
+        applyPin(chat: chat, id: messageId, durationMs: durationMs, at: at)
         emit(.changed(chat: chat))
-        try await sendControl(.pin(messageId: messageId, durationMs: durationMs, at: Store.now()), to: chat)
+        try await sendControl(.pin(messageId: messageId, durationMs: durationMs, at: at), to: chat)
     }
 
     /// Selbstlöschende Nachrichten im Chat an (Dauer in ms) bzw. aus (0) – gilt für beide Seiten.
@@ -867,10 +869,9 @@ public actor Messenger: MeshEngineDelegate {
         case .timer(let groupId, let disappearingMs, let at):
             guard groupId == nil else { return }
             applyTimer(chat: sender, ms: disappearingMs, at: at, byMe: false)
-        case .pin(let messageId, let durationMs, let groupId, _):
+        case .pin(let messageId, let durationMs, let groupId, let at):
             guard groupId == nil else { return }
-            store.setPinned(chat: sender, id: messageId, until: durationMs > 0 ? Store.now() + durationMs : 0)
-            emit(.changed(chat: sender))
+            if applyPin(chat: sender, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: sender)) }
         case .addLinkPreview(let id, let link):
             guard link.url.hasPrefix("https://") || link.url.hasPrefix("http://") else { return }
             store.addLinkPreview(chat: sender, id: id, link: link)
