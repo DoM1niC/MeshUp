@@ -275,11 +275,16 @@ final class AppModel {
         guard prefs.enabled else { return }
         // Hinweise aus Feed und Communitys (Social/SocialNotifications.swift).
         if let notice = SocialNotice(messageId: messageId) { return await SocialNotifications.post(notice, title: sender, body: preview, prefs: prefs) }
+        // Reaktionen auf eigene Nachrichten (Notifications/ReactionNotifications.swift).
+        if let notice = ReactionNotice(chat: chat, eventId: messageId) {
+            return await ReactionNotifications.post(notice, title: sender, body: preview, prefs: prefs, store: messenger?.store, myKey: myKey)
+        }
         let active = UIApplication.shared.applicationState == .active
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        // Ton je Art: Einzel- bzw. Gruppenchat (Notifications/NotificationSounds.swift).
+        content.sound = NotificationSounds.sound(chat: chat, eventId: messageId, store: messenger?.store)
         content.threadIdentifier = chat
         if messageId.hasPrefix("story:") {
             // Im Status erwähnt (StoryRepository): Tippen öffnet den Status, keine Direktantwort.
@@ -345,7 +350,8 @@ final class AppModel {
 
     /// Vordergrund: Verbindungen und Postfach; Hintergrund: Wartendes ins Postfach, solange iOS die App noch lässt.
     func scenePhaseChanged(active: Bool) async {
-        if !active && appLock { locked = true }
+        // „Automatisch sperren“: sofort beim Verlassen bzw. beim Zurückkehren nach der Frist (Account/AppLockDelay.swift).
+        if AppLockTimer.shouldLock(active: active, enabled: appLock) { locked = true }
         AccountModel.shared.sceneChanged(active: active)
         if active && locked { await unlock() }
         guard let m = messenger else { return }

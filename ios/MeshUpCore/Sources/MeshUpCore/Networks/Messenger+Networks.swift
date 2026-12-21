@@ -602,7 +602,10 @@ extension Messenger {
         case .reaction(let messageId, let emoji, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: messageId) else { return }
             let emoji = String(emoji.prefix(16))
-            if store.setReaction(chat: chat.id, messageId: mid, from: sender, emoji: emoji, at: at > 0 ? at : e.at) { emit(.changed(chat: chat.id)) }
+            // Auf eine eigene Nachricht: Benachrichtigung wie in MeshUp-Chats (Notifications/ReactionNotice.swift).
+            let who = chat.isDirect ? nil : netNames(chat.id)[sender] ?? store.netGhost(sender)?.name ?? "?"
+            if applyReaction(chat: chat.id, messageId: mid, from: sender, emoji: emoji, at: at > 0 ? at : e.at, quiet: quiet,
+                             net: (title: chat.title, who: who)) { emit(.changed(chat: chat.id)) }
         case .vote(let pollId, let choices, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: pollId) else { return }
             if store.setVote(chat: chat.id, pollId: mid, voter: sender, choices: choices, at: at > 0 ? at : e.at) { emit(.changed(chat: chat.id)) }

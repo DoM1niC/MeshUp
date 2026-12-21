@@ -83,6 +83,21 @@ public struct VideoProfile: Equatable, Sendable {
         if usable.isEmpty { return nil }
         return usable.contains(.relay) ? groupInternet[index(quality)] : groupLan[index(quality)]
     }
+
+    /// Bildschirm teilen (VideoProfile.screen der App): mehr Auflösung, wenig Bilder – Text bleibt lesbar. Richtet sich nach dem
+    /// Kameraprofil desselben Wegs; [width] ist hier die längere Seite (der Bildschirm behält sein Seitenverhältnis, [screenSize]).
+    public static func screen(_ camera: VideoProfile) -> VideoProfile {
+        if camera.width <= groupInternet[medium].width { return VideoProfile(width: 720, height: 720, fps: 6, bitrate: 300_000, maxPacket: 16 * 1024) }
+        if camera.bitrate <= 700_000 { return VideoProfile(width: 960, height: 960, fps: 8, bitrate: 600_000, maxPacket: camera.maxPacket) }
+        return VideoProfile(width: 1280, height: 1280, fps: 12, bitrate: 1_200_000, maxPacket: camera.maxPacket)
+    }
+
+    /// Größe für den Bildschirm-Encoder: Seitenverhältnis wie [width]×[height], längere Seite höchstens [longSide], Vielfache
+    /// von 16 (mindestens 16).
+    public static func screenSize(width: Int, height: Int, longSide: Int) -> (width: Int, height: Int) {
+        let scale = min(1.0, Double(longSide) / Double(max(width, height, 1)))
+        return (max(16, Int(Double(width) * scale) & ~15), max(16, Int(Double(height) * scale) & ~15))
+    }
 }
 
 /// Bitraten-Regelung des Senders (VideoSender.adapt/lower/deliver): bei Stau (VIDEO_SLOW, verworfenes Bild) höchstens alle

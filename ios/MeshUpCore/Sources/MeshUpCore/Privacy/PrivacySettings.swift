@@ -22,6 +22,9 @@ public struct PrivacySettings: Sendable, Equatable {
     public var silenceUnknownCallers = false
     /// Kartenausschnitte (OpenStreetMap) bei Standorten laden (mapPreviews).
     public var mapPreviews = true
+    /// Standard-Nachrichtendauer (defaultDisappearingMs): Neue Chats, die man selbst beginnt, starten mit selbstlöschenden
+    /// Nachrichten dieser Dauer (ms); 0 = aus (Privacy/Messenger+DefaultTimer.swift).
+    public var defaultTimerMs: Int64 = 0
 
     public init() {}
 

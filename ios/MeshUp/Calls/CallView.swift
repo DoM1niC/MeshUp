@@ -48,6 +48,8 @@ struct CallView: View {
             }
         }
         .foregroundStyle(.white)
+        // Auswahlfeld „Übertragung starten“ für „Ganzer Bildschirm“ (Calls/ScreenShare.swift), unsichtbar.
+        .background(alignment: .topLeading) { BroadcastPickerHost().frame(width: 1, height: 1) }
         .preferredColorScheme(.dark)
         .statusBarHidden(remoteVisible(s))
         .sheet(isPresented: $inviting) { GroupInviteSheet(state: s).preferredColorScheme(nil) }
@@ -110,6 +112,9 @@ struct CallView: View {
             }
             if calls.waitingForOffer && s.phase != .connected {
                 ProgressView().tint(.white)
+            }
+            if s.screenSharing && s.phase == .connected {
+                ScreenSharingPill()
             }
         }
         .padding(.horizontal)
@@ -183,6 +188,7 @@ struct CallView: View {
             Text(CallText.end(s.end, net: s.net)).font(.headline).multilineTextAlignment(.center).padding(.bottom, 40)
         } else {
             VStack(spacing: 22) {
+                ZoomStepsPill(state: s)
                 HStack(spacing: 22) {
                     toggle(s.muted ? "mic.slash.fill" : "mic.fill", label: s.muted ? "Stummschaltung aufheben" : "Stumm", on: s.muted) {
                         calls.setMuted(!s.muted)
@@ -206,7 +212,16 @@ struct CallView: View {
                         toggle("person.badge.plus", label: "Zum Anruf einladen", on: false) { inviting = true }
                     }
                 }
-                round("phone.down.fill", label: "Auflegen", tint: .red) { calls.hangUp() }
+                if s.video {
+                    // Bildschirm teilen links neben Auflegen; rechts frei, damit Auflegen in der Mitte bleibt.
+                    HStack(spacing: 40) {
+                        ScreenShareButton(state: s)
+                        round("phone.down.fill", label: "Auflegen", tint: .red) { calls.hangUp() }
+                        Color.clear.frame(width: 60, height: 60)
+                    }
+                } else {
+                    round("phone.down.fill", label: "Auflegen", tint: .red) { calls.hangUp() }
+                }
             }
         }
     }

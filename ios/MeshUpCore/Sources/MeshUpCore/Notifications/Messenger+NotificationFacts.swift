@@ -10,7 +10,7 @@ extension Messenger {
         facts.appActive = appActive
         let aboutChats = shown.contains {
             switch $0.kind {
-            case .message, .missedCall: return true
+            case .message, .missedCall, .reaction: return true
             default: return false
             }
         }
@@ -34,6 +34,11 @@ extension Messenger {
                 let expired = m.expiresAt > 0 && m.expiresAt <= now
                 let mentionsMe = !m.outgoing && m.mentions.contains { $0.id == myKey || $0.id == Mention.all }
                 facts.messages[key] = NotificationFacts.Message(read: m.read, gone: m.deleted || expired, mentionsMe: mentionsMe)
+                if m.expiresAt > 0 { later(m.expiresAt) }
+            case .reaction(let chat, let id, let reactor):
+                // Steht noch, auf einer Nachricht, die es noch gibt (Notifications/ReactionNotice.swift).
+                guard let m = store.message(id, chat: chat), !m.deleted, !(m.expiresAt > 0 && m.expiresAt <= now), m.reactions[reactor] != nil else { continue }
+                facts.reactions.insert(NotificationFacts.reactionKey(chat: chat, id: id, reactor: reactor))
                 if m.expiresAt > 0 { later(m.expiresAt) }
             case .storyMention(let author, let story):
                 // Angesehen, gelöscht bzw. abgelaufen (dann ist er meist schon weggeräumt) oder vom inzwischen Blockierten.

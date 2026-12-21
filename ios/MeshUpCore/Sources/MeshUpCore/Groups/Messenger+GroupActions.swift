@@ -119,6 +119,8 @@ extension Messenger {
         store.saveGroupTrust(id, GroupTrust(founder: founderKey, nonce: nonce, lastBy: myKey))
         addGroupNote(id, GroupNote(.createdYou, text: title))
         await broadcastGroup(id)
+        // Wie jeder neue Chat mit der Standard-Nachrichtendauer (Privacy/Messenger+DefaultTimer.swift).
+        await applyDefaultTimer(id)
         emit(.changed(chat: id))
         return id
     }

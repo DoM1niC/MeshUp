@@ -33,19 +33,19 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Broadcast-Listen: bis 256 Empfänger, Original in der Liste und Kopie mit eigener ID je Empfänger (`bc_id`), schwächster Status, Bearbeiten und „Für alle löschen“ für alle Kopien, Name „N Empfänger“; alle Medien des Einzelchats (Fotos und Videos als Album, Dokumente, Sprachnachrichten, Standort, Kontakt, Termin, Videonotiz, „Einmal ansehen“ – ohne Live-Standort und Umfragen, wie die App), Medien nur einmal gespeichert, Empfängersuche, Megafon an der Kopie im Einzelchat; im Verlauf wie in einem Chat suchen, markieren, weiterleiten, Medien, Hintergrund, Senden planen, sperren, exportieren, leeren und löschen | fertig (nur auf diesem Gerät, wie die App) | Kerntests (drei Kerne; markieren, planen, exportieren, leeren), Simulator (Empfängersuche) |
 | MeshUp-Communitys: Ankündigungsgruppe, Gruppen anlegen bzw. verknüpfen, Link (`meshup://community?…`), Einladungen (annehmen, ablehnen, zurückziehen), Beitritt per Link, Einladung oder Nachweis, Admins, Mitglieder entfernen und sperren, Verlassen, Auflösen, Reaktionen und Stimmen in Ankündigungen nur an die Admins (Zählstand, „N weitere Mitglieder“); Reiter mit einer Karte je Community (Ankündigungen, bis zu drei Gruppen, „Alle ansehen“), Suche ohne Akzente samt „Nachrichten in Communitys“, Chips „Alle“/„Ungelesen“, Aufgelöste am Ende; „Gruppen suchen“ ab 8 Einträgen, Mitglied antippen (Nachricht, Info), Bild zuschneiden und groß ansehen | fertig, auch am Zweitgerät (der Stand geht an die eigenen Geräte; Einladungen gleicht iOS nicht ab), Einladungen auch als Benachrichtigung (Annehmen, Ablehnen) | Vektoren, Regeltests, mehrere Kerne, Simulator |
 | Feed: Beiträge mit Fotos (auf Wunsch in voller Qualität als Datei), Videos und GIFs, Umfragen samt „Stimmen ansehen“, Linkvorschau mit Bild und Beschreibung, geplante Beiträge, Entwurf, Erwähnungen (Vorschläge nach „@“ in Beitrag und Kommentar, antippbar, bleiben beim Bearbeiten), Folgen samt Anfragen, Feed-Einstellungen (wer folgen darf, Kontakten automatisch folgen, wie lange Beiträge anderer bleiben, Medien, Benachrichtigungen je Art), Reaktionen mit Zahl je Emoji, Kommentare und Antworten, Teilen im Feed, „In Chat teilen“ (Karte im Chat öffnet den Beitrag), „Im Feed posten“ aus dem Chat, Feed im Kontaktprofil, Blockieren aus dem Beitrag, Bearbeiten, Löschen, Hashtags, „Folge mir“-Link (f=1), Feed in „Speicher verwalten“ | fertig (ohne Video zuschneiden, geplante Beiträge bearbeiten, Abgleich eigener Geräte) | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`FeedUITests`: Beitrag, Entwurf, Teilen, Einstellungen, Speicher) |
-| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank), UI-Test `NotificationUITests`, sonst Simulator (Bau) |
+| Benachrichtigungen mit Direktantwort und „Als gelesen markieren“, Fotos darin, Hintergrundabruf (`BGAppRefreshTask`); offene folgen dem Stand: weg, wenn gelesen, gelöscht, abgelaufen, Chat offen bzw. blockiert, im stummen Chat bleiben nur Erwähnungen, Status-Erwähnung weg, wenn angesehen, gelöscht oder abgelaufen, Feed-Hinweise mit dem Öffnen von Beitrag bzw. Profil, verpasster Anruf mit dem Öffnen des Chats; Einstellungen → Benachrichtigungen (an/aus, Warnung samt Weg zur Erlaubnis, wenn iOS nichts durchlässt), App-Sperre „Inhalt in Benachrichtigungen anzeigen“, ohne Inhalt bzw. im gesperrten Chat Nachrichten, Status-Erwähnungen und verpasste Anrufe ohne Namen (Anrufe ohne Knöpfe); Ersetztes meldet sich nie erneut; Benachrichtigungen bei Reaktionen auf eigene Nachrichten (Einzel- und Gruppenchats je abschaltbar, weg, wenn die Reaktion geht oder der Chat offen ist); Töne je Art (Einzelchats, Gruppenchats, Reaktionen, Klingelton – mitgelieferte Töne) | fertig | Kerntests (Regeln, Gruppen, Stand aus der Datenbank, Reaktionen, Töne), UI-Tests `NotificationUITests`, `SettingsCallsUITests`, sonst Simulator (Bau) |
 | APNs-Push über den Mesh-Node (`relay/src/apns.js`) | fertig, wartet auf Apple-Schlüssel | Node-Tests, Ende-zu-Ende mit Apple-Ersatz |
 | Notification Service Extension (holt beim Weckruf selbst das Postfach ab und zeigt Absender, Text und Foto; ohne Inhalt bei „Inhalt in Benachrichtigungen anzeigen“ aus bzw. im gesperrten Chat), Teilen-Erweiterungen (an Chats, „Als Status teilen“), Widgets – gemeinsame Datenbank und Identität über App Group und Schlüsselbund-Gruppe | fertig (die Capabilities braucht die App-ID im Apple-Team, siehe [Push](#was-für-push-nötig-ist-apple-konto)) | Kerntests (`NotificationRulesTests`, Ziele und Manifest des Teilens), sonst nur gebaut (Simulator ohne Signatur ohne App Group) |
 | Profilbild, Banner und Info mit Sichtbarkeit (Alle/Kontakte/Niemand), Kontaktinfo mit Geräten des Kontakts, gemeinsamen Gruppen, „Gruppe mit … erstellen“, „Zu Gruppen hinzufügen“, „Chat leeren“, Blockieren/Freigeben, „Kontakt löschen“ (wird zur unbekannten Nummer, auch auf den eigenen Geräten) und „Namen ändern“ | fertig | Vektoren, Kerntests, UI-Test `ChatListUITests` |
 | Status (Text, Foto, Video bis 90 s als P2P-Datei mit Ton-Schalter): Angesehen von, Likes, Antworten, Teilen in Chats, Weiterleiten als Foto/Video, Speichern (auch Textstatus als Bild), Halten zum Anhalten, Zeichnen und Text auf Fotos (verschieben, zoomen, drehen, Papierkorb), aus „Angesehen von“ in den Chat, „Als Status posten“ aus dem Chat, Stumm, Status-Datenschutz, Erwähnungen, Linkvorschau (über Foto bzw. Video im Betrachter mit „×“ ausblendbar) | fertig (ohne Collage, Sticker im Status, Abspielen während des Ladens) | Vektoren, Kerntests, Oberfläche nur gebaut |
-| Anrufe 1:1: Sprache und Video (H.264), Wechsel zu Video, Wiederaufbau nach Abriss, CallKit, VoIP-Push über den Node, Anrufliste und Einträge im Chat, „Neuer Anruf“ mit Kontaktauswahl (auch über die Bridge anrufbare Netz-Chats); auf allen Geräten eines Kontos (`FEATURE_DEVICE_CALLS` 8): klingelt überall, das erste Annehmen gewinnt, Ablehnen beendet überall, besetzt gilt fürs ganze Konto, eigene Geräte melden einander ihren Anrufstand | fertig | Vektoren, Kerntests (zwei Swift-Clients über den Node, VoIP-Push mit Apple-Ersatz; Handy, Tablet und Anrufer als drei Kerne), Node-Tests, Oberfläche im Simulator ohne Gegenstelle |
+| Anrufe 1:1: Sprache und Video (H.264), Wechsel zu Video, Wiederaufbau nach Abriss, CallKit, VoIP-Push über den Node, Anrufliste und Einträge im Chat, „Neuer Anruf“ mit Kontaktauswahl (auch über die Bridge anrufbare Netz-Chats); auf allen Geräten eines Kontos (`FEATURE_DEVICE_CALLS` 8): klingelt überall, das erste Annehmen gewinnt, Ablehnen beendet überall, besetzt gilt fürs ganze Konto, eigene Geräte melden einander ihren Anrufstand; Zoom und Objektivwechsel der eigenen Kamera („0,5× · 1× · 2× · 3×“ wie die App, hinten die virtuelle Kamera aus Ultraweitwinkel, Haupt- und Telekamera), Bildschirm teilen („Nur MeshUp“ in der App bzw. „Ganzer Bildschirm“ über die Broadcast-Erweiterung `MeshUpScreenShare`, mit `VideoProfile.screen` und `FLAG_SCREEN`, „Du teilst deinen Bildschirm · Teilen beenden“) | fertig | Vektoren (auch die Profile beim Teilen), Kerntests (zwei Swift-Clients über den Node, VoIP-Push mit Apple-Ersatz; Handy, Tablet und Anrufer als drei Kerne; `CameraZoomTests` portiert, Bildschirm teilen und Zoom zwischen zwei Kernen, Bild-Socket der Erweiterung), Node-Tests, Oberfläche im Simulator ohne Gegenstelle; Zoom, Teilen und Erweiterung nur gebaut |
 | Funkgerät (Push-to-Talk) in Einzel- und Gruppenchats (bis 16 erreichbare Mitglieder), Aufnahme als Funk-Sprachnachricht | fertig | Vektoren, Kerntests (zwei bzw. drei Swift-Clients) |
 | Notruf: Notfallkontakte, Standort, Antworten, Baken in der Nähe (WLAN und Bluetooth) | fertig | Vektoren, Kerntests |
-| Gruppenanrufe (Ton bis 8, Video bis 4 Teilnehmer): Auswahl, Einladen (alle passenden Geräte eines Mitglieds, je Konto tritt eins bei), später Beitreten, Sprecher-Ring, Raster, CallKit, Anrufliste mit Gruppe | fertig (ohne Bildschirm teilen) | Kerntests (drei Swift-Clients über den Node), Oberfläche nur gebaut |
+| Gruppenanrufe (Ton bis 8, Video bis 4 Teilnehmer): Auswahl, Einladen (alle passenden Geräte eines Mitglieds, je Konto tritt eins bei), später Beitreten, Sprecher-Ring, Raster, „Groß anzeigen“ (Tipp auf eine Kachel mit Bild: groß oben, die anderen klein darunter bzw. im Querformat daneben; zurück beim Tipp, Gehen, Kamera aus oder Ende des Teilens), Bildschirm teilen wie im 1:1-Anruf (eigene Kachel mit Symbol), CallKit, Anrufliste mit Gruppe | fertig | Kerntests (drei Swift-Clients über den Node, `CallSpotlightTests`), Oberfläche nur gebaut |
 | Anrufe in verbundenen Netzen über die eigene Bridge (`FEATURE_NET_CALLS` 64): Sprache und Video, ein- und ausgehend, Anrufliste und Hinweis im Chat aus den Ereignissen der Bridge | fertig | Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
 | Videoqualität der Anrufe (Niedrig, Mittel, Hoch) | fertig | Kerntests (Profile) |
-| App-Sperre (Face ID/Code) | fertig | Simulator (Bau) |
-| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode), Kerntests, Simulator (Einstellungsseiten) |
+| App-Sperre (Face ID/Code), „Automatisch sperren“ (Sofort, Nach 1 Minute, Nach 30 Minuten) | fertig | Vektoren (Auswahl), Kerntests (`AppLockPolicyTests`), UI-Test `SettingsCallsUITests` |
+| Datenschutz (zuletzt online/online, Lesebestätigungen, Tippen, wer zu Gruppen hinzufügt, unbekannte Anrufer stumm, Kartenausschnitte, Live-Standorte, Blockierte, Standard-Nachrichtendauer neuer Chats und Gruppen – auch im Abgleich eigener Geräte, beim Koppeln und Umziehen), Chat-Sperre (Face ID, Geheimcode; gesperrte Chats nicht in Widgets, Kurzbefehlen, Teilen-Vorschlägen, Teilen-Erweiterung, Weiterleiten und Mitteilungen mit Absender), Speicher verwalten | fertig | Vektoren (Geheimcode, Standard-Nachrichtendauer), Kerntests, Simulator (Einstellungsseiten, `SettingsCallsUITests`) |
 | Chat exportieren (Text bzw. ZIP wie die App, Teilen oder Dateien) | fertig | Vektoren (Text, Namen, ZIP) |
 | Backup im Format der App (Dateien, iCloud Drive, Teilen), automatisch täglich/wöchentlich in einen Ordner (BGProcessingTask, die neuesten N, auf Wunsch ohne empfangene Videos), Wiederherstellen in der Einrichtung und in den Einstellungen – auch aus Android-Backups –, „Konto übertragen“ | fertig | Vektoren in beide Richtungen, Room-Schema 59, Kerntests (Fälligkeit, Namen, Aufräumen, ohne Videos), Simulator (Einstellungsseiten) |
 | Konto umziehen direkt aufs neue Handy (Einrichtung „Vom alten Handy übertragen“, Einstellungen → Konto übertragen → „Auf neues Handy umziehen“): QR-Code oder sechsstellige Zahl, Auswahl mit bzw. ohne Medien und Videos, Bestätigung mit Face ID/Code, nur über WLAN oder Bluetooth (nie über den Node, nur lokale Adressen, Link fragt erst nach), Fortsetzen nach Abrissen, Festhalten erst nach STAGED; das alte Handy hält ab der Bestätigung (Engine, Postfach, Erweiterungen) und setzt sich danach zurück, das neue lädt mit „Konto umgezogen“. iPhone → iPhone, Android → iPhone (über den Weg der Kopplungsdatei: Chats, Gruppen, Listen, Anrufe, Feed, Entwürfe, Sterne, Geplantes, fertige P2P-Dateien) und iPhone → Android (Umzugsdatei der App mit Room-Datenbank 59 und DataStore) | fertig (ohne eigenen Hotspot); iPhone ↔ Android nicht mit einem echten Android-Handy geprüft | Vektoren in beide Richtungen (`IosMoveVectorsTest`, `IosRoomVectorsTest`: Umzugsdatei des iPhones auf der JVM mit dem Code der App geöffnet), `MoveCodeTest` und `MoveSessionTest` portiert, ganzer Umzug zwischen zwei Kernen (`MoveFlowTests`: iPhone → iPhone, Android-Archiv → iPhone; `RoomFlowTests`: iPhone → nachgebildetes Android-Handy), UI-Test `MoveUITests` ohne Gegenstelle |
@@ -57,7 +57,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Teilen an Chats (bis 30 Teile, „Zuletzt kontaktiert“ und „Weitere Chats“ mit Bildern, Bildunterschrift und Qualität je Foto/Video, ein Manifest für alle Chats, Vorschlag aus dem Teilen-Menü vorgewählt, Zeile „Mein Status“), „Als Status teilen“ (Text, Fotos), Weiterleiten mit Bildern, Teilen aus MeshUp heraus | fertig (Text landet nicht im Eingabefeld: eine Erweiterung kann die App nicht öffnen) | Kerntests (Ziele, Manifest), Oberfläche nur gebaut |
 | Verbundene Netze über die eigene Bridge: Kopplung (Link, QR-Code, `meshup://bridge?…`), Konten und Anmeldung (Eingaben, Code, QR-Code, Cookie-Login), Netz-Chats mit Medien, Mitgliedern, Lesemarken, Online-Status, Einladungen (auch WhatsApp-Communitys), Umfragen, Blockieren, Status (anzeigen, antworten, eigene auch als WhatsApp-Status), Communitys im Community-Tab, Suche und neuer Chat im Netz, „gelesen von allen“ in Gruppen, Medien ohne Prüfsummen, vergessene Medien-Angebote beim Gateway wiederherstellen (`media_restore`, `medialocate.v1`) bzw. „Im Netz nicht mehr vorhanden“ | fertig, auch Anrufe über die Bridge (ohne Anpinnen von Nachrichten – geht auch in der App nicht über die Bridge) | alle net-*-Vektoren byte-genau, Kerntests mit nachgebildeter Bridge, Oberfläche nur gebaut |
 | Bluetooth LE (L2CAP wie die App; iPhone wählt Android an, iPhones finden sich über ein GATT-Merkmal) | fertig, nur im Vordergrund | Regeltests, nur gebaut (Simulator ohne Bluetooth) |
-| WLAN (Bonjour `_meshup._tcp`, TCP 47474), feste Adressen (host:port, etwa über VPN), Netzwechsel in Sekunden (NWPathMonitor, Ping der alten Verbindung, Tunnel übernimmt) | fertig | Listener gegen JS, Regeltests, Bonjour nur gebaut |
+| WLAN (Bonjour `_meshup._tcp`, TCP 47474; Schalter „WLAN & Hotspot“), feste Adressen (host:port, etwa über VPN), Netzwechsel in Sekunden (NWPathMonitor, Ping der alten Verbindung, Tunnel übernimmt) | fertig | Listener gegen JS, Regeltests, Bonjour nur gebaut |
 | Reiter „In der Nähe“: verbundene Konten (Chat, Anruf, Hinzufügen), Stand von WLAN, Bluetooth und Mesh-Node, eigene Nachrichten unterwegs je Chat mit Grund, „Warum noch nicht zugestellt?“ an der Uhr | fertig (keine Mesh-Weiterleitung für andere, siehe unten) | Regel- und Speichertests, Oberfläche nur gebaut |
 | Proxy (SOCKS5/HTTP CONNECT, Link einfügen, „Verbindung testen“, ohne Rückfall auf direkt, auch in den Erweiterungen), Nodes von Kontakten nutzen (Gast), Postfach abschaltbar | fertig | Kerntests mit Test-Proxy und zwei Kernen am Node |
 
@@ -121,7 +121,7 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Zustellschlüssel je Gerät, nie ins Postfach); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist. Anonyme Gruppen
   laufen nie über den Abgleich des Kontos und nicht über den Lückenfüller. Wie eine ältere App-Version überliest iOS im
   Abgleich: Status aus einem Netz (`own-net-story`), Antworten auf Community-Einladungen und Feeds, Live-Standort eines anderen
-  Geräts, den Standard-Timer neuer Chats, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker
+  Geräts, die Einstellungen zu Linkvorschauen und Filtern der Chatliste, gepackte Lottie-Sticker
   und die Reihenfolge der Sticker-Pakete.
 - **Eigene Geräte koppeln** (`Devices/Pairing/`, `Devices/Room/`): iPhone → iPhone/iPad, iPhone → Android und
   Android-Hauptgerät → iPhone/iPad. Einem iOS-Gerät (App-Version mit „ios-“ in INFO) schreibt ein iPhone-Hauptgerät eine
@@ -142,7 +142,7 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Anrufliste, eigene Sticker, Chatlisten, Feed (Folgen, Follower, Ausgeblendete, eigene Beiträge mit Kommentaren und Reaktionen,
   die neuesten der Zeitleiste; Signaturen geprüft) und die logischen Uhren. Was beim Hauptgerät bleibt: Chats aus Netzen
   (Bridge), Communitys, anonyme Gruppen und Pseudonyme, Status, Geplantes (wie `CLEANUP` der App), Hintergründe der Chats,
-  Standard-Timer, Linkvorschau- und Filter-Einstellungen, Push-Adresse, Feed-Einstellungen und -Entwurf, eigene Emoji,
+  Linkvorschau- und Filter-Einstellungen, Push-Adresse, Feed-Einstellungen und -Entwurf, eigene Emoji,
   Nachrichten blockierter Kontakte, Anruf- und Systemzeilen der App (jedes Gerät schreibt seine eigenen), die Originale von
   Rundnachrichten (nur die Kopien samt Liste) und abgelaufene Anpinnungen. Verbunden wird über die WLAN-Adressen im Code (nur
   lokale), Bonjour, Bluetooth oder einen Tunnel über den Mesh-Node; über den Node kommen nur Texte und Vorschaubilder. Was nur
@@ -202,8 +202,10 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Verbindungen nicht offen). Was man nicht live hört, kommt als Funk-Sprachnachricht.
 - **Notruf:** Baken in der Nähe über die direkten Verbindungen (WLAN und Bluetooth), nicht über den Mesh-Node; der Alarm ist
   eine normale Benachrichtigung – Ton trotz Stummschaltung (kritische Hinweise) bräuchte eine eigene Berechtigung von Apple.
-- **Bildschirm teilen** im Anruf gibt es nicht: iOS teilt den Bildschirm außerhalb der App nur über eine Broadcast Upload
-  Extension mit App Group (also ein Apple-Team).
+- **Bildschirm teilen** außerhalb der App geht nur über die Broadcast Upload Extension `MeshUpScreenShare` mit App Group
+  (also ein Apple-Team, App-ID `eu.threedns.meshup.ios.screenshare` mit der Gruppe `group.eu.threedns.meshup.ios`); gestartet
+  wird sie über das Auswahlfeld des Systems („Übertragung starten“). Ohne sie (Simulator, ohne Signatur) gibt es nur „Nur
+  MeshUp“ – das nimmt nur auf, solange MeshUp vorn ist; im Hintergrund bleibt bei der Gegenseite das letzte Bild stehen.
 - **Konto umziehen:** Den Hotspot des neuen Handys betritt ein iPhone nicht selbst – `NEHotspotConfiguration` braucht die
   Berechtigung „Hotspot Configuration“ (also ein bezahltes Apple-Team und eine Begründung für die App-Prüfung). Nennt der Code
   einen Hotspot (Android als neues Handy), zeigt die Seite Name und Passwort; man verbindet sich unter Einstellungen → WLAN, die
@@ -268,6 +270,7 @@ ios/
   NotificationService/        Notification Service Extension: holt beim Weckruf das Postfach ab, zeigt Absender und Text
   ShareExtension/             Teilen-Erweiterung „An Chats teilen“ (Ziele, Bildunterschriften, Qualität)
   ShareStatus/                Teilen-Erweiterung „Als Status teilen“ (und ShareAdditions für beide Teilen-Erweiterungen)
+  ScreenShare/                Broadcast-Erweiterung „Ganzer Bildschirm“ (Bildschirm teilen im Videoanruf, Bilder per Socket an die App)
   Widgets/                    Widget-Erweiterung (WidgetKit, eigener String Catalog)
   MeshUpUITests/              UI-Tests im Simulator (Einrichtung, Kontaktkarte, Chat mit der Demo-Gegenstelle)
   MeshUpCore/                 Swift Package – der Kern, auf dem Mac mit `swift test` prüfbar
@@ -515,6 +518,15 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   der Kontakte, jährlich, samt „Wiederholung mitsenden“) und ein selbst eingegebener Termin (Kalender vorher mit
   `xcrun simctl privacy <Gerät> grant calendar eu.threedns.meshup.ios`). Kamera, Sprachnachricht „Einmal ansehen“, Linkvorschau
   im Entwurf, Planen von Medien und Serien mit COUNT aus EventKit sind in der Oberfläche nur gebaut.
+- **Einstellungen und Anrufe dieser Runde** (`SettingsCallsVectorTests` gegen `Vectors/kotlin-settingscalls.json` aus
+  `IosSettingsCallsVectorsTest.kt`: Name und Kodierung der Standard-Nachrichtendauer im Abgleich, Auswahl der Dauern und von
+  „Automatisch sperren“, Profile und Größen beim Teilen des Bildschirms; `DefaultTimerTests`, `AppLockPolicyTests`,
+  `LanSwitchTests`, `ReactionNoticeTests`, `NotificationTonesTests`, `CameraZoomTests` aus `CameraZoomTest.kt`,
+  `CallSpotlightTests`, `ScreenFramesTests`, `ScreenShareCallTests`: zwei Kerne über WLAN, Teilen mit eigenem Profil und
+  `FLAG_SCREEN` bei verdecktem Anrufbildschirm, Zoom-Stufen und 1× nach dem Kamerawechsel). `SettingsCallsUITests` im
+  Simulator: Standard-Nachrichtendauer, „Automatisch sperren“, „WLAN & Hotspot“, Reaktionen und Töne je Art. Zoom, „Groß
+  anzeigen“ und Bildschirm teilen in der Oberfläche sowie die Broadcast-Erweiterung sind nur gebaut (ohne Gegenstelle kein
+  Anruf im Simulator, ohne Gerät keine Übertragung).
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -648,8 +660,7 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   selbstlöschenden Nachricht sieht die App selbst nach, ohne laufende App die Erweiterung beim nächsten Weckruf.
 - Ohne iOS-Gegenstück: die Warnung „Anrufe erscheinen nicht im Vollbild“ (iOS zeigt Anrufe über CallKit, eine eigene Erlaubnis
   gibt es nicht), Kanäle je Chatart (der Kanal der Nachricht für die Benachrichtigungen ohne Inhalt), die Funk-Benachrichtigung
-  (Funk spielt nur bei offenem Chat, siehe oben) und Benachrichtigungen zu Reaktionen auf eigene Nachrichten – iOS zeigt keine,
-  also auch kein „Reaktion zurückgenommen“. Leert bzw. löscht ein anderes eigenes Gerät einen Chat, verschwinden hier nur die
+  (Funk spielt nur bei offenem Chat, siehe oben). Leert bzw. löscht ein anderes eigenes Gerät einen Chat, verschwinden hier nur die
   Benachrichtigungen seiner Nachrichten (über das Nachsehen), ein verpasster Anruf daraus bleibt; was eigene weitere Geräte
   gelesen haben, nimmt der Abgleich über `MessengerEvent.changed` weg. Ein verpasster
   Anruf aus einem gesperrten Chat öffnet beim Antippen den Chat wie dessen Nachrichten (in der App nur die App).
@@ -709,3 +720,44 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Keine neuen Hello-Merkmale oder Info.plist-Schlüssel; neue Migration `chatlist-1`.
 - Vorschaubilder der Gruppen im Community-Stand rechnet iOS selbst mit ImageIO (mittig quadratisch, 96 px, JPEG bis 4 KiB) –
   nicht byte-gleich mit der App; der Stand trägt Bild und Prüfsumme zusammen, Empfänger prüfen nur, dass beide passen.
+- Standard-Nachrichtendauer (`Privacy/Messenger+DefaultTimer.swift`): „neu“ ist ein Chat ohne Nachrichten, dessen Dauer nie
+  gesetzt wurde (`timerAt` 0) – neue Kontakte (auch per Anfrage), Chats aus Gruppen sowie neue Gruppen und Communitys beginnen
+  damit, wie die App; bestehende Chats bleiben. Abgleich eigener Geräte über `defaultDisappearingMs`, Koppeln und Umzug über
+  `privacy_default_timer` wie die App (Vektoren in `kotlin-settingscalls.json`).
+- „Automatisch sperren“ (`Privacy/AppLockPolicy.swift`, App `Account/AppLockDelay.swift`) zählt mit `ContinuousClock` ab dem
+  Wechsel in den Hintergrund (läuft auch, wenn das Gerät schläft); ein zweiter Wechsel verschiebt den Beginn nicht. Den
+  „Abstecher“ der App (3 Minuten frei nach Kamera, Dateiauswahl u. Ä.) braucht iOS nicht: Kamera, Fotos und Dateien öffnen dort
+  in der App, die App geht dabei nicht in den Hintergrund. Die Wahl gilt nur auf diesem Gerät (wie die App).
+- „WLAN & Hotspot“ aus (`Transport/Messenger+Lan.swift`): Bonjour, Listener und feste Adressen halten an, bestehende
+  WLAN-Verbindungen schließen sofort (`MeshEngine.disconnect(kind:)`); den Hotspot der App gibt es auf iOS nicht, der Name
+  folgt der App. Nur auf diesem Gerät.
+- Reaktionen auf eigene Nachrichten (`Notifications/ReactionNotice.swift`): je Chat eine Benachrichtigung mit der neuesten
+  Reaktion („Hat mit 👍 auf „…“ reagiert“, in Gruppen und Netz-Chats mit Namen davor), als Person der Reagierende; keine im
+  offenen Chat, im stummen bzw. gesperrten Chat, von Blockierten, bei Systemzeilen und für eigene Reaktionen anderer eigener
+  Geräte. Geht die Reaktion (zurückgenommen, Nachricht gelöscht oder abgelaufen) bzw. öffnet man den Chat, verschwindet
+  sie (`NotificationRules`). Den Knopf „Als gelesen markieren“ der App hat sie nicht – Wegwischen genügt. Die Schalter je Art liegen
+  in der Datenbank (`notify.reactions.direct`/`notify.reactions.groups`, nur dieses Gerät). Die Notification Service Extension
+  zeigt sie ebenso (`Notifications/ReactionNotifications.swift` liegt in beiden Zielen).
+- Töne je Art (`Notifications/NotificationTones.swift`, App `Notifications/NotificationSounds.swift`): iOS spielt für
+  Benachrichtigungen nur Töne aus dem App-Bundle bzw. `Library/Sounds` (der App Group, damit auch die Erweiterung sie
+  findet) – eigene Töne aus Dateien und die Töne des Systems wie in der App gibt es deshalb nicht, sondern fünf
+  mitgebrachte Hinweistöne und drei Klingeltöne (`Resources/Sounds/*.caf`), dazu „Standard (iOS)“ und „Kein Ton“. Netz-Chats
+  folgen Einzel- bzw. Gruppenchats; Feed, Communitys, Status und verpasste Anrufe behalten den Ton von iOS. Der Klingelton
+  geht an CallKit (`ringtoneSound`, ab dem nächsten Anruf); „Kein Ton“ gibt es dort nicht, CallKit klingelt immer (stumm über
+  den Schalter des iPhones). Lautstärke und Vibration je Art steuert iOS selbst.
+- Zoom und Objektivwechsel (`Calls/CameraZoom.swift`, App `Calls/CallVideo.swift`): hinten läuft die virtuelle Kamera
+  (`builtInTripleCamera`, sonst `builtInDualWideCamera`, `builtInDualCamera`, Hauptkamera); sie schaltet selbst zwischen den
+  Objektiven um, ihre Umschaltpunkte (`virtualDeviceSwitchOverVideoZoomFactors`) werden zu den optischen Stufen der App, 1× ist
+  die Hauptkamera. Vorn die Weitwinkelkamera mit 1× und 2× (Ausschnitt). Beim Kamerawechsel zurück auf 1× wie die App.
+- „Groß anzeigen“ (`Calls/CallSpotlight.swift`) wie der Spotlight der App: ab drei Kacheln, nur für Bilder anderer; wer
+  seinen Bildschirm teilt, erkennt iOS an `FLAG_SCREEN` im Bild.
+- Bildschirm teilen (`Calls/CallManager+Screen.swift`, App `Calls/ScreenShare.swift`, Erweiterung `ScreenShare/`): Der Kern
+  sendet beim Teilen mit `VideoProfile.screen` (wie `VideoProfile.screen` der App) und `FLAG_SCREEN`, auch bei verdecktem
+  Anrufbildschirm, und meldet die Gegenseite mit VIDEO_ON neu an – kein neues Leitungsformat. Die Erweiterung verkleinert jedes
+  Bild (höchstens 15 je Sekunde) auf höchstens 1280 Punkte und schickt es roh (NV12) über einen Unix-Socket im Ordner der App
+  Group an die App (`ScreenFrameHeader`, nur zwischen den beiden Prozessen); kodiert wird in der App wie das Kamerabild.
+  „Teilen beenden“ in der App trennt den Socket, die Erweiterung endet dann mit „Bildschirm teilen beendet“; ohne Videoanruf
+  endet sie mit „Bildschirm teilen ist nicht möglich“. Ob iOS den H.264-Encoder der App im Hintergrund durchgehend zulässt,
+  ist nur auf einem Gerät zu prüfen (im Simulator gibt es keine Übertragung); verweigert er, bleibt bei der Gegenseite das
+  letzte Bild stehen, bis die App wieder vorn ist. Neues Ziel `MeshUpScreenShare` (`eu.threedns.meshup.ios.screenshare`,
+  App Group wie die anderen Erweiterungen), keine neuen Info.plist-Schlüssel der App, Hello-Merkmale oder Migrationen.

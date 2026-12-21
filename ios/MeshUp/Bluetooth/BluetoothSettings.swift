@@ -9,6 +9,8 @@ struct BluetoothSettingsSection: View {
 
     var body: some View {
         Section {
+            // WLAN & Hotspot (Nearby/WifiSetting.swift).
+            WifiToggle()
             Toggle("Bluetooth", isOn: $on)
                 .onChange(of: on) { _, value in
                     BluetoothSetting.enabled = value

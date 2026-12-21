@@ -610,7 +610,8 @@ extension Messenger {
     private func onGroupReaction(_ sender: String, groupId: String, messageId: String, emoji: String, at: Int64, me: String) {
         guard emoji.utf16.count <= 32, !emoji.contains(where: \.isLetter) else { return }
         guard let m = groupTarget(groupId, messageId, me: me), isMember(sender, of: groupId) else { return }
-        if store.setReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) {
+        // Mit Benachrichtigung bei Reaktionen auf eigene Nachrichten (Notifications/ReactionNotice.swift).
+        if applyReaction(chat: groupId, messageId: m.id, from: sender, emoji: emoji, at: min(at, Store.now())) {
             emit(.changed(chat: groupId))
             // Ankündigungsgruppe, eigene Nachricht: Stand entprellt an die Mitglieder (Community/Tallies.swift).
             tallyChanged(m)

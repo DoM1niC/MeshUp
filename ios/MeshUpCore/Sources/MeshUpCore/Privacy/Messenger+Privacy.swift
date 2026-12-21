@@ -12,6 +12,7 @@ extension Messenger {
         p.groupsAdd = store.setting("privacy.groupsAdd") == "1" ? .contacts : .everyone
         p.silenceUnknownCallers = store.setting("privacy.silenceUnknown") == "1"
         p.mapPreviews = store.setting("privacy.mapPreviews") != "0"
+        p.defaultTimerMs = DefaultTimer.clamp(Int64(store.setting(DefaultTimer.setting) ?? "") ?? 0)
         return p
     }
 
@@ -26,6 +27,8 @@ extension Messenger {
         store.setSetting("privacy.groupsAdd", p.groupsAdd == .everyone ? nil : "1")
         store.setSetting("privacy.silenceUnknown", p.silenceUnknownCallers ? "1" : nil)
         store.setSetting("privacy.mapPreviews", p.mapPreviews ? nil : "0")
+        let timer = DefaultTimer.clamp(p.defaultTimerMs)
+        store.setSetting(DefaultTimer.setting, timer > 0 ? String(timer) : nil)
         syncChangedSettings() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         if p.lastSeen != old.lastSeen || p.online != old.online { await engine.broadcastPresence() }
         emit(.changed(chat: nil))

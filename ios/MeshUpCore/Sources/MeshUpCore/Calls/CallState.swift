@@ -148,6 +148,12 @@ public struct CallState: Equatable, Sendable {
     /// Eigene Kamera eingeschaltet – der Wunsch; ohne Berechtigung bleibt sie trotzdem aus.
     public var cameraOn = false
     public var frontCamera = true
+    /// Zoom der eigenen Kamera gegenüber der Hauptkamera der Seite (unter 1 Weitwinkel, darüber Tele) – CameraZoom.
+    public var zoom: Float = 1
+    /// Zoom-Stufen zum Antippen, die die laufende Kamera hergibt; leer = nichts zu wählen (oder noch nicht bekannt).
+    public var zoomSteps: [Float] = []
+    /// Ich teile meinen Bildschirm statt der Kamera (Calls/CallManager+Screen.swift).
+    public var screenSharing = false
     /// Kamera der Gegenseite sendet (VIDEO_ON/VIDEO_OFF).
     public var remoteCameraOn = false
     /// Gegenseite hat nur pausiert.
@@ -213,7 +219,7 @@ public struct CallState: Equatable, Sendable {
 
     /// Soll die eigene Kamera laufen (auch als Vorschau, solange ich frage)? Ob sie darf, weiß die App.
     public var cameraWanted: Bool {
-        (video || videoRequest == .sent) && cameraOn && phase != .ended && phase != .incoming && !held && !videoBlocked
+        (video || videoRequest == .sent) && cameraOn && !screenSharing && phase != .ended && phase != .incoming && !held && !videoBlocked
     }
 }
 

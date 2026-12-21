@@ -32,6 +32,8 @@ final class NotificationCleanup {
     func start() {
         guard !started else { return }
         started = true
+        // Mitgelieferte Töne für die Notification Service Extension (Notifications/NotificationSounds.swift).
+        NotificationSounds.install()
         // Die App-Sperre steht in den Einstellungen der App – die Erweiterung liest nur die App Group.
         syncAppLock()
         observe()
@@ -129,12 +131,15 @@ final class NotificationCleanup {
         return nil
     }
 
-    /// Alle Benachrichtigungen zu Nachrichten in [chat] sofort entfernen („Als gelesen markieren“).
+    /// Alle Benachrichtigungen zu Nachrichten in [chat] sofort entfernen („Als gelesen markieren“) – auch die Reaktion darin
+    /// (cancelConversation der App).
     static func remove(chat: String) {
         Task {
             await NotificationContent.remove { _, kind in
-                if case .message(let c, _) = kind { return c == chat }
-                return false
+                switch kind {
+                case .message(let c, _), .reaction(let c, _, _): return c == chat
+                default: return false
+                }
             }
         }
     }
@@ -145,7 +150,7 @@ final class NotificationCleanup {
         Task {
             await NotificationContent.remove { _, kind in
                 switch kind {
-                case .message(let c, _), .missedCall(let c, _): return c == chat
+                case .message(let c, _), .missedCall(let c, _), .reaction(let c, _, _): return c == chat
                 default: return false
                 }
             }

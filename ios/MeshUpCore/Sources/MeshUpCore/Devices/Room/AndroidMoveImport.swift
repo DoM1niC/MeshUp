@@ -148,6 +148,7 @@ extension AndroidPairSource.AccountSettings {
         onlineVisibility = int(Key.online)
         groupsAddPolicy = int(Key.groups)
         silenceUnknownCallers = bool(Key.silenceUnknown)
+        if case .long(let v) = p[Key.defaultTimer] { defaultDisappearingMs = v }
         mapPreviews = bool(Key.mapPreviews)
         storyPrivacy = int(Key.storyPrivacy)
         storyExcept = strings(Key.storyExcept)

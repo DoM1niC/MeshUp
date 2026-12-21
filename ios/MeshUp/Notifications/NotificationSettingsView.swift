@@ -99,6 +99,8 @@ struct NotificationSettingsView: View {
             } footer: {
                 Text("Weitere Einstellungen der App-Benachrichtigungen")
             }
+            // Töne und Reaktionen je Art (Notifications/NotificationCategoryViews.swift).
+            NotificationCategorySections()
         }
         .navigationTitle("Benachrichtigungen")
         .navigationBarTitleDisplayMode(.inline)

@@ -45,6 +45,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("App-Sperre", isOn: Binding(get: { model.lockSetting }, set: { model.appLock = $0 }))
+                    AppLockDelayPicker()
                     // Ohne Inhalt in Benachrichtigungen (Notifications/NotificationSettingsView.swift).
                     AppLockNotificationContentToggle()
                 } footer: {
