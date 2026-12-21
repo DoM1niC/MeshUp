@@ -283,7 +283,8 @@ final class AppModel {
         if active && openChat == chat && !messageId.hasPrefix("story:") { return }
         let concealed = prefs.hideContent || AccountModel.shared.isLocked(chat)
         let content = UNMutableNotificationContent()
-        content.sound = .default
+        // Ton je Art: Einzel- bzw. Gruppenchat (Notifications/NotificationSounds.swift).
+        content.sound = NotificationSounds.sound(chat: chat, eventId: messageId, store: messenger?.store)
         content.threadIdentifier = chat
         if messageId.hasPrefix("story:") {
             // Im Status erwähnt (StoryRepository): Tippen öffnet den Status, keine Direktantwort.

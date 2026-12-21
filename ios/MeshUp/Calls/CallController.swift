@@ -75,6 +75,8 @@ final class CallController: NSObject {
         config.supportedHandleTypes = [.generic]
         // Nicht in die Anrufliste des Telefons: dort stünden Schlüssel statt Namen, und sie verriete, mit wem man spricht.
         config.includesCallsInRecents = false
+        // Klingelton aus Einstellungen → Benachrichtigungen → Anrufe (nil = der von iOS).
+        config.ringtoneSound = NotificationSounds.tones.fileName(.calls)
         provider = CXProvider(configuration: config)
         super.init()
         provider.setDelegate(self, queue: nil)
@@ -87,6 +89,13 @@ final class CallController: NSObject {
                 MainActor.assumeIsolated { CallController.shared.setBackground(background) }
             })
         }
+    }
+
+    /// Klingelton geändert (Notifications/NotificationCategoryViews.swift): gilt ab dem nächsten Anruf.
+    func ringtoneChanged() {
+        let config = provider.configuration
+        config.ringtoneSound = NotificationSounds.tones.fileName(.calls)
+        provider.configuration = config
     }
 
     // ---------------------------------------------------------------- Start

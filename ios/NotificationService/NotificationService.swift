@@ -49,9 +49,10 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         }
         guard let first = found.first else { return handler(content) }
         NotificationFetch.fill(content, with: first)
+        content.sound = NotificationSounds.sound(first.tone)
         for more in found.dropFirst() {
             let extra = UNMutableNotificationContent()
-            extra.sound = .default
+            extra.sound = NotificationSounds.sound(more.tone)
             NotificationFetch.fill(extra, with: more)
             let identifier = SocialNotice(messageId: more.messageId)?.notificationId ?? ReactionNotice(chat: more.chat, eventId: more.messageId)?.notificationId
                 ?? "\(more.chat)-\(more.messageId)"
@@ -75,6 +76,8 @@ enum NotificationFetch {
         var image: URL?
         /// Gesperrter Chat (Privacy/ChatLock.swift) bzw. App-Sperre ohne Inhalt: ohne Absender, Inhalt und Direktantwort.
         var locked = false
+        /// Ton nach Art (MeshUp/Notifications/NotificationSounds.swift); nil = der von iOS.
+        var tone: ToneCategory?
     }
 
     static func run(timeout: TimeInterval) async -> [Item] {
@@ -97,7 +100,8 @@ enum NotificationFetch {
                     let person = SocialNotice(messageId: messageId) != nil ? nil
                         : reaction.map { ReactionNotifications.sender($0, title: sender, body: preview, store: messenger.store, myKey: messenger.myKey) }
                         ?? CommunicationNotifications.sender(chat: chat, messageId: messageId, name: sender, store: messenger.store, myKey: messenger.myKey)
-                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person))
+                    let tone = NotificationTones.category(chat: chat, eventId: messageId, group: NotificationSounds.isGroup(chat, store: messenger.store))
+                    items.append(Item(chat: chat, messageId: messageId, sender: sender, preview: preview, person: person, tone: tone))
                 }
             }
             return items
@@ -118,7 +122,7 @@ enum NotificationFetch {
                 continue
             }
             if locked.contains(item.chat) {
-                item = Item(chat: item.chat, messageId: item.messageId, sender: "MeshUp", preview: "", person: nil, locked: true)
+                item = Item(chat: item.chat, messageId: item.messageId, sender: "MeshUp", preview: "", person: nil, locked: true, tone: item.tone)
             } else if hidden {
                 // Ohne Namen und Text erst in fill – die Widgets nehmen weiter Name und Vorschau.
                 item.person = nil

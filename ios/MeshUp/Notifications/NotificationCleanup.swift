@@ -32,6 +32,8 @@ final class NotificationCleanup {
     func start() {
         guard !started else { return }
         started = true
+        // Mitgelieferte Töne für die Notification Service Extension (Notifications/NotificationSounds.swift).
+        NotificationSounds.install()
         // Die App-Sperre steht in den Einstellungen der App – die Erweiterung liest nur die App Group.
         syncAppLock()
         observe()

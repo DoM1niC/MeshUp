@@ -101,6 +101,8 @@ targets:
       - path: MeshUp/Notifications/NotificationContent.swift
       # Reaktionen auf eigene Nachrichten – wie die App
       - path: MeshUp/Notifications/ReactionNotifications.swift
+      # Ton je Art der Benachrichtigung – wie die App
+      - path: MeshUp/Notifications/NotificationSounds.swift
     dependencies:
       - package: MeshUpCore
     settings:

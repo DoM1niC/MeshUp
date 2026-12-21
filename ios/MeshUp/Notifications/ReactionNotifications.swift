@@ -12,7 +12,7 @@ enum ReactionNotifications {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = .default
+        content.sound = NotificationSounds.sound(.reactions)
         content.threadIdentifier = notice.chat
         content.userInfo = notice.userInfo
         return content
