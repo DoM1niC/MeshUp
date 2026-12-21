@@ -89,7 +89,7 @@ extension Store {
             // steht wie bisher in messages.pinned_until.
             "CREATE TABLE IF NOT EXISTS cv_pins(chat TEXT NOT NULL, id TEXT NOT NULL, pinned_at INTEGER NOT NULL DEFAULT 0, changed_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat, id))",
         ]),
-    ]
+    ] + customEmojiMigrations
 
     func pinEntry(chat: String, id: String) -> (pinnedAt: Int64, changedAt: Int64)? {
         guard let r = (try? db.query("SELECT pinned_at, changed_at FROM cv_pins WHERE chat = ? AND id = ?", [.text(chat), .text(id)]))?.first else { return nil }

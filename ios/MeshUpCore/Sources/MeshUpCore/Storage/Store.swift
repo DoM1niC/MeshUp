@@ -291,6 +291,8 @@ public final class Store: @unchecked Sendable {
         m.sender = r.text("sender")
         m.mentions = json(r.text("mentions")) ?? []
         m.broadcastId = r.text("bc_id")
+        m.customEmojis = CustomEmojis.shown(r.text("cv_emojis"), text: m.text)
+        m.reactionImages = Store.reactionImages(r.text("cv_reaction_images"))
         return m
     }
 

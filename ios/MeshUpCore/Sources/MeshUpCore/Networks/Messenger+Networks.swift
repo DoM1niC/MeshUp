@@ -591,8 +591,9 @@ extension Messenger {
         case .edit(let id, let text, _, _):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: id), let m = store.message(mid, chat: chat.id), !m.deleted else { return }
             let body = String(text.prefix(Messenger.maxText))
-            if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body) } }
-            else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body) }
+            // Eigene Emoji des Netzes ersetzt die Bearbeitung (Chats/CustomEmojis.swift).
+            if m.outgoing { if sender == myKey { store.editOwn(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) } }
+            else if (m.sender ?? peerOf(chat)) == sender { store.editMessage(chat: chat.id, id: mid, text: body); applyNetEditEmojis(chat: chat.id, m, inner: innerData, text: body) }
             emit(.changed(chat: chat.id))
         case .delete(let ids):
             let local = ids.prefix(100).compactMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) }
@@ -601,8 +602,13 @@ extension Messenger {
             emit(.changed(chat: chat.id))
         case .reaction(let messageId, let emoji, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: messageId) else { return }
-            let emoji = String(emoji.prefix(16))
-            if store.setReaction(chat: chat.id, messageId: mid, from: sender, emoji: emoji, at: at > 0 ? at : e.at) { emit(.changed(chat: chat.id)) }
+            // Eigenes Emoji des Netzes mit Bild: Der Kurzname bleibt die Kennung – länger als ein gewöhnliches Emoji.
+            let image = NetEmojiWire.reactionImage(innerData)
+            let emoji = String(emoji.prefix(image != nil ? CustomEmojis.maxName : 16))
+            if store.setReaction(chat: chat.id, messageId: mid, from: sender, emoji: emoji, at: at > 0 ? at : e.at) {
+                if let image { applyNetReactionImage(chat: chat.id, id: mid, emoji: emoji, image: image) }
+                emit(.changed(chat: chat.id))
+            }
         case .vote(let pollId, let choices, _, let at):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: pollId) else { return }
             if store.setVote(chat: chat.id, pollId: mid, voter: sender, choices: choices, at: at > 0 ? at : e.at) { emit(.changed(chat: chat.id)) }
@@ -681,6 +687,10 @@ extension Messenger {
             store.setImage(chat: chat.id, id: e.eventId, data: image, width: m.imageWidth, height: m.imageHeight)
         }
         await applyIncomingMedia(chat.id, e.eventId, incoming, now: now)
+        // Eigene Emoji des Netzes am Text bzw. an der Bildunterschrift (Chats/CustomEmojis.swift).
+        if !m.emojis.isEmpty, m.poll == nil, incoming.media?.card == nil, incoming.media?.location == nil, incoming.media?.sticker == nil {
+            applyNetCustomEmojis(chat: chat.id, id: e.eventId, m.emojis, text: message.text)
+        }
         emit(.changed(chat: chat.id))
         guard !read, !quiet, !store.chatSettings(chat.id).muted else { return }
         let body = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
