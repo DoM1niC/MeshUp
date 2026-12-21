@@ -184,8 +184,7 @@ struct ChatRow: View {
                 }
                 HStack(spacing: 4) {
                     if typing {
-                        Text("schreibt …")
-                            .foregroundStyle(.tint)
+                        ChatRowTyping(chat: chat.contact.key)
                     } else if !chat.settings.draft.isEmpty {
                         Text("Entwurf: \(chat.settings.draft)").foregroundStyle(.red).lineLimit(1)
                     } else if let last = chat.last {
@@ -298,5 +297,83 @@ enum MessageText {
         // Geteilter Feed-Beitrag: nicht der lange Link (Views/Social/FeedChatViews.swift).
         case .text: return FeedShareCard.preview(m) ?? m.text
         }
+    }
+}
+
+/// Vorschauzeile, solange das Gegenüber schreibt bzw. eine Sprachnachricht aufnimmt (wie die Chatliste der App): drei
+/// hüpfende Punkte vor „schreibt“, beim Aufnehmen davor das pulsierende rote Mikro – ohne „…“, die Punkte sagen es schon.
+struct ChatRowTyping: View {
+    @Environment(AppModel.self) private var model
+    let chat: String
+    @State private var recording = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if recording { RecordingMic().padding(.trailing, 4) }
+            TypingDots().padding(.trailing, 6)
+            Text(recording ? "nimmt Sprachnachricht auf" : "schreibt").lineLimit(1)
+        }
+        .foregroundStyle(.tint)
+        .task(id: chat) {
+            // Ob aufgenommen wird, weiß nur der Kern (wie TypingLabel im Kopf des Chats)
+            while !Task.isCancelled {
+                recording = await model.isRecording(chat)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+}
+
+/// Drei kleine Punkte, die nacheinander hüpfen (TypingDots der App): je Durchgang 1,2 s, um 150 ms versetzt, oben nach
+/// 200 ms und 200 ms später wieder unten. Mit „Bewegung reduzieren“ leuchten sie nur auf. Farbe: der Vordergrund.
+struct TypingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var dot: CGFloat = 5
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let elapsed = context.date.timeIntervalSince(start)
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { i in
+                    let lift = Self.lift(elapsed, index: i)
+                    Circle()
+                        .frame(width: dot, height: dot)
+                        .opacity(0.5 + 0.5 * lift)
+                        .offset(y: reduceMotion ? 0 : -3 * lift)
+                }
+            }
+            // Platz fürs Hüpfen, damit nichts über die Zeile hinausragt
+            .frame(height: dot + 3, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Höhe (0…1) des Punktes `index` nach `elapsed` Sekunden, linear wie die Keyframes der App.
+    static func lift(_ elapsed: TimeInterval, index: Int) -> Double {
+        let t = elapsed.truncatingRemainder(dividingBy: 1.2) * 1000 - Double(index) * 150
+        if t <= 0 || t >= 400 { return 0 }
+        return t < 200 ? t / 200 : (400 - t) / 200
+    }
+}
+
+/// Rotes Mikro, das sanft pulsiert: Das Gegenüber nimmt eine Sprachnachricht auf (RecordingMic der App, 0,7 s hin und
+/// zurück). Mit „Bewegung reduzieren“ nur das Aufleuchten.
+struct RecordingMic: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var size: CGFloat = 16
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let p = 0.5 - 0.5 * cos(2 * Double.pi * context.date.timeIntervalSince(start) / 1.4)
+            Image(systemName: "mic.fill")
+                .font(.system(size: size * 0.8, weight: .semibold))
+                .foregroundStyle(.red)
+                .frame(width: size, height: size)
+                .scaleEffect(reduceMotion ? 1 : 0.85 + 0.2 * p)
+                .opacity(0.45 + 0.55 * p)
+        }
+        .accessibilityHidden(true)
     }
 }

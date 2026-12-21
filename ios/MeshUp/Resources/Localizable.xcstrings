@@ -20847,6 +20847,16 @@
         }
       }
     },
+    "nimmt Sprachnachricht auf" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recording audio"
+          }
+        }
+      }
+    },
     "nimmt Sprachnachricht auf …" : {
       "localizations" : {
         "en" : {
@@ -20913,6 +20923,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "already taken"
+          }
+        }
+      }
+    },
+    "schreibt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "typing"
           }
         }
       }
