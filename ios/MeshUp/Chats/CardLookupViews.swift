@@ -3,8 +3,9 @@ import SwiftUI
 
 /// „In MeshUp schreiben“ an einer geteilten Visitenkarte (CardBubbles.kt): erscheint nur, wenn der Abgleich an ist und die Karte
 /// eindeutig zu einem Konto bei MeshUp passt (MeshUpCore/Discovery/Messenger+CardLookup.swift). Schon Kontakt: der Chat öffnet;
-/// sonst geht eine Kontaktanfrage wie bei einem Vorschlag aus dem Adressbuch.
-struct CardMeshUpButton: View {
+/// sonst geht eine Kontaktanfrage wie bei einem Vorschlag aus dem Adressbuch. Hängt an der Zeile der Karte (der Knopf darunter): An
+/// einer leeren Gruppe liefe das Nachschlagen nie an.
+struct CardMeshUpRow: ViewModifier {
     let card: Cards.Contact
     @State private var match: DirectoryMatch?
     @State private var busy = false
@@ -14,8 +15,9 @@ struct CardMeshUpButton: View {
 
     private var cacheKey: String { ([card.name] + card.phones + ["|"] + card.emails).joined(separator: "\u{1F}") }
 
-    var body: some View {
-        Group {
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            content
             if let match {
                 Button {
                     write(match)

@@ -859,8 +859,8 @@ struct ContactCardView: View {
                     Spacer(minLength: 0)
                     Button("Ansehen") { showing = contact(at: i) }.font(.caption).buttonStyle(.bordered).controlSize(.small)
                 }
-                // Bei MeshUp? Dann schreiben (Chats/CardLookupViews.swift).
-                CardMeshUpButton(card: c)
+                // Bei MeshUp? Dann darunter „In MeshUp schreiben“ (Chats/CardLookupViews.swift).
+                .modifier(CardMeshUpRow(card: c))
             }
         }
         .frame(minWidth: 220)

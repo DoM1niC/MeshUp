@@ -21,10 +21,19 @@ struct PinnedBar: View {
         return model.messages.filter { $0.pinnedUntil > now && !$0.deleted }.map { "\($0.id):\($0.pinnedUntil)" }
     }
 
+    /// Inhalt aus dem Verlauf (bearbeitet, gelöscht …), Reihenfolge aus dem Kern. Solange der Kern nichts Laufendes geliefert hat,
+    /// die laufenden Pins des Verlaufs (spätestes Ende zuerst): Sonst bliebe die Gruppe leer und ihr .task liefe nie.
+    private var rows: [(message: ChatMessage, until: Int64)] {
+        let now = Store.now()
+        let fromCore = pins.compactMap { p in model.messages.first { $0.id == p.id }.map { (message: $0, until: p.until) } }
+            .filter { !$0.message.deleted && $0.until > now }
+        if !fromCore.isEmpty { return fromCore }
+        return model.messages.filter { $0.pinnedUntil > now && !$0.deleted }.sorted { $0.pinnedUntil > $1.pinnedUntil }
+            .prefix(PinRules.max).map { (message: $0, until: $0.pinnedUntil) }
+    }
+
     var body: some View {
-        // Inhalt aus dem Verlauf (bearbeitet, gelöscht …), Reihenfolge aus dem Kern.
-        let rows = pins.compactMap { p in model.messages.first { $0.id == p.id }.map { (message: $0, until: p.until) } }
-            .filter { !$0.message.deleted && $0.until > Store.now() }
+        let rows = rows
         Group {
             if !rows.isEmpty {
                 let shown = min(index, rows.count - 1)
@@ -59,7 +68,7 @@ struct PinnedBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(label): \(sender): \(preview)")
+            .accessibilityLabel(Text(verbatim: "\(label): \(sender): \(preview)"))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("chat.pinned")
             Menu {
