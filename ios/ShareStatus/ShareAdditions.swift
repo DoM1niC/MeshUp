@@ -16,8 +16,9 @@ enum ShareAdditions {
     }
 }
 
-/// Eigener Status aus geteilten Inhalten (ShareScreen.openStatus): nur Text oder Fotos – Videostatus postet der iOS-Client noch
-/// nicht, Dateien gehen nie. Mehrere Fotos werden mehrere Status, der Text ist die Bildunterschrift des ersten.
+/// Eigener Status aus geteilten Inhalten (ShareScreen.openStatus): in „Mein Status“ der Teilen-Erweiterung nur Text oder Fotos
+/// ohne Editor; „Als Status teilen“ (StatusShareViewController) nimmt auch Videos und öffnet je den Status-Editor. Dateien gehen
+/// nie. Mehrere Fotos werden mehrere Status, der Text ist die Bildunterschrift des ersten.
 enum StatusPosting {
     /// ShareRules.canPostStatus ohne Videos.
     static func canPost(text: String, photos: Int, others: Int) -> Bool {

@@ -35,6 +35,8 @@
 			<dict>
 				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
 				<integer>30</integer>
+				<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
+				<integer>30</integer>
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>
 				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
