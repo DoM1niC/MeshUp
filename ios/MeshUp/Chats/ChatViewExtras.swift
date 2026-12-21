@@ -30,6 +30,9 @@ final class ChatExtras {
     var scrolling = false
     var atBottom = true
     var newBelow = 0
+    /// Auswahl mehrerer Nachrichten (Chats/MessageSelection.swift); leer = keine.
+    var selection = Set<String>()
+    var selecting: Bool { !selection.isEmpty }
     private var scrollEnd: Task<Void, Never>?
     private var lastTyping: Date?
 
@@ -89,16 +92,19 @@ struct ChatTimelineList<RowMenu: View>: View {
     let edit: (ChatMessage) -> Void
     /// Gruppen: Name über der Blase angetippt (Kontaktanfrage bzw. Kontakt-Info, Contacts/ContactRequestSheet.swift).
     var senderTap: ((ChatMessage) -> Void)? = nil
+    /// Thread-Ansicht (Chats/ThreadChatView.swift): nur dessen Antworten, oben die Wurzel mit „N Antworten“.
+    var thread: String? = nil
     @State private var chats = ChatsModel.shared
     @State private var prefs = ChatPreferences.shared
 
     var body: some View {
         let messages = model.messages
-        let items = TimelineItem.build(messages, unread: extras.openedUnread ?? 0)
+        let items = TimelineItem.build(messages, unread: thread == nil ? extras.openedUnread ?? 0 : 0, thread: thread)
         let hits = extras.hits(messages)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
+                    if let thread { ThreadRootRows(root: thread, messages: messages) { row($0, messages) } }
                     ForEach(items) { item in
                         switch item {
                         case .day(let d):
@@ -141,11 +147,11 @@ struct ChatTimelineList<RowMenu: View>: View {
                     }
                 }
             }
-            .onChange(of: messages.last?.id) { old, id in
+            .onChange(of: last(messages)?.id) { old, id in
                 guard let id else { return }
-                if extras.atBottom || messages.last?.outgoing == true || old == nil {
+                if extras.atBottom || last(messages)?.outgoing == true || old == nil {
                     withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: messages), anchor: .bottom) }
-                } else if let last = messages.last, !last.outgoing, last.thread == nil || last.thread == last.id {
+                } else if let last = last(messages), !last.outgoing, thread != nil || last.thread == nil || last.thread == last.id {
                     extras.newBelow += 1
                 }
             }
@@ -154,7 +160,7 @@ struct ChatTimelineList<RowMenu: View>: View {
                 extras.jump = nil
                 guard let m = messages.first(where: { $0.id == id }) else { return }
                 // Antworten im Thread stehen nicht im Haupt-Verlauf: den Thread öffnen.
-                if let root = m.thread, root != m.id {
+                if thread == nil, let root = m.thread, root != m.id {
                     extras.thread = .init(id: root)
                     return
                 }
@@ -179,9 +185,10 @@ struct ChatTimelineList<RowMenu: View>: View {
     @ViewBuilder
     private func row(_ m: ChatMessage, _ messages: [ChatMessage]) -> some View {
         let quoted = m.replyTo.flatMap { id in messages.first { $0.id == id } }
+        let album = AlbumLayout.parts(of: m, in: messages)
         // Eigener Schlüssel im Chat: in einer anonymen Gruppe das Pseudonym (AppModel+Groups.chatSelfKey).
         MessageRow(message: m, quoted: quoted, myKey: model.chatSelfKey(chat),
-                   album: AlbumLayout.parts(of: m, in: messages),
+                   album: album,
                    sender: showsSenders && !m.outgoing ? model.senderName(m) : nil,
                    quotedSender: showsSenders ? quoted.map(model.senderName) : nil,
                    memberLinks: showsSenders) { choices in
@@ -196,11 +203,13 @@ struct ChatTimelineList<RowMenu: View>: View {
         }
         .id(m.id)
         .timelineRow(m)
-        .swipeToReply(reply: m.kind == .system || m.deleted ? nil : { reply(m) },
-                      edit: prefs.swipeToEdit && Self.editable(m) ? { edit(m) } : nil)
-        .contextMenu { menu(m) }
+        .swipeToReply(reply: extras.selecting || m.kind == .system || m.deleted ? nil : { reply(m) },
+                      edit: !extras.selecting && prefs.swipeToEdit && Self.editable(m) ? { edit(m) } : nil)
+        .contextMenu { if !extras.selecting { menu(m) } }
+        // Auswahl mehrerer Nachrichten: Antippen schaltet um (Chats/MessageSelection.swift).
+        .messageSelection(m, parts: album, extras: extras)
         NetMessageAddons(message: m)
-        if let summary = chats.threads[m.id], summary.replies > 0 {
+        if thread == nil, let summary = chats.threads[m.id], summary.replies > 0 {
             HStack {
                 if m.outgoing { Spacer(minLength: 48) }
                 ThreadSummaryRow(summary: summary, name: senderName) { extras.thread = .init(id: m.id) }
@@ -210,6 +219,12 @@ struct ChatTimelineList<RowMenu: View>: View {
     }
 
     private func senderName(_ m: ChatMessage) -> String { m.outgoing ? String(localized: "Du") : model.senderName(m) }
+
+    /// Jüngste Nachricht dieses Verlaufs (Haupt-Timeline bzw. Thread).
+    private func last(_ messages: [ChatMessage]) -> ChatMessage? {
+        guard let thread else { return messages.last }
+        return messages.last { $0.thread == thread && $0.id != thread }
+    }
 
     /// Bearbeiten geht bei eigenen Textnachrichten (wie im Menü).
     static func editable(_ m: ChatMessage) -> Bool {
@@ -223,6 +238,8 @@ struct ChatTimelineList<RowMenu: View>: View {
 struct ChatMessageMenuExtras: View {
     let message: ChatMessage
     let extras: ChatExtras
+    /// In der Thread-Ansicht (Chats/ThreadChatView.swift): kein „Thread öffnen“ – keine verschachtelten Threads.
+    var thread: String? = nil
     @State private var chats = ChatsModel.shared
 
     var body: some View {
@@ -232,7 +249,7 @@ struct ChatMessageMenuExtras: View {
             Button {
                 Task { await chats.setStarred(message, !starred) }
             } label: { Label(starred ? "Markierung entfernen" : "Markieren", systemImage: starred ? "star.slash" : "star") }
-            if let s = chats.threads[message.id], s.replies > 0 {
+            if thread == nil, let s = chats.threads[message.id], s.replies > 0 {
                 Button { extras.thread = .init(id: message.id) } label: { Label("Thread öffnen", systemImage: "bubble.left.and.text.bubble.right") }
             }
             if !message.reactions.isEmpty {
@@ -255,6 +272,8 @@ struct ChatMessageMenuExtras: View {
                 Button { Task { extras.story = await StoryFromChat.make(message) } } label: { Label("Als Status posten", systemImage: "circle.dashed") }
             }
         }
+        // Mehrere Nachrichten auswählen (Chats/MessageSelection.swift).
+        MessageSelectButton(message: message, extras: extras)
     }
 }
 

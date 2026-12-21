@@ -54,7 +54,10 @@ struct ChatView: View {
             if group != nil { OngoingGroupCallBanner(groupId: chat) }
             RadioPanel(chat: chat)
             composerContext
-            if let notice = model.groupComposerNotice(chat) {
+            if extras.selecting {
+                // Auswahl mehrerer Nachrichten: Aktionen statt der Eingabe (Chats/MessageSelection.swift).
+                MessageSelectionBar(chat: chat, extras: extras, reply: startReply, edit: startEdit)
+            } else if let notice = model.groupComposerNotice(chat) {
                 Text(notice)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
