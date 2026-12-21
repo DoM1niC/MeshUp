@@ -27,6 +27,8 @@ final class CallController: NSObject {
     /// Größe (wie gesendet) und Drehung der Bilder der anderen je Platz in [CallVideo.remotes] (1:1: Platz 0).
     private(set) var tileSizes: [Int: CGSize] = [:]
     private(set) var tileRotations: [Int: Int] = [:]
+    /// Platz zeigt einen geteilten Bildschirm (FLAG_SCREEN) – für „Groß anzeigen“ (CallSpotlight).
+    private(set) var tileScreens: [Int: Bool] = [:]
     var remoteSize: CGSize? { tileSizes[0] }
     var remoteRotation: Int { tileRotations[0] ?? 0 }
     /// Gruppenanruf: wer gerade spricht (Teilnehmer; CallMedia.selfKey = ich).
@@ -116,13 +118,17 @@ final class CallController: NSObject {
         video.attach(manager.media)
         audio = CallAudio(media: manager.media)
         for (i, remote) in video.remotes.enumerated() {
-            remote.onGeometry = { size, rotation in
+            remote.onGeometry = { size, rotation, screen in
                 Task { @MainActor in
                     CallController.shared.tileSizes[i] = size
                     CallController.shared.tileRotations[i] = rotation
+                    CallController.shared.tileScreens[i] = screen
                 }
             }
         }
+        // Zoom-Stufen der laufenden Kamera und Bildschirm teilen (Calls/ScreenShare.swift).
+        video.onZoomSteps = { steps in Task { await manager.onZoomSteps(steps) } }
+        ScreenShare.shared.attach(manager: manager, video: video)
         await manager.setVideoQuality(m.callVideoQuality())
         await manager.setOngoingObserver { calls in Task { @MainActor in CallController.shared.ongoing = calls } }
         // Reihenfolge erhalten: Stände über einen Strom, abgearbeitet auf dem Main Actor.
@@ -298,6 +304,11 @@ final class CallController: NSObject {
         await messenger?.callManager.switchCamera()
     }
 
+    /// Zoom-Stufe der eigenen Kamera („0,5× · 1× · 2×“).
+    func setZoom(_ zoom: Float) async {
+        await messenger?.callManager.setZoom(zoom)
+    }
+
     /// Anrufbildschirm sichtbar (nur dann laufen Kamera und eigenes Bild, wie in der App).
     func setVisible(_ visible: Bool) {
         uiVisible = visible
@@ -380,9 +391,11 @@ final class CallController: NSObject {
         state = s
         guard let s else {
             presented = false
+            ScreenShare.shared.callChanged(nil)
             video.reset()
             tileSizes = [:]
             tileRotations = [:]
+            tileScreens = [:]
             speaking = []
             speakingTask?.cancel()
             speakingTask = nil
@@ -396,6 +409,7 @@ final class CallController: NSObject {
             video.reset()
             tileSizes = [:]
             tileRotations = [:]
+            tileScreens = [:]
             if !s.outgoing && s.phase == .incoming { incoming(s) }
             presented = true
         }
@@ -412,6 +426,7 @@ final class CallController: NSObject {
             if s.phase == .ended, old?.phase != .ended || isNew { ended(s, uuid) }
         }
         audio?.setTone(s.outgoing && s.phase == .ringing ? .ringback : .none)
+        ScreenShare.shared.callChanged(s)
         updateCamera()
         updateProximity()
     }
@@ -473,7 +488,7 @@ final class CallController: NSObject {
             return
         }
         let on = s.cameraWanted && uiVisible && !inBackground && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
-        video.setCamera(on: on, front: s.frontCamera)
+        video.setCamera(on: on, front: s.frontCamera, zoom: s.zoom)
     }
 
     /// Gruppenanruf verbunden: alle 250 ms nachsehen, wer spricht (Ring um die Kachel).

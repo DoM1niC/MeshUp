@@ -38,6 +38,8 @@ targets:
       - target: MeshUpWidgets
       # „Als Status teilen“ aus anderen Apps (ShareStatus/)
       - target: MeshUpShareStatus
+      # Bildschirm teilen im Videoanruf, „Ganzer Bildschirm“ (ScreenShare/)
+      - target: MeshUpScreenShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios
@@ -205,6 +207,34 @@ targets:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 30
+  MeshUpScreenShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ScreenShare
+      # Socket zur App in der App Group – dieselbe Datei wie in der App
+      - path: MeshUp/Calls/ScreenShareSocket.swift
+    dependencies:
+      - package: MeshUpCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: eu.threedns.meshup.ios.screenshare
+        PRODUCT_NAME: MeshUpScreenShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: ScreenShare/ScreenShare.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+    info:
+      path: ScreenShare/Info.plist
+      properties:
+        CFBundleDisplayName: MeshUp
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
   MeshUpWidgets:
     type: app-extension
     platform: iOS

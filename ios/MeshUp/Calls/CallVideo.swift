@@ -6,7 +6,9 @@ import UIKit
 /// Bild eines Anrufs (VideoSender/VideoReceiver der App). Kamera (AVCaptureSession, Sensorbild ungedreht, die Drehung geht als
 /// Angabe mit – wie die App) → H.264 → [CallMedia.sendVideo]; Profil, Bitrate und Schlüsselbilder bestimmt CallMedia
 /// ([CallMedia.videoTick]). Bilder der anderen gehen an je ein [RemoteVideo] (AVSampleBufferDisplayLayer dekodiert selbst): im
-/// 1:1-Anruf das erste, im Gruppen-Videoanruf eins je Teilnehmer (höchstens drei andere, CallLimits.maxGroupVideo).
+/// 1:1-Anruf das erste, im Gruppen-Videoanruf eins je Teilnehmer (höchstens drei andere, CallLimits.maxGroupVideo). Hinten
+/// läuft die „virtuelle“ Kamera, die selbst zwischen Weitwinkel, Haupt- und Telekamera umschaltet – ihre Stufen gehen an
+/// [onZoomSteps] (CameraZoom). Beim Teilen des Bildschirms kommen die Bilder statt von der Kamera über [screenFrame].
 final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSampleBufferDelegate {
     let session = AVCaptureSession()
     /// Feste Plätze für Bilder der anderen; [slots] ordnet Teilnehmer zu.
@@ -18,6 +20,13 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
     private let lock = OSAllocatedUnfairLock()
     private let log = Logger(subsystem: "eu.threedns.meshup.ios", category: "CallVideo")
     private var media: CallMedia?
+    /// Zoom-Stufen der laufenden Kamera (CallManager.onZoomSteps).
+    var onZoomSteps: (@Sendable ([Float]) -> Void)? {
+        get { lock.withLockUnchecked { zoomStepsSink } }
+        set { lock.withLockUnchecked { zoomStepsSink = newValue } }
+    }
+    private var zoomStepsSink: (@Sendable ([Float]) -> Void)?
+    private var screenPending = false
 
     // Nur auf [queue].
     private var running = false
@@ -31,6 +40,16 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
     private var encoderFresh = false
     private var lastFrameAt = CMTime.invalid
     private var configuredFor: VideoProfile?
+    /// Gewünschter Zoom gegenüber der Hauptkamera (CallState.zoom), Objektiv der laufenden Kamera und der videoZoomFactor, bei
+    /// dem ihre Hauptkamera läuft.
+    private var zoom: Float = 1
+    private var lens: Lens?
+    private var mainFactor: CGFloat = 1
+    private var reportedSteps: [Float]?
+    // Geteilter Bildschirm.
+    private var screenEncoder: H264Encoder?
+    private var screenFresh = false
+    private var lastScreenAt = CMTime.invalid
 
     @MainActor
     override init() {
@@ -74,13 +93,17 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
         for r in freed { r.clear() }
     }
 
-    /// Kamera an (vorn/hinten) bzw. aus. Aus jedem Thread.
-    func setCamera(on: Bool, front: Bool) {
+    /// Kamera an (vorn/hinten, mit [zoom] gegenüber ihrer Hauptkamera) bzw. aus. Aus jedem Thread.
+    func setCamera(on: Bool, front: Bool, zoom: Float = 1) {
         queue.async { [self] in
             if on {
+                let zoomChanged = self.zoom != zoom
+                self.zoom = zoom
                 if !running || self.front != front || input == nil {
                     self.front = front
                     configure()
+                } else if zoomChanged {
+                    applyZoom()
                 }
                 if !session.isRunning { session.startRunning() }
                 running = true
@@ -107,8 +130,7 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
         defer { session.commitConfiguration() }
         if let input { session.removeInput(input) }
         input = nil
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
-              let newInput = try? AVCaptureDeviceInput(device: device), session.canAddInput(newInput) else {
+        guard let device = Self.camera(front: front), let newInput = try? AVCaptureDeviceInput(device: device), session.canAddInput(newInput) else {
             log.error("Kamera nicht verfügbar")
             return
         }
@@ -132,6 +154,48 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
         coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         configuredFor = nil
         encoder = nil
+        reportedSteps = nil
+        updateZoomRange()
+    }
+
+    /// Vorn die Weitwinkelkamera; hinten die virtuelle Kamera mit den meisten Objektiven (Ultraweitwinkel, Haupt-, Telekamera),
+    /// sonst die Hauptkamera allein.
+    private static func camera(front: Bool) -> AVCaptureDevice? {
+        if front { return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) }
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+        return types.lazy.compactMap { AVCaptureDevice.default($0, for: .video, position: .back) }.first
+    }
+
+    /// Zoombereich der laufenden Kamera (hängt am Format) als Objektiv; die Stufen an [onZoomSteps], dann den Zoom setzen.
+    private func updateZoomRange() {
+        guard let device else { return }
+        let switchOver = device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) }
+        // Mit Ultraweitwinkel läuft bei videoZoomFactor 1 dieses, die Hauptkamera erst ab dem ersten Umschaltpunkt.
+        let ultraWide = device.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera }
+        mainFactor = ultraWide ? (switchOver.first ?? 1) : 1
+        let v = CameraZoom.virtualDevice(minFactor: Float(device.minAvailableVideoZoomFactor), maxFactor: Float(device.maxAvailableVideoZoomFactor),
+                                         mainFactor: Float(mainFactor), switchOver: switchOver.map { Float($0) })
+        lens = v.lens
+        let steps = CameraZoom.steps(CameraZoom.lenses([v.lens]), optical: v.optical)
+        if reportedSteps != steps {
+            reportedSteps = steps
+            onZoomSteps?(steps)
+        }
+        applyZoom()
+    }
+
+    /// [zoom] auf die laufende Kamera: Objektiv und Ausschnitt nach CameraZoom.pick, als videoZoomFactor.
+    private func applyZoom() {
+        guard let device, let lens, let pick = CameraZoom.pick([lens], zoom: zoom) else { return }
+        let factor = min(max(CGFloat(pick.zoom) * mainFactor, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+        guard abs(device.videoZoomFactor - factor) > 0.001 else { return }
+        do {
+            try device.lockForConfiguration()
+            device.videoZoomFactor = factor
+            device.unlockForConfiguration()
+        } catch {
+            log.error("Zoom: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Kameraformat zum Profil: 4:3 (wie die Profile), mindestens so groß, mit der Bildrate; sonst VGA.
@@ -163,6 +227,8 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
         } catch {
             log.error("Kameraformat: \(error.localizedDescription, privacy: .public)")
         }
+        // Ein anderes Format hat einen anderen Zoombereich (und setzt den Zoom zurück).
+        updateZoomRange()
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -199,6 +265,59 @@ final class CallVideo: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSa
         }
         encoderFresh = false
     }
+
+    // ---------------------------------------------------------------- Bildschirm teilen
+
+    /// Ein Bild des geteilten Bildschirms (ReplayKit in der App bzw. die Broadcast-Erweiterung, Calls/ScreenShare.swift), mit
+    /// [rotation] im Uhrzeigersinn bis aufrecht. Profil und Takt wie beim Kamerabild aus CallMedia (beim Teilen
+    /// VideoProfile.screen); die Größe folgt dem Seitenverhältnis des Bildschirms (VideoProfile.screenSize). Aus jedem Thread.
+    func screenFrame(_ image: CVPixelBuffer, rotation: Int, time: CMTime) {
+        // Höchstens ein Bild wartet: Die Aufnahme liefert schneller, als gesendet wird, und hält sonst ihre Puffer fest.
+        let busy = lock.withLockUnchecked { () -> Bool in
+            if screenPending { return true }
+            screenPending = true
+            return false
+        }
+        if busy { return }
+        let frame = PixelBox(image)
+        queue.async { [self] in
+            defer { lock.withLockUnchecked { screenPending = false } }
+            let image = frame.buffer
+            guard let media = lock.withLockUnchecked({ self.media }) else { return }
+            let tick = media.videoTick()
+            guard let profile = tick.profile else {
+                screenEncoder = nil
+                return
+            }
+            if lastScreenAt.isValid, CMTimeGetSeconds(CMTimeSubtract(time, lastScreenAt)) < 0.9 / Double(profile.fps), !tick.forceKeyframe,
+               CMTimeCompare(time, lastScreenAt) >= 0 { return }
+            lastScreenAt = time
+            let size = VideoProfile.screenSize(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image), longSide: profile.width)
+            if let e = screenEncoder, e.width != size.width || e.height != size.height || e.fps != profile.fps { screenEncoder = nil }
+            if screenEncoder == nil {
+                screenEncoder = H264Encoder(width: size.width, height: size.height, fps: profile.fps, bitrate: tick.bitrate ?? profile.bitrate)
+                screenFresh = true
+                if screenEncoder == nil { log.error("H.264-Encoder für den Bildschirm startet nicht") }
+            }
+            guard let encoder = screenEncoder else { return }
+            if let b = tick.bitrate { encoder.setBitrate(b) }
+            encoder.encode(image, time: time, forceKeyframe: tick.forceKeyframe || screenFresh) { [weak encoder] data, keyframe, config in
+                if let lowered = media.sendVideo(data: data, config: config, keyframe: keyframe, rotation: rotation, width: size.width,
+                                                 height: size.height, screen: true) {
+                    encoder?.setBitrate(lowered)
+                }
+            }
+            screenFresh = false
+        }
+    }
+
+    /// Teilen vorbei: Encoder weg (das nächste Teilen beginnt mit einem Schlüsselbild).
+    func screenEnded() {
+        queue.async { [self] in
+            screenEncoder = nil
+            lastScreenAt = .invalid
+        }
+    }
 }
 
 /// Bild der Gegenseite: Bilder aus dem Netz (beliebiger Thread) in den AVSampleBufferDisplayLayer; Größe und Drehung für die
@@ -214,8 +333,9 @@ final class RemoteVideo: @unchecked Sendable {
     /// Dekoder und Anzeige des Layers – nimmt Bilder aus jedem Thread an.
     private let renderer: AVSampleBufferVideoRenderer
     var onFailure: (@Sendable () -> Void)?
-    /// Größe (wie gesendet) und Drehung des letzten Bildes; ändert sie sich, legt die Ansicht neu aus.
-    var onGeometry: (@Sendable (CGSize, Int) -> Void)?
+    /// Größe (wie gesendet), Drehung und geteilter Bildschirm (FLAG_SCREEN) des letzten Bildes; ändert sich etwas, legt die
+    /// Ansicht neu aus.
+    var onGeometry: (@Sendable (CGSize, Int, Bool) -> Void)?
     private let lock = OSAllocatedUnfairLock()
     private var format: CMVideoFormatDescription?
     private var geometry: (CGSize, Int, Bool)?
@@ -254,7 +374,7 @@ final class RemoteVideo: @unchecked Sendable {
             // Geteilter Bildschirm (FLAG_SCREEN): ganz zeigen statt beschnitten.
             let screen = frame.screen
             DispatchQueue.main.async { [self] in layer.videoGravity = screen ? .resizeAspect : .resizeAspectFill }
-            onGeometry?(size, frame.rotation)
+            onGeometry?(size, frame.rotation, screen)
         }
     }
 
@@ -266,4 +386,10 @@ final class RemoteVideo: @unchecked Sendable {
         }
         renderer.flush(removingDisplayedImage: true, completionHandler: nil)
     }
+}
+
+/// Pixelpuffer über eine Warteschlange reichen (CVPixelBuffer ist nicht Sendable; gelesen wird er nur dort).
+private struct PixelBox: @unchecked Sendable {
+    let buffer: CVPixelBuffer
+    init(_ buffer: CVPixelBuffer) { self.buffer = buffer }
 }
