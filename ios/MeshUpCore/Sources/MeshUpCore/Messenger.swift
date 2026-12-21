@@ -909,17 +909,19 @@ public actor Messenger: MeshEngineDelegate {
         // Auf einem anderen eigenen Gerät schon gelesen bzw. gelöscht (Devices/Messenger+OwnSyncSend.swift).
         let ahead = ownArrival(m.id)
         if ahead.drop { return }
+        // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
+        let (thread, replyTo) = incomingThread(m, chat: sender, id: m.id)
         // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
-        let read = (openChat == sender && foreground && (m.thread == nil || m.thread == m.id)) || heardLive || ahead.read
+        let read = (openChat == sender && foreground && thread == nil) || heardLive || ahead.read
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
-            read: read, replyTo: m.replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
+            read: read, replyTo: replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
         ))
         guard inserted else { return }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }
         let poll = m.poll.flatMap { p in (m.text ?? "").isEmpty || p.options.count < 2 ? nil : PollInfo(options: Array(p.options.prefix(12)), multiple: p.multiple, endsAt: p.endsAt) }
-        if poll != nil || link != nil || m.thread != nil || m.forwarded {
-            store.setExtras(chat: sender, id: m.id, poll: poll, link: link, thread: m.thread, forwarded: m.forwarded)
+        if poll != nil || link != nil || thread != nil || m.forwarded {
+            store.setExtras(chat: sender, id: m.id, poll: poll, link: link, thread: thread, forwarded: m.forwarded)
         }
         // Antwort auf einen eigenen Status bzw. geteilter Status (Messenger+Status).
         noteStoryRef(sender, m)

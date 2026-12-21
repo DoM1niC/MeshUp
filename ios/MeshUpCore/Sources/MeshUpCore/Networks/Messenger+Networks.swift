@@ -658,7 +658,13 @@ extension Messenger {
         guard !text.isEmpty || m.image != nil || incoming.media != nil else { return }
         let at = min(max(e.at, 1), now)
         let read = outgoing || backfill || (openChat == chat.id && foreground)
-        let reply = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
+        // Thread geprüft und nie verschachtelt, Rückfall-Antwort auf die Wurzel (Chats/ThreadRules.swift).
+        let thread = ThreadRules.incoming(m.thread, messageId: e.eventId, story: m.storyId != nil).map { t in
+            let local = store.netMessageId(chat: chat.id, eventOrTxn: t) ?? t
+            return ThreadRules.normalize(local, known: store.message(local, chat: chat.id))
+        }
+        let quoted = m.replyTo.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
+        let reply = ThreadRules.fallback(m.replyFallback, replyTo: quoted, thread: thread) ? thread : quoted
         var message = ChatMessage(id: e.eventId, chat: chat.id, outgoing: outgoing, kind: .text, text: String(text.prefix(Messenger.maxText)), sentAt: e.at,
                                   receivedAt: incoming.receivedAt ?? at, status: outgoing ? .sent : .delivered, read: read, replyTo: reply,
                                   expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false)
@@ -668,7 +674,6 @@ extension Messenger {
         if let invite { store.setNetInvite(chat: chat.id, id: e.eventId, invite) }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }
         let poll = m.poll.flatMap { p in (m.text ?? "").isEmpty || p.options.count < 2 ? nil : PollInfo(options: Array(p.options.prefix(12)), multiple: p.multiple, endsAt: p.endsAt) }
-        let thread = m.thread.flatMap { store.netMessageId(chat: chat.id, eventOrTxn: $0) ?? $0 }
         if poll != nil || link != nil || thread != nil || m.forwarded {
             store.setExtras(chat: chat.id, id: e.eventId, poll: poll, link: link, thread: thread, forwarded: m.forwarded)
         }
@@ -874,13 +879,17 @@ extension Messenger {
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo.map { store.netEventId(chat: chat, id: $0) ?? $0 },
                                      expiresInMs: ttl)
         build(&payload)
+        // Im Thread gesendet (Chats/ThreadRules.swift): Wurzel als Ereignis-ID.
+        let root = mediaThread(chat)
+        let reply = applyMediaThread(root, replyTo: replyTo, chat: chat, id: id, payload: &payload)
         guard Messenger.fitsEnvelope(.message(payload)) else { throw MediaError("Zu groß für eine Nachricht") }
         let stored = Store.now()
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: max(stored, now), status: .pending,
-                                 read: true, replyTo: replyTo, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
+                                 read: true, replyTo: reply, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
         if let image { store.setImage(chat: chat, id: id, data: image.data, width: image.width, height: image.height) }
         for a in attachments { store.setAttachment(chat: chat, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: chat, id: id, media)
+        if let root { store.setThread(chat: chat, id: id, root) }
         store.setNetRef(NetMessageRef(chat: chat, id: id, eventId: nil, txn: id))
         emit(.changed(chat: chat))
         try await sendNetPayload(b, c, txn: id, .message(payload), messageId: id)
