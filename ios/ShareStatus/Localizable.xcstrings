@@ -309,6 +309,22 @@
         }
       }
     },
+    "Hat mit %@ auf „%@“ reagiert" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hat mit %1$@ auf „%2$@“ reagiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reacted %1$@ to “%2$@”"
+          }
+        }
+      }
+    },
     "Ich lade dich in meine MeshUp-Community „%@“ ein. Zum Beitreten den Link öffnen:\n%@" : {
       "localizations" : {
         "de" : {

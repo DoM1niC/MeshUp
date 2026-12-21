@@ -2721,6 +2721,16 @@
         }
       }
     },
+    "Akkord" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chord"
+          }
+        }
+      }
+    },
     "Aktionen für %@" : {
       "localizations" : {
         "en" : {
@@ -4271,6 +4281,16 @@
         }
       }
     },
+    "Automatisch sperren" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock automatically"
+          }
+        }
+      }
+    },
     "Automatisches Backup" : {
       "localizations" : {
         "en" : {
@@ -4557,6 +4577,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Start"
+          }
+        }
+      }
+    },
+    "Beginne neue Chats mit selbstlöschenden Nachrichten, die nach Ablauf deiner festgelegten Zeitdauer wieder verschwinden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start new chats with disappearing messages that vanish once the duration you set has passed."
           }
         }
       }
@@ -4903,12 +4933,42 @@
         }
       }
     },
+    "Benachrichtigungen bei Reaktionen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reaction notifications"
+          }
+        }
+      }
+    },
+    "Benachrichtigungen bei Reaktionen auf von dir gesendete Nachrichten anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show notifications for reactions to messages you send"
+          }
+        }
+      }
+    },
     "Benachrichtigungen sind blockiert" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications are blocked"
+          }
+        }
+      }
+    },
+    "Benachrichtigungston" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification tone"
           }
         }
       }
@@ -5059,6 +5119,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Change picture"
+          }
+        }
+      }
+    },
+    "Bildschirm teilen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share screen"
+          }
+        }
+      }
+    },
+    "Bildschirm teilen ist nicht möglich" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen sharing isn't possible"
           }
         }
       }
@@ -8235,6 +8315,16 @@
         }
       }
     },
+    "Du teilst deinen Bildschirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're sharing your screen"
+          }
+        }
+      }
+    },
     "Du teilst deinen Live-Standort in keinem Chat." : {
       "localizations" : {
         "en" : {
@@ -8781,6 +8871,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open settings"
+          }
+        }
+      }
+    },
+    "Einzelchats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Individual chats"
           }
         }
       }
@@ -10033,6 +10133,16 @@
         }
       }
     },
+    "Ganzer Bildschirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entire screen"
+          }
+        }
+      }
+    },
     "Ganztägig" : {
       "localizations" : {
         "en" : {
@@ -10433,6 +10543,16 @@
         }
       }
     },
+    "Geräte im selben Netz finden (mDNS) und feste Adressen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find devices on the same network (mDNS) and fixed addresses"
+          }
+        }
+      }
+    },
     "Geräte in der Nähe" : {
       "localizations" : {
         "en" : {
@@ -10693,6 +10813,16 @@
         }
       }
     },
+    "Gilt für neue Chats, die du beginnst. Bestehende Chats änderst du im Chat-Menü." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to new chats you start. You can change existing chats in the chat menu."
+          }
+        }
+      }
+    },
     "Gilt für neue Status-Updates. Bildschirmfotos lassen sich nicht verhindern." : {
       "localizations" : {
         "en" : {
@@ -10713,12 +10843,42 @@
         }
       }
     },
+    "Glocke" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bell"
+          }
+        }
+      }
+    },
+    "Glocken" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bells"
+          }
+        }
+      }
+    },
     "Graphit" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Graphite"
+          }
+        }
+      }
+    },
+    "Groß anzeigen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show large"
           }
         }
       }
@@ -11073,6 +11233,16 @@
         }
       }
     },
+    "Gruppenchats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group chats"
+          }
+        }
+      }
+    },
     "Gruppeneinstellungen" : {
       "localizations" : {
         "en" : {
@@ -11349,6 +11519,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shared a status"
+          }
+        }
+      }
+    },
+    "Hat mit %@ auf „%@“ reagiert" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hat mit %1$@ auf „%2$@“ reagiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reacted %1$@ to “%2$@”"
           }
         }
       }
@@ -12499,6 +12685,16 @@
         }
       }
     },
+    "Kein Ton" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        }
+      }
+    },
     "Kein Video" : {
       "localizations" : {
         "en" : {
@@ -12945,12 +13141,42 @@
         }
       }
     },
+    "Klassisch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Classic"
+          }
+        }
+      }
+    },
     "Klingelt …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ringing…"
+          }
+        }
+      }
+    },
+    "Klingelton" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringtone"
+          }
+        }
+      }
+    },
+    "Klingelton: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ringtone: %1$@"
           }
         }
       }
@@ -13973,6 +14199,16 @@
         }
       }
     },
+    "Marimba" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marimba"
+          }
+        }
+      }
+    },
     "Markieren" : {
       "localizations" : {
         "en" : {
@@ -14889,6 +15125,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wants to follow you"
+          }
+        }
+      }
+    },
+    "Nach 1 Minute" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After 1 minute"
+          }
+        }
+      }
+    },
+    "Nach 30 Minuten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After 30 minutes"
           }
         }
       }
@@ -16295,6 +16551,16 @@
         }
       }
     },
+    "Nur MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp only"
+          }
+        }
+      }
+    },
     "Nur Vorschau – gilt nicht als gelesen" : {
       "localizations" : {
         "en" : {
@@ -16937,6 +17203,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t schedule: %1$@"
+          }
+        }
+      }
+    },
+    "Pling" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ping"
           }
         }
       }
@@ -17807,6 +18083,16 @@
         }
       }
     },
+    "Sofort" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immediately"
+          }
+        }
+      }
+    },
     "Sonstige" : {
       "localizations" : {
         "en" : {
@@ -18017,6 +18303,16 @@
         }
       }
     },
+    "Standard (iOS)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default (iOS)"
+          }
+        }
+      }
+    },
     "Standard für alle Chats; einzelne Chats bekommen im ⋮-Menü unter „Hintergrund“ einen eigenen." : {
       "localizations" : {
         "en" : {
@@ -18043,6 +18339,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Default wallpaper"
+          }
+        }
+      }
+    },
+    "Standard-Nachrichtendauer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default message timer"
           }
         }
       }
@@ -18939,6 +19245,16 @@
         }
       }
     },
+    "Ton: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tone: %1$@"
+          }
+        }
+      }
+    },
     "Tor auf dem iPhone (etwa mit Orbot) läuft als VPN für alle Apps – dafür braucht es hier keinen Proxy." : {
       "localizations" : {
         "en" : {
@@ -18987,6 +19303,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Join my MeshUp group “%1$@” — you can also join anonymously:\n%2$@"
+          }
+        }
+      }
+    },
+    "Tropfen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop"
           }
         }
       }
@@ -20613,6 +20939,16 @@
         }
       }
     },
+    "Weitere Nachrichten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More messages"
+          }
+        }
+      }
+    },
     "Weitere Reaktionen" : {
       "localizations" : {
         "en" : {
@@ -21305,6 +21641,16 @@
         }
       }
     },
+    "Zoom %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom %1$@"
+          }
+        }
+      }
+    },
     "Zu Favoriten" : {
       "localizations" : {
         "en" : {
@@ -21715,6 +22061,16 @@
         }
       }
     },
+    "Zweiklang" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two-tone"
+          }
+        }
+      }
+    },
     "Zweitgerät" : {
       "localizations" : {
         "en" : {
@@ -22024,6 +22380,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iOS doesn't allow notifications for MeshUp – new messages and calls won't alert you. Tap to allow."
+          }
+        }
+      }
+    },
+    "iOS spielt für Benachrichtigungen und Anrufe nur Töne, die MeshUp mitbringt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For notifications and calls, iOS only plays sounds that come with MeshUp."
           }
         }
       }
