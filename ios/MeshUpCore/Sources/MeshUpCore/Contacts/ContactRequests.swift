@@ -107,6 +107,7 @@ extension Messenger {
     /// der Kontakt bekommt den Namen aus der Gruppe, damit der Chat nicht nur die Kurzform des Schlüssels zeigt.
     public func startChat(withMember key: String, in groupId: String) {
         guard key.isMeshKey, key != myKey else { return }
+        let fresh = isNewChat(key)
         let name = store.groupMembers(groupId).first { $0.key == key && !$0.anonymous }?.name ?? ""
         var c = ensureContact(key, name: name)
         if c.name.isEmpty && !name.isEmpty {
@@ -114,6 +115,8 @@ extension Messenger {
             store.upsert(c)
         }
         emit(.changed(chat: key))
+        // Neuer Chat: Standard-Nachrichtendauer (Privacy/Messenger+DefaultTimer.swift).
+        if fresh { Task { await self.applyDefaultTimer(key) } }
     }
 
     /// Systemnachricht einer eingehenden Kontaktanfrage von [sender] mit seiner Herkunft (Gruppe bzw. Verzeichnis).

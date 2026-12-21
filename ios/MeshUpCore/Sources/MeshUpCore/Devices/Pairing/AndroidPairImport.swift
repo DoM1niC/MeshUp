@@ -27,6 +27,7 @@ final class AndroidPairSource: @unchecked Sendable {
         var onlineVisibility: Int?
         var groupsAddPolicy: Int?
         var silenceUnknownCallers: Bool?
+        var defaultDisappearingMs: Int64?
         var mapPreviews: Bool?
         var storyPrivacy: Int?
         var storyExcept: [String]?
@@ -209,6 +210,7 @@ extension Messenger {
             (AccountSync.onlineVisibility, a.onlineVisibility.map(String.init)),
             (AccountSync.groupsAdd, a.groupsAddPolicy.map(String.init)),
             (AccountSync.silenceUnknown, flag(a.silenceUnknownCallers)),
+            (AccountSync.defaultTimer, a.defaultDisappearingMs.map { String($0) }),
             (AccountSync.mapPreviews, flag(a.mapPreviews)),
             (AccountSync.storyPrivacy, a.storyPrivacy.map(String.init)),
             (AccountSync.storyExcept, a.storyExcept.map { $0.sorted().joined(separator: ",") }),

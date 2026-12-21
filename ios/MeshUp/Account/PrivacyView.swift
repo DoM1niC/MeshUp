@@ -39,6 +39,7 @@ struct PrivacyView: View {
             } footer: {
                 Text("Andere sehen „schreibt …“, während du tippst.")
             }
+            DefaultTimerSection()
             Section {
                 Picker("Gruppen", selection: Binding(get: { account.privacy.groupsAdd }, set: { v in Task { await account.setPrivacy { $0.groupsAdd = v } } })) {
                     Text("Alle").tag(ProfileVisibility.everyone)

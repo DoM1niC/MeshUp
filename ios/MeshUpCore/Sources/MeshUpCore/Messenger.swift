@@ -284,6 +284,8 @@ public actor Messenger: MeshEngineDelegate {
     @discardableResult
     public func addContact(_ card: ContactCard, verified: Bool = false) async throws -> String {
         guard card.key.isMeshKey, card.key != myKey else { throw ProtocolError("Ungültiger Schlüssel") }
+        // Neuer Chat: mit der Standard-Nachrichtendauer beginnen (Privacy/Messenger+DefaultTimer.swift).
+        let fresh = isNewChat(card.key)
         var c = store.contact(card.key) ?? Contact(key: card.key, name: String(card.name.prefix(Messenger.maxName)), saved: true, createdAt: Store.now())
         let wasSaved = c.saved && store.contact(card.key) != nil
         c.saved = true
@@ -294,6 +296,7 @@ public actor Messenger: MeshEngineDelegate {
         store.upsert(c)
         syncContact(c.key, saved: true, blocked: false, verified: verified ? true : nil) // Devices/Messenger+OwnSyncSend.swift
         if !wasSaved { try await introduce(c.key) }
+        if fresh { await applyDefaultTimer(c.key) }
         await contactsChanged()
         emit(.changed(chat: c.key))
         return c.key

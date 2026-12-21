@@ -2,8 +2,7 @@ import Foundation
 
 /// Eigenes Profil und Konto-Einstellungen der App (data.AccountSettings) aus diesem iPhone: für account/settings.json der
 /// Kopplungsdatei ([json]) und den DataStore beim Umzug. Die Werte haben die Bedeutung der App (über die Namen des Abgleichs,
-/// [AccountSync]); was iOS nicht kennt (Standard-Nachrichtendauer, Linkvorschauen, Filter-Chips), fehlt – die App nimmt ihre
-/// Vorgabe.
+/// [AccountSync]); was iOS nicht kennt (Linkvorschauen, Filter-Chips), fehlt – die App nimmt ihre Vorgabe.
 struct RoomAccount: Sendable, Equatable {
     var name = ""
     var about = ""
@@ -21,6 +20,8 @@ struct RoomAccount: Sendable, Equatable {
     var onlineVisibility = 0
     var groupsAddPolicy = 0
     var silenceUnknownCallers = false
+    /// Standard-Nachrichtendauer neuer Chats (ms, 0 = aus).
+    var defaultDisappearingMs: Int64 = 0
     var mapPreviews = true
     var storyPrivacy = 0
     var storyExcept: [String] = []
@@ -49,6 +50,7 @@ struct RoomAccount: Sendable, Equatable {
         add("onlineVisibility", .int(onlineVisibility), unless: onlineVisibility == 0)
         add("groupsAddPolicy", .int(groupsAddPolicy), unless: groupsAddPolicy == 0)
         add("silenceUnknownCallers", .bool(silenceUnknownCallers), unless: !silenceUnknownCallers)
+        add("defaultDisappearingMs", .int(Int(defaultDisappearingMs)), unless: defaultDisappearingMs == 0)
         add("mapPreviews", .bool(mapPreviews), unless: mapPreviews)
         add("storyPrivacy", .int(storyPrivacy), unless: storyPrivacy == 0)
         add("storyExcept", .strings(storyExcept), unless: storyExcept.isEmpty)
@@ -79,6 +81,7 @@ extension RoomAccount {
         static let online = "privacy_online"
         static let groups = "privacy_groups"
         static let silenceUnknown = "privacy_silence_unknown"
+        static let defaultTimer = "privacy_default_timer"
         static let mapPreviews = "privacy_map_previews"
         static let storyPrivacy = "story_privacy"
         static let storyExcept = "story_except"
@@ -103,6 +106,8 @@ extension RoomAccount {
               (Key.silenceUnknown, .bool(silenceUnknownCallers)), (Key.mapPreviews, .bool(mapPreviews)), (Key.storyPrivacy, .int(Int32(storyPrivacy))),
               (Key.storyExcept, .strings(storyExcept)), (Key.storyOnly, .strings(storyOnly)), (Key.storyAllowSave, .bool(storyAllowSave)),
               (Key.storyMuted, .strings(storyMuted))]
+        // Standard-Nachrichtendauer nur, wenn gesetzt (fehlt = aus, wie die Vorgabe der App).
+        if defaultDisappearingMs > 0 { p.append((Key.defaultTimer, .long(defaultDisappearingMs))) }
         return p
     }
 }
@@ -133,6 +138,7 @@ extension Messenger {
         a.onlineVisibility = number(AccountSync.onlineVisibility)
         a.groupsAddPolicy = number(AccountSync.groupsAdd)
         a.silenceUnknownCallers = flag(AccountSync.silenceUnknown)
+        a.defaultDisappearingMs = Int64(AccountSync.encode(store, AccountSync.defaultTimer) ?? "") ?? 0
         a.mapPreviews = flag(AccountSync.mapPreviews)
         a.storyPrivacy = number(AccountSync.storyPrivacy)
         a.storyExcept = keys(AccountSync.storyExcept)

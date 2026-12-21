@@ -1,0 +1,417 @@
+{
+    "defaultTimerKey": "defaultDisappearingMs",
+    "timerOptions": [
+        0,
+        86400000,
+        604800000,
+        7776000000
+    ],
+    "lockAfterOptions": [
+        0,
+        60000,
+        1800000
+    ],
+    "timerEncode": [
+        {
+            "ms": 0,
+            "value": "0"
+        },
+        {
+            "ms": 86400000,
+            "value": "86400000"
+        },
+        {
+            "ms": 604800000,
+            "value": "604800000"
+        },
+        {
+            "ms": 7776000000,
+            "value": "7776000000"
+        },
+        {
+            "ms": 3600000,
+            "value": "3600000"
+        }
+    ],
+    "timerDecode": [
+        {
+            "value": "0",
+            "ms": 0
+        },
+        {
+            "value": "86400000",
+            "ms": 86400000
+        },
+        {
+            "value": "604800000",
+            "ms": 604800000
+        },
+        {
+            "value": "7776000000",
+            "ms": 7776000000
+        },
+        {
+            "value": "7776000001",
+            "ms": null
+        },
+        {
+            "value": "-1",
+            "ms": null
+        },
+        {
+            "value": "+60000",
+            "ms": 60000
+        },
+        {
+            "value": "007",
+            "ms": 7
+        },
+        {
+            "value": "",
+            "ms": null
+        },
+        {
+            "value": "abc",
+            "ms": null
+        },
+        {
+            "value": "1.5",
+            "ms": null
+        },
+        {
+            "value": " 5",
+            "ms": null
+        }
+    ],
+    "screenProfiles": [
+        {
+            "name": "lan-0",
+            "camera": {
+                "width": 480,
+                "height": 360,
+                "fps": 20,
+                "bitrate": 400000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 960,
+                "height": 960,
+                "fps": 8,
+                "bitrate": 600000,
+                "maxPacket": 49152
+            }
+        },
+        {
+            "name": "relay-0",
+            "camera": {
+                "width": 320,
+                "height": 240,
+                "fps": 15,
+                "bitrate": 200000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 720,
+                "height": 720,
+                "fps": 6,
+                "bitrate": 300000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "net-0",
+            "camera": {
+                "width": 640,
+                "height": 480,
+                "fps": 20,
+                "bitrate": 600000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 960,
+                "height": 960,
+                "fps": 8,
+                "bitrate": 600000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "group-lan-0",
+            "camera": {
+                "width": 320,
+                "height": 240,
+                "fps": 15,
+                "bitrate": 250000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 720,
+                "height": 720,
+                "fps": 6,
+                "bitrate": 300000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "group-relay-0",
+            "camera": {
+                "width": 320,
+                "height": 240,
+                "fps": 12,
+                "bitrate": 150000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 720,
+                "height": 720,
+                "fps": 6,
+                "bitrate": 300000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "lan-1",
+            "camera": {
+                "width": 960,
+                "height": 720,
+                "fps": 24,
+                "bitrate": 1500000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 49152
+            }
+        },
+        {
+            "name": "relay-1",
+            "camera": {
+                "width": 640,
+                "height": 480,
+                "fps": 24,
+                "bitrate": 600000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 960,
+                "height": 960,
+                "fps": 8,
+                "bitrate": 600000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "net-1",
+            "camera": {
+                "width": 960,
+                "height": 720,
+                "fps": 24,
+                "bitrate": 1200000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "group-lan-1",
+            "camera": {
+                "width": 480,
+                "height": 360,
+                "fps": 20,
+                "bitrate": 450000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 960,
+                "height": 960,
+                "fps": 8,
+                "bitrate": 600000,
+                "maxPacket": 49152
+            }
+        },
+        {
+            "name": "group-relay-1",
+            "camera": {
+                "width": 320,
+                "height": 240,
+                "fps": 15,
+                "bitrate": 200000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 720,
+                "height": 720,
+                "fps": 6,
+                "bitrate": 300000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "lan-2",
+            "camera": {
+                "width": 1280,
+                "height": 960,
+                "fps": 30,
+                "bitrate": 2500000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 49152
+            }
+        },
+        {
+            "name": "relay-2",
+            "camera": {
+                "width": 960,
+                "height": 720,
+                "fps": 24,
+                "bitrate": 1200000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "net-2",
+            "camera": {
+                "width": 1280,
+                "height": 960,
+                "fps": 30,
+                "bitrate": 2000000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 16384
+            }
+        },
+        {
+            "name": "group-lan-2",
+            "camera": {
+                "width": 640,
+                "height": 480,
+                "fps": 24,
+                "bitrate": 800000,
+                "maxPacket": 49152
+            },
+            "screen": {
+                "width": 1280,
+                "height": 1280,
+                "fps": 12,
+                "bitrate": 1200000,
+                "maxPacket": 49152
+            }
+        },
+        {
+            "name": "group-relay-2",
+            "camera": {
+                "width": 480,
+                "height": 360,
+                "fps": 20,
+                "bitrate": 400000,
+                "maxPacket": 16384
+            },
+            "screen": {
+                "width": 960,
+                "height": 960,
+                "fps": 8,
+                "bitrate": 600000,
+                "maxPacket": 16384
+            }
+        }
+    ],
+    "screenSizes": [
+        {
+            "width": 1179,
+            "height": 2556,
+            "longSide": 720,
+            "size": {
+                "width": 320,
+                "height": 720
+            }
+        },
+        {
+            "width": 2556,
+            "height": 1179,
+            "longSide": 1280,
+            "size": {
+                "width": 1280,
+                "height": 576
+            }
+        },
+        {
+            "width": 1080,
+            "height": 1920,
+            "longSide": 960,
+            "size": {
+                "width": 528,
+                "height": 960
+            }
+        },
+        {
+            "width": 1170,
+            "height": 2532,
+            "longSide": 1280,
+            "size": {
+                "width": 576,
+                "height": 1280
+            }
+        },
+        {
+            "width": 2048,
+            "height": 2732,
+            "longSide": 960,
+            "size": {
+                "width": 704,
+                "height": 960
+            }
+        },
+        {
+            "width": 640,
+            "height": 480,
+            "longSide": 1280,
+            "size": {
+                "width": 640,
+                "height": 480
+            }
+        },
+        {
+            "width": 10,
+            "height": 10,
+            "longSide": 720,
+            "size": {
+                "width": 16,
+                "height": 16
+            }
+        },
+        {
+            "width": 1,
+            "height": 3000,
+            "longSide": 720,
+            "size": {
+                "width": 16,
+                "height": 720
+            }
+        }
+    ]
+}
