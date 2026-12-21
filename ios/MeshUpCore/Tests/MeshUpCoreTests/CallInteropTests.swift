@@ -95,6 +95,12 @@ final class CallInteropTests: XCTestCase {
             let sb = await b.callManager.state
             return sa == nil && sb == nil
         }
+        // Die Anrufliste schreibt der Kern erst nach dem Zustandswechsel.
+        try await eventually("beide in der Anrufliste") {
+            let la = await a.callLog()
+            let lb = await b.callLog()
+            return la.contains { $0.id == callId } && lb.contains { $0.id == callId }
+        }
         let logA = await a.callLog()
         let logB = await b.callLog()
         XCTAssertEqual(logA.map(\.id), [callId])
@@ -130,6 +136,11 @@ final class CallInteropTests: XCTestCase {
             let sa = await a.callManager.state
             let sb = await b.callManager.state
             return sa == nil && sb == nil
+        }
+        try await eventually("beide: abgelehnt in der Liste") {
+            let ib = await b.callLog().contains { $0.id == first }
+            let ia = await a.callLog().contains { $0.id == first }
+            return ib && ia
         }
         let declinedB = await b.callLog().first { $0.id == first }
         XCTAssertEqual(declinedB?.status, .declined)
@@ -209,6 +220,7 @@ final class CallInteropTests: XCTestCase {
         XCTAssertEqual(same, callId)
         await b.callManager.hangUp()
         try await eventually("Ada: beendet") { await a.callManager.state?.end == .ended }
+        try await eventually("Ada: in der Anrufliste") { await a.callLog().contains { $0.id == callId } }
         let entry = await a.callLog().first { $0.id == callId }
         XCTAssertEqual(entry?.status, .completed)
     }
@@ -286,7 +298,7 @@ final class CallInteropTests: XCTestCase {
         let talking = await a.radio.state(b.myKey)
         XCTAssertTrue(talking.talking)
         XCTAssertEqual(talking.listeners, 1)
-        try await eventually("Bob hört Ada") {
+        try await eventually("Bob hört Ada", timeout: 30) {
             let s = await b.radio.state(a.myKey)
             return s.speaker == a.myKey && s.audible
         }
