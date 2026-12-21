@@ -28,6 +28,9 @@ targets:
     platform: iOS
     sources:
       - path: MeshUp
+      # Emoji-Katalog der App (Namen und Stichwörter auf Deutsch) für Emojis im Status-Editor
+      - path: ../app/src/main/assets/emoji_de.tsv
+        buildPhase: resources
     dependencies:
       - package: MeshUpCore
       # Holt nach einem Weckruf selbst ab und zeigt Absender und Text (NotificationService/)

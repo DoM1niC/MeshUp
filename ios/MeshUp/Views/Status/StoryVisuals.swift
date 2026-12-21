@@ -19,11 +19,15 @@ struct TextStoryView: View {
     let font: Int
     var textScale: Float = 1
     var compact = false
+    /// Im Betrachter: formatiert, mit Links und Erwähnungen (Status/StoryMentionText.swift) in der Schrift des Status.
+    var rich: ((Font) -> AttributedString)?
 
     var body: some View {
         ZStack {
             Color(storyARGB: background)
-            Text(text)
+            Group {
+                if let rich { Text(rich(TextStoryView.font(font, size: size))) } else { Text(text) }
+            }
                 .font(TextStoryView.font(font, size: size))
                 .lineSpacing(size * 0.2)
                 .foregroundStyle(.white)
