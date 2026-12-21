@@ -209,6 +209,27 @@ final class ChatDeleteTests: XCTestCase {
         XCTAssertTrue(sent.contains { $0.e.chat == Messenger.wireBroadcastId(bc) && $0.e.deleted })
     }
 
+    /// Broadcast-Liste wie ein Chat: markieren, geplant senden, exportieren (Name der Liste), leeren.
+    func testBroadcastListChatFeatures() async throws {
+        let bc = try await main.core.createBroadcastList(name: "Rund", recipients: [anna.key])
+        let id = try await main.core.send(OutgoingMessage(text: "an alle"), to: bc)
+        await main.core.setStarred([id], in: bc, true)
+        XCTAssertEqual(main.core.store.starredIds(chat: bc), [id])
+        await main.core.schedule("später an alle", to: bc, at: Store.now() - 1)
+        await main.core.sendDueScheduled()
+        let texts = await main.core.messages(chat: bc).filter { $0.kind != .system }.map(\.text)
+        XCTAssertEqual(texts, ["an alle", "später an alle"])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let result = try await main.core.exportChat(bc, withMedia: false, to: dir)
+        XCTAssertTrue(result.url.lastPathComponent.hasPrefix("MeshUp-Chat mit Rund"), result.url.lastPathComponent)
+        await main.core.clearChat(bc)
+        let cleared = await main.core.messages(chat: bc)
+        XCTAssertTrue(cleared.isEmpty)
+        XCTAssertNotNil(main.core.store.broadcastList(bc), "geleert, nicht gelöscht")
+        XCTAssertTrue(main.core.store.starredIds(chat: bc).isEmpty)
+    }
+
     func testDeletedOnTabletRemovesChatOnlyWithoutNewerMessages() async throws {
         try await addTablet()
         try await incoming("eins", id: "in-1")

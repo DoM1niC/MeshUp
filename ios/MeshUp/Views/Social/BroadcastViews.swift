@@ -126,7 +126,9 @@ struct BroadcastEditView: View {
     }
 }
 
-/// Verlauf einer Broadcast-Liste: die Originale mit Sammelstatus; Senden geht als Kopie an jeden Empfänger.
+/// Verlauf einer Broadcast-Liste: die Originale mit Sammelstatus; Senden geht als Kopie an jeden Empfänger. Wie ein Chat der App:
+/// suchen, markieren, weiterleiten, Medien, Hintergrund, Senden planen, sperren, exportieren, leeren (Chats/ChatViewExtras.swift,
+/// Account/ChatLockViews.swift).
 struct BroadcastChatView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -137,32 +139,23 @@ struct BroadcastChatView: View {
     @State private var editing: ChatMessage?
     @State private var showEdit = false
     @State private var details: ChatMessage?
+    @State private var forwarding: ChatMessage?
+    @State private var showSchedule = false
+    @State private var extras = ChatExtras()
+    @State private var chats = ChatsModel.shared
 
     private var title: String { info?.title ?? String(localized: "Broadcast-Liste") }
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(model.messages) { m in
-                            if !AlbumLayout.hidden(m, in: model.messages) {
-                                let quoted = m.replyTo.flatMap { id in model.messages.first { $0.id == id } }
-                                MessageRow(message: m, quoted: quoted, myKey: model.myKey, album: AlbumLayout.parts(of: m, in: model.messages)) { _ in }
-                                    .id(m.id)
-                                    .contextMenu { menu(for: m) }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                }
-                .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: model.messages.last?.id) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(AlbumLayout.visibleId(of: id, in: model.messages), anchor: .bottom) } }
-                }
-            }
+            ChatTimelineList(chat: list, extras: extras, showsSenders: false, menu: { menu(for: $0) },
+                             reply: { replyTo = $0; editing = nil },
+                             edit: { m in
+                                 editing = m
+                                 replyTo = nil
+                                 draft = m.text
+                             })
+            ForEach(model.openScheduled) { s in scheduledRow(s) }
             if let context = replyTo ?? editing {
                 HStack {
                     Image(systemName: editing != nil ? "pencil" : "arrowshape.turn.up.left").foregroundStyle(.tint)
@@ -181,7 +174,9 @@ struct BroadcastChatView: View {
             }
             inputBar
         }
-        .background(Color(.systemGroupedBackground))
+        .background(ChatWallpaperView(chat: list).ignoresSafeArea())
+        .chatExtras(chat: list, title: title, extras: extras)
+        .chatListJump(chat: list, extras: extras)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -199,6 +194,7 @@ struct BroadcastChatView: View {
                 .accessibilityHint("Liste bearbeiten")
                 .accessibilityIdentifier("broadcast.info")
             }
+            ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
         .sheet(isPresented: $showEdit) {
             BroadcastEditView(list: info) { id in
@@ -214,6 +210,15 @@ struct BroadcastChatView: View {
             }
         }
         .sheet(item: $details) { m in BroadcastDeliveryView(message: m) }
+        .sheet(item: $forwarding) { m in ForwardSheet(message: m) }
+        .sheet(isPresented: $showSchedule) {
+            ScheduleSheet(text: draft) { date in
+                let text = draft
+                draft = ""
+                Task { await model.schedule(text, at: date) }
+            }
+        }
+        .accountChat(list)
         .mediaErrors()
         .task {
             await model.open(chat: list)
@@ -234,6 +239,11 @@ struct BroadcastChatView: View {
         if m.kind != .system && !m.deleted {
             Button { replyTo = m; editing = nil } label: { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
             Button { UIPasteboard.general.string = m.text } label: { Label("Kopieren", systemImage: "doc.on.doc") }
+            Button { forwarding = m } label: { Label("Weiterleiten", systemImage: "arrowshape.turn.up.right") }
+            let starred = chats.starred.contains(m.id)
+            Button { Task { await chats.setStarred(m, !starred) } } label: {
+                Label(starred ? "Markierung entfernen" : "Markieren", systemImage: starred ? "star.slash" : "star")
+            }
             if m.outgoing && m.kind == .text && !m.text.isEmpty {
                 Button {
                     editing = m
@@ -273,6 +283,11 @@ struct BroadcastChatView: View {
                     Image(systemName: editing != nil ? "checkmark.circle.fill" : "arrow.up.circle.fill").font(.system(size: 34))
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .contextMenu {
+                    if editing == nil {
+                        Button { showSchedule = true } label: { Label("Senden planen", systemImage: "clock") }
+                    }
+                }
                 .accessibilityLabel("Senden")
                 .accessibilityIdentifier("broadcast.send")
             }
@@ -280,6 +295,40 @@ struct BroadcastChatView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// ⋯ im Kopf: Suchen, Medien, Markierte, Hintergrund; sperren, exportieren, leeren.
+    private var chatMenu: some View {
+        Menu {
+            Button { showEdit = true } label: { Label("Liste bearbeiten", systemImage: "person.2") }
+            Button { extras.searching = true } label: { Label("Suchen", systemImage: "magnifyingglass") }
+            Button { extras.showMedia = true } label: { Label("Medien, Links und Doks", systemImage: "photo.on.rectangle") }
+            Button { extras.showStarred = true } label: { Label("Markierte Nachrichten", systemImage: "star") }
+            Button { extras.showWallpaper = true } label: { Label("Hintergrund", systemImage: "paintbrush") }
+            Divider()
+            AccountChatMenuItems(chat: list)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Menü")
+        .accessibilityIdentifier("broadcast.menu")
+    }
+
+    private func scheduledRow(_ s: ScheduledMessage) -> some View {
+        HStack {
+            Image(systemName: "clock.badge")
+            Text(s.text).lineLimit(1)
+            Spacer()
+            Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
+                .font(.caption).foregroundStyle(.secondary)
+            Button { Task { await model.cancelScheduled(s.id) } } label: { Image(systemName: "xmark.circle.fill") }
+                .accessibilityLabel("Geplante Nachricht verwerfen")
+        }
+        .font(.footnote)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .modifier(ScheduledRowActions(scheduled: s))
     }
 
     private func send() {
