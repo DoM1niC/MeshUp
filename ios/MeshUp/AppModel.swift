@@ -345,7 +345,8 @@ final class AppModel {
 
     /// Vordergrund: Verbindungen und Postfach; Hintergrund: Wartendes ins Postfach, solange iOS die App noch lässt.
     func scenePhaseChanged(active: Bool) async {
-        if !active && appLock { locked = true }
+        // „Automatisch sperren“: sofort beim Verlassen bzw. beim Zurückkehren nach der Frist (Account/AppLockDelay.swift).
+        if AppLockTimer.shouldLock(active: active, enabled: appLock) { locked = true }
         AccountModel.shared.sceneChanged(active: active)
         if active && locked { await unlock() }
         guard let m = messenger else { return }

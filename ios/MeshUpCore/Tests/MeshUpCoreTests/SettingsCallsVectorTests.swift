@@ -2,7 +2,7 @@ import XCTest
 @testable import MeshUpCore
 
 /// Einstellungen und Anrufe wie die App (Vectors/kotlin-settingscalls.json aus IosSettingsCallsVectorsTest.kt): Standard-
-/// Nachrichtendauer im Abgleich eigener Geräte und die Auswahl der Dauern.
+/// Nachrichtendauer im Abgleich eigener Geräte, die Auswahl der Dauern und der App-Sperre.
 final class SettingsCallsVectorTests: XCTestCase {
     private var vectors: [String: Any] {
         get throws { try Repo.json("ios/MeshUpCore/Tests/MeshUpCoreTests/Vectors/kotlin-settingscalls.json") }
@@ -42,5 +42,9 @@ final class SettingsCallsVectorTests: XCTestCase {
                 XCTAssertEqual(store.setting(DefaultTimer.setting), "42", "„\(value)“")
             }
         }
+    }
+
+    func testAppLockDelaysMatchTheApp() throws {
+        XCTAssertEqual(try numbers("lockAfterOptions"), AppLockPolicy.options)
     }
 }
