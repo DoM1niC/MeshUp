@@ -31,6 +31,8 @@ struct AttachmentButton: View {
     @State private var files: PickedFiles?
     @State private var showLocation = false
     @State private var showContacts = false
+    /// Gewählte Kontakte vor dem Senden (Felder abwählen, Media/CardShareViews.swift).
+    @State private var contactCards: ContactCardsPick?
     @State private var showEvent = false
     /// Auswahl im Sendedialog (Chats/MediaSendView.swift).
     @State private var pick: AttachmentPick?
@@ -113,9 +115,11 @@ struct AttachmentButton: View {
             VideoNoteCamera { url in Task { await sendVideoNote(url) } }.ignoresSafeArea()
         }
         .sheet(isPresented: $showLocation) { LocationSheet() }
-        .sheet(isPresented: $showEvent) { EventComposer() }
+        // Termin aus dem Kalender (selbst eingeben geht dort auch).
+        .sheet(isPresented: $showEvent) { EventPickerSheet() }
+        .sheet(item: $contactCards) { p in ContactShareSheet(cards: p.cards) }
         .background(ContactPickerPresenter(isPresented: $showContacts) { contacts in
-            Task { await sendContacts(contacts) }
+            pickContacts(contacts)
         })
     }
 
@@ -178,13 +182,16 @@ struct AttachmentButton: View {
         if !drafts.isEmpty { files = PickedFiles(drafts: drafts, audio: audio, replyTo: replyTo) }
     }
 
-    private func sendContacts(_ contacts: [CNContact]) async {
+    /// Gewählte Kontakte als Karten in die Vorschau, dort lassen sich Felder abwählen (ShareContactsScreen der App).
+    private func pickContacts(_ contacts: [CNContact]) {
         guard !contacts.isEmpty else { return }
-        guard let data = try? CNContactVCardSerialization.data(with: contacts), let text = String(data: data, encoding: .utf8) else {
+        let cards = contacts.compactMap(ContactCards.card)
+        guard !cards.isEmpty else {
             MediaModel.shared.error = String(localized: "Kontakt ließ sich nicht lesen")
             return
         }
-        await model.sendContacts(vcard: VCardText.withoutPhotos(text))
+        // Kurz warten, bis die Auswahl des Systems weg ist – sonst lässt sich das Sheet nicht zeigen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { contactCards = ContactCardsPick(cards: cards) }
     }
 }
 
@@ -214,20 +221,6 @@ enum PickedMedia {
         }
         guard let photo = await Task.detached(operation: { PhotoQuality.encode(data, level: level) }).value else { return nil }
         return .photo(jpeg: photo.jpeg, width: photo.width, height: photo.height, caption: caption)
-    }
-}
-
-/// vCards ohne Kontaktfotos (die blähen die Karte über die Grenze; die App schickt auch keine).
-enum VCardText {
-    static func withoutPhotos(_ text: String) -> String {
-        var out = [Substring]()
-        var skipping = false
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if skipping && (line.hasPrefix(" ") || line.hasPrefix("\t")) { continue }
-            skipping = line.uppercased().hasPrefix("PHOTO")
-            if !skipping { out.append(line) }
-        }
-        return out.joined(separator: "\n")
     }
 }
 
@@ -410,16 +403,21 @@ struct LocationSheet: View {
 
 // ---------------------------------------------------------------- Termin anlegen
 
-/// Termin teilen: Titel, Beginn/Ende bzw. ganztägig, Ort, Notiz – geht als iCalendar (UTC) hinaus.
+/// Termin selbst eingeben (aus „Termin zum Senden“): Titel, Beginn/Ende bzw. ganztägig, Ort, Notiz – geht als iCalendar in
+/// der Zone des Geräts hinaus.
 struct EventComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// Nach dem Senden (schließt auch die Terminauswahl).
+    var sent: (() -> Void)?
     @State private var title = ""
     @State private var allDay = false
     @State private var start = EventComposer.nextHour()
     @State private var end = EventComposer.nextHour().addingTimeInterval(3600)
     @State private var place = ""
     @State private var notes = ""
+
+    init(sent: (() -> Void)? = nil) { self.sent = sent }
 
     var body: some View {
         NavigationStack {
@@ -449,6 +447,7 @@ struct EventComposer: View {
                         Task {
                             await model.sendEvent(event)
                             dismiss()
+                            sent?()
                         }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
