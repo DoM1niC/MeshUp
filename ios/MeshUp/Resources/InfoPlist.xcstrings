@@ -1,9 +1,7 @@
 {
   "sourceLanguage" : "de",
-  "version" : "1.0",
   "strings" : {
     "CFBundleDisplayName" : {
-      "shouldTranslate" : false,
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -11,7 +9,8 @@
             "value" : "MeshUp"
           }
         }
-      }
+      },
+      "shouldTranslate" : false
     },
     "NFCReaderUsageDescription" : {
       "localizations" : {
@@ -41,6 +40,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp connects directly to nearby MeshUp devices via Bluetooth – even without internet or Wi-Fi."
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp liest deinen Kalender nur auf diesem Gerät, damit du einen Termin in einem Chat senden kannst – hochgeladen wird nichts."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp reads your calendar only on this device so you can send an event in a chat – nothing is uploaded."
           }
         }
       }
@@ -173,5 +188,6 @@
         }
       }
     }
-  }
+  },
+  "version" : "1.0"
 }
