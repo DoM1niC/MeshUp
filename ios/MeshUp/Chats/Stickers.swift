@@ -126,7 +126,7 @@ struct StickerPanel: View {
                 }
             }
             .fullScreenCover(item: $creating) { c in
-                StickerCreatorView(image: c.image, chat: chat) { sent in if sent { dismiss() } }
+                StickerCreatorView(image: c.image, chat: chat, replyTo: replyTo) { sent in if sent { dismiss() } }
             }
             .alert("Neues Paket", isPresented: $newPack) {
                 TextField("Name", text: $newPackName)

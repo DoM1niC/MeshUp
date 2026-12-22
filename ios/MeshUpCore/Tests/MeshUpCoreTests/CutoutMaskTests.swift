@@ -87,4 +87,80 @@ final class CutoutMaskTests: XCTestCase {
         XCTAssertEqual((0..<12).compactMap { _ in h.pop() }, Array((8..<20).reversed()))
         XCTAssert(h.isEmpty)
     }
+
+    // ---------------------------------------------------------------- Bild und Maske zusammen (Stickers/CutoutImage.swift)
+
+    /// Undurchsichtiges Bild, unten rechts ein rotes Viertel, sonst blau.
+    private func image(_ w: Int, _ h: Int) throws -> CGImage {
+        let c = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        c.fill(CGRect(x: w / 2, y: 0, width: w - w / 2, height: h / 2))
+        return try XCTUnwrap(c.makeImage())
+    }
+
+    /// Bildpunkt von oben links gezählt: r, g, b, a.
+    private func pixel(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
+        var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try data.withUnsafeMutableBytes { p in
+            let c = try XCTUnwrap(CGContext(data: p.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        let i = (y * image.width + x) * 4
+        return data[i..<i + 4].map(Int.init)
+    }
+
+    func testMaskCutsTheImageTheRightWayUp() throws {
+        var m = CutoutMask(width: 40, height: 20)
+        for y in 10..<20 { for x in 20..<40 { m.alpha[y * 40 + x] = 255 } }
+        let cut = try XCTUnwrap(m.applied(to: image(40, 20)))
+        XCTAssertEqual(try pixel(cut, 30, 15), [255, 0, 0, 255])
+        XCTAssertEqual(try pixel(cut, 5, 5)[3], 0)
+        XCTAssertEqual(try pixel(cut, 30, 5)[3], 0)
+        // Das fertige Motiv: nur das sichtbare Viertel.
+        let motif = try XCTUnwrap(m.motif(of: image(40, 20)))
+        XCTAssertEqual([motif.width, motif.height], [20, 10])
+        XCTAssertEqual(try pixel(motif, 0, 0), [255, 0, 0, 255])
+        XCTAssertNil(CutoutMask(width: 40, height: 20).motif(of: try image(40, 20)))
+    }
+
+    /// Bild und Maske bleiben beim Drehen und Zuschneiden deckungsgleich.
+    func testCropKeepsImageAndMaskTogether() throws {
+        let picture = try image(40, 20)
+        var m = CutoutMask(width: 40, height: 20)
+        for y in 10..<20 { for x in 20..<40 { m.alpha[y * 40 + x] = 255 } }
+        for turns in 0..<4 {
+            for crop in [CGRect(x: 0, y: 0, width: 1, height: 1), CGRect(x: 0.25, y: 0.1, width: 0.5, height: 0.8)] {
+                let i = try XCTUnwrap(CutoutMask.transformed(picture, turns: turns, crop: crop))
+                let t = m.transformed(turns: turns, crop: crop)
+                XCTAssertEqual([i.width, i.height], [t.width, t.height], "\(turns) \(crop)")
+                for (x, y) in [(1, 1), (t.width - 2, 1), (1, t.height - 2), (t.width - 2, t.height - 2)] {
+                    XCTAssertEqual(try pixel(i, x, y)[0] > 128, t[x, y] > 128, "\(turns) \(crop) \(x),\(y)")
+                }
+            }
+        }
+        // Gegen den Uhrzeigersinn: unten rechts kommt nach oben rechts.
+        let left = m.transformed(turns: 1, crop: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual([left.width, left.height], [20, 40])
+        XCTAssertGreaterThan(left[18, 1], 128)
+        XCTAssertEqual(left[1, 1], 0)
+        // Unsinniger Ausschnitt: alles bleibt.
+        XCTAssertEqual(m.transformed(turns: 0, crop: CGRect(x: 2, y: 2, width: 1, height: 1)), m)
+    }
+
+    func testPicksTheSubjectUnderTheFinger() {
+        var a = CutoutMask(width: 100, height: 100), b = a
+        a.brush(25, 50, radius: 15, restore: true, soft: 0)
+        b.brush(75, 50, radius: 15, restore: true, soft: 0)
+        XCTAssertEqual(CutoutMask.pick([a, b], 25, 50), 0)
+        XCTAssertEqual(CutoutMask.pick([a, b], 75, 50), 1)
+        // Knapp daneben zählt noch, weit daneben nicht.
+        XCTAssertEqual(CutoutMask.pick([a, b], 57, 50), 1)
+        XCTAssertNil(CutoutMask.pick([a, b], 50, 5))
+        XCTAssertNil(CutoutMask.pick([], 50, 50))
+        XCTAssertEqual(CutoutMask.pick([a, b], 500, -20, reach: 200), 1)
+    }
 }
