@@ -45,7 +45,11 @@ public actor PlaybackTestPeer {
                                               height: media.height, durationMs: media.durationMs), to: phone.myKey)
         _ = try await peer.postStory(.video(media.movie, mime: "video/quicktime", width: media.width, height: media.height, durationMs: media.durationMs,
                                             thumbnail: media.thumbnail, caption: "Urlaub"))
-        for e in peer.store.mailboxCandidates(recipient: phone.myKey, now: Store.now()) {
+        // Ohne Banner: Das läge im Test über der Oberfläche.
+        phone.store.updateChatSettings(peer.myKey) { $0.mutedUntil = Int64.max / 2 }
+        // Alle Umschläge, auch den mit dem Status (der ginge nie ins Postfach).
+        guard let phoneKey = Data(hex: phone.myKey) else { return }
+        for e in peer.store.envelopeIds(tag: EnvelopeCrypto.tagFor(phoneKey).hex, now: Store.now()).compactMap(peer.store.envelope) {
             peer.store.deleteEnvelope(e.id)
             let opened = try await phone.openFromTestPeer(e.data)
             let arrival = EnvelopeArrival(envelopeId: e.id, via: .relay, fromSender: true, hops: 1, expiresAt: e.expiresAt, mailbox: false, ack: nil)

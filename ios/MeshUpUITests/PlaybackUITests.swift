@@ -101,7 +101,8 @@ final class PlaybackUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Fotos und GIFs, Sprach- und Videonachrichten, Audio"), row.label)
         let gif = app.switches["settings.gifAutoplay"]
         reveal(gif, in: app)
-        XCTAssertTrue(isOn(gif))
+        // Das Zurücksetzen leert die Einstellungen der App nicht: Ein abgebrochener Lauf kann sie aus gelassen haben.
+        if !isOn(gif) { flip(gif) }
         flip(gif)
         screenshot("medien-einstellungen")
 
@@ -134,6 +135,7 @@ final class PlaybackUITests: XCTestCase {
         expect("bleibt") { row.label.contains("Nichts – erst im WLAN oder per Tipp") }
         reveal(gif, in: app)
         XCTAssertFalse(isOn(gif))
+        flip(gif)
     }
 
     /// Video und Musik laufen, bevor sie ganz da sind; danach lässt sich das Video teilen. Dann der Videostatus.

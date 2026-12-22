@@ -25,7 +25,7 @@ enum PlaybackTexts {
         let size = ByteCountFormatter.string(fromByteCount: p.size, countStyle: .file)
         let rate = p.sources == 0 ? String(localized: "warte auf ein Gerät mit der Datei")
                                   : ByteCountFormatter.string(fromByteCount: Int64(p.bytesPerSecond), countStyle: .file) + "/s"
-        return "\(Int(p.fraction * 100)) % von \(size) · \(rate)"
+        return String(localized: "\(Int(p.fraction * 100)) % von \(size) · \(rate)")
     }
 
     static func reason(_ problem: FilePlayer.Problem) -> String {
