@@ -112,7 +112,7 @@ final class StatusShareModel {
         return StoryEditorContext(
             mentionPeople: { await m.storyMentionPeople() },
             stickers: { await m.myStickers() },
-            stickerImage: { id in await m.myStickerData(id).flatMap { UIImage(data: $0) } },
+            stickerImage: { id in await Task.detached { m.myStickerPicture(id, maxPixel: 512) }.value.map { UIImage(cgImage: $0.image) } },
             stickersUsed: { ids in Task { for id in ids { await m.noteStickerUsed(id) } } },
             netTarget: netTarget,
             privacy: { [weak self] in self?.privacy ?? .contacts },

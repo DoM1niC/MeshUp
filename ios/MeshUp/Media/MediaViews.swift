@@ -19,8 +19,8 @@ struct MediaContent: View {
             ViewOnceView(message: message, once: once)
         } else if let voice = media.voice {
             VoiceBubble(message: message, voice: voice)
-        } else if let sticker = media.sticker, !message.hasImage {
-            StickerFileView(message: message, sticker: sticker)
+        } else if media.sticker != nil, !message.hasImage {
+            StickerImage(message: message)
         } else if let file = media.file {
             if file.videoNote {
                 VideoNoteView(message: message, file: file)
@@ -895,55 +895,7 @@ struct EventEditScreen: UIViewControllerRepresentable {
 
 // ---------------------------------------------------------------- Sticker
 
-/// Sticker im Umschlag (WebP/PNG): klein, ohne Vollbild.
-struct StickerImage: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-    @State private var image: UIImage?
-    /// Antippen: Sticker groß mit Favorit und Paket (Chats/Stickers.swift).
-    @State private var detail = false
-
-    var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit() } else { Text(message.media?.sticker?.emoji ?? "🙂").font(.system(size: 64)) }
-        }
-        .frame(width: 160, height: 160)
-        .contentShape(Rectangle())
-        .onTapGesture { detail = true }
-        .sheet(isPresented: $detail) { StickerDetailSheet(message: message) }
-        .accessibilityLabel(MessageMedia.stickerLabel(message.media?.sticker))
-        .accessibilityAddTraits(.isButton)
-        .task(id: message.id) {
-            if let data = await model.imageData(message) { image = UIImage(data: data) }
-        }
-    }
-}
-
-/// Sticker als Datei (großes WebP/PNG bzw. Lottie aus Netzen): nach dem Laden das Bild, Lottie als Platzhalter mit Emoji.
-struct StickerFileView: View {
-    let message: ChatMessage
-    let sticker: StickerInfo
-    @State private var progress: FileProgress?
-    @State private var url: URL?
-
-    var body: some View {
-        Group {
-            if !sticker.lottie, let url, let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else {
-                VStack(spacing: 4) {
-                    Text(sticker.emoji ?? "🙂").font(.system(size: 64))
-                    if sticker.lottie { Text("Animierter Sticker").font(.caption2).foregroundStyle(.secondary) }
-                    DownloadButton(message: message, progress: progress)
-                }
-            }
-        }
-        .frame(width: 160, height: 160)
-        .fileProgress(message, $progress, $url)
-        .accessibilityLabel(MessageMedia.stickerLabel(sticker))
-    }
-}
-
+/// Sticker selbst: Chats/StickerPlayer.swift.
 struct StickerPackView: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
@@ -967,7 +919,9 @@ struct StickerPackView: View {
         .frame(minWidth: 220, alignment: .leading)
         .task(id: message.id) {
             guard let file = await model.stickerPack(message) else { return }
-            previews = file.stickers.prefix(4).compactMap { UIImage(data: $0.still ?? $0.data) }
+            // Standbilder, außerhalb des Haupt-Threads (Lottie ist im Paket gepackt).
+            let images = await Task.detached { file.stickers.prefix(4).compactMap { StickerStill.picture($0, maxPixel: 156) } }.value
+            previews = images.map { UIImage(cgImage: $0) }
         }
     }
 }

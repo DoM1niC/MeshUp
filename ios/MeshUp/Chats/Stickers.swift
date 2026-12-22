@@ -4,7 +4,9 @@ import SwiftUI
 
 // Eigene Sticker wie in der App (ui/chat/StickerViews.kt): Sticker-Fach mit „Erstellen“, Emoji-Filter, „Zuletzt benutzt“,
 // Favoriten und eigenen Paketen; Antippen sendet. Langer Druck: senden, Favorit, in ein Paket, aus dem Paket, verschieben,
-// aus „Zuletzt“ entfernen, löschen. Pakete anlegen, teilen, umbenennen, löschen. Kern: Chats/Messenger+Stickers.swift.
+// aus „Zuletzt“ entfernen, löschen. Pakete anlegen, teilen, umbenennen, verschieben, löschen. Das Fach zeigt Standbilder,
+// Animierte tragen einen Punkt; die Vorschau beim langen Druck spielt. Kern: Chats/Messenger+Stickers.swift, Ansicht:
+// StickerPlayer.swift.
 
 @MainActor
 @Observable
@@ -13,7 +15,6 @@ final class StickerModel {
 
     private(set) var stickers = [MySticker]()
     private(set) var packs = [MyStickerPack]()
-    private var images = [String: UIImage]()
 
     private var messenger: Messenger? { AppModel.shared.messenger }
 
@@ -33,34 +34,25 @@ final class StickerModel {
         return stickers.compactMap(\.emoji).flatMap { $0.map(String.init) }.filter { seen.insert($0).inserted }
     }
 
+    /// Standbild für den Status-Editor.
     func image(_ id: String) async -> UIImage? {
-        if let i = images[id] { return i }
-        guard let data = await messenger?.myStickerData(id), let image = UIImage(data: data) else { return nil }
-        images[id] = image
-        return image
+        await StickerCache.shared.still(.own(id), pixel: 512).map { UIImage(cgImage: $0.image) }
     }
 
-    func send(_ id: String, to chat: String) async {
+    func send(_ id: String, to chat: String, replyTo: String? = nil) async {
         // Aus dem offenen Thread: dorthin (Media/AppModel+Media.swift).
-        do { try await AppModel.shared.inOpenThread(chat) { try await messenger?.sendMySticker(id, to: chat) } } catch {
+        do { try await AppModel.shared.inOpenThread(chat) { try await messenger?.sendMySticker(id, to: chat, replyTo: replyTo) } } catch {
             MediaModel.shared.error = error.localizedDescription
         }
         await reload()
     }
-}
 
-/// Bild eines eigenen Stickers (lädt aus dem Speicher, mit Cache).
-struct MyStickerImage: View {
-    let id: String
-    var size: CGFloat = 72
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
+    /// „Zu Favoriten“ aus einer Nachricht (Langdruck-Menü).
+    func addFavorite(_ message: ChatMessage) async {
+        if await messenger?.saveSticker(from: message, favorite: true) == nil {
+            MediaModel.shared.error = String(localized: "Der Sticker ist (noch) nicht auf diesem Gerät")
         }
-        .frame(width: size, height: size)
-        .task(id: id) { image = await StickerModel.shared.image(id) }
+        await reload()
     }
 }
 
@@ -71,6 +63,8 @@ struct StickerPanel: View {
     @Environment(\.dismiss) private var dismiss
     /// Chat, in den Antippen sendet (nil = nur verwalten).
     let chat: String?
+    /// Antwort, die der nächste Sticker wird.
+    var replyTo: Binding<ChatMessage?> = .constant(nil)
     @State private var stickers = StickerModel.shared
     @State private var filter: String?
     @State private var picking = false
@@ -78,6 +72,8 @@ struct StickerPanel: View {
     @State private var creating: IdentifiedImage?
     @State private var newPack = false
     @State private var newPackName = ""
+    /// Sticker, der gleich in das neue Paket soll.
+    @State private var newPackSticker: String?
     @State private var renaming: MyStickerPack?
     @State private var renameText = ""
     @State private var deleting: MyStickerPack?
@@ -113,7 +109,7 @@ struct StickerPanel: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button { picking = true } label: { Label("Erstellen", systemImage: "scissors") }
-                        Button { newPackName = ""; newPack = true } label: { Label("Neues Paket", systemImage: "plus.square.on.square") }
+                        Button { newPackName = ""; newPackSticker = nil; newPack = true } label: { Label("Neues Paket", systemImage: "plus.square.on.square") }
                     } label: { Image(systemName: "plus") }
                     .accessibilityLabel("Sticker erstellen oder Paket anlegen")
                     .accessibilityIdentifier("stickers.add")
@@ -136,8 +132,12 @@ struct StickerPanel: View {
                 TextField("Name", text: $newPackName)
                 Button("Abbrechen", role: .cancel) {}
                 Button("Anlegen") {
-                    let name = newPackName
-                    Task { await model.messenger?.createStickerPack(name); await stickers.reload() }
+                    let name = newPackName, sticker = newPackSticker
+                    Task {
+                        let pack = await model.messenger?.createStickerPack(name)
+                        if let sticker, let pack { await model.messenger?.addStickerToPack(sticker, pack: pack) }
+                        await stickers.reload()
+                    }
                 }
             }
             .alert("Paket umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -183,6 +183,14 @@ struct StickerPanel: View {
                             Button { share(pack, chat) } label: { Label("Paket teilen", systemImage: "square.and.arrow.up") }
                         }
                         Button { renameText = pack.name; renaming = pack } label: { Label("Umbenennen", systemImage: "pencil") }
+                        if stickers.packs.first?.id != pack.id {
+                            Button { movePack(pack, up: true) } label: { Label("Nach vorn", systemImage: "arrow.up") }
+                                .accessibilityIdentifier("stickers.pack.up")
+                        }
+                        if stickers.packs.last?.id != pack.id {
+                            Button { movePack(pack, up: false) } label: { Label("Nach hinten", systemImage: "arrow.down") }
+                                .accessibilityIdentifier("stickers.pack.down")
+                        }
                         Button(role: .destructive) { deleting = pack } label: { Label("Löschen", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("Paket \(pack.name)")
@@ -194,14 +202,14 @@ struct StickerPanel: View {
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(ids, id: \.self) { id in
                     Button {
-                        guard let chat else { return }
-                        Task { await stickers.send(id, to: chat) }
-                        dismiss()
-                    } label: { MyStickerImage(id: id) }
+                        send(id)
+                    } label: { StickerView(source: .own(id), side: 72, marksAnimated: true, emoji: stickers.sticker(id)?.emoji) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(stickers.sticker(id)?.emoji.map { "Sticker \($0)" } ?? String(localized: "Sticker"))
                     .accessibilityIdentifier("stickers.item")
-                    .contextMenu { menu(id, pack: pack, recent: recent) }
+                    .contextMenu { menu(id, pack: pack, recent: recent) } preview: {
+                        StickerView(source: .own(id), side: 220, playing: true, emoji: stickers.sticker(id)?.emoji).padding()
+                    }
                 }
             }
         }
@@ -210,8 +218,8 @@ struct StickerPanel: View {
     @ViewBuilder
     private func menu(_ id: String, pack: MyStickerPack?, recent: Bool) -> some View {
         let m = model.messenger
-        if let chat {
-            Button { Task { await stickers.send(id, to: chat) }; dismiss() } label: { Label("Senden", systemImage: "paperplane") }
+        if chat != nil {
+            Button { send(id) } label: { Label("Senden", systemImage: "paperplane") }
         }
         let fav = stickers.sticker(id)?.favorite == true
         Button { Task { await m?.setStickerFavorite(id, !fav); await stickers.reload() } } label: {
@@ -221,6 +229,7 @@ struct StickerPanel: View {
             ForEach(stickers.packs.filter { $0.id != pack?.id }) { p in
                 Button(p.name) { Task { await m?.addStickerToPack(id, pack: p.id); await stickers.reload() } }
             }
+            Button { newPackName = ""; newPackSticker = id; newPack = true } label: { Label("Neues Paket", systemImage: "plus") }
         } label: { Label("In ein Paket", systemImage: "plus.square.on.square") }
         if let pack {
             Button { Task { await m?.moveStickerInPack(id, pack: pack.id, up: true); await stickers.reload() } } label: { Label("Nach vorn", systemImage: "arrow.left") }
@@ -231,6 +240,21 @@ struct StickerPanel: View {
             Button { Task { await m?.forgetRecentSticker(id); await stickers.reload() } } label: { Label("Aus „Zuletzt“ entfernen", systemImage: "clock.badge.xmark") }
         }
         Button(role: .destructive) { Task { await m?.deleteMySticker(id); await stickers.reload() } } label: { Label("Sticker löschen", systemImage: "trash") }
+    }
+
+    private func send(_ id: String) {
+        guard let chat else { return }
+        let reply = replyTo.wrappedValue?.id
+        replyTo.wrappedValue = nil
+        Task { await stickers.send(id, to: chat, replyTo: reply) }
+        dismiss()
+    }
+
+    private func movePack(_ pack: MyStickerPack, up: Bool) {
+        Task {
+            await model.messenger?.moveStickerPack(pack.id, up: up)
+            await stickers.reload()
+        }
     }
 
     private func share(_ pack: MyStickerPack, _ chat: String) {
@@ -247,36 +271,36 @@ struct StickerPanel: View {
 
 // ---------------------------------------------------------------- Sticker in der Nachricht
 
-/// Antippen eines Stickers im Chat: groß, mit Emoji, Paket und Ersteller; „Zu Favoriten“ und „Zu Sticker-Paket hinzufügen“.
+/// Antippen eines Stickers im Chat: groß (animiert), mit Emoji, Paket und Ersteller; „Zu Favoriten“ und „Zu Sticker-Paket
+/// hinzufügen“ – auch für Lottie und Sticker als Datei, sobald sie geladen sind.
 struct StickerDetailSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let message: ChatMessage
-    @State private var image: UIImage?
-    @State private var favorite = false
+    /// Medium liegt auf dem Gerät.
+    let ready: Bool
+    var placeholder: UIImage?
+    /// Der Sticker in der eigenen Sammlung (SHA-256 des Mediums); nil = Medium fehlt noch.
+    @State private var id: String?
     @State private var stickers = StickerModel.shared
     @State private var note: String?
+
+    private var favorite: Bool { id.flatMap(stickers.sticker)?.favorite == true }
 
     var body: some View {
         let info = message.media?.sticker
         NavigationStack {
             VStack(spacing: 14) {
-                Group {
-                    if let image { Image(uiImage: image).resizable().scaledToFit() } else { Text(info?.emoji ?? "🙂").font(.system(size: 120)) }
-                }
-                .frame(width: 220, height: 220)
+                StickerView(source: .message(message, ready: ready), side: 220, playing: true, placeholder: placeholder, emoji: info?.emoji)
+                    .accessibilityElement()
+                    .accessibilityLabel(MessageMedia.stickerLabel(info))
+                    .accessibilityIdentifier("sticker.large")
                 if let e = info?.emoji, !e.isEmpty { Text(e).font(.title) }
                 if let pack = info?.packName { Text(pack).font(.headline) }
                 if let publisher = info?.publisher { Text(publisher).font(.subheadline).foregroundStyle(.secondary) }
-                if info?.lottie != true {
+                Group {
                     Button {
-                        Task {
-                            if favorite, let id = await stickerId() { await model.messenger?.setStickerFavorite(id, false) } else {
-                                await model.messenger?.saveSticker(from: message, favorite: true)
-                            }
-                            favorite.toggle()
-                            await stickers.reload()
-                        }
+                        Task { await toggleFavorite() }
                     } label: {
                         Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten", systemImage: favorite ? "star.slash" : "star")
                             .frame(maxWidth: .infinity)
@@ -292,9 +316,8 @@ struct StickerDetailSheet: View {
                         Label("Zu Sticker-Paket hinzufügen", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                } else {
-                    Text("Animierte Lottie-Sticker kann diese Version nicht speichern.").font(.footnote).foregroundStyle(.secondary)
                 }
+                .disabled(id == nil)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 Spacer()
             }
@@ -304,17 +327,20 @@ struct StickerDetailSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
-        .task {
-            if let data = await model.imageData(message) { image = UIImage(data: data) }
-            else if let url = await model.fileURL(message) { image = UIImage(contentsOfFile: url.path) }
-            favorite = await model.messenger?.stickerIsFavorite(message) ?? false
+        .task(id: ready) {
+            let messenger = model.messenger, message = message
+            id = await Task.detached { await messenger?.stickerData(of: message).map { Crypto.sha256($0).hex } }.value
             await stickers.reload()
         }
     }
 
-    private func stickerId() async -> String? {
-        guard let data = await model.imageData(message) else { return nil }
-        return Crypto.sha256(data).hex
+    private func toggleFavorite() async {
+        if favorite, let id {
+            await model.messenger?.setStickerFavorite(id, false)
+        } else if await model.messenger?.saveSticker(from: message, favorite: true) == nil {
+            note = String(localized: "Der Sticker ist (noch) nicht auf diesem Gerät")
+        }
+        await stickers.reload()
     }
 
     private func add(to pack: String, name: String) async {
@@ -386,8 +412,9 @@ struct StickerPackAddButton: View {
 struct StickerPanelPresenter: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var isPresented: Bool
+    @Binding var replyTo: ChatMessage?
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented) { StickerPanel(chat: model.openChat) }
+        content.sheet(isPresented: $isPresented) { StickerPanel(chat: model.openChat, replyTo: $replyTo) }
     }
 }
