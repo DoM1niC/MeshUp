@@ -168,9 +168,10 @@ struct StoryViewerView: View {
                             .padding(.horizontal, 24)
                     }
                     if let caption = story.text, !caption.isEmpty {
-                        Text(StoryMentionText.attributed(story, people: mentionPeople.people, myKey: AppModel.shared.myKey, font: .body))
+                        Text(StoryMentionText.attributed(story, people: mentionPeople.people, myKey: AppModel.shared.myKey) { w in w.map { Font.body.weight($0) } ?? .body })
                             .accessibilityIdentifier("story.caption")
                             .foregroundStyle(.white)
+                            .tint(.white)
                             .multilineTextAlignment(.center)
                             .padding(10)
                             .frame(maxWidth: .infinity)

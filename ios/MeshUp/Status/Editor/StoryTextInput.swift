@@ -164,18 +164,18 @@ private struct HighlightButton: View {
         StoryToolButton(action: action) {
             switch kind {
             case .none:
-                Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                Text(verbatim: "A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
             case .outline:
                 // Umrandetes „A“: weiß ringsum versetzt, dunkel darüber.
                 ZStack {
                     ForEach(0..<8, id: \.self) { i in
                         let a = Double(i) * .pi / 4
-                        Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white).offset(x: 1.2 * cos(a), y: 1.2 * sin(a))
+                        Text(verbatim: "A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white).offset(x: 1.2 * cos(a), y: 1.2 * sin(a))
                     }
-                    Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(white: 0.15))
+                    Text(verbatim: "A").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(white: 0.15))
                 }
             case .box:
-                Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.black)
+                Text(verbatim: "A").font(.system(size: 18, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 24, height: 24)
                     .background(.white, in: RoundedRectangle(cornerRadius: 6))
             }

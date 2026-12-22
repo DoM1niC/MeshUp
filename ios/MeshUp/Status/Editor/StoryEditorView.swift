@@ -197,12 +197,10 @@ struct StoryEditorView: View {
             if let id = o.sticker {
                 if let image = model.stickerImages[id] {
                     let s = StoryLayerArt.stickerSize(image, width: w)
-                    Image(decorative: image, scale: 1).resizable().frame(width: s.width, height: s.height)
-                        .accessibilityLabel("Sticker")
+                    Image(image, scale: 1, label: Text("Sticker")).resizable().frame(width: s.width, height: s.height)
                 }
             } else if let art = model.art(o) {
-                Image(decorative: art.image, scale: displayScale).resizable().frame(width: art.full.width, height: art.full.height)
-                    .accessibilityLabel(Text(verbatim: o.text))
+                Image(art.image, scale: displayScale, label: Text(verbatim: o.text)).resizable().frame(width: art.full.width, height: art.full.height)
             }
         }
         .scaleEffect(o.scale)

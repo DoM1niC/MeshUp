@@ -28,11 +28,25 @@ enum StoryMentionText {
         return MentionEditing.display(text, known) { id in id == myKey ? nil : people[id]?.known }
     }
 
-    static func attributed(_ story: Story, people: [String: MentionPerson], myKey: String, font: Font) -> AttributedString {
+    /// Wie storyText der App: Links und Erwähnungen in der Textfarbe [color] (Links unterstrichen, Erwähnungen halbfett), ich
+    /// selbst fett und mit 16 % hinterlegt. [font] liefert die Schrift des Status in einer Stärke (nil = die eigene). Die Linkfarbe
+    /// setzt der Betrachter mit `.tint(color)`.
+    static func attributed(_ story: Story, people: [String: MentionPerson], myKey: String, color: Color = .white,
+                           font: (Font.Weight?) -> Font) -> AttributedString {
         let s = shown(story, people: people, myKey: myKey)
         // Eigener Status: niemand ist „ich“ hervorgehoben (wie outgoing in MentionLookup).
         let me = story.author == myKey ? "" : myKey
-        return ChatText.attributed(s.text, mentions: s.mentions, myKey: me, font: font, memberLinks: true)
+        var out = ChatText.attributed(s.text, mentions: s.mentions, myKey: me, font: font(nil), accent: color, memberLinks: true)
+        for run in out.runs {
+            if run.link?.scheme == MemberLink.scheme {
+                out[run.range].font = font(.semibold)
+            } else if run.foregroundColor == color && String(out[run.range].characters) != "▍" {
+                // „Ich“ trägt die Akzentfarbe (hier die Textfarbe); die Zitatstriche „▍“ ebenso, sie bleiben wie sie sind.
+                out[run.range].font = font(.bold)
+                out[run.range].backgroundColor = color.opacity(0.16)
+            }
+        }
+        return out
     }
 }
 

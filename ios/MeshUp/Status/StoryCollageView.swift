@@ -8,7 +8,13 @@ import UIKit
 /// jedes Foto im Feld ziehen und zoomen, lange drücken und auf ein anderes Feld ziehen tauscht. „Fertig“ rechnet das Bild
 /// (1080 × 1920, Geometrie im Kern: Status/StoryCollage.swift) und öffnet es im Status-Editor.
 struct StoryCollageView: View {
-    let items: [PhotosPickerItem]
+    /// Woher die Fotos kommen: aus der Mediathek oder als fertige Bilddaten (UI-Tests, Status/StatusTestHooks.swift).
+    enum Source: Sendable {
+        case picker(PhotosPickerItem)
+        case data(Data)
+    }
+
+    let sources: [Source]
     @Environment(\.dismiss) private var dismiss
     @State private var photos: [UIImage]?
     @State private var layout = 0
@@ -205,10 +211,15 @@ struct StoryCollageView: View {
 
     private func load() async {
         guard photos == nil else { return }
-        let side: CGFloat = items.count <= 3 ? 1600 : 1200
+        let side: CGFloat = sources.count <= 3 ? 1600 : 1200
         var loaded = [UIImage]()
-        for item in items.prefix(Collage.maxPhotos) {
-            if let data = try? await item.loadTransferable(type: Data.self),
+        for source in sources.prefix(Collage.maxPhotos) {
+            let data: Data?
+            switch source {
+            case .picker(let item): data = try? await item.loadTransferable(type: Data.self)
+            case .data(let bytes): data = bytes
+            }
+            if let data,
                let image = await Task.detached(operation: { StoryCollageRender.decode(data, side: side).map(Box.init) }).value?.image {
                 loaded.append(image)
             }

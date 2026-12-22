@@ -33,7 +33,7 @@ struct StatusListView: View {
 
     private struct CollageItems: Identifiable {
         let id = UUID()
-        let items: [PhotosPickerItem]
+        let sources: [StoryCollageView.Source]
     }
 
     private struct PhotoData: Identifiable {
@@ -78,6 +78,9 @@ struct StatusListView: View {
                         Label("Layout", systemImage: "square.grid.2x2")
                     }
                     .accessibilityIdentifier("status.layout")
+                    #if DEBUG
+                    testRows
+                    #endif
                 }
                 if !networks.isEmpty { filterChips(networks, active: active, authors: all.map(\.author)) }
                 if all.isEmpty {
@@ -134,13 +137,13 @@ struct StatusListView: View {
                 case .video(let url): VideoStoryComposer(url: url)
                 }
             }
-            .fullScreenCover(item: $collage) { StoryCollageView(items: $0.items) }
+            .fullScreenCover(item: $collage) { StoryCollageView(sources: $0.sources) }
             .onChange(of: layoutItems) { _, items in
                 guard !items.isEmpty else { return }
                 layoutItems = []
                 // Ein Foto allein geht gleich in den Editor.
                 if items.count >= Collage.minPhotos {
-                    collage = CollageItems(items: items)
+                    collage = CollageItems(sources: items.map { .picker($0) })
                 } else if let item = items.first {
                     Task { if let data = try? await item.loadTransferable(type: Data.self) { photo = PhotoData(data: data) } }
                 }
@@ -158,6 +161,31 @@ struct StatusListView: View {
             }
         }
     }
+
+    #if DEBUG
+    /// Nur für UI-Tests (Status/StatusTestHooks.swift): erzeugte Fotos und ein erzeugtes Video statt Mediathek und Kamera.
+    @ViewBuilder private var testRows: some View {
+        if StatusTestHooks.photos > 0 {
+            Button {
+                let data = (0..<StatusTestHooks.photos).map(StatusTestHooks.photo)
+                if data.count >= Collage.minPhotos { collage = CollageItems(sources: data.map { .data($0) }) } else { photo = PhotoData(data: data[0]) }
+            } label: { Label { Text(verbatim: "Testfotos") } icon: { Image(systemName: "photo.stack") } }
+            .accessibilityIdentifier("status.testPhotos")
+        }
+        if StatusTestHooks.video {
+            Button {
+                Task {
+                    let start = Date()
+                    do {
+                        video = IdentifiedURL(url: try await StatusTestHooks.makeVideo())
+                        NSLog("StatusTestHooks: Testvideo nach %.1f s", Date().timeIntervalSince(start))
+                    } catch { NSLog("StatusTestHooks: Testvideo fehlgeschlagen: %@", "\(error)") }
+                }
+            } label: { Label { Text(verbatim: "Testvideo") } icon: { Image(systemName: "film") } }
+            .accessibilityIdentifier("status.testVideo")
+        }
+    }
+    #endif
 
     /// Chips über der Liste: „Alle“, „MeshUp“ und je Netz mit seinem Namen.
     private func filterChips(_ networks: [String], active: StoryFilter, authors: [String]) -> some View {
