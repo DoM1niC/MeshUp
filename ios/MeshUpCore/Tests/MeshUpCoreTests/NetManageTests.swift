@@ -521,3 +521,52 @@ final class NetManageTests: XCTestCase {
         await phone.core.setOpenChat(nil)
     }
 }
+
+/// Die erfundene Bridge der UI-Tests (NetTestBridge) hält sich an dieselben Regeln wie die echte.
+final class NetTestBridgeTests: XCTestCase {
+    private func wait(_ what: String, _ done: () async -> Bool) async throws {
+        for _ in 0..<200 {
+            if await done() { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail(what)
+    }
+
+    func testPairsAnswersAndUpdates() async throws {
+        let phone = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        await phone.setProfileName("Dominic")
+        let bridge = try NetTestBridge(phone: phone)
+        let task = Task.detached { await bridge.run() }
+        defer { task.cancel() }
+        try await wait("Chats") { await phone.netChatList().count >= 4 }
+        let chats = await phone.netChatList()
+        let family = try XCTUnwrap(chats.first { $0.title == "Familie" }), club = try XCTUnwrap(chats.first { $0.kind == "space" })
+        XCTAssertEqual(family.members.count, 3)
+        try await wait("Einladung") { await phone.netSpaceInvites().map(\.name) == ["Chor"] }
+        try await wait("Nachricht") { await phone.messages(chat: family.id).map(\.text) == ["Bis Sonntag!"] }
+        let options = await phone.netManageOptions(family.id)
+        XCTAssertTrue(options.settings && options.members.kick && options.members.ban && options.members.admins)
+
+        let ben = try XCTUnwrap(family.members.first { $0.name == "Ben Beispiel" })
+        var error = await phone.netMemberAction(family.id, member: ben.key, .ban)
+        XCTAssertNil(error)
+        var now = await phone.netChat(family.id)
+        XCTAssertEqual(now?.banned?.map(\.key), [ben.key])
+        error = await phone.inviteNetIdentifier(family.id, "+4917044444")
+        XCTAssertNil(error)
+        now = await phone.netChat(family.id)
+        XCTAssertTrue(now?.members.contains { $0.name == "Dora Probe" } == true)
+
+        let people = await phone.netMemberCandidates(club.id)
+        XCTAssertEqual(people.people.map(\.name), ["Ben Beispiel", "Cara Test", "Dora Probe"])
+        let group = try await phone.createNetGroup(space: club.id, name: "Ausflug", participants: [people.people[0]]).get()
+        now = await phone.netChat(group)
+        XCTAssertEqual(now?.parent, club.id)
+        let invites = await phone.netSpaceInvites()
+        error = await phone.answerNetSpaceInvite(try XCTUnwrap(invites.first).id, accept: true)
+        XCTAssertNil(error)
+        try await wait("Chor") { await phone.netChatList().contains { $0.title == "Chor" } }
+        let link = try await phone.netInviteLink(club.id, reset: true).get()
+        XCTAssertTrue(link.resettable)
+    }
+}

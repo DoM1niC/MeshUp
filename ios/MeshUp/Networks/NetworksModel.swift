@@ -44,6 +44,16 @@ final class NetworksModel {
 
     private static let statusDefaultKey = "net.statusDefault"
 
+    /// Einladungen in Communitys der Netze, laufende Aktionen an Mitgliedern (Chat → Mitglied) – Networks/NetManage.swift.
+    private(set) var spaceInvites: [NetSpaceInvite] = []
+    private(set) var memberOps: [String: [String: NetMembers.Action]] = [:]
+    /// Netze, in denen sich eine Community anlegen lässt.
+    private(set) var communityTargets: [NetCommunityTarget] = []
+    /// „Medien sofort laden“ und „Online-Status austauschen“ samt Netzen, die ihn kennen.
+    private(set) var mediaAuto = true
+    private(set) var presenceOn = true
+    private(set) var presenceNetworks: [String] = []
+
     /// Kopplungslink aus einem Link (meshup://bridge?…) – wartet auf Bestätigung.
     var incomingLink: String?
     /// Ergebnis der letzten Kopplung bzw. eines Befehls als Satz (Hinweis über der Oberfläche).
@@ -60,6 +70,9 @@ final class NetworksModel {
         started = true
         observe()
         Task { await refresh() }
+        #if DEBUG
+        NetTestHooks.start()
+        #endif
     }
 
     private func observe() {
@@ -115,6 +128,16 @@ final class NetworksModel {
         if statusTargets != targets { statusTargets = targets }
         let sends = bridges.isEmpty ? [:] : await m.netStorySendNetworks()
         if storySends != sends { storySends = sends }
+        let invites = bridges.isEmpty ? [] : await m.netSpaceInvites()
+        if spaceInvites != invites { spaceInvites = invites }
+        let ops = await m.netMemberOps()
+        if memberOps != ops { memberOps = ops }
+        let places = bridges.isEmpty ? [] : await m.netCommunityTargets()
+        if communityTargets != places { communityTargets = places }
+        let media = await m.netMediaAuto, presence = await m.netPresenceEnabled, presenceNets = bridges.isEmpty ? [] : await m.netPresenceNetworks()
+        if mediaAuto != media { mediaAuto = media }
+        if presenceOn != presence { presenceOn = presence }
+        if presenceNetworks != presenceNets { presenceNetworks = presenceNets }
         let statusNotes = await m.takeNetStatusProblems()
         if !statusNotes.isEmpty { statusProblems += statusNotes }
         await refreshOpen(m)

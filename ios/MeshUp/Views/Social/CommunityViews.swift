@@ -32,7 +32,8 @@ struct CommunitiesView: View {
                     query = ""
                     filterKey = CommunityFilter.all
                 }
-                // Communitys aus verbundenen Netzen (Networks/NetCommunityViews.swift).
+                // Einladungen in Communitys der Netze und diese selbst (Networks/NetCommunityManageViews.swift, NetCommunityViews.swift).
+                NetSpaceInvitesSection()
                 NetCommunitiesSection()
             }
             .searchable(text: $query, prompt: "Communitys suchen")
@@ -44,7 +45,7 @@ struct CommunitiesView: View {
                 messageHits = await model.searchMessages(query, in: hitChats)
             }
             .overlay {
-                if model.invites.isEmpty && model.communities.isEmpty && NetworksModel.shared.communities.isEmpty {
+                if model.invites.isEmpty && model.communities.isEmpty && NetworksModel.shared.communities.isEmpty && NetworksModel.shared.spaceInvites.isEmpty {
                     ContentUnavailableView {
                         Label("Bleib mit deinen Communitys in Verbindung", systemImage: "person.3.sequence")
                     } description: {
@@ -65,7 +66,7 @@ struct CommunitiesView: View {
             }
             .navigationDestination(for: CommunityRoute.self) { route in
                 switch route {
-                case .community(let id): CommunityDetailView(id: id)
+                case .community(let id): if id.isNetChat { NetCommunityView(space: id) } else { CommunityDetailView(id: id) }
                 case .members(let id): CommunityMembersView(id: id)
                 case .link(let id): CommunityLinkView(id: id)
                 }
@@ -150,12 +151,15 @@ struct NewCommunityView: View {
     @State private var linkError: String?
     @State private var error: String?
     @State private var busy = false
+    /// Netz, in dem die Community entsteht (Networks/NetManage.swift); nil = MeshUp.
+    @State private var target: NetCommunityTarget?
 
     var body: some View {
         let picked = image
         NavigationStack {
             Form {
-                Section {
+                NetCommunityTargetPicker(target: $target)
+                if target == nil { Section {
                     HStack {
                         Spacer()
                         // Zuschneiden wie Gruppenbild und Banner (Views/GroupImageViews.swift).
@@ -169,14 +173,23 @@ struct NewCommunityView: View {
                         Spacer()
                     }
                     .listRowBackground(Color.clear)
-                }
+                } }
                 Section {
-                    TextField("Name der Community", text: $name)
-                        .accessibilityIdentifier("community.name")
+                    if let target {
+                        NetNameField(title: "Name der Community", network: target.network, name: $name)
+                            .accessibilityIdentifier("community.name")
+                    } else {
+                        TextField("Name der Community", text: $name)
+                            .accessibilityIdentifier("community.name")
+                    }
                     TextField("Beschreibung", text: $description, prompt: Text("Worum geht es in dieser Community?"), axis: .vertical)
                         .lineLimit(1...4)
                 } footer: {
-                    Text("Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.")
+                    if target == nil {
+                        Text("Ohne Server: Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst – dort schreiben nur Admins. Gruppen fügst du danach hinzu.")
+                    } else {
+                        Text("Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst. Gruppen fügst du danach hinzu.")
+                    }
                 }
                 if let error {
                     Section { Text(error).font(.footnote).foregroundStyle(.red) }
@@ -207,6 +220,13 @@ struct NewCommunityView: View {
                     Button("Community erstellen") {
                         busy = true
                         Task {
+                            if let target {
+                                let r = await NetworksModel.shared.createCommunity(target, name: name, description: description)
+                                busy = false
+                                error = r.error
+                                if let id = r.id { done(id) }
+                                return
+                            }
                             let id = await CommunityModel.shared.create(name: name, description: description, photo: image)
                             busy = false
                             if let id { done(id) } else { error = String(localized: "Community ließ sich nicht erstellen: \(String(localized: "Hat nicht geklappt"))") }

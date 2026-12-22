@@ -210,73 +210,26 @@ struct NetBlockConfirmation: ViewModifier {
     @State private var nets = NetworksModel.shared
     let chat: String
     @Binding var isPresented: Bool
+    /// Wohin der Fehlersatz geht; nil = Meldung über dem Chat.
+    var notice: Binding<String?>?
 
     func body(content: Content) -> some View {
         let network = nets.networkName(of: chat) ?? NetText.genericNetwork
-        let name = nets.open?.title ?? ""
-        content
+        let name = nets.chats[chat]?.title ?? nets.open?.title ?? ""
+        let dialog = content
             .confirmationDialog(String(localized: "\(name) blockieren?"), isPresented: $isPresented, titleVisibility: .visible) {
-                Button("Blockieren", role: .destructive) { Task { nets.message = await nets.setBlocked(chat, true) } }
-                Button("Blockieren und melden", role: .destructive) { Task { nets.message = await nets.setBlocked(chat, true, report: true) } }
+                Button("Blockieren", role: .destructive) { block() }
+                Button("Blockieren und melden", role: .destructive) { block(report: true) }
             } message: {
                 Text("Blockierte Kontakte können dich bei \(network) nicht mehr anrufen oder dir Nachrichten senden. Das gilt auch in der App von \(network).")
             }
-            .netMessages()
+        if let notice { dialog.netNotice(notice) } else { dialog.netMessages() }
     }
-}
 
-/// Chatinfo eines Netz-Chats: Bild, Name, Netz, Beschreibung, Teilnehmer, Verschlüsselung, Bridge.
-struct NetChatInfoView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var nets = NetworksModel.shared
-    let chat: String
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let c = nets.open, c.id == chat {
-                    let bridge = nets.bridge(c.bridge)
-                    let network = NetText.networkName(c.network, bridge: bridge)
-                    Section {
-                        VStack(spacing: 8) {
-                            AvatarView(key: c.id, name: c.title, size: 96)
-                            Text(c.title).font(.title2.bold()).multilineTextAlignment(.center)
-                            Text(NetText.via(network)).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                    }
-                    if let topic = c.topic, !topic.isEmpty {
-                        Section("Info") { Text(topic).textSelection(.enabled) }
-                    }
-                    if !c.isDirect, !c.members.isEmpty {
-                        Section(String(localized: "\(max(c.memberCount, c.members.count)) Teilnehmer")) {
-                            ForEach(c.members.prefix(200), id: \.key) { m in
-                                HStack {
-                                    AvatarView(key: m.key, name: m.name, size: 32)
-                                    Text(m.name.isEmpty ? String(localized: "Unbekannt") : m.name)
-                                    Spacer()
-                                    if m.role == "admin" || m.role == "owner" || m.role == "superadmin" {
-                                        Text("Admin").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Section {
-                        Label(NetText.security(network: c.network, networkName: network), systemImage: "lock")
-                            .font(.footnote)
-                        Text("Kontakte in anderen Netzen haben keine Sicherheitsnummer und lassen sich nicht über MeshUp bestätigen.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        if let bridge { Text("Über deine Bridge „\(bridge.name)“").font(.footnote).foregroundStyle(.secondary) }
-                    } header: {
-                        Text("Verschlüsselt bis zu deiner Bridge")
-                    }
-                }
-            }
-            .navigationTitle(nets.open?.isDirect == false ? String(localized: "Gruppeninfo") : String(localized: "Kontaktinfo"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
+    private func block(report: Bool = false) {
+        Task {
+            let text = await nets.setBlocked(chat, true, report: report)
+            if let notice { notice.wrappedValue = text } else { nets.message = text }
         }
     }
 }

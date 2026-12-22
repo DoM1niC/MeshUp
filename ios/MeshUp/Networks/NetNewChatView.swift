@@ -210,17 +210,8 @@ struct NetNewChatView: View {
 
     // ---------------------------------------------------------------- Laden, Suchen, Beginnen
 
-    /// Kontakte nach Name bzw. Nummer („0170 123“ findet „+49 170 1234567“).
-    private var filtered: [NetPerson] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return contacts }
-        var digits = q.filter(\.isNumber)
-        while digits.hasPrefix("0") { digits.removeFirst() }
-        return contacts.filter { p in
-            p.name.lowercased().contains(q) || p.identifiers.contains { $0.lowercased().contains(q) }
-                || (digits.count >= 3 && p.identifiers.contains { $0.filter(\.isNumber).contains(digits) })
-        }
-    }
+    /// Kontakte nach Name bzw. Nummer (NetMemberViews.swift).
+    private var filtered: [NetPerson] { contacts.matching(query) }
 
     private func load() async {
         guard let t = target, let m = AppModel.shared.messenger else { return }

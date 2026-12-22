@@ -50,7 +50,7 @@ extension NetCommunityRules {
     }
 
     /// Name ohne Leerraum außen und ohne Zeilenumbrüche, höchstens [maxName] Codepoints; nil = leer.
-    static func cleanName(_ name: String?, network: String?) -> String? {
+    public static func cleanName(_ name: String?, network: String?) -> String? {
         let t = (name ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let cut = truncate(t, maxName(network))
         return cut.isEmpty ? nil : cut
@@ -58,6 +58,11 @@ extension NetCommunityRules {
 
     static func cleanDescription(_ text: String?) -> String {
         truncate((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines), maxTopic).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Für das Eingabefeld: nicht länger als erlaubt, ohne Zeilenumbrüche.
+    public static func limitName(_ text: String, network: String?) -> String {
+        truncate(text.filter { !$0.isNewline }, maxName(network))
     }
 
     /// Nach Codepoints kürzen – ein Emoji am Ende bleibt lesbar.
