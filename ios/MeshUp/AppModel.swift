@@ -187,6 +187,8 @@ final class AppModel {
         Task { await requestNotifications() }
         // Medien: laufende Live-Standorte nach dem Neustart weiter senden (Media/LiveLocationService.swift).
         await startMedia()
+        // Aus einem Android-Backup oder -Umzug: Hintergründe der Chats, Originale geplanter Medien (Chats/AndroidHandover.swift).
+        await AndroidHandover.attached(m, dataDirectory: AppGroup.dataDirectory())
         // Anrufe: Stand beobachten, CallKit und Ton (Calls/CallController.swift).
         await CallController.shared.attach(m)
         eventTask = Task { [weak self] in

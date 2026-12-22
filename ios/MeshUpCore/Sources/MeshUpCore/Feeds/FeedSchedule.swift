@@ -42,6 +42,8 @@ public enum FeedSchedule {
         public var pollMulti = false
         /// Erwähnungen im Text (JSON der Mention-Liste); nil = keine.
         public var mentions: String?
+        /// Medien noch im Original der Android-App (Chats/RawMedia.swift).
+        public var raw = false
 
         public init(images: [String] = [], imageWidths: [Int] = [], imageHeights: [Int] = [], photos: [String] = [], video: String? = nil,
                     gif: Bool = false, clipStartMs: Int64? = nil, clipEndMs: Int64? = nil, thumb: String? = nil, videoWidth: Int = 0,
@@ -84,6 +86,7 @@ public enum FeedSchedule {
             pollDays = try c.decodeIfPresent(Int.self, forKey: .pollDays) ?? 0
             pollMulti = try c.decodeIfPresent(Bool.self, forKey: .pollMulti) ?? false
             mentions = try c.decodeIfPresent(String.self, forKey: .mentions)
+            raw = try c.decodeIfPresent(Bool.self, forKey: .raw) ?? false
         }
 
         /// Ausschnitt nur mit einem Ende nach dem Anfang.
@@ -144,6 +147,7 @@ public enum FeedSchedule {
             out.videoHeight = old.videoHeight
             out.videoMs = old.videoMs
         }
+        out.raw = old.raw && out.hasMedia
         return out
     }
 

@@ -88,6 +88,11 @@ extension RoomAccount {
         static let storyOnly = "story_only"
         static let storyAllowSave = "story_allow_save"
         static let storyMuted = "story_muted"
+        static let sosEnabled = "sos_enabled"
+        static let sosContacts = "sos_contacts"
+        static let sosNearbyDefault = "sos_nearby_default"
+        static let sosReceiveNearby = "sos_receive_nearby"
+        static let sosRelay = "sos_relay"
     }
 
     /// Einträge für den DataStore der App beim Umzug (statt account/settings.json): Profil, Konto-Einstellungen und „eingerichtet“.

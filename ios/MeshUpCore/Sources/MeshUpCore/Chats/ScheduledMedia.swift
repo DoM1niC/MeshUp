@@ -53,6 +53,10 @@ public struct ScheduledMedia: Equatable, Sendable {
         public var durationMs = 0
         /// Vorschaubild (Kopie im Ordner) für Videos, Fotos als Datei, Musik-Cover.
         public var thumb: String?
+        /// Noch das Original aus der Android-App (Chats/RawMedia.swift), bei Videos mit dem gewählten Ausschnitt (ms der Quelle).
+        public var raw = false
+        public var clipStartMs: Int64?
+        public var clipEndMs: Int64?
 
         public init(file: String, kind: String, name: String? = nil, mime: String? = nil, size: Int64 = 0, caption: String? = nil,
                     mentions: [Mention] = [], gif: Bool = false, inline: Bool = false, width: Int = 0, height: Int = 0, durationMs: Int = 0,
@@ -73,6 +77,12 @@ public struct ScheduledMedia: Equatable, Sendable {
         }
 
         public var visual: Bool { kind == ScheduledMedia.image || kind == ScheduledMedia.video }
+
+        /// Ausschnitt nur mit einem Ende nach dem Anfang.
+        public var clip: (startMs: Int64, endMs: Int64)? {
+            guard let s = clipStartMs, let e = clipEndMs, e > s else { return nil }
+            return (s, e)
+        }
     }
 
     /// Wie ein Teil zum Zeitpunkt hinausgeht: Foto im Umschlag, Video bzw. Datei als Angebot.
@@ -118,6 +128,9 @@ public struct ScheduledMedia: Equatable, Sendable {
                         timestamp: inAlbum ? start + Int64(index) : nil)
         }
     }
+
+    /// Ist noch etwas umzuwandeln?
+    public var isRaw: Bool { parts.contains(where: \.raw) }
 
     /// Darf (noch) von selbst gesendet werden?
     public var retryable: Bool { attempts < ScheduledMedia.maxAttempts }
@@ -219,7 +232,7 @@ extension ScheduledMedia: Codable {
 }
 
 extension ScheduledMedia.Part: Codable {
-    private enum Keys: String, CodingKey { case file, kind, name, mime, size, caption, mentions, gif, inline, width, height, durationMs, thumb }
+    private enum Keys: String, CodingKey { case file, kind, name, mime, size, caption, mentions, gif, inline, width, height, durationMs, thumb, raw, clipStartMs, clipEndMs }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -236,6 +249,9 @@ extension ScheduledMedia.Part: Codable {
         height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
         durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
         thumb = try c.decodeIfPresent(String.self, forKey: .thumb)
+        raw = try c.decodeIfPresent(Bool.self, forKey: .raw) ?? false
+        clipStartMs = try c.decodeIfPresent(Int64.self, forKey: .clipStartMs)
+        clipEndMs = try c.decodeIfPresent(Int64.self, forKey: .clipEndMs)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -253,6 +269,9 @@ extension ScheduledMedia.Part: Codable {
         if height > 0 { try c.encode(height, forKey: .height) }
         if durationMs > 0 { try c.encode(durationMs, forKey: .durationMs) }
         try c.encodeIfPresent(thumb, forKey: .thumb)
+        if raw { try c.encode(raw, forKey: .raw) }
+        try c.encodeIfPresent(clipStartMs, forKey: .clipStartMs)
+        try c.encodeIfPresent(clipEndMs, forKey: .clipEndMs)
     }
 }
 

@@ -455,6 +455,7 @@ struct RestoreBackupView: View {
             LabeledContent("Von", value: manifest.isIOS ? String(localized: "iPhone") : String(localized: "Android"))
             if !manifest.isIOS {
                 Text(AndroidTakeoverText.backup).foregroundStyle(.secondary)
+                Text(AndroidTakeoverText.oldPhone).foregroundStyle(.secondary)
             }
             if !manifest.media {
                 Text("Das Backup enthält keine Fotos, Sprachnachrichten und Dateien.").foregroundStyle(.secondary)

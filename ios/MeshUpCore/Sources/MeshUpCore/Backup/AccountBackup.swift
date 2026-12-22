@@ -283,24 +283,33 @@ public enum AccountBackup {
 
     /// Zweiter Schritt: ein Android-Archiv in eine neue iOS-Datenbank übernehmen (ein iOS-Archiv: nur öffnen – Migrationen laufen
     /// hier, nicht erst nach dem Tausch). Ersetzt noch nichts; lässt sich etwas nicht schreiben, scheitert schon dieser Schritt.
-    /// [now] = eigene Uhr (Abgelaufenes kommt nicht mit).
-    public static func prepare(_ opened: Opened, now: Int64 = Store.now(), progress: @escaping OnProgress = { _ in }) async throws -> Restored {
+    /// [moved] = Umzug statt Backup (das alte Handy setzt sich zurück); [now] = eigene Uhr (Abgelaufenes kommt nicht mit).
+    public static func prepare(_ opened: Opened, moved: Bool = false, now: Int64 = Store.now(), progress: @escaping OnProgress = { _ in }) async throws -> Restored {
         do {
             var result = Restored(manifest: opened.manifest, fromAndroid: opened.android != nil)
+            let database = opened.directory.appendingPathComponent("meshup.sqlite").path
             if let android = opened.android {
-                let counts = try await AndroidMoveImport.build(android, in: opened.directory, now: now, progress: progress)
+                let counts = try await AndroidMoveImport.build(android, in: opened.directory, moved: moved, now: now, progress: progress)
                 result.contacts = counts.contacts
                 result.messages = counts.messages
                 result.skipped = counts.skipped
                 opened.android = nil
             } else {
-                _ = try Store(path: opened.directory.appendingPathComponent("meshup.sqlite").path)
+                let store = try Store(path: database)
+                if !moved { try holdOverdue(store, now: now) }
             }
             opened.prepared = true
             return result
         } catch {
             throw storageError(error)
         }
+    }
+
+    /// Geplantes, das beim Wiederherstellen schon überfällig ist, hat das frühere Handy längst gesendet (oder tut es noch): Es geht
+    /// nicht von selbst noch einmal hinaus, sondern bleibt in der Liste stehen.
+    private static func holdOverdue(_ store: Store, now: Int64) throws {
+        try store.db.execute("UPDATE scheduled SET sch_held = 1 WHERE send_at <= ?", [.int(now)])
+        try store.db.execute("UPDATE fd_scheduled SET attempts = ? WHERE send_at <= ?", [.int(Int64(FeedSchedule.maxAttempts)), .int(now)])
     }
 
     /// Dritter Schritt: tauschen ([apply] unten). Scheitert er, steht das bisherige Konto wieder da.
@@ -314,12 +323,12 @@ public enum AccountBackup {
     }
 
     /// Bereitstellen (stageImport der App): entschlüsselt, geprüft und – bei einem Android-Archiv – übernommen nach [dir]:
-    /// `meshup.sqlite`, `files/`, `identity.key`. Ersetzt noch nichts; [apply] tauscht dann in einem Schritt. Der Konto-Umzug legt
+    /// `meshup.sqlite`, `files/`, `identity.key`. Ersetzt noch nichts; [apply] tauscht dann in einem Schritt. Nur für den Umzug: Er legt
     /// den Ordner so ab, dass er auch einen Neustart übersteht (Devices/Move/MoveIncoming.swift).
     static func stage(plain: BackupPlaintext, into dir: URL, now: Int64 = Store.now(), progress: @escaping OnProgress = { _ in }) async throws -> Restored {
         let opened = try open(plain: plain, into: dir, progress: progress)
         do {
-            return try await prepare(opened, now: now, progress: progress)
+            return try await prepare(opened, moved: true, now: now, progress: progress)
         } catch {
             opened.discard()
             throw error
@@ -376,7 +385,7 @@ public enum AccountBackup {
             undo.append((from, to))
         }
         do {
-            let folders = ["files"] + sideFolders
+            let folders = ["files"] + sideFolders + [WallpaperHandover.directory]
             let files = Messenger.mediaDirectory(databasePath)
             for suffix in ["", "-wal", "-shm"] { try move(base.appendingPathComponent(name + suffix), aside.appendingPathComponent(name + suffix)) }
             for f in folders { try move(f == "files" ? files : base.appendingPathComponent(f), aside.appendingPathComponent(f)) }

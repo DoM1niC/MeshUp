@@ -141,8 +141,10 @@ enum RoomExport {
     }
 
     /// GroupTrust wie die App (kotlinx-CBOR mit Feldnamen, Vorgabewerte weggelassen) – Gegenstück zu
-    /// [Messenger.androidGroupTrust]. Gerätelisten und den Community-Stand kennt iOS nicht; sie fehlen wie dort.
-    static func androidGroupTrust(_ t: GroupTrust) -> Data {
+    /// [Messenger.androidGroupTrust]. [community] = die Community selbst: Deren signierten Stand merkt sich die App in state, iOS wie
+    /// bei einer Gruppe in adminState. [inCommunity] = Gruppe einer Community: Die App hält denselben Stand zusätzlich in state,
+    /// ihr Nachweis für Beitrittsanfragen an die anderen Gruppen (CommunityRules.proofOf lässt dasselbe weg wie adminStateOf).
+    static func androidGroupTrust(_ t: GroupTrust, community: Bool = false, inCommunity: Bool = false) -> Data {
         var w = CBORWriter()
         w.startMap()
         if let v = t.founder {
@@ -159,14 +161,26 @@ enum RoomExport {
             for c in t.certs { c.write(&w) }
             w.end()
         }
+        if !t.lists.isEmpty {
+            w.text("lists")
+            w.startArray()
+            for l in t.lists { l.write(&w) }
+            w.end()
+        }
         w.optionalText("lastBy", t.lastBy)
         if !t.warned.isEmpty {
             w.text("warned")
             w.textList(t.warned)
         }
         if let v = t.adminState {
-            w.text("adminState")
-            w.bytes(v)
+            if community || inCommunity {
+                w.text("state")
+                w.bytes(v)
+            }
+            if !community {
+                w.text("adminState")
+                w.bytes(v)
+            }
         }
         w.optionalText("admittedBy", t.admittedBy)
         if t.admittedVersion != 0 {

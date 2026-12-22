@@ -22,7 +22,7 @@ public final class MoveIncoming: @unchecked Sendable {
     public static let timeouts = PairTimeouts(info: 30, confirm: 45 * 60, finish: 60)
 
     /// Stand am neuen Handy; [code] fehlt, solange der Kern startet. [fromAndroid] = das alte Handy ist ein Android-Handy
-    /// (HELLO.app ohne „ios-“) – dann kommt nicht alles mit (Status, anonyme Gruppen, Netz-Chats; [AndroidMoveImport]).
+    /// (HELLO.app ohne „ios-“) – was dann mitkommt und was nicht: [AndroidMoveImport], RoomCoverage.
     public struct State: Sendable, Equatable {
         public var code: MoveCode?
         public var step: MoveReceiverState

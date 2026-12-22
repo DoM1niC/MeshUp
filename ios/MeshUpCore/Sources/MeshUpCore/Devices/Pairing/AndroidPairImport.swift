@@ -101,6 +101,8 @@ struct AndroidPairCounts: Sendable, Equatable {
     var messages = 0
     var posts = 0
     var stickers = 0
+    var networkChats = 0
+    var stories = 0
     /// Nachrichten, mit denen hier nichts anzufangen war.
     var skipped = 0
 }
@@ -243,16 +245,20 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Chats, Gruppen, Broadcast-Listen
 
-    /// Unterhaltungen der App → Chat-ID hier (Einzelchat = Schlüssel, Gruppe = ID, Broadcast-Liste = „bc-“ + ID). Anonyme Gruppen
-    /// hat CLEANUP schon entfernt; Netz-Chats und Communitys bleiben beim Koppeln auf dem Hauptgerät.
+    /// Unterhaltungen der App → Chat hier (Einzelchat = Schlüssel, Gruppe = ID, Broadcast-Liste = „bc-“ + ID). Anonyme Gruppen
+    /// hat beim Koppeln CLEANUP schon entfernt; Netz-Chats und Communitys bleiben dann auf dem Hauptgerät (Backup und Umzug:
+    /// AndroidNetworks.swift, AndroidAccountExtras.swift).
     func importAndroidChats(_ source: AndroidPairSource, scope: AndroidImportScope, counts: inout AndroidPairCounts) -> [String: AndroidChat] {
         var chats = [String: AndroidChat]()
         var members = [String: [SQLiteDatabase.Row]]()
         for r in source.rows("SELECT * FROM group_members ORDER BY rowid") {
             if let g = r.text("groupId") { members[g, default: []].append(r) }
         }
-        for r in source.rows("SELECT * FROM conversations WHERE selfKey IS NULL AND type IN (0, 1, 2)") {
+        for r in source.rows("SELECT * FROM conversations WHERE type IN (0, 1, 2) AND network IS NULL") {
             guard let id = r.text("id") else { continue }
+            // Anonyme Gruppe: Hier spricht mein Pseudonym.
+            let pseudonym = r.text("selfKey")
+            if pseudonym != nil && (scope == .pairing || r.int("type") != 1) { continue }
             let chat: String
             let kind: AndroidChat.Kind
             switch r.int("type") {
@@ -279,7 +285,7 @@ extension Messenger {
                 store.saveBroadcastList(BroadcastInfo(id: chat, name: r.text("title") ?? "", recipients: recipients, createdAt: r.int("createdAt")))
                 counts.lists += 1
             }
-            chats[id] = AndroidChat(id: chat, kind: kind, me: myKey)
+            chats[id] = AndroidChat(id: chat, kind: kind, me: pseudonym ?? myKey)
             importAndroidSwitches(r, chat: chat, scope: scope)
         }
         return chats
@@ -312,6 +318,11 @@ extension Messenger {
         g.announce = r.bool("announce")
         g.communityId = r.text("parentId")
         g.callsOff = r.bool("callsOff")
+        if let me = r.text("selfKey") {
+            g.selfKey = me
+            // Ohne den Schlüssel des Pseudonyms bleibt nur der Verlauf: Senden und Austreten kann hier niemand mehr als dieses Mitglied.
+            if store.pseudonym(me) == nil { g.active = false }
+        }
         let list = members.compactMap { m -> GroupMemberInfo? in
             guard let key = m.text("memberKey"), key.isMeshKey else { return nil }
             return GroupMemberInfo(key: key, name: m.text("name") ?? "", admin: m.bool("admin"), anonymous: m.bool("anonymous"), moderator: m.bool("moderator"))
@@ -329,15 +340,16 @@ extension Messenger {
         }
     }
 
-    /// GroupTrust der App (kotlinx-CBOR, Felder mit Namen) → hier. Gerätelisten und der Community-Stand bleiben weg (iOS merkt
-    /// sie sich nicht).
+    /// GroupTrust der App (kotlinx-CBOR, Felder mit Namen) → hier. Den signierten Stand einer Community (state) merkt sich iOS im
+    /// selben Feld wie den einer Gruppe (adminState).
     static func androidGroupTrust(_ data: Data) -> GroupTrust? {
         guard let o = try? KotlinxObject(data: data, context: "GroupTrust") else { return nil }
         var t = GroupTrust(founder: try? o.bytes("founder"), nonce: try? o.bytes("nonce"))
         t.certs = ((try? o.list("certs")) ?? []).compactMap { c in (try? KotlinxObject(c, context: "certs")).flatMap { try? AdminCert($0) } }
         t.lastBy = try? o.string("lastBy")
         t.warned = ((try? o.stringList("warned")) ?? []).suffix(GroupTrust.maxWarned).map { $0 }
-        t.adminState = try? o.bytes("adminState")
+        t.lists = ((try? o.list("lists")) ?? []).compactMap { l in (try? KotlinxObject(l, context: "lists")).flatMap { try? SignedDeviceList($0) } }
+        t.adminState = (try? o.bytes("adminState")) ?? (try? o.bytes("state"))
         t.admittedBy = try? o.string("admittedBy")
         t.admittedVersion = (try? o.int64("admittedVersion")).flatMap { $0 } ?? 0
         return t
@@ -371,13 +383,13 @@ extension Messenger {
     /// der Verlauf seine Einträge selbst mit – vor ihm aufzurufen, damit er sie als Kachel zeigt.
     func importAndroidCalls(_ source: AndroidPairSource, scope: AndroidImportScope) {
         for r in source.rows("SELECT * FROM calls ORDER BY startedAt") {
-            guard let id = r.text("id"), !id.isEmpty, id.count <= 64, let peer = r.text("peerKey"), peer.isMeshKey,
+            guard let id = r.text("id"), !id.isEmpty, id.count <= 64, let peer = r.text("peerKey"), peer.isMeshKey || NetIds.isExternal(peer),
                   let status = CallStatus(rawValue: Int(r.int("status"))) else { continue }
             let group = r.text("groupId")
             if let group {
-                guard isGroupChat(group) else { continue }
+                guard isGroupChat(group) || store.netChat(group) != nil else { continue }
             } else {
-                guard peer != myKey, !isOwnDevice(peer), store.contact(peer) != nil else { continue }
+                guard peer.isMeshKey, peer != myKey, !isOwnDevice(peer), store.contact(peer) != nil else { continue }
             }
             let logged = store.logCall(CallLogEntry(id: id, peerKey: peer, outgoing: r.bool("outgoing"), startedAt: max(r.int("startedAt"), 1),
                                                     durationSec: max(0, min(Int(r.int("durationSec")), 86_400)), status: status, video: r.bool("video"),

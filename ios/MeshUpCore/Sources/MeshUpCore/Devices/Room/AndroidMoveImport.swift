@@ -2,7 +2,8 @@ import Foundation
 
 /// Kontodatei der Android-App – ein Backup oder die Umzugsdatei beim direkten Umzug, beide schreibt backup.AccountBackup.export –
 /// auf dieses iPhone. Derselbe Weg wie die Kopplungsdatei der App ([AndroidPairSource], Devices/Pairing/AndroidPairImport.swift),
-/// nur mit allem, was beim Koppeln auf dem Hauptgerät bliebe.
+/// nur mit allem, was beim Koppeln auf dem Hauptgerät bliebe (AndroidMessages.swift, AndroidNetworks.swift,
+/// AndroidAccountExtras.swift; je Tabelle: RoomCoverage.swift).
 ///
 /// Zwei Schritte: [unpack] entschlüsselt nichts selbst, sondern legt den schon geprüften Strom ab (mit AccountBackup.open: Manifest
 /// zuerst, bis zum Ende gelesen, Schlüssel passt); [build] übernimmt die Room-Datenbank in eine neue iOS-Datenbank. Ersetzt wird
@@ -21,6 +22,8 @@ enum AndroidMoveImport {
         var manifest: BackupManifest
         var key: Data
         var preferences = [String: DataStorePreferences.Value]()
+        /// Eigene Pseudonyme: öffentlicher Schlüssel (Hex) → privater.
+        var pseudonyms = [String: Data]()
     }
 
     /// Einträge nach dem Manifest [m] auspacken; Pfade nur unterhalb von [dir], Unbekanntes bleibt liegen.
@@ -37,6 +40,8 @@ enum AndroidMoveImport {
                 key = try zip.readAll(limit: 1024)
             case RoomArchive.dataStoreEntry:
                 out.preferences = (try? DataStorePreferences.decode(try zip.readAll(limit: 4 << 20))) ?? [:]
+            case pseudonymEntry:
+                out.pseudonyms = pseudonyms(try zip.readAll(limit: 1 << 20))
             case AccountBackup.androidDatabaseEntry, AccountBackup.androidDatabaseEntry + "-wal":
                 try AccountBackup.extract(zip, to: android.appendingPathComponent("meshup.db" + (name.hasSuffix("-wal") ? "-wal" : "")), counter: counter)
                 database = database || name == AccountBackup.androidDatabaseEntry
@@ -52,8 +57,9 @@ enum AndroidMoveImport {
         return out
     }
 
-    /// Ausgepacktes in [dir] in eine neue Datenbank `meshup.sqlite` (daneben `files/`) übernehmen; danach ist das Ausgepackte weg.
-    static func build(_ u: Unpacked, in dir: URL, now: Int64, progress: @escaping AccountBackup.OnProgress = { _ in }) async throws -> AndroidPairCounts {
+    /// Ausgepacktes in [dir] in eine neue Datenbank `meshup.sqlite` (daneben `files/` und AccountBackup.sideFolders) übernehmen; danach
+    /// ist das Ausgepackte weg. [moved] = Umzug: Das alte Handy setzt sich gleich zurück; nach einem Backup kann es weiterlaufen.
+    static func build(_ u: Unpacked, in dir: URL, moved: Bool, now: Int64, progress: @escaping AccountBackup.OnProgress = { _ in }) async throws -> AndroidPairCounts {
         let android = dir.appendingPathComponent(androidDirectory, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: android) }
         let source = try AndroidPairSource(database: android.appendingPathComponent("meshup.db"), files: android.appendingPathComponent("files", isDirectory: true),
@@ -67,7 +73,7 @@ enum AndroidMoveImport {
         if let max = maxPagesForTests { _ = try db.query("PRAGMA max_page_count = \(max)") }
         // Noch gehört die Datenbank niemandem: ohne Warten auf den Speicher schreiben, erst am Ende einmal sichern.
         try db.execute("PRAGMA synchronous = OFF")
-        let counts = try await core.importAndroidAccount(source, u, now: now) { progress(.init(step: .importing, fraction: $0)) }
+        let counts = try await core.importAndroidAccount(source, u, to: dir, moved: moved, now: now) { progress(.init(step: .importing, fraction: $0)) }
         // Viele Wege des Kerns verschlucken Fehler (`try?`): Hier zeigt sich, ob etwas fehlt – dann gilt die ganze Übernahme nicht.
         if let fault = db.fault { throw fault }
         if let fault = source.db.fault, fault.isEnvironment { throw fault.isFull ? fault : BackupError(.corrupt, fault.description) }
@@ -149,8 +155,9 @@ extension AndroidPairSource.AccountSettings {
 
 extension Messenger {
     /// Backup und Umzug: das ganze Konto aus [source] in diesen (nicht gestarteten) Kern über der neuen Datenbank. Der Teil, den auch
-    /// eine Kopplung übernimmt, steht in AndroidPairImport.swift. [now] = eigene Uhr – was bis dahin abgelaufen ist, kommt nicht mit.
-    func importAndroidAccount(_ source: AndroidPairSource, _ u: AndroidMoveImport.Unpacked, now: Int64,
+    /// eine Kopplung übernimmt, steht in AndroidPairImport.swift. [dir] = Ordner der neuen Datenbank; [now] = eigene Uhr – was bis dahin
+    /// abgelaufen ist, kommt nicht mit.
+    func importAndroidAccount(_ source: AndroidPairSource, _ u: AndroidMoveImport.Unpacked, to dir: URL, moved: Bool, now: Int64,
                               progress: @escaping @Sendable (Double) -> Void) async throws -> AndroidPairCounts {
         var counts = AndroidPairCounts()
         var settings = AndroidPairSource.AccountSettings(preferences: u.preferences)
@@ -158,7 +165,11 @@ extension Messenger {
         importAndroidDeviceLists(source)
         counts.contacts = importAndroidContacts(source)
         importAndroidProfile(source, settings)
-        let chats = importAndroidChats(source, scope: .account, counts: &counts)
+        try importAndroidPseudonyms(source, keys: u.pseudonyms)
+        var chats = importAndroidChats(source, scope: .account, counts: &counts)
+        importAndroidCommunities(source)
+        importAndroidNetworks(source, chats: &chats, counts: &counts)
+        try importAndroidEmoji(source, to: dir)
         importAndroidCalls(source, scope: .account)
         progress(0.05)
         let restored = try await restoreAndroidMessages(source, chats: chats, now: now) { progress(0.05 + 0.7 * $0) }
@@ -171,8 +182,16 @@ extension Messenger {
         counts.stickers = importAndroidStickers(source)
         importAndroidChatLists(source, chats: chats)
         counts.posts = await importAndroidFeed(source, now: now)
+        importAndroidFeedState(source)
+        counts.stories = await importAndroidStories(source, now: now)
+        progress(0.8)
         try importAndroidFiles(source) { progress(0.8 + 0.2 * $0) }
-        importAndroidScheduled(source, chats: chats)
+        try importAndroidScheduled(source, chats: chats, to: dir, moved: moved, now: now)
+        try importAndroidFeedScheduled(source, to: dir, moved: moved, now: now)
+        try importAndroidWallpapers(source, u.preferences, chats: chats, to: dir)
+        importAndroidSos(source, now: now)
+        importAndroidSosSettings(u.preferences)
+        try importAndroidDelivery(source, chats: chats, now: now)
         importAndroidClocks(source)
         return counts
     }
@@ -181,14 +200,6 @@ extension Messenger {
     private func importAndroidUnreadMarks(_ source: AndroidPairSource, chats: [String: AndroidChat]) {
         for r in source.rows("SELECT id FROM conversations c WHERE unreadCount != 0 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversationId = c.id AND m.read = 0 AND m.outgoing = 0)") {
             if let id = r.text("id"), let chat = chats[id]?.id { store.updateChatFlags(chat) { $0.unreadMark = true } }
-        }
-    }
-
-    /// Geplante Nachrichten.
-    private func importAndroidScheduled(_ source: AndroidPairSource, chats: [String: AndroidChat]) {
-        for r in source.rows("SELECT id, conversationId, text, sendAt FROM scheduled_messages") {
-            guard let id = r.text("id"), let c = r.text("conversationId"), let chat = chats[c]?.id, let text = r.text("text"), !text.isEmpty else { continue }
-            store.schedule(ScheduledMessage(id: id, chat: chat, text: String(text.prefix(Messenger.maxText)), sendAt: r.int("sendAt")))
         }
     }
 

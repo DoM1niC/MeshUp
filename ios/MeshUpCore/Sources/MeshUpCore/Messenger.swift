@@ -88,6 +88,8 @@ public actor Messenger: MeshEngineDelegate {
     let pairings = PairRuntime()
     /// Hauptgerät übertragen, übernehmen, ersetzt (Devices/Handover/Messenger+Handover.swift).
     let handovers = HandoverRuntime()
+    /// Geplante Medien, die noch umzuwandeln sind (Chats/RawMedia.swift).
+    let rawMedia = RawMediaRuntime()
     var lan: LanTransport?
     /// Bluetooth (Transport/Messenger+Bluetooth.swift).
     var ble: BleTransport?

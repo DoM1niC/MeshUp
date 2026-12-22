@@ -317,7 +317,7 @@ struct BroadcastChatView: View {
     private func scheduledRow(_ s: ScheduledMessage) -> some View {
         HStack {
             Image(systemName: "clock.badge")
-            Text(s.text).lineLimit(1)
+            ScheduledRowLabel(scheduled: s)
             Spacer()
             Text(Date(timeIntervalSince1970: Double(s.sendAt) / 1000), format: .dateTime.day().month().hour().minute())
                 .font(.caption).foregroundStyle(.secondary)

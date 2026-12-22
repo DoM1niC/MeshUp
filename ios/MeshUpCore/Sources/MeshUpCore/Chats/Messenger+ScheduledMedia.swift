@@ -41,7 +41,7 @@ extension Messenger {
     /// Vorschaubild des ersten Teils (Foto selbst bzw. Vorschaubild eines Videos oder einer Datei).
     public func scheduledThumbnail(_ s: ScheduledMessage) -> URL? {
         guard let part = s.media?.parts.first else { return nil }
-        return scheduledFile(s.id, part.inline ? part.file : part.thumb)
+        return scheduledFile(s.id, part.inline || (part.raw && part.kind == ScheduledMedia.image) ? part.file : part.thumb)
     }
 
     // ---------------------------------------------------------------- Planen
@@ -128,6 +128,7 @@ extension Messenger {
         guard !isSendingScheduled(id), var s = store.scheduledMessage(id), let media = s.media else { return }
         s.media = media.withCaptions(captions)
         s.sendAt = at
+        s.held = false
         store.saveScheduled(s)
         emit(.changed(chat: s.chat))
     }
@@ -158,7 +159,7 @@ extension Messenger {
     /// Fällige geplante Nachrichten senden (Takt des Kerns und Hintergrundabruf der App).
     func sendDueScheduledMessages() async {
         let now = Store.now()
-        for s in store.scheduled() where s.sendAt <= now {
+        for s in store.scheduled() where s.sendAt <= now && !s.held {
             if let media = s.media, !media.retryable { continue }
             await sendScheduled(s, automatic: true)
         }
@@ -177,6 +178,8 @@ extension Messenger {
         let key = sendingKey(s.id)
         guard Messenger.sendingScheduled.withLock({ $0.insert(key).inserted }) else { return nil }
         defer { Messenger.sendingScheduled.withLock { _ = $0.remove(key) } }
+        // Originale aus einem Android-Backup oder -Umzug erst umwandeln (Chats/RawMedia.swift).
+        if s.media?.isRaw == true { guard await prepareRawScheduled(s.id) else { return nil } }
         // Frisch lesen: Bildunterschriften und Teile können sich geändert haben.
         guard let row = store.scheduledMessage(s.id), var media = row.media else { return nil }
         if automatic && !media.retryable { return nil }

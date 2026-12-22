@@ -21,6 +21,9 @@ final class SQLiteDatabase: @unchecked Sendable {
 
         func bool(_ name: String) -> Bool { int(name) != 0 }
 
+        /// Der Wert selbst – unterscheidet NULL von 0.
+        func value(_ name: String) -> Value? { values[name] }
+
         func text(_ name: String) -> String? {
             if case .text(let v) = values[name] { return v }
             return nil
@@ -54,6 +57,7 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     private var db: OpaquePointer?
     private var firstFault: SQLiteError?
+    private var faultCount = 0
     private let lock = NSRecursiveLock()
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -100,6 +104,9 @@ final class SQLiteDatabase: @unchecked Sendable {
     /// Übernahme schreibt über viele Wege, die Fehler verschlucken (`try?`) – daran erkennt sie, dass etwas fehlt, bevor sie
     /// etwas ersetzt (Backup/AccountBackup.swift).
     var fault: SQLiteError? { lock.withLock { firstFault } }
+
+    /// Anzahl solcher Fehler seit dem Öffnen – für einen Abschnitt in einer Datenbank, die schon länger offen ist.
+    var faults: Int { lock.withLock { faultCount } }
 
     /// Mehrere Anweisungen in einer Transaktion.
     func transaction<T>(_ body: () throws -> T) throws -> T {
@@ -158,7 +165,10 @@ final class SQLiteDatabase: @unchecked Sendable {
         let code = sqlite3_errcode(db) & 0xff
         let e = SQLiteError(description: "\(String(cString: sqlite3_errmsg(db))) – \(sql.prefix(80))", code: code)
         let row = code == SQLITE_CONSTRAINT || code == SQLITE_MISMATCH || code == SQLITE_TOOBIG
-        if !row, firstFault == nil || (e.isEnvironment && firstFault?.isEnvironment == false) { firstFault = e }
+        if !row {
+            faultCount += 1
+            if firstFault == nil || (e.isEnvironment && firstFault?.isEnvironment == false) { firstFault = e }
+        }
         return e
     }
 }
