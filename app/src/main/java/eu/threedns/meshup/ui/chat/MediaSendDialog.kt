@@ -449,7 +449,7 @@ fun MediaSendDialog(
                                         .background(if (viewOnce) MeshTheme.accent.a500 else Color.Transparent, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    ViewOnceIcon(opened = false, size = 26.dp, tint = Color.White)
+                                    ViewOnceIcon(opened = false, size = 26.dp, tint = if (viewOnce) MeshTheme.accent.onA500 else Color.White)
                                 }
                             }
                         }
@@ -466,7 +466,7 @@ fun MediaSendDialog(
                                     onLongClickLabel = if (onSchedule != null) stringResource(R.string.sched_action) else null,
                                 ) { send() },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = Color.White) }
+                        ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.chat_send), tint = MeshTheme.accent.onA500) }
                         if (onSchedule != null) ScheduleSendMenu(scheduleMenu, onDismiss = { scheduleMenu = false }, onPick = ::schedule)
                         if (items.size > 1) {
                             Box(
@@ -746,7 +746,7 @@ private fun QualityButton(
             containerColor = Color(0xFF1F2629),
             contentColor = Color.White,
             checkedContainerColor = MeshTheme.accent.a500,
-            checkedContentColor = Color.White,
+            checkedContentColor = MeshTheme.accent.onA500,
         ),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         modifier = modifier.semantics { role = Role.RadioButton },

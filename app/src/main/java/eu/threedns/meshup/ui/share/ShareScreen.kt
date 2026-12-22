@@ -532,7 +532,7 @@ private fun MyStatusRow(avatarPath: String?, name: String, myKey: String, onClic
                     .background(MeshTheme.accent.a500)
                     .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+            ) { Icon(Icons.Filled.Add, null, tint = MeshTheme.accent.onA500, modifier = Modifier.size(14.dp)) }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

@@ -150,7 +150,7 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                                 .background(MeshTheme.accent.a500)
                                 .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+                        ) { Icon(Icons.Filled.Add, null, tint = MeshTheme.accent.onA500, modifier = Modifier.size(16.dp)) }
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -165,7 +165,7 @@ fun UpdatesTab(vm: StoriesViewModel, onAdd: () -> Unit) {
                             .clip(CircleShape)
                             .clickable(onClick = onAdd),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Add, stringResource(R.string.story_new_media), tint = MeshTheme.accent.a500) }
+                    ) { Icon(Icons.Filled.Add, stringResource(R.string.story_new_media), tint = MeshTheme.chat.online) }
                 }
             }
         }
@@ -376,7 +376,7 @@ private fun UploadRingAvatar(path: String?, name: String?, colorKey: String, pro
         CircularWavyProgressIndicator(
             progress = { animated },
             modifier = Modifier.matchParentSize(),
-            color = MeshTheme.accent.a500,
+            color = MeshTheme.chat.online,
             stroke = stroke,
             trackStroke = stroke,
         )

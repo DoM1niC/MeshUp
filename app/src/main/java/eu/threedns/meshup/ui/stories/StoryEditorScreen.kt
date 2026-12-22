@@ -540,7 +540,7 @@ fun StoryEditorScreen(
                 FloatingActionButton(
                     onClick = { send() },
                     containerColor = MeshTheme.accent.a500,
-                    contentColor = Color.White,
+                    contentColor = MeshTheme.accent.onA500,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.story_send)) }
             }
             Column(

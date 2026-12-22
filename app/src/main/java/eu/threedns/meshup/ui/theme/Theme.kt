@@ -3,7 +3,6 @@ package eu.threedns.meshup.ui.theme
 import android.app.Activity
 import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.remember
 import androidx.compose.material3.dynamicLightColorScheme
@@ -26,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import eu.threedns.meshup.R
@@ -95,18 +95,50 @@ data class AccentPalette(
     val a700: Color,
     val a800: Color,
     val a900: Color,
-)
+) {
+    /**
+     * Akzent als Schrift und Symbol auf hellem Grund: [a500], bei hellen Farben (Gelb, Limette, Orange, Türkis) so weit
+     * abgedunkelt, dass er lesbar bleibt – auch als Fläche mit weißer Schrift. Beim 3DNS-Blau ist es [a500] selbst.
+     */
+    val text: Color = a500.readableOn(Color.White)
+
+    /** Schrift und Symbole auf einer kräftigen Fläche in [a500]: weiß, auf hellen Farben dunkel. */
+    val onA500: Color = onAccent(a500)
+}
+
+/** Kontrast zweier deckender Farben nach WCAG (1 bis 21). */
+internal fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance() + 0.05f
+    val y = b.luminance() + 0.05f
+    return maxOf(x, y) / minOf(x, y)
+}
+
+/** So weit abgedunkelt (gleicher Farbton), dass die Farbe auf dem hellen [background] gut lesbar ist. */
+internal fun Color.readableOn(background: Color): Color {
+    var k = 1f
+    var c = this
+    while (contrast(c, background) < READABLE && k > 0f) {
+        k -= 0.01f
+        c = Color(red * k, green * k, blue * k)
+    }
+    return c
+}
+
+/** Weiß oder dunkel – was auf [surface] lesbar ist. Reicht bei mittleren Tönen beides nicht, dann Schwarz (reicht immer). */
+internal fun onAccent(surface: Color): Color =
+    listOf(Color.White, Color(0xFF111B21)).firstOrNull { contrast(it, surface) >= READABLE } ?: Color.Black
+
+/** Mindestkontrast für normale Schrift (WCAG AA). */
+private const val READABLE = 4.5f
 
 val AzurePalette = AccentPalette(Azure.A50, Azure.A100, Azure.A200, Azure.A300, Azure.A400, Azure.A500, Azure.A600, Azure.A700, Azure.A800, Azure.A900)
 
 /** Abstufungen aus einer frei gewählten Farbe: Farbton bleibt, Helligkeit wie beim 3DNS-Blau. */
 fun accentPalette(seed: Color): AccentPalette {
-    val hsl = FloatArray(3)
-    androidx.core.graphics.ColorUtils.colorToHSL(seed.toArgb(), hsl)
-    val hue = hsl[0]
-    val sat = hsl[1].coerceIn(0.25f, 1f)
-    val base = hsl[2].coerceIn(0.32f, 0.5f)
-    fun tone(l: Float, s: Float = sat) = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, s.coerceIn(0f, 1f), l)))
+    val (hue, saturation, lightness) = seed.toHsl()
+    val sat = saturation.coerceIn(0.25f, 1f)
+    val base = lightness.coerceIn(0.32f, 0.5f)
+    fun tone(l: Float, s: Float = sat) = Color.hsl(hue, s.coerceIn(0f, 1f), l)
     return AccentPalette(
         a50 = tone(0.95f, sat * 0.9f),
         a100 = tone(0.86f, sat * 0.9f),
@@ -119,6 +151,21 @@ fun accentPalette(seed: Color): AccentPalette {
         a800 = tone(base - 0.21f),
         a900 = tone(maxOf(0.08f, base - 0.29f)),
     )
+}
+
+/** Farbton (0–360), Sättigung und Helligkeit (0–1). */
+private fun Color.toHsl(): Triple<Float, Float, Float> {
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val d = max - min
+    val l = (max + min) / 2f
+    if (d == 0f) return Triple(0f, 0f, l)
+    val hue = when (max) {
+        red -> ((green - blue) / d).mod(6f)
+        green -> (blue - red) / d + 2f
+        else -> (red - green) / d + 4f
+    }
+    return Triple((hue * 60f).mod(360f), (d / (1f - kotlin.math.abs(2f * l - 1f))).coerceIn(0f, 1f), l)
 }
 
 /** Voreinstellung für die Akzentfarbe: Name als Text-Ressource, Farbe als ARGB (0 = 3DNS-Blau). */
@@ -180,33 +227,34 @@ fun lightChatColors(p: AccentPalette): ChatColors {
     val wallpaper = lerp(Color.White, p.a50, 0.35f)
     val bubbleIn = lerp(Color(0xFFEDEFF2), p.a100, 0.10f)
     val bubbleOut = if (p == AzurePalette) Color(0xFFD3E4FF) else lerp(Color.White, p.a400, 0.26f)
+    val systemChip = lerp(Color.White, p.a100, 0.4f)
     return ChatColors(
         wallpaper = wallpaper,
         doodle = p.a500.copy(alpha = 0.06f),
         bubbleOut = bubbleOut,
         bubbleIn = bubbleIn,
         onBubble = Color(0xFF111B21),
-        metaOut = Color(0xFF5B6B75),
-        metaIn = Color(0xFF667781),
+        metaOut = Color(0xFF54656F),
+        metaIn = Color(0xFF54656F),
         tick = Color(0xFF8696A0),
-        tickRead = p.a500,
+        tickRead = p.text,
         quoteOut = lerp(bubbleOut, Color.White, 0.5f),
         quoteIn = lerp(bubbleIn, Color.White, 0.6f),
         dateChip = bubbleIn,
         onDateChip = Color(0xFF54656F),
-        systemChip = lerp(Color.White, p.a100, 0.4f),
-        onSystemChip = p.a800,
-        unreadBadge = p.a500,
+        systemChip = systemChip,
+        onSystemChip = p.a800.readableOn(systemChip),
+        unreadBadge = p.text,
         onUnreadBadge = Color(0xFFFFFFFF),
         fab = p.a500,
-        onFab = Color(0xFFFFFFFF),
-        title = p.a500,
-        online = p.a500,
+        onFab = p.onA500,
+        title = p.text,
+        online = p.text,
         missed = Color(0xFFEA0038),
         selection = p.a500.copy(alpha = 0.16f),
         inputBar = bubbleIn,
         sendButton = p.a500,
-        onSendButton = Color(0xFFFFFFFF),
+        onSendButton = p.onA500,
         avatarPlaceholder = Color(0xFFDFE5E7),
         onAvatarPlaceholder = Color(0xFFFFFFFF),
         initials = InitialsLight,
@@ -253,30 +301,37 @@ fun darkChatColors(p: AccentPalette): ChatColors {
     )
 }
 
-internal fun lightScheme(p: AccentPalette) = lightColorScheme(
-    primary = p.a500,
-    onPrimary = Color.White,
-    primaryContainer = p.a50,
-    onPrimaryContainer = p.a700,
-    secondary = p.a600,
-    onSecondary = Color.White,
-    secondaryContainer = if (p == AzurePalette) Color(0xFFD6E9FC) else lerp(Color.White, p.a300, 0.22f),
-    onSecondaryContainer = p.a800,
-    background = Color.White,
-    onBackground = Color(0xFF111B21),
-    surface = Color.White,
-    onSurface = Color(0xFF111B21),
-    surfaceVariant = Color(0xFFF6F5F4),
-    onSurfaceVariant = Color(0xFF667781),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF7F8FA),
-    surfaceContainer = Color(0xFFF6F5F4),
-    surfaceContainerHigh = Color(0xFFF0F2F5),
-    surfaceContainerHighest = Color(0xFFE9EDEF),
-    outline = Color(0xFFD1D7DB),
-    outlineVariant = Color(0xFFE9EDEF),
-    error = Color(0xFFEA0038),
-)
+internal fun lightScheme(p: AccentPalette): ColorScheme {
+    val selected = if (p == AzurePalette) Color(0xFFD6E9FC) else lerp(Color.White, p.a300, 0.22f)
+    return lightColorScheme(
+        primary = p.text,
+        onPrimary = Color.White,
+        primaryContainer = p.a50,
+        onPrimaryContainer = p.a700.readableOn(p.a50),
+        secondary = p.a600.readableOn(Color.White),
+        onSecondary = Color.White,
+        secondaryContainer = selected,
+        onSecondaryContainer = p.a800.readableOn(selected),
+        background = Color.White,
+        onBackground = Color(0xFF111B21),
+        surface = Color.White,
+        onSurface = Color(0xFF111B21),
+        surfaceVariant = Color(0xFFF0F2F5),
+        onSurfaceVariant = Color(0xFF54656F),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF7F8FA),
+        surfaceContainer = Color(0xFFF3F5F7),
+        surfaceContainerHigh = Color(0xFFF0F2F5),
+        surfaceContainerHighest = Color(0xFFE9EDEF),
+        outline = Color(0xFFD1D7DB),
+        outlineVariant = Color(0xFFE9EDEF),
+        error = Color(0xFFEA0038),
+        // Hinweise unten (Snackbar) wie am Computer – ohne eigene Werte nähme Material sein Violett.
+        inverseSurface = Color(0xFF323739),
+        inverseOnSurface = Color.White,
+        inversePrimary = p.a200,
+    )
+}
 
 internal fun darkScheme(p: AccentPalette) = darkColorScheme(
     primary = p.a300,
@@ -301,6 +356,9 @@ internal fun darkScheme(p: AccentPalette) = darkColorScheme(
     outline = Color(0xFF3B4A54),
     outlineVariant = Color(0xFF222D34),
     error = Color(0xFFF15C6D),
+    inverseSurface = Color(0xFFE9EDEF),
+    inverseOnSurface = Color(0xFF111B21),
+    inversePrimary = p.a700.readableOn(Color(0xFFE9EDEF)),
 )
 
 val LightChatColors = lightChatColors(AzurePalette)

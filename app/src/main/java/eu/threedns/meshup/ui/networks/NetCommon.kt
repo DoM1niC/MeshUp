@@ -37,7 +37,7 @@ import eu.threedns.meshup.ui.nav.LocalContainer
 fun NetBadge(networkName: String, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50))
             .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
