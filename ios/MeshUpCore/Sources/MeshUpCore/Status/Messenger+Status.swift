@@ -18,9 +18,9 @@ public struct StoryPrivacySettings: Sendable, Equatable {
     public init() {}
 }
 
-/// Neuer eigener Status: Text (mit Hintergrund aus [StoryRules.backgrounds], Schrift, Schriftgröße) oder Foto (JPEG, längste
-/// Seite 1600 px, bis 350 KiB) mit Bildunterschrift. Videos postet der iOS-Client (noch) nicht – dafür fehlt die
-/// Dateiübertragung.
+/// Neuer eigener Status: Text (mit Hintergrund aus [StoryRules.backgrounds], Schrift, Schriftgröße), Foto (JPEG, längste
+/// Seite 1600 px, bis 350 KiB) oder Video (Status/Messenger+StatusVideo.swift) mit Bildunterschrift; Erwähnungen ungekürzt –
+/// [Messenger.postStory] kürzt und rückt die Bereiche mit.
 public struct StoryDraft: Sendable {
     public var kind: Int
     public var text: String?
@@ -141,7 +141,11 @@ extension Messenger {
     /// Status posten: speichern und an alle schicken, die ihn sehen dürfen ([storyRecipients]). Liefert die ID.
     @discardableResult
     public func postStory(_ draft: StoryDraft) async throws -> String {
-        let text = draft.text.map { ProfileRules.prefixUTF16($0.trimmingCharacters(in: .whitespacesAndNewlines), StoryRules.maxText) }?.nilIfEmpty
+        let recipients = storyRecipients()
+        let audience = Set(recipients)
+        // Ungekürzt samt Erwähnungen: gekürzt wird hier, die Bereiche rücken mit; erwähnt bleibt nur, wer den Status sehen darf –
+        // ohne „@alle“ (Stories.outgoingMentions, Status/StoryMentions.swift).
+        let (text, mentions) = StoryRules.outgoingMentions(draft.text, draft.mentions, audience: audience)
         switch draft.kind {
         case StoryKind.text:
             guard text != nil else { throw ProtocolError("Leerer Status") }
@@ -154,8 +158,6 @@ extension Messenger {
         }
         let id = UUID().uuidString.lowercased()
         let now = Store.now()
-        let recipients = storyRecipients()
-        let audience = Set(recipients)
         var s = Story(id: id, author: myKey, kind: draft.kind, createdAt: now, sentAt: now, expiresAt: now + StoryRules.ttlMs)
         s.text = text
         if draft.kind == StoryKind.text {
@@ -168,8 +170,7 @@ extension Messenger {
         }
         s.link = StoryRules.link(draft.link, text: text)
         s.noSave = !storyPrivacy.allowSave
-        // Erwähnt bleibt nur, wer den Status sehen darf – ohne „@alle“ (Stories.outgoingMentions).
-        s.mentions = StoryRules.mentions(draft.mentions.filter { audience.contains($0.id) }, text: text)
+        s.mentions = mentions
         s.viewed = true
         // Video: Datei für die Übertragung vorbereiten, das Manifest geht mit dem Status (Status/Messenger+StatusVideo.swift).
         var thumbnail: Data?

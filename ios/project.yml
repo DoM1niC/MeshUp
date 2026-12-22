@@ -28,6 +28,9 @@ targets:
     platform: iOS
     sources:
       - path: MeshUp
+      # Emoji-Katalog der App (Namen und Stichwörter auf Deutsch) für Emojis im Status-Editor
+      - path: ../app/src/main/assets/emoji_de.tsv
+        buildPhase: resources
     dependencies:
       - package: MeshUpCore
       # Holt nach einem Weckruf selbst ab und zeigt Absender und Text (NotificationService/)
@@ -180,6 +183,11 @@ targets:
       # Fotos und Linkvorschauen wie beim Senden in der App
       - path: MeshUp/PhotoEncoder.swift
       - path: MeshUp/LinkPreviews.swift
+      # Status-Editor und Videos wie in der App (MeshUp/Status/Editor ohne AppModel)
+      - path: MeshUp/Status/Editor
+      - path: MeshUp/Media/MediaEncoders.swift
+      - path: ../app/src/main/assets/emoji_de.tsv
+        buildPhase: resources
     dependencies:
       - package: MeshUpCore
     settings:
@@ -203,11 +211,12 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).StatusShareViewController
           NSExtensionAttributes:
-            # Wie ShareRules.canPostStatus, ohne Videos (Videostatus postet der iOS-Client noch nicht)
+            # Wie ShareRules.canPostStatus: Text, Fotos und Videos
             NSExtensionActivationRule:
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 30
+              NSExtensionActivationSupportsMovieWithMaxCount: 30
   MeshUpScreenShare:
     type: app-extension
     platform: iOS

@@ -1,37 +1,40 @@
 import MeshUpCore
 import SwiftUI
 
-/// Neuer Textstatus: Text mittig auf einer Farbe der Palette, Schrift und Größe wählbar (wie der Editor der App).
+/// Neuer Textstatus: Text mittig auf einer Farbe der Palette, Schrift und Größe wählbar (wie der Editor der App); „@“ erwähnt,
+/// wer den Status sehen darf (StoryMentions.kt).
 struct TextStoryComposer: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
+    @State private var text: String
+    @State private var mentions: [Mention] = []
+    @State private var caret: Int
+    @State private var people: [String: MentionPerson] = [:]
     @State private var background = 0
     @State private var font = 0
     @State private var scale: Float = 1
     @State private var sending = false
     @State private var failed = false
     @State private var alsoNet = NetworksModel.shared.statusDefault
-    @FocusState private var focused: Bool
+
+    /// [text]: geteilter Text („Als Status teilen“, Intents/AppLinks.swift).
+    init(text: String = "") {
+        _text = State(initialValue: text)
+        _caret = State(initialValue: (text as NSString).length)
+    }
 
     var body: some View {
         ZStack {
             Color(storyARGB: StoryRules.backgrounds[background]).ignoresSafeArea()
-            TextField("Status schreiben", text: $text, axis: .vertical)
-                .font(TextStoryView.font(font, size: 30 * CGFloat(scale)))
-                .foregroundStyle(.white)
-                .tint(.white)
-                .multilineTextAlignment(.center)
-                .focused($focused)
+            StoryMentionField(text: $text, mentions: $mentions, caret: $caret,
+                              font: StoryTextFont.uiFont(font, size: 30 * CGFloat(scale)), alignment: .center,
+                              minHeight: 44, maxHeight: 420, identifier: "story.composer.text", focus: true)
                 .padding(.horizontal, 32)
-                .onChange(of: text) { _, t in
-                    // Höchstens 700 Zeichen (UTF-16 wie in der App).
-                    if t.utf16.count > StoryRules.maxText {
-                        var cut = t
-                        while cut.utf16.count > StoryRules.maxText { cut.removeLast() }
-                        text = cut
+                .overlay {
+                    if text.isEmpty {
+                        Text("Status schreiben").font(TextStoryView.font(font, size: 30 * CGFloat(scale))).foregroundStyle(.white.opacity(0.6))
+                            .allowsHitTesting(false)
                     }
                 }
-                .accessibilityIdentifier("story.composer.text")
             VStack {
                 HStack(spacing: 18) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -48,6 +51,13 @@ struct TextStoryComposer: View {
                 .foregroundStyle(.white)
                 .padding()
                 Spacer()
+                StoryMentionSuggestions(text: text, caret: caret, mentions: mentions, people: people,
+                                        avatar: { key, name in AnyView(AvatarView(key: key, name: name, size: 36)) }) { inserted in
+                    mentions = inserted.mentions
+                    caret = inserted.caret
+                    text = inserted.text
+                }
+                .padding(.horizontal)
                 NetStatusToggle(on: $alsoNet)
                 HStack {
                     Image(systemName: "textformat.size.smaller")
@@ -65,10 +75,8 @@ struct TextStoryComposer: View {
                 .padding()
             }
         }
-        .onAppear {
-            background = Int.random(in: 0..<StoryRules.backgrounds.count)
-            focused = true
-        }
+        .onAppear { background = Int.random(in: 0..<StoryRules.backgrounds.count) }
+        .task { people = await AppModel.shared.messenger?.storyMentionPeople() ?? [:] }
         .alert("Status konnte nicht gesendet werden", isPresented: $failed) { Button("OK") {} }
     }
 
@@ -77,74 +85,7 @@ struct TextStoryComposer: View {
         Task {
             do {
                 try await StatusModel.shared.postText(text, background: StoryRules.backgrounds[background], font: font, textScale: scale,
-                                                      alsoNet: alsoNet && NetworksModel.shared.statusTargetName != nil)
-                dismiss()
-            } catch {
-                failed = true
-            }
-            sending = false
-        }
-    }
-}
-
-/// Neuer Fotostatus: Vorschau und Bildunterschrift.
-struct PhotoStoryComposer: View {
-    let data: Data
-    @Environment(\.dismiss) private var dismiss
-    @State private var caption = ""
-    @State private var sending = false
-    @State private var failed = false
-    @State private var alsoNet = NetworksModel.shared.statusDefault
-    /// Bemalt, beschriftet bzw. zugeschnitten (Chats/PhotoMarkup.swift).
-    @State private var edited: UIImage?
-    @State private var editing = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let image = edited ?? UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFit()
-            }
-            VStack {
-                HStack {
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.title2) }
-                        .accessibilityLabel("Schließen")
-                    Spacer()
-                    Button { editing = true } label: { Image(systemName: "pencil.tip.crop.circle").font(.title2) }
-                        .accessibilityLabel("Zeichnen, Text, Zuschneiden")
-                }
-                .padding()
-                Spacer()
-                NetStatusToggle(on: $alsoNet)
-                HStack(spacing: 10) {
-                    TextField("Bildunterschrift hinzufügen …", text: $caption, axis: .vertical)
-                        .lineLimit(1...4)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 20))
-                    Button(action: send) {
-                        if sending { ProgressView() } else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 40)) }
-                    }
-                    .disabled(sending)
-                    .accessibilityLabel("Senden")
-                }
-                .padding()
-            }
-            .foregroundStyle(.white)
-        }
-        .preferredColorScheme(.dark)
-        .alert("Status konnte nicht gesendet werden", isPresented: $failed) { Button("OK") {} }
-        .fullScreenCover(isPresented: $editing) {
-            if let image = edited ?? UIImage(data: data) { PhotoMarkupView(image: image) { edited = $0 } }
-        }
-    }
-
-    private func send() {
-        sending = true
-        Task {
-            do {
-                let photo = edited.flatMap { $0.jpegData(compressionQuality: 0.92) } ?? data
-                try await StatusModel.shared.postPhoto(photo, caption: caption, alsoNet: alsoNet && NetworksModel.shared.statusTargetName != nil)
+                                                      mentions: mentions, alsoNet: alsoNet && NetworksModel.shared.statusTargetName != nil)
                 dismiss()
             } catch {
                 failed = true
