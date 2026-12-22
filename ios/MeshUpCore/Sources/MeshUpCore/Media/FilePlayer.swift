@@ -4,8 +4,8 @@ import Observation
 
 /// Spielt ein Video bzw. Musik ab – fertig von der Platte oder als [FileStream], während die Datei noch lädt (VideoPlayerScreen und
 /// MusicPlayer der App). Fehlt etwas, wartet die Wiedergabe ([buffering]) und läuft von selbst weiter. AVPlayer selbst gibt beim
-/// Öffnen nach rund 17 Sekunden ohne Daten auf (NSURLErrorTimedOut); dann wird neu geöffnet, sobald die fehlende Stelle da ist – so
-/// darf der Absender auch erst später wiederkommen, wie in der App. Am Ende [close] aufrufen.
+/// Öffnen nach 10 bis 17 Sekunden ohne Daten auf (NSURLErrorTimedOut, je nach Format auch „nicht lesbar“); dann wird neu geöffnet,
+/// sobald die fehlende Stelle da ist – so darf der Absender auch erst später wiederkommen, wie in der App. Am Ende [close] aufrufen.
 @MainActor
 @Observable
 public final class FilePlayer {
@@ -42,6 +42,9 @@ public final class FilePlayer {
     @ObservationIgnored private var blindRetries = 0
     @ObservationIgnored private var resumeAt = CMTime.zero
     @ObservationIgnored private var atEnd = false
+    /// Nummer des letzten Spulens und ob es noch nicht angekommen ist (AVPlayer meldet dabei nicht, dass er wartet).
+    @ObservationIgnored private var seekId = 0
+    @ObservationIgnored private var seeking = false
     @ObservationIgnored private var closed = false
 
     public convenience init(stream: FileStream, interval: Double = 0.25) { self.init(stream: stream, url: nil, interval: interval) }
@@ -85,7 +88,21 @@ public final class FilePlayer {
         let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
         resumeAt = time
         position = max(0, seconds)
-        player.seek(to: time)
+        jump(to: time)
+        update()
+    }
+
+    private func jump(to time: CMTime) {
+        seekId += 1
+        seeking = true
+        let id = seekId
+        player.seek(to: time) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seekId == id else { return }
+                self.seeking = false
+                self.update()
+            }
+        }
     }
 
     /// Player zu: anhalten, offene Anfragen beenden; der Download läuft weiter.
@@ -130,7 +147,8 @@ public final class FilePlayer {
             MainActor.assumeIsolated { self?.failed(error) }
         })
         player.replaceCurrentItem(with: item)
-        if resumeAt > .zero { player.seek(to: resumeAt) }
+        seeking = false
+        if resumeAt > .zero { jump(to: resumeAt) }
     }
 
     private func forgetItem() {
@@ -157,11 +175,11 @@ public final class FilePlayer {
                 if length.isFinite, length > 0 { duration = length }
             }
         }
-        buffering = playing && (retry != nil || player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+        buffering = playing && (retry != nil || seeking || player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
     }
 
     private func tick(_ time: CMTime) {
-        guard !closed, retry == nil, player.currentItem?.status == .readyToPlay, time.seconds.isFinite else { return }
+        guard !closed, retry == nil, !seeking, player.currentItem?.status == .readyToPlay, time.seconds.isFinite else { return }
         position = time.seconds
         resumeAt = time
         update()
@@ -180,10 +198,11 @@ public final class FilePlayer {
         case .gone: problem = .gone
         case .unreadable: problem = .unreadable
         case nil:
-            if let source, FilePlayer.outOfData(error), source.missing != nil || blindRetries < 3 {
-                reopen(after: source.missing)
-                return
+            if let source, let missing = source.missing, FilePlayer.outOfData(error) || Date().timeIntervalSince(missing.since) > 5 {
+                return reopen(after: missing.offset)
             }
+            // Die Stelle kam gerade noch, aber zu spät.
+            if source != nil, FilePlayer.outOfData(error), blindRetries < 3 { return reopen(after: nil) }
             problem = FilePlayer.problem(error)
         }
         player.pause()

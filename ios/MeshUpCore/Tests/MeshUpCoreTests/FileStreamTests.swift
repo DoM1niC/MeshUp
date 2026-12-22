@@ -423,7 +423,7 @@ final class FileStreamTests: XCTestCase {
 
     @MainActor
     func testPlayerStartsBeforeTheFileIsCompleteAndWaitsForTheRest() async throws {
-        let gate = Gate(rig.a, allowed: Set(0...4).union([20]))
+        let gate = Gate(rig.a, allowed: Set(0...4))
         await rig.startLinked(gate)
         let offer = try await rig.share(rig.wav(seconds: 30), name: "lied.wav", mime: "audio/x-wav")
         let found = await rig.b.files.stream(offer.idHex)
@@ -435,19 +435,132 @@ final class FileStreamTests: XCTestCase {
         XCTAssertEqual(player.duration, 30, accuracy: 0.1)
         var progress = await rig.b.files.progress(offer.idHex)
         XCTAssertEqual(progress?.complete, false)
-        // Bis kurz vor das Ende des Geladenen (7,4 s): dort hält sie an, ohne Fehler.
-        player.seek(to: 6.5)
-        try await until("wartet") { player.buffering && player.position > 6.4 }
-        try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertLessThan(player.position, 7.6)
+        // Am Ende des Geladenen (7,4 s) hält sie an, ohne Fehler und ohne stumm über die Lücke zu laufen.
+        player.rate = 2
+        try await until("wartet") { player.buffering && player.position > 6 }
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertGreaterThan(player.position, 6)
+        XCTAssertLessThan(player.position, 7.5)
         XCTAssertNil(player.problem)
         XCTAssertTrue(player.playing, "will weiterspielen")
         progress = await rig.b.files.progress(offer.idHex)
-        XCTAssertEqual(progress?.have, 6)
+        XCTAssertEqual(progress?.have, 5)
         await gate.release()
         try await until("läuft weiter") { player.position > 7.9 && !player.buffering }
         player.pause()
         try await until("angehalten") { !player.playing }
+    }
+
+    /// Spulen hinter das Geladene: Die Oberfläche bleibt bedienbar (mit der WAV-Datei selbst stünde der Hauptthread neun Sekunden), und
+    /// sobald die Stelle da ist, geht es dort weiter – geladen vor allem, was davor noch fehlt.
+    @MainActor
+    func testSeekingBehindTheLoadedPartWaitsThere() async throws {
+        let gate = Gate(rig.a, allowed: Set(0...4))
+        await rig.startLinked(gate)
+        let offer = try await rig.share(rig.wav(seconds: 60), name: "lied.wav", mime: "audio/x-wav")
+        let found = await rig.b.files.stream(offer.idHex)
+        let player = FilePlayer(stream: try XCTUnwrap(found))
+        defer { player.close() }
+        player.player.isMuted = true
+        player.play()
+        try await until("läuft") { player.position > 0.3 }
+        player.seek(to: 40)
+        XCTAssertEqual(player.position, 40)
+        XCTAssertTrue(player.buffering)
+        var longest = 0.0
+        for _ in 0..<40 {
+            let before = Date()
+            try await Task.sleep(nanoseconds: 50_000_000)
+            longest = max(longest, Date().timeIntervalSince(before))
+        }
+        XCTAssertLessThan(longest, 1, "Hauptthread frei")
+        XCTAssertEqual(player.position, 40, accuracy: 0.05)
+        XCTAssertTrue(player.buffering)
+        // Die acht Blöcke 5 bis 12 waren schon verlangt; danach kommt die Stelle (40 s = Block 26) vor dem Rest.
+        await gate.release()
+        try await until("läuft dort weiter") { player.position > 40.3 && !player.buffering }
+        XCTAssertNil(player.problem)
+        let asked = await gate.asked
+        XCTAssertLessThan(try XCTUnwrap(asked.firstIndex(of: 26)), asked.firstIndex(of: 14) ?? .max)
+    }
+
+    /// Das erzeugte Inhaltsverzeichnis: AVFoundation liest daraus genau den Ton der WAV-Datei.
+    func testWavAsMovieKeepsEverySample() async throws {
+        func le(_ v: Int, _ n: Int) -> Data { Data((0..<n).map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) }) }
+        func wav(_ tag: Int, channels: Int, rate: Int, bits: Int, pcm: Data, extensible: Bool = false, size: Int? = nil) -> Data {
+            let align = channels * bits / 8
+            var fmt = le(extensible ? 0xFFFE : tag, 2) + le(channels, 2) + le(rate, 4) + le(rate * align, 4) + le(align, 2) + le(bits, 2)
+            if extensible { fmt += le(22, 2) + le(bits, 2) + le(3, 4) + le(tag, 2) + Data(count: 14) }
+            let list = Data("LIST".utf8) + le(5, 4) + Data([1, 2, 3, 4, 5, 0])
+            return Data("RIFF".utf8) + le(0, 4) + Data("WAVEfmt ".utf8) + le(fmt.count, 4) + fmt + list + Data("data".utf8) + le(size ?? pcm.count, 4) + pcm
+        }
+        let cases: [(tag: Int, channels: Int, rate: Int, bits: Int, extensible: Bool, size: Int?)] = [
+            (1, 2, 44_100, 16, false, nil), (1, 1, 8000, 16, false, 0), (1, 2, 48_000, 24, true, nil), (3, 2, 48_000, 32, false, 0xFFFF_FFFF), (1, 1, 11_025, 8, false, nil),
+        ]
+        for c in cases {
+            let align = c.channels * c.bits / 8
+            var pcm = Data((0..<(c.rate * 5 / 4 * align)).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) })
+            if c.tag == 3 {
+                pcm = Data()
+                for i in 0..<(c.rate * 5 / 4 * c.channels) { withUnsafeBytes(of: Float(i % 1000) / 1000) { pcm.append(contentsOf: $0) } }
+            }
+            let file = wav(c.tag, channels: c.channels, rate: c.rate, bits: c.bits, pcm: pcm, extensible: c.extensible, size: c.size)
+            let movie = try XCTUnwrap(WavMovie(head: file.prefix(65_536), fileSize: Int64(file.count)), "\(c)")
+            XCTAssertEqual(file.dropFirst(Int(movie.dataStart)).prefix(Int(movie.dataSize)), pcm, "\(c)")
+            var whole = Data()
+            while Int64(whole.count) < movie.size {
+                let part = movie.locate(Int64(whole.count), max: 100_000)
+                whole += part.ready ?? file[Int(part.file.lowerBound)..<Int(part.file.upperBound)]
+            }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("wav-\(UUID().uuidString).mov")
+            try whole.write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let asset = AVURLAsset(url: url)
+            let length = try await asset.load(.duration)
+            XCTAssertEqual(length.seconds, 1.25, accuracy: 0.001, "\(c)")
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            let reader = try AVAssetReader(asset: asset)
+            let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first), outputSettings: nil)
+            reader.add(output)
+            XCTAssertTrue(reader.startReading())
+            var samples = Data()
+            while let b = output.copyNextSampleBuffer() {
+                guard let block = CMSampleBufferGetDataBuffer(b) else { continue }
+                samples += try block.dataBytes()
+            }
+            XCTAssertEqual(reader.status, .completed, "\(c)")
+            XCTAssertEqual(samples, pcm, "\(c)")
+        }
+        let pcm = Data(count: 6000)
+        XCTAssertNil(WavMovie(head: wav(1, channels: 6, rate: 48_000, bits: 16, pcm: pcm), fileSize: 7000), "mehr als zwei Kanäle")
+        XCTAssertNil(WavMovie(head: wav(85, channels: 2, rate: 48_000, bits: 16, pcm: pcm), fileSize: 7000), "MP3 in WAV")
+        XCTAssertNil(WavMovie(head: Data("RIFF1234WAVEfmt ".utf8), fileSize: 7000))
+        XCTAssertNil(WavMovie(head: Crypto.randomBytes(500), fileSize: 7000))
+    }
+
+    /// Unkomprimierter Ton, der sich nicht als Film ausgeben lässt (hier sechs Kanäle): spielt erst, wenn alles da ist.
+    @MainActor
+    func testOtherUncompressedSoundWaitsForTheWholeFile() async throws {
+        let last = 10
+        let gate = Gate(rig.a, allowed: Set(0..<last))
+        await rig.startLinked(gate)
+        var content = rig.wav(seconds: 15)
+        // 6 Kanäle, 12 Byte je Rahmen: 5 s.
+        content.replaceSubrange(22..<24, with: [6, 0])
+        content.replaceSubrange(28..<34, with: withUnsafeBytes(of: UInt32(44_100 * 12).littleEndian) { Array($0) } + [12, 0])
+        let offer = try await rig.share(content, name: "raum.wav", mime: "audio/wav")
+        let found = await rig.b.files.stream(offer.idHex)
+        let player = FilePlayer(stream: try XCTUnwrap(found))
+        defer { player.close() }
+        player.player.isMuted = true
+        player.play()
+        try await until("letzter Block fehlt") { await rig.have(offer.idHex) == last }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(player.position, 0)
+        XCTAssertTrue(player.buffering)
+        await gate.release()
+        try await until("läuft") { player.position > 0.3 }
+        XCTAssertEqual(player.duration, 5, accuracy: 0.1)
     }
 
     @MainActor

@@ -50,7 +50,8 @@ public final class FileStream: Sendable {
 
 /// Eine P2P-Datei als AVURLAsset: beantwortet die Anfragen von AVPlayer (AVAssetResourceLoader) aus [FileStream] – beliebige
 /// Bereiche, auch mehrere zugleich. AVPlayer liest erst den Anfang, dann das Ende (MP4 mit dem Inhaltsverzeichnis „moov“ hinten,
-/// aber auch WAV) und danach ab der Abspielstelle; seinen Vorrat (rund 32 MB) begrenzt er selbst, indem er die Anfrage abbricht.
+/// aber auch Musik) und danach ab der Abspielstelle; seinen Vorrat (rund 32 MB) begrenzt er selbst, indem er die Anfrage abbricht.
+/// WAV bekommt er als Film ([WavMovie]).
 /// Ist der Player zu, [close] aufrufen – offene Anfragen bricht AVFoundation sonst nicht verlässlich ab.
 public final class FileStreamAsset: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "meshup-file"
@@ -63,12 +64,27 @@ public final class FileStreamAsset: NSObject, AVAssetResourceLoaderDelegate, @un
     public let asset: AVURLAsset
     private let stream: FileStream
     private let queue = DispatchQueue(label: "eu.threedns.meshup.ios.filestream")
-    /// Laufende Anfragen, [closed], [failure] und [gap] nur auf [queue].
+    /// Was AVPlayer zu sehen bekommt: die Datei selbst oder eine WAV-Datei als Film.
+    private struct Shape: Sendable {
+        var type: String
+        var size: Int64
+        var movie: WavMovie?
+    }
+
+    /// Eine Anfrage: Länge und Art gefragt?, ab wo, wie viel (nil = bis zum Ende).
+    private struct Wish: Sendable {
+        var info: Bool
+        var offset: Int64
+        var length: Int64?
+    }
+
+    /// Laufende Anfragen, [closed], [failure], [gaps] und [shape] nur auf [queue].
     private var running = [UUID: (request: Request, task: Task<Void, Never>)]()
     private var closed = false
     private var failure: FileStreamError?
-    /// Die Stelle, auf die zuletzt gewartet wurde und die noch fehlt.
-    private var gap: Int64?
+    /// Je Anfrage die Stelle, auf die sie wartet, und seit wann; bei abgebrochenen bleibt sie stehen.
+    private var gaps = [UUID: (offset: Int64, since: Date)]()
+    private var shape: Shape?
 
     public init(_ stream: FileStream) {
         self.stream = stream
@@ -82,8 +98,8 @@ public final class FileStreamAsset: NSObject, AVAssetResourceLoaderDelegate, @un
     /// Woran das Lesen scheiterte (gelöscht, nicht lesbar) – AVPlayer meldet dann nur einen allgemeinen Fehler.
     public var error: FileStreamError? { queue.sync { failure } }
 
-    /// Auf diese Stelle der Datei wartete der Player zuletzt vergeblich; nil = alles Verlangte kam.
-    var missing: Int64? { queue.sync { gap } }
+    /// Auf diese Stelle der Datei wartet der Player am längsten bzw. wartete er vergeblich, und seit wann; nil = alles Verlangte kam.
+    var missing: (offset: Int64, since: Date)? { queue.sync { gaps.values.min { $0.since < $1.since } } }
 
     /// Player zu: offene Anfragen beenden, Vorrang aufheben.
     public func close() {
@@ -102,20 +118,34 @@ public final class FileStreamAsset: NSObject, AVAssetResourceLoaderDelegate, @un
                                shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
         guard !closed else { return false }
         let request = Request(value: loadingRequest)
-        let info = loadingRequest.contentInformationRequest != nil
-        var range: Range<Int64>?
-        if let data = loadingRequest.dataRequest {
-            let end = data.requestsAllDataToEndOfResource ? stream.size : min(stream.size, data.requestedOffset + Int64(data.requestedLength))
-            range = data.requestedOffset..<max(data.requestedOffset, end)
-        }
+        let data = loadingRequest.dataRequest
+        let wish = Wish(info: loadingRequest.contentInformationRequest != nil, offset: data?.requestedOffset ?? 0,
+                        length: data.map { $0.requestsAllDataToEndOfResource ? nil : Int64($0.requestedLength) } ?? 0)
         let read = UUID()
-        let task = Task { [weak self, stream, queue, range] in
+        let known = shape
+        let task = Task { [weak self, stream, queue] in
             var failed: FileStreamError?
             do {
-                try await FileStreamAsset.serve(request, info: info, range: range, from: stream, read: read, on: queue) { [weak self] offset, there in
-                    guard let self else { return }
-                    if !there { self.gap = offset } else if self.gap == offset { self.gap = nil }
+                let bytes = { [weak self] (offset: Int64, max: Int64) async throws -> Data in
+                    await FileStreamAsset.on(queue) { [weak self] in self?.gaps[read] = (offset, Date()) }
+                    let data = try await stream.read(at: offset, max: max, read: read)
+                    await FileStreamAsset.on(queue) { [weak self] in self?.gaps[read] = nil }
+                    return data
                 }
+                var shape = known
+                if shape == nil {
+                    // Den Anfang braucht AVPlayer ohnehin zuerst.
+                    let head = try await bytes(0, 65_536)
+                    let movie = WavMovie(head: head, fileSize: stream.size)
+                    let type = movie == nil ? StreamType.identifier(head: head, mime: stream.mime, name: stream.name) : UTType.quickTimeMovie.identifier
+                    if movie == nil, StreamType.needsWholeFile(type) {
+                        for at in stride(from: 0, to: stream.size, by: stream.chunkSize) { _ = try await bytes(at, 1) }
+                    }
+                    let found = Shape(type: type, size: movie?.size ?? stream.size, movie: movie)
+                    await FileStreamAsset.on(queue) { [weak self] in self?.shape = found }
+                    shape = found
+                }
+                if let shape { try await FileStreamAsset.serve(request, wish, shape, on: queue, bytes: bytes) }
             } catch {
                 // Abgebrochen (CancellationError): AVPlayer wartet darauf nicht mehr.
                 failed = error as? FileStreamError
@@ -139,41 +169,36 @@ public final class FileStreamAsset: NSObject, AVAssetResourceLoaderDelegate, @un
         }
     }
 
-    /// Eine Anfrage beantworten: Art und Länge, dann die Bytes Block für Block, sobald sie da sind. [note] erfährt (auf [queue]),
-    /// welche Stelle gebraucht wird und ob sie da ist.
-    private static func serve(_ request: Request, info: Bool, range: Range<Int64>?, from stream: FileStream, read: UUID, on queue: DispatchQueue,
-                              note: @escaping @Sendable (Int64, Bool) -> Void) async throws {
-        func bytes(at offset: Int64, max: Int64) async throws -> Data {
-            await on(queue) { note(offset, false) }
-            let data = try await stream.read(at: offset, max: max, read: read)
-            await on(queue) { note(offset, true) }
-            return data
-        }
-        if info {
-            // Den Anfang braucht AVPlayer ohnehin zuerst.
-            let head = try await bytes(at: 0, max: 16)
-            let type = StreamType.identifier(head: head, mime: stream.mime, name: stream.name)
+    /// Eine Anfrage beantworten: Art und Länge, dann die Bytes Block für Block, sobald sie da sind.
+    private static func serve(_ request: Request, _ wish: Wish, _ shape: Shape, on queue: DispatchQueue,
+                              bytes: (Int64, Int64) async throws -> Data) async throws {
+        if wish.info {
             await on(queue) {
                 guard let i = request.value.contentInformationRequest, !request.value.isCancelled else { return }
-                i.contentType = type
-                i.contentLength = stream.size
+                i.contentType = shape.type
+                i.contentLength = shape.size
                 i.isByteRangeAccessSupported = true
             }
         }
-        if let range {
-            var at = range.lowerBound
-            while at < range.upperBound {
-                let data = try await bytes(at: at, max: range.upperBound - at)
-                guard !data.isEmpty else { break }
-                try Task.checkCancellation()
-                let more = await on(queue) {
-                    guard !request.value.isCancelled, !request.value.isFinished else { return false }
-                    request.value.dataRequest?.respond(with: data)
-                    return true
-                }
-                guard more else { return }
-                at += Int64(data.count)
+        var at = wish.offset
+        let end = wish.length.map { min(shape.size, at + $0) } ?? shape.size
+        while at < end {
+            let data: Data
+            if let movie = shape.movie {
+                let part = movie.locate(at, max: end - at)
+                if let ready = part.ready { data = ready } else { data = try await bytes(part.file.lowerBound, Int64(part.file.count)) }
+            } else {
+                data = try await bytes(at, end - at)
             }
+            guard !data.isEmpty else { break }
+            try Task.checkCancellation()
+            let more = await on(queue) {
+                guard !request.value.isCancelled, !request.value.isFinished else { return false }
+                request.value.dataRequest?.respond(with: data)
+                return true
+            }
+            guard more else { return }
+            at += Int64(data.count)
         }
         await on(queue) { if !request.value.isCancelled && !request.value.isFinished { request.value.finishLoading() } }
     }
@@ -193,6 +218,10 @@ enum StreamType {
         if let t = UTType(filenameExtension: (name as NSString).pathExtension.lowercased()), t.conforms(to: .audiovisualContent) { return t.identifier }
         return type.hasPrefix("audio/") ? UTType.audio.identifier : UTType.movie.identifier
     }
+
+    /// Unkomprimierter Ton außerhalb eines Films: Fehlen Daten, läuft AVPlayer darüber hinweg und blockiert beim Spulen den Hauptthread
+    /// ([WavMovie]) – was sich nicht als Film ausgeben lässt, spielt deshalb erst ganz geladen.
+    static func needsWholeFile(_ type: String) -> Bool { [UTType.wav.identifier, UTType.aiff.identifier, "com.apple.coreaudio-format"].contains(type) }
 
     static func sniff(_ head: Data) -> String? {
         let b = [UInt8](head.prefix(16))
