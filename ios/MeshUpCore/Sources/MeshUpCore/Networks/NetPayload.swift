@@ -751,6 +751,12 @@ public struct NetInvite: Equatable, Sendable {
     public var byName: String?
     public var at: Int64 = 0
 
+    public init(by: String? = nil, byName: String? = nil, at: Int64 = 0) {
+        self.by = by
+        self.byName = byName
+        self.at = at
+    }
+
     init(_ o: KotlinxObject) throws {
         by = try o.string("by")
         byName = try o.string("byName")

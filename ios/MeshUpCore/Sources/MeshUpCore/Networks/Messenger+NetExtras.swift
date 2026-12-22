@@ -260,6 +260,7 @@ extension Messenger {
         store.purgeExpiredStories(now: now)
         guard store.insertStory(s, image: image) else { return }
         store.setNetStory(NetStoryLink(storyId: id, bridge: b.key, chat: chat, eventId: eventId, network: network))
+        if let file { registerStoryVideo(file, author: author, id: id, netChat: chat) }
         emit(.changed(chat: nil))
         // Profilbild des Verfassers für die Statusliste holen, falls es fehlt.
         if author != myKey, let uri = store.netGhost(author)?.avatar, store.avatar(of: author) == nil {
