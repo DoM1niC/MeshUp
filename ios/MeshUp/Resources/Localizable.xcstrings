@@ -2845,16 +2845,6 @@
         }
       }
     },
-    "Ablegen in" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save to"
-          }
-        }
-      }
-    },
     "Ablehnen" : {
       "localizations" : {
         "en" : {
@@ -3607,26 +3597,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pin"
-          }
-        }
-      }
-    },
-    "Animierte Lottie-Sticker kann diese Version nicht speichern." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This version can't save animated Lottie stickers."
-          }
-        }
-      }
-    },
-    "Animierter Sticker" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Animated sticker"
           }
         }
       }
@@ -4621,6 +4591,16 @@
         }
       }
     },
+    "Automatisches Freistellen ist auf diesem Gerät nicht verfügbar – mit dem Radierer geht es trotzdem." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic cut-out isn't available on this device – the eraser still works."
+          }
+        }
+      }
+    },
     "Azurblau" : {
       "localizations" : {
         "en" : {
@@ -5445,6 +5425,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove picture"
+          }
+        }
+      }
+    },
+    "Bild konnte nicht gelesen werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the image"
           }
         }
       }
@@ -8401,6 +8391,16 @@
         }
       }
     },
+    "Dort ist kein Motiv" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's no subject there"
+          }
+        }
+      }
+    },
     "Drehen" : {
       "localizations" : {
         "en" : {
@@ -9507,22 +9507,22 @@
         }
       }
     },
-    "Emoji (für die Suche)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Emoji (for search)"
-          }
-        }
-      }
-    },
     "Emoji suchen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search emoji"
+          }
+        }
+      }
+    },
+    "Emoji zum Sticker (für die Suche)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji for this sticker (for search)"
           }
         }
       }
@@ -12987,6 +12987,16 @@
         }
       }
     },
+    "In Galerie" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To gallery"
+          }
+        }
+      }
+    },
     "In Karten-App öffnen" : {
       "localizations" : {
         "en" : {
@@ -13067,6 +13077,16 @@
         }
       }
     },
+    "In der Galerie gespeichert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to the gallery"
+          }
+        }
+      }
+    },
     "In der Nähe" : {
       "localizations" : {
         "en" : {
@@ -13093,6 +13113,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You're on hold"
+          }
+        }
+      }
+    },
+    "In die Zwischenablage kopiert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied to clipboard"
           }
         }
       }
@@ -13527,12 +13557,12 @@
         }
       }
     },
-    "Kein Motiv erkannt – das ganze Bild wird zum Sticker." : {
+    "Kein Motiv gefunden – probier „Zuschneiden“ und den Radierer." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No subject detected – the whole image becomes the sticker."
+            "value" : "No subject found – try “Crop” and the eraser."
           }
         }
       }
@@ -14573,16 +14603,6 @@
         }
       }
     },
-    "Kopiert" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copied"
-          }
-        }
-      }
-    },
     "Kopplung abgelehnt: %@" : {
       "localizations" : {
         "en" : {
@@ -15317,6 +15337,16 @@
         }
       }
     },
+    "Mehr …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More …"
+          }
+        }
+      }
+    },
     "Mehrere Antworten erlauben" : {
       "localizations" : {
         "en" : {
@@ -15343,6 +15373,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Several accounts for this entry"
+          }
+        }
+      }
+    },
+    "Mehrere Motive erkannt – tippe auf das, das du behalten willst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Several subjects found – tap the one you want to keep."
           }
         }
       }
@@ -16137,6 +16177,16 @@
         }
       }
     },
+    "Motiv wählen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick subject"
+          }
+        }
+      }
+    },
     "Muster" : {
       "localizations" : {
         "en" : {
@@ -16463,16 +16513,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "List name (optional)"
-          }
-        }
-      }
-    },
-    "Name des Pakets" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pack name"
           }
         }
       }
@@ -16883,16 +16923,6 @@
         }
       }
     },
-    "Neues Paket …" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New pack …"
-          }
-        }
-      }
-    },
     "Neues iPhone oder iPad: Dort MeshUp installieren, bei der Einrichtung „Mit bestehendem Konto verknüpfen“ wählen und den angezeigten QR-Code mit „Gerät hinzufügen“ scannen." : {
       "localizations" : {
         "en" : {
@@ -17009,6 +17039,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not sent: %@"
+          }
+        }
+      }
+    },
+    "Nicht gespeichert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved"
           }
         }
       }
@@ -18375,6 +18415,16 @@
         }
       }
     },
+    "Pinsel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brush"
+          }
+        }
+      }
+    },
     "Planen" : {
       "localizations" : {
         "en" : {
@@ -18771,6 +18821,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bridge source code"
+          }
+        }
+      }
+    },
+    "Radierer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eraser"
           }
         }
       }
@@ -19427,6 +19487,16 @@
         }
       }
     },
+    "Speichern in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save to"
+          }
+        }
+      }
+    },
     "Speichern nicht möglich" : {
       "localizations" : {
         "en" : {
@@ -19963,12 +20033,22 @@
         }
       }
     },
-    "Sticker lässt sich nicht erstellen" : {
+    "Sticker fertigstellen" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't create the sticker"
+            "value" : "Finish sticker"
+          }
+        }
+      }
+    },
+    "Sticker gespeichert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sticker saved"
           }
         }
       }
@@ -19999,6 +20079,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sticker with %@"
+          }
+        }
+      }
+    },
+    "Sticker zuschneiden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop sticker"
           }
         }
       }
@@ -23045,16 +23135,6 @@
         }
       }
     },
-    "Ziel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Destination"
-          }
-        }
-      }
-    },
     "Zoom %@" : {
       "localizations" : {
         "en" : {
@@ -24430,16 +24510,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "west"
-          }
-        }
-      }
-    },
-    "z. B. 😀" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. 😀"
           }
         }
       }
