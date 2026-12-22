@@ -88,10 +88,13 @@ final class StatusModel {
         await messenger?.storyImage(id).flatMap { UIImage(data: $0) }
     }
 
-    func postText(_ text: String, background: Int, font: Int, textScale: Float, alsoNet: Bool = false) async throws {
+    /// [mentions] ungekürzt zum Text – der Kern kürzt und rückt die Bereiche mit (Stories.outgoingMentions).
+    func postText(_ text: String, background: Int, font: Int, textScale: Float, mentions: [Mention] = [], alsoNet: Bool = false) async throws {
         guard let m = messenger else { return }
         let link = await LinkPreviews.fetch(for: text)
-        let id = try await m.postStory(.text(text, background: background, font: font, textScale: textScale, link: link))
+        var draft = StoryDraft.text(text, background: background, font: font, textScale: textScale, link: link)
+        draft.mentions = mentions
+        let id = try await m.postStory(draft)
         // „Auch als WhatsApp-Status“ (Networks/): danach, ohne darauf zu warten.
         if alsoNet { Task { await NetworksModel.shared.postStory(id) } }
         await refresh()

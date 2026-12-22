@@ -159,12 +159,32 @@
         }
       }
     },
+    "Aktivitäten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activities"
+          }
+        }
+      }
+    },
     "Als Status gehen auf dem iPhone nur Text und Fotos" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "On iPhone, only text and photos can be posted as status"
+          }
+        }
+      }
+    },
+    "Als Status gehen nur Text, Fotos und Videos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only text, photos and videos can be posted as status"
           }
         }
       }
@@ -195,6 +215,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Anonymous"
+          }
+        }
+      }
+    },
+    "Auch als %@-Status" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also as %1$@ status"
+          }
+        }
+      }
+    },
+    "Ausschnitt %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clip %1$@"
           }
         }
       }
@@ -239,12 +279,12 @@
         }
       }
     },
-    "Bildunterschrift" : {
+    "Bildunterschrift hinzufügen …" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Caption"
+            "value" : "Add a caption…"
           }
         }
       }
@@ -255,6 +295,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Community"
+          }
+        }
+      }
+    },
+    "Deckkraft der Hervorhebung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight opacity"
+          }
+        }
+      }
+    },
+    "Der Sticker ist (noch) nicht auf diesem Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sticker isn't on this device (yet)"
+          }
+        }
+      }
+    },
+    "Dick" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thick"
+          }
+        }
+      }
+    },
+    "Drehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotate"
           }
         }
       }
@@ -279,6 +359,16 @@
         }
       }
     },
+    "Dünn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thin"
+          }
+        }
+      }
+    },
     "Ein Admin hat deine Aufnahme nicht bestätigt — wer dich aufgenommen hat, ist in dieser Gruppe kein Moderator mehr. Du bist nicht in der Gruppe." : {
       "localizations" : {
         "en" : {
@@ -295,6 +385,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invitation to %1$@"
+          }
+        }
+      }
+    },
+    "Emoji" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emoji"
+          }
+        }
+      }
+    },
+    "Emoji suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search emoji"
+          }
+        }
+      }
+    },
+    "Emojis und Sticker" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emojis and stickers"
+          }
+        }
+      }
+    },
+    "Erstelle einen aus einem Foto oder füge ein geteiltes Paket hinzu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create one from a photo or add a shared pack."
+          }
+        }
+      }
+    },
+    "Essen & Trinken" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food & Drink"
+          }
+        }
+      }
+    },
+    "Farbe %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Color %lld"
+          }
+        }
+      }
+    },
+    "Fertig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Flaggen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flags"
           }
         }
       }
@@ -325,6 +495,26 @@
         }
       }
     },
+    "Hervorhebung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight"
+          }
+        }
+      }
+    },
+    "Hoch" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
+    },
     "Ich lade dich in meine MeshUp-Community „%@“ ein. Zum Beitreten den Link öffnen:\n%@" : {
       "localizations" : {
         "de" : {
@@ -341,12 +531,32 @@
         }
       }
     },
-    "Jedes Foto wird ein eigener Status mit seiner Bildunterschrift." : {
+    "Kein Video" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each photo becomes its own status with its caption."
+            "value" : "No video"
+          }
+        }
+      }
+    },
+    "Keine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        }
+      }
+    },
+    "Keine Emojis gefunden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No emoji found"
           }
         }
       }
@@ -361,12 +571,42 @@
         }
       }
     },
+    "Meine Kontakte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My contacts"
+          }
+        }
+      }
+    },
+    "Meine Kontakte außer …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My contacts except…"
+          }
+        }
+      }
+    },
     "MeshUp ist noch nicht eingerichtet" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "MeshUp isn't set up yet"
+          }
+        }
+      }
+    },
+    "Mittel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
           }
         }
       }
@@ -381,6 +621,66 @@
         }
       }
     },
+    "Niedrig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        }
+      }
+    },
+    "Noch keine Sticker" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No stickers yet"
+          }
+        }
+      }
+    },
+    "Nur teilen mit …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only share with…"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "Objekte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Objects"
+          }
+        }
+      }
+    },
+    "Original (als Datei)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original (as file)"
+          }
+        }
+      }
+    },
     "Posten" : {
       "localizations" : {
         "en" : {
@@ -391,12 +691,152 @@
         }
       }
     },
+    "Reisen & Orte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel & Places"
+          }
+        }
+      }
+    },
+    "Rückgängig" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        }
+      }
+    },
+    "Schließen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        }
+      }
+    },
+    "Senden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        }
+      }
+    },
+    "Smileys & Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smileys & People"
+          }
+        }
+      }
+    },
+    "Standard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        }
+      }
+    },
+    "Status (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status (%1$@)"
+          }
+        }
+      }
+    },
+    "Status konnte nicht gesendet werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status could not be sent"
+          }
+        }
+      }
+    },
+    "Status-Videos sind höchstens 90 Sekunden lang – bitte zuschneiden." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status videos are at most 90 seconds long – please trim."
+          }
+        }
+      }
+    },
+    "Sticker" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sticker"
+          }
+        }
+      }
+    },
+    "Stärke der Umrandung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outline thickness"
+          }
+        }
+      }
+    },
+    "Symbole" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbols"
+          }
+        }
+      }
+    },
     "Text" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Text"
+          }
+        }
+      }
+    },
+    "Textgröße" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text size"
+          }
+        }
+      }
+    },
+    "Tiere & Natur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animals & Nature"
           }
         }
       }
@@ -427,6 +867,62 @@
         }
       }
     },
+    "Umrandung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outline"
+          }
+        }
+      }
+    },
+    "Video lässt sich nicht umwandeln" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't convert the video"
+          }
+        }
+      }
+    },
+    "Video zuschneiden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trim video"
+          }
+        }
+      }
+    },
+    "Videonotizen sind höchstens eine Minute lang" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video notes are at most one minute long"
+          }
+        }
+      }
+    },
+    "Wer ihn in %@ sieht, bestimmt deine Status-Privatsphäre in %@. Deine MeshUp-Auswahl gilt nur in MeshUp." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Wer ihn in %1$@ sieht, bestimmt deine Status-Privatsphäre in %2$@. Deine MeshUp-Auswahl gilt nur in MeshUp."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who sees it in %@ is set by your status privacy in %@. Your MeshUp selection only applies in MeshUp."
+          }
+        }
+      }
+    },
     "Wird vorbereitet …" : {
       "localizations" : {
         "en" : {
@@ -437,12 +933,49 @@
         }
       }
     },
+    "Zeichnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw"
+          }
+        }
+      }
+    },
+    "Zuletzt verwendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently used"
+          }
+        }
+      }
+    },
     "dich" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "you"
+          }
+        }
+      }
+    },
+    "story.highlight.box" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hintergrund"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
           }
         }
       }

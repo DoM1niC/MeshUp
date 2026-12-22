@@ -25,6 +25,9 @@ struct StoryViewerView: View {
     /// „×“ an der Linkvorschau über Foto bzw. Video: ausgeblendet, bis der Status das nächste Mal gezeigt wird (StoryViewerScreen).
     @State private var linkHidden = false
     @FocusState private var replyFocused: Bool
+    /// Erwähnte im aktuellen Status (Status/StoryMentionText.swift) und die geöffnete Kontakt-Info.
+    @State private var mentionPeople = StoryMentionPeople()
+    @State private var mentionContact: StoryMentionTarget?
 
     init(target: StatusModel.ViewerTarget) {
         self.target = target
@@ -35,7 +38,7 @@ struct StoryViewerView: View {
     private var stories: [Story] { status.stories(of: target.author) }
     private var current: Story? { stories.indices.contains(index) ? stories[index] : nil }
     private var mine: Bool { target.author == AppModel.shared.myKey }
-    private var paused: Bool { replyFocused || showViewers || showShare || confirmDelete || confirmMute || showMenu || holding || showForward }
+    private var paused: Bool { replyFocused || showViewers || showShare || confirmDelete || confirmMute || showMenu || holding || showForward || mentionContact != nil }
 
     var body: some View {
         ZStack {
@@ -79,6 +82,14 @@ struct StoryViewerView: View {
             if ids.isEmpty { dismiss() } else if index >= ids.count { index = ids.count - 1 }
         }
         .task(id: current?.id) { await show() }
+        .task(id: current.map { $0.id + $0.mentions.map(\.id).joined() }) { await mentionPeople.load(current) }
+        // Erwähnung antippen: Kontakt-Info (nur gespeicherte Kontakte); Links öffnet das System.
+        .mentionTaps { key in if mentionPeople.openable(key) { mentionContact = StoryMentionTarget(key: key) } }
+        .sheet(item: $mentionContact) { t in
+            ContactInfoView(key: t.key, name: AppModel.shared.name(of: t.key),
+                            verified: AppModel.shared.chats.first { $0.id == t.key }?.contact.verified ?? false)
+                .environment(AppModel.shared)
+        }
         .sheet(isPresented: $showViewers) {
             if let story = current {
                 // Antippen eines Betrachters öffnet den Chat mit ihm (wie WhatsApp).
@@ -124,7 +135,8 @@ struct StoryViewerView: View {
         switch story.kind {
         case StoryKind.text:
             VStack(spacing: 12) {
-                TextStoryView(text: story.text ?? "", background: story.background, font: story.font, textScale: story.textScale)
+                TextStoryView(text: story.text ?? "", background: story.background, font: story.font, textScale: story.textScale,
+                              rich: { StoryMentionText.attributed(story, people: mentionPeople.people, myKey: AppModel.shared.myKey, font: $0) })
                     .overlay(alignment: .bottom) {
                         if let link = story.link { LinkCard(link: link).padding(.horizontal, 24).padding(.bottom, 110) }
                     }
@@ -156,8 +168,10 @@ struct StoryViewerView: View {
                             .padding(.horizontal, 24)
                     }
                     if let caption = story.text, !caption.isEmpty {
-                        Text(caption)
+                        Text(StoryMentionText.attributed(story, people: mentionPeople.people, myKey: AppModel.shared.myKey) { w in w.map { Font.body.weight($0) } ?? .body })
+                            .accessibilityIdentifier("story.caption")
                             .foregroundStyle(.white)
+                            .tint(.white)
                             .multilineTextAlignment(.center)
                             .padding(10)
                             .frame(maxWidth: .infinity)

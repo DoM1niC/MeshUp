@@ -502,7 +502,9 @@ async function main() {
     phone.send({ t: 'event', e: 'chats', partial: true, chats: [], order: ['unbekannt', ...order28] });
     await waitFor('ganze Liste angefragt', () => askedNew.includes('chats'), 5000).catch(() => null);
     check('Teil-Update passt nicht: ganze Chatliste angefragt', askedNew.includes('chats'), askedNew.join(', '));
-    check('Keine Fehler in der Oberfläche', page.problems.length === 0, page.problems.slice(0, 3).join(' | '));
+    // Die Chatliste läuft hier absichtlich ohne passenden Verlauf weiter – die Selbstheilung (timelinesync.js) meldet das.
+    const problems = page.problems.filter((p) => !p.startsWith('warning: Verlauf hinkt der Chatliste hinterher'));
+    check('Keine Fehler in der Oberfläche', problems.length === 0, problems.slice(0, 3).join(' | '));
   } catch (e) {
     check('Ablauf ohne Ausnahme', false, e.message);
   } finally {

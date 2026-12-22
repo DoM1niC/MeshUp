@@ -190,7 +190,7 @@ public enum CommunityInviteRules {
     }
 
     /// Ende einer eingehenden Einladung in der eigenen Uhr: Restlaufzeit laut Absender (höchstens [ttlMs]) ab Empfang.
-    public static func localUntil(until: Int64, sentAt: Int64, now: Int64) -> Int64 { now + min(max(until - sentAt, 0), ttlMs) }
+    public static func localUntil(until: Int64, sentAt: Int64, now: Int64) -> Int64 { now + min(max(Messenger.difference(until, sentAt), 0), ttlMs) }
 
     public static func alive(_ row: CommunityInviteInfo, now: Int64) -> Bool { row.until <= 0 || row.until > now }
 

@@ -37,8 +37,8 @@
  * Statistik auf einer internen Adresse (--fcm-host, --ws-host, --stats-host) und --trusted-proxies nennt die Adressen,
  * von denen Caddy kommt: Nur deren X-Real-IP gilt (sonst nur die von localhost) – danach begrenzt der Node je Absender.
  * --exempt-addresses nimmt Absender (IPv6 je /64) von den Grenzen je Adresse für offene Tunnel-Token (pendingPerIp) und
- * FCM-Weckrufe (perIp) aus – für ein Bridge-Gateway mit Mandanten, dessen Instanzen alle von einer Adresse kommen. Standard:
- * keine; Grenzen je Verbindung, Schlüssel bzw. Token gelten weiter.
+ * Weckrufe (perIp) sowie für Steuerverbindungen, beobachtete Schlüssel und Postfächer aus – für ein Bridge-Gateway mit
+ * Mandanten, dessen Instanzen alle von einer Adresse kommen. Standard: keine; Grenzen je Verbindung, Schlüssel bzw. Token gelten weiter.
  *
  * Mit --stats-port zählt der Node mit und zeigt eine öffentliche Statistik (stats.js; /stats und /stats.json,
  * davor Caddy unter https://mesh-node1.3xd.eu/stats): nur Zähler, keine Adressen, Schlüssel oder Kontakte;
@@ -114,7 +114,9 @@ function loadIdentity(dir) {
   const file = path.join(dir, 'identity.json');
   try {
     return KeyPair.fromPrivate(Buffer.from(JSON.parse(fs.readFileSync(file, 'utf8')).key, 'hex'));
-  } catch {
+  } catch (err) {
+    // Nur ohne Datei ein neuer Schlüssel: Die Geräte kennen den Node an seinem Schlüssel, und Postfächer wie Verzeichnis hängen daran.
+    if (err.code !== 'ENOENT') throw new Error(`${file} unlesbar: ${err.message} – bitte aus einer Sicherung zurückholen`);
     const keys = KeyPair.generate();
     fs.writeFileSync(file, JSON.stringify({ key: keys.privateKey.toString('hex') }), { mode: 0o600 });
     return keys;
@@ -181,7 +183,7 @@ if (process.argv.includes('--gateway')) {
         proxy,
       })
     : null;
-  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns, fetch: outbound });
+  const waker = new WakeProxy({ hosts: list('wake-hosts'), fcmHosts: list('fcm-hosts'), fcm, apnsHosts: list('apns-hosts'), apns, fetch: outbound, exemptAddresses });
 
   // Statistik: Ereignisse vom Relay, Zahlen über usage() – erst abgefragt, wenn der Relay steht (meter.start()).
   const statsPort = Number(arg('stats-port', 0));
@@ -216,7 +218,7 @@ if (process.argv.includes('--gateway')) {
     mailbox: mailbox ? { dir: path.join(dataDir, 'mailbox'), limits: mailboxLimits } : false,
     exemptAddresses,
   });
-  if (exemptAddresses.length) console.log(`Ohne Grenzen je Adresse (Tunnel-Token, FCM): ${exemptAddresses.join(', ')}`);
+  if (exemptAddresses.length) console.log(`Ohne Grenzen je Adresse: ${exemptAddresses.join(', ')}`);
   meter?.start();
   await relay.listen(port, host);
   console.log(`MeshUp Mesh-Node „${name}“ lauscht auf ${host}:${port}`);

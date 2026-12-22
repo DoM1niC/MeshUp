@@ -281,12 +281,19 @@ class Downloads {
   }
 }
 
+/** Name für den Download: ohne Trenner und Steuerzeichen, höchstens 120 Zeichen – gekürzt wird vor der Endung. */
+function downloadName(name) {
+  const clean = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  const ext = /[^.](\.[^.\s]{1,15})$/.exec(clean)?.[1] || '';
+  return clean.length > 120 ? clean.slice(0, 120 - ext.length) + ext : clean;
+}
+
 /** Datei herunterladen lassen („Speichern unter“ des Browsers bzw. Download-Ordner). */
 function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'file';
+  a.download = downloadName(name);
   a.rel = 'noopener';
   a.style.display = 'none';
   document.body.append(a);
@@ -296,4 +303,4 @@ function saveBlob(blob, name) {
   return a.download;
 }
 
-module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, UPLOAD_CHUNK, CACHE_LIMIT, RELEASE_FROM };
+module.exports = { LocalFiles, pickFiles, upload, Download, Downloads, MediaCache, saveBlob, downloadName, UPLOAD_CHUNK, CACHE_LIMIT, RELEASE_FROM };

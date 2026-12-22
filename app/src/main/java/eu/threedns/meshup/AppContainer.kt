@@ -545,7 +545,10 @@ class AppContainer(val app: Application) {
                 eu.threedns.meshup.sos.SosService.running ||
                 eu.threedns.meshup.location.LiveLocationService.running ||
                 mediaPrep.busy ||
-                transfers.busy
+                transfers.busy ||
+                // Musik bzw. eine Sprachnachricht läuft (auch bei ausgeschaltetem Bildschirm): nicht mitten im Stück beenden.
+                voicePlayer.state.value.playing ||
+                musicPlayer.state.value.playing
         }
     }
 
@@ -767,7 +770,10 @@ class AppContainer(val app: Application) {
         // Verbindungen nicht mit gut 20 Datenbank-Aufgaben um die Datenbank anstehen. Dann alle 30 Sekunden: Selbstlöschendes,
         // geplante Nachrichten und Umfragen (beim ersten Mal auch Verpasstes samt Wecker – vorher lief das gleich doppelt);
         // Seltenes einmal am Tag.
+        val startedAt = System.currentTimeMillis()
         appScope.launch {
+            // Gleich zu Beginn, bevor etwas erneut gesendet wird: Was beim letzten Mal mitten im Senden abbrach, ist nicht gesendet.
+            runCatching { repository.failInterruptedSends(startedAt) }.onFailure { Log.w("MeshUp", "Abgebrochene Nachrichten", it) }
             delay(MAINTENANCE_DELAY_MS)
             // „Einmal ansehen“: Was beim Ansehen liegen blieb (App währenddessen beendet), löschen.
             runCatching { repository.purgeOpenedViewOnce() }.onFailure { Log.w("MeshUp", "Aufräumen „Einmal ansehen“", it) }

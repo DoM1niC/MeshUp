@@ -111,7 +111,7 @@ public final class TCPStream: ByteStream, @unchecked Sendable {
         lock.withLock {
             if buffer.count >= count {
                 let out = Data(buffer.prefix(count))
-                buffer.removeFirst(count)
+                buffer.dropFront(count)
                 return .data(out)
             }
             return closed ? .closed : .needMore
@@ -182,4 +182,17 @@ func withDeadline<T: Sendable>(seconds: TimeInterval, onTimeout: @escaping @Send
     }
     defer { timer.cancel() }
     return try await operation()
+}
+
+extension Data {
+    /// Die ersten [count] Bytes weg – samt Speicher: removeFirst rückt nur den Anfang weiter, der Puffer einer langen Verbindung
+    /// wüchse sonst immer weiter.
+    mutating func dropFront(_ count: Int) {
+        removeFirst(count)
+        if isEmpty {
+            self = Data()
+        } else if startIndex > 1 << 20 {
+            self = Data(self)
+        }
+    }
 }

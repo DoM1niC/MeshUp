@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.HttpAuthHandler
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -162,6 +163,10 @@ fun CookieLoginStep(
                     notice = R.string.proxy_webview_failed
                     mode = Mode.INTRO
                 },
+                onCrashed = {
+                    notice = R.string.net_cookie_page_crashed
+                    mode = Mode.INTRO
+                },
             )
         }
         Mode.INTRO -> Column(
@@ -313,6 +318,7 @@ private fun CookieWeb(
     onClose: () -> Unit,
     onGiveUp: () -> Unit,
     onProxyFailed: () -> Unit,
+    onCrashed: () -> Unit,
 ) {
     val session = remember(step.process, step.step) { CookieSession(step) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -465,6 +471,17 @@ private fun CookieWeb(
                                     }
                                 }
                                 refresh()
+                            }
+
+                            // Der Prozess der Seite ist weg (abgestürzt oder vom System beendet, etwa bei wenig Speicher). Ohne
+                            // Antwort hier beendet Android auch die App. Diese WebView ist nicht mehr zu gebrauchen.
+                            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                                Log.w(TAG, "Anmeldeseite beendet (abgestürzt: ${detail.didCrash()})")
+                                if (webView === view) webView = null
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                view.destroy()
+                                onCrashed()
+                                return true
                             }
                         }
                         webView = this

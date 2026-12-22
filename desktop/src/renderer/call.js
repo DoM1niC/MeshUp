@@ -182,7 +182,7 @@ async function callRpc(t_, params = {}) {
 async function startCall(chat, video, members = null) {
   if (!chat || callBusy() || !callsAvailable()) return;
   closeFloating();
-  CALL.pending = {
+  const pending = {
     chat: chat.id,
     name: chat.title,
     avatar: chat.avatarId,
@@ -192,10 +192,13 @@ async function startCall(chat, video, members = null) {
     // Netz-Chat (Stufe 25): „über WhatsApp“ statt „Ende-zu-Ende-verschlüsselt“, schon bevor das Handy antwortet.
     netLabel: chat.network ? chat.netLabel || chat.network : null,
   };
+  CALL.pending = pending;
   CALL.expanded = true;
   renderCall();
   refreshCallHead();
   await claimAudio();
+  // Während der Mikrofon-Abfrage aufgelegt (oder es kam ein Anruf herein): nicht doch noch anrufen.
+  if (CALL.pending !== pending) return;
   const params = { chat: chat.id, video: !!video };
   if (members) params.members = members;
   if (await callRpc('callStart', params)) {
@@ -438,11 +441,13 @@ function videoRequestCard(c, subject) {
 /** Laufendem Gruppenanruf beitreten – ob mit Bild, sagt danach der Stand vom Handy (call.video). */
 async function joinCall(chat) {
   if (!chat?.groupCall || callBusy()) return;
-  CALL.pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.id, group: true, video: false, join: true };
+  const pending = { chat: chat.id, name: chat.title, avatar: chat.avatarId, colorKey: chat.id, group: true, video: false, join: true };
+  CALL.pending = pending;
   CALL.expanded = true;
   renderCall();
   refreshCallHead();
   await claimAudio();
+  if (CALL.pending !== pending) return;
   if (await callRpc('callJoin', { chat: chat.id })) {
     expectCall();
   } else {

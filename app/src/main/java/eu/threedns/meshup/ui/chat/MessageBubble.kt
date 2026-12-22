@@ -685,7 +685,7 @@ fun MessageItem(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .padding(start = 8.dp)
-                    .alpha((swipe.value / trigger).coerceIn(0f, 1f))
+                    .graphicsLayer { alpha = (swipe.value / trigger).coerceIn(0f, 1f) }
                     .background(colors.dateChip, CircleShape)
                     .padding(6.dp)
                     .size(18.dp),
@@ -698,7 +698,7 @@ fun MessageItem(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 8.dp)
-                        .alpha((-swipe.value / trigger).coerceIn(0f, 1f))
+                        .graphicsLayer { alpha = (-swipe.value / trigger).coerceIn(0f, 1f) }
                         .background(colors.dateChip, CircleShape)
                         .padding(6.dp)
                         .size(18.dp),

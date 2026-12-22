@@ -41,7 +41,10 @@ final class StickerModel {
     }
 
     func send(_ id: String, to chat: String) async {
-        do { try await messenger?.sendMySticker(id, to: chat) } catch { MediaModel.shared.error = error.localizedDescription }
+        // Aus dem offenen Thread: dorthin (Media/AppModel+Media.swift).
+        do { try await AppModel.shared.inOpenThread(chat) { try await messenger?.sendMySticker(id, to: chat) } } catch {
+            MediaModel.shared.error = error.localizedDescription
+        }
         await reload()
     }
 }

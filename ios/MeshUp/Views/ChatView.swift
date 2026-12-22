@@ -36,13 +36,13 @@ struct ChatView: View {
     private var title: String { group?.name ?? contact?.displayName ?? String(chat.prefix(8)) }
     /// Absender über der Blase: in Gruppen und in Gruppen eines verbundenen Netzes.
     private var showsSenders: Bool { group != nil || NetworksModel.shared.showsSenders(chat) }
-    private var pinned: ChatMessage? { model.messages.last { $0.pinnedUntil > Store.now() && !$0.deleted } }
 
     var body: some View {
         VStack(spacing: 0) {
             if chat.isNetChat { NetChatBanner(chat: chat) }
             if let c = contact, !c.saved, !chat.isNetChat { requestBanner(c) }
-            if let p = pinned { pinnedBanner(p) }
+            // Alle angepinnten Nachrichten, antippen springt hin (Chats/PinnedBar.swift).
+            PinnedBar(chat: chat, extras: extras)
             // Anonyme Gruppe: „Du bist hier anonym als …“ (Groups/AnonymousViews).
             if let name = model.anonymousName(chat) { AnonymousGroupBanner(name: name) }
             // Verlauf mit Datums-Chips, Ungelesen-Trenner, Threads, Suche (Chats/ChatViewExtras.swift).
@@ -54,7 +54,10 @@ struct ChatView: View {
             if group != nil { OngoingGroupCallBanner(groupId: chat) }
             RadioPanel(chat: chat)
             composerContext
-            if let notice = model.groupComposerNotice(chat) {
+            if extras.selecting {
+                // Auswahl mehrerer Nachrichten: Aktionen statt der Eingabe (Chats/MessageSelection.swift).
+                MessageSelectionBar(chat: chat, extras: extras, reply: startReply, edit: startEdit)
+            } else if let notice = model.groupComposerNotice(chat) {
                 Text(notice)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -280,20 +283,6 @@ struct ChatView: View {
         .background(.bar)
     }
 
-    private func pinnedBanner(_ m: ChatMessage) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pin.fill").foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Angepinnte Nachricht").font(.caption.bold()).foregroundStyle(.tint)
-                Text(m.summaryText).font(.subheadline).lineLimit(1)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
-    }
-
     private func scheduledRow(_ s: ScheduledMessage) -> some View {
         HStack {
             Image(systemName: "clock.badge")
@@ -440,8 +429,9 @@ struct MessageRow: View {
             // Nur Emojis: groß, ohne Blase (Chats/FormattedText.swift).
             HStack {
                 if message.outgoing { Spacer(minLength: 48) }
+                FailedMarker(message: message)
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 0) {
-                    BigEmojiText(text: message.text, count: BigEmojiText.count(message))
+                    BigEmojiText(text: message.text, count: BigEmojiText.count(message), emojis: message.customEmojis)
                     if !message.reactions.isEmpty { reactions }
                     footer
                 }
@@ -462,6 +452,8 @@ struct MessageRow: View {
         } else {
             HStack {
                 if message.outgoing { Spacer(minLength: 48) }
+                // Fehlgeschlagen: rotes Ausrufezeichen mit „Erneut senden“ (Chats/ResendViews.swift).
+                FailedMarker(message: message, album: album)
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: -6) {
                     bubble
                     if !message.reactions.isEmpty { reactions }
@@ -483,7 +475,8 @@ struct MessageRow: View {
         let grouped = Dictionary(grouping: message.reactions.values.map(\.emoji), by: { $0 })
         return HStack(spacing: 2) {
             ForEach(grouped.keys.sorted(), id: \.self) { e in
-                Text(grouped[e]!.count > 1 ? "\(e)\(grouped[e]!.count)" : e).font(.footnote)
+                // Eigene Emoji eines Netzes als Bild (Chats/CustomEmojiViews.swift).
+                ReactionGlyph(emoji: e, count: grouped[e]!.count, image: message.reactionImages[e])
             }
         }
         .padding(.horizontal, 6)
@@ -581,8 +574,8 @@ struct MessageRow: View {
             MessageLinkContent(message: message)
             if !message.text.isEmpty && album.count <= 1 && MediaContent.showsText(message) && !FeedShareCard.hidesText(message) {
                 // Formatierung, Links, Erwähnungen, Suchtreffer (Chats/FormattedText.swift).
-                Text(ChatText.attributed(message.text, mentions: message.mentions, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor,
-                                         memberLinks: memberLinks))
+                // Eigene Emoji eines Netzes als Bild im Text (Chats/CustomEmojiViews.swift).
+                MessageBodyText(message: message, myKey: myKey, highlight: highlight, accent: ChatPreferences.shared.accentColor, memberLinks: memberLinks)
             }
         }
     }
@@ -591,6 +584,7 @@ struct MessageRow: View {
 /// Foto in der Blase; antippen zeigt es groß.
 struct MessageImage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.chatLightbox) private var lightbox
     let message: ChatMessage
     @State private var image: UIImage?
     @State private var missing = false
@@ -611,7 +605,8 @@ struct MessageImage: View {
         .aspectRatio(ratio, contentMode: .fit)
         .frame(maxWidth: 260)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture { if image != nil { full = true } }
+        // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
+        .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
         .accessibilityLabel("Foto")
         .task(id: message.id) {
             if let data = await model.imageData(message) { image = UIImage(data: data) } else { missing = true }

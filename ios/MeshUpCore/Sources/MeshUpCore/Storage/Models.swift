@@ -109,6 +109,9 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     /// Gruppen: Absender (Schlüssel) einer fremden Nachricht und Erwähnungen „@Name“ im Text (Groups/).
     public var sender: String?
     public var mentions: [Mention] = []
+    /// Eigene Emoji eines Netzes im Text (zum Text passend geprüft) und Bilder der Reaktionen je Kurzname (Chats/CustomEmojis.swift).
+    public var customEmojis: [CustomEmojis.Span] = []
+    public var reactionImages: [String: String] = [:]
     /// Rundnachricht (Broadcast/): ID des Originals – am Original selbst und an seinen Kopien in den Einzelchats.
     public var broadcastId: String?
     /// Kopie einer eigenen Rundnachricht im Einzelchat (Broadcasts.isCopy der App): kleines Megafon an der Blase.

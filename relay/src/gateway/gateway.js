@@ -398,7 +398,7 @@ class Gateway {
         // Nur Instanz und seq, sofort (vor dem ack): links.json, nicht der ganze Spiegel.
         saveState: (s) => {
           conn.data.link = s;
-          this.state.saveLinks();
+          return this.state.saveLinks();
         },
         onDurable: (msg, early) => this.onBridgeDurable(conn, msg, { early }),
         // Ohne Abnehmer beendete ein gescheitertes Element (etwa ein Chat, der nicht ins Format der App passt) den Prozess.
@@ -2623,7 +2623,18 @@ class Gateway {
       let inviteImage = null;
       if (thumbs?.[i]?.invite) inviteImage = await thumbs[i].invite;
       else if (!thumbs && this.inviteSource(ev)) inviteImage = await this.previewImage(conn, ev);
-      events.push(this.netEventPayload(ev, prepared, inviteImage, conn, emojiImages));
+      let p = this.netEventPayload(ev, prepared, inviteImage, conn, emojiImages);
+      // Zu groß für einen Umschlag: erst ohne Bild der Einladung, dann ohne Emoji-Bilder, zuletzt ohne Medium – wie bei neuen
+      // Nachrichten (onNetEvent). Ein einziges solches Ereignis ließ sonst den ganzen Verlaufsblock ausfallen.
+      const tooBig = () => p.inner && envelope.sealedSize(p.inner.length + 1024) > envelope.MAX_SIZE;
+      if (inviteImage && tooBig()) p = this.netEventPayload(ev, prepared, null, conn, emojiImages);
+      if (emojiImages && tooBig()) p = this.netEventPayload(ev, prepared, null, conn);
+      if (prepared && tooBig()) p = this.netEventPayload(ev, null, null, conn);
+      if (tooBig()) {
+        this.log(`Verlauf: ${String(ev?.eventId).slice(0, 10)} ist zu groß für einen Umschlag – ausgelassen`);
+        continue;
+      }
+      events.push(p);
     }
     if (b.forward) this.noteSync(b.chatId, events.length, !b.more, conn?.name);
     // In Stücke teilen, damit ein Umschlag nicht zu groß wird; der Verlauf weckt nie.

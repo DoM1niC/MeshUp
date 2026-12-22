@@ -200,6 +200,51 @@ class StorageSqlTest {
         assertEquals(setOf("/f/media/own.jpg", "/f/media/l_link.jpg"), query(sql, emptyMap()) { it.getString(1) }.toSet())
     }
 
+    /** Der Aufräumer (data.StorageJanitor) löscht, was hier fehlt – so verschwanden nach einer Woche die Fotos im Feed. */
+    @Test
+    fun janitorKnowsEveryMediaColumn() {
+        message("a", timestamp = 1, kind = MessageKind.IMAGE, mediaPath = "/f/media/a.jpg")
+        feedPost("anna", "photo", mediaPath = "/f/media/p.jpg", linkImagePath = "/f/media/p_link.jpg", moreMedia = "/f/media/p-2.jpg|8|6\n/f/media/p-3.jpg|8|6")
+        val paths = query(MediaReferencesSql.PATHS, emptyMap()) { it.getString(1) }.toSet()
+        assertEquals(setOf("/f/media/a.jpg", "/f/media/p.jpg", "/f/media/p_link.jpg"), paths)
+        val lists = query(MediaReferencesSql.LISTS, emptyMap()) { it.getString(1) }.flatMap { eu.threedns.meshup.data.Feeds.decodeMedia(it) }.map { it.path }
+        assertEquals(listOf("/f/media/p-2.jpg", "/f/media/p-3.jpg"), lists)
+        // Jede Spalte des Schemas mit Medienpfaden kommt vor – auch die von Tabellen, die später dazukommen. Bilder in anderen
+        // Ordnern (avatarPath, bannerPath, path der Dateien) fasst der Aufräumer nicht an.
+        val used = Regex("SELECT (\\w+) FROM (\\w+)").findAll(MediaReferencesSql.PATHS + " " + MediaReferencesSql.LISTS)
+            .map { it.groupValues[2] + "." + it.groupValues[1] }.toSet()
+        val inSchema = query("SELECT m.name AS t, c.name AS c FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table'", emptyMap()) {
+            it.getString("t") to it.getString("c")
+        }.filter { (_, column) -> column in setOf("mediaPath", "linkImagePath", "moreMedia") }.map { (t, c) -> "$t.$c" }.toSet()
+        assertEquals(inSchema, used)
+    }
+
+    @Test
+    fun interruptedSendsAreFoundOnce() {
+        exec("INSERT INTO conversations (id, type, createdAt, lastActivity, unreadCount, pinned, muted, groupVersion, active) VALUES " +
+            listOf("d" to 0, "g" to 1, "b" to 2, "n" to 3).joinToString { (id, type) -> "('$id', $type, 0, 0, 0, 0, 0, 1, 1)" })
+        fun own(id: String, chat: String, timestamp: Long, sentAt: Long = timestamp, status: Int = MessageStatus.PENDING, outgoing: Int = 1) = exec(
+            "INSERT INTO messages (id, conversationId, senderKey, outgoing, kind, mediaWidth, mediaHeight, mediaDuration, played, timestamp, sentAt, status, read, deleted, expiresAt) " +
+                "VALUES (?, ?, 'me', ?, 0, 0, 0, 0, 0, ?, ?, ?, 1, 0, 0)",
+            id, chat, outgoing, timestamp, sentAt, status,
+        )
+        own("direct", "d", 100)
+        own("group", "g", 100)
+        own("placeholder", "n", 100, sentAt = 0)
+        own("sealed", "d", 100)
+        exec("INSERT INTO receipts (messageId, recipientKey, envelopeId) VALUES ('sealed', 'k1', 'e1')")
+        own("sent", "d", 100, status = MessageStatus.SENT)
+        own("incoming", "d", 100, outgoing = 0)
+        own("network", "n", 100) // die Bridge führt den Stand
+        own("broadcast", "b", 100) // richtet sich nach den Kopien
+        own("running", "d", 200) // seit diesem Start
+        own("ancient", "d", 5)
+        val ids = query(InterruptedSql.IDS, mapOf("since" to 10L, "before" to 199L)) { it.getString(1) }
+        assertEquals(listOf("direct", "group", "placeholder"), ids.sorted())
+        val plan = query("EXPLAIN QUERY PLAN " + InterruptedSql.IDS, mapOf("since" to 10L, "before" to 199L)) { it.getString(4) }
+        assertFalse("$plan", plan.any { it.startsWith("SCAN m") })
+    }
+
     @Test
     fun chatQueriesUseTheirIndex() {
         for (sql in listOf(EXPORT_PAGE, STORAGE_ROWS_OF_CHAT, EXPORT_INLINE_PATHS, "SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId")) {

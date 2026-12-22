@@ -392,14 +392,17 @@ class ChatRepository(
         val now = System.currentTimeMillis()
         // Nodes aus der Kontaktkarte zuerst: Damit erreicht die Vorstellung ihn auch, wenn wir keinen Node teilen.
         if (nodes.isNotEmpty()) peerNodes.learn(key, nodes, eu.threedns.meshup.mesh.NodeHints.SOURCE_CARD, now = now)
-        val existing = contacts.get(key)
-        contacts.upsert(
-            existing?.copy(
-                saved = true,
-                verified = existing.verified || verified,
-                name = existing.name.ifBlank { name },
-            ) ?: ContactEntity(key = key, name = name, saved = true, verified = verified, createdAt = now),
-        )
+        val existing = db.withWriteTransaction {
+            val before = contacts.get(key)
+            contacts.upsert(
+                before?.copy(
+                    saved = true,
+                    verified = before.verified || verified,
+                    name = before.name.ifBlank { name },
+                ) ?: ContactEntity(key = key, name = name, saved = true, verified = verified, createdAt = now),
+            )
+            before
+        }
         val isNew = conversations.get(key) == null
         val conv = ensureDirectConversation(key)
         // Damit die Gegenseite weiß, wer wir sind, auch bevor wir schreiben.
@@ -487,7 +490,7 @@ class ChatRepository(
     suspend fun renameContact(key: String, alias: String?) {
         val c = contacts.get(key) ?: return
         val clean = alias?.trim()?.ifBlank { null }?.take(MAX_NAME)
-        contacts.upsert(c.copy(alias = clean, saved = true))
+        db.changeContact(key) { it.copy(alias = clean, saved = true) }
         // Umbenennen speichert eine „unbekannte Nummer" – die Gegenseite erfährt es wie beim Hinzufügen.
         if (!c.saved) outbox.announce(outbox.introduce(key))
         ownState?.contactChanged(key, saved = true.takeIf { !c.saved }, alias = clean.orEmpty())
@@ -496,8 +499,11 @@ class ChatRepository(
     suspend fun setBlocked(key: String, blocked: Boolean) {
         // Kontakte in einem anderen Netz blockiert man dort (die App bietet es für sie nicht an).
         if (!NetIds.isKey(key)) return
-        val c = contacts.get(key) ?: ContactEntity(key = key, name = "", createdAt = System.currentTimeMillis())
-        contacts.upsert(c.copy(blocked = blocked))
+        val c = db.withWriteTransaction {
+            val before = contacts.get(key) ?: ContactEntity(key = key, name = "", createdAt = System.currentTimeMillis())
+            contacts.upsert(before.copy(blocked = blocked))
+            before
+        }
         if (c.blocked != blocked) ownState?.contactChanged(key, blocked = blocked)
     }
 
@@ -528,7 +534,7 @@ class ChatRepository(
         // Kein Schlüssel, keine Sicherheitsnummer: x:-Kontakte sind nie „bestätigt“ (Plan §7.5).
         if (!NetIds.isKey(key)) return
         val c = contacts.get(key) ?: return
-        contacts.upsert(c.copy(verified = true, saved = true))
+        db.changeContact(key) { it.copy(verified = true, saved = true) }
         if (!c.saved) outbox.announce(outbox.introduce(key))
         ownState?.contactChanged(key, saved = true.takeIf { !c.saved }, verified = true)
     }
@@ -536,7 +542,7 @@ class ChatRepository(
     /** Wie bei WhatsApp: der Chat bleibt, der Kontakt wird zur „unbekannten Nummer". */
     suspend fun deleteContact(key: String) {
         val c = contacts.get(key) ?: return
-        contacts.upsert(c.copy(saved = false, alias = null, verified = false))
+        db.changeContact(key) { it.copy(saved = false, alias = null, verified = false) }
         ownState?.contactChanged(key, saved = false, alias = "", verified = false)
     }
 
@@ -2767,12 +2773,12 @@ class ChatRepository(
         // als gelesen, und seine Benachrichtigung verschwindet.
         syncChatOf(conv)?.let { chat ->
             val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
-            if (ids.isNotEmpty()) outbox.announce(outbox.syncOwn(chat, Payload.ReadReceipt(ids, System.currentTimeMillis())))
+            ids.chunked(MAX_READ_IDS).forEach { outbox.announce(outbox.syncOwn(chat, Payload.ReadReceipt(it, System.currentTimeMillis()))) }
         }
         // Anonyme Gruppe (Phase 7): ebenso an die anderen Geräte mit diesem Pseudonym – nie im Abgleich des Kontos.
         conv.selfKey?.let { p ->
             val ids = unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
-            if (ids.isNotEmpty()) pseudonyms?.mirror(p, conv.id, Payload.ReadReceipt(ids, System.currentTimeMillis()))
+            ids.chunked(MAX_READ_IDS).forEach { pseudonyms?.mirror(p, conv.id, Payload.ReadReceipt(it, System.currentTimeMillis())) }
         }
         if (!settings.settings.value.readReceipts) return
         val me = senderOf(conv) ?: return
@@ -2780,7 +2786,9 @@ class ChatRepository(
         val ids = mutableListOf<String>()
         unread.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.groupBy { it.senderKey }.forEach { (sender, list) ->
             if (!NetIds.isKey(sender) || contacts.get(sender)?.blocked == true) return@forEach
-            ids += outbox.seal(sender, Payload.ReadReceipt(list.map { it.id }, now), messageId = Outbox.RECEIPT_TAG, sender = me)
+            for (chunk in list.chunked(MAX_READ_IDS)) {
+                ids += outbox.seal(sender, Payload.ReadReceipt(chunk.map { it.id }, now), messageId = Outbox.RECEIPT_TAG, sender = me)
+            }
         }
         outbox.announce(ids)
     }
@@ -2795,7 +2803,7 @@ class ChatRepository(
         val list = messages.getMany(ids)
         // Hinweise und Anrufeinträge gibt es nur hier.
         val shared = list.filter { it.kind != MessageKind.SYSTEM && it.kind != MessageKind.CALL }.map { it.id }
-        if (sync && shared.isNotEmpty()) outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(shared)))
+        if (sync) shared.chunked(MAX_DELETE_IDS).forEach { outbox.announce(outbox.syncOwn(null, Payload.DeleteForMe(it))) }
         if (remember && shared.isNotEmpty()) ownState?.deletedHere(shared)
         // In einem Zug: Jeder einzelne Löschbefehl ließe sonst Chatliste und offenen Chat neu abfragen.
         db.withWriteTransaction {
@@ -2849,9 +2857,8 @@ class ChatRepository(
         if (mesh.isEmpty()) return
         mesh.groupBy { it.conversationId }.forEach { (convId, list) ->
             val conv = conversations.get(convId) ?: return@forEach
-            val payload = Payload.Delete(list.map { it.id })
             val sender = senderOf(conv) ?: return@forEach
-            all += sealToChat(conv, payload, sender)
+            for (chunk in list.chunked(MAX_DELETE_IDS)) all += sealToChat(conv, Payload.Delete(chunk.map { it.id }), sender)
         }
         applyDeletedForEveryone(mesh)
         outbox.announce(all)
@@ -2873,7 +2880,7 @@ class ChatRepository(
             val allowed = msgs.filter { m -> me.admin || (me.moderator && GroupStateCodec.isSignedId(convId) && m.senderKey !in privileged) }
             if (allowed.isEmpty()) return@forEach
             val sender = senderOf(conv) ?: return@forEach
-            all += sealToChat(conv, Payload.Delete(allowed.map { it.id }), sender)
+            for (chunk in allowed.chunked(MAX_DELETE_IDS)) all += sealToChat(conv, Payload.Delete(chunk.map { it.id }), sender)
             applyDeletedByOthers(allowed)
             n += allowed.size
         }
@@ -3221,6 +3228,16 @@ class ChatRepository(
         if (next != current.status) messages.setStatus(messageId, next)
         // Kopie einer Rundnachricht: Sammelstatus des Originals nachziehen.
         Broadcasts.masterIdOf(current)?.let { refreshBroadcastStatus(it) }
+    }
+
+    /**
+     * Nach dem Start: Nachrichten aus der Zeit davor ([startedAt]), deren Versand mittendrin abbrach (App beendet), stehen als
+     * „nicht gesendet“ da – mit „Erneut senden“ –, statt für immer als ausstehend.
+     */
+    suspend fun failInterruptedSends(startedAt: Long) {
+        val ids = messages.interruptedSends(startedAt - INTERRUPTED_WINDOW_MS, startedAt - 1)
+        ids.forEach { markFailed(it) }
+        if (ids.isNotEmpty()) android.util.Log.i("ChatRepository", "${ids.size} beim letzten Mal nicht fertig gesendete Nachrichten")
     }
 
     suspend fun markFailed(messageId: String) {
@@ -4562,6 +4579,13 @@ class ChatRepository(
 
         /** Höchstens so viele IDs je IN-Liste (ältere SQLite-Versionen erlauben 999 Parameter je Anweisung). */
         const val MAX_SQL_IDS = 400
+
+        /** So viele IDs je Löschung bzw. Lesebestätigung nehmen Empfänger und eigene Geräte an (IncomingHandler, OwnSync). */
+        private const val MAX_DELETE_IDS = 200
+        private const val MAX_READ_IDS = 500
+
+        /** So weit zurück sucht [failInterruptedSends] – älteres ist ohnehin abgelaufen (MeshEngine.ENVELOPE_TTL_MS: 14 Tage). */
+        private const val INTERRUPTED_WINDOW_MS = 30 * 24 * 3600_000L
 
         /** Live-Standort-Updates sind nach einer Stunde wertlos. */
         private const val LIVE_UPDATE_TTL_MS = 3600_000L

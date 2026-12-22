@@ -117,6 +117,7 @@ struct AlbumGrid: View {
 /// Foto im Album: füllt die Zelle, antippen zeigt es groß.
 struct AlbumPhotoCell: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.chatLightbox) private var lightbox
     let message: ChatMessage
     @State private var image: UIImage?
     @State private var full = false
@@ -128,7 +129,8 @@ struct AlbumPhotoCell: View {
             }
             .clipped()
             .contentShape(Rectangle())
-            .onTapGesture { if image != nil { full = true } }
+            // Im Chat: Großansicht mit allen Medien (Chats/MediaLightbox.swift).
+            .onTapGesture { if image != nil { if let lightbox { lightbox(message) } else { full = true } } }
             .accessibilityLabel("Foto")
             .task(id: message.id) {
                 if let data = await model.imageData(message) { image = UIImage(data: data) }
@@ -333,6 +335,7 @@ struct FileView: View {
 /// Foto in Originalqualität bzw. Bild als Datei: Vorschaubild, nach dem Laden groß.
 struct ImageFileView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.chatLightbox) private var lightbox
     let message: ChatMessage
     let file: MessageMedia.FileRef
     var compact = false
@@ -352,7 +355,8 @@ struct ImageFileView: View {
         }
         .frame(width: compact ? nil : 240, height: compact ? 120 : 240 * aspect)
         .clipShape(RoundedRectangle(cornerRadius: 10))
-        .onTapGesture { if let url { preview = url } }
+        // Im Chat: Foto in Originalqualität in der Großansicht (lädt dort weiter); GIFs wie bisher.
+        .onTapGesture { if let lightbox, !file.gif { lightbox(message) } else if let url { preview = url } }
         .fileProgress(message, $progress, $url)
         .quickLookPreview($preview)
         .task(id: url) {
@@ -855,6 +859,8 @@ struct ContactCardView: View {
                     Spacer(minLength: 0)
                     Button("Ansehen") { showing = contact(at: i) }.font(.caption).buttonStyle(.bordered).controlSize(.small)
                 }
+                // Bei MeshUp? Dann darunter „In MeshUp schreiben“ (Chats/CardLookupViews.swift).
+                .modifier(CardMeshUpRow(card: c))
             }
         }
         .frame(minWidth: 220)

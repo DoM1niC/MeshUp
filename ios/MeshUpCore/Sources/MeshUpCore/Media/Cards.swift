@@ -92,7 +92,8 @@ public enum Cards {
             if let dot = name.lastIndex(of: ".") { name = String(name[name.index(after: dot)...]) }
             var params = [String: String]()
             for p in head.dropFirst() {
-                let kv = p.split(separator: "=", maxSplits: 1).map(String.init)
+                // Leeres behalten: „;=:“ in einer fremden Karte ergäbe sonst gar kein Teil (Absturz bei kv[0]).
+                let kv = p.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                 params[kv[0].uppercased()] = kv.count > 1 ? kv[1] : ""
             }
             return (name, params, String(line[line.index(after: colon)...]))

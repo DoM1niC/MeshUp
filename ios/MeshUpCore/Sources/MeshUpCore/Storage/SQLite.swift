@@ -65,6 +65,14 @@ final class SQLiteDatabase: @unchecked Sendable {
         _ = try run(sql, params)
     }
 
+    /// Wie execute, liefert die Zahl der geänderten Zeilen – unter derselben Sperre, sonst zählte die Anweisung eines anderen Threads.
+    func update(_ sql: String, _ params: [Value] = []) throws -> Int {
+        try lock.withLock {
+            _ = try run(sql, params)
+            return Int(sqlite3_changes(db))
+        }
+    }
+
     func query(_ sql: String, _ params: [Value] = []) throws -> [Row] {
         try run(sql, params)
     }

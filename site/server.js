@@ -57,7 +57,7 @@ const REVALIDATE = new Set(['.html', '.webmanifest', '.xml', '.txt', '.json']);
  */
 const EMBEDDABLE = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.ico', '.svg']);
 /** Was oben in der Wurzel liegt, aber nicht ausgeliefert wird. */
-const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'provision.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md']);
+const BLOCKED_TOP = new Set(['server.js', 'analytics.js', 'provision.js', 'deploy', 'test', 'tools', 'node_modules', 'package.json', 'package-lock.json', 'README.md', 'README.en.md']);
 
 /** Dateien bis zu dieser Größe kommen aus dem Speicher (Binärdateien); größere werden gestreamt. */
 const MAX_CACHE_FILE = 2 * 1024 * 1024;
@@ -170,6 +170,11 @@ function chooseEncoding(header) {
 /** Link eines geteilten Feed-Beitrags: /p/<Konto, 64 Hex>/<ID>. */
 const FEED_POST_PATH = /^\/p\/[0-9a-f]{64}\/[A-Za-z0-9-]{1,64}$/;
 
+/** Für Protokoll und Statistik: Ein Link auf einen Beitrag nennt Konto und Beitrag – das geht niemanden etwas an, also nur „/p/“. */
+function publicPath(p) {
+  return p.startsWith('/p/') ? '/p/' : p;
+}
+
 /** Pfad aus der Anfrage-URL in eine Datei unter root übersetzen; null = abweisen. */
 function resolveRequestPath(root, rawPath) {
   let decoded;
@@ -179,6 +184,8 @@ function resolveRequestPath(root, rawPath) {
     return { error: 400 };
   }
   if (!decoded.startsWith('/') || decoded.includes('\0') || decoded.includes('\\')) return { error: 400 };
+  // „//server.js“: Der erste Abschnitt wäre leer, und BLOCKED_TOP griffe nicht.
+  if (decoded.startsWith('//')) return { error: 404 };
   const segments = decoded.split('/');
   for (const seg of segments) {
     if (seg === '..') return { error: 404 };
@@ -486,7 +493,7 @@ function createServer(options = {}) {
       if (analytics) analytics.track(req, ctx);
       if (!log) return;
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
-      log(`${req.method} ${safePath(ctx.path || '?')} ${ctx.status || res.statusCode} ${ctx.bytes} ${ms.toFixed(1)}ms`);
+      log(`${req.method} ${safePath(publicPath(ctx.path || '?'))} ${ctx.status || res.statusCode} ${ctx.bytes} ${ms.toFixed(1)}ms`);
     });
     handle(req, res, ctx).catch((err) => {
       console.error('Fehler:', err && err.message ? err.message : err);

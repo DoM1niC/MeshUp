@@ -82,6 +82,14 @@ test('Dateinamen vom Handy: ein harmloser Name im Zielordner – nie der Ordner 
   assert.equal(safeFileName(''), 'file');
   assert.equal(safeFileName(null), 'file');
   assert.equal(safeFileName('x'.repeat(300)).length, 120);
+  // Gekürzt wird vor der Endung, nie mitten in einem Emoji und immer so, dass das Dateisystem den Namen nimmt.
+  const long = safeFileName(`${'x'.repeat(300)}.pdf`);
+  assert.equal(long.length, 120);
+  assert.ok(long.endsWith('x.pdf'));
+  const emoji = safeFileName(`${'😀'.repeat(100)}.jpeg`);
+  assert.ok(Buffer.byteLength(emoji) <= 200 && emoji.endsWith('😀.jpeg'), emoji);
+  assert.ok(emoji.isWellFormed());
+  assert.ok(Buffer.byteLength(safeFileName('ü'.repeat(119))) <= 200);
   const cache = new MediaCache(path.join(os.tmpdir(), 'meshup-cache-test'));
   for (const name of ['..', '.', '../x', 'ok.pdf']) {
     const file = cache.file({ message: 'm1' }, name);

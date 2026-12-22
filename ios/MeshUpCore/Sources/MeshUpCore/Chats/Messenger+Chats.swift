@@ -202,10 +202,7 @@ extension Messenger {
         let ids = rows.map(\.id)
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }
-        if let id = try? seal(.readReceipt(ids: ids, at: Store.now()), to: chat, messageId: receiptTag) {
-            await engine.announce([id])
-            await refreshWanted()
-        }
+        await sendReadReceipts(ids, to: chat)
     }
 
     // ---------------------------------------------------------------- Medien eines Chats

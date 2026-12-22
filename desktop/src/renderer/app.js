@@ -4246,6 +4246,7 @@ async function openChat(id, { reopen = false } = {}) {
     api.closeNotifications?.(id);
   }
   if (S.open !== id) {
+    closeChatSendView();
     const input = document.getElementById('input');
     if (S.open && input && !S.editing) saveDraftOf(draftKey(), input);
     stopTyping();
@@ -4325,8 +4326,14 @@ async function openChat(id, { reopen = false } = {}) {
   }
 }
 
+/** Sendeansicht des offenen Chats schließen – sie gilt nur ihm: Über einem anderen Chat stünde sonst, was nicht dorthin geht. */
+function closeChatSendView() {
+  document.querySelector('.send-dialog:not(.sd-status):not(.leaving)')?.closeView?.();
+}
+
 function closeChat() {
   if (!S.open) return;
+  closeChatSendView();
   const input = document.getElementById('input');
   if (input && !S.editing) saveDraftOf(draftKey(), input);
   stopTyping();
@@ -4414,8 +4421,10 @@ async function loadMore() {
   renderMessages();
   const chat = S.open;
   try {
-    const r = await api.rpc('more', { chat, before: S.msgs[0].time, limit: PAGE });
-    if (S.open !== chat) return;
+    // + 1: Das Handy liefert, was vor dem Zeitpunkt liegt – eine zweite Nachricht aus derselben Millisekunde fiele sonst aus.
+    const r = await api.rpc('more', { chat, before: S.msgs[0].time + 1, limit: PAGE });
+    // Inzwischen ein Thread offen: S.msgs sind dessen Antworten.
+    if (S.open !== chat || S.thread) return;
     const ids = new Set(S.msgs.map((m) => m.id));
     S.msgs = [...r.messages.filter((m) => !ids.has(m.id)), ...S.msgs];
     S.hasMore = r.messages.length >= PAGE;

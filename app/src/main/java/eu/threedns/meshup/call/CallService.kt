@@ -65,14 +65,17 @@ class CallService : LifecycleService() {
         } catch (e: Exception) {
             // Mit Kamera/Bildschirm abgelehnt (z. B. gerade im Hintergrund): dann wenigstens Ton.
             val basic = type and (ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION).inv()
-            val fallback = (withCamera || withScreen) && runCatching { ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, basic) }.isSuccess
+            // Zuletzt ganz ohne Mikrofon-Typ: Den lehnt Android im Hintergrund ab (Annehmen über Headset, Auto, Uhr) – ohne
+            // Vordergrunddienst endete der Anruf bald ganz.
+            val types = listOf(basic, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL).filter { it != type }.distinct()
+            val fallback = types.any { t -> runCatching { ServiceCompat.startForeground(this, Notifier.ID_ONGOING_CALL, notification, t) }.isSuccess }
             if (withScreen) calls.stopScreenShare()
             if (!fallback) {
                 Log.e(TAG, "Vordergrunddienst für Anruf nicht möglich", e)
                 stopSelf()
                 return START_NOT_STICKY
             }
-            Log.w(TAG, "Vordergrunddienst ohne Kamera: ${e.message}")
+            Log.w(TAG, "Vordergrunddienst mit weniger Rechten: ${e.message}")
         }
         if (!observing) {
             observing = true

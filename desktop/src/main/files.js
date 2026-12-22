@@ -219,11 +219,20 @@ const cancelled = () => Object.assign(new Error('cancelled'), { code: 'CANCELLED
 
 /**
  * Dateiname vom Handy (letztlich vom Absender) als ein einzelner, harmloser Name im Zielordner: ohne Trenner und
- * Steuerzeichen, höchstens 120 Zeichen. Ein Name nur aus Punkten („.“, „..“) wäre kein Name, sondern der Ordner selbst bzw.
+ * Steuerzeichen, höchstens 120 Zeichen und 200 Byte (Dateisysteme erlauben 255, dazu kommen Zusätze wie „.part“). Gekürzt wird
+ * vor der Endung – ohne sie öffnet sich die Datei mit nichts. Ein Name nur aus Punkten („.“, „..“) wäre kein Name, sondern der Ordner selbst bzw.
  * der darüber – dann „file“.
  */
 function safeFileName(name) {
-  const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120);
+  const clean = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  const ext = /[^.](\.[^.\s]{1,15})$/.exec(clean)?.[1] || '';
+  // Nach Zeichen, nicht nach Hälften: ein zerschnittenes Emoji wäre kein gültiger Name.
+  const stem = [...clean.slice(0, clean.length - ext.length)];
+  let safe = clean;
+  while (safe.length > 120 || Buffer.byteLength(safe) > 200) {
+    stem.length = Math.min(stem.length - 1, 120);
+    safe = stem.join('') + ext;
+  }
   return !safe || /^\.+$/.test(safe) ? 'file' : safe;
 }
 

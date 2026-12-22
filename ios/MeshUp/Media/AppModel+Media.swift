@@ -15,10 +15,17 @@ extension AppModel {
     private func run(_ what: String, _ body: @escaping (Messenger, String) async throws -> Void) async {
         guard let m = messenger, let chat = openChat else { return }
         do {
-            try await body(m, chat)
+            try await inOpenThread(chat) { try await body(m, chat) }
         } catch {
             MediaModel.shared.error = (error as? LocalizedError)?.errorDescription ?? "\(what): \(error.localizedDescription)"
         }
+    }
+
+    /// Im offenen Thread (Chats/ThreadChatView.swift) landen Medien dort – wie die App mit threadRoot (Messenger.outgoingThread).
+    @discardableResult
+    func inOpenThread<T>(_ chat: String, _ body: () async throws -> T) async rethrows -> T {
+        let thread = ChatsModel.shared.openThread.map { Messenger.OutgoingThread(chat: chat, root: $0) }
+        return try await Messenger.$outgoingThread.withValue(thread) { try await body() }
     }
 
     // ---------------------------------------------------------------- Sprachnachrichten
@@ -97,8 +104,12 @@ extension AppModel {
     func sendLocation(_ location: CLLocation, liveForMs: Int64 = 0, requestId: String? = nil, in chatOverride: String? = nil) async {
         guard let m = messenger, let chat = chatOverride ?? openChat else { return }
         do {
-            _ = try await m.sendLocation(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
+            // Aus der Eingabe im offenen Thread: dorthin; die Antwort auf eine Bitte um den Standort nie.
+            let thread = chatOverride == nil ? ChatsModel.shared.openThread.map { Messenger.OutgoingThread(chat: chat, root: $0) } : nil
+            _ = try await Messenger.$outgoingThread.withValue(thread) {
+                try await m.sendLocation(lat: location.coordinate.latitude, lon: location.coordinate.longitude,
                                          accuracy: Float(max(0, location.horizontalAccuracy)), to: chat, liveForMs: liveForMs, requestId: requestId)
+            }
             if liveForMs > 0 { MediaModel.shared.live.resume(model: self) }
         } catch {
             MediaModel.shared.error = error.localizedDescription

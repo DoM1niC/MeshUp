@@ -851,6 +851,8 @@ function wireFiles() {
     if (permission === 'geolocation' || permission === 'speaker-selection') return callback(ownUi(wc, details?.requestingUrl));
     // Echtes Vollbild eines Videos (video.js) – ohne das bleibt der Vollbild-Knopf ohne Wirkung.
     if (permission === 'fullscreen') return callback(ownUi(wc, details?.requestingUrl || wc?.getURL()));
+    // Bildschirm teilen: Electron fragt dafür eigens – was geteilt wird, wählt man danach in wireScreenShare.
+    if (permission === 'display-capture') return callback(ownUi(wc, details?.requestingUrl));
     callback(permission === 'media' && ownUi(wc, details?.requestingUrl) && (types.length === 0 || cameraOrMic(types)));
   });
   electronSession.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
@@ -1107,6 +1109,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(start).catch((e) => {
     console.error(e);
+    // Ohne Fenster bliebe sonst unklar, warum MeshUp nicht startet (etwa: Schlüssel nicht lesbar).
+    dialog.showErrorBox('MeshUp', String(e?.message || e));
     app.exit(1);
   });
   app.on('activate', () => {

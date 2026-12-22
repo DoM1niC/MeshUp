@@ -51,7 +51,8 @@ function referrerWithoutQuery(value) {
   if (typeof value !== 'string' || !value) return '';
   try {
     const u = new URL(value);
-    return /^https?:$/.test(u.protocol) ? `${u.origin}${u.pathname}` : '';
+    // Von einem geteilten Beitrag aus weitergeklickt: ebenfalls nur „/p/“ (siehe track).
+    return /^https?:$/.test(u.protocol) ? `${u.origin}${u.pathname.startsWith('/p/') ? '/p/' : u.pathname}` : '';
   } catch {
     return '';
   }
@@ -208,7 +209,8 @@ function createAnalytics(options = {}) {
       const v = visitor(req);
       if (!v) return;
       const { host } = v;
-      const pageUrl = `https://${host}${req.url || '/'}`;
+      // Ein geteilter Beitrag (/p/<Konto>/<ID>) wird nur als „/p/“ gezählt – nicht, wessen Beitrag jemand ansah.
+      const pageUrl = `https://${host}${rawPath.startsWith('/p/') ? '/p/' : req.url || '/'}`;
       const referrer = referrerWithoutQuery(header(req, 'referer'));
       // 404 wie bei Matomo gruppiert: "404/URL = …/From = …"
       const title = status === 404 ? `404/URL = ${encodeURIComponent(pageUrl)}/From = ${encodeURIComponent(referrer)}` : titleOf(file);

@@ -60,7 +60,7 @@ object StorageRules {
 
 /**
  * Räumt verwaiste Dateien auf – sehr vorsichtig, einmal am Tag im Hintergrund (AppContainer): Fotos, Sprachnachrichten,
- * Vorschau-, Link- und Kartenbilder unter filesDir, auf die keine Nachricht und kein Status mehr zeigt, Bilder eigener Emoji der
+ * Vorschau-, Link- und Kartenbilder unter filesDir, auf die keine Nachricht, kein Status und kein Beitrag im Feed mehr zeigt, Bilder eigener Emoji der
  * Netze (filesDir/emoji, data.CustomEmojis), auf die keine Nachricht und keine Reaktion mehr zeigt, Blockdateien ohne
  * Eintrag und entschlüsselte Kopien im Cache, die einen Tag nicht benutzt wurden. Nur Dateien, die älter als eine Woche sind
  * ([StorageRules.ORPHAN_MIN_AGE_MS]); was gerade übertragen wird, bleibt ohnehin (FileTransfers.orphanBlockFiles). Profilbilder,
@@ -102,7 +102,12 @@ class StorageJanitor(
         deleted
     }
 
-    private suspend fun referencedNames(): Set<String> = db.messages().referencedMediaPaths().mapTo(HashSet()) { File(it).name }
+    private suspend fun referencedNames(): Set<String> {
+        val names = db.messages().referencedMediaPaths().mapTo(HashSet()) { File(it).name }
+        // Weitere Fotos eines Beitrags im Feed stehen zu mehreren in einer Spalte.
+        db.messages().referencedMediaLists().forEach { list -> Feeds.decodeMedia(list).mapTo(names) { File(it.path).name } }
+        return names
+    }
 
     private suspend fun referencedEmojis(): Set<String> = CustomEmojis.referencedFiles(db.messages().referencedCustomEmojis())
 
@@ -119,7 +124,7 @@ class StorageJanitor(
     private companion object {
         const val TAG = "StorageJanitor"
 
-        /** Ordner von MediaFiles, deren Dateien nur Nachrichten und Status gehören. */
+        /** Ordner von MediaFiles, deren Dateien nur Nachrichten, Status und Beiträgen im Feed gehören. */
         val MEDIA_DIRS = listOf("media", "voice", "cards")
     }
 }

@@ -835,6 +835,10 @@ interface MessageDao {
     @Query("UPDATE messages SET status = :status WHERE id = :id")
     suspend fun setStatus(id: String, status: Int)
 
+    /** Eigene Nachrichten, deren Versand die App nicht zu Ende brachte ([InterruptedSql]). */
+    @Query(InterruptedSql.IDS)
+    suspend fun interruptedSends(since: Long, before: Long): List<String>
+
     /** Mehrgeräte Phase 7: Kopie einer Rundnachricht ihrem Original [broadcastId] zuordnen (von einem anderen eigenen Gerät). */
     @Query("UPDATE messages SET broadcastId = :broadcastId WHERE id = :id")
     suspend fun setBroadcastId(id: String, broadcastId: String)
@@ -1082,18 +1086,15 @@ interface MessageDao {
     fun observeMediaStrip(conversationId: String, limit: Int): Flow<List<MessageEntity>>
 
     /**
-     * Dateien unter filesDir, auf die Nachrichten und Status zeigen (Fotos, Sprachnachrichten, Vorschau- und Linkbilder, Karten)
-     * – für den Aufräumer verwaister Dateien (data.StorageJanitor).
+     * Dateien unter filesDir, auf die Nachrichten, Status und Beiträge im Feed zeigen (Fotos, Sprachnachrichten, Vorschau- und
+     * Linkbilder, Karten) – für den Aufräumer verwaister Dateien (data.StorageJanitor). Weitere Fotos: [referencedMediaLists].
      */
-    @Query(
-        """
-        SELECT mediaPath FROM messages WHERE mediaPath IS NOT NULL
-        UNION SELECT linkImagePath FROM messages WHERE linkImagePath IS NOT NULL
-        UNION SELECT mediaPath FROM stories WHERE mediaPath IS NOT NULL
-        UNION SELECT linkImagePath FROM stories WHERE linkImagePath IS NOT NULL
-        """,
-    )
+    @Query(MediaReferencesSql.PATHS)
     suspend fun referencedMediaPaths(): List<String>
+
+    /** Weitere Fotos der Beiträge im Feed (data.Feeds.encodeMedia, mehrere Pfade je Zeile) – ebenfalls für den Aufräumer. */
+    @Query(MediaReferencesSql.LISTS)
+    suspend fun referencedMediaLists(): List<String>
 
     /**
      * Eigene Emoji der Netze, auf die Nachrichten und Reaktionen zeigen (messages.emojis als JSON, reactions.emojiImage) – für den
@@ -2019,8 +2020,9 @@ interface EnvelopeDao {
     @Query("DELETE FROM envelopes WHERE own = 1 AND deviceKey = :deviceKey")
     suspend fun deleteOwnForDevice(deviceKey: String): Int
 
-    @Query("SELECT * FROM envelopes WHERE expiresAt <= :now AND own = 1")
-    suspend fun expiredOwn(now: Long): List<EnvelopeEntity>
+    /** Abgelaufene eigene Umschläge – ohne die Daten (bis 768 KB je Zeile). */
+    @Query("SELECT id, messageId FROM envelopes WHERE expiresAt <= :now AND own = 1")
+    suspend fun expiredOwn(now: Long): List<ExpiredEnvelope>
 
     @Query("DELETE FROM envelopes WHERE expiresAt <= :now")
     suspend fun deleteExpired(now: Long)
@@ -2093,6 +2095,9 @@ interface EnvelopeDao {
 
 /** Größe eines Umschlags im Speicher (EnvelopeDao.sizes). */
 data class EnvelopeSize(val id: String, val size: Int)
+
+/** Abgelaufener eigener Umschlag (EnvelopeDao.expiredOwn). */
+data class ExpiredEnvelope(val id: String, val messageId: String?)
 
 /**
  * Ein Gerät, für das eigene Umschläge warten; [receiptOnly] = nur noch Bestätigungen (Lesebestätigung, Zustellweg …),
@@ -2790,6 +2795,36 @@ internal const val LAST_HEARD_VOICE = """
         )
       END
 """
+
+/**
+ * Eigene Nachrichten, die seit [since] und vor diesem Start der App ([before]) entstanden und noch „ausstehend“ sind, obwohl niemand
+ * mehr daran arbeitet: Android hat die App beim Vorbereiten eines Mediums (sentAt = 0) oder zwischen dem Eintrag im Chat und dem
+ * Versiegeln beendet – dann fehlen die Quittungszeilen. Rundnachrichten und Netz-Chats führen ihren Stand anders.
+ * CROSS JOIN legt die Reihenfolge fest (Chats, dann je Chat der Index über die Zeit) – sonst liest SQLite alle Nachrichten.
+ */
+object InterruptedSql {
+    const val IDS =
+        "SELECT m.id FROM conversations c CROSS JOIN messages m ON m.conversationId = c.id AND m.timestamp BETWEEN :since AND :before " +
+            "WHERE m.outgoing = 1 AND m.deleted = 0 AND m.status = ${MessageStatus.PENDING} AND (m.sentAt = 0 OR " +
+            "(c.type IN (${ConversationType.DIRECT}, ${ConversationType.GROUP}) AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.messageId = m.id)))"
+}
+
+/**
+ * Verweise auf Dateien in den Ordnern, die der Aufräumer (data.StorageJanitor) leert. Fehlt hier eine Spalte, löscht er nach
+ * einer Woche Dateien, die noch gebraucht werden – so geschehen mit den Fotos im Feed. Deshalb prüft StorageSqlTest gegen das
+ * Schema, dass jede Spalte mit Medienpfaden vorkommt.
+ */
+object MediaReferencesSql {
+    const val PATHS =
+        "SELECT mediaPath FROM messages WHERE mediaPath IS NOT NULL " +
+            "UNION SELECT linkImagePath FROM messages WHERE linkImagePath IS NOT NULL " +
+            "UNION SELECT mediaPath FROM stories WHERE mediaPath IS NOT NULL " +
+            "UNION SELECT linkImagePath FROM stories WHERE linkImagePath IS NOT NULL " +
+            "UNION SELECT mediaPath FROM feed_posts WHERE mediaPath IS NOT NULL " +
+            "UNION SELECT linkImagePath FROM feed_posts WHERE linkImagePath IS NOT NULL"
+
+    const val LISTS = "SELECT moreMedia FROM feed_posts WHERE moreMedia IS NOT NULL"
+}
 
 /**
  * Abfragen von [EnvelopeDao], die auch der Test (MailboxQueriesTest) gegen das echte Schema laufen lässt – an einer Stelle,

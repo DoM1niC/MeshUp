@@ -235,7 +235,8 @@ fun VideoPlayerContent(fileId: String, title: String, messageId: String?, active
     DisposableEffect(Unit) {
         onDispose { transfers.clearPlayhead(fileId) }
     }
-    LifecycleResumeEffect(Unit) {
+    // Mit dem Player als Schlüssel: Nach dem Wechsel auf den Software-Decoder ist es ein anderer.
+    LifecycleResumeEffect(player) {
         onPauseOrDispose { player.pause() }
     }
 

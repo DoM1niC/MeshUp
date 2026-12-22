@@ -43,6 +43,11 @@ test('Verlauf: eben Geschriebenes bleibt unten, bis das Handy es schickt', () =>
   assert.deepEqual(real.map((m) => m.id), ['m1', 'r1'], 'die echte übernimmt');
 });
 
+test('Neueste Seite: eine ältere Nachricht aus derselben Millisekunde wie der Seitenanfang bleibt', () => {
+  const r = P.latest([msg('m1', 10), msg('m2', 20), msg('m3', 20)], [msg('m3', 20), msg('m4', 40)]);
+  assert.deepEqual(r.msgs.map((m) => m.id), ['m1', 'm2', 'm3', 'm4']);
+});
+
 test('Neueste Seite: schließt an den geladenen Verlauf an – Älteres bleibt davor', () => {
   const current = [msg('m1', 10), msg('m2', 20), msg('m3', 30)];
   // Überlappung über eine gemeinsame Nachricht.

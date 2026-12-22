@@ -19,14 +19,19 @@ struct TextStoryView: View {
     let font: Int
     var textScale: Float = 1
     var compact = false
+    /// Im Betrachter: formatiert, mit Links und Erwähnungen (Status/StoryMentionText.swift) in der Schrift des Status.
+    var rich: (((Font.Weight?) -> Font) -> AttributedString)?
 
     var body: some View {
         ZStack {
             Color(storyARGB: background)
-            Text(text)
+            Group {
+                if let rich { Text(rich { TextStoryView.font(font, size: size, weight: $0) }) } else { Text(text) }
+            }
                 .font(TextStoryView.font(font, size: size))
                 .lineSpacing(size * 0.2)
                 .foregroundStyle(.white)
+                .tint(.white)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.2)
                 .padding(.horizontal, compact ? 6 : 32)
@@ -41,11 +46,12 @@ struct TextStoryView: View {
     }
 
     /// Schriften (StoryViewerScreen): 0 normal, 1 mit Serifen, 2 Handschrift.
-    static func font(_ font: Int, size: CGFloat) -> Font {
+    /// [weight]: andere Stärke (Erwähnungen im Betrachter), nil = die der Schrift.
+    static func font(_ font: Int, size: CGFloat, weight: Font.Weight? = nil) -> Font {
         switch font {
-        case 1: return .system(size: size, weight: .regular, design: .serif)
+        case 1: return .system(size: size, weight: weight ?? .regular, design: .serif)
         case 2: return .custom("BradleyHandITCTT-Bold", size: size)
-        default: return .system(size: size, weight: .medium)
+        default: return .system(size: size, weight: weight ?? .medium)
         }
     }
 }

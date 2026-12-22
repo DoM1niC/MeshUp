@@ -227,7 +227,9 @@ extension Messenger {
         let now = Store.now()
         var sealed = [String]()
         for (author, list) in byAuthor where store.contact(author)?.blocked != true {
-            if let id = try? seal(.readReceipt(ids: list, at: now), to: author, messageId: receiptTag, from: keys) { sealed.append(id) }
+            for chunk in list.chunks(of: Messenger.maxReadIds) {
+                if let id = try? seal(.readReceipt(ids: chunk, at: now), to: author, messageId: receiptTag, from: keys) { sealed.append(id) }
+            }
         }
         guard !sealed.isEmpty else { return }
         await engine.announce(sealed)
@@ -243,7 +245,8 @@ extension Messenger {
             try? store.db.execute("UPDATE messages SET text = '', deleted = 1 WHERE chat = ? AND id = ?", [.text(chat), .text(m.id)])
         }
         emit(.changed(chat: chat))
-        let sealed = sealToGroup(.delete(ids: allowed.map { Messenger.wireId($0.id) }), groupId: chat)
+        let sealed = allowed.map { Messenger.wireId($0.id) }.chunks(of: Messenger.maxDeleteIds)
+            .flatMap { sealToGroup(.delete(ids: $0), groupId: chat) }
         await engine.announce(sealed)
         await refreshWanted()
         return allowed.count

@@ -50,13 +50,13 @@ public enum FileCrypto {
     }
 
     /// Wie FileTransfers.sanitizeName: Pfad- und Steuerzeichen werden „_“, ohne Leerraum an den Enden, höchstens 120 Zeichen
-    /// (UTF-16-Einheiten wie Kotlin), sonst „Datei“.
+    /// (UTF-16-Einheiten wie Kotlin), sonst „Datei“ – auch statt „.“ und „..“, das wären Ordner.
     public static func sanitizeName(_ name: String) -> String {
         let forbidden = Set("\\/:*?\"<>|".utf16)
         let units = name.utf16.map { $0 < 0x20 || forbidden.contains($0) ? 0x5f : $0 }
         let replaced = String(decoding: units, as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let cut = String(decoding: Array(replaced.utf16.prefix(120)), as: UTF16.self)
-        return cut.allSatisfy(\.isWhitespace) ? "Datei" : cut
+        return cut.allSatisfy(\.isWhitespace) || cut == "." || cut == ".." ? "Datei" : cut
     }
 }
 

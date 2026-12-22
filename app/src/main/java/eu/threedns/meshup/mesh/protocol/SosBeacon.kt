@@ -4,6 +4,7 @@ package eu.threedns.meshup.mesh.protocol
 
 import eu.threedns.meshup.crypto.XEdDSA
 import eu.threedns.meshup.crypto.toHex
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import java.nio.ByteBuffer
 
@@ -46,8 +47,11 @@ data class SosBeacon(
     val maxHops: Int = DEFAULT_MAX_HOPS,
     /** So oft wurde er schon weitergereicht (nicht signiert, wie bei Umschlägen). */
     val hops: Int = 0,
-    /** XEdDSA-Signatur über [signedBytes], 64 Byte. */
-    val sig: ByteArray = ByteArray(0),
+    /**
+     * XEdDSA-Signatur über [signedBytes], 64 Byte. Steht immer in den Bytes, auch leer: Seit Kotlin 2.5 gilt ein leeres Array
+     * sonst als Vorgabewert und fiele weg (KT-75702) – das Format auf der Leitung soll nicht vom Compiler abhängen.
+     */
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val sig: ByteArray = ByteArray(0),
 ) {
     val idHex: String get() = id.toHex()
 

@@ -21,6 +21,9 @@ extension Messenger {
         let ttl = store.chatSettings(chat).disappearingMs
         var payload = MessagePayload(id: id, sentAt: now, text: body.isEmpty ? nil : body, replyTo: replyTo, expiresInMs: ttl)
         build(&payload)
+        // Im Thread gesendet (Chats/ThreadRules.swift).
+        let root = mediaThread(chat)
+        let reply = applyMediaThread(root, replyTo: replyTo, chat: chat, id: id, payload: &payload)
         // Größe wie sie hinausgeht: mit Gruppen-ID und Erwähnungen.
         var probe = payload
         probe.groupId = chat
@@ -28,12 +31,13 @@ extension Messenger {
         guard Messenger.fitsEnvelope(.message(probe)) else { throw MediaError("Zu groß für eine Nachricht") }
         let stored = Store.now()
         store.insert(ChatMessage(id: id, chat: chat, outgoing: true, kind: .text, text: body, sentAt: now, receivedAt: max(stored, now), status: .pending,
-                                 read: true, replyTo: replyTo, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
+                                 read: true, replyTo: reply, expiresAt: ttl > 0 ? stored + ttl : 0, edited: false, deleted: false))
         if let image { store.setImage(chat: chat, id: id, data: image.data, width: image.width, height: image.height) }
         for a in attachments { store.setAttachment(chat: chat, id: id, kind: a.kind, a.data) }
         store.setMedia(chat: chat, id: id, media)
+        if let root { store.setThread(chat: chat, id: id, root) }
         emit(.changed(chat: chat))
-        var draft = OutgoingMessage(text: body, replyTo: replyTo)
+        var draft = OutgoingMessage(text: body, replyTo: reply, thread: root)
         draft.mentions = mentions
         try await sendGroupMessage(payload, draft: draft, chat: chat)
         return id

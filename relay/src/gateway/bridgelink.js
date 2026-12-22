@@ -160,6 +160,9 @@ function unrecoverable(err) {
   return err instanceof cbor.CborError || err instanceof ProtocolError || err instanceof TypeError || err instanceof RangeError;
 }
 
+/** Ließ sich der Stand nicht speichern: so lange bis zum nächsten Versuch zu bestätigen. */
+const ACK_RETRY_MS = 5000;
+
 class LinkError extends Error {
   constructor(error) {
     super(error?.message ? `${error.code}: ${error.message}` : error?.code || 'Fehler');
@@ -173,7 +176,7 @@ class LinkError extends Error {
 class BridgeLink extends EventEmitter {
   /**
    * @param {{socketPath: string, token?: string, client?: string, state: {instance?: string, lastSeq?: number},
-   *          saveState: (s) => void, onDurable: (msg) => Promise<void>|void, onSnapshotItem?: (msg) => void,
+   *          saveState: (s) => boolean|void (false = nicht gespeichert, nicht bestätigen), onDurable: (msg) => Promise<void>|void, onSnapshotItem?: (msg) => void,
    *          log?: Function, connect?: () => net.Socket, name?: string, title?: () => string, features?: string[],
    *          ackDelay?: () => number, onPrepare?: (msg) => Promise|null, lookahead?: number}} o
    *   state/saveState: Instanz und letzte seq (dauerhaft, vor jedem ack gespeichert). name: Name der Bridge im Protokoll
@@ -493,7 +496,15 @@ class BridgeLink extends EventEmitter {
 
   flushAck() {
     if (this.stopped || this.state.lastSeq === 0 || this.state.lastSeq <= this.ackedSeq) return;
-    this.saveState({ ...this.state });
+    if (this.saveState({ ...this.state }) === false) {
+      // Nicht gespeichert (Platte voll): nicht bestätigen – die Bridge hebt es auf, bis es geht.
+      this.ackTimer = setTimeout(() => {
+        this.ackTimer = null;
+        this.flushAck();
+      }, ACK_RETRY_MS);
+      this.ackTimer.unref?.();
+      return;
+    }
     if (this.sendRaw({ t: 'ack', b: { upTo: this.state.lastSeq } })) this.ackedSeq = this.state.lastSeq;
   }
 

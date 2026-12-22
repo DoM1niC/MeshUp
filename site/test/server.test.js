@@ -337,3 +337,9 @@ test('/web/: eigene CSP (WebSocket zum Mesh-Node, blob: für Worker und Medien),
   assert.doesNotMatch(home.headers['content-security-policy'], /connect-src|wss:|blob:|wasm-unsafe-eval/);
   assert.match(home.headers['content-security-policy'], /script-src 'self';/);
 });
+
+test('Gesperrte Dateien auch mit doppeltem Schrägstrich am Anfang nicht', async () => {
+  for (const p of ['/server.js', '//server.js', '///server.js', '/%2Fserver.js', '//deploy/', '/README.en.md', '/README.md']) {
+    assert.equal((await request('GET', p)).status, 404, p);
+  }
+});

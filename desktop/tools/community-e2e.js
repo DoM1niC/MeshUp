@@ -169,7 +169,7 @@ async function main() {
 
     // Leiste und Chatliste.
     const rail = await page.eval("[...document.querySelectorAll('#rail .rail-btn')].map((b) => b.dataset.section)");
-    check('Leiste: „Communitys“ nach „Anrufe“', rail.join(',') === 'chats,status,calls,communities,settings,profile', rail.join(','));
+    check('Leiste: „Communitys“ nach „Anrufe“', rail.join(',') === 'chats,status,feed,calls,communities,settings,profile', rail.join(','));
     check('Leiste: Beschriftung „Communitys“', (await page.eval("document.querySelector('.rail-btn[data-section=communities] .rail-label')?.textContent")) === 'Communitys');
     check('Die Community selbst steht nicht in der Chatliste', !(await page.eval(`!!document.querySelector('#chat-list [data-chat="${SPACE}"]')`)) && (await page.eval('S.spaces.length')) === 1);
     check('Ihre Gruppen und Ankündigungen schon', await page.eval(`!!document.querySelector('#chat-list [data-chat="${ANN}"]') && !!document.querySelector('#chat-list [data-chat="${VORSTAND}"]')`));

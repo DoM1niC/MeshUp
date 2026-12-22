@@ -260,7 +260,7 @@ test('Sammel-Ablage: nach einem Neustart bleiben Blob und Verweise; verwaiste Bl
 });
 
 test('Sammel-Ablage an 255 Postfächer: eine Anfrage, ein Blob – statt 255 Ablagen mit je dem ganzen Foto', async (t) => {
-  const { relay, port } = await start(t, { limits: { maxBoxes: 1000 } });
+  const { relay, port } = await start(t, { limits: { maxBoxes: 1000, boxesPerIpPerDay: 1000 } }); // alle von einer Adresse
   const sender = await client(t, port);
   // 255 Postfächer am Node – ohne 255 Verbindungen: eingerichtet von 255 Schlüsseln nacheinander, dann getrennt.
   const group = [];
