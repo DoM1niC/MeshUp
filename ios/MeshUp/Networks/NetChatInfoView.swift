@@ -163,20 +163,14 @@ struct NetChatInfoView: View {
             Toggle(isOn: Binding(get: { settings.muted }, set: { on in
                 Task { await model.updateChat(chat) { $0.mutedUntil = on ? Int64.max / 2 : 0 } }
             })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Stummschalten", systemImage: "bell.slash")
-                    Text("Keine Benachrichtigungen aus diesem Chat").font(.caption).foregroundStyle(.secondary)
-                }
+                NetCaptionLabel("Stummschalten", String(localized: "Keine Benachrichtigungen aus diesem Chat"), icon: "bell.slash")
             }
             .accessibilityIdentifier("net.info.mute")
             if let peer = c.peer, c.isDirect {
                 Toggle(isOn: Binding(get: { StatusModel.shared.muted.contains(peer) }, set: { on in
                     Task { await StatusModel.shared.setMuted(peer, on) }
                 })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label("Status stummschalten", systemImage: "circle.dashed")
-                        Text("Neue Status erscheinen nicht oben in der Liste").font(.caption).foregroundStyle(.secondary)
-                    }
+                    NetCaptionLabel("Status stummschalten", String(localized: "Neue Status erscheinen nicht oben in der Liste"), icon: "circle.dashed")
                 }
             }
             Toggle(isOn: Binding(get: { settings.archived }, set: { on in Task { await model.updateChat(chat) { $0.archived = on } } })) {
@@ -340,6 +334,30 @@ struct NetChatInfoView: View {
                 }
                 .accessibilityIdentifier("net.info.block")
             }
+        }
+    }
+}
+
+/// Zeile mit Symbol, Titel und Unterzeile (das Symbol steht neben beiden).
+struct NetCaptionLabel: View {
+    let title: LocalizedStringKey
+    let text: String
+    let icon: String
+
+    init(_ title: LocalizedStringKey, _ text: String, icon: String) {
+        self.title = title
+        self.text = text
+        self.icon = icon
+    }
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(text).font(.caption).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: icon)
         }
     }
 }

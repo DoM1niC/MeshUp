@@ -226,12 +226,7 @@ struct NetCommunityView: View {
     }
 
     private func row(_ title: LocalizedStringKey, _ text: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(title, systemImage: icon)
-                Text(text).font(.caption).foregroundStyle(.secondary)
-            }
-        }
+        Button(action: action) { NetCaptionLabel(title, text, icon: icon) }
     }
 
     /// Beigetretene Gruppe; als Admin mit „Aus der Community entfernen“ (Menü bzw. lange drücken).

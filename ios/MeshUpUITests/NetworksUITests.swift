@@ -189,6 +189,8 @@ final class NetworksUITests: XCTestCase {
         let ben = app.buttons.matching(identifier: "net.pick").matching(NSPredicate(format: "label CONTAINS 'Ben'")).firstMatch
         XCTAssertTrue(ben.waitForExistence(timeout: 10))
         tapAnyway(ben)
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: ben)
+        waitForExpectations(timeout: 5)
         screenshot("netz-community-neue-gruppe")
         app.buttons["netCommunity.createGroup"].tap()
         XCTAssertTrue(app.navigationBars["Verein Nord"].waitForExistence(timeout: 10))

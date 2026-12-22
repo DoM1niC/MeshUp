@@ -392,8 +392,8 @@ struct NetCommunityLinkView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    if let link {
+                if let link {
+                    Section {
                         QRCodeView(text: link.link)
                             .accessibilityLabel("QR-Code des Einladungslinks")
                             .frame(width: 220, height: 220)
@@ -401,6 +401,10 @@ struct NetCommunityLinkView: View {
                             .background(.white, in: RoundedRectangle(cornerRadius: 16))
                             .frame(maxWidth: .infinity)
                             .listRowBackground(Color.clear)
+                    }
+                }
+                Section {
+                    if let link {
                         Text(link.link).font(.footnote).textSelection(.enabled).accessibilityIdentifier("netCommunity.linkText")
                         Button {
                             UIPasteboard.general.string = link.link
