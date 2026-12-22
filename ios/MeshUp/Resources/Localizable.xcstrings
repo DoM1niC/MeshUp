@@ -20579,6 +20579,16 @@
         }
       }
     },
+    "Ton und Bild über deine Bridge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio and video via your bridge"
+          }
+        }
+      }
+    },
     "Ton über deine Bridge" : {
       "localizations" : {
         "en" : {

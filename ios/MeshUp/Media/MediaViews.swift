@@ -611,7 +611,11 @@ struct ViewOnceScreen: View {
     let kind: MessageMedia.ViewOnceKind
     let content: Data?
     let videoURL: URL?
+    @Environment(\.scenePhase) private var phase
     @State private var player: AVPlayer?
+    @State private var image: UIImage?
+    /// Längste Seite, mit der ein Foto hier dekodiert wird – es kommt von anderen und kann riesig sein.
+    private static let maxSide: CGFloat = 4096
     /// Bildschirmaufnahme läuft: Inhalt verbergen (Bildschirmfotos verhindert iOS nicht).
     @State private var captured = UIScreen.main.isCaptured
 
@@ -623,7 +627,7 @@ struct ViewOnceScreen: View {
             } else {
                 switch kind {
                 case .photo:
-                    if let content, let image = UIImage(data: content) { Image(uiImage: image).resizable().scaledToFit() }
+                    if let image { Image(uiImage: image).resizable().scaledToFit() }
                 case .video:
                     if let player { VideoPlayer(player: player).ignoresSafeArea() }
                 case .voice:
@@ -654,8 +658,11 @@ struct ViewOnceScreen: View {
                 player = p
                 p.play()
             }
+            if kind == .photo, let content { image = FeedMedia.image(content, side: Self.maxSide) }
         }
         .onDisappear { player?.pause() }
+        // Beim Verlassen der App anhalten – sonst liefe das Video ungesehen zu Ende und wäre verbraucht.
+        .onChange(of: phase) { if phase != .active { player?.pause() } }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             captured = UIScreen.main.isCaptured
             if captured { player?.pause() }

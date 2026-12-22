@@ -71,7 +71,14 @@ enum FeedMedia {
     /// Bild aus einer Datei, für die Anzeige verkleinert (längste Seite höchstens [side] px) – volle Fotos bleiben so klein im
     /// Speicher; GIFs als Animation.
     static func image(_ url: URL, side: CGFloat) -> UIImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { image($0, side: side) }
+    }
+
+    static func image(_ data: Data, side: CGFloat) -> UIImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { image($0, side: side) }
+    }
+
+    private static func image(_ source: CGImageSource, side: CGFloat) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

@@ -91,9 +91,15 @@ struct CallView: View {
                 }
                 .accessibilityLabel("Anruf verkleinern")
                 Spacer()
-                Label("Ende-zu-Ende-verschlüsselt", systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.7))
+                Group {
+                    if let bridge = CallText.bridge(s) {
+                        Label(bridge, systemImage: "point.3.connected.trianglepath.dotted")
+                    } else {
+                        Label("Ende-zu-Ende-verschlüsselt", systemImage: "lock.fill")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
                 Spacer()
                 Color.clear.frame(width: 44, height: 44)
             }
@@ -107,7 +113,7 @@ struct CallView: View {
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.8))
                 .shadow(radius: remoteVisible(s) ? 4 : 0)
-            if s.phase == .connected || s.net != nil, let via = CallText.detail(s) {
+            if s.phase == .connected, let via = CallText.detail(s) {
                 Text(via).font(.caption).foregroundStyle(.white.opacity(0.6))
             }
             if calls.waitingForOffer && s.phase != .connected {

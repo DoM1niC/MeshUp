@@ -31,9 +31,15 @@ enum CallText {
         }
     }
 
-    /// Unter dem Zustand: Weg des Gesprächs bzw. im Netz-Anruf „Ton über deine Bridge“, in Gruppen die Zahl der Teilnehmer.
+    /// Netz-Anruf: Er läuft über die eigene Bridge – „Ende-zu-Ende“ wäre dort falsch. nil = Anruf in MeshUp.
+    static func bridge(_ s: CallState) -> String? {
+        guard s.net != nil else { return nil }
+        return s.video ? String(localized: "Ton und Bild über deine Bridge") : String(localized: "Ton über deine Bridge")
+    }
+
+    /// Unter dem Zustand: Weg des Gesprächs, in Gruppen die Zahl der Teilnehmer.
     static func detail(_ s: CallState) -> String? {
-        if s.net != nil { return String(localized: "Ton über deine Bridge") }
+        if s.net != nil { return nil }
         if s.group {
             let inCall = s.participants.filter { $0.state == .joined || $0.state == .reconnecting }.count + 1
             return inCall > 1 ? String(localized: "\(inCall) Personen im Anruf") : nil
