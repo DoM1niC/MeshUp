@@ -11,7 +11,7 @@ final class MediaMessengerTests: XCTestCase {
         defer { node.stop() }
         let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
         let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
-                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5)).unmetered()
         let a = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         let b = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         await a.setProfileName("Ada")
@@ -174,7 +174,7 @@ final class MediaMessengerTests: XCTestCase {
         let ready = try await peer.waitFor("Node bereit") { $0.event == "ready" }
         let peerKey = ready.str("key")
         let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(ready.int("port"))"], allowLocalNodes: true,
-                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5)).unmetered()
         let me = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         await me.setProfileName("iPhone (Swift)")
         await me.start()

@@ -11,7 +11,7 @@ struct SocialPeer {
 
     static func make(_ name: String) async throws -> SocialPeer {
         let keys = KeyPair.generate()
-        let core = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        let core = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []).unmetered())
         await core.setProfileName(name)
         return SocialPeer(keys: keys, core: core)
     }
@@ -24,6 +24,15 @@ struct SocialPeer {
                 a.core.store.saveContactFlag(b.key)
             }
         }
+    }
+}
+
+extension MessengerConfiguration {
+    /// Test: Dateien laden von selbst wie im WLAN, egal an welchem Netz dieser Rechner hängt (Media/AutoDownload.swift).
+    func unmetered() -> MessengerConfiguration {
+        var c = self
+        c.metered = false
+        return c
     }
 }
 

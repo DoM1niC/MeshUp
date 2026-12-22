@@ -43,7 +43,12 @@ actor FileTransfers {
         var haveCount: Int
         var dirty = false
         var flushedAt = Date()
+        /// Block, den der Player zuletzt brauchte (−1 = kein Player offen): ab hier wird zuerst angefordert.
         var playhead = -1
+        /// Anfragen des Players, die gerade lesen, mit dem Block, den sie brauchen – die jüngste zuletzt.
+        var reads = [(id: UUID, index: Int)]()
+        /// Ganz geladen, aber nicht zu entschlüsseln ([finish]) – lädt nur auf Wunsch neu, nicht für den Player.
+        var damaged = false
 
         init(_ meta: Store.FileRow) {
             self.meta = meta
@@ -55,6 +60,12 @@ actor FileTransfers {
         var complete: Bool { haveCount >= meta.chunkCount }
         var stride: Int64 { Int64(meta.chunkSize) + Int64(FileCrypto.tagSize) }
         func plainLength(_ index: Int) -> Int { FileCrypto.plainLength(index: index, size: meta.size, chunkSize: meta.chunkSize) }
+
+        /// Stellen mit Vorrang, die dringendste zuerst.
+        var heads: [Int] {
+            let open = reads.reversed().map(\.index)
+            return open.isEmpty && playhead >= 0 ? [playhead] : open
+        }
     }
 
     private struct Pending {
@@ -78,19 +89,27 @@ actor FileTransfers {
     /// Nach diesen gewünschten, noch unvollständigen Dateien wurde gerade gefragt (neuer Download bzw. die regelmäßige
     /// Nachfrage; FileTransfers.onQueried der App) – Netz-Chats lassen damit vergessene Medien-Angebote wiederherstellen.
     private var queried: (@Sendable ([String]) async -> Void)?
+    /// Der Player hat einen Download angestoßen – der Messenger braucht dann eine Verbindung zu dem, der die Datei hat.
+    private var started: (@Sendable () async -> Void)?
+    /// Ist das Netz gerade getaktet ([AutoDownload])?
+    private let metered: @Sendable () async -> Bool
+    /// Wartende Leser je Datei ([block]).
+    private var waiting = [String: [UUID: CheckedContinuation<Void, Never>]]()
 
-    init(store: Store, engine: MeshEngine, dir: URL) {
+    init(store: Store, engine: MeshEngine, dir: URL, metered: Bool? = nil) {
         self.store = store
         self.engine = engine
         self.dir = dir
+        self.metered = { if let metered { metered } else { await NetworkCost.shared.settled() } }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
     func setCallbacks(completed: @escaping @Sendable (String) async -> Void, changed: @escaping @Sendable (String) async -> Void,
-                      queried: (@Sendable ([String]) async -> Void)? = nil) {
+                      queried: (@Sendable ([String]) async -> Void)? = nil, started: (@Sendable () async -> Void)? = nil) {
         self.completed = completed
         self.changed = changed
         self.queried = queried
+        self.started = started
     }
 
     private func noteQueried(_ ids: [String]) {
@@ -177,7 +196,10 @@ actor FileTransfers {
     /// Manifest aus einer Nachricht übernehmen (registerIncoming); nil = ungültig bzw. dieselbe ID mit anderem Inhalt.
     /// [verifyByKey]: Das Angebot darf ohne Block-Prüfsummen kommen – nur von der eigenen Bridge (Netz-Chats), die ein Medium erst
     /// holt, wenn es jemand annimmt. Jeder Block wird dann über den AEAD-Tag geprüft (den Schlüssel kennt nur, wer das Manifest hat).
-    func registerIncoming(_ offer: FileOffer, chat: String, messageId: String, autoDownload: Bool, verifyByKey: Bool = false) -> String? {
+    func registerIncoming(_ offer: FileOffer, chat: String, messageId: String, autoDownload: Bool, verifyByKey: Bool = false) async -> String? {
+        // Über Mobilfunk nur die erlaubten Arten; der Rest wartet auf einen Tipp. Vor allem anderen: Danach gibt der Actor bis zum
+        // Eintragen nicht mehr ab.
+        let autoDownload = autoDownload ? await autoAllowed(offer) : false
         guard offer.fileId.count == 16, offer.key.count == 32 else { return nil }
         guard offer.size > 0, offer.size <= FileTransfers.maxSize else { return nil }
         guard (FileCrypto.minChunk...FileCrypto.maxChunk).contains(offer.chunkSize) else { return nil }
@@ -199,8 +221,17 @@ actor FileTransfers {
         return id
     }
 
+    /// Darf ein Angebot jetzt von selbst laden (autoAllowed der App)? Nach dem Netz wird nur gefragt, wenn es darauf ankommt.
+    private func autoAllowed(_ offer: FileOffer) async -> Bool {
+        let kind = AutoDownload.kind(of: offer)
+        let mobile = store.mobileAutoDownload
+        if mobile.contains(kind) { return true }
+        return AutoDownload.allowed(kind, metered: await metered(), mobile: mobile)
+    }
+
     func startDownload(_ fileId: String) {
         guard let a = load(fileId), !a.complete else { return }
+        a.damaged = false
         a.meta.wanted = true
         store.setFileWanted(fileId, true)
         query([fileId], to: Array(linked))
@@ -221,6 +252,7 @@ actor FileTransfers {
         active[fileId] = nil
         inflight[fileId] = nil
         meters[fileId] = nil
+        wakeReaders(fileId)
     }
 
     func delete(_ fileId: String) {
@@ -231,21 +263,96 @@ actor FileTransfers {
         try? FileManager.default.removeItem(at: partURL(fileId))
         try? FileManager.default.removeItem(at: dir.appendingPathComponent(fileId, isDirectory: true))
         store.deleteFile(fileId)
+        wakeReaders(fileId)
     }
 
     /// Stand für die Oberfläche: vorhandene Blöcke, Gesamtzahl, fertig, gewünscht, Tempo (Byte/s), Quellen.
     func progress(_ fileId: String) -> FileProgress? {
         guard let a = load(fileId) else { return nil }
         let sources = peerHave.values.filter { $0[fileId] != nil }.count
-        return FileProgress(have: a.haveCount, count: a.meta.chunkCount, size: a.meta.size, complete: a.complete, wanted: a.meta.wanted,
+        return FileProgress(have: a.haveCount, count: a.meta.chunkCount, size: a.meta.size, complete: a.meta.complete, wanted: a.meta.wanted,
                             own: a.meta.own, bytesPerSecond: meters[fileId]?.rate ?? 0, sources: sources)
     }
 
-    /// Entschlüsselte Datei, sobald sie ganz da ist.
+    /// Entschlüsselte Datei, sobald sie ganz da ist – also nach [finish]: Vorher steht unter dem Namen erst ein Teil.
     func localURL(_ fileId: String) -> URL? {
-        guard let a = load(fileId), a.complete else { return nil }
+        guard let a = load(fileId), a.meta.complete else { return nil }
         let url = plainURL(fileId: fileId, name: a.meta.name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    // ---------------------------------------------------------------- Lesen (Player)
+
+    /// Zum Abspielen öffnen, auch unvollständig; nil = unbekannt bzw. gelöscht.
+    func stream(_ fileId: String) -> FileStream? {
+        guard let a = load(fileId) else { return nil }
+        return FileStream(files: self, row: a.meta)
+    }
+
+    /// Block [index] entschlüsselt (P2PDataSource.read, awaitChunk und readPlain der App): Fehlt er, wird er vorrangig angefordert, und
+    /// der Aufruf wartet, bis er hier liegt – beliebig lange, auch ohne Gerät, das ihn hat. Auf der Platte liegen nur geprüfte
+    /// Blöcke ([onChunk]), entschlüsselt wird immer mit AEAD-Tag: Ungeprüftes bekommt der Player nie. [read] kennzeichnet die Anfrage
+    /// bis [endRead].
+    func block(_ fileId: String, _ index: Int, read: UUID) async throws -> Data {
+        try Task.checkCancellation()
+        setPlayhead(fileId, index, read)
+        while true {
+            // Ohne die Anmeldung von oben: inzwischen gelöscht ([delete]) bzw. vom Gerät genommen ([forget]).
+            guard let a = active[fileId], a.reads.contains(where: { $0.id == read }) else { throw FileStreamError.gone }
+            if a.have[index] {
+                guard let plain = readPlain(a, index) else { throw FileStreamError.unreadable }
+                return plain
+            }
+            if a.damaged { throw FileStreamError.unreadable }
+            await arrival(fileId, index)
+            try Task.checkCancellation()
+        }
+    }
+
+    /// Der Player braucht diese Stelle: Blöcke ab hier haben Vorrang. Lädt die Datei noch nicht (nie angefordert, angehalten), fängt sie
+    /// damit an – auch im Mobilfunk: Abspielen ist der Tipp.
+    private func setPlayhead(_ fileId: String, _ index: Int, _ read: UUID) {
+        guard let a = load(fileId), index >= 0, index < a.meta.chunkCount else { return }
+        a.reads.removeAll { $0.id == read }
+        a.reads.append((read, index))
+        a.playhead = index
+        guard !a.complete, !a.damaged else { return }
+        if a.meta.wanted {
+            wake()
+        } else {
+            startDownload(fileId)
+            if let started { Task { await started() } }
+        }
+    }
+
+    func endRead(_ fileId: String, _ read: UUID) {
+        active[fileId]?.reads.removeAll { $0.id == read }
+    }
+
+    func clearPlayhead(_ fileId: String) {
+        active[fileId]?.playhead = -1
+    }
+
+    /// Wartet auf den nächsten Block von [fileId] (bzw. darauf, dass sich an der Datei sonst etwas ändert).
+    private func arrival(_ fileId: String, _ index: Int) async {
+        let token = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                // Schon da, weg oder abgebrochen: gar nicht erst warten – danach weckt niemand mehr.
+                guard !Task.isCancelled, let a = active[fileId], !a.have[index], !a.damaged else { return c.resume() }
+                waiting[fileId, default: [:]][token] = c
+            }
+        } onCancel: {
+            Task { await self.stopWaiting(fileId, token) }
+        }
+    }
+
+    private func stopWaiting(_ fileId: String, _ token: UUID) {
+        waiting[fileId]?.removeValue(forKey: token)?.resume()
+    }
+
+    private func wakeReaders(_ fileId: String) {
+        for c in (waiting.removeValue(forKey: fileId) ?? [:]).values { c.resume() }
     }
 
     func chatsWithWantedFiles() -> Set<String> {
@@ -343,6 +450,7 @@ actor FileTransfers {
         a.have.set(index)
         a.haveCount += 1
         a.dirty = true
+        wakeReaders(id)
         var meter = meters[id] ?? (0, Date(), 0)
         meter.bytes += enc.count
         meters[id] = meter
@@ -389,10 +497,12 @@ actor FileTransfers {
             a.have = ChunkBits(count: meta.chunkCount)
             a.haveCount = 0
             a.meta.wanted = false
+            a.damaged = true
             store.setFileWanted(meta.fileId, false)
             a.dirty = true
             try? FileManager.default.removeItem(at: part)
             flush(force: true)
+            wakeReaders(meta.fileId)
             return
         }
         try? FileManager.default.removeItem(at: part)
@@ -433,10 +543,7 @@ actor FileTransfers {
     private func readEncrypted(_ a: Active, _ index: Int) -> Data? {
         if a.meta.complete || a.meta.own {
             // Aus dem Klartext neu versiegeln.
-            guard let input = try? FileHandle(forReadingFrom: plainURL(fileId: a.meta.fileId, name: a.meta.name)) else { return nil }
-            defer { try? input.close() }
-            guard (try? input.seek(toOffset: UInt64(index) * UInt64(a.meta.chunkSize))) != nil,
-                  let plain = try? input.read(upToCount: a.plainLength(index)), plain.count == a.plainLength(index) else { return nil }
+            guard let plain = readPlain(a, index) else { return nil }
             return try? FileCrypto.seal(key: a.meta.key, fileId: a.fileIdBytes, index: index, plain: plain)
         }
         guard let input = try? FileHandle(forReadingFrom: partURL(a.meta.fileId)) else { return nil }
@@ -444,6 +551,19 @@ actor FileTransfers {
         let length = a.plainLength(index) + FileCrypto.tagSize
         guard (try? input.seek(toOffset: UInt64(index) * UInt64(a.stride))) != nil, let enc = try? input.read(upToCount: length), enc.count == length else { return nil }
         return enc
+    }
+
+    /// Block entschlüsselt: aus der fertigen Datei bzw. aus den schon geladenen Blöcken.
+    private func readPlain(_ a: Active, _ index: Int) -> Data? {
+        if a.meta.complete || a.meta.own {
+            guard let input = try? FileHandle(forReadingFrom: plainURL(fileId: a.meta.fileId, name: a.meta.name)) else { return nil }
+            defer { try? input.close() }
+            guard (try? input.seek(toOffset: UInt64(index) * UInt64(a.meta.chunkSize))) != nil,
+                  let plain = try? input.read(upToCount: a.plainLength(index)), plain.count == a.plainLength(index) else { return nil }
+            return plain
+        }
+        guard let enc = readEncrypted(a, index) else { return nil }
+        return try? FileCrypto.open(key: a.meta.key, fileId: a.fileIdBytes, index: index, sealed: enc)
     }
 
     private func writeEncrypted(_ a: Active, _ index: Int, _ enc: Data) -> Bool {
@@ -512,25 +632,9 @@ actor FileTransfers {
                 sources.append((peer, bits, await engine.transport(to: peer)?.medium ?? -1))
             }
             for (peer, bits, _) in sources.sorted(by: { $0.medium > $1.medium }) {
-                var slots = FileTransfers.inflightPerPeer - pending.values.filter { $0.peer == peer }.count
+                let slots = FileTransfers.inflightPerPeer - pending.values.filter { $0.peer == peer }.count
                 guard slots > 0 else { continue }
-                var picks = [Int]()
-                let start = a.playhead >= 0 ? a.playhead : a.have.nextClear(0)
-                var i = start
-                var wrapped = false
-                while slots > 0 {
-                    if i >= a.meta.chunkCount {
-                        if wrapped || start == 0 { break }
-                        i = 0
-                        wrapped = true
-                    }
-                    if wrapped && i >= start { break }
-                    if !a.have[i] && bits[i] && pending[i] == nil {
-                        picks.append(i)
-                        slots -= 1
-                    }
-                    i += 1
-                }
+                let picks = FileTransfers.picks(have: a.have, offered: bits, count: a.meta.chunkCount, heads: a.heads, slots: slots) { pending[$0] != nil }
                 guard !picks.isEmpty else { continue }
                 for p in picks { pending[p] = Pending(peer: peer, at: now) }
                 if !(await sendFrame(peer, FrameType.fileRequest, FileFrames.packRequest(a.fileIdBytes, picks))) {
@@ -539,6 +643,22 @@ actor FileTransfers {
             }
             inflight[id] = pending
         }
+    }
+
+    /// Welche Blöcke ein Gerät als Nächstes liefern soll (schedule der App): ab der Abspielstelle bis zum Ende, dann von vorn; ohne
+    /// Player ab dem ersten fehlenden. Die App hat eine Abspielstelle – AVPlayer liest mitunter an mehreren zugleich (Ton und Bild weit
+    /// auseinander, Inhaltsverzeichnis am Ende): Dann kommt erst je Stelle in [heads] der eine Block, auf den sie wartet.
+    static func picks(have: ChunkBits, offered: ChunkBits, count: Int, heads: [Int], slots: Int, pending: (Int) -> Bool) -> [Int] {
+        var out = [Int]()
+        func take(_ i: Int) {
+            guard out.count < slots, i >= 0, i < count, !have[i], offered[i], !pending(i), !out.contains(i) else { return }
+            out.append(i)
+        }
+        for h in heads { take(h) }
+        let start = min(heads.first ?? have.nextClear(0), count)
+        for i in start..<count where out.count < slots { take(i) }
+        for i in 0..<start where out.count < slots { take(i) }
+        return out
     }
 
     private func flush(force: Bool) {

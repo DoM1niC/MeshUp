@@ -45,6 +45,7 @@ final class AndroidInteropTests: XCTestCase {
         var config = MessengerConfiguration(databasePath: dir.appendingPathComponent("ios.sqlite").path, nodes: [nodeAddress],
                                             mailbox: MailboxPolicy(contentDelay: 5, receiptDelay: 5, courierInterval: 2))
         config.nodeAliases = [nodeAddress: "127.0.0.1:\(port)"]
+        config.metered = false
         var me = try Messenger(identity: keys, mailboxSecret: secret, configuration: config)
         await me.setProfileName("iPhone")
         await me.start()
@@ -124,6 +125,7 @@ extension AndroidInteropTests {
         }
         var config = MessengerConfiguration(databasePath: nil, nodes: [nodeAddress])
         config.nodeAliases = [nodeAddress: "127.0.0.1:\(port)"]
+        config.metered = false
         let me = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         await me.setProfileName("iPhone")
         await me.start()

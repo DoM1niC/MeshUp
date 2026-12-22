@@ -76,7 +76,7 @@ enum PairingArchive {
     /// Einstellungen nur dieses Geräts – sie kommen nicht mit (dazu die eines Backups, [Messenger.backupSnapshot]).
     static let deviceSettings: [String] = [
         "devices.kind", "devices.gap", "devices.customNames", "devices.removed", "devices.replaced", "devices.takeover",
-        "devices.account", "devices.names", "devices.pairedSince", "feed.draft", MoveIncoming.noticeSetting,
+        "devices.account", "devices.names", "devices.pairedSince", "feed.draft", MoveIncoming.noticeSetting, Store.mobileAutoKey,
     ]
 
     // ---------------------------------------------------------------- Hauptgerät: bauen

@@ -115,25 +115,39 @@ struct PseudonymRouting: Sendable {
     }
 }
 
-/// Ob das Standardnetz gerade getaktet ist (NWPath.isExpensive bzw. isConstrained) – für den Tarnabruf ([CoverRules]).
-/// Startet beim ersten Gebrauch; bis zur ersten Meldung gilt das Netz als getaktet.
+/// Ob das Standardnetz gerade getaktet ist – für den Tarnabruf ([CoverRules]) und das automatische Laden ([AutoDownload]):
+/// Mobilfunk und persönlicher Hotspot (NWPath.isExpensive), „Datensparmodus“ (isConstrained) oder gar kein Netz (nur Bluetooth;
+/// Android meldet dann ebenfalls „getaktet“). Startet beim ersten Gebrauch; bis zur ersten Meldung gilt das Netz als getaktet.
 final class NetworkCost: @unchecked Sendable {
     static let shared = NetworkCost()
 
     private let lock = NSLock()
     private var current = true
+    private var reported = false
     private let monitor = NWPathMonitor()
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            let metered = path.isExpensive || path.isConstrained
-            self.lock.withLock { self.current = metered }
+            let metered = NetworkCost.metered(online: path.status == .satisfied, expensive: path.isExpensive, constrained: path.isConstrained)
+            self.lock.withLock {
+                self.current = metered
+                self.reported = true
+            }
         }
         monitor.start(queue: DispatchQueue(label: "eu.threedns.meshup.ios.networkcost"))
     }
 
     var metered: Bool { lock.withLock { current } }
+
+    static func metered(online: Bool, expensive: Bool, constrained: Bool) -> Bool { !online || expensive || constrained }
+
+    /// Wie [metered], wartet aber auf die erste Meldung (Millisekunden nach dem Start, höchstens eine Sekunde) – sonst bliebe ein Video,
+    /// das gleich nach dem Start ankommt, auch im WLAN liegen.
+    func settled() async -> Bool {
+        for _ in 0..<50 where !lock.withLock({ reported }) { try? await Task.sleep(nanoseconds: 20_000_000) }
+        return metered
+    }
 }
 
 extension Store {
