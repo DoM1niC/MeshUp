@@ -271,6 +271,7 @@ extension Messenger {
     public func forwardMedia(_ message: ChatMessage, to target: String, album: AlbumInfo? = nil) async throws -> String? {
         // Fotos ohne weitere Medien gehen mit, wie sie sind (das Weiterleiten des Kerns nimmt nur Text).
         guard let m = message.media ?? (message.hasImage ? MessageMedia() : nil), m.viewOnce == nil, !message.deleted else { return nil }
+        if m.sticker?.lottie == true, target.isNetChat { return try await forwardStickerStill(message, to: target) }
         var media = MessageMedia()
         media.voice = m.voice
         media.sticker = m.sticker
@@ -430,19 +431,11 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Sticker
 
-    /// Sticker senden (sendSticker): Bild im Umschlag (WebP/PNG, 512 × 512) samt StickerInfo – Ältere zeigen ein Foto.
+    /// Bild als Sticker senden (512 × 512, samt StickerInfo; Chats/Messenger+Stickers.swift) – Ältere zeigen ein Foto.
     @discardableResult
     public func sendSticker(image: Data, emoji: String?, to chat: String) async throws -> String {
-        guard MediaSniffer.imageMime(image) != nil, image.count <= 500 * 1024 else { throw MediaError("Sticker zu groß") }
-        let info = StickerInfo(id: Crypto.sha256(image).hex, emoji: emoji, animated: MediaSniffer.looksAnimated(image))
-        var media = MessageMedia()
-        media.sticker = info
-        return try await sendMediaMessage(to: chat, text: "", media: media, image: (image, 512, 512)) { p in
-            p.image = image
-            p.imageWidth = 512
-            p.imageHeight = 512
-            p.sticker = info
-        }
+        guard MediaSniffer.imageMime(image) != nil, image.count <= StickerRules.maxOwnBytes else { throw MediaError("Sticker zu groß") }
+        return try await sendSticker(image, info: StickerInfo(emoji: emoji), still: nil, to: chat)
     }
 
     /// Paketdatei eines geteilten Sticker-Pakets (aus der Nachricht bzw. der geladenen Datei).

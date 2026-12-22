@@ -65,7 +65,7 @@ struct AttachmentButton: View {
         }
         .accessibilityLabel("Anhang")
         .accessibilityIdentifier("chat.attach")
-        .modifier(StickerPanelPresenter(isPresented: $showStickers))
+        .modifier(StickerPanelPresenter(isPresented: $showStickers, replyTo: $replyTo))
         .chatCamera(isPresented: $showPhotoCamera, replyTo: $replyTo)
         .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: 30, selectionBehavior: .ordered,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)

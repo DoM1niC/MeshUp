@@ -10,6 +10,9 @@ struct CropEditorView: View {
     /// Festes Seitenverhältnis (Breite/Höhe); nil = wählbar.
     var fixedAspect: CGFloat?
     var title: LocalizedStringKey = "Zuschneiden und drehen"
+    /// Statt des fertigen Bilds nur der Schnitt: Vierteldrehungen gegen den Uhrzeigersinn und der Ausschnitt als Anteil des gedrehten
+    /// Bilds (Sticker-Editor – er schneidet Bild und Maske gleich).
+    var region: ((_ turns: Int, _ crop: CGRect) -> Void)?
     let done: (UIImage) -> Void
 
     enum Aspect: Hashable, CaseIterable {
@@ -135,8 +138,7 @@ struct CropEditorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") {
-                        let result = Self.render(image, turns: turns, crop: crop)
-                        done(result)
+                        if let region { region(turns, crop) } else { done(Self.render(image, turns: turns, crop: crop)) }
                         dismiss()
                     }
                 }

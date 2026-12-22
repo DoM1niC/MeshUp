@@ -12,6 +12,7 @@ extension AppModel {
         if !active.isEmpty { MediaModel.shared.live.resume(model: self) }
         #if DEBUG
         PlaybackTestHooks.start(m)
+        StickerTestHooks.start(m)
         #endif
     }
 

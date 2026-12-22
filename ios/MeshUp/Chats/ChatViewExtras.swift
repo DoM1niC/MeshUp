@@ -262,8 +262,8 @@ struct ChatMessageMenuExtras: View {
             if message.outgoing {
                 Button { extras.info = message } label: { Label("Info", systemImage: "info.circle") }
             }
-            if let sticker = message.media?.sticker, !sticker.lottie {
-                Button { Task { await AppModel.shared.messenger?.saveSticker(from: message, favorite: true); await StickerModel.shared.reload() } } label: {
+            if message.media?.sticker != nil {
+                Button { Task { await StickerModel.shared.addFavorite(message) } } label: {
                     Label("Zu Favoriten", systemImage: "star.circle")
                 }
             }
