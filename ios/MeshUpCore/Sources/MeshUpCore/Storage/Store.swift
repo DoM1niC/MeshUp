@@ -167,12 +167,12 @@ public final class Store: @unchecked Sendable {
     /// werden – der Absender löschte es, und die Nachricht wäre weg. false = gab es schon.
     func insertNew(_ m: ChatMessage) throws -> Bool {
         try db.update("""
-            INSERT OR IGNORE INTO messages(id, chat, outgoing, kind, text, sent_at, received_at, status, read, reply_to, expires_at, edited, deleted)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO messages(id, chat, outgoing, kind, text, sent_at, received_at, status, read, reply_to, expires_at, edited, deleted, sender)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .text(m.id), .text(m.chat), .bool(m.outgoing), .int(Int64(m.kind.rawValue)), .text(m.text), .int(m.sentAt),
                 .int(m.receivedAt), .int(Int64(m.status.rawValue)), .bool(m.read), .optionalText(m.replyTo), .int(m.expiresAt),
-                .bool(m.edited), .bool(m.deleted),
+                .bool(m.edited), .bool(m.deleted), .optionalText(m.sender),
             ]) > 0
     }
 

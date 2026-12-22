@@ -154,6 +154,12 @@ final class NetworksMessengerTests: XCTestCase {
         XCTAssertEqual(phone.core.store.netChat(groupId)?.members.map(\.key).contains(phone.key), true)
         let names = await phone.core.netNames(groupId)
         XCTAssertEqual(names["x:\(bridge.key.prefix(8)):whatsapp:4917099"], "Ben")
+        // Nachricht in der Gruppe: Der Absender steht in der Datenbank (Name über der Blase, Benachrichtigung), nicht nur im Ereignis.
+        var fromBen = NetEvent(chatId: group.chatId, eventId: "$g1", sender: "@whatsapp_4917099:bridge.meshup.invalid", at: Store.now())
+        fromBen.inner = try Payload.message(MessagePayload(id: "$g1", sentAt: Store.now(), text: "Hallo zusammen")).encode()
+        fromBen.network = "whatsapp"
+        try await bridgeSends(bridge, phone, [.event(fromBen)])
+        XCTAssertEqual(phone.core.store.message("$g1", chat: groupId)?.sender, "x:\(bridge.key.prefix(8)):whatsapp:4917099")
         let state = try Payload.net(.state(NetState(login: "4917000", network: "whatsapp", state: "CONNECTED"))).encode()
         let gone = try Payload.net(.chatGone(chatId: group.chatId)).encode()
         try await bridgeSends(bridge, phone, [.batch(items: NetPayload.pack([state, gone]))])
