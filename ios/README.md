@@ -26,7 +26,7 @@ Maßstab ist [Funktionen](../docs/funktionen.md). „Android“ = gegen die echt
 | Chats wie die App: WhatsApp-Formatierung, Emoticons, große Emojis, Enter sendet, Datums-Chips, schwebendes Datum, Ungelesen-Trenner, Wischen zum Antworten, Markierte Nachrichten, Nachrichteninfo, Threads als Unterchat, Suche im Chat, Medien/Links/Doks, Chat-Hintergrund, Design und Akzentfarbe, Filter-Chips und eigene Listen, Vorschau per langem Druck, Anpinnen mit Dauer, Umfragen mit Ende, Sendedialog mit Zuschneiden, Zeichnen und Video schneiden, Sprachnachrichten am Ohr und nacheinander, Live-Karte | fertig | Kerntests, UI-Test `ChatUITests`, sonst nur gebaut |
 | Chatliste und Chats verwalten wie die App: „Chat leeren“ (Chat-Menü, Kontaktinfo) und „Chat löschen“ (Auswahl in der Chatliste samt Archiv, gesperrte Chats; aktive Gruppen werden dabei verlassen, Broadcast-Listen verschwinden ganz, Einzel- und Netz-Chats bis zur nächsten Nachricht), beides auch auf den eigenen Geräten (`own-chat` mit `cleared`/`upTo`/`deleted`), Benachrichtigungen und Medien gehen mit; Mehrfachauswahl (anheften, stummschalten, archivieren, gelesen/ungelesen, löschen, Favoriten, zu Liste hinzufügen, sperren); „Listen ordnen“ und Chips ausblenden (mit „Rückgängig“), ein Chip je verbundenem Netz, Reihenfolge und Ausgeblendetes auf den eigenen Geräten abgeglichen (`chatFilterPos:`/`chatFilterHidden:`); Suche nach Namen mit Sprung zum Treffer; „@“ bei ungelesener Erwähnung; gesperrte Chats: Auswahl (entsperren, stummschalten, löschen), „Jetzt sperren“; Karte „Telefonnummer verknüpfen?“ | fertig | Vektoren (`IosChatFilterVectorsTest`), Regeltests der App (`ChatFilterOrderTest`, `ChatFilterNetworksTest`), Kerntests (`ChatDeleteTests`, `ChatFilterOrderTests`, Abgleich mit dem Tablet), UI-Test `ChatListUITests` |
 | Mehrere Nachrichten auswählen („Auswählen“ im Menü: Antworten, Bearbeiten, Markieren, Kopieren, Weiterleiten, Teilen, Löschen für mich bzw. für alle, Thread, Anpinnen, Umfrage beenden, Info), „Erneut senden“ fehlgeschlagener Nachrichten (rotes Ausrufezeichen), Großansicht aus dem Chat (alle Fotos und Videos des Chats zum Wischen und Zoomen, Absender, Antworten, Reagieren, Weiterleiten, Teilen, Sichern, Details, „Im Chat zeigen“), „Festlegen als“ Profilbild, Profilbanner, Gruppenbild, Gruppenbanner und Hintergrund, Leiste mit allen (bis zu drei) angepinnten Nachrichten (antippen springt hin und schaltet weiter), „In MeshUp schreiben“ an geteilten Visitenkarten | fertig | Kerntests (`ResendTests`, `SelectionTests`, `ThreadRulesTests`, `PinRulesTests`, `MediaViewerRulesTests`, `CardLookupTests` gegen einen lokalen Node), UI-Test `ChatViewUITests` (Auswahl und Löschen, Thread mit Antwort, Bearbeiten und Reaktion, Pin-Leiste); Großansicht, „Festlegen als“ und „In MeshUp schreiben“ in der Oberfläche nur gebaut |
-| Sticker: eigene Sticker (Motiv freistellen mit Vision, weißer Rand, Emoji), Favoriten, Zuletzt, Pakete, Pakete teilen (Umschlag bzw. P2P-Datei) und hinzufügen | fertig (ohne Lottie, Radierer, Abgleich eigener Geräte) | Kerntests (zwei Swift-Clients über den Node), Oberfläche nur gebaut |
+| Sticker: Lottie (mit eigenem Zeichner, ohne fremden Code) und animierte WebP/APNG/GIF laufen im Chat, im Thread und groß; eigene Sticker mit Editor in zwei Schritten (Freistellen mit Vision, „Motiv wählen“, Zuschneiden, Radierer, Wiederherstellen, Rückgängig; weißer Rand, Emoji, Kopieren, Teilen, In Galerie), Favoriten, Zuletzt, Pakete (auch ordnen), Pakete teilen (Umschlag bzw. P2P-Datei) und hinzufügen; Abgleich eigener Geräte samt Lottie und Reihenfolge | fertig (Lottie ohne Text und Effekte; mit echten Telegram-/WhatsApp-Stickern nicht geprüft) | Kerntests (`LottieTests`, `StickerFramesTests`, `CutoutMaskTests`, `StickerPackingTests`, `StickerSync…Tests`, `StickerTests`), UI-Tests `StickerUITests`; Freistellen und „Motiv wählen“ mit Vision nur gebaut (gehen im Simulator nicht) |
 | Fotos senden und empfangen (JPEG ≤ 1600 px, ≤ 350 KiB wie die App) | fertig | Vektoren |
 | Videos und Videonachrichten, Alben, Kamera für Fotos und Videos (vorn/hinten, Blitz), Sprachnachrichten (Ogg/Opus mit Wellenform, festgestellt auch als „Einmal ansehen“), Dateien (Dialog „Datei senden?“ bzw. „Audio senden?“) und große Dateien über P2P, Musik, Einmal ansehen, Standort (auch live) und Standort-Anfrage, Kontakte (einzelne Felder abwählbar, mit Foto), Termine (aus dem Kalender mit Zeitzone und Wiederholung, oder selbst eingegeben); alle Medien auch in Gruppen (in anonymen Gruppen ohne große Dateien wie die App, Live-Standort nur im Einzelchat); Videos und Musik spielen schon, während die Datei noch lädt (auch mit Spulen); automatisches Laden über Mobilfunk je Art, „GIFs automatisch abspielen“ | fertig | Vektoren (`IosMediaVectorsTest`, `IosCardsVectorsTest` in beide Richtungen), Kerntests (zwei Swift-Clients, Dateien mit der JS-Gegenstelle, `GroupMediaMentionsTests`, `CardShareTests`, `FileStreamTests`, `AutoDownloadTests`), UI-Tests `ChatInputUITests` (Kontakt mit Feldwahl, „Termin zum Senden“) und `PlaybackUITests` (Abspielen während des Ladens, Einstellungen), sonst nur gebaut (Kamera und Aufnahme im Simulator nicht bedient) |
 | Gruppen: signierte Stände (Format 1–4), Admins und Moderatoren, Einladungslink (`meshup://join?…`), Beitritt (auch anonym mit eigenem Pseudonym je Gruppe, das an eigene Geräte in der Nähe übergeht), Verlassen, nur Admins senden, wer anpinnen darf, Gruppenbild und -banner (mit Zuschneiden), Haken je Mitglied, Nachrichten vor dem Stand, Mitglied antippen (Gruppeninfo, Name über der Blase, Erwähnung): Kontakt-Info bzw. „Kontaktanfrage senden“ mit der Gruppe als Herkunft, Mitgliedersuche ab 15 Mitgliedern (ohne Akzente) | fertig, Schalter „Gruppenanrufe“ für Admins | Vektoren, Regeltests der App, mehrere Kerne, Simulator (`ChatListUITests`: Gruppenanrufe aus) |
@@ -121,8 +121,8 @@ nicht unterstützt“ bzw. verwirft sie still wie ältere App-Versionen – der 
   Geräte einander gesammelt (5–45 s) weiter, was an das Pseudonym ging und was sie als Pseudonym schickten (von P an einen
   Zustellschlüssel je Gerät, nie ins Postfach); frühere Nachrichten bleiben auf dem Gerät, das beigetreten ist. Anonyme Gruppen
   laufen nie über den Abgleich des Kontos und nicht über den Lückenfüller. Wie eine ältere App-Version überliest iOS im
-  Abgleich: Status aus einem Netz (`own-net-story`), Live-Standort eines anderen Geräts, die Einstellungen zu Linkvorschauen und
-  Filtern der Chatliste, gepackte Lottie-Sticker und die Reihenfolge der Sticker-Pakete.
+  Abgleich: Status aus einem Netz (`own-net-story`), Live-Standort eines anderen Geräts und die Einstellungen zu Linkvorschauen
+  und Filtern der Chatliste.
 - **Eigene Geräte koppeln** (`Devices/Pairing/`, `Devices/Room/`): iPhone → iPhone/iPad, iPhone → Android und
   Android-Hauptgerät → iPhone/iPad. Einem iOS-Gerät (App-Version mit „ios-“ in INFO) schreibt ein iPhone-Hauptgerät eine
   iOS-Datenbank als Kopplungsdatei; einem Android-Gerät die Kopplungsdatei der App (`RoomArchive.writePair`, wie
@@ -291,6 +291,8 @@ ios/
       Feeds/                  Feed (Feeds.kt): Inhalte, Signaturen, Regeln, Zeitleiste
       Fan/                    Sammel-Ablage (SharedContent.kt, FanStore, FanPlan, MailboxRules): Blob, Verweis, Ablage, Empfang
       Chats/                  Umfragen, Live-Karte, Geplantes, Sticker, Emoticons und Formatierung, Chat-Links
+      Lottie/                 Lottie-Sticker lesen, auswerten und zeichnen (Core Graphics)
+      Stickers/               Bilder laufender Sticker, Packen, Standbilder, Maske des Sticker-Editors
       Media/                  Fotos, Videos, Sprachnachrichten (Opus), Karten; Dateien über P2P (FileTransfers, FileCrypto)
       Calls/                  Anrufe 1:1 und in Gruppen, auf allen Geräten eines Kontos, Signale, ADPCM, Funkgerät, Notruf
       Status/                 Status (StatusPayload, StoryRules), Videos als P2P-Datei
@@ -563,6 +565,17 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   zweiter Kern in der Debug-App (`-MeshUpPlaybackTest YES`) Video, Musik, GIF und Videostatus, deren Blöcke langsam eintreffen:
   abspielen, bevor sie da sind, danach teilen; dazu die Schalter für Mobilfunk und GIFs samt Neustart. Ob das Telefon gerade
   im Mobilfunk ist, lässt sich im Simulator nicht umstellen – die Regel prüfen die Kerntests.
+- **Sticker** (`LottieTests`, `StickerFramesTests`, `StickerPackingTests`, `CutoutMaskTests`, `StickerSyncRulesTests`,
+  `StickerSyncMessengerTests`, `StickerTests`; UI `StickerUITests`): Lottie-Dateien aus dem Test, gezeichnete Bildpunkte abgelesen
+  (Formen, Verläufe, Striche, Trim Path, Wiederholer, Masken, Track Mattes, Kompositionen, Zeitumrechnung, Kurven); kaputte,
+  übergroße, im Kreis verweisende und absichtlich teure Dateien stürzen nicht ab und bleiben in ihrem Aufwand begrenzt. Bilder und
+  Zeiten von GIF, APNG und animiertem WebP; zlib wie `java.util.zip` (mit Prüfsumme und Obergrenze); Maske wie `CutoutMaskTest`
+  der App. Zwei Kerne: Lottie geht als Datei und im Paket; zwei eigene Geräte gleichen Pakete, Favoriten, Umbenennen, Löschen und
+  Reihenfolge ab und holen fehlende Medien nach. Im Simulator schickt ein zweiter Kern (`-MeshUpStickerTest YES`) einen
+  Lottie-Sticker, ein APNG und ein Foto: Beide laufen (zwei Aufnahmen verglichen), mit `-MeshUpStickerStill YES` stehen sie; Pakete
+  ordnen und senden; Editor mit Radierer, Rückgängig, Wiederherstellen, Zuschneiden, Speichern, Kopieren, Teilen und Senden. Alle
+  Lottie-Dateien sind selbst geschrieben – mit echten Stickern aus Telegram oder WhatsApp ist nichts geprüft. Freistellen und
+  „Motiv wählen“ mit Vision gehen im Simulator nicht (nur gebaut), ebenso „In Galerie“.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -860,6 +873,25 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
   fehlende Stelle da ist. Bei WAV liefe er stumm über eine Lücke hinweg und blockierte beim Spulen den Hauptthread; WAV mit ein oder
   zwei Kanälen bekommt er deshalb als QuickTime-Film mit hier erzeugtem Inhaltsverzeichnis (`WavMovie`, dieselben Tondaten), anderen
   unkomprimierten Ton (AIFF, CAF, Mehrkanal-WAV) erst ganz geladen.
+- Sticker anzeigen: Eine Ansicht für alle Orte (`StickerView`). Animiertes läuft wie in der App im Chat, im Thread und groß immer –
+  „GIFs automatisch abspielen“ gilt dort nur für GIFs; Sticker-Fach (mit Punkt an Animierten), Paketkarte und Status zeigen
+  Standbilder. Bei „Bewegung reduzieren“ bzw. abgeschalteten animierten Bildern steht das Standbild (die App kennt das nicht).
+  Gezeichnet wird im Hintergrund, höchstens zwei Bilder zugleich und 30 je Sekunde (15 im Stromsparmodus), nur was zu sehen ist; wer
+  im Schnitt über 0,15 s je Bild braucht, bleibt stehen.
+- Lottie (`Lottie/`): gezeichnet mit Core Graphics statt der Bibliothek der App. Es gehen Formebenen (Pfad, Rechteck, Ellipse, Stern,
+  Füllung, Verlauf, Strich mit Muster, Trim Path, runde Ecken, Wiederholer, Pfade verbinden), Farbflächen, eingebettete Bilder,
+  Kompositionen mit Zeitumrechnung, Masken, Track Mattes, Eltern und Mischmodi. Nicht: Textebenen, Effekte, Ausdrücke, 3D –
+  sie fehlen im Bild; bleibt es dadurch ganz leer, steht das Vorschaubild bzw. Emoji da. Verweise auf fremde Bilder werden nie
+  geladen. Grenzen in `LottieLimits` (2 MiB entpackt wie die App, 2000 Ebenen, 60 s, Aufwand je Bild). Gepackte Dateien (gzip wie
+  `.tgs`, ZIP wie `.lottie`) entpackt iOS beim Hinzufügen; verschickt wird wie in der App immer das JSON.
+- Sticker-Editor: Freistellen macht Vision (`VNGenerateForegroundInstanceMaskRequest`) statt der Modelle der App – kein Nachladen von
+  MagicTouch. „Motiv wählen“ nimmt darum die von Vision getrennten Motive; der erste Tipp ersetzt die Auswahl, jeder weitere nimmt
+  eins dazu. Anders als in der App wird gleich beim Öffnen freigestellt („Rückgängig“ holt das ganze Bild zurück). iOS schreibt kein
+  WebP, eigene Sticker sind darum PNG.
+- Abgleich der Sticker eigener Geräte (`StickerSyncRules`, Uhren wie `StickerSync` der App): Pakete, Einträge, Favoriten und die
+  Reihenfolge der Pakete, Lottie zlib-gepackt mit Standbild, Medien nur auf Nachfrage bzw. beim ersten Mal und in Stücken; einem
+  Eintrag darf das Medium fehlen – er erscheint, sobald es da ist. Neue Migration `stickers-2` (Spalte `my_stickers.st_still`,
+  Standbild eines Lottie-Stickers); keine neuen Hello-Merkmale oder Info.plist-Schlüssel, das Drahtformat ist das der App.
 - Automatisch laden über Mobilfunk (`AutoDownload`, `mobileAutoDownload` der App; ab Werk Fotos/GIFs und Sprach-/Videonachrichten/
   Audio): Als Mobilfunk gilt, was iOS als teuer (`isExpensive`: Mobilfunk, persönlicher Hotspot) oder eingeschränkt
   (`isConstrained`: Datensparmodus, auch im WLAN) meldet, ebenso kein Netz (nur Bluetooth). Die Auswahl gilt zusätzlich zu den 50 MB
