@@ -102,7 +102,7 @@ final class BackupScheduleTests: XCTestCase {
         }
         let restoredPath = dir.appendingPathComponent("b/meshup.sqlite").path
         try FileManager.default.createDirectory(atPath: (restoredPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        _ = try AccountBackup.restore(source: source, password: password, databasePath: restoredPath, secrets: MemorySecretStore())
+        _ = try await AccountBackup.restore(source: source, password: password, databasePath: restoredPath, secrets: MemorySecretStore())
         let restoredFiles = Messenger.mediaDirectory(restoredPath)
         let has = { (id: String) in FileManager.default.fileExists(atPath: restoredFiles.appendingPathComponent(id).appendingPathComponent("f.bin").path) }
         XCTAssertFalse(has("v-in"))

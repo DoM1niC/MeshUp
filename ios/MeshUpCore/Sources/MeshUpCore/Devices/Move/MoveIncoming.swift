@@ -210,6 +210,7 @@ public final class MoveIncoming: @unchecked Sendable {
         let fm = FileManager.default
         let staged = dataDirectory.appendingPathComponent(stagedName, isDirectory: true)
         var applied = false
+        AccountBackup.sweepWork()
         if fm.fileExists(atPath: staged.appendingPathComponent(readyMarker).path) {
             applied = (try? apply(dataDirectory: dataDirectory, databasePath: databasePath, secrets: secrets)) != nil
         }
@@ -231,8 +232,8 @@ public final class MoveIncoming: @unchecked Sendable {
         PairingStore(dir: dataDirectory.appendingPathComponent(workName, isDirectory: true)).dropIncoming()
     }
 
-    /// Empfangene Datei mit dem Geräteschlüssel öffnen und neben der Datenbank vorbereiten; nil = gut, sonst Grund. Die Datei
-    /// eines Android-Handys übernimmt [AndroidMoveImport] (wie eine Kopplungsdatei der App), die eines iPhones [AccountBackup].
+    /// Empfangene Datei mit dem Geräteschlüssel öffnen und neben der Datenbank vorbereiten; nil = gut, sonst Grund. Derselbe Weg
+    /// wie ein Backup ([AccountBackup.stage]) – die Datei eines Android-Handys übernimmt dabei [AndroidMoveImport].
     private func stage(account: String) async -> Int? {
         let dir = stagedDirectory
         let fm = FileManager.default
@@ -240,9 +241,7 @@ public final class MoveIncoming: @unchecked Sendable {
             let handle = try FileHandle(forReadingFrom: store.inFile)
             defer { try? handle.close() }
             let plain = try BackupFormat.open { n in try handle.read(upToCount: n) ?? Data() }.decrypt(privateKey: device.privateKey)
-            let restored = AndroidMoveImport.isAndroid(file: store.inFile, devicePrivate: device.privateKey)
-                ? try await AndroidMoveImport.stage(plain: plain, into: dir)
-                : try AccountBackup.stage(plain: plain, into: dir) { _ in }
+            let restored = try await AccountBackup.stage(plain: plain, into: dir)
             guard restored.manifest.publicKey == account else {
                 try? fm.removeItem(at: dir)
                 return MoveProtocol.otherAccount

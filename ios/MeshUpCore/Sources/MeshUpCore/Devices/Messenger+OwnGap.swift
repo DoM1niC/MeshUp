@@ -331,7 +331,7 @@ extension Messenger {
     }
 
     /// Inhalt einer gelieferten Nachricht als MessagePayload – dieselben Prüfungen der Medien wie beim Empfang (incomingMedia).
-    private func gapPayload(_ item: GapItem) -> MessagePayload {
+    func gapPayload(_ item: GapItem) -> MessagePayload {
         var p = MessagePayload(id: item.id, sentAt: max(item.sentAt, 1), text: item.deleted ? nil : item.text,
                                replyTo: item.replyTo.flatMap { GapItems.validMessageId($0) ? $0 : nil })
         if isGroupChat(item.chat) { p.groupId = item.chat }

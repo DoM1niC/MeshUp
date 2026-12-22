@@ -160,7 +160,7 @@ final class AccountVectorTests: XCTestCase {
         XCTAssertFalse(BackupFormat.matches(password: "falsch", recipient))
     }
 
-    func testAndroidBackupOpens() throws {
+    func testAndroidBackupOpens() async throws {
         let b = try backup
         let sealed = try BackupFormat.open(data: hex(b.str("file")))
         XCTAssertEqual(sealed.version, 2)
@@ -182,8 +182,11 @@ final class AccountVectorTests: XCTestCase {
         }
         // Ohne Datenbank lässt es sich nicht wiederherstellen – und nichts wird angefasst.
         let secrets = MemorySecretStore()
-        XCTAssertThrowsError(try AccountBackup.restore(source: source(file), password: b.str("password"), databasePath: nil, secrets: secrets)) {
-            XCTAssertEqual(($0 as? BackupError)?.reason, .incomplete)
+        do {
+            _ = try await AccountBackup.restore(source: source(file), password: b.str("password"), databasePath: nil, secrets: secrets)
+            XCTFail("ohne Datenbank angenommen")
+        } catch {
+            XCTAssertEqual((error as? BackupError)?.reason, .incomplete)
         }
         XCTAssertNil(try secrets.read(IdentityStore.identityName))
     }
@@ -253,13 +256,13 @@ final class AccountVectorTests: XCTestCase {
         let target = MemorySecretStore()
         let restoredPath = dir.appendingPathComponent("b/meshup.sqlite").path
         try FileManager.default.createDirectory(atPath: (restoredPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        let restored = try AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
+        let restored = try await AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
         XCTAssertFalse(restored.fromAndroid)
         XCTAssertEqual(try target.read(IdentityStore.identityName), keys.privateKey)
         // Das Postfach-Geheimnis steht im Backup (für ältere Versionen), wird aber nicht übernommen: Das Gerät richtet ein neues
         // Postfach ein, der Node zieht das alte desselben Kontos hinein.
         try target.write(IdentityStore.mailboxSecretName, mailbox)
-        _ = try AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
+        _ = try await AccountBackup.restore(source: source(file), password: password, databasePath: restoredPath, secrets: target)
         XCTAssertNil(try target.read(IdentityStore.mailboxSecretName))
         let store = try Store(path: restoredPath)
         XCTAssertEqual(store.contact(bea)?.name, "Bea")

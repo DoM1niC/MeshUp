@@ -8,6 +8,8 @@ enum GroupNoteText {
     static func text(_ raw: String) -> String? {
         // Hinweise aus verbundenen Netzen („net:…“, Networks/NetText.swift).
         if let net = NetText.notice(raw) { return net }
+        // Aus einem Android-Backup oder -Umzug: schon ein fertiger Satz (Devices/Room/AndroidMessages.swift).
+        if let note = AndroidNote.text(raw) { return note }
         return GroupNote.decode(raw).map(text) ?? SocialNoteText.text(raw)
     }
 

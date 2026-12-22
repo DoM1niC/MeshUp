@@ -257,7 +257,7 @@ final class RoomArchiveTests: XCTestCase {
         XCTAssertEqual(try KeyPair.fromPrivate(moveEntries[1].data).publicKey.hex, account)
         XCTAssertNotNil(moveEntries.first { $0.name == "files/files/\(e.str("fileId")).bin" })
         let plain = try BackupFormat.open(data: hex(o.str("move"))).decrypt(privateKey: device.privateKey)
-        let restored = try await AndroidMoveImport.stage(plain: plain, into: dir.appendingPathComponent("moved"))
+        let restored = try await AccountBackup.stage(plain: plain, into: dir.appendingPathComponent("moved"))
         XCTAssertEqual(restored.manifest.publicKey, account)
         XCTAssertGreaterThan(restored.messages, 0)
     }

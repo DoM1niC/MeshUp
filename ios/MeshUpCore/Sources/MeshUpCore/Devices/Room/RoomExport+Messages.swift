@@ -148,8 +148,9 @@ extension Messenger {
             }
         }
         if m.pinnedUntil > now {
-            try w.insert("pins", ["messageId": .text(m.id), "conversationId": .text(conversation), "byKey": .text(myKey), "pinnedAt": .int(now),
-                                  "until": .int(m.pinnedUntil), "changedAt": .int(now)])
+            let entry = store.pinEntry(chat: m.chat, id: m.id) ?? (now, now)
+            try w.insert("pins", ["messageId": .text(m.id), "conversationId": .text(conversation), "byKey": .text(myKey), "pinnedAt": .int(entry.pinnedAt),
+                                  "until": .int(m.pinnedUntil), "changedAt": .int(entry.changedAt)])
         }
         return (timestamp, !read && !deleted)
     }

@@ -542,8 +542,10 @@ public final class MoveOutgoing: @unchecked Sendable {
     }
 
     static func freeSpace(_ url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // 0 heißt hier „keine Angabe“ (nicht jedes Volume kennt sie) – dann zählt der schlicht freie Platz.
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return values?.volumeAvailableCapacity.map(Int64.init)
     }
 
     static func resumable(_ reason: Int) -> Bool {

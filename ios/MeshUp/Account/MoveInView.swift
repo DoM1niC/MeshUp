@@ -93,7 +93,7 @@ struct MoveInView: View {
             parts.append(String(localized: "Mit Fotos und Dateien, ohne Videos."))
         }
         if move.incoming?.fromAndroid == true {
-            parts.append(String(localized: "Vom Android-Handy kommen Kontakte, Chats, Gruppen, Broadcast-Listen, Anrufliste, Sticker, Chatlisten und Feed mit – Status, anonyme Gruppen und Netz-Chats nicht."))
+            parts.append(AndroidTakeoverText.move)
         }
         return parts.joined(separator: "\n\n")
     }
