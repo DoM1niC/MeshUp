@@ -22,6 +22,8 @@ public extension FrameType {
 actor FileTransfers {
     static let maxSize: Int64 = FileCrypto.maxSize
     static let maxQuery = 256
+    /// So viele angefragte Dateien merken wir uns höchstens je Gegenüber.
+    static let maxInterested = 4096
     static let maxRequest = 16
     static let inflightPerPeer = 8
     static let requestTimeout: TimeInterval = 20
@@ -400,7 +402,8 @@ actor FileTransfers {
 
     private func onQuery(_ peer: String, _ body: Data) async {
         guard let ids = FileFrames.unpackQuery(body) else { return }
-        interested[peer, default: []].formUnion(ids)
+        // Auch Dateien, die hier noch fehlen (die Nachricht kann später kommen) – aber nicht beliebig viele.
+        if (interested[peer]?.count ?? 0) < FileTransfers.maxInterested { interested[peer, default: []].formUnion(ids) }
         let entries = ids.compactMap { id in load(id).flatMap { $0.haveCount > 0 ? $0 : nil } }
         if !entries.isEmpty { await sendFrame(peer, FrameType.fileHave, packHave(entries)) }
     }
@@ -414,6 +417,9 @@ actor FileTransfers {
             } else if e.bits.isEmpty {
                 // Leerer Eintrag: Gegenseite hat die Datei (nicht mehr) – nicht weiter dort anfragen.
                 map[e.fileId] = nil
+            } else if map.count >= FileTransfers.maxQuery, map[e.fileId] == nil, load(e.fileId) == nil {
+                // Nie gefragt: höchstens ein paar merken – die Bitfelder sind bis zu 64 KB groß.
+                continue
             } else {
                 map[e.fileId] = ChunkBits(packed: e.bits)
             }
@@ -677,9 +683,10 @@ actor FileTransfers {
 
     private func query(_ ids: [String], to peers: [String]) {
         guard !ids.isEmpty, !peers.isEmpty else { return }
-        let body = FileFrames.packQuery(ids.compactMap { Data(hex: $0) })
+        // Je Frame nimmt die Gegenseite höchstens [maxQuery] – der Rest bekäme sonst nie eine Quelle.
+        let bodies = ids.chunks(of: FileTransfers.maxQuery).map { FileFrames.packQuery($0.compactMap { Data(hex: $0) }) }
         let engine = engine
-        Task { for p in peers { _ = await engine.sendFrame(to: p, FrameType.fileQuery, body) } }
+        Task { for p in peers { for body in bodies { _ = await engine.sendFrame(to: p, FrameType.fileQuery, body) } } }
     }
 
     private func packHave(_ entries: [Active]) -> Data {

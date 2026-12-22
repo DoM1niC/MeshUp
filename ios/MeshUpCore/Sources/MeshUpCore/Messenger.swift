@@ -151,6 +151,7 @@ public actor Messenger: MeshEngineDelegate {
         await startCalls()
         await startNetworks()
         await startDevices()
+        failInterruptedSends()
         await engine.start()
         let blocked = blockedKeys()
         await engine.setRefused(blocked)
@@ -881,16 +882,7 @@ public actor Messenger: MeshEngineDelegate {
         case .delete(let ids):
             store.deleteMessages(chat: sender, ids: ids)
             emit(.changed(chat: sender))
-        case .edit(let id, let text, let editedAt, _):
-            // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen. Kommen zwei Bearbeitungen
-            // vertauscht an, gilt die neuere.
-            guard let m = store.message(id, chat: sender), !m.outgoing, !m.deleted,
-                  Messenger.difference(editedAt, m.sentAt) <= Messenger.editWindowMs + 60_000, editedAt > store.editedAt(id) else { return }
-            let body = String(text.prefix(Messenger.maxText))
-            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            store.editMessage(chat: sender, id: id, text: body)
-            store.noteEdited(id, at: editedAt)
-            emit(.changed(chat: sender))
+        case .edit: try directChange(sender, content)
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard groupId == nil, ReactionRules.accepts(emoji) else { return }
             // Mit Benachrichtigung bei Reaktionen auf eigene Nachrichten (Notifications/ReactionNotice.swift).
@@ -898,13 +890,7 @@ public actor Messenger: MeshEngineDelegate {
         case .vote(let pollId, let choices, let groupId, let at):
             guard groupId == nil else { return }
             if store.setVote(chat: sender, pollId: pollId, voter: sender, choices: choices, at: at) { emit(.changed(chat: sender)) }
-        case .pollClose(let pollId, let groupId, _, let votes):
-            // Nur der Ersteller beendet: im Einzelchat eine Umfrage des Absenders.
-            guard groupId == nil, let poll = store.message(pollId, chat: sender), !poll.outgoing, poll.poll != nil else { return }
-            var final = [String: ChatMessage.Vote]()
-            for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
-            store.closePoll(chat: sender, pollId: pollId, votes: final)
-            emit(.changed(chat: sender))
+        case .pollClose: try directChange(sender, content)
         case .timer(let groupId, let disappearingMs, let at):
             guard groupId == nil else { return }
             applyTimer(chat: sender, ms: disappearingMs, at: at, byMe: false)
@@ -929,6 +915,32 @@ public actor Messenger: MeshEngineDelegate {
         }
     }
 
+    /// Bearbeitung bzw. Umfrage-Ende im Einzelchat mit [sender] – auch nachgeholt, wenn es vor der Nachricht kam ([applyEarly]).
+    func directChange(_ sender: String, _ content: Payload) throws {
+        switch content {
+        case .edit(let id, let text, let editedAt, _):
+            // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen. Kommen zwei Bearbeitungen
+            // vertauscht an, gilt die neuere. Was noch gar nicht hier ist, hat sich onGroupEdit schon gemerkt.
+            guard let m = store.message(id, chat: sender), !m.outgoing, !m.deleted,
+                  Messenger.difference(editedAt, m.sentAt) <= Messenger.editWindowMs + 60_000, editedAt > store.editedAt(id) else { return }
+            let body = String(text.prefix(Messenger.maxText))
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            store.editMessage(chat: sender, id: id, text: body)
+            store.noteEdited(id, at: editedAt)
+            emit(.changed(chat: sender))
+        case .pollClose(let pollId, let groupId, _, let votes):
+            // Nur der Ersteller beendet: im Einzelchat eine Umfrage des Absenders.
+            guard groupId == nil else { return }
+            guard let poll = store.message(pollId, chat: sender) else { return try rememberEarlyPollClose(sender, content) }
+            guard !poll.outgoing, poll.poll != nil else { return }
+            var final = [String: ChatMessage.Vote]()
+            for v in votes where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
+            store.closePoll(chat: sender, pollId: pollId, votes: final)
+            emit(.changed(chat: sender))
+        default: break
+        }
+    }
+
     func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async throws {
         guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
         // Einladung in eine MeshUp-Community: eine Anfrage im Reiter „Communitys“, keine Nachricht im Chat (Community/).
@@ -936,6 +948,8 @@ public actor Messenger: MeshEngineDelegate {
         // Gruppen kennt der MVP nicht. Annahme: Gruppennachrichten kommen nur, wenn man Mitglied ist – das geht hier nicht;
         // käme doch eine, wird sie verworfen und (wie unbekannte Inhalte in der App) trotzdem quittiert.
         guard m.groupId == nil else { return }
+        // „Für alle gelöscht“ war schneller hier als die Nachricht selbst: gar nicht erst übernehmen (Chats/EarlyChanges.swift).
+        if store.earlyDeleted(sender: sender, id: m.id) { return }
         let now = Store.now()
         // Medien (Media/Messenger+Media.swift): prüfen, Einmal-Medium auspacken, Datei-Angebot übernehmen; nil = verwerfen.
         guard let incoming = await incomingMedia(sender, m, now: now) else { return }
@@ -973,9 +987,11 @@ public actor Messenger: MeshEngineDelegate {
         await applyIncomingMedia(sender, m.id, incoming, now: now)
         ownArrived(chat: sender, id: m.id, ahead)
         if heardLive { markRadioHeard(chat: sender, id: m.id) }
+        // Bearbeitet bzw. beendet, bevor sie hier ankam: gleich in der neuen Fassung.
+        let edited = try await applyEarly(sender, id: m.id, stored: m.id, chat: sender)
         emit(.changed(chat: sender))
         if !read && !store.chatSettings(sender).muted && !DeviceBridge.quiet {
-            let preview = m.poll != nil ? "📊 " + text : (incoming.preview ?? text)
+            let preview = m.poll != nil ? "📊 " + (edited ?? text) : (edited ?? incoming.preview ?? text)
             emit(.incoming(chat: sender, messageId: m.id, sender: contact.displayName, preview: preview))
         }
         // Weitergereicht bzw. aus dem Postfach angekommen: dem Absender den Weg melden (mit Quittung, wenn aus dem Postfach).

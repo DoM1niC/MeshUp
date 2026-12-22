@@ -93,7 +93,7 @@ extension Messenger {
             // Ein eigenes Zweitgerät meldet sich ab (DeviceLists.onLeave): aus der Liste nehmen.
             if isPrimary { removeOwnDevice(device) }
         case .device(.own(let own)):
-            await onOwn(from: device, own)
+            try await onOwn(from: device, own)
         case .device(.bridged(let from, let origin, let bridged, let features, let quiet)):
             // Brücke gibt es nur vom Hauptgerät an Zweitgeräte (Devices/Pairing/Messenger+Secondary.swift).
             guard !isPrimary, device == primaryDevice() else {

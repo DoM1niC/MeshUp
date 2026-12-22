@@ -227,3 +227,40 @@ extension Store {
         try? db.execute("DELETE FROM envelopes WHERE message_id = ?", [.text(messageTag)])
     }
 }
+
+extension Messenger {
+    /// Jünger als das vor dem Start: Die Teilen-Erweiterung kann gerade noch versiegeln.
+    static let interruptedGraceMs: Int64 = 2 * 60_000
+    /// So weit zurück wird gesucht – Älteres ist ohnehin abgelaufen.
+    static let interruptedWindowMs: Int64 = 30 * 24 * 3_600_000
+
+    /// Nach dem Start (ChatRepository.failInterruptedSends der App): Nachrichten, deren Versand mittendrin abbrach – iOS beendete die
+    /// App zwischen dem Eintrag im Chat und dem Versiegeln –, stehen als „nicht gesendet“ da, mit „Erneut senden“, statt für immer
+    /// als ausstehend. Nur im Vordergrund-Kern (die Erweiterungen laufen neben der App) und ohne weitere eigene Geräte: Was ein
+    /// anderes Gerät noch zustellt, hat hier keinen Umschlag.
+    func failInterruptedSends(now: Int64 = Store.now()) {
+        guard !configuration.background, isPrimary, !store.listedDevices(myKey).contains(where: { $0.key != myDevice }) else { return }
+        var n = 0
+        for m in store.interruptedSends(since: now - Messenger.interruptedWindowMs, before: now - Messenger.interruptedGraceMs)
+        where isGroupChat(m.chat) || m.chat.isMeshKey {
+            store.raiseStatus(chat: m.chat, ids: [m.id], to: .failed)
+            emit(.changed(chat: m.chat))
+            n += 1
+        }
+        if n > 0 { log.info("\(n) beim letzten Mal nicht fertig gesendete Nachrichten") }
+    }
+}
+
+extension Store {
+    /// Eigene Nachrichten aus [since]…[before], die noch ausstehen, obwohl kein Umschlag mehr für sie wartet (InterruptedSql der App).
+    /// Rundnachrichten und Netz-Chats führen ihren Stand anders.
+    func interruptedSends(since: Int64, before: Int64) -> [(chat: String, id: String)] {
+        ((try? db.query("""
+            SELECT m.chat AS chat, m.id AS id FROM messages m
+            WHERE m.outgoing = 1 AND m.deleted = 0 AND m.status = ? AND m.kind = ? AND m.received_at BETWEEN ? AND ?
+              AND m.id NOT IN (SELECT message_id FROM envelopes WHERE message_id IS NOT NULL)
+              AND m.chat || '/' || m.id NOT IN (SELECT message_id FROM envelopes WHERE message_id IS NOT NULL)
+            """, [.int(Int64(MessageStatus.pending.rawValue)), .int(Int64(MessageKind.text.rawValue)), .int(since), .int(before)])) ?? [])
+            .compactMap { r in r.text("chat").flatMap { chat in r.text("id").map { (chat, $0) } } }
+    }
+}

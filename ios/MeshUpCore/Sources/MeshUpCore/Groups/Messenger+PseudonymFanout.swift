@@ -131,7 +131,8 @@ extension Messenger {
     /// Abgleich von Pseudonym [p] an den eigenen Zustellschlüssel: Gilt nur, wenn der Umschlag von P selbst kam – den privaten
     /// Schlüssel haben nur die eigenen Geräte, denen er über eine direkte Verbindung übergeben wurde. Von Mitgliedern Kommendes
     /// läuft wie direkt empfangen (ohne erneutes Weiterreichen), eigenes wie der Abgleich des Kontos – mit P als eigener Identität.
-    func onPseudonymSync(_ p: String, sender: String, _ content: Payload, arrival: EnvelopeArrival) async {
+    /// Wirft (nach allen Einträgen), wenn sich einer nicht speichern ließ – dann kommt der Umschlag wieder.
+    func onPseudonymSync(_ p: String, sender: String, _ content: Payload, arrival: EnvelopeArrival) async throws {
         guard sender == p else {
             log.warning("Pseudonym-Abgleich nicht vom Pseudonym selbst – verworfen")
             return
@@ -140,25 +141,33 @@ extension Messenger {
         if let list = sync.devices { learnPseudonymDevices(p, list) }
         guard let group = pseudonymGroup(p) else { return }
         var n = 0
+        var failure: Error?
         for item in sync.items.prefix(PseudonymRules.maxItems) where item.chat == group {
             guard let inner = try? Payload.decode(item.inner) else { continue }
-            if let raw = item.from {
-                let from = raw.lowercased()
-                guard from.isMeshKey, from != p, !isMine(from), !isOwnDevice(from), PseudonymRules.forwardable(inner),
-                      store.contact(from)?.blocked != true else { continue }
-                try? await pseudonymDispatch(from, inner, recipient: p, arrival: arrival)
-            } else {
-                guard PseudonymRules.mirrorable(inner) else { continue }
-                await applyPseudonymOwn(p, chat: group, inner)
+            do {
+                if let raw = item.from {
+                    let from = raw.lowercased()
+                    guard from.isMeshKey, from != p, !isMine(from), !isOwnDevice(from), PseudonymRules.forwardable(inner),
+                          store.contact(from)?.blocked != true else { continue }
+                    try await pseudonymDispatch(from, inner, recipient: p, arrival: arrival)
+                } else {
+                    guard PseudonymRules.mirrorable(inner) else { continue }
+                    try await applyPseudonymOwn(p, chat: group, inner)
+                }
+                n += 1
+            } catch is EnvelopeRefused {
+                continue
+            } catch {
+                failure = error
             }
-            n += 1
         }
         if n > 0 { log.info("Pseudonym \(String(p.prefix(8)), privacy: .public): \(n) Einträge von einem anderen eigenen Gerät") }
+        if let failure { throw failure }
     }
 
     /// Was ein anderes eigenes Gerät als [p] in der Gruppe [chat] geschickt hat (OwnSync.onPseudonymOwn): wie der Abgleich des
     /// Kontos, nur mit P als eigener Identität – ohne die Uhren des Kontos.
-    private func applyPseudonymOwn(_ p: String, chat: String, _ inner: Payload) async {
+    private func applyPseudonymOwn(_ p: String, chat: String, _ inner: Payload) async throws {
         switch inner {
         case .group(.update(let u)):
             guard u.groupId == chat else { return }
@@ -175,7 +184,7 @@ extension Messenger {
             guard ms >= 0 else { return }
             applyTimer(chat: chat, ms: ms, at: at, byMe: true)
         default:
-            await mirrorOwn(from: p, chat: chat, inner, me: p)
+            try await mirrorOwn(from: p, chat: chat, inner, me: p)
         }
     }
 }

@@ -559,9 +559,14 @@ extension Messenger {
             return true
         case .pollClose(let pollId, let groupId, _, let votes):
             guard let groupId else { return false }
-            // Nur der Ersteller beendet; gleiche ID eines anderen liegt unter „id~absender“.
-            guard let g = store.group(groupId), g.active, ours(g, me) else { return true }
+            // Nur der Ersteller beendet; gleiche ID eines anderen liegt unter „id~absender“. Fehlt die Umfrage noch (auch, weil der
+            // Gruppenstand noch fehlt), wartet der Endstand auf sie (Chats/EarlyChanges.swift).
             let candidates = [pollId, "\(pollId)~\(sender.prefix(8))"].compactMap { store.message($0, chat: groupId) }
+            if !candidates.contains(where: { $0.sender == sender || $0.outgoing }) {
+                try rememberEarlyPollClose(sender, content)
+                return true
+            }
+            guard let g = store.group(groupId), g.active, ours(g, me) else { return true }
             guard let poll = candidates.first(where: { $0.sender == sender && !$0.outgoing }), poll.poll != nil, !poll.pollClosed else { return true }
             var final = [String: ChatMessage.Vote]()
             for v in votes.prefix(4096) where v.voter.count == 32 { final[v.voter.hex] = .init(choices: v.choices, at: v.at) }
@@ -582,9 +587,11 @@ extension Messenger {
             if applyPin(chat: groupId, id: messageId, durationMs: durationMs, at: at) { emit(.changed(chat: groupId)) }
             return true
         case .delete(let ids):
-            onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)
+            try onGroupDelete(sender, ids: Array(ids.prefix(200)), me: me)
             return false
         case .edit(let id, let text, let editedAt, let mentions):
+            // Noch in keinem Chat (auch nicht im Einzelchat): merken.
+            try rememberEarlyEdit(sender, content)
             onGroupEdit(sender, id: id, text: text, editedAt: editedAt, mentions: mentions, me: me)
             return false
         case .readReceipt(let ids, let at):
@@ -619,7 +626,7 @@ extension Messenger {
 
     /// Löschen für alle in Gruppen: eigene Nachrichten des Absenders; fremde, wenn er Admin ist bzw. (signierte Gruppe)
     /// Moderator und der Verfasser kein Admin oder Moderator.
-    private func onGroupDelete(_ sender: String, ids: [String], me: String) {
+    private func onGroupDelete(_ sender: String, ids: [String], me: String) throws {
         var changed = Set<String>()
         var missing = [String]()
         for id in ids {
@@ -644,6 +651,8 @@ extension Messenger {
         if !missing.isEmpty {
             var held = PendingGroupMessages.decode(store.heldGroupMessages(), now: Store.now())
             if held.remove(senderKey: sender, messageIds: missing) { store.saveHeldGroupMessages(held.encode()) }
+            // Noch gar nicht hier (anderer Weg, später nachgereicht): merken, sonst erschiene sie danach doch noch.
+            try rememberEarlyDeletes(sender, missing)
         }
         for chat in changed { emit(.changed(chat: chat)) }
     }
@@ -693,6 +702,8 @@ extension Messenger {
         let me = me ?? myKey
         guard let groupId = m.groupId, GroupStateCodec.isValidGroupId(groupId),
               m.id.range(of: Messenger.groupMessageIdPattern, options: .regularExpression) != nil else { return false }
+        // „Für alle gelöscht“ war schneller hier als die Nachricht selbst (Chats/EarlyChanges.swift).
+        if store.earlyDeleted(sender: sender, id: m.id) { return false }
         let g = store.group(groupId)
         let members = g == nil ? [] : store.groupMembers(groupId)
         let member = members.first { $0.key == sender }
@@ -705,7 +716,7 @@ extension Messenger {
         case .store: break
         case .drop: return false
         case .hold:
-            hold(sender, m, groupId: groupId, quiet: quiet, me: me)
+            try hold(sender, m, groupId: groupId, quiet: quiet, me: me)
             return false
         }
         guard let g else { return false }
@@ -749,25 +760,29 @@ extension Messenger {
         // Weitere Medien: Alben, Dateien, Karten, Standort, Sticker, Einmal-Medien (Groups/Messenger+GroupMedia.swift).
         let mediaPreview = await applyGroupMedia(groupId, message.id, m, anonymous: g.anonymous, now: now)
         ownArrived(chat: groupId, id: message.id, ahead)
+        // Bearbeitet bzw. beendet, bevor sie hier ankam: gleich in der neuen Fassung.
+        let edited = try await applyEarly(sender, id: m.id, stored: message.id, chat: groupId, me: me)
         emit(.changed(chat: groupId))
         let notifies = !read && !quiet
         if notifies && notify && !store.chatSettings(groupId).muted {
             let name = member.map { $0.anonymous ? GroupNote.anonymous($0.name.nilIfEmpty) : displayName(sender, fallback: $0.name) } ?? displayName(sender)
-            let body = m.poll != nil ? "📊 " + text : (mediaPreview ?? (m.image != nil ? "📷 " + text : voice ?? text))
+            let shown = edited ?? text
+            let body = m.poll != nil ? "📊 " + shown : (edited == nil ? mediaPreview : nil) ?? (m.image != nil ? "📷 " + shown : voice ?? shown)
             emit(.incoming(chat: groupId, messageId: message.id, sender: g.name, preview: "\(Messenger.plainLabel(name)): \(body)"))
         }
         if read { await sendGroupReadReceipts(groupId, ids: [message.id]) }
         return notifies
     }
 
-    private func hold(_ sender: String, _ m: MessagePayload, groupId: String, quiet: Bool, me: String) {
+    /// Wirft, wenn die Datenbank nicht schreiben konnte – dann bleibt der Umschlag unquittiert und kommt wieder.
+    private func hold(_ sender: String, _ m: MessagePayload, groupId: String, quiet: Bool, me: String) throws {
         guard let payload = try? Payload.message(m).encode() else { return }
         let now = Store.now()
         var held = PendingGroupMessages.decode(store.heldGroupMessages(), now: now)
         let entry = PendingGroupMessages.Entry(groupId: groupId, senderKey: sender, messageId: m.id, payload: payload, receivedAt: now, quiet: quiet,
                                                selfKey: me == myKey ? nil : me)
         guard held.add(entry, now: now) else { return }
-        store.saveHeldGroupMessages(held.encode())
+        try store.writeHeldGroupMessages(held.encode())
         log.info("Nachricht \(String(m.id.prefix(8)), privacy: .public) für Gruppe \(String(groupId.prefix(8)), privacy: .public) kam vor dem Gruppenstand – zurückgehalten")
     }
 
@@ -781,15 +796,34 @@ extension Messenger {
             store.saveHeldGroupMessages(held.encode())
             return false
         }
-        let ready = held.take(groupId, selfKey: g.selfKey, members: Set(store.groupMembers(groupId).map(\.key)),
-                              banned: Set(store.groupBans(groupId).map(\.key)), now: now)
-        store.saveHeldGroupMessages(held.encode())
+        let members = Set(store.groupMembers(groupId).map(\.key)), banned = Set(store.groupBans(groupId).map(\.key))
+        let ready = held.take(groupId, selfKey: g.selfKey, members: members, banned: banned, now: now)
+        guard !ready.isEmpty else {
+            store.saveHeldGroupMessages(held.encode())
+            return false
+        }
+        // Erst danach neu schreiben: Endet die App mitten in der Schleife, stehen alle noch da (was schon im Chat ist, erkennt
+        // onGroupMessage an der ID). Was scheitert, wartet auf den nächsten Gruppenstand – der Absender hat seine Quittung längst.
+        var failed = [PendingGroupMessages.Entry]()
+        defer {
+            // Frisch gelesen: Während der Schleife kann etwas dazugekommen oder gelöscht worden sein.
+            var rest = PendingGroupMessages.decode(store.heldGroupMessages(), now: now)
+            for e in rest.take(groupId, selfKey: g.selfKey, members: members, banned: banned, now: now) where failed.contains(e) || !ready.contains(e) {
+                rest.add(e, now: now)
+            }
+            store.saveHeldGroupMessages(rest.encode())
+        }
         var notifies = false
         for e in ready {
             guard case .message(let m) = try? Payload.decode(e.payload), m.id == e.messageId, m.groupId == groupId else { continue }
             if store.contact(e.senderKey)?.blocked == true { continue }
             let fresh = PendingGroupMessages.notifies(e, now: now)
-            if (try? await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false, me: selfKey(of: g))) == true { notifies = true }
+            do {
+                if try await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false, me: selfKey(of: g)) { notifies = true }
+            } catch {
+                log.warning("Zurückgehaltene Nachricht \(String(e.messageId.prefix(8)), privacy: .public) nicht übernommen – bleibt zurückgehalten")
+                failed.append(e)
+            }
         }
         return notifies
     }

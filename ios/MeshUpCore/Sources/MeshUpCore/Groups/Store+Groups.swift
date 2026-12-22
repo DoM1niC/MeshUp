@@ -348,11 +348,14 @@ extension Store {
         (try? db.query("SELECT data FROM group_held WHERE id = 1"))?.first?.blob("data")
     }
 
-    func saveHeldGroupMessages(_ data: Data) {
+    func saveHeldGroupMessages(_ data: Data) { try? writeHeldGroupMessages(data) }
+
+    /// Wie [saveHeldGroupMessages], wirft aber, wenn die Datenbank nicht schreiben konnte.
+    func writeHeldGroupMessages(_ data: Data) throws {
         if data.isEmpty {
-            try? db.execute("DELETE FROM group_held WHERE id = 1")
+            try db.execute("DELETE FROM group_held WHERE id = 1")
         } else {
-            try? db.execute("INSERT OR REPLACE INTO group_held(id, data) VALUES(1, ?)", [.blob(data)])
+            try db.execute("INSERT OR REPLACE INTO group_held(id, data) VALUES(1, ?)", [.blob(data)])
         }
     }
 

@@ -563,6 +563,10 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   zweiter Kern in der Debug-App (`-MeshUpPlaybackTest YES`) Video, Musik, GIF und Videostatus, deren Blöcke langsam eintreffen:
   abspielen, bevor sie da sind, danach teilen; dazu die Schalter für Mobilfunk und GIFs samt Neustart. Ob das Telefon gerade
   im Mobilfunk ist, lässt sich im Simulator nicht umstellen – die Regel prüfen die Kerntests.
+- **Vorgezogenes und Datenbankfehler** (`EarlyChangesTests`): die Fälle aus `PendingChangesTest` der App; Löschung, Bearbeitung und
+  Umfrage-Ende vor der Nachricht im Einzelchat und in Gruppen; zurückgehaltene Gruppennachrichten und Netz-Nachrichten bei einer
+  Datenbank, die nicht schreibt; abgebrochenes Senden wird „nicht gesendet“ und geht erneut hinaus. Nicht eigens getestet: Nachfragen
+  nach über 256 Dateien und mehr als 500 wartende Umschläge an ein Gerät.
 - **UI** (`MeshUpUITests`): Einrichtung und eigene Kontaktkarte; mit Demo-Node zusätzlich der ganze Chat:
 
 ```bash
@@ -581,6 +585,12 @@ Was sich aus Code und Doku nicht eindeutig ergab und deshalb angenommen ist (im 
 - Ohne APNs am Node richtet die App ihr Postfach ohne Push-Adresse ein; der Node meldet Absendern dann `wake: false` – geweckt
   wird niemand, abgeholt beim nächsten Öffnen bzw. Hintergrundabruf.
 - „Zuletzt online“ teilt der Client nicht (Presence ohne `lastActiveAgoMs`), Lesebestätigungen schickt er immer.
+- „Für alle gelöscht“, Bearbeitungen und Endstände von Umfragen, die vor ihrer Nachricht ankommen, merkt sich iOS wie die App
+  (Tabelle `early_changes` statt der Dateien `pending-changes.json` und `pending-poll-closes.json`; 14 Tage, 2000 Änderungen, davon
+  400 je Absender, 100 Endstände) und wendet sie mit denselben Prüfungen an, sobald sie kommt. Eingehendes, das die Datenbank nicht
+  speichern konnte (voll, gesperrt), quittiert iOS nicht – auch nicht aus Netz-Chats, vom Abgleich eigener Geräte und beim
+  Zurückhalten vor dem Gruppenstand –, es kommt also wieder. Als „nicht gesendet“ gilt nach dem Start, was seit über zwei Minuten
+  aussteht und keinen Umschlag hat; mit weiteren eigenen Geräten prüft iOS das nicht (sie stellen womöglich noch zu).
 - Gruppennachrichten von Nicht-Mitgliedern werden verworfen und quittiert; kommt eine Nachricht vor dem Gruppenstand, wartet sie
   (höchstens 14 Tage) und erscheint, sobald der Stand den Absender als Mitglied bestätigt.
 - Gruppen: Stände und Moderationen, die das Zweitgerät eines Admins signiert hat, gelten mit einer mitgeschickten, vom Konto

@@ -162,7 +162,7 @@ extension Messenger {
     /// gehört, geht danach an die anderen eigenen Geräte mit dem Pseudonym ([raw] = die Bytes, wie sie kamen).
     func onPseudonymContent(_ sender: String, _ content: Payload, recipient: String, arrival: EnvelopeArrival, raw: Data? = nil) async throws {
         // An den Zustellschlüssel eines eigenen Pseudonyms: nur der Abgleich zwischen den Geräten mit P.
-        if let p = store.pseudonymOfDelivery(recipient) { return await onPseudonymSync(p, sender: sender, content, arrival: arrival) }
+        if let p = store.pseudonymOfDelivery(recipient) { return try await onPseudonymSync(p, sender: sender, content, arrival: arrival) }
         guard store.pseudonym(recipient) != nil, !isMine(sender) else { return }
         if store.contact(sender)?.blocked == true { return }
         try await pseudonymDispatch(sender, content, recipient: recipient, arrival: arrival)

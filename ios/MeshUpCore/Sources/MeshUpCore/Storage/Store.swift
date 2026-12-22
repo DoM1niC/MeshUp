@@ -21,7 +21,7 @@ public final class Store: @unchecked Sendable {
     /// (extension Store { static let …Migrations }); hier stehen sie nur aneinandergereiht.
     static var featureMigrations: [(name: String, statements: [String])] {
         groupMigrations + mediaMigrations + statusMigrations + callMigrations + deviceMigrations + communityMigrations
-            + feedMigrations + netMigrations + chatMigrations + chatDeleteMigrations
+            + feedMigrations + netMigrations + chatMigrations + chatDeleteMigrations + earlyMigrations
     }
 
     func migrateFeatures(_ steps: [(name: String, statements: [String])]) throws {

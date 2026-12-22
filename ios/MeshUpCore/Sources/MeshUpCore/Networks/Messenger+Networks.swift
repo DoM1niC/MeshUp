@@ -337,10 +337,11 @@ extension Messenger {
             store.upsertNetBridge(b)
             emit(.changed(chat: nil))
         }
-        await handleNet(b, payload, nested: false)
+        try await handleNet(b, payload, nested: false)
     }
 
-    private func handleNet(_ b: NetBridge, _ payload: NetPayload, nested: Bool) async {
+    /// Wirft, wenn die Datenbank eine Nachricht nicht speichern konnte: Der Umschlag bleibt unquittiert, die Bridge schickt ihn wieder.
+    private func handleNet(_ b: NetBridge, _ payload: NetPayload, nested: Bool) async throws {
         switch payload {
         case .hello(let h): onNetHello(b, h)
         case .result(let r): onNetResult(b, r)
@@ -353,11 +354,11 @@ extension Messenger {
             forgetNetSpaceInvite(id)
             emit(.changed(chat: id))
         case .ghost(let g): await onNetGhost(b, g)
-        case .event(let e): await onNetEvent(b, e, backfill: false)
+        case .event(let e): try await onNetEvent(b, e, backfill: false)
         case .backfill(let bf):
             for var e in bf.events.prefix(Messenger.netMaxBackfill) {
                 e.chatId = bf.chatId
-                await onNetEvent(b, e, backfill: true)
+                try await onNetEvent(b, e, backfill: true)
             }
         case .receipt(let r): onNetReceipt(b, r)
         case .ack(let a): onNetAck(b, a)
@@ -370,7 +371,7 @@ extension Messenger {
             for data in NetPayload.unpack(items) {
                 guard case .net(let inner)? = try? Payload.decode(data) else { continue }
                 if case .batch = inner { continue }
-                await handleNet(store.netBridge(b.key) ?? b, inner, nested: true)
+                try await handleNet(store.netBridge(b.key) ?? b, inner, nested: true)
             }
         case .loginStart, .loginSubmit, .loginCancel, .logout, .send, .read, .command, .pair, .unpair:
             // Nur Geräte → Bridge; von einer Bridge sinnlos.
@@ -585,7 +586,7 @@ extension Messenger {
         return c
     }
 
-    private func onNetEvent(_ b: NetBridge, _ e: NetEvent, backfill: Bool) async {
+    private func onNetEvent(_ b: NetBridge, _ e: NetEvent, backfill: Bool) async throws {
         let chat = netChatFor(b, e)
         let sender = netSender(b, e, network: chat.network)
         let decoded = e.inner.flatMap { try? Payload.decode($0) }
@@ -615,7 +616,7 @@ extension Messenger {
         guard let inner = decoded else { return }
         switch inner {
         case .message(let m):
-            await onNetMessage(b, chat, e, m, innerData: innerData, sender: sender, quiet: quiet, backfill: backfill)
+            try await onNetMessage(b, chat, e, m, innerData: innerData, sender: sender, quiet: quiet, backfill: backfill)
         case .edit(let id, let text, _, _):
             guard let mid = store.netMessageId(chat: chat.id, eventOrTxn: id), let m = store.message(mid, chat: chat.id), !m.deleted else { return }
             let body = String(text.prefix(Messenger.maxText))
@@ -658,7 +659,7 @@ extension Messenger {
     private func peerOf(_ chat: NetChatInfo) -> String { chat.peer ?? chat.id }
 
     private func onNetMessage(_ b: NetBridge, _ chat: NetChatInfo, _ e: NetEvent, _ raw: MessagePayload, innerData: Data, sender: String,
-                              quiet: Bool, backfill: Bool) async {
+                              quiet: Bool, backfill: Bool) async throws {
         // Echo einer eigenen Sendung (von hier bzw. einem anderen eigenen Gerät): Ereignis-ID übernehmen, „gesendet“.
         if e.fromMe, let txn = e.txn, var ref = store.netRef(txn: txn), ref.chat == chat.id {
             ref.eventId = e.eventId
@@ -706,7 +707,7 @@ extension Messenger {
                                   receivedAt: incoming.receivedAt ?? at, status: outgoing ? .sent : .delivered, read: read, replyTo: reply,
                                   expiresAt: Messenger.expiry(from: now, after: m.expiresInMs), edited: false, deleted: false)
         message.sender = outgoing || chat.isDirect ? nil : sender
-        guard store.insert(message) else { return }
+        guard try store.insertNew(message) else { return }
         store.setNetRef(NetMessageRef(chat: chat.id, id: e.eventId, eventId: e.eventId, txn: e.txn))
         if let invite { store.setNetInvite(chat: chat.id, id: e.eventId, invite) }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }

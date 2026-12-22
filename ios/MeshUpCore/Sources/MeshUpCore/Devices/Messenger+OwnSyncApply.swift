@@ -20,7 +20,8 @@ extension Messenger {
     }
 
     /// „own“ vom eigenen Gerät [device] (schon geprüft: steht in der eigenen Liste).
-    func onOwn(from device: String, _ own: OwnPayload) async {
+    /// Wirft, wenn eine Nachricht nicht gespeichert werden konnte – dann bleibt der Umschlag unquittiert und kommt wieder.
+    func onOwn(from device: String, _ own: OwnPayload) async throws {
         if let push = own.push, !push.isEmpty, push.count <= 2048 {
             store.updateDeviceHint(device, account: myKey) { $0.push = push }
         }
@@ -30,7 +31,7 @@ extension Messenger {
         }
         var seen = Set<String>()
         let relay = own.relay.map { $0.lowercased() }.filter { $0.isMeshKey && seen.insert($0).inserted }
-        if own.mirror { await mirrorOwn(from: device, chat: own.chat, inner, broadcast: own.broadcast) }
+        if own.mirror { try await mirrorOwn(from: device, chat: own.chat, inner, broadcast: own.broadcast) }
         if !relay.isEmpty { await relayForDevice(device, own, inner, recipients: relay) }
     }
 
@@ -43,12 +44,12 @@ extension Messenger {
     }
 
     /// [me]: eigene Identität im Chat – das Konto bzw. in einer anonymen Gruppe das Pseudonym (Groups/Messenger+PseudonymFanout.swift).
-    func mirrorOwn(from device: String, chat: String?, _ inner: Payload, broadcast: OwnPayload.BroadcastRef? = nil, me: String? = nil) async {
+    func mirrorOwn(from device: String, chat: String?, _ inner: Payload, broadcast: OwnPayload.BroadcastRef? = nil, me: String? = nil) async throws {
         switch inner {
         case .message(let m) where m.communityInvite != nil && m.groupId == nil:
             // Einladung in eine Community: keine Nachricht im Chat, sondern „Eingeladen“ (nur mit dem Konto).
             if me == nil { applyOwnCommunityInvite(chat: chat, m) }
-        case .message(let m): await mirrorMessage(chat: chat, m, broadcast: broadcast)
+        case .message(let m): try await mirrorMessage(chat: chat, m, broadcast: broadcast)
         case .edit(let id, let text, let editedAt, _):
             guard let c = ownChat(chat) ?? store.chatOfMessage(id), let m = store.message(id, chat: c), m.outgoing, !m.deleted,
                   editedAt > store.editedAt(id) else { return }
@@ -144,7 +145,7 @@ extension Messenger {
     // ---------------------------------------------------------------- Nachrichten
 
     /// Eigene Nachricht von einem anderen eigenen Gerät: wie gesendet, ohne Benachrichtigung; Zustände, die vorher kamen, gelten.
-    private func mirrorMessage(chat: String?, _ m: MessagePayload, broadcast: OwnPayload.BroadcastRef?) async {
+    private func mirrorMessage(chat: String?, _ m: MessagePayload, broadcast: OwnPayload.BroadcastRef?) async throws {
         guard m.id.range(of: #"^[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil, m.communityInvite == nil else { return }
         guard let c = ownChat(chat, groupId: m.groupId) else { return }
         if let existing = store.message(m.id, chat: c) {
@@ -160,7 +161,7 @@ extension Messenger {
         if !isGroupChat(c) { _ = ensureContact(c) }
         guard let incoming = await incomingMedia(c, m, now: now) else { return }
         let text = String((incoming.text ?? m.text ?? "").prefix(Messenger.maxText))
-        let inserted = store.insert(ChatMessage(
+        let inserted = try store.insertNew(ChatMessage(
             id: m.id, chat: c, outgoing: true, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: min(max(m.sentAt, 1), now), status: .sent, read: true, replyTo: m.replyTo,
             expiresAt: Messenger.expiry(from: min(max(m.sentAt, 1), now), after: m.expiresInMs), edited: false, deleted: false

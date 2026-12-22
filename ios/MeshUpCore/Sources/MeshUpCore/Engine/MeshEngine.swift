@@ -522,14 +522,20 @@ actor MeshEngine {
         let deferred = s.kind.nearby ? nil : deferRemote
         //    Dazu der Abgleich eines Pseudonyms an den Zustellschlüssel dieses Geräts (Groups/Messenger+PseudonymFanout.swift).
         let addressed = store.envelopeIds(tag: s.tag, now: now) + store.deviceEnvelopeIds(device: s.key, tag: s.tag, now: now)
-        let direct = Array(addressed.filter { deferred?($0) != true }.prefix(MeshEngine.directPushLimit))
+        let ready = addressed.filter { deferred?($0) != true }
+        let direct = Array(ready.prefix(MeshEngine.directPushLimit))
         for id in direct { await sendEnvelope(s, id) }
         // 2. Inventar: Umschläge für andere reicht der iOS-Client nicht weiter – angeboten wird nur, was an Pseudonyme anderer geht
         //    (das Gegenüber könnte es sein, ohne dass wir es ihm ansehen), nicht in der Nähe mit den Größen davor.
         let hidden = await hiddenTags()
         let pushed = Set(direct)
-        let offered = store.envelopeHeads(tags: hidden, now: now)
+        var offered = store.envelopeHeads(tags: hidden, now: now)
             .filter { !pushed.contains($0.id) && PseudonymRouting.offers(tag: $0.tag, nearby: s.kind.nearby, hidden: hidden) }
+        //    Direkt an die Gegenseite, aber über der Grenze von 1. – ohne das bliebe der Rest bis zur nächsten Verbindung liegen.
+        if ready.count > direct.count {
+            let rest = Set(ready.dropFirst(direct.count)).subtracting(offered.map(\.id))
+            offered += store.envelopeHeads(tags: [s.tag], now: now).filter { rest.contains($0.id) }
+        }
         for frame in PseudonymRouting.inventoryFrames(offered, nearby: s.kind.nearby) { send(s, frame.type, frame.body) }
         // 3. Zustellquittungen, damit die Gegenseite Zugestelltes verwerfen kann – seit dem letzten Abgleich.
         let since = doneSyncedUntil[s.key] ?? (now - Envelope.ttlMs)

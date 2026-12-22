@@ -616,7 +616,8 @@ extension Messenger {
         guard isOwnDevice(peer) else { return }
         for bytes in events {
             guard case .device(.own(let own)) = try? Payload.decode(bytes) else { continue }
-            await onOwn(from: peer, own)
+            // Was scheitert, holt die nächste Runde nach.
+            try? await onOwn(from: peer, own)
         }
     }
 }
