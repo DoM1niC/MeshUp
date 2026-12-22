@@ -184,6 +184,16 @@
         }
       }
     },
+    "%@ bannen?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ban %1$@?"
+          }
+        }
+      }
+    },
     "%@ bietet in diesem Anruf kein Video an" : {
       "localizations" : {
         "en" : {
@@ -726,12 +736,32 @@
         }
       }
     },
+    "%@ ist jetzt Moderator der Community" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is now a moderator of the community"
+          }
+        }
+      }
+    },
     "%@ ist kein Admin der Community mehr" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ is no longer an admin of the community"
+          }
+        }
+      }
+    },
+    "%@ ist kein Moderator der Community mehr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is no longer a moderator of the community"
           }
         }
       }
@@ -792,6 +822,38 @@
         }
       }
     },
+    "%@ konnte nicht als Admin entfernt werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht als Admin entfernt werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ couldn’t be dismissed as admin: %2$@"
+          }
+        }
+      }
+    },
+    "%@ konnte nicht als Moderator entfernt werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht als Moderator entfernt werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ couldn’t be dismissed as moderator: %2$@"
+          }
+        }
+      }
+    },
     "%@ konnte nicht blockiert werden: %@" : {
       "localizations" : {
         "de" : {
@@ -808,6 +870,22 @@
         }
       }
     },
+    "%@ konnte nicht entfernt werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht entfernt werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t remove %1$@: %2$@"
+          }
+        }
+      }
+    },
     "%@ konnte nicht freigegeben werden: %@" : {
       "localizations" : {
         "de" : {
@@ -820,6 +898,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t unblock %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@ konnte nicht gebannt werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht gebannt werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t ban %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@ konnte nicht hinzugefügt werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht hinzugefügt werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t add %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@ konnte nicht zum Admin gemacht werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht zum Admin gemacht werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ couldn’t be made admin: %2$@"
+          }
+        }
+      }
+    },
+    "%@ konnte nicht zum Moderator gemacht werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ konnte nicht zum Moderator gemacht werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ couldn’t be made moderator: %2$@"
+          }
+        }
+      }
+    },
+    "%@ ließ sich nicht entfernen: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ließ sich nicht entfernen: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t remove %1$@: %2$@"
           }
         }
       }
@@ -866,6 +1024,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ wants to switch to a video call"
+          }
+        }
+      }
+    },
+    "%@ nennt hier nur einen Teil der Mitglieder – die Bridge braucht ein Update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ only lists some of the members here – the bridge needs an update."
           }
         }
       }
@@ -1064,6 +1232,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ will be removed from the announcements and will no longer see the community – except in one of its groups where %@ stays."
+          }
+        }
+      }
+    },
+    "%@ wird aus der Community entfernt." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ will be removed from the community."
           }
         }
       }
@@ -4177,6 +4355,16 @@
         }
       }
     },
+    "Aus deinen Kontakten bei %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From your %1$@ contacts"
+          }
+        }
+      }
+    },
     "Aus dem Archiv holen" : {
       "localizations" : {
         "en" : {
@@ -4203,6 +4391,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove from community"
+          }
+        }
+      }
+    },
+    "Aus der Gruppe entfernen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from group"
           }
         }
       }
@@ -4583,6 +4781,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Set backup password"
+          }
+        }
+      }
+    },
+    "Bann für %@ konnte nicht aufgehoben werden: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Bann für %1$@ konnte nicht aufgehoben werden: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t lift the ban for %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "Bannen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ban"
           }
         }
       }
@@ -5029,6 +5253,16 @@
         }
       }
     },
+    "Beliebiges Emoji" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any emoji"
+          }
+        }
+      }
+    },
     "Benachrichtigungen" : {
       "localizations" : {
         "en" : {
@@ -5199,6 +5433,16 @@
         }
       }
     },
+    "Bild nicht geändert: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture not changed: %1$@"
+          }
+        }
+      }
+    },
     "Bild wählen" : {
       "localizations" : {
         "en" : {
@@ -5325,6 +5569,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose a time in the future (at most a year ahead)."
+          }
+        }
+      }
+    },
+    "Bitte gib einen Namen ein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please enter a name"
           }
         }
       }
@@ -5681,6 +5935,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clear chat?"
+          }
+        }
+      }
+    },
+    "Chat mit %@ ließ sich nicht öffnen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open a chat with %1$@"
           }
         }
       }
@@ -6055,6 +6319,16 @@
         }
       }
     },
+    "Dafür musst du Admin der Gruppe sein" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "you need to be a group admin for this"
+          }
+        }
+      }
+    },
     "Damit dich Freunde, die deine Nummer haben, schneller finden. Der Mesh-Node speichert nur Prüfsummen." : {
       "localizations" : {
         "en" : {
@@ -6291,6 +6565,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ can’t do this in this chat"
+          }
+        }
+      }
+    },
+    "Das geht bei %@ nicht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ can’t do that"
           }
         }
       }
@@ -6681,6 +6965,16 @@
         }
       }
     },
+    "Dein Online-Status ist in den Datenschutz-Einstellungen für niemanden sichtbar – deshalb tauscht MeshUp ihn auch mit %@ nicht aus." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your online status is hidden from everyone in your privacy settings – so MeshUp doesn’t share it with %1$@ either."
+          }
+        }
+      }
+    },
     "Dein Profil" : {
       "localizations" : {
         "en" : {
@@ -6737,6 +7031,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Everyone who follows you sees your posts. They are not end-to-end private like a chat: followers can share them."
+          }
+        }
+      }
+    },
+    "Deine Bridge kann Communitys noch nicht verwalten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your bridge can’t manage communities yet."
           }
         }
       }
@@ -7289,6 +7593,36 @@
         }
       }
     },
+    "Die Person" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This person"
+          }
+        }
+      }
+    },
+    "Die Person ist nicht (mehr) in der Gruppe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this person isn’t in the group (anymore)"
+          }
+        }
+      }
+    },
+    "Die Person kann der Gruppe nicht wieder beitreten, bis du den Bann aufhebst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They can’t rejoin the group until you lift the ban."
+          }
+        }
+      }
+    },
     "Die Person wird entfernt und kann der Gruppe auch über den Einladungslink nicht mehr beitreten. Die Sperre lässt sich später aufheben.\n\nDer Einladungslink wird dabei erneuert — sonst könnte die Person mit einem neuen Pseudonym wiederkommen." : {
       "localizations" : {
         "en" : {
@@ -7521,6 +7855,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This number isn’t on the network"
+          }
+        }
+      }
+    },
+    "Diese Person gibt es bei %@ nicht" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no such person on %1$@"
           }
         }
       }
@@ -8781,6 +9125,16 @@
         }
       }
     },
+    "Eine Ankündigungsgruppe für alle Mitglieder entsteht von selbst. Gruppen fügst du danach hinzu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An announcement group for all members is created automatically. You can add groups afterwards."
+          }
+        }
+      }
+    },
     "Eine Antwort" : {
       "localizations" : {
         "en" : {
@@ -8861,6 +9215,16 @@
         }
       }
     },
+    "Eingeladen (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invited (%1$lld)"
+          }
+        }
+      }
+    },
     "Einladen" : {
       "localizations" : {
         "en" : {
@@ -8887,6 +9251,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invitation sent to %1$@"
+          }
+        }
+      }
+    },
+    "Einladung für %@ ließ sich nicht zurückziehen: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Einladung für %1$@ ließ sich nicht zurückziehen: %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t revoke the invitation for %1$@: %2$@"
           }
         }
       }
@@ -9017,6 +9397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn on"
+          }
+        }
+      }
+    },
+    "Einstellung nicht geändert: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting not changed: %1$@"
           }
         }
       }
@@ -9177,6 +9567,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ends on"
+          }
+        }
+      }
+    },
+    "Entbannen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unban"
           }
         }
       }
@@ -9367,6 +9767,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transfer the primary device first"
+          }
+        }
+      }
+    },
+    "Erst auf Antippen – bis dahin holt auch die Bridge nichts aus dem Netz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only on tap – until then the bridge doesn’t fetch anything from the network either."
           }
         }
       }
@@ -10149,6 +10559,16 @@
         }
       }
     },
+    "Fotos, Videos und Dateien aus Netz-Chats laden wie in MeshUp-Chats (bis 50 MB)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos, videos and files from network chats load like in MeshUp chats (up to 50 MB)."
+          }
+        }
+      }
+    },
     "Fotos, Videos und Dateien mitnehmen" : {
       "localizations" : {
         "en" : {
@@ -10395,6 +10815,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All-day"
+          }
+        }
+      }
+    },
+    "Gebannt (%lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Banned (%1$lld)"
+          }
+        }
+      }
+    },
+    "Gebannte können der Gruppe nicht wieder beitreten, bis der Bann aufgehoben ist." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Banned people can’t rejoin the group until the ban is lifted."
           }
         }
       }
@@ -10655,6 +11095,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discard scheduled message"
+          }
+        }
+      }
+    },
+    "Geplanten Beitrag bearbeiten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit scheduled post"
           }
         }
       }
@@ -11149,6 +11599,16 @@
         }
       }
     },
+    "Grund (optional)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason (optional)"
+          }
+        }
+      }
+    },
     "Gruppe" : {
       "localizations" : {
         "en" : {
@@ -11285,6 +11745,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Groups"
+          }
+        }
+      }
+    },
+    "Gruppen bei %@, in denen du Admin bist und die noch zu keiner Community gehören." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groups on %1$@ where you’re an admin and that don’t belong to a community yet."
+          }
+        }
+      }
+    },
+    "Gruppen hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add groups"
           }
         }
       }
@@ -12321,6 +12801,16 @@
         }
       }
     },
+    "In %@ archiviert" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived in %1$@"
+          }
+        }
+      }
+    },
     "In %@ gepostet" : {
       "localizations" : {
         "en" : {
@@ -13161,6 +13651,16 @@
         }
       }
     },
+    "Keine Benachrichtigungen aus diesem Chat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notifications from this chat"
+          }
+        }
+      }
+    },
     "Keine Bridge gekoppelt" : {
       "localizations" : {
         "en" : {
@@ -13427,6 +13927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No new contacts found."
+          }
+        }
+      }
+    },
+    "Keine weiteren Kontakte bei %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No more contacts on %1$@"
           }
         }
       }
@@ -13713,6 +14223,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Find contacts"
+          }
+        }
+      }
+    },
+    "Kontakte hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add contacts"
           }
         }
       }
@@ -14661,6 +15181,16 @@
         }
       }
     },
+    "Medien sofort laden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load media right away"
+          }
+        }
+      }
+    },
     "Medien – in dieser Version noch nicht unterstützt" : {
       "localizations" : {
         "en" : {
@@ -15331,6 +15861,16 @@
         }
       }
     },
+    "Mitglieder aus %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Members from %1$@"
+          }
+        }
+      }
+    },
     "Mitglieder auswählen" : {
       "localizations" : {
         "en" : {
@@ -15861,6 +16401,26 @@
         }
       }
     },
+    "Name oder Nummer suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search name or number"
+          }
+        }
+      }
+    },
+    "Name, Beschreibung und Bild" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name, description and picture"
+          }
+        }
+      }
+    },
     "Namen suchen …" : {
       "localizations" : {
         "en" : {
@@ -15937,6 +16497,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Network · 1 chat"
+          }
+        }
+      }
+    },
+    "Netz-Chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network chats"
           }
         }
       }
@@ -16071,6 +16641,16 @@
         }
       }
     },
+    "Neue Status erscheinen nicht oben in der Liste" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New status updates don't appear at the top"
+          }
+        }
+      }
+    },
     "Neue Status haben „Auch als %@-Status“ schon eingeschaltet. Wer sie dort sieht, bestimmt deine Status-Privatsphäre in %@." : {
       "localizations" : {
         "de" : {
@@ -16173,6 +16753,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New code in %1$lld s"
+          }
+        }
+      }
+    },
+    "Neuer Link erstellt — der alte gilt nicht mehr" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New link created — the old one no longer works"
           }
         }
       }
@@ -16323,6 +16913,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not sent: %@"
+          }
+        }
+      }
+    },
+    "Nicht gespeichert: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved: %1$@"
           }
         }
       }
@@ -16589,6 +17189,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No lists yet"
+          }
+        }
+      }
+    },
+    "Noch keine Mitglieder bekannt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No members known yet"
           }
         }
       }
@@ -16929,6 +17539,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only admins can pin messages"
+          }
+        }
+      }
+    },
+    "Nur Admins dürfen die Gruppeninfo ändern" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only admins can edit group info"
           }
         }
       }
@@ -17329,6 +17949,16 @@
         }
       }
     },
+    "Online-Status austauschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share online status"
+          }
+        }
+      }
+    },
     "Optionen zur angepinnten Nachricht" : {
       "localizations" : {
         "en" : {
@@ -17559,6 +18189,16 @@
         }
       }
     },
+    "Per %@-ID hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add by %1$@ ID"
+          }
+        }
+      }
+    },
     "Per Link oder QR-Code einladen" : {
       "localizations" : {
         "en" : {
@@ -17575,6 +18215,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read via NFC"
+          }
+        }
+      }
+    },
+    "Per Telefonnummer hinzufügen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add by phone number"
           }
         }
       }
@@ -18605,6 +19255,22 @@
         }
       }
     },
+    "Solange du in MeshUp einen %@-Chat offen hast, sehen deine Kontakte dich bei %@ als online – und dein Handy zeigt so lange keine %@-Benachrichtigungen. Ausgeschaltet siehst du den Online-Status der anderen auch nicht." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Solange du in MeshUp einen %1$@-Chat offen hast, sehen deine Kontakte dich bei %2$@ als online – und dein Handy zeigt so lange keine %3$@-Benachrichtigungen. Ausgeschaltet siehst du den Online-Status der anderen auch nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While a %1$@ chat is open in MeshUp, your contacts see you as online on %1$@ – and your phone shows no %1$@ notifications during that time. When off, you won’t see other people’s online status either."
+          }
+        }
+      }
+    },
     "Sonstige" : {
       "localizations" : {
         "en" : {
@@ -19071,6 +19737,16 @@
         }
       }
     },
+    "Status stummschalten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute status updates"
+          }
+        }
+      }
+    },
     "Status teilen" : {
       "localizations" : {
         "en" : {
@@ -19467,6 +20143,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t share this"
+          }
+        }
+      }
+    },
+    "Teilnehmer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Participants"
           }
         }
       }
@@ -21651,6 +22337,16 @@
         }
       }
     },
+    "Wer den Link öffnet, kann der Community beitreten." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone with this link can join the community."
+          }
+        }
+      }
+    },
     "Wer dich zu Gruppen hinzufügen darf. Über einen Einladungslink trittst du weiter selbst bei." : {
       "localizations" : {
         "en" : {
@@ -21913,6 +22609,16 @@
         }
       }
     },
+    "Wird beigetreten …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joining …"
+          }
+        }
+      }
+    },
     "Wird bestimmt …" : {
       "localizations" : {
         "en" : {
@@ -22049,6 +22755,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose “Lock chat” in a chat's menu."
+          }
+        }
+      }
+    },
+    "Wähle mindestens ein Mitglied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose at least one member"
           }
         }
       }
@@ -22319,6 +23035,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Added to “%1$@”"
+          }
+        }
+      }
+    },
+    "Zugeschnitten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trimmed"
           }
         }
       }
@@ -22609,6 +23335,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reset"
+          }
+        }
+      }
+    },
+    "Zurückziehen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke"
           }
         }
       }
@@ -23884,6 +24620,16 @@
         }
       }
     },
+    "Über diesen Link kommt nur hinein, wer eingeladen wurde." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only people who have been invited can join via this link."
+          }
+        }
+      }
+    },
     "Über eine Broadcast-Liste gesendet" : {
       "localizations" : {
         "en" : {
@@ -24312,6 +25058,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“Locked chats” disappears from your chat list – open them by typing your secret code into the search"
+          }
+        }
+      }
+    },
+    "… und %lld weitere Mitglieder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "… and %lld more members"
+          }
+        }
+      }
+    },
+    "… und 1 weiteres Mitglied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "… and 1 more member"
           }
         }
       }
