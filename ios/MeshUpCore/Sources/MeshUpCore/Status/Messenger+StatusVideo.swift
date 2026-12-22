@@ -1,8 +1,8 @@
 import Foundation
 
 /// Videostatus wie StoryRepository.postVideo/receive der App: Die Datei geht P2P über die Dateiübertragung (FileTransfers),
-/// der Status trägt nur ihr Manifest (FileOffer) samt Vorschaubild. Empfangene bis 30 MB lädt der Client gleich, größere auf
-/// Antippen.
+/// der Status trägt nur ihr Manifest (FileOffer) samt Vorschaubild. Empfangene bis 30 MB lädt der Client gleich (über Mobilfunk nur,
+/// wenn Videos dort erlaubt sind), andere erst beim Ansehen ([storyVideoStream]).
 extension StoryDraft {
     /// Fertig umgewandeltes Video (höchstens [StoryRules.maxVideoMs]) mit Vorschaubild und Maßen.
     public static func video(_ url: URL, mime: String = "video/mp4", width: Int, height: Int, durationMs: Int, thumbnail: Data?,
@@ -63,12 +63,5 @@ extension Messenger {
     public func storyVideoProgress(_ id: String) async -> FileProgress? {
         guard let f = store.story(id)?.file else { return nil }
         return await files.progress(f.fileId.hex)
-    }
-
-    /// Größeren Videostatus auf Antippen laden.
-    public func startStoryVideoDownload(_ id: String) async {
-        guard let f = store.story(id)?.file else { return }
-        await files.startDownload(f.fileId.hex)
-        await refreshWanted()
     }
 }

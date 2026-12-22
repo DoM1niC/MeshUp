@@ -235,12 +235,11 @@ struct GalleryCell: View {
     }
 }
 
-/// Eine Seite: Foto mit Zoomen (Zwei-Finger bzw. Doppeltippen) oder Video mit Abspielen.
+/// Eine Seite: Foto mit Zoomen (Zwei-Finger bzw. Doppeltippen) oder Video mit Abspielen – das geht schon, bevor es geladen ist.
 struct LightboxPage: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
     @State private var image: UIImage?
-    @State private var videoURL: URL?
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
     @State private var playing = false
@@ -264,19 +263,16 @@ struct LightboxPage: View {
                 ProgressView().tint(.white)
             }
             if GalleryMedia.isVideo(message) {
-                Button { playing = videoURL != nil } label: {
-                    Image(systemName: videoURL != nil ? "play.circle.fill" : "arrow.down.circle")
-                        .font(.system(size: 64)).foregroundStyle(.white).shadow(radius: 4)
+                Button { playing = true } label: {
+                    Image(systemName: "play.circle.fill").font(.system(size: 64)).foregroundStyle(.white).shadow(radius: 4)
                 }
-                .accessibilityLabel(videoURL != nil ? "Abspielen" : "Noch nicht geladen")
+                .accessibilityLabel("Abspielen")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: message.id) {
             if GalleryMedia.isVideo(message) {
                 if let data = await model.thumbnail(message) { image = UIImage(data: data) }
-                videoURL = await model.fileURL(message)
-                if videoURL == nil { await model.startDownload(message) }
             } else {
                 if let data = await model.thumbnail(message), image == nil { image = UIImage(data: data) }
                 image = await GalleryMedia.image(message) ?? image
@@ -288,6 +284,6 @@ struct LightboxPage: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $playing) { if let videoURL { VideoScreen(url: videoURL) } }
+        .fullScreenCover(isPresented: $playing) { VideoScreen(video: .chat(message, model)) }
     }
 }

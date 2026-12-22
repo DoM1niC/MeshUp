@@ -10,6 +10,9 @@ extension AppModel {
         guard let m = messenger else { return }
         let active = await m.activeLiveLocations()
         if !active.isEmpty { MediaModel.shared.live.resume(model: self) }
+        #if DEBUG
+        PlaybackTestHooks.start(m)
+        #endif
     }
 
     private func run(_ what: String, _ body: @escaping (Messenger, String) async throws -> Void) async {
@@ -62,6 +65,8 @@ extension AppModel {
 
     func fileURL(_ message: ChatMessage) async -> URL? { await messenger?.fileURL(of: message) }
     func fileProgress(_ message: ChatMessage) async -> FileProgress? { await messenger?.fileProgress(of: message) }
+    /// Video bzw. Musik zum Abspielen, während sie noch lädt (Media/FileStream.swift im Kern).
+    func mediaStream(_ message: ChatMessage) async -> FileStream? { await messenger?.mediaStream(of: message) }
     func startDownload(_ message: ChatMessage) async { await messenger?.startDownload(of: message) }
     func pauseDownload(_ message: ChatMessage) async { await messenger?.pauseDownload(of: message) }
     func thumbnail(_ message: ChatMessage) async -> Data? { await messenger?.thumbnail(of: message) }

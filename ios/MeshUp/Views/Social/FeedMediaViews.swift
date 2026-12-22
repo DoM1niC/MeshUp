@@ -3,8 +3,8 @@ import MeshUpCore
 import SwiftUI
 
 /// Video bzw. GIF eines Beitrags (FeedVideo der App): Vorschaubild mit Dauer, Laden mit Fortschritt; fertig geladen läuft es
-/// stumm in Schleife („Videos automatisch abspielen“, GIFs immer), Antippen spielt es mit Ton ab. Größere Videos laden erst
-/// beim Antippen.
+/// stumm in Schleife („Videos automatisch abspielen“, GIFs immer), Antippen spielt es mit Ton ab – auch schon, während es lädt.
+/// Größere Videos laden erst beim Antippen.
 struct FeedVideoView: View {
     let item: FeedItem
     let video: FileOffer
@@ -33,11 +33,14 @@ struct FeedVideoView: View {
                 }
             }
             .overlay {
-                if item.videoFile != nil, url == nil, let id = item.videoFile {
-                    FeedDownloadButton(id: id, progress: progress).background(.ultraThinMaterial, in: Circle())
-                } else if url != nil && !item.gif {
+                if url != nil || progress != nil, !item.gif {
                     Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 3)
                         .opacity(loops ? 0.7 : 1)
+                }
+            }
+            .overlay(alignment: item.gif ? .center : .topTrailing) {
+                if url == nil, let id = item.videoFile {
+                    FeedDownloadButton(id: id, progress: progress).background(.ultraThinMaterial, in: Circle()).padding(6)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -49,9 +52,9 @@ struct FeedVideoView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
             .onTapGesture {
-                if url != nil {
-                    if !item.gif { playing = true }
-                } else if let id = item.videoFile {
+                if !item.gif {
+                    playing = item.videoFile != nil
+                } else if url == nil, let id = item.videoFile {
                     Task { await feed.startDownload(id) }
                 }
             }
@@ -61,7 +64,7 @@ struct FeedVideoView: View {
                 guard isGifFile, let url, animation == nil else { return }
                 animation = await Task.detached { FeedMedia.animation(url) }.value
             }
-            .fullScreenCover(isPresented: $playing) { if let url { VideoScreen(url: url) } }
+            .fullScreenCover(isPresented: $playing) { if let id = item.videoFile { VideoScreen(video: .feed(id)) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.gif ? Text("GIF") : Text("Video abspielen"))
             .accessibilityAddTraits(.isButton)
