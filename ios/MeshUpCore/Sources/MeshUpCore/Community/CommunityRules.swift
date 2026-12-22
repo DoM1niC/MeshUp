@@ -214,8 +214,10 @@ public enum CommunityInviteRules {
 
     /// Gilt die Antwort [answer] von [sender] für [row]? „abgelehnt“ nur vom Eingeladenen einer eigenen Einladung, „zurückgezogen“
     /// nur vom Einladenden einer eingehenden.
-    public static func answerApplies(_ row: CommunityInviteInfo, sender: String, answer: Int) -> Bool {
-        switch answer {
+    /// [own]: von einem anderen eigenen Gerät im Abgleich – dann gilt jede der drei Antworten.
+    public static func answerApplies(_ row: CommunityInviteInfo, sender: String, answer: Int, own: Bool = false) -> Bool {
+        if own { return [CommunityInviteAnswer.accepted, CommunityInviteAnswer.declined, CommunityInviteAnswer.revoked].contains(answer) }
+        return switch answer {
         case CommunityInviteAnswer.declined: row.outgoing && row.peerKey == sender
         case CommunityInviteAnswer.revoked: !row.outgoing && row.peerKey == sender
         default: false

@@ -122,6 +122,31 @@ public enum FeedSchedule {
         return !blank || images > 0 || video
     }
 
+    /// Geplanten Beitrag an Ort und Stelle bearbeitet (FeedSchedule.edited der App): Die Kopien der Fotos bzw. des Videos bleiben
+    /// samt Maßen, Vorschau und Ausschnitt ([keepMedia]) oder fallen weg; Umfrage und Erwähnungen sind die neuen.
+    public static func edited(_ old: Content, keepMedia: Bool, pollOptions: [String], pollDays: Int, pollMulti: Bool, mentions: String?) -> Content {
+        let video = keepMedia ? old.video : nil
+        let images = keepMedia && video == nil ? old.images : []
+        var out = Content(images: images, video: video, gif: old.gif && video != nil, pollOptions: pollOptions,
+                          pollDays: min(max(pollDays, 0), FeedRules.maxPollDays), pollMulti: pollMulti && !pollOptions.isEmpty, mentions: mentions)
+        if !images.isEmpty {
+            out.imageWidths = old.imageWidths
+            out.imageHeights = old.imageHeights
+            out.photos = old.photos
+        }
+        if video != nil {
+            if !old.gif {
+                out.clipStartMs = old.clipStartMs
+                out.clipEndMs = old.clipEndMs
+            }
+            out.thumb = old.thumb
+            out.videoWidth = old.videoWidth
+            out.videoHeight = old.videoHeight
+            out.videoMs = old.videoMs
+        }
+        return out
+    }
+
     /// Ist [post] zum Zeitpunkt [now] von selbst zu posten? Fällig und noch nicht aufgegeben ([maxAttempts]).
     public static func due(_ post: FeedScheduledPost, now: Int64) -> Bool { post.sendAt <= now && post.attempts < maxAttempts }
 
@@ -153,4 +178,20 @@ public struct FeedScheduledPost: Sendable, Identifiable, Equatable {
     }
 
     public var failed: Bool { FeedSchedule.failed(self) }
+}
+
+/// Ein geplanter Beitrag zum Bearbeiten (FeedRepository.ScheduledDraft): die Zeile, die Kopien der Fotos (je Foto die beste)
+/// bzw. des Videos und die Erwähnungen. Die Kopien gehören dem Kern – wer sie liest, löscht sie nicht.
+public struct FeedScheduledDraft: Sendable {
+    public var post: FeedScheduledPost
+    public var images: [URL]
+    public var video: FileDraft?
+    public var mentions: [Mention]
+
+    public init(post: FeedScheduledPost, images: [URL], video: FileDraft?, mentions: [Mention]) {
+        self.post = post
+        self.images = images
+        self.video = video
+        self.mentions = mentions
+    }
 }

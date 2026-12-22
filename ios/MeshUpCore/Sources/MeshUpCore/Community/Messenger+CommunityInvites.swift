@@ -2,7 +2,9 @@ import Foundation
 
 /// Einladungen zu MeshUp-Communitys (data/CommunityInvites.kt der App, docs/communities-meshup.md „Einladungen“): Admins laden
 /// Kontakte ein (Nachricht mit communityInvite und dem Link als Text für ältere Versionen); der Eingeladene nimmt an (Beitritts-
-/// anfrage für die Ankündigungsgruppe mit der ID der Einladung) oder lehnt ab (CommunityInviteAnswer). Ohne Abgleich eigener Geräte.
+/// anfrage für die Ankündigungsgruppe mit der ID der Einladung) oder lehnt ab (CommunityInviteAnswer). Annehmen, Ablehnen und
+/// Zurückziehen gleichen sich über die eigenen Geräte ab, die Einladung selbst ohne Geheimnis und Stand
+/// (Community/Messenger+CommunityInviteSync.swift).
 extension Messenger {
     /// Einladungen oben im Reiter: eingehend, offen bzw. angenommen (Beitritt läuft), nicht abgelaufen, je Community die neueste.
     /// Angenommene, deren Beitritt abgelehnt wurde, fallen weg.
@@ -63,6 +65,8 @@ extension Messenger {
             ensureContact(key)
             ids += (try? await profileIfNeeded(key)) ?? []
             if let e = try? seal(.message(m), to: key, messageId: nil) { ids.append(e) }
+            // Die eigenen Geräte: dieselbe Einladung ohne Geheimnis und Stand – für „Eingeladen“ und das Aufnehmen dort.
+            syncOwnCommunityInvite(to: key, m)
         }
         await engine.announce(ids)
         await refreshWanted()
@@ -80,10 +84,9 @@ extension Messenger {
         var ids = [String]()
         for r in rows {
             store.deleteCommunityInvite(r.id)
-            if r.state == .open, let e = try? seal(.community(.inviteAnswer(CommunityInviteAnswer(id: r.id, communityId: id, answer: CommunityInviteAnswer.revoked, at: now))),
-                                                   to: key, messageId: nil) {
-                ids.append(e)
-            }
+            let answer = CommunityInviteAnswer(id: r.id, communityId: id, answer: CommunityInviteAnswer.revoked, at: now)
+            if r.state == .open, let e = try? seal(.community(.inviteAnswer(answer)), to: key, messageId: nil) { ids.append(e) }
+            syncOwnCommunityInviteAnswer(answer)
         }
         await engine.announce(ids)
         emit(.changed(chat: Messenger.communityEventChat))
@@ -92,7 +95,12 @@ extension Messenger {
 
     /// „Abgelehnt“ an [key] in der Mitgliederliste ausblenden.
     public func hideDeclinedCommunityInvite(_ id: String, key: String) {
-        for r in store.communityInvites(of: id, outgoing: true) where r.peerKey == key && r.state == .declined { store.deleteCommunityInvite(r.id) }
+        let now = Store.now()
+        for r in store.communityInvites(of: id, outgoing: true) where r.peerKey == key && r.state == .declined {
+            store.deleteCommunityInvite(r.id)
+            // Auf den eigenen Geräten als zurückgezogen (CommunityInvites.hide).
+            syncOwnCommunityInviteAnswer(CommunityInviteAnswer(id: r.id, communityId: id, answer: CommunityInviteAnswer.revoked, at: now))
+        }
         emit(.changed(chat: Messenger.communityEventChat))
     }
 
@@ -167,9 +175,11 @@ extension Messenger {
               let a = row.announcement, let secret = row.secret else { return false }
         let link = CommunityLink(communityId: row.communityId, groupId: a, secret: secret, adminKey: row.peerKey, name: row.name)
         guard (try? await joinCommunity(link, inviteId: row.id)) != nil else { return false }
+        let now = Store.now()
         row.state = .accepted
-        row.updatedAt = Store.now()
+        row.updatedAt = now
         store.saveCommunityInvite(row)
+        syncOwnCommunityInviteAnswer(CommunityInviteAnswer(id: row.id, communityId: row.communityId, answer: CommunityInviteAnswer.accepted, at: now))
         emit(.changed(chat: Messenger.communityEventChat))
         return true
     }
@@ -179,11 +189,11 @@ extension Messenger {
         guard let row = store.communityInvite(inviteId), !row.outgoing else { return }
         store.deleteCommunityInvite(row.id)
         let now = Store.now()
-        if row.state == .open && CommunityInviteRules.alive(row, now: now),
-           let e = try? seal(.community(.inviteAnswer(CommunityInviteAnswer(id: row.id, communityId: row.communityId, answer: CommunityInviteAnswer.declined, at: now))),
-                             to: row.peerKey, messageId: nil) {
+        let answer = CommunityInviteAnswer(id: row.id, communityId: row.communityId, answer: CommunityInviteAnswer.declined, at: now)
+        if row.state == .open && CommunityInviteRules.alive(row, now: now), let e = try? seal(.community(.inviteAnswer(answer)), to: row.peerKey, messageId: nil) {
             await engine.announce([e])
         }
+        syncOwnCommunityInviteAnswer(answer)
         emit(.changed(chat: Messenger.communityEventChat))
     }
 }

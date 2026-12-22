@@ -10,7 +10,8 @@ import Foundation
 /// Videos, GIFs und Fotos in hoher Qualität reisen als P2P-Dateien (Feeds/Messenger+FeedMedia.swift); geplante Beiträge gehen
 /// im Takt hinaus (Feeds/Messenger+FeedSchedule.swift).
 ///
-/// Annahme gegenüber der App: keine eigenen weiteren Geräte (FeedOwn wird gelesen und verworfen).
+/// Eigene weitere Geräte (Tablet, Zweitgerät) gleichen den Feed ab wie die App (Feeds/Messenger+FeedOwnSync.swift): eigene
+/// Beiträge, Bearbeiten, Löschen und Umfrage-Ende als Spiegel, Folgen, Reaktionen, Stimmen und `feed-own` je Konto.
 extension Messenger {
     /// Kennung der Änderungs-Ereignisse des Feeds (MessengerEvent.changed) – kein Chat.
     public static let feedEventChat = "~feed"
@@ -40,7 +41,7 @@ extension Messenger {
         case .edit(let e): await receiveFeedEdit(sender, e)
         case .stats(let s): receiveFeedStats(sender, s)
         case .own:
-            // Nur zwischen eigenen Geräten – iOS hat keine (Annahme oben).
+            // Nur zwischen eigenen Geräten (Feeds/Messenger+FeedOwnSync.swift) – von einem Kontakt sinnlos.
             return
         }
         emit(.changed(chat: Messenger.feedEventChat))
@@ -80,12 +81,15 @@ extension Messenger {
 
     /// Speichert einen empfangenen Beitrag – nil, wenn es ihn schon gibt bzw. er nicht taugt. Video und Fotos in hoher Qualität
     /// werden als Dateien angemeldet; [source] hat sie sicher (Verfasser bzw. wer teilt).
-    private func storeFeedPost(author: String, authorName: String?, _ p: FeedPost, via: String?, source: String, now: Int64) async -> FeedRow? {
+    /// [own]: von einem anderen eigenen Gerät – ein eigener Beitrag (kein Abbild) gilt dann ohne Prüfung (FeedRepository.store).
+    func storeFeedPost(author: String, authorName: String?, _ p: FeedPost, via: String?, source: String, now: Int64, own: Bool = false) async -> FeedRow? {
         guard store.feedRow(author, p.id) == nil else { return nil }
         let boost = p.boost
         // Signatur: beim Abbild über die Felder des Originals. Was nicht direkt vom Verfasser kommt, gilt nur mit gültiger.
         let valid: Bool
-        if let boost {
+        if own && author == myKey && boost == nil && via == nil {
+            valid = true
+        } else if let boost {
             valid = FeedAuth.verify(author: boost.author, auth: boost.auth, message: FeedAuth.message(of: boost), isRevokedDevice: store.isRevokedDevice)
         } else {
             valid = FeedAuth.verify(author: author, auth: p.auth, message: FeedAuth.message(author: author, of: p), isRevokedDevice: store.isRevokedDevice)
@@ -142,10 +146,12 @@ extension Messenger {
         guard !targets.isEmpty else { return }
         var relayed = p
         relayed.author = FeedAuthor(key: sender, name: feedName(sender), avatar: nil)
+        // Wie die App je Weckart ein Aufruf (sealToChat): Was an mehrere geht, auch in die Sammel-Ablage.
+        let (loud, quiet) = (targets.filter { $0 == p.quote?.author }, targets.filter { $0 != p.quote?.author })
         var ids = [String]()
-        for t in targets {
-            let tag = t == p.quote?.author ? FeedRules.noticeTag(p.id) : FeedRules.envelopeTag(p.id)
-            if let id = try? seal(.feed(.post(relayed)), to: t, messageId: tag) { ids.append(id) }
+        for (group, tag) in [(quiet, FeedRules.envelopeTag(p.id)), (loud, FeedRules.noticeTag(p.id))] {
+            let fan = feedFans(group)
+            for t in group { if let e = try? seal(.feed(.post(relayed)), to: t, messageId: tag, fan: fan) { ids.append(e) } }
         }
         await announceFeed(ids)
     }
@@ -239,7 +245,7 @@ extension Messenger {
     }
 
     /// Darf der Beitrag seinen Text verlieren? Nur, wenn ein Foto bzw. Video bleibt – und nie mit Umfrage.
-    private func canLoseText(_ row: FeedRow) -> Bool {
+    func canLoseText(_ row: FeedRow) -> Bool {
         (row.post.image != nil || row.post.file != nil) && row.post.poll == nil
     }
 
@@ -321,11 +327,12 @@ extension Messenger {
         store.saveFeedPerson(old)
         if !follow { forgetFeed(key) }
         await sendFeed(.follow(follow: follow, at: at), to: [key], tag: follow && wake ? Messenger.feedFollowNoticeTag : Messenger.feedFollowTag)
+        syncFeedOwn(.follow(follow: follow, at: at), account: key)
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
     /// Seine Beiträge vergessen (außer seinen Kommentaren unter meinen Beiträgen).
-    private func forgetFeed(_ key: String) {
+    func forgetFeed(_ key: String) {
         store.deleteFeedPosts(store.feedRows(author: key, exceptRepliesTo: myKey).map { ($0.author, $0.id) }, me: myKey)
     }
 
@@ -335,6 +342,7 @@ extension Messenger {
         old.follower = false
         old.followerAt = FeedRules.nextAt(last: old.followerAt, now: Store.now())
         store.saveFeedPerson(old)
+        syncFeedOwn(.own(muted: nil, seenAt: 0, follower: false), account: key)
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
@@ -347,6 +355,7 @@ extension Messenger {
         old.requestAt = 0
         store.saveFeedPerson(old)
         if accept { await welcome(key, at: at, approved: true) }
+        syncFeedOwn(.own(muted: nil, seenAt: 0, follower: accept), account: key)
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
@@ -354,8 +363,10 @@ extension Messenger {
     public func setFeedMuted(_ key: String, _ muted: Bool) {
         guard FeedRules.validKey(key), key != myKey else { return }
         var p = store.feedPerson(key) ?? FeedPerson(key: key)
+        guard p.muted != muted else { return }
         p.muted = muted
         store.saveFeedPerson(p)
+        syncFeedOwn(.own(muted: muted, seenAt: 0, follower: nil), account: key)
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
@@ -420,7 +431,11 @@ extension Messenger {
     }
 
     public func markFeedSeen() {
-        store.setSetting("feed.seenAt", String(Store.now()))
+        let now = Store.now()
+        let before = Int64(store.setting("feed.seenAt") ?? "") ?? 0
+        store.setSetting("feed.seenAt", String(now))
+        // Auch auf den anderen eigenen Geräten angesehen – höchstens einmal je Minute (FeedRepository.markSeen).
+        if now - before > Messenger.feedSeenSyncMs { syncFeedOwn(.own(muted: nil, seenAt: now, follower: nil), account: myKey) }
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
@@ -584,6 +599,7 @@ extension Messenger {
         if row.post.reply == nil && row.post.boost == nil { feedSharedGone(author: myKey, id: id) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
         await sendFeed(.delete(ids: [id]), to: targets, tag: FeedRules.envelopeTag(id))
+        mirrorFeedOwn(.delete(ids: [id]), tag: FeedRules.envelopeTag(id))
         if row.post.reply?.author == myKey, let replyId = row.post.reply?.id { recountFeed(replyId) }
         emit(.changed(chat: Messenger.feedEventChat))
     }
@@ -594,6 +610,7 @@ extension Messenger {
         store.deleteFeedPosts([(ref.author, ref.id)], me: myKey)
         if let replyId = row.post.reply?.id { recountFeed(replyId) }
         await sendFeed(.delete(ids: [ref.id]), to: feedFollowers(), tag: FeedRules.envelopeTag(ref.id))
+        mirrorFeedOwn(.delete(ids: [ref.id]), tag: FeedRules.envelopeTag(ref.id))
         emit(.changed(chat: Messenger.feedEventChat))
     }
 
@@ -615,7 +632,9 @@ extension Messenger {
         store.updateFeedPayload(myKey, id, post: post, signed: true, editedAt: at)
         if row.post.reply == nil { feedSharedEdited(author: myKey, id: id, text: body) }
         let targets = Array(Set(feedFollowers() + [row.post.reply?.author].compactMap { $0 })).filter { $0 != myKey }
-        await sendFeed(.edit(FeedEdit(id: id, text: body, at: at, auth: auth, mentions: mentioned)), to: targets, tag: FeedRules.envelopeTag(id))
+        let edit = FeedEdit(id: id, text: body, at: at, auth: auth, mentions: mentioned)
+        await sendFeed(.edit(edit), to: targets, tag: FeedRules.envelopeTag(id))
+        mirrorFeedOwn(.edit(edit), tag: FeedRules.envelopeTag(id))
         emit(.changed(chat: Messenger.feedEventChat))
         return true
     }
@@ -636,6 +655,8 @@ extension Messenger {
                 store.setFeedStats(r.author, r.id, likes: switched.reduce(0) { $0 + $1.count }, replies: r.replies, reactions: switched, at: r.statsAt)
             }
         }
+        // Auch auf den anderen eigenen Geräten (FeedRepository.setReaction: syncOwn mit dem Verfasser als Chat).
+        syncFeedOwn(.like(author: target.author, id: target.id, at: at, liked: reaction != nil, emoji: reaction), account: target.author)
         if target.author == myKey {
             store.saveFeedLike(target.id, myKey, liked: reaction != nil, at: at, emoji: reaction ?? FeedRules.defaultReaction)
             recountFeed(target.id)
@@ -666,6 +687,9 @@ extension Messenger {
                                         voters: FeedRules.switchVoters(r.pollVoters, old: r.myVote, new: clean))
             }
         }
+        let picked = FeedRules.chosen(clean)
+        syncFeedOwn(.vote(author: target.author, id: target.id, option: picked.first ?? FeedRules.noVote, at: at, options: poll.multi ? picked : []),
+                    account: target.author)
         if target.author == myKey {
             store.saveFeedVote(target.id, myKey, choice: clean, at: at)
             recountFeed(target.id)
@@ -684,6 +708,7 @@ extension Messenger {
         guard !FeedRules.pollEnded(endsAt: poll.endsAt, now: now, closedAt: row.pollClosedAt) else { return }
         store.setFeedPollClosed(myKey, id, at: now)
         await sendFeed(.pollEnd(id: id, at: now), to: feedFollowers(), tag: FeedRules.envelopeTag(id))
+        mirrorFeedOwn(.pollEnd(id: id, at: now), tag: FeedRules.envelopeTag(id))
         recountFeed(id, force: true)
         emit(.changed(chat: Messenger.feedEventChat))
     }
@@ -731,29 +756,42 @@ extension Messenger {
             let stats = FeedStats(id: id, likes: row.likes, replies: row.replies, at: row.statsAt, reactions: row.reactions,
                                   votes: options > 0 ? (0..<options).map { $0 < row.pollCounts.count ? row.pollCounts[$0] : 0 } : [],
                                   voters: row.pollVoters)
-            for t in targets { if let e = try? seal(.feed(.stats(stats)), to: t, messageId: FeedRules.envelopeTag(id)) { sealed.append(e) } }
+            let fan = feedFans(targets)
+            for t in targets { if let e = try? seal(.feed(.stats(stats)), to: t, messageId: FeedRules.envelopeTag(id), fan: fan) { sealed.append(e) } }
         }
         await announceFeed(sealed)
     }
 
     /// Beitrag an alle Follower (+ [extra]); wer in [wake] steht, wird geweckt (Hinweis).
+    /// Eigene Geräte bekommen den Beitrag als Spiegel (Outbox.sealToChat mit mirror der App).
     private func distributeFeed(_ id: String, _ post: FeedPost, extra: [String], wake: Set<String>) async {
         var seen = Set<String>()
         let targets = (feedFollowers() + extra).filter { $0 != myKey && !isBlocked($0) && seen.insert($0).inserted }
+        // Wie die App je Weckart ein Aufruf (sealToChat): Was an mehrere geht, auch in die Sammel-Ablage (Fan/).
+        let (loud, quiet) = (targets.filter { wake.contains($0) }, targets.filter { !wake.contains($0) })
         var ids = [String]()
-        for t in targets {
-            let tag = wake.contains(t) ? FeedRules.noticeTag(id) : FeedRules.envelopeTag(id)
-            if let e = try? seal(.feed(.post(post)), to: t, messageId: tag) { ids.append(e) }
+        for (group, tag) in [(quiet, FeedRules.envelopeTag(id)), (loud, FeedRules.noticeTag(id))] {
+            let fan = feedFans(group)
+            for t in group { if let e = try? seal(.feed(.post(post)), to: t, messageId: tag, fan: fan) { ids.append(e) } }
         }
+        mirrorFeedOwn(.post(post), tag: FeedRules.envelopeTag(id))
         await announceFeed(ids)
     }
 
     private func sendFeed(_ payload: FeedPayload, to targets: [String], tag: String) async {
+        let recipients = targets.filter { $0 != myKey && $0.isMeshKey && !isBlocked($0) }
+        let fan = feedFans(recipients)
         var ids = [String]()
-        for t in targets where t != myKey && t.isMeshKey && !isBlocked(t) {
-            if let e = try? seal(.feed(payload), to: t, messageId: tag) { ids.append(e) }
+        for t in recipients {
+            if let e = try? seal(.feed(payload), to: t, messageId: tag, fan: fan) { ids.append(e) }
         }
         await announceFeed(ids)
+    }
+
+    /// Sammel-Ablage (Outbox.sealToChat der App): wenn derselbe Inhalt direkt an mindestens FanPlan.minItems Konten geht – was
+    /// ein Zweitgerät über das Hauptgerät schickt, zählt nicht mit.
+    func feedFans(_ targets: [String]) -> Bool {
+        targets.filter { !needsRelay($0) }.count >= FanPlan.minItems
     }
 
     private func announceFeed(_ ids: [String]) async {
