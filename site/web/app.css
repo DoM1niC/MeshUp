@@ -17,7 +17,7 @@
   --border: #e9edef;
   --outline: #d1d7db;
   --text: #111b21;
-  --text-2: #667781;
+  --text-2: #54656f;
   --title: #0078d4;
   --accent: #0078d4;
   --accent-soft: #e6f2ff;
@@ -39,7 +39,7 @@
   --system: #e1f0ff;
   --system-text: #003966;
   /* Zeit und Häkchen unter den Blasen (metaIn). */
-  --meta: #667781;
+  --meta: #54656f;
   --tick: #8696a0;
   --tick-read: #0078d4;
   /* Unterlage für Schrift auf Fotos und Videos (Zeit, Häkchen, Dauer) – in beiden Designs gleich. */
@@ -788,18 +788,20 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
 }
 
 .rail-badge {
+  /* An der Ecke der Pille, von rechts gemessen: Das Symbol bleibt frei, und „99+“ wächst nach innen statt aus der Leiste. */
   position: absolute;
-  top: -2px;
-  left: 26px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+  top: -4px;
+  right: -3px;
+  /* Mit dem Innenabstand 16 px: einstellig ein Kreis. */
+  min-width: 8px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 10px;
   background: var(--badge);
   color: var(--on-badge);
   font-size: 11px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
   border: 2px solid var(--rail);
   box-sizing: content-box;
@@ -812,6 +814,7 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   padding: 0;
   top: 4px;
   left: 30px;
+  right: auto;
 }
 
 .rail-btn .avatar {
@@ -1137,6 +1140,17 @@ body.has-titlebar :is(.boot, .call-layer, .overlay, .send-dialog, .sos-overlay, 
   display: flex;
   align-items: center;
   gap: 3px;
+}
+
+/* Zu langer Text endet mit „…“: Im Flex-Kasten kürzt nur das Element mit dem Text selbst, nicht .preview. */
+.chat-row .preview > span:not(.typing) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-row .preview:not(:has(> *)) {
+  display: block;
 }
 
 .chat-row .preview .typing {
@@ -3544,7 +3558,8 @@ button.reaction.mine:hover {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 28px;
+  /* Mit offenem Chat über der Eingabe (toast in app.js) – sonst verdeckte er Emoji-Knopf und Text. */
+  bottom: var(--toast-bottom, 28px);
   /* Mitte über translate – transform bleibt frei fürs Ein- und Ausblenden (motion.js). */
   translate: -50% 0;
   background: #323739;
@@ -5567,6 +5582,20 @@ body:has(.compose-row.recording) .toast {
 /* Status-Datenschutz (sendview.js) */
 .dialog.sp-dialog {
   width: min(460px, calc(100% - 48px));
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Im niedrigen Fenster scrollt nur die Liste, „Schließen“ bleibt stehen. */
+.sp-dialog > * {
+  flex: none;
+}
+
+.sp-dialog > .settings-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .sp-dialog .set-row input {
@@ -7141,6 +7170,27 @@ body:has(.compose-row.recording) .toast {
   grid-template-columns: 64px minmax(320px, 30%) 1fr minmax(320px, 26%);
 }
 
+/*
+ * Kleines Fenster (das kleinste ist 820 px breit): Für eine vierte Spalte reicht der Platz nicht – das Gespräch schrumpfte auf
+ * gut 100 px, das Eingabefeld auf nichts. Die Leiste liegt dann über dem Gespräch; springt man aus ihr zu einer Nachricht
+ * oder in einen Thread, schließt sie sich (uncoverConversation in panels.js). Unter 720 px gilt dasselbe weiter unten.
+ */
+@media (min-width: 721px) and (max-width: 1080px) {
+  .app.with-panel {
+    grid-template-columns: 64px minmax(320px, 30%) 1fr;
+  }
+
+  .app > .conversation,
+  .app > .panel {
+    grid-area: 1 / 3;
+  }
+
+  .app > .panel {
+    position: relative;
+    z-index: 3;
+  }
+}
+
 .panel {
   display: flex;
   flex-direction: column;
@@ -7504,6 +7554,8 @@ button.member-row:hover {
 }
 
 .dialog .search {
+  /* Im niedrigen Fenster gibt die Liste nach, nicht das Suchfeld. */
+  flex: none;
   margin: 0 16px 8px;
 }
 
@@ -12954,6 +13006,7 @@ label.set-row {
   .rail-badge {
     top: -4px;
     left: calc(50% + 6px);
+    right: auto;
   }
 
   .rail-badge.dot {
