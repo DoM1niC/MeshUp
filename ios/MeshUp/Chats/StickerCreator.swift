@@ -371,12 +371,8 @@ struct StickerCreatorView: View {
         NavigationStack {
             VStack(spacing: 10) {
                 canvas.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal)
-                if editor.working {
-                    HStack(spacing: 8) { ProgressView(); Text("Motiv wird freigestellt …").font(.footnote) }
-                } else if let note = editor.note {
-                    Text(note).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
-                        .accessibilityIdentifier("sticker.note")
-                }
+                    // Über der Fläche statt darunter: Kommt oder geht der Hinweis, darf das Bild unter dem Finger nicht springen.
+                    .overlay(alignment: .bottom) { hint }
                 if editor.tool == .erase || editor.tool == .restore {
                     HStack(spacing: 12) {
                         Text("Pinsel").font(.footnote)
@@ -436,6 +432,25 @@ struct StickerCreatorView: View {
         } else if editor.note == nil {
             ProgressView()
         }
+    }
+
+    @ViewBuilder
+    private var hint: some View {
+        if editor.working {
+            bubble { HStack(spacing: 8) { ProgressView(); Text("Motiv wird freigestellt …") } }
+        } else if let note = editor.note {
+            bubble { Text(note).multilineTextAlignment(.center).accessibilityIdentifier("sticker.note") }
+        }
+    }
+
+    private func bubble(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .font(.footnote)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 24)
+            .allowsHitTesting(false)
     }
 
     private var tools: some View {

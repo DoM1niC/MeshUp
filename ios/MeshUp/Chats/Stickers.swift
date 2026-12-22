@@ -290,38 +290,40 @@ struct StickerDetailSheet: View {
     var body: some View {
         let info = message.media?.sticker
         NavigationStack {
-            VStack(spacing: 14) {
-                StickerView(source: .message(message, ready: ready), side: 220, playing: true, placeholder: placeholder, emoji: info?.emoji)
-                    .accessibilityElement()
-                    .accessibilityLabel(MessageMedia.stickerLabel(info))
-                    .accessibilityIdentifier("sticker.large")
-                if let e = info?.emoji, !e.isEmpty { Text(e).font(.title) }
-                if let pack = info?.packName { Text(pack).font(.headline) }
-                if let publisher = info?.publisher { Text(publisher).font(.subheadline).foregroundStyle(.secondary) }
-                Group {
-                    Button {
-                        Task { await toggleFavorite() }
-                    } label: {
-                        Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten", systemImage: favorite ? "star.slash" : "star")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("sticker.favorite")
-                    Menu {
-                        ForEach(stickers.packs) { p in
-                            Button(p.name) { Task { await add(to: p.id, name: p.name) } }
+            // Auf halber Höhe passt nicht immer alles hinein.
+            ScrollView {
+                VStack(spacing: 14) {
+                    StickerView(source: .message(message, ready: ready), side: 220, playing: true, placeholder: placeholder, emoji: info?.emoji)
+                        .accessibilityElement()
+                        .accessibilityLabel(MessageMedia.stickerLabel(info))
+                        .accessibilityIdentifier("sticker.large")
+                    if let e = info?.emoji, !e.isEmpty { Text(e).font(.title) }
+                    if let pack = info?.packName { Text(pack).font(.headline) }
+                    if let publisher = info?.publisher { Text(publisher).font(.subheadline).foregroundStyle(.secondary) }
+                    Group {
+                        Button {
+                            Task { await toggleFavorite() }
+                        } label: {
+                            Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten", systemImage: favorite ? "star.slash" : "star")
+                                .frame(maxWidth: .infinity)
                         }
-                        Button { Task { await addToNewPack() } } label: { Label("Neues Paket", systemImage: "plus") }
-                    } label: {
-                        Label("Zu Sticker-Paket hinzufügen", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("sticker.favorite")
+                        Menu {
+                            ForEach(stickers.packs) { p in
+                                Button(p.name) { Task { await add(to: p.id, name: p.name) } }
+                            }
+                            Button { Task { await addToNewPack() } } label: { Label("Neues Paket", systemImage: "plus") }
+                        } label: {
+                            Label("Zu Sticker-Paket hinzufügen", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
+                    .disabled(id == nil)
+                    if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 }
-                .disabled(id == nil)
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
-                Spacer()
+                .padding()
             }
-            .padding()
             .navigationTitle("Sticker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } } }
