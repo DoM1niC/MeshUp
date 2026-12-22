@@ -474,7 +474,7 @@ final class L2CAPStream: NSObject, ByteStream, StreamDelegate, @unchecked Sendab
         let ready: (CheckedContinuation<Data, Error>, Data)? = lock.withLock {
             guard let w = waiter, buffer.count >= w.count else { return nil }
             let out = Data(buffer.prefix(w.count))
-            buffer.removeFirst(w.count)
+            buffer.dropFront(w.count)
             waiter = nil
             return (w.cont, out)
         }
@@ -486,7 +486,7 @@ final class L2CAPStream: NSObject, ByteStream, StreamDelegate, @unchecked Sendab
             let result: Result<Data, Error>? = lock.withLock {
                 if buffer.count >= count {
                     let out = Data(buffer.prefix(count))
-                    buffer.removeFirst(count)
+                    buffer.dropFront(count)
                     return .success(out)
                 }
                 if closed { return .failure(StreamClosed()) }

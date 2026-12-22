@@ -155,7 +155,7 @@ extension Messenger {
         let inserted = store.insert(ChatMessage(
             id: m.id, chat: c, outgoing: true, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
             receivedAt: min(max(m.sentAt, 1), now), status: .sent, read: true, replyTo: m.replyTo,
-            expiresAt: m.expiresInMs > 0 ? max(m.sentAt, 1) + m.expiresInMs : 0, edited: false, deleted: false
+            expiresAt: Messenger.expiry(from: min(max(m.sentAt, 1), now), after: m.expiresInMs), edited: false, deleted: false
         ))
         guard inserted else { return }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }

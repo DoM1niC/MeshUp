@@ -168,7 +168,7 @@ extension Messenger {
         emit(.changed(chat: list))
         for (recipient, copies) in byRecipient {
             store.deleteOwn(chat: recipient, ids: copies)
-            try? await sendControl(.delete(ids: copies), to: recipient)
+            for chunk in copies.chunks(of: Messenger.maxDeleteIds) { try? await sendControl(.delete(ids: chunk), to: recipient) }
             emit(.changed(chat: recipient))
         }
     }

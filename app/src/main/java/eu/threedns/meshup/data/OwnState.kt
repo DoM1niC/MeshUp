@@ -362,7 +362,15 @@ class OwnState(
         val update = OwnStateRules.applyContact(key, current, e, clocks, System.currentTimeMillis(), ChatRepository.MAX_NAME) ?: return
         // Laufende Status liefert das Gerät nach, auf dem der Kontakt gespeichert wurde – hier nicht noch einmal.
         if (update.contact.saved && current?.saved != true) stories.skipShareFor(key)
-        db.contacts().upsert(update.contact)
+        // Nur die Felder der Änderung in die frisch gelesene Zeile – ein Profil, das eben ankommt, bleibt.
+        val changed = update.contact
+        val exists = db.changeContact(key) { 
+            it.copy(
+                name = it.name.ifBlank { changed.name }, saved = changed.saved, alias = changed.alias,
+                blocked = changed.blocked, verified = changed.verified,
+            )
+        }
+        if (exists == null) db.contacts().upsert(changed)
         clocks.set(update.items, e.at)
         Log.i(TAG, "Kontakt ${key.take(8)} von einem anderen Gerät: ${update.items.joinToString { it.substringAfterLast(':') }}")
     }

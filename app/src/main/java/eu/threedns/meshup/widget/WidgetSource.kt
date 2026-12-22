@@ -162,7 +162,10 @@ class WidgetSource(
 
 /** Widgets hinzugefügt oder entfernt (Receiver): kurz danach nachsehen, ob es noch welche gibt (WidgetSource.refreshPresence). */
 internal fun android.content.Context.widgetsChanged() {
-    val container = (applicationContext as eu.threedns.meshup.MeshUpApp).container
+    val app = applicationContext as eu.threedns.meshup.MeshUpApp
+    // Ohne lesbare Identität gibt es keinen Container (MeshUpApp.startContainer) – der Empfänger darf daran nicht abstürzen.
+    if (!app.ready) return
+    val container = app.container
     container.appScope.launch {
         // Android trägt ein neues bzw. entferntes Widget erst um die Meldung herum ein.
         kotlinx.coroutines.delay(1_000)

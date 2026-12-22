@@ -81,7 +81,7 @@
     const ids = new Set(incoming.map((m) => m.id));
     const loaded = list.filter((m) => !isPending(m));
     const joined = !loaded.length || loaded.some((m) => ids.has(m.id) || m.time >= from);
-    const older = joined ? loaded.filter((m) => m.time < from && !ids.has(m.id)) : [];
+    const older = joined ? loaded.filter((m) => m.time <= from && !ids.has(m.id)) : [];
     return { msgs: [...older, ...incoming, ...pending], joined };
   }
 

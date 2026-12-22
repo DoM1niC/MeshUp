@@ -337,8 +337,11 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 val card = ContactCard.parse(data) ?: return
-                // Ein NFC-Tag wurde physisch berührt: das zählt als persönlicher Austausch.
-                events.trySend(AppEvent.ContactLink(card, verified = intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED))
+                // Ein NFC-Tag wurde physisch berührt: das zählt als persönlicher Austausch. Nur mit dem Tag selbst – die Aktion
+                // allein kann jede App setzen.
+                val touched = intent.action == NfcAdapter.ACTION_NDEF_DISCOVERED &&
+                    runCatching { androidx.core.content.IntentCompat.getParcelableExtra(intent, NfcAdapter.EXTRA_TAG, android.nfc.Tag::class.java) }.getOrNull() != null
+                events.trySend(AppEvent.ContactLink(card, verified = touched))
             }
         }
     }
@@ -541,7 +544,7 @@ private fun AppRoot(
                     entry<SendLocation> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { SendLocationScreen(it.conversationId, it.thread) } }
                     entry<eu.threedns.meshup.ui.nav.ShareContacts> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareContactsScreen(it.conversationId, it.thread) } }
                     entry<eu.threedns.meshup.ui.nav.ShareEvent> { eu.threedns.meshup.ui.chatlock.ChatLockGate(it.conversationId) { eu.threedns.meshup.ui.cards.ShareEventScreen(it.conversationId, it.thread) } }
-                    entry<LocationView> { LocationViewScreen(it.messageId) }
+                    entry<LocationView> { eu.threedns.meshup.ui.chatlock.MessageLockGate(it.messageId) { LocationViewScreen(it.messageId) } }
                     entry<eu.threedns.meshup.ui.nav.Sos> { eu.threedns.meshup.ui.sos.SosScreen() }
                     entry<eu.threedns.meshup.ui.nav.SosAlert> { eu.threedns.meshup.ui.sos.SosAlertScreen(it.id) }
                     entry<eu.threedns.meshup.ui.nav.EmergencySettings> { eu.threedns.meshup.ui.sos.EmergencySettingsScreen() }

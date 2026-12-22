@@ -48,9 +48,10 @@ const FULL_CROP = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 
 /**
  * Ansicht öffnen. items: Anhänge (attachment in media.js); status: für einen Status statt den offenen Chat (nur Fotos und
- * Videos, jedes wird ein eigener Status); alsoNet: Vorauswahl „auch ins Netz“.
+ * Videos, jedes wird ein eigener Status); alsoNet: Vorauswahl „auch ins Netz“; quality/viewOnce: Wahl aus der vorigen
+ * Ansicht, wenn das Senden scheiterte (reopen).
  */
-function openSendView({ items: initial, status = false, alsoNet, editorTried = false } = {}) {
+function openSendView({ items: initial, status = false, alsoNet, editorTried = false, quality: chosenQuality, viewOnce: chosenOnce = false } = {}) {
   const chat = status ? null : S.open;
   if (!status && !chat) return;
   // Im Browser kommt der Status-Editor erst beim ersten Status nach (lazy.js „storyEditor“) – schlägt das fehl (offline), geht
@@ -63,23 +64,25 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
   }
   const storyEditor = typeof MeshStoryEditor !== 'undefined' ? MeshStoryEditor : null;
   closeFloating();
-  document.querySelector('.send-dialog')?.closeView?.();
-  document.querySelector('.send-dialog')?.remove();
+  // Was gerade ausblendet (.leaving), ist schon zu – noch einmal geschlossen gäbe es die Vorschau-Adressen von reopen frei.
+  document.querySelector('.send-dialog:not(.leaving)')?.closeView?.();
+  document.querySelector('.send-dialog:not(.leaving)')?.remove();
   const items = initial.slice(0, MAX_ATTACH);
   if (!items.length) return;
   let index = 0;
   // Wie in der App: jedes Mal die Vorauswahl aus den Einstellungen des Handys – eine Wahl gilt nur für diese Ansicht.
-  let quality = MeshImageFile.defaultQuality(S.profile);
+  let quality = chosenQuality || MeshImageFile.defaultQuality(S.profile);
   let net = alsoNet ?? !!S.storiesNet?.default;
   let crop = null; // Zuschneiden läuft: Zustand des Editors
   let trim = null; // Video zuschneiden läuft (videotrim.js)
   let trimInfo = null; // Auswahl und Länge für den Kopf des Video-Editors
   let player = null; // eigener Player der Vorschau (videotrim.js)
   let editor = null; // Status-Editor auf dem gezeigten Teil (storyeditor.js)
-  let viewOnce = false; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
+  let viewOnce = chosenOnce; // „Einmal ansehen“ gewählt (gilt nur, solange es geht – siehe viewOnceOn)
   // Längste Status-Videos: aus dem Profil (Stufe 18: 30 s, ab Stufe 19 90 s wie in der App).
   const storyMax = () => S.profile?.storyVideoMaxMs || 30000;
-  const replyTo = status ? null : S.replyTo?.id || null;
+  const reply = status ? null : S.replyTo || null;
+  const replyTo = reply?.id || null;
   // Im Thread geöffnet (Stufe 36, threadview.js): Die Teile gehen in diesen Thread – auch wenn er inzwischen zu ist.
   const thread = status ? null : threadRootNow();
 
@@ -567,7 +570,23 @@ function openSendView({ items: initial, status = false, alsoNet, editorTried = f
     } catch (err) {
       setSending(chat, null);
       toast(t(at ? 'sched_failed' : 'send_failed', { error: errorText(err) }));
+      reopen();
     }
+  }
+
+  /**
+   * Senden gescheitert (Handy weg, Hochladen abgebrochen): die Anhänge samt Bildunterschriften wieder zeigen, statt sie zu
+   * verlieren – solange der Chat noch offen ist und dort nicht schon etwas anderes verschickt wird.
+   */
+  function reopen() {
+    if (S.open !== chat || threadRootNow() !== thread || document.querySelector('.send-dialog:not(.leaving)')) return;
+    // close hat die eigenen Vorschau-Adressen freigegeben (release): aus den Bytes neue anlegen.
+    for (const part of items.flatMap((it) => [it, it.original])) {
+      if (part?.bytes && !part.token) part.url = URL.createObjectURL(new Blob([part.bytes], { type: part.mime }));
+    }
+    if (reply && !S.replyTo) S.replyTo = reply;
+    renderComposer();
+    openSendView({ items, quality, viewOnce });
   }
 
   /** Rechtsklick auf Senden: „Senden planen“ – nicht für Status und erst ab Stufe 30 des Handys (sonst kein Menü). */

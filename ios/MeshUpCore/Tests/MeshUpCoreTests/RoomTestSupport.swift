@@ -42,7 +42,7 @@ extension Messenger {
     /// Broadcast-Liste, Anruf, Chatliste, eigener Sticker, Feed-Beitrag und wem ich folge.
     func fillRoomTestData(dir: URL) async throws -> RoomTestData {
         let now = Store.now()
-        await setProfileName("Anna")
+        setProfileName("Anna")
         store.setSetting("profile.about", "Unterwegs")
         _ = store.setAvatar(myKey, RoomTestSupport.image(width: 64, height: 64))
         store.setSetting("privacy.readReceipts", "0")

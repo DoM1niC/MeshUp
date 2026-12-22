@@ -32,12 +32,17 @@ function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 }
 
-function readJson(file, fallback) {
+/** strict: Eine beschädigte Datei ist ein Fehler, statt mit fallback neu zu beginnen. */
+function readJson(file, fallback, { strict = false } = {}) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return fallback;
-    // Kaputte Datei nicht stillschweigend überschreiben: zur Seite legen und neu beginnen.
+    // Die Datei ist da, ließ sich aber nicht lesen (zu viele offene Dateien, Rechte, Plattenfehler): Das sagt nichts über ihren
+    // Inhalt – mit fallback weiterzumachen hieße, sie gleich danach leer zu überschreiben.
+    if (err.code) throw new Error(`${file} nicht lesbar: ${err.message}`);
+    // Kaputte Datei nicht stillschweigend überschreiben: zur Seite legen und neu beginnen – außer der Aufrufer verbietet es.
+    if (strict) throw new Error(`${file} ist beschädigt (${err.message}) – bitte aus einer Sicherung zurückholen; angefasst wurde sie nicht`);
     try {
       fs.renameSync(file, `${file}.kaputt-${Date.now()}`);
     } catch {
@@ -95,14 +100,29 @@ function mtimeOf(file) {
   }
 }
 
-/** Atomar schreiben; ist das Verzeichnis weg (Dienst beendet, Test aufgeräumt), gibt es nichts mehr zu retten. */
+/** Nach einem gescheiterten Schreiben (Platte voll) so lange warten; gemeldet wird es je Datei höchstens einmal je Minute. */
+const WRITE_RETRY_MS = 5000;
+const writeErrors = new Map();
+
+/**
+ * Atomar schreiben: 'ok', 'gone' (das Verzeichnis ist weg – Dienst beendet, Test aufgeräumt – und nichts mehr zu retten) oder
+ * 'failed' (Platte voll, Plattenfehler): Der Stand ist nicht gespeichert, der Aufrufer versucht es später noch einmal. Früher
+ * flog der Fehler aus einem Timer und beendete den Prozess – mit voller Platte bei jedem Neustart wieder.
+ */
 function writeQuietly(file, value) {
   try {
     writeJsonAtomic(file, value);
-    return true;
+    writeErrors.delete(file);
+    return 'ok';
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-    return false;
+    if (err.code === 'ENOENT') return 'gone';
+    const now = Date.now();
+    if (now - (writeErrors.get(file) ?? -Infinity) >= 60000) {
+      writeErrors.set(file, now);
+      console.error(`${path.basename(file)} nicht gespeichert (${err.code || err.message}) – neuer Versuch folgt`);
+    }
+    fs.rmSync(`${file}.${process.pid}.tmp`, { force: true });
+    return 'failed';
   }
 }
 
@@ -111,9 +131,9 @@ function writeQuietly(file, value) {
  * Beenden) und sofortigem (saveNow). flush schreibt nur, wenn sich seit dem letzten Schreiben etwas geändert hat.
  */
 class JsonFile {
-  constructor(file, fallback, { delayMs = 200 } = {}) {
+  constructor(file, fallback, { delayMs = 200, strict = false } = {}) {
     this.file = file;
-    this.data = readJson(file, fallback);
+    this.data = readJson(file, fallback, { strict });
     this.delayMs = delayMs;
     this.timer = null;
     this.dirty = false;
@@ -142,8 +162,12 @@ class JsonFile {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (!this.dirty) return;
-    this.dirty = false;
-    writeQuietly(this.file, this.data);
+    if (writeQuietly(this.file, this.data) !== 'failed') {
+      this.dirty = false;
+      return;
+    }
+    this.timer = setTimeout(() => this.flush(), WRITE_RETRY_MS);
+    this.timer.unref?.();
   }
 }
 
@@ -225,27 +249,32 @@ class GatewayState {
   /**
    * Instanz und seq je Bridge (data.bridges[*].link) sofort schreiben – klein, vor jeder Bestätigung an die Bridge. Was
    * die bestätigten Nachrichten am Spiegel bzw. heißen Zustand änderten, geht vorher raus (wie früher: erst gespeichert,
-   * dann bestätigt) – aber nur, wenn sich dort etwas geändert hat.
+   * dann bestätigt) – aber nur, wenn sich dort etwas geändert hat. false: nicht gespeichert (Platte voll) – nicht bestätigen.
    */
   saveLinks() {
-    this.flush();
+    if (!this.flush()) return false;
     const bridges = {};
     for (const [name, b] of Object.entries(this.data.bridges || {})) {
       if (b?.link) bridges[name] = { instance: b.link.instance || '', lastSeq: Number(b.link.lastSeq) || 0 };
     }
-    if (writeQuietly(this.linksFile, { bridges })) this.linksAhead = true;
+    const written = writeQuietly(this.linksFile, { bridges });
+    if (written === 'ok') this.linksAhead = true;
+    return written !== 'failed';
   }
 
-  /** Geänderte Teile jetzt schreiben. */
+  /** Geänderte Teile jetzt schreiben; false, wenn das nicht ging (sie stehen dann weiter an). */
   flush() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     if (this.dirty.hot) {
-      this.dirty.hot = false;
       this.hotFlushes++;
-      writeQuietly(this.hotFile, this.hotData());
+      this.dirty.hot = writeQuietly(this.hotFile, this.hotData()) === 'failed';
     }
     if (this.dirty.mirror) this.writeMirror();
+    if (!this.dirty.hot && !this.dirty.mirror) return true;
+    this.timer = setTimeout(() => this.flush(), WRITE_RETRY_MS);
+    this.timer.unref?.();
+    return false;
   }
 
   hotData() {
@@ -286,7 +315,10 @@ class GatewayState {
       throw err;
     }
     // Schrieb flush währenddessen einen neueren Stand, hat ihn das rename eben mit dem älteren überdeckt: gleich noch einmal.
-    if (this.hotFlushes !== flushes) writeQuietly(this.hotFile, this.hotData());
+    if (this.hotFlushes !== flushes && writeQuietly(this.hotFile, this.hotData()) === 'failed') {
+      this.save('hot');
+      throw new Error(`${path.basename(this.hotFile)} nicht gespeichert`);
+    }
   }
 
   /** Eine Datei dauerhaft schreiben (Tests ersetzen es: Verzögerung, Fehler). */
@@ -295,9 +327,10 @@ class GatewayState {
   }
 
   writeMirror() {
-    this.dirty.mirror = false;
     // Ganz, wie früher (mit hot und links): ein älteres Gateway liest die Datei nach dem Zurückrollen unverändert.
-    if (writeQuietly(this.file, this.data)) this.linksAhead = false;
+    const written = writeQuietly(this.file, this.data);
+    this.dirty.mirror = written === 'failed';
+    if (written === 'ok') this.linksAhead = false;
   }
 
   /** Beim Beenden: Geändertes schreiben; state.json bekommt die letzte seq mit (fürs Zurückrollen ohne Wiederholung). */

@@ -75,7 +75,10 @@ object LocationRequestShare {
         ) {
             return Start.STARTED
         }
-        confirm(context, container.notifier, request, container.repository.displayName(request.senderKey), durationMs)
+        // Gesperrter Chat bzw. kein Inhalt in Benachrichtigungen (App-Sperre): ohne Namen.
+        val hidden = container.settings.settings.value.hideNotificationContent || container.repository.getConversation(request.conversationId)?.locked == true
+        val name = if (hidden) Strings.get(R.string.app_name) else container.repository.displayName(request.senderKey)
+        confirm(context, container.notifier, request, name, durationMs)
         return Start.CONFIRM_ON_PHONE
     }
 

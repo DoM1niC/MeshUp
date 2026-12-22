@@ -17,11 +17,13 @@
  * weiter), gone (Adresse ungültig oder abgemeldet – vergessen), limited (zu viele, mit retryAfter in s),
  * not-allowed (Rechner nicht erlaubt), invalid (keine gültige Adresse), failed (sonstiger Fehler).
  *
- * Begrenzt (nur im Speicher): je Teilnehmer 12 und je Adresse 6 Weckrufe pro Minute, 600 insgesamt. Dieselbe
+ * Begrenzt (nur im Speicher): je Teilnehmer 12, je Push-Adresse 6 und je Absenderadresse 120 Weckrufe pro Minute, 600
+ * insgesamt; das Postfach (internal) hat einen eigenen Topf, damit niemand den anderen das Wecken abgräbt. Dieselbe
  * Adresse binnen 3 s noch einmal (zwei Tabs, zwei Browser) bekommt das Ergebnis des ersten. Gespeichert und
  * protokolliert wird nichts.
  */
 const { DailyQuota } = require('./directory');
+const { addressBucket } = require('./relay');
 
 const MINUTE_MS = 60000;
 const COALESCE_MS = 3000;
@@ -35,7 +37,9 @@ const WAKE_BODY = Buffer.from('wake');
 const DEFAULT_LIMITS = {
   perClient: 12, // je Teilnehmer (Schlüssel) und Minute
   perUrl: 6, // je Push-Adresse und Minute
+  perAddress: 120, // je Absenderadresse (IPv6: /64) und Minute – neue Schlüssel kosten nichts
   total: 600, // alle zusammen je Minute
+  internal: 600, // Weckrufe des eigenen Postfachs je Minute
 };
 
 /** Rechnernamen klein, ohne Punkt am Ende; leere und ungültige fallen weg. */
@@ -50,7 +54,7 @@ class WakeProxy {
    *   hosts: Rechner, an deren Push-Adressen geweckt werden darf; fcmHosts: Namen, unter denen dieser Node seine
    *   FCM-Adressen ausgibt (fcm: das FCM-Gateway); insecure: auch http:// (nur Tests).
    */
-  constructor({ hosts = [], fcmHosts = [], fcm = null, apnsHosts = [], apns = null, fetch = globalThis.fetch, now = () => Date.now(), limits = {}, timeoutMs = TIMEOUT_MS, insecure = false } = {}) {
+  constructor({ hosts = [], fcmHosts = [], fcm = null, apnsHosts = [], apns = null, fetch = globalThis.fetch, now = () => Date.now(), limits = {}, timeoutMs = TIMEOUT_MS, insecure = false, exemptAddresses = [] } = {}) {
     this.hosts = hostList(hosts);
     this.fcmHosts = fcm ? hostList(fcmHosts) : [];
     this.fcm = fcm;
@@ -64,7 +68,10 @@ class WakeProxy {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.perClient = new DailyQuota(this.limits.perClient, now, MINUTE_MS);
     this.perUrl = new DailyQuota(this.limits.perUrl, now, MINUTE_MS);
+    this.perAddress = new DailyQuota(this.limits.perAddress, now, MINUTE_MS);
+    this.exempt = new Set(exemptAddresses.map((a) => addressBucket(String(a).trim())).filter((a) => a !== 'unbekannt'));
     this.total = new DailyQuota(this.limits.total, now, MINUTE_MS);
+    this.internal = new DailyQuota(this.limits.internal, now, MINUTE_MS);
     /** Adresse → {at, promise} des letzten Weckrufs (gegen doppelte binnen COALESCE_MS). */
     this.recent = new Map();
     this.counts = { sent: 0, failed: 0, refused: 0 };
@@ -119,10 +126,11 @@ class WakeProxy {
   }
 
   /**
-   * Weckt die Push-Adresse push im Auftrag von client (Schlüssel bzw. Adresse für die Begrenzung). Wirft nie.
+   * Weckt die Push-Adresse push im Auftrag von client (Schlüssel bzw. Adresse für die Begrenzung). internal: das Postfach
+   * dieses Nodes – ohne Grenzen je Absenderadresse, mit eigenem Topf. Wirft nie.
    * @returns {Promise<{status: string, retryAfter?: number}>}
    */
-  async wake(push, { client = 'unbekannt', address = 'unbekannt' } = {}) {
+  async wake(push, { client = 'unbekannt', address = 'unbekannt', internal = false } = {}) {
     const target = this.check(push);
     if (target.status) {
       this.counts.refused += 1;
@@ -131,16 +139,16 @@ class WakeProxy {
     const now = this.now();
     const last = this.recent.get(target.url);
     if (last && now - last.at < COALESCE_MS) return last.promise;
-    for (const [quota, name] of [[this.perClient, client], [this.perUrl, target.url], [this.total, '*']]) {
+    const quotas = [[this.perClient, client], [this.perUrl, target.url], [internal ? this.internal : this.total, '*']];
+    if (!internal && !this.exempt.has(address)) quotas.push([this.perAddress, address]);
+    for (const [quota, name] of quotas) {
       if (quota.available(name) <= 0) return { status: 'limited', retryAfter: quota.retryAfter(name) };
     }
-    this.perClient.consume(client, 1);
-    this.perUrl.consume(target.url, 1);
-    this.total.consume('*', 1);
+    for (const [quota, name] of quotas) quota.consume(name, 1);
     const via = target.apnsToken
-      ? this.viaGateway(this.apns, target.apnsToken, address)
+      ? this.viaGateway(this.apns, target.apnsToken, address, internal)
       : target.fcmToken
-        ? this.viaGateway(this.fcm, target.fcmToken, address)
+        ? this.viaGateway(this.fcm, target.fcmToken, address, internal)
         : this.viaHttp(target.url);
     const promise = via.then(
       (r) => {
@@ -161,13 +169,13 @@ class WakeProxy {
   }
 
   /** Über ein Gateway im selben Prozess (FCM bzw. APNs) – beide antworten mit HTTP-Status wie ihr Listener. */
-  async viaGateway(gateway, token, address) {
+  async viaGateway(gateway, token, address, internal) {
     let timer;
     const late = new Promise((resolve) => {
       timer = setTimeout(() => resolve({ status: 202 }), this.timeoutMs);
       timer.unref?.();
     });
-    const options = gateway === this.apns ? { ttl: 60, priority: '10', client: address } : { ttl: 60, priority: 'HIGH', client: address };
+    const options = gateway === this.apns ? { ttl: 60, priority: '10', client: address, internal } : { ttl: 60, priority: 'HIGH', client: address, internal };
     const r = await Promise.race([gateway.wake(token, options), late]).finally(() => clearTimeout(timer));
     return mapStatus(r.status, r.retryAfter);
   }
@@ -194,7 +202,9 @@ class WakeProxy {
     for (const [url, r] of this.recent) if (now - r.at >= COALESCE_MS) this.recent.delete(url);
     this.perClient.sweep();
     this.perUrl.sweep();
+    this.perAddress.sweep();
     this.total.sweep();
+    this.internal.sweep();
   }
 }
 

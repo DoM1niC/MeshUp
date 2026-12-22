@@ -340,11 +340,11 @@ class FcmGateway {
 
   /**
    * Ein Weckruf, wie ihn der HTTP-Endpunkt bekommt: {status, retryAfter?}. [client] ist der Eimer der
-   * Absenderadresse (IPv6 je /64).
+   * Absenderadresse (IPv6 je /64); internal: Weckruf des Postfachs auf diesem Node (wake.js) – ohne Grenze je Adresse.
    */
-  async wake(rawToken, { ttl = MAX_TTL_S, priority = 'HIGH', client = 'unbekannt' } = {}) {
+  async wake(rawToken, { ttl = MAX_TTL_S, priority = 'HIGH', client = 'unbekannt', internal = false } = {}) {
     const now = this.now();
-    if (!this.exempt.has(client)) {
+    if (!internal && !this.exempt.has(client)) {
       if (this.perIp.available(client) <= 0) return this.limited(this.perIp.retryAfter(client));
       this.perIp.consume(client, 1);
     }

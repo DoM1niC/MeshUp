@@ -6,6 +6,7 @@ import eu.threedns.meshup.crypto.Crypto
 import eu.threedns.meshup.data.db.MessageKind
 import eu.threedns.meshup.data.db.MessageStatus
 import eu.threedns.meshup.mesh.protocol.FileOffer
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.Cbor
@@ -110,8 +111,14 @@ data class GapMessage(
     val more: Boolean = false,
 )
 
+/** [hash] steht immer in den Bytes, auch leer – seit Kotlin 2.5 fiele ein leeres Array sonst weg (KT-75702). */
 @Serializable
-data class GapDay(val chat: Int, val day: Int, val count: Int, @ByteString val hash: ByteArray = ByteArray(0))
+data class GapDay(
+    val chat: Int,
+    val day: Int,
+    val count: Int,
+    @ByteString @EncodeDefault(EncodeDefault.Mode.ALWAYS) val hash: ByteArray = ByteArray(0),
+)
 
 @Serializable
 data class GapWireEntry(val chat: Int, val id: String, val sentAt: Long, val state: Long)

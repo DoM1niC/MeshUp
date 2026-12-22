@@ -241,7 +241,8 @@ class Directory {
     try {
       const fd = fs.openSync(tmp, 'w', 0o600);
       try {
-        fs.writeSync(fd, JSON.stringify({ format: FORMAT, entries: rows }));
+        // writeFileSync schreibt alles; writeSync darf mitten in den Daten aufhören (Platte fast voll) und meldet das nur als Zahl.
+        fs.writeFileSync(fd, JSON.stringify({ format: FORMAT, entries: rows }));
         fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);

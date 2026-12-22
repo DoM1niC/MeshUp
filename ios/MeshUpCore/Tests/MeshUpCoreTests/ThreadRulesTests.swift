@@ -140,20 +140,20 @@ final class ThreadRulesTests: XCTestCase {
         var first = MessagePayload(id: "r1", sentAt: Store.now(), text: "Antwort 1", replyTo: root)
         first.thread = root
         first.replyFallback = true
-        await alice.core.onMessage(bob.key, first, arrival: arrival)
+        try await alice.core.onMessage(bob.key, first, arrival: arrival)
         // … zweite ohne Antwortziel: Rückfall auf die jüngste Nachricht des Threads – zeigt hier auf die Wurzel (kein Zitat).
         var second = MessagePayload(id: "r2", sentAt: Store.now(), text: "Antwort 2", replyTo: "r1")
         second.thread = root
         second.replyFallback = true
-        await alice.core.onMessage(bob.key, second, arrival: arrival)
+        try await alice.core.onMessage(bob.key, second, arrival: arrival)
         // Echte Antwort im Thread: Zitat bleibt; Wurzel ist eine Antwort im Thread (ältere Gegenstelle): deren Wurzel zählt.
         var third = MessagePayload(id: "r3", sentAt: Store.now(), text: "Antwort 3", replyTo: "r1")
         third.thread = "r2"
-        await alice.core.onMessage(bob.key, third, arrival: arrival)
+        try await alice.core.onMessage(bob.key, third, arrival: arrival)
         // Unbrauchbar: auf sich selbst – Haupt-Timeline.
         var fourth = MessagePayload(id: "r4", sentAt: Store.now(), text: "Antwort 4", replyTo: nil)
         fourth.thread = "r4"
-        await alice.core.onMessage(bob.key, fourth, arrival: arrival)
+        try await alice.core.onMessage(bob.key, fourth, arrival: arrival)
 
         let r = { (id: String) in alice.core.store.message(id, chat: bob.key) }
         XCTAssertEqual(r("r1")?.thread, root)

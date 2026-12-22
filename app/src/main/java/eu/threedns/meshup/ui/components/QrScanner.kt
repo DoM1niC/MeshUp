@@ -53,7 +53,10 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
         val main = Handler(Looper.getMainLooper())
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var disposed = false
         future.addListener({
+            // Schon wieder verlassen, bevor die Kamera bereit war: nicht mehr binden, sonst bliebe sie an.
+            if (disposed) return@addListener
             runCatching {
                 val p = future.get()
                 provider = p
@@ -69,6 +72,7 @@ fun QrScanner(modifier: Modifier = Modifier, onResult: (String) -> Unit) {
             }.onFailure { Log.e("QrScanner", "Kamera", it) }
         }, ContextCompat.getMainExecutor(context))
         onDispose {
+            disposed = true
             provider?.unbindAll()
             executor.shutdown()
         }

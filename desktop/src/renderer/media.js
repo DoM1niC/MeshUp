@@ -512,7 +512,7 @@ function openViewer(messageId, source = null) {
       }
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
-      c.load().then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      c.load().then((url) => { if (current === m) setImageSource(img, url); }).catch(() => { if (current === m) body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))); });
       return;
     }
     info.replaceChildren(h('b', {}, senderOf(m)), h('span', {}, fmtTime.format(m.time)));
@@ -530,7 +530,7 @@ function openViewer(messageId, source = null) {
     if (m.kind === KIND.IMAGE) {
       const img = h('img', { alt: '' });
       body.replaceChildren(img);
-      loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))));
+      loadMedia(m.id, { message: m.id }).then((url) => { if (current === m) setImageSource(img, url); }).catch(() => { if (current === m) body.replaceChildren(h('div', { class: 'v-msg' }, t('photo_unavailable'))); });
     } else if (imageFile) {
       body.replaceChildren(shown.img);
     } else {
@@ -625,6 +625,11 @@ async function startRecording() {
     stream = await MeshAudioDevices.mic({ echoCancellation: true, noiseSuppression: true, autoGainControl: false });
   } catch {
     toast(t('mic_denied'));
+    return;
+  }
+  if (S.recording || S.open !== chat) {
+    // Während der Mikrofon-Abfrage noch einmal geklickt oder den Chat gewechselt: nicht aufnehmen, Mikrofon freigeben.
+    stream.getTracks().forEach((tr) => tr.stop());
     return;
   }
   const ctx = new AudioContext();

@@ -72,6 +72,7 @@ fun FeedProfileScreen(key: String) {
         // „Folge mir“: QR-Code und Link – wer ihn öffnet, fügt mich hinzu und folgt gleich.
         val link = remember { vm.followLink() }
         val context = androidx.compose.ui.platform.LocalContext.current
+        val shareText = stringResource(R.string.feed_follow_link_text, link)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { linkDialog = false },
             title = { Text(stringResource(R.string.feed_follow_link)) },
@@ -89,7 +90,7 @@ fun FeedProfileScreen(key: String) {
                     linkDialog = false
                     runCatching {
                         val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(android.content.Intent.EXTRA_TEXT, context.getString(R.string.feed_follow_link_text, link))
+                            .putExtra(android.content.Intent.EXTRA_TEXT, shareText)
                         context.startActivity(android.content.Intent.createChooser(send, null))
                     }
                 }) { Text(stringResource(R.string.feed_follow_link_share)) }

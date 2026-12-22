@@ -52,6 +52,8 @@ actor Mailbox {
     /// Je Node: womit er in dieser Verbindung schon eingerichtet ist (Kennung, Sperren) – nicht doppelt.
     private var openedWith = [String: String]()
     private var fetching = Set<String>()
+    /// Während einer Abholung kam die nächste Meldung: danach noch einmal nachsehen.
+    private var fetchAgain = Set<String>()
     /// Nodes, auf denen gerade eingerichtet wird (zwischen mbox-open und dem ersten Abholen).
     private var opening = Set<String>()
     var retryAt = [String: Date]()
@@ -270,9 +272,23 @@ actor Mailbox {
     /// Eigenes Postfach auf [node] leeren: abholen, an die Engine geben und bestätigen – was gerade nicht angenommen wird,
     /// bleibt liegen. In Runden (der Node liefert höchstens einige Umschläge je Runde), weiter ab dem letzten.
     func fetch(_ node: String) async {
-        guard !(await engine.holding), enabled, !fetching.contains(node) else { return }
+        guard !(await engine.holding), enabled else { return }
+        guard !fetching.contains(node) else {
+            fetchAgain.insert(node)
+            return
+        }
         fetching.insert(node)
-        defer { fetching.remove(node) }
+        defer {
+            fetching.remove(node)
+            fetchAgain.remove(node)
+        }
+        repeat {
+            fetchAgain.remove(node)
+            await fetchRounds(node)
+        } while enabled && fetchAgain.contains(node)
+    }
+
+    private func fetchRounds(_ node: String) async {
         var after: (String, Int64)?
         var total = 0
         for _ in 0..<50 {
@@ -386,7 +402,8 @@ actor Mailbox {
                 case "gone", "denied":
                     // Dieses Postfach gilt nicht mehr – vergessen, bis das Gegenüber ein neues nennt.
                     log.info("Ein Postfach auf \(hint.node, privacy: .public) gilt nicht mehr")
-                    if var c = contact {
+                    // Neu lesen: Während der Ablage können Name, Profil oder andere Hinweise dazugekommen sein.
+                    if var c = store.contact(recipient) {
                         c.mailboxes.removeAll { $0.node == hint.node }
                         store.upsert(c)
                     } else {

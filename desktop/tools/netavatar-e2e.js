@@ -249,6 +249,8 @@ async function main() {
 
     await page.eval("openPanel('info')");
     await waitFor('Gruppeninfo offen', () => page.eval("document.querySelectorAll('.member-row').length === 4"));
+    // Profilbilder laden erst, wenn sie zu sehen sind (lazyImage) – die Mitglieder stehen unter dem Fensterrand.
+    await page.eval("document.querySelector('.member-row').scrollIntoView({ block: 'center' })");
     const rows = () =>
       page.eval("[...document.querySelectorAll('.member-row')].map((r) => [r.querySelector('.member-body')?.textContent || '', !!r.querySelector('.avatar img'), r.querySelector('.avatar')?.textContent || ''])");
     const withImages = await waitFor('Bilder der Teilnehmer', async () => {

@@ -202,6 +202,7 @@ class WebCalls {
     this.ringing = null;
     this.note = null;
     this.wakeLock = null;
+    this.awake = false; // gewünscht (die Sperre kann der Browser zwischendurch freigeben)
   }
 
   onEvent(m) {
@@ -256,8 +257,12 @@ class WebCalls {
     }
   }
 
-  /** Videoanruf hier: Bildschirm nicht abdunkeln (Screen Wake Lock, wo vorhanden). */
+  /**
+   * Videoanruf hier: Bildschirm nicht abdunkeln (Screen Wake Lock, wo vorhanden). Der Browser gibt die Sperre selbst frei, sobald
+   * der Tab im Hintergrund ist – beim Zurückkommen holt visible() sie neu.
+   */
   keepAwake(on) {
+    this.awake = !!on;
     if (!on) {
       this.wakeLock?.release().catch(() => {});
       this.wakeLock = null;
@@ -268,8 +273,18 @@ class WebCalls {
       .request('screen')
       .then((lock) => {
         this.wakeLock = lock;
+        lock.addEventListener('release', () => {
+          if (this.wakeLock === lock) this.wakeLock = null;
+        });
+        // Inzwischen aufgelegt.
+        if (!this.awake) this.keepAwake(false);
       })
       .catch(() => {});
+  }
+
+  /** Die Seite ist wieder sichtbar. */
+  visible() {
+    if (this.awake) this.keepAwake(true);
   }
 
   /** Es klingelt, die Seite ist nicht vorn: Benachrichtigung (geklingelt wird in der Oberfläche). */
@@ -462,6 +477,7 @@ class WebClient {
       this.updateActivity();
       if (document.visibilityState === 'visible') {
         link.kick();
+        this.calls.visible();
         this.onUserActive();
       }
     });

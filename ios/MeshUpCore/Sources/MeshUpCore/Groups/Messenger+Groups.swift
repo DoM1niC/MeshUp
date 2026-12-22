@@ -533,12 +533,12 @@ extension Messenger {
     // ---------------------------------------------------------------- Inhalte in Gruppen
 
     /// Gruppenvarianten der Inhalte aus Messenger.envelopeOpened: true = erledigt (nicht mehr als Einzelchat behandeln).
-    func groupContent(_ sender: String, _ content: Payload, me: String? = nil) async -> Bool {
+    func groupContent(_ sender: String, _ content: Payload, me: String? = nil) async throws -> Bool {
         let me = me ?? myKey
         switch content {
         case .message(let m):
             guard m.groupId != nil else { return false }
-            await onGroupMessage(sender, m, quiet: false, me: me)
+            try await onGroupMessage(sender, m, quiet: false, me: me)
             // Ankündigung, deren Verfasser den Stand verteilt (Community/Tallies.swift): merken – nie unter einem Pseudonym.
             if m.tally && me == myKey { learnTallyAuthor(sender) }
             return true
@@ -649,13 +649,17 @@ extension Messenger {
     }
 
     private func onGroupEdit(_ sender: String, id: String, text: String, editedAt: Int64, mentions: [Mention], me: String) {
+        var edited = false
+        // Erst nach allen Gruppen merken: Dieselbe Nachricht kann in mehreren stehen.
+        defer { if edited { store.noteEdited(id, at: editedAt) } }
         for m in store.groupMessages(id: id) where m.sender == sender && !m.outgoing && !m.deleted && m.kind == .text {
             guard let g = store.group(m.chat), ours(g, me) else { continue }
             // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen.
-            guard editedAt - m.sentAt <= Messenger.editWindowMs + 60_000 else { continue }
+            guard Messenger.difference(editedAt, m.sentAt) <= Messenger.editWindowMs + 60_000, editedAt > store.editedAt(id) else { continue }
             let body = String(text.prefix(Messenger.maxText))
             guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             store.editMessage(chat: m.chat, id: m.id, text: body)
+            edited = true
             store.setGroupMessageInfo(chat: m.chat, id: m.id, sender: sender, mentions: Mention.clean(mentions, text: body))
             emit(.changed(chat: m.chat))
         }
@@ -685,7 +689,7 @@ extension Messenger {
     /// Gruppennachricht: nur von Mitgliedern einer Gruppe mit gültigem Stand; fehlt der Stand noch, wartet sie.
     /// Liefert true, wenn sie gespeichert ist und benachrichtigen würde.
     @discardableResult
-    func onGroupMessage(_ sender: String, _ m: MessagePayload, quiet: Bool, notify: Bool = true, me: String? = nil) async -> Bool {
+    func onGroupMessage(_ sender: String, _ m: MessagePayload, quiet: Bool, notify: Bool = true, me: String? = nil) async throws -> Bool {
         let me = me ?? myKey
         guard let groupId = m.groupId, GroupStateCodec.isValidGroupId(groupId),
               m.id.range(of: Messenger.groupMessageIdPattern, options: .regularExpression) != nil else { return false }
@@ -717,15 +721,16 @@ extension Messenger {
         let read = (openChat == groupId && foreground && thread == nil) || heardLive || ahead.read
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
-            receivedAt: now, status: .delivered, read: read, replyTo: replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0,
+            receivedAt: now, status: .delivered, read: read, replyTo: replyTo, expiresAt: Messenger.expiry(from: now, after: m.expiresInMs),
             edited: false, deleted: false
         )
-        if !store.insert(message) {
+        let isNew = try store.insertNew(message)
+        if !isNew {
             // Gleiche ID von einem anderen Absender: nicht verwerfen (sonst könnte ein Mitglied Nachrichten anderer „wegfangen“),
             // sondern unter eigener ID ablegen.
             guard let existing = store.message(m.id, chat: groupId), existing.sender != sender, !(existing.outgoing && sender == me) else { return false }
             message.id = "\(m.id)~\(sender.prefix(8))"
-            guard store.insert(message) else { return false }
+            guard try store.insertNew(message) else { return false }
             log.warning("Nachrichten-ID \(m.id, privacy: .public) doppelt vergeben, gespeichert als \(message.id, privacy: .public)")
         }
         let mentions = m.poll == nil ? Mention.clean(m.mentions, text: text) : []
@@ -783,7 +788,7 @@ extension Messenger {
             guard case .message(let m) = try? Payload.decode(e.payload), m.id == e.messageId, m.groupId == groupId else { continue }
             if store.contact(e.senderKey)?.blocked == true { continue }
             let fresh = PendingGroupMessages.notifies(e, now: now)
-            if await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false, me: selfKey(of: g)) { notifies = true }
+            if (try? await onGroupMessage(e.senderKey, m, quiet: !fresh, notify: false, me: selfKey(of: g))) == true { notifies = true }
         }
         return notifies
     }

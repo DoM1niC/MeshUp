@@ -102,6 +102,11 @@ public actor Messenger: MeshEngineDelegate {
     /// Länger nimmt der MVP Namen und Texte nicht an (wie ChatRepository.MAX_NAME/MAX_TEXT).
     static let maxName = 64
     static let maxText = 65_536
+    /// Längste Dauer selbstlöschender Nachrichten (IncomingHandler.MAX_TIMER_MS).
+    static let maxTimerMs: Int64 = 90 * 24 * 3600 * 1000
+    /// So viele IDs je Löschung bzw. Lesebestätigung nehmen Empfänger an (ChatRepository.MAX_DELETE_IDS/MAX_READ_IDS): mehr geht in Teilen.
+    static let maxDeleteIds = 200
+    static let maxReadIds = 500
     private static let messageId = #"^[A-Za-z0-9-]{1,64}$"#
     private static let routeTtlMs: Int64 = 3 * 24 * 3600 * 1000
 
@@ -480,7 +485,7 @@ public actor Messenger: MeshEngineDelegate {
         guard !own.isEmpty else { return }
         store.deleteOwn(chat: chat, ids: own)
         emit(.changed(chat: chat))
-        try await sendControl(.delete(ids: own), to: chat)
+        for chunk in own.chunks(of: Messenger.maxDeleteIds) { try await sendControl(.delete(ids: chunk), to: chat) }
     }
 
     /// Nur auf diesem Gerät löschen.
@@ -536,7 +541,21 @@ public actor Messenger: MeshEngineDelegate {
         try await sendControl(.timer(disappearingMs: ms, at: now), to: chat)
     }
 
-    func applyTimer(chat: String, ms: Int64, at: Int64, byMe: Bool) {
+    /// Ablauf einer Nachricht ab [base]; die Dauer kommt vom Absender – ungekürzt liefe die Summe über (Absturz).
+    static func expiry(from base: Int64, after ms: Int64) -> Int64 { ms > 0 ? base + min(ms, maxTimerMs) : 0 }
+
+    /// a − b ohne Überlauf: Beide Zeitpunkte kommen vom Absender.
+    static func difference(_ a: Int64, _ b: Int64) -> Int64 {
+        let result = a.subtractingReportingOverflow(b)
+        guard result.overflow else { return result.partialValue }
+        return a > b ? .max : .min
+    }
+
+    func applyTimer(chat: String, ms: Int64, at sentAt: Int64, byMe: Bool) {
+        // Wie die App: eine unmögliche Dauer gilt nicht; ein Zeitpunkt in der Zukunft sperrte sonst jede spätere Änderung.
+        guard ms <= Messenger.maxTimerMs else { return }
+        // Die eigene Uhr (ownEvents) darf dagegen vorgehen: Sie zählt über einen solchen alten Stand hinaus.
+        let at = byMe ? sentAt : min(sentAt, Store.now())
         let current = store.chatSettings(chat)
         guard at == 0 || at >= current.timerAt, current.disappearingMs != ms else { return }
         store.updateChatSettings(chat) {
@@ -612,10 +631,16 @@ public actor Messenger: MeshEngineDelegate {
         if chat.isNetChat { return await sendNetRead(chat) }
         if isGroupChat(chat) { return await sendGroupReadReceipts(chat, ids: ids) }
         guard let c = store.contact(chat), !c.blocked else { return }
-        if let id = try? seal(.readReceipt(ids: ids, at: Store.now()), to: chat, messageId: receiptTag) {
-            await engine.announce([id])
-            await refreshWanted()
-        }
+        await sendReadReceipts(ids, to: chat)
+    }
+
+    /// Lesebestätigungen an einen Kontakt, je Nachricht höchstens so viele, wie die Gegenseite annimmt.
+    func sendReadReceipts(_ ids: [String], to chat: String) async {
+        let now = Store.now()
+        let sealed = ids.chunks(of: Messenger.maxReadIds).compactMap { try? seal(.readReceipt(ids: $0, at: now), to: chat, messageId: receiptTag) }
+        guard !sealed.isEmpty else { return }
+        await engine.announce(sealed)
+        await refreshWanted()
     }
 
     public func sendTyping(to chat: String, typing: Bool) async {
@@ -833,9 +858,9 @@ public actor Messenger: MeshEngineDelegate {
             if case .message(let m) = content, m.groupId == nil { throw EnvelopeRefused() }
             return
         }
-        if await groupContent(sender, content) { return }
+        if try await groupContent(sender, content) { return }
         switch content {
-        case .message(let m): await onMessage(sender, m, arrival: arrival)
+        case .message(let m): try await onMessage(sender, m, arrival: arrival)
         case .readReceipt(let ids, let at):
             // Wer selbst keine Lesebestätigungen sendet, sieht auch keine (Privacy/).
             guard acceptsReceipts else { return }
@@ -853,8 +878,15 @@ public actor Messenger: MeshEngineDelegate {
         case .delete(let ids):
             store.deleteMessages(chat: sender, ids: ids)
             emit(.changed(chat: sender))
-        case .edit(let id, let text, _, _):
-            store.editMessage(chat: sender, id: id, text: String(text.prefix(Messenger.maxText)))
+        case .edit(let id, let text, let editedAt, _):
+            // Beide Zeitpunkte stammen aus der Uhr des Absenders – das Zeitfenster lässt sich also prüfen. Kommen zwei Bearbeitungen
+            // vertauscht an, gilt die neuere.
+            guard let m = store.message(id, chat: sender), !m.outgoing, !m.deleted,
+                  Messenger.difference(editedAt, m.sentAt) <= Messenger.editWindowMs + 60_000, editedAt > store.editedAt(id) else { return }
+            let body = String(text.prefix(Messenger.maxText))
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            store.editMessage(chat: sender, id: id, text: body)
+            store.noteEdited(id, at: editedAt)
             emit(.changed(chat: sender))
         case .reaction(let messageId, let emoji, let groupId, let at):
             guard groupId == nil, ReactionRules.accepts(emoji) else { return }
@@ -894,7 +926,7 @@ public actor Messenger: MeshEngineDelegate {
         }
     }
 
-    func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async {
+    func onMessage(_ sender: String, _ m: MessagePayload, arrival: EnvelopeArrival) async throws {
         guard m.id.range(of: Messenger.messageId, options: .regularExpression) != nil else { return }
         // Einladung in eine MeshUp-Community: eine Anfrage im Reiter „Communitys“, keine Nachricht im Chat (Community/).
         if m.communityInvite != nil && m.groupId == nil { return onCommunityInvite(sender, m) }
@@ -918,9 +950,9 @@ public actor Messenger: MeshEngineDelegate {
         let (thread, replyTo) = incomingThread(m, chat: sender, id: m.id)
         // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
         let read = (openChat == sender && foreground && thread == nil) || heardLive || ahead.read
-        let inserted = store.insert(ChatMessage(
+        let inserted = try store.insertNew(ChatMessage(
             id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
-            read: read, replyTo: replyTo, expiresAt: m.expiresInMs > 0 ? now + m.expiresInMs : 0, edited: false, deleted: false
+            read: read, replyTo: replyTo, expiresAt: Messenger.expiry(from: now, after: m.expiresInMs), edited: false, deleted: false
         ))
         guard inserted else { return }
         let link = m.link.flatMap { $0.url.hasPrefix("https://") || $0.url.hasPrefix("http://") ? $0 : nil }

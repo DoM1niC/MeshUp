@@ -20,6 +20,7 @@
     <string name="net_call_action">Call via %1$s</string>
     <string name="net_video_call_action">Video call via %1$s</string>
     <string name="net_call_via_bridge">Audio via your bridge</string>
+    <string name="net_call_video_via_bridge">Audio and video via your bridge</string>
     <string name="net_call_ongoing">%1$s call · audio via your bridge</string>
     <string name="net_video_ongoing">%1$s video call · via your bridge</string>
     <string name="net_video_accepted_voice">Answered without video – continuing as a voice call</string>

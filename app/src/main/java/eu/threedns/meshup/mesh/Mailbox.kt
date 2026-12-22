@@ -310,18 +310,23 @@ class Mailbox(
         if (nodes.isEmpty()) return 0
         val now = System.currentTimeMillis()
         val linked = engine.peers.value.mapTo(HashSet()) { it.key }
-        val devices = peerNodes.keysWithMailboxes().filter { it !in linked }
+        val connected = nodes.keys.filterTo(HashSet()) { (pausedUntil[it] ?: 0) <= now }
+        // Nur Geräte mit einem Postfach auf einem Node, der gerade erreichbar ist: Sonst füllten die Umschläge an die übrigen die
+        // Liste (CANDIDATE_LIMIT, älteste zuerst), und an alle anderen ginge nichts mehr ins Postfach.
+        val devices = peerNodes.mailboxesFor(peerNodes.keysWithMailboxes().filter { it !in linked })
+            .filterValues { hints -> hints.any { it.node in connected } }.keys.toList()
         if (devices.isEmpty()) return 0
         // „Zuletzt online“ nach allem anderen: Die Ablagen je Minute sind begrenzt, Nachrichten gehen vor. Was per Sammel-Ablage
         // gehen kann (Verweis in [fans]), ist sofort dran.
-        val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, CANDIDATE_LIMIT) }
+        // Was gerade auf einen neuen Versuch wartet (etwa ein volles Postfach), zählt nicht in die Grenze.
+        val limit = CANDIDATE_LIMIT + retryAt.values.count { it > now }
+        val due = devices.chunked(SQL_CHUNK).flatMap { envelopes.mailboxCandidates(now, it, limit) }
             .sortedWith(compareBy<eu.threedns.meshup.data.db.MailboxCandidate>({ it.messageId == eu.threedns.meshup.data.Outbox.SEEN_TAG }, { it.storedAt }))
             .filter { (retryAt[it.id] ?: 0) <= now && MailboxRules.due(it, linked, now, beforeSleep, shared = fans?.ref(it.id) != null) }
             .take(CANDIDATE_LIMIT)
         if (due.isEmpty()) return 0
         val hints = HashMap(peerNodes.mailboxesFor(due.map { it.device }))
         if (hints.isEmpty()) return 0
-        val connected = nodes.keys.filterTo(HashSet()) { (pausedUntil[it] ?: 0) <= now }
         // Sammel-Ablagen zuerst; was dort nicht ging, kommt unten einzeln dran (sofern es so weit ist).
         val fanned = fanOut(due, hints, nodes, connected, now)
         var stored = fanned.size

@@ -1,5 +1,6 @@
 package eu.threedns.meshup.ui.chat
 
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import eu.threedns.meshup.ui.components.safeTop
 import eu.threedns.meshup.ui.components.safeBottom
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -284,12 +285,15 @@ fun ViewOnceViewer(message: MessageEntity, title: String, file: FileStatus?, onC
     }
 }
 
+/** Längste Seite, mit der ein Foto hier dekodiert wird – mehr zeichnet Android nicht (über 100 MB stürzt die App ab). */
+private const val VIEW_ONCE_MAX_SIDE = 4096
+
 /** Foto direkt aus der Datei – bewusst nicht über den Bildzwischenspeicher, damit nichts davon bleibt. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ViewOncePhoto(path: String?) {
     val image by produceState<ImageBitmap?>(null, path) {
-        value = path?.let { p -> withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(File(p))?.asImageBitmap() }.getOrNull() } }
+        value = path?.let { p -> withContext(Dispatchers.IO) { runCatching { OrientedImages.decode(File(p), VIEW_ONCE_MAX_SIDE)?.asImageBitmap() }.getOrNull() } }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bitmap = image
@@ -310,7 +314,7 @@ private fun ViewOncePhoto(path: String?) {
 private fun ViewOnceFilePhoto(fileId: String) {
     val transfers = LocalContainer.current.transfers
     val image by produceState<ImageBitmap?>(null, fileId) {
-        value = runCatching { transfers.withDecrypted(fileId) { f -> OrientedImages.decode(f)?.asImageBitmap() } }.getOrNull()
+        value = runCatching { transfers.withDecrypted(fileId) { f -> OrientedImages.decode(f, VIEW_ONCE_MAX_SIDE)?.asImageBitmap() } }.getOrNull()
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val bitmap = image
@@ -344,6 +348,10 @@ private fun ViewOnceVideo(fileId: String?, mime: String) {
         }
     }
     eu.threedns.meshup.ui.components.SingleSoundSource(player)
+    // Beim Verlassen der App anhalten – sonst liefe das Video ungesehen zu Ende und wäre verbraucht.
+    LifecycleResumeEffect(player) {
+        onPauseOrDispose { player.pause() }
+    }
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {

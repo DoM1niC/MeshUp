@@ -33,9 +33,10 @@ extension Messenger {
     /// die Geräte mit dem Pseudonym, nie im Abgleich des Kontos (Groups/Messenger+PseudonymFanout.swift).
     func syncRead(chat: String, ids: [String]) {
         guard !ids.isEmpty else { return }
-        if let p = store.group(chat)?.selfKey { return pseudonymMirror(p, chat: chat, .readReceipt(ids: ids, at: Store.now())) }
-        for chunk in stride(from: 0, to: ids.count, by: Messenger.ownMaxReadIds).map({ Array(ids[$0..<min($0 + Messenger.ownMaxReadIds, ids.count)]) }) {
-            sendOwnPayload(.readReceipt(ids: chunk, at: Store.now()), chat: chat)
+        let pseudonym = store.group(chat)?.selfKey
+        for chunk in ids.chunks(of: Messenger.ownMaxReadIds) {
+            let receipt = Payload.readReceipt(ids: chunk, at: Store.now())
+            if let pseudonym { pseudonymMirror(pseudonym, chat: chat, receipt) } else { sendOwnPayload(receipt, chat: chat) }
         }
     }
 
@@ -50,7 +51,7 @@ extension Messenger {
         guard !ids.isEmpty, hasSyncDevices else { return }
         let now = Store.now()
         for id in ids { store.addOwnPending(id, kind: OwnPending.deleted, at: now) }
-        sendOwnPayload(.device(.deleteMe(ids: Array(ids.prefix(Messenger.ownMaxIds)))), chat: chat)
+        for chunk in ids.chunks(of: Messenger.ownMaxIds) { sendOwnPayload(.device(.deleteMe(ids: chunk)), chat: chat) }
     }
 
     /// Konto-Einstellungen hier geändert (Datenschutz, Profil-Sichtbarkeit, Status): die abgeglichenen, die sich seit dem letzten

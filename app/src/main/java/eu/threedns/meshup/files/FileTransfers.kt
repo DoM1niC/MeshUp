@@ -685,7 +685,9 @@ class FileTransfers(
         val ids = List(count) { ByteArray(16).also { b -> inp.readFully(b) }.toHex() }
         scope.launch {
             val entries = ids.mapNotNull { id -> load(id)?.takeIf { it.haveCount > 0 } }
-            interested.getOrPut(peerKey) { ConcurrentHashMap.newKeySet() }.addAll(ids)
+            val known = interested.getOrPut(peerKey) { ConcurrentHashMap.newKeySet() }
+            // Auch Dateien, die hier noch fehlen (die Nachricht kann später kommen) – aber nicht beliebig viele.
+            if (known.size < MAX_INTERESTED) known.addAll(ids)
             if (entries.isNotEmpty()) engine.sendFileFrame(peerKey, FrameType.FILE_HAVE, packHave(entries))
         }
     }
@@ -704,6 +706,8 @@ class FileTransfers(
                 flags and 1 == 1 && a != null -> map[id] = BitSet(a.meta.chunkCount).apply { set(0, a.meta.chunkCount) }
                 // Leerer Eintrag: Gegenseite hat die Datei (nicht mehr) — nicht weiter dort anfragen.
                 len == 0 -> map.remove(id)
+                // Nicht (mehr) gefragt: höchstens ein paar merken – die Bitfelder sind bis zu 64 KB groß.
+                a == null && map.size >= MAX_QUERY -> Unit
                 else -> map[id] = BitSet.valueOf(bits)
             }
         }
@@ -820,14 +824,16 @@ class FileTransfers(
     }
 
     private fun query(ids: List<String>, peers: List<String>) {
-        if (ids.isEmpty()) return
-        val out = ByteArrayOutputStream()
-        DataOutputStream(out).apply {
-            writeShort(ids.size.coerceAtMost(MAX_QUERY))
-            ids.take(MAX_QUERY).forEach { write(it.hexToBytesSafe()) }
+        // Je Frame nimmt die Gegenseite höchstens MAX_QUERY – der Rest bekam bisher nie eine Quelle.
+        for (chunk in ids.chunked(MAX_QUERY)) {
+            val out = ByteArrayOutputStream()
+            DataOutputStream(out).apply {
+                writeShort(chunk.size)
+                chunk.forEach { write(it.hexToBytesSafe()) }
+            }
+            val body = out.toByteArray()
+            peers.forEach { engine.sendFileFrame(it, FrameType.FILE_QUERY, body) }
         }
-        val body = out.toByteArray()
-        peers.forEach { engine.sendFileFrame(it, FrameType.FILE_QUERY, body) }
     }
 
     private suspend fun requery() {
@@ -962,6 +968,9 @@ class FileTransfers(
         private const val MIN_CHUNK = 64 * 1024
         private const val MAX_CHUNK = 512 * 1024
         private const val MAX_QUERY = 256
+
+        /** So viele angefragte Dateien merken wir uns höchstens je Gegenüber. */
+        private const val MAX_INTERESTED = 4096
         private const val MAX_REQUEST = 16
         private const val INFLIGHT_LAN = 8
         private const val INFLIGHT_BLE = 2

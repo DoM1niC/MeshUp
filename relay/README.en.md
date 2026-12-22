@@ -34,8 +34,8 @@ node src/index.js … --ws-port 47483 --fcm-hosts mesh-node1.3xd.eu --wake-hosts
                                       # WebSocket for the browser on 127.0.0.1:47483, wake-ups for it
 node src/index.js … --stats-port 47484 # public statistics on 127.0.0.1:47484 (/stats, /stats.json)
 node src/index.js … --mailbox on      # mailbox (data/mailbox), limits: see "Mailbox"
-node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # no per-address limits (tunnel tokens, FCM) for these
-                                      # senders – a gateway with tenants, see "Tenants" below; default: none
+node src/index.js … --exempt-addresses 127.0.0.1,10.0.0.8   # no per-address limits (see "Tenants") for these
+                                      # senders – a gateway with tenants; default: none
 node src/index.js … --proxy socks5://127.0.0.1:9050  # outbound through a proxy, see "Proxy"
 ./deploy/install.sh messenger         # to /opt/meshup_relay (data: /opt/meshup_relay/data), service meshup-relay
 curl -s http://127.0.0.1:47481        # {"name":"mesh-node1","clients":…,"tunnels":…,"pending":…,"ws":…,"wake":{…},"mailbox":{…},"directory":…,"fcm":{…}}
@@ -310,8 +310,9 @@ for the same message (more entries than fit into one message) only name `blobId`
 | `--mailbox-boxes` | 10,000 | mailboxes |
 
 In addition (in `src/mailbox.js`, in memory only): 60 deposits and 60 pickups per connection per minute, 64 MB
-deposited per address (IPv6 per /64) per day, at most 16 MB picked up at the same time but not yet handed to the
-network; bulk deposits of at most 1024 entries, a blob of up to 768 KiB, an entry in it of up to 16 KiB. With the
+deposited and 200 new mailboxes per address (IPv6 per /64) per day, at most 16 MB picked up at the same time but not
+yet handed to the network (4 MB per address, one pickup per connection; it ends if the recipient accepts nothing for
+2 minutes); bulk deposits of at most 1024 entries, a blob of up to 768 KiB, an entry in it of up to 16 KiB. With the
 bulk deposit the limits do not have to rise: a photo to 255 members takes up ~0.4 MB instead of ~52 MB. If something
 is full, the node answers `full` and evicts nothing – the envelope stays with the sender and goes directly as soon
 as that is possible. Mailboxes that are not renewed expire after 30 days, including their contents.
@@ -912,13 +913,16 @@ meshup-gateway reserve ─control─┴─► TenantManager ──────�
 |---|---|---|
 | `pendingPerIp` 64 open tunnel tokens per address | `src/relay.js` | **yes, with many tenants:** every instance requests tunnels to its devices; a token stays open for up to 20 s if the device does not answer (phone asleep, control connection not yet detected as dead). After a restart of node or gateway all instances ask at once – from roughly 30 tenants with several devices this can reach 64; then `unavailable` and a new attempt after 30 s (heals itself, but causes delay) |
 | `perIp` 120 wake-ups per address per minute | `src/fcm.js` (`/fcm/<token>`) | **yes, with many FCM devices:** every instance wakes its devices (at most every 30 s per device, calls every 5 s); behind Caddy, `X-Real-IP` = the address of messenger is what counts. 429 means: the next attempt comes with the next round (every minute) |
+| `clientsPerIp` 256 control connections, `watchPerIp` 100,000 watched keys per address | `src/relay.js` | **only with hundreds of tenants:** every instance keeps one control connection |
+| `perAddress` 120 wake-ups per address per minute via the node | `src/wake.js` | no – the gateway wakes its devices itself (FCM: see above) |
 | `connectsPerMinute`, `maxTunnelsPerClient` | `src/relay.js` | no – per connection or key, every instance has its own |
 | `dirClaimsPerIpPerDay`, `dirLookupsPerIpPerDay` | `src/relay.js` | no – the gateway does not use the directory |
 | `bytesPerIpPerDay` (mailbox) | `src/mailbox.js` | no – the gateway does not deposit anything in the mailbox |
 | `perAddress` 64 (WebSocket) | `src/ws.js` | no – the gateway connects via TCP |
 
-Hence the node flag `--exempt-addresses <a,…>` (IPv6 per /64): for these senders `pendingPerIp` and FCM `perIp` do
-not apply; limits per connection, key or token, and in total remain. Default: none. On messenger the most precise
+Hence the node flag `--exempt-addresses <a,…>` (IPv6 per /64): for these senders `pendingPerIp`, `clientsPerIp`,
+`watchPerIp`, the wake-up limits per address (FCM, APNs, node) and the mailbox limits `boxesPerIpPerDay` and
+`inFlightPerIp` do not apply; limits per connection, key or token, and in total remain. Default: none. On messenger the most precise
 fit is: gateway with `--node 127.0.0.1:47480 --advertise mesh-node1.3xd.eu:47480` (node on the same machine) and on
 the node `--exempt-addresses 127.0.0.1,10.0.0.8,2002:dc3::8` (for FCM, what counts is the address messenger arrives
 at the router's Caddy with – presumably 10.0.0.8 or 2002:dc3::8; verify with a wake-up before turning it on).
@@ -991,7 +995,8 @@ relay/deploy/gateway/deploy-src.sh messenger
    waiting up to 60 s until the journal contains as many "Bridge-Link … verbunden" lines as
    `MESHUP_GATEWAY_BRIDGE_SOCKET` in `/etc/meshup-gateway.env` lists sockets. If a check fails, the script exits
    with 1 and names the way back
-   (`tar -C /opt/meshup-gateway -xzf <backup> && systemctl restart meshup-gateway`).
+   (`tar -C /opt/meshup-gateway -xzf <backup> && systemctl restart meshup-gateway`). If everything is fine, it deletes the
+   older backups from step 4, only the new one stays.
 
 Environment: `MESHUP_SSH`, `MESHUP_GATEWAY_BASE`, `MESHUP_GATEWAY_UNIT`, `MESHUP_BACKUP_DIR`, `MESHUP_WAIT` (defaults
 in the header of the script). `package.json`, the unit, and `meshup-gateway` are still updated by `install.sh`.
