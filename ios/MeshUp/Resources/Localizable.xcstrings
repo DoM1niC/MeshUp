@@ -92,6 +92,22 @@
         }
       }
     },
+    "%@ %lld %%" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$lld %%"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$lld%%"
+          }
+        }
+      }
+    },
     "%@ (anonym)" : {
       "localizations" : {
         "en" : {
@@ -1951,6 +1967,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld messages"
+          }
+        }
+      }
+    },
+    "%lld Nachrichten ließen sich nicht lesen und fehlen." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld messages couldn't be read and are missing."
           }
         }
       }
@@ -4351,6 +4377,16 @@
         }
       }
     },
+    "Aus dem Android-Backup kommt dein ganzes Konto: Kontakte, Chats und Gruppen – auch anonyme –, Communitys, verbundene Netze, Status, Feed, Geplantes, Anrufe, Sticker, Chatlisten, Hintergründe und Notfallkontakte." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your whole account comes from the Android backup: contacts, chats and groups – anonymous ones too –, communities, connected networks, statuses, feed, scheduled items, calls, stickers, chat lists, wallpapers and emergency contacts."
+          }
+        }
+      }
+    },
     "Aus dem Archiv holen" : {
       "localizations" : {
         "en" : {
@@ -4717,16 +4753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Backing up … %1$lld%%"
-          }
-        }
-      }
-    },
-    "Backup wiederhergestellt." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Backup restored."
           }
         }
       }
@@ -6381,6 +6407,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Appearance"
+          }
+        }
+      }
+    },
+    "Das Backup enthält keine Fotos, Sprachnachrichten und Dateien." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The backup contains no photos, voice messages or files."
           }
         }
       }
@@ -10505,12 +10541,12 @@
         }
       }
     },
-    "Foto gelöscht" : {
+    "Foto nicht auf diesem Gerät" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Photo deleted"
+            "value" : "Photo not on this device"
           }
         }
       }
@@ -16667,6 +16703,16 @@
         }
       }
     },
+    "Neu einrichten musst du Benachrichtigungen, Design, eigene Nodes, App-Sperre, den Geheimcode für gesperrte Chats und „Kontakte finden“. Ein laufender Live-Standort oder Notruf endet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You need to set up again: notifications, appearance, your own nodes, app lock, the secret code for locked chats and “Find contacts”. An ongoing live location or SOS ends."
+          }
+        }
+      }
+    },
     "Neu starten" : {
       "localizations" : {
         "en" : {
@@ -17135,6 +17181,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unfollow"
+          }
+        }
+      }
+    },
+    "Nicht mit kommen Einstellungen dieses Geräts wie Benachrichtigungen, Design, eigene Nodes und App-Sperre – auf ein iPhone auch nicht die Chat-Hintergründe. Auf Android fehlen dazu der Geheimcode für gesperrte Chats und „Kontakte finden“; ein laufender Live-Standort oder Notruf endet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings of this device such as notifications, appearance, your own nodes and app lock don't come along – and chat wallpapers don't when moving to an iPhone. On Android the secret code for locked chats and “Find contacts” are missing too; an ongoing live location or SOS ends."
           }
         }
       }
@@ -21551,12 +21607,12 @@
         }
       }
     },
-    "Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig, auf Android das Konto samt Schlüssel." : {
+    "Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig. Android liest daraus nur den Kontoschlüssel – für den Wechsel dorthin gibt es „Auf neues Handy umziehen“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encrypted on this device with Argon2id and ChaCha20-Poly1305. The backup only ends up where you put it – there is no MeshUp server. It can be restored fully on an iPhone, and the account with its key on Android."
+            "value" : "Encrypted on this device with Argon2id and ChaCha20-Poly1305. The backup only ends up where you put it – there is no MeshUp server. It can be restored fully on an iPhone. Android only reads the account key from it – to switch there, use “Move to a new phone”."
           }
         }
       }
@@ -21629,6 +21685,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Versions"
+          }
+        }
+      }
+    },
+    "Verwende das Konto danach nur noch hier, nicht mehr auf dem alten Handy. Geplantes, das seit dem Backup fällig war, sendet MeshUp nicht von selbst." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After this, use the account only here, no longer on the old phone. MeshUp doesn't automatically send scheduled items that have come due since the backup."
           }
         }
       }
@@ -21903,6 +21969,16 @@
         }
       }
     },
+    "Videos sind nicht dabei – du kannst sie erneut von Kontakten laden, die sie noch haben." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos aren't included – you can download them again from contacts who still have them."
+          }
+        }
+      }
+    },
     "Videos und Dateien kommen nicht mit – das neue Gerät lädt sie bei Bedarf direkt von diesem Gerät oder vom Absender." : {
       "localizations" : {
         "en" : {
@@ -21933,12 +22009,12 @@
         }
       }
     },
-    "Vom Android-Handy kommen Kontakte, Chats, Gruppen, Broadcast-Listen, Anrufliste, Sticker, Chatlisten und Feed mit – Status, anonyme Gruppen und Netz-Chats nicht." : {
+    "Vom Android-Handy kommt dein ganzes Konto: Kontakte, Chats und Gruppen – auch anonyme –, Communitys, verbundene Netze, Status, Feed, Geplantes, Anrufe, Sticker, Chatlisten, Hintergründe und Notfallkontakte." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contacts, chats, groups, broadcast lists, call log, stickers, chat lists and feed come over from the Android phone – statuses, anonymous groups and network chats don't."
+            "value" : "Your whole account comes from the Android phone: contacts, chats and groups – anonymous ones too –, communities, connected networks, statuses, feed, scheduled items, calls, stickers, chat lists, wallpapers and emergency contacts."
           }
         }
       }
@@ -22851,6 +22927,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Locating…"
+          }
+        }
+      }
+    },
+    "Wird entschlüsselt …" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decrypting …"
           }
         }
       }
@@ -24882,16 +24968,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apply"
-          }
-        }
-      }
-    },
-    "Übernommen werden Konto, Kontakte und Einzelchats mit Texten, Fotos, Sprachnachrichten, Standorten und Umfragen. Gruppen, Anrufe, Status und große Dateien bleiben auf Android." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The account, contacts and individual chats with texts, photos, voice messages, locations and polls are transferred. Groups, calls, statuses and large files stay on Android."
           }
         }
       }
