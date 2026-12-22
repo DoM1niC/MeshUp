@@ -155,4 +155,95 @@ final class StickerTests: XCTestCase {
         let bigAdded = await b.installStickerPack(from: bigCard)
         XCTAssertEqual(bigAdded, 12)
     }
+
+    /// Lottie-Sticker: als Datei „sticker.json“ mit Standbild, beim Empfänger speicherbar; in Paketen gepackt.
+    func testLottieTravelsAsFileAndInPacks() async throws {
+        let node = try JSPeer.start()
+        defer { node.stop() }
+        let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
+        let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5)).unmetered()
+        let a = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
+        let b = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
+        await a.start()
+        await b.start()
+        defer {
+            Task {
+                await a.stop()
+                await b.stop()
+            }
+        }
+        try await a.addContact(await b.contactCard())
+        try await b.addContact(await a.contactCard())
+        try await eventually("Tunnel", timeout: 15) { await a.connectionStatus().linked.contains(b.myKey) }
+        func at(_ id: String) async -> ChatMessage? { await b.messages(chat: a.myKey).first { $0.id == id } }
+
+        let ball = LottieTests.ball()
+        // Gepackt angelegt (wie eine .tgs): gespeichert wird das einfache JSON.
+        var gzip = Data([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3])
+        gzip.append(try DeflateStream().process(ball, final: true))
+        gzip.append(Data(count: 8))
+        let pack = await a.createStickerPack("Bälle")
+        let mineValue = await a.addMySticker(gzip, emoji: "🏀", pack: pack)
+        let mine = try XCTUnwrap(mineValue)
+        XCTAssertTrue(mine.lottie)
+        XCTAssertEqual(mine.id, Crypto.sha256(ball).hex)
+        let pictureValue = a.myStickerPicture(mine.id, maxPixel: 64)
+        XCTAssertEqual(pictureValue?.animated, true)
+        XCTAssertEqual(pictureValue?.image.width, 64)
+
+        let id = try await a.sendMySticker(mine.id, to: b.myKey)
+        try await eventually("Sticker bei Bob") { await at(id)?.media?.sticker != nil }
+        let gotValue = await at(id)
+        let got = try XCTUnwrap(gotValue)
+        XCTAssertEqual(got.media?.sticker?.lottie, true)
+        XCTAssertEqual(got.media?.sticker?.packName, "Bälle")
+        XCTAssertEqual(got.media?.file?.name, "sticker.json")
+        XCTAssertEqual(got.media?.file?.mime, StickerPacking.lottieMime)
+        XCTAssertNotNil(b.store.attachment(chat: a.myKey, id: id, kind: "thumb"), "Standbild als Vorschau")
+        await b.startDownload(of: got)
+        try await eventually("Sticker geladen", timeout: 30) { await b.stickerData(of: got) == ball }
+        let savedValue = await b.saveSticker(from: got, favorite: true)
+        XCTAssertEqual(savedValue?.id, mine.id)
+        XCTAssertNotNil(b.store.myStickerStill(mine.id), "Standbild aus der Nachricht")
+        let favorite = await b.stickerIsFavorite(got)
+        XCTAssertTrue(favorite)
+
+        // Großer animierter Sticker (passt nicht in den Umschlag): auch als Datei, bleibt aber ein Bild.
+        let big = StickerFramesTests.animation(.gif) + Data(Crypto.randomBytes(700_000))
+        let bigValue = await a.addMySticker(big, emoji: nil)
+        let bigId = try await a.sendMySticker(try XCTUnwrap(bigValue).id, to: b.myKey)
+        try await eventually("großer Sticker bei Bob") { await at(bigId)?.media?.sticker != nil }
+        let bigGot = await at(bigId)
+        XCTAssertEqual(bigGot?.media?.sticker?.lottie, false)
+        XCTAssertEqual(bigGot?.media?.file?.name, "sticker.gif")
+
+        // Paket mit Lottie im Umschlag; Bob hatte den Sticker noch nicht in einem Paket.
+        await b.deleteMySticker(mine.id)
+        let shareId = try await a.shareStickerPack(pack, to: b.myKey)
+        try await eventually("Paketkarte bei Bob") { await at(shareId)?.media?.stickerPack != nil }
+        let cardValue = await at(shareId)
+        let card = try XCTUnwrap(cardValue)
+        let fileValue = await b.stickerPack(of: card)
+        let d = try XCTUnwrap(fileValue?.stickers.first)
+        XCTAssertTrue(d.deflated)
+        XCTAssertNotNil(StickerStill.picture(d, maxPixel: 100))
+        let added = await b.installStickerPack(from: card)
+        XCTAssertEqual(added, 1)
+        XCTAssertEqual(b.store.myStickerData(mine.id), ball)
+        let bPacks = await b.myStickerPacks()
+        XCTAssertEqual(bPacks.first?.stickers, [mine.id])
+        XCTAssertEqual(Messenger.previewSticker(d)?.mime, "image/png")
+    }
+
+    func testRejectsWhatIsNoSticker() async throws {
+        let m = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32),
+                              configuration: MessengerConfiguration(databasePath: nil, nodes: []).unmetered())
+        for data in [Data(), Data("{}".utf8), Data("<svg/>".utf8), Data(count: 3_000_000), Self.png() + Data(count: Messenger.maxStickerImage)] {
+            let s = await m.addMySticker(data, emoji: nil)
+            XCTAssertNil(s)
+        }
+        XCTAssertNil(m.myStickerPicture("fehlt", maxPixel: 100))
+        XCTAssertNil(m.myStickerStill("fehlt"))
+    }
 }

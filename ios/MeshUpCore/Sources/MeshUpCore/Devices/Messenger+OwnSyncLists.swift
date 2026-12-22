@@ -1,18 +1,17 @@
-import CryptoKit
 import Foundation
 
 /// Abgleich mit Uhren je Eintrag: eigene Listen der Chatliste (ChatListSync), Broadcast-Listen (BroadcastSync), Gruppen-Admin
-/// (GroupSync) und Sticker-Sammlung. Was hier geändert wird, vergleicht dieses Gerät mit dem zuletzt abgeglichenen Stand
+/// (GroupSync); die Sticker-Sammlung: Messenger+StickerSync.swift. Was hier geändert wird, vergleicht dieses Gerät mit dem zuletzt abgeglichenen Stand
 /// (settings „devices.snap.…“) – geänderte Einträge bekommen eine neue Uhr und gehen an die anderen eigenen Geräte.
 extension Messenger {
     // ---------------------------------------------------------------- Stände merken
 
-    private func snapshot(_ key: String) -> [String: String]? {
+    func snapshot(_ key: String) -> [String: String]? {
         guard let raw = store.setting("devices.snap.\(key)"), let map = try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8)) else { return nil }
         return map
     }
 
-    private func setSnapshot(_ key: String, _ items: [String: String]?) {
+    func setSnapshot(_ key: String, _ items: [String: String]?) {
         guard let items, let data = try? JSONEncoder().encode(items) else { return store.setSetting("devices.snap.\(key)", nil) }
         store.setSetting("devices.snap.\(key)", String(decoding: data, as: UTF8.self))
     }
@@ -268,122 +267,6 @@ extension Messenger {
             await broadcastGroup(id)
         }
         emit(.changed(chat: id))
-    }
-
-    // ---------------------------------------------------------------- Sticker
-
-    static let stickerPackItem = "stickerpack:"
-    static let stickerFavItem = "stickerfav:"
-
-    func stickerItems() -> [String: String] {
-        var items = [String: String]()
-        for p in store.myStickerPacks() {
-            items["\(Messenger.stickerPackItem)\(p.id)"] = "1"
-            items["\(Messenger.stickerPackItem)\(p.id):name"] = p.name
-            items["\(Messenger.stickerPackItem)\(p.id):items"] = p.stickers.joined(separator: ",")
-        }
-        for s in store.myStickers() where s.favorite { items["\(Messenger.stickerFavItem)\(s.id)"] = "1" }
-        return items
-    }
-
-    /// Sticker-Sammlung hier geändert (Chats/Messenger+Stickers.swift): geänderte Pakete und Favoriten samt fehlenden Medien.
-    func syncStickers() {
-        let items = stickerItems()
-        let old = snapshot("stickers") ?? [:]
-        setSnapshot("stickers", items)
-        guard hasOtherOwnDevices else { return }
-        let changed = Set(old.keys).union(items.keys).filter { old[$0] != items[$0] }
-        guard !changed.isEmpty else { return }
-        let at = ownEvents.stamp(Array(changed))
-        var packs = [OwnStickerPack]()
-        var favorites = [OwnStickerFavorite]()
-        var media = Set<String>()
-        let current = Dictionary(store.myStickerPacks().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for item in changed.sorted() {
-            if item.hasPrefix(Messenger.stickerFavItem) {
-                let id = String(item.dropFirst(Messenger.stickerFavItem.count))
-                favorites.append(OwnStickerFavorite(id: id, at: at, favorite: items[item] != nil))
-                if items[item] != nil { media.insert(id) }
-            } else if item.hasPrefix(Messenger.stickerPackItem), !item.contains(":name"), !item.contains(":items") {
-                let id = String(item.dropFirst(Messenger.stickerPackItem.count))
-                if let p = current[id] {
-                    packs.append(OwnStickerPack(id: id, at: at, name: p.name, publisher: p.publisher, nameAt: at, items: p.stickers, itemsAt: at, createdAt: at))
-                    media.formUnion(p.stickers)
-                } else {
-                    packs.append(OwnStickerPack(id: id, at: at, deleted: true))
-                }
-            }
-        }
-        for item in changed where item.hasSuffix(":name") || item.hasSuffix(":items") {
-            let id = String(item.dropFirst(Messenger.stickerPackItem.count).split(separator: ":").first ?? "")
-            guard let p = current[id], !packs.contains(where: { $0.id == id }) else { continue }
-            packs.append(OwnStickerPack(id: id, at: store.ownClock(Messenger.stickerPackItem + id) ?? at, name: p.name, publisher: p.publisher, nameAt: at,
-                                        items: p.stickers, itemsAt: at))
-            if item.hasSuffix(":items") { media.formUnion(p.stickers) }
-        }
-        sendOwnPayload(.device(.ownStickers(OwnStickers(packs: packs, favorites: favorites, stickers: stickerData(Array(media))))))
-    }
-
-    /// Medien von Stickern, höchstens etwa 400 KiB je Abgleich (der Rest kommt auf Nachfrage mit „want“).
-    private func stickerData(_ ids: [String]) -> [StickerData] {
-        var out = [StickerData]()
-        var size = 0
-        for id in ids.sorted() {
-            guard let s = store.mySticker(id), let data = store.myStickerData(id), size + data.count <= 400 * 1024 else { continue }
-            out.append(StickerData(id: id, mime: s.mime, data: data, emoji: s.emoji))
-            size += data.count
-        }
-        return out
-    }
-
-    func applyOwnStickers(from device: String, _ s: OwnStickers) async {
-        let now = Store.now()
-        // Medien zuerst: die ID ist die Prüfsumme (gepackte Lottie-Sticker kennt iOS nicht).
-        for d in s.stickers.prefix(200) where !d.deflated && store.mySticker(d.id) == nil && ["image/webp", "image/png"].contains(d.mime) {
-            guard Data(SHA256.hash(data: d.data)).hex == d.id else { continue }
-            store.insertMySticker(id: d.id, mime: d.mime, data: d.data, emoji: d.emoji, favorite: false, at: now)
-        }
-        var want = Set<String>()
-        for p in s.packs.prefix(200) where p.id.count <= 80 && !p.id.isEmpty {
-            let base = Messenger.stickerPackItem + p.id
-            if LogicalClock.wins(p.at, store.ownClock(base)) {
-                store.setOwnClocks([base], at: p.at)
-                if p.deleted {
-                    store.deleteMyStickerPack(p.id)
-                    continue
-                }
-                if !store.myStickerPacks().contains(where: { $0.id == p.id }) {
-                    store.insertMyStickerPack(id: p.id, name: String((p.name ?? "Sticker").prefix(64)), publisher: p.publisher, at: p.createdAt > 0 ? p.createdAt : now)
-                }
-            }
-            guard store.myStickerPacks().contains(where: { $0.id == p.id }) else { continue }
-            if let name = p.name, LogicalClock.wins(p.nameAt, store.ownClock(base + ":name")) {
-                store.setOwnClocks([base + ":name"], at: p.nameAt)
-                store.renameMyStickerPack(p.id, String(name.prefix(64)))
-            }
-            if let items = p.items, LogicalClock.wins(p.itemsAt, store.ownClock(base + ":items")) {
-                store.setOwnClocks([base + ":items"], at: p.itemsAt)
-                let have = items.filter { store.mySticker($0) != nil }
-                want.formUnion(items.filter { store.mySticker($0) == nil })
-                let current = store.myStickerPacks().first { $0.id == p.id }?.stickers ?? []
-                for old in current where !have.contains(old) { store.removeFromMyStickerPack(p.id, sticker: old) }
-                for id in have where !current.contains(id) { _ = store.addToMyStickerPack(p.id, sticker: id, max: 120) }
-                store.orderMyStickerPack(p.id, have)
-            }
-        }
-        for f in s.favorites.prefix(1000) where LogicalClock.wins(f.at, store.ownClock(Messenger.stickerFavItem + f.id)) {
-            store.setOwnClocks([Messenger.stickerFavItem + f.id], at: f.at)
-            if store.mySticker(f.id) != nil { store.setMyStickerFavorite(f.id, f.favorite) } else if f.favorite { want.insert(f.id) }
-        }
-        setSnapshot("stickers", stickerItems())
-        // Was dem anderen Gerät fehlt: von hier, nur an das Gerät, das fragt.
-        let asked = stickerData(s.want.filter { store.mySticker($0) != nil })
-        let reply = OwnStickers(stickers: asked, want: Array(want.prefix(200)).sorted())
-        if !asked.isEmpty || !reply.want.isEmpty, let inner = try? Payload.device(.ownStickers(reply)).encode(),
-           let bytes = try? Payload.device(.own(OwnPayload(chat: nil, inner: inner))).encode(), let id = try? sealToOwnDevice(bytes, device: device) {
-            Task { await self.engine.announce([id]); await self.refreshWanted() }
-        }
-        emit(.changed(chat: nil))
     }
 
     // ---------------------------------------------------------------- Senden

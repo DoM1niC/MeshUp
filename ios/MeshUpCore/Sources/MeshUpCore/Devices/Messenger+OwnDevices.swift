@@ -19,6 +19,8 @@ final class DeviceRuntime: @unchecked Sendable {
     var gapCheck: Task<Void, Never>?
     /// Pseudonyme auf allen eigenen Geräten (Groups/Messenger+PseudonymDevices.swift).
     let pseudonyms = PseudonymDeviceRuntime()
+    /// Sticker-Abgleich (Messenger+StickerSync.swift).
+    var stickers = StickerSyncState()
 }
 
 extension Messenger {

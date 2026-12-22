@@ -489,9 +489,13 @@ extension Messenger {
         for r in source.rows("SELECT * FROM stickers") {
             guard let id = r.text("id"), id.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil,
                   let name = names.first(where: { $0 == id || $0.hasPrefix(id + ".") }),
-                  let data = try? Data(contentsOf: dir.appendingPathComponent(name)), data.count <= 1 << 20 else { continue }
-            store.insertMySticker(id: id, mime: r.text("mime") ?? "image/webp", data: data, emoji: r.text("emoji"), favorite: r.int("favoriteAt") > 0,
-                                  at: r.int("addedAt") > 0 ? r.int("addedAt") : Store.now())
+                  let data = try? Data(contentsOf: dir.appendingPathComponent(name)), data.count <= LottieLimits.maxBytes else { continue }
+            let mime = r.text("mime") ?? "image/webp"
+            // Standbild eines Lottie-Stickers liegt daneben.
+            let still = mime == StickerPacking.lottieMime ? try? Data(contentsOf: dir.appendingPathComponent("\(id)_still.webp")) : nil
+            store.insertMySticker(id: id, mime: mime, data: data, emoji: r.text("emoji"), favorite: r.int("favoriteAt") > 0,
+                                  at: r.int("addedAt") > 0 ? r.int("addedAt") : Store.now(),
+                                  still: still.flatMap { $0.count <= Messenger.maxThumbnail && MediaSniffer.imageMime($0) != nil ? $0 : nil })
             if r.int("usedAt") > 0 { store.setMyStickerUsed(id, at: r.int("usedAt")) }
             count += 1
         }

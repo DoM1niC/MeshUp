@@ -456,11 +456,11 @@ extension Messenger {
         var out = [Data]()
         var settings = [OwnSetting]()
         var groups = [String](), broadcasts = [String](), lists = [String]()
-        var stickers = false
+        var stickers = [String]()
         for item in items {
             guard let at = clocks[item] else { continue }
-            if item.hasPrefix(Messenger.stickerPackItem) || item.hasPrefix(Messenger.stickerFavItem) {
-                stickers = true
+            if StickerSyncRules.isItem(item) {
+                stickers.append(item)
             } else if let list = ChatListSync.parseClock(item) {
                 if !lists.contains(list.id) { lists.append(list.id) }
             } else if item == OwnStateRules.profile {
@@ -494,7 +494,7 @@ extension Messenger {
         for id in groups { if let g = gapGroupEvent(id) { out += gapOwn(id, .device(.ownGroup(g))) } }
         for id in broadcasts { if let b = gapBroadcastEvent(id) { out += gapOwn(nil, .device(.ownBroadcast(b))) } }
         for id in lists { if let l = gapListEvent(id) { out += gapOwn(nil, .device(.ownChatList(l))) } }
-        if stickers { out += gapOwn(nil, .device(.ownStickers(gapStickersEvent()))) }
+        for s in stickerGapEvents(stickers) { out += gapOwn(nil, .device(.ownStickers(s))) }
         return out
     }
 
@@ -584,27 +584,6 @@ extension Messenger {
         return OwnChatList(id: id, name: state.name, emoji: state.emoji, color: state.color, position: state.position,
                            chats: Array(state.chats.sorted().prefix(ChatListSync.maxChats)), deleted: state.deleted,
                            clocks: ChatListSync.ordered(state, clocks).map { OwnClockInfo(item: $0.0, at: $0.1) })
-    }
-
-    /// Sticker-Sammlung mit den Uhren je Eintrag; die Medien holt das andere Gerät mit „want“.
-    private func gapStickersEvent() -> OwnStickers {
-        let clocks = store.ownClocks(prefix: Messenger.stickerPackItem)
-        var packs = [OwnStickerPack]()
-        for p in store.myStickerPacks() {
-            let base = Messenger.stickerPackItem + p.id
-            packs.append(OwnStickerPack(id: p.id, at: clocks[base] ?? 0, name: p.name, publisher: p.publisher, nameAt: clocks[base + ":name"] ?? 0,
-                                        items: p.stickers, itemsAt: clocks[base + ":items"] ?? 0))
-        }
-        let live = Set(store.myStickerPacks().map(\.id))
-        for (item, at) in clocks.sorted(by: { $0.key < $1.key }) {
-            let id = String(item.dropFirst(Messenger.stickerPackItem.count))
-            if !id.isEmpty, !id.contains(":"), !live.contains(id) { packs.append(OwnStickerPack(id: id, at: at, deleted: true)) }
-        }
-        let favorites = store.ownClocks(prefix: Messenger.stickerFavItem).map { item, at -> OwnStickerFavorite in
-            let id = String(item.dropFirst(Messenger.stickerFavItem.count))
-            return OwnStickerFavorite(id: id, at: at, favorite: store.mySticker(id)?.favorite == true)
-        }
-        return OwnStickers(packs: packs, favorites: favorites.sorted { $0.id < $1.id })
     }
 
     func gapDeleteForMe(_ ids: [String]) -> Data {

@@ -536,7 +536,9 @@ extension Messenger {
         for s in store.myStickers() {
             guard let data = store.myStickerData(s.id) else { continue }
             try sink.save("stickers/\(s.id)\(RoomExport.stickerExtension(s.mime))", data)
-            let (width, height) = RoomExport.imageSize(data)
+            // Lottie: die App braucht das Standbild daneben (StickerStore.still).
+            if s.lottie, let still = store.myStickerStill(s.id) ?? StickerStill.render(data) { try sink.save("stickers/\(s.id)_still.webp", still) }
+            let (width, height) = s.lottie ? (512, 512) : RoomExport.imageSize(data)
             try sink.writer.insert("stickers", ["id": .text(s.id), "mime": .text(s.mime), "width": .int(width), "height": .int(height),
                                                 "size": .int(Int64(data.count)), "animated": .bool(RoomExport.animated(data, mime: s.mime)),
                                                 "emoji": .text(s.emoji), "favoriteAt": .int(s.favorite ? max(s.addedAt, 1) : 0), "usedAt": .int(s.usedAt),

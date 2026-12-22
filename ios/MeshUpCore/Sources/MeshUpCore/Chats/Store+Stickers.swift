@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ein eigener Sticker (StickerEntity der App): Medium (WebP/PNG/GIF/JPEG), Emoji, Favorit, zuletzt benutzt.
+/// Ein eigener Sticker (StickerEntity der App): Medium (WebP/PNG/GIF/JPEG bzw. Lottie), Emoji, Favorit, zuletzt benutzt.
 public struct MySticker: Sendable, Equatable, Identifiable {
     /// SHA-256 des Mediums (hex) – wie Stickers.idOf.
     public var id: String
@@ -10,6 +10,8 @@ public struct MySticker: Sendable, Equatable, Identifiable {
     /// 0 = nicht in „Zuletzt benutzt“.
     public var usedAt: Int64
     public var addedAt: Int64
+
+    public var lottie: Bool { mime == StickerPacking.lottieMime }
 }
 
 /// Ein eigenes Sticker-Paket (StickerPackEntity): selbst angelegt oder aus einer geteilten Paketkarte hinzugefügt.
@@ -20,9 +22,10 @@ public struct MyStickerPack: Sendable, Equatable, Identifiable {
     /// Sticker-IDs in Paket-Reihenfolge.
     public var stickers: [String]
     public var position: Int
+    public var createdAt: Int64 = 0
 }
 
-/// Eigene Sticker und Pakete (Migration „stickers-1“, angehängt an chatMigrations in Store+Chats.swift).
+/// Eigene Sticker und Pakete (Migrationen „stickers-…“, angehängt an chatMigrations in Store+Chats.swift).
 extension Store {
     static let stickerMigrations: [(name: String, statements: [String])] = [
         (name: "stickers-1", statements: [
@@ -40,6 +43,8 @@ extension Store {
               pack TEXT NOT NULL, sticker TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(pack, sticker))
             """,
         ]),
+        // Standbild eines Lottie-Stickers (mitgeliefert bzw. hier gezeichnet).
+        (name: "stickers-2", statements: ["ALTER TABLE my_stickers ADD COLUMN st_still BLOB"]),
     ]
 
     private static func sticker(_ r: SQLiteDatabase.Row) -> MySticker {
@@ -59,10 +64,20 @@ extension Store {
         (try? db.query("SELECT data FROM my_stickers WHERE id = ?", [.text(id)]))?.first?.blob("data")
     }
 
-    /// Neu anlegen bzw. vorhandenen behalten; ein mitgegebenes Emoji ersetzt ein fehlendes.
-    func insertMySticker(id: String, mime: String, data: Data, emoji: String?, favorite: Bool, at: Int64) {
+    /// Standbild eines Lottie-Stickers; nil = noch keins.
+    func myStickerStill(_ id: String) -> Data? {
+        (try? db.query("SELECT st_still FROM my_stickers WHERE id = ?", [.text(id)]))?.first?.blob("st_still")
+    }
+
+    func setMyStickerStill(_ id: String, _ still: Data) {
+        try? db.execute("UPDATE my_stickers SET st_still = ? WHERE id = ?", [.blob(still), .text(id)])
+    }
+
+    /// Neu anlegen bzw. vorhandenen behalten; ein mitgegebenes Emoji bzw. Standbild ersetzt ein fehlendes.
+    func insertMySticker(id: String, mime: String, data: Data, emoji: String?, favorite: Bool, at: Int64, still: Data? = nil) {
         try? db.execute("INSERT OR IGNORE INTO my_stickers(id, mime, data, emoji, favorite, added_at) VALUES(?, ?, ?, ?, ?, ?)",
                         [.text(id), .text(mime), .blob(data), emoji.map { .text($0) } ?? .null, .bool(favorite), .int(at)])
+        if let still { try? db.execute("UPDATE my_stickers SET st_still = ? WHERE id = ? AND st_still IS NULL", [.blob(still), .text(id)]) }
         if let emoji { try? db.execute("UPDATE my_stickers SET emoji = ? WHERE id = ? AND (emoji IS NULL OR emoji = '')", [.text(emoji), .text(id)]) }
         if favorite { try? db.execute("UPDATE my_stickers SET favorite = 1 WHERE id = ?", [.text(id)]) }
     }
@@ -86,14 +101,30 @@ extension Store {
         }
     }
 
-    public func myStickerPacks() -> [MyStickerPack] {
-        let packs = (try? db.query("SELECT id, name, publisher, position FROM my_sticker_packs ORDER BY position, created_at")) ?? []
-        return packs.map { r in
-            let id = r.text("id") ?? ""
-            let items = ((try? db.query("SELECT sticker FROM my_sticker_pack_items WHERE pack = ? ORDER BY position, sticker", [.text(id)])) ?? [])
-                .compactMap { $0.text("sticker") }
-            return MyStickerPack(id: id, name: r.text("name") ?? "", publisher: r.text("publisher"), stickers: items, position: Int(r.int("position")))
-        }
+    /// Räumt weg, was nichts mehr hält: kein Favorit, in keinem Paket, nicht unter den zuletzt benutzten. Eben erst Aufgenommenes
+    /// bleibt – sein Paket kann noch unterwegs sein (StickerStore.sweep).
+    func sweepMyStickers(now: Int64) {
+        try? db.execute("""
+            DELETE FROM my_stickers WHERE favorite = 0 AND added_at < ? AND id NOT IN (SELECT sticker FROM my_sticker_pack_items)
+              AND id NOT IN (SELECT id FROM my_stickers WHERE used_at > 0 ORDER BY used_at DESC LIMIT 30)
+            """, [.int(now - 10 * 60_000)])
+    }
+
+    private func pack(_ r: SQLiteDatabase.Row) -> MyStickerPack {
+        let id = r.text("id") ?? ""
+        let items = ((try? db.query("SELECT sticker FROM my_sticker_pack_items WHERE pack = ? ORDER BY position, sticker", [.text(id)])) ?? [])
+            .compactMap { $0.text("sticker") }
+        return MyStickerPack(id: id, name: r.text("name") ?? "", publisher: r.text("publisher"), stickers: items, position: Int(r.int("position")),
+                             createdAt: r.int("created_at"))
+    }
+
+    /// Auch mit Stickern, deren Medium hier (noch) fehlt – etwa eben erst abgeglichen.
+    func myStickerPacks() -> [MyStickerPack] {
+        ((try? db.query("SELECT id, name, publisher, position, created_at FROM my_sticker_packs ORDER BY position, created_at")) ?? []).map(pack)
+    }
+
+    func myStickerPack(_ id: String) -> MyStickerPack? {
+        (try? db.query("SELECT id, name, publisher, position, created_at FROM my_sticker_packs WHERE id = ?", [.text(id)]))?.first.map(pack)
     }
 
     func insertMyStickerPack(id: String, name: String, publisher: String?, at: Int64) {
@@ -104,6 +135,27 @@ extension Store {
 
     func renameMyStickerPack(_ id: String, _ name: String) {
         try? db.execute("UPDATE my_sticker_packs SET name = ? WHERE id = ?", [.text(name), .text(id)])
+    }
+
+    func renameMyStickerPack(_ id: String, _ name: String, publisher: String?) {
+        try? db.execute("UPDATE my_sticker_packs SET name = ?, publisher = ? WHERE id = ?", [.text(name), publisher.map { .text($0) } ?? .null, .text(id)])
+    }
+
+    /// Reihenfolge der Pakete neu setzen.
+    func orderMyStickerPacks(_ ids: [String]) {
+        _ = try? db.transaction {
+            for (i, id) in ids.enumerated() { try db.execute("UPDATE my_sticker_packs SET position = ? WHERE id = ?", [.int(Int64(i)), .text(id)]) }
+        }
+    }
+
+    /// Inhalt eines Pakets ersetzen.
+    func setMyStickerPackItems(_ pack: String, _ stickers: [String]) {
+        _ = try? db.transaction {
+            try db.execute("DELETE FROM my_sticker_pack_items WHERE pack = ?", [.text(pack)])
+            for (i, s) in stickers.enumerated() {
+                try db.execute("INSERT OR IGNORE INTO my_sticker_pack_items(pack, sticker, position) VALUES(?, ?, ?)", [.text(pack), .text(s), .int(Int64(i))])
+            }
+        }
     }
 
     func deleteMyStickerPack(_ id: String) {

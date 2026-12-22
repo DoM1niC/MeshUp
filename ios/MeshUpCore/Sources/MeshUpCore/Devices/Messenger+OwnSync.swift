@@ -14,6 +14,7 @@ extension Messenger {
         ensureOwnList()
         if store.setting("devices.snap.settings") == nil { refreshSettingsSnapshot() }
         startGapChecks()
+        startStickerSync()
         await engine.setDeviceFrames { [weak self] key, kind, type, body in
             await self?.deviceFrame(from: key, kind: kind, type: type, body: body)
         }
