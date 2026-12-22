@@ -67,6 +67,7 @@ final class MoveModel {
             Task { @MainActor in MoveModel.shared.outChanged() }
         }
         o.onReset = { await MoveModel.shared.resetAfterMove() }
+        o.appContent = { await AndroidHandover.content() }
         outgoing = o
         out = nil
         if receiver != nil {

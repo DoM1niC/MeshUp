@@ -17,6 +17,8 @@ struct RoomExportOptions: Sendable {
     var filesDir = RoomExport.filesDir
     /// Eigene Uhr: Abgelaufenes (selbstlöschende Nachrichten, Anheften) kommt nicht mit.
     var now = Store.now()
+    /// Beim Umzug: was nur die Oberfläche kennt.
+    var app = MoveAppContent()
 
     var pairing: Bool { if case .pair = purpose { return true } else { return false } }
 }
@@ -36,6 +38,10 @@ struct RoomExportResult: Sendable {
     var account: RoomAccount
     /// Noch zu versiegelnde P2P-Dateien ([RoomExport.export] erledigt sie außerhalb des Kerns).
     var seals: [RoomSeal]
+    /// Umzug: Schlüssel der eigenen Pseudonyme – nur für keys/pseudonyms.json im verschlüsselten Archiv.
+    var pseudonyms: [(key: String, privateKey: Data)] = []
+    /// Umzug: weitere Einträge für den DataStore (Hintergrund aller Chats).
+    var preferences: [(String, DataStorePreferences.Value)] = []
 }
 
 /// Eine fertige P2P-Datei, die als files/<ID>.bin mitgeht – versiegelt nach dem Export.
@@ -56,10 +62,12 @@ struct RoomSeal: Sendable {
 /// devices.GapItems.entity – mit Reaktionen, Umfragen, Häkchen, Erwähnungen, Antworten, Threads, Alben, Dateiangeboten),
 /// Anheften, Anrufliste, eigene Sticker und Pakete, Chatlisten, Feed und die logischen Uhren des Abgleichs.
 ///
-/// Was bleibt (beide Zwecke): anonyme Gruppen samt Pseudonymen, Netz-Chats und Communitys selbst (Gruppen behalten ihren Bezug),
-/// Hinweiszeilen im Verlauf (Timer, Gruppenereignisse – die App schreibt sie als Text, iOS kodiert), Status, SOS, Umschläge,
-/// „Einmal ansehen“-Inhalte, eigene Live-Standorte, Hintergründe. Beim Koppeln dazu wie in der App: Entwürfe, Sterne,
-/// Geplantes; ältere Beiträge anderer im Feed (die neuesten 100 bleiben).
+/// Beim Umzug dazu alles, was nur das Hauptgerät hat (RoomExport+Networks.swift, RoomExport+Extras.swift): anonyme Gruppen samt
+/// Pseudonymen, verbundene Netze, MeshUp-Communitys, Status, Geplantes mit Medien, Hinweise im Verlauf, noch nicht geöffnete
+/// Einmal-Medien, Hintergründe, Notrufe, Umschläge.
+///
+/// Beim Koppeln bleibt das auf dem Hauptgerät (Gruppen behalten den Bezug zu ihrer Community), dazu wie in der App: Entwürfe,
+/// Sterne; ältere Beiträge anderer im Feed (die neuesten 100 bleiben). In beiden Fällen enden eigene Live-Standorte.
 enum RoomExport {
     /// App-Ordner der App auf einem Android-Handy (Context.filesDir, Benutzer 0).
     static let filesDir = "/data/user/0/eu.threedns.meshup/files"
@@ -219,6 +227,9 @@ final class RoomSink {
     private(set) var bytes: Int64 = 0
     private(set) var seals = [RoomSeal]()
     var skippedMessages = 0
+    /// Schalter der Chats, einmal gelesen.
+    var flags = [String: Store.ChatFlags]()
+    var locked = Set<String>()
 
     init(writer: RoomWriter, root: URL, options: RoomExportOptions) {
         self.writer = writer
@@ -323,24 +334,44 @@ extension Messenger {
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let writer = try RoomWriter(url: database)
         let sink = RoomSink(writer: writer, root: root, options: options)
+        let faults = store.db.faults
 
         let account = try roomAccount(sink)
         try roomDeviceLists(sink)
         try roomContacts(sink)
-        var chats = try roomChats(sink)
+        var pseudonyms = [(key: String, privateKey: Data)]()
+        var preferences = [(String, DataStorePreferences.Value)]()
+        if !options.pairing { pseudonyms = try roomPseudonyms(sink) }
+        var chats = try roomChats(sink, pseudonyms: Set(pseudonyms.map(\.key)))
+        if !options.pairing {
+            try roomNetworks(sink, chats: &chats)
+            try roomCommunities(sink)
+            // Vor dem Verlauf: Er schreibt die Unterhaltungen mit ihrer letzten Nachricht.
+            try roomScheduled(sink, chats: &chats)
+        }
         try roomMessages(sink, chats: &chats)
         try roomCalls(sink, chats: chats)
         try roomStickers(sink)
         try roomChatLists(sink, chats: chats)
         try roomFeed(sink)
+        if !options.pairing {
+            try roomFeedScheduled(sink)
+            try roomStories(sink)
+            try roomEmoji(sink)
+            preferences = try roomWallpapers(sink, chats: chats) + roomSosPreferences()
+            try roomSos(sink)
+            try roomDelivery(sink)
+        }
         for r in (try? store.db.query("SELECT item, at FROM own_clocks")) ?? [] {
             guard let item = r.text("item") else { continue }
             try writer.insert("own_clocks", ["item": .text(item), "at": .int(r.int("at"))])
         }
+        // Nach dem Umzug setzt sich dieses iPhone zurück: Was sich nicht lesen ließ, darf nicht still fehlen.
+        if !options.pairing, store.db.faults != faults { throw store.db.fault ?? BackupError(.corrupt, "Datenbank nicht lesbar") }
         let rows = writer.written
         try writer.finish()
         return RoomExportResult(database: database, filesRoot: root, files: sink.files, bytes: sink.bytes + AccountBackup.fileSize(database),
-                                rows: rows, skippedMessages: sink.skippedMessages, account: account, seals: sink.seals)
+                                rows: rows, skippedMessages: sink.skippedMessages, account: account, seals: sink.seals, pseudonyms: pseudonyms, preferences: preferences)
     }
 
     // ---------------------------------------------------------------- Gerätelisten
@@ -435,33 +466,47 @@ extension Messenger {
         var lastActivity: Int64 = 0
         var lastMessageId: String?
         var unread = 0
+        /// Als ungelesen markiert, ohne dass eine Nachricht es ist.
+        var unreadMark = false
+        var createdAt: Int64?
+        /// Ich in diesem Chat, wenn es nicht das Konto ist (Pseudonym).
+        var me: String?
+        /// Steht der Absender an der Nachricht? Sonst ist es das Gegenüber ([peer], nil = der Chat selbst).
+        var named = false
+        var peer: String?
+        var net = false
+        /// Nachrichten, die in der App anders heißen (Netz-Chats).
+        var ids = [String: String]()
     }
 
-    private func roomChats(_ sink: RoomSink) throws -> [String: RoomChat] {
+    /// Schalter eines Chats: angeheftet, stumm, archiviert, Nachrichtendauer, Favorit, gesperrt.
+    func roomSwitches(_ chat: String, _ sink: RoomSink) -> [String: RoomValue] {
+        let s = store.chatSettings(chat)
+        var v: [String: RoomValue] = [
+            "pinned": .bool(s.pinned), "muted": .bool(s.mutedUntil > sink.options.now), "archived": .bool(s.archived),
+            "disappearingMs": .int(s.disappearingMs), "favorite": .bool(sink.flags[chat]?.favorite ?? false), "locked": .bool(sink.locked.contains(chat)),
+        ]
+        // Entwürfe bleiben beim Koppeln auf dem Hauptgerät (CLEANUP der App), beim Umzug kommen sie mit.
+        if !sink.options.pairing, !s.draft.isEmpty { v["draft"] = .text(s.draft) }
+        return v
+    }
+
+    /// [pseudonyms] = eigene Pseudonyme, deren Schlüssel mitgehen (Umzug).
+    private func roomChats(_ sink: RoomSink, pseudonyms: Set<String>) throws -> [String: RoomChat] {
         let w = sink.writer
         let settings = store.allChatSettings()
-        let flags = store.chatFlags()
-        let locked = store.lockedChats()
+        sink.flags = store.chatFlags()
+        sink.locked = store.lockedChats()
         let move = !sink.options.pairing
         let now = sink.options.now
         var chats = [String: RoomChat]()
-
-        func common(_ chat: String) -> [String: RoomValue] {
-            let s = settings[chat] ?? ChatSettings()
-            var v: [String: RoomValue] = [
-                "pinned": .bool(s.pinned), "muted": .bool(s.mutedUntil > now), "archived": .bool(s.archived),
-                "disappearingMs": .int(s.disappearingMs), "favorite": .bool(flags[chat]?.favorite ?? false), "locked": .bool(locked.contains(chat)),
-            ]
-            // Entwürfe bleiben beim Koppeln auf dem Hauptgerät (CLEANUP der App), beim Umzug kommen sie mit.
-            if move, !s.draft.isEmpty { v["draft"] = .text(s.draft) }
-            return v
-        }
+        func common(_ chat: String) -> [String: RoomValue] { roomSwitches(chat, sink) }
 
         // Einzelchats: mit Verlauf oder Einstellungen, mit einem Kontakt (kein eigenes Gerät, kein Pseudonym).
         var direct = Set(((try? store.db.query("SELECT DISTINCT chat FROM messages")) ?? []).compactMap { $0.text("chat") })
         direct.formUnion(settings.keys)
-        direct.formUnion(flags.keys)
-        direct.formUnion(locked)
+        direct.formUnion(sink.flags.keys)
+        direct.formUnion(sink.locked)
         for chat in direct where chat.isMeshKey && chat != myKey && !isOwnDevice(chat) {
             guard let c = store.contact(chat) else { continue }
             var v = common(chat)
@@ -469,16 +514,18 @@ extension Messenger {
             v["active"] = .bool(true)
             chats[chat] = RoomChat(id: chat, type: 0, values: v, lastActivity: c.createdAt)
         }
-        // Gruppen ohne Pseudonym (anonyme bleiben wie beim Koppeln der App auf diesem Gerät).
-        for g in store.groups() where g.selfKey == nil {
+        // Anonyme Gruppen bleiben beim Koppeln wie in der App auf diesem Gerät; beim Umzug gehen sie mit ihrem Pseudonym mit.
+        for g in store.groups() where g.selfKey == nil || move {
             var v = common(g.id)
+            v["selfKey"] = .text(g.selfKey)
             let images = store.groupImages(g.id)
             let avatar = try sink.image("avatars", owner: g.id, images.avatar)
             let banner = try sink.image("banners", owner: g.id, images.banner)
             v["peerKey"] = .text(g.peerKey)
             v["title"] = .text(g.name)
             v["groupVersion"] = .int(g.version)
-            v["active"] = .bool(g.active)
+            // Ohne den Schlüssel des Pseudonyms bleibt dort nur der Verlauf.
+            v["active"] = .bool(g.active && (g.selfKey.map(pseudonyms.contains) ?? true))
             v["inviteSecret"] = .text(g.inviteSecret)
             v["avatarPath"] = .text(avatar?.path)
             v["avatarHash"] = .text(avatar == nil ? nil : g.avatarHash?.hex ?? avatar?.hash)
@@ -489,7 +536,10 @@ extension Messenger {
             v["description"] = .text(g.description)
             v["announce"] = .bool(g.announce)
             v["callsOff"] = .bool(g.callsOff)
-            chats[g.id] = RoomChat(id: g.id, type: 1, values: v, lastActivity: g.createdAt)
+            var chat = RoomChat(id: g.id, type: 1, values: v, lastActivity: g.createdAt)
+            chat.me = g.selfKey
+            chat.named = true
+            chats[g.id] = chat
             for m in store.groupMembers(g.id) where m.key.isMeshKey {
                 try w.insert("group_members", ["groupId": .text(g.id), "memberKey": .text(m.key), "name": .text(m.name), "admin": .bool(m.admin),
                                                "anonymous": .bool(m.anonymous), "moderator": .bool(m.moderator)])
@@ -499,7 +549,7 @@ extension Messenger {
                 try w.insert("group_bans", ["groupId": .text(g.id), "memberKey": .text(key), "name": .text(b.text("name") ?? ""), "bannedAt": .int(b.int("at"))])
             }
             if let trust = store.groupTrust(g.id) {
-                try w.insert("group_trust", ["groupId": .text(g.id), "data": .blob(RoomExport.androidGroupTrust(trust)), "updatedAt": .int(now)])
+                try w.insert("group_trust", ["groupId": .text(g.id), "data": .blob(RoomExport.androidGroupTrust(trust, inCommunity: g.communityId != nil)), "updatedAt": .int(now)])
             }
         }
         // Broadcast-Listen: Empfänger als Mitglieder (wie die App sie führt).
@@ -516,14 +566,7 @@ extension Messenger {
                                                "anonymous": .bool(false)])
             }
         }
-        // Geplantes geht nur beim Umzug mit (beim Koppeln schickte es sonst jedes Gerät).
-        if move {
-            for r in (try? store.db.query("SELECT id, chat, text, send_at FROM scheduled")) ?? [] {
-                guard let id = r.text("id"), let chat = r.text("chat"), let c = chats[chat], let text = r.text("text") else { continue }
-                try w.insert("scheduled_messages", ["id": .text(id), "conversationId": .text(c.id), "text": .text(text), "sendAt": .int(r.int("send_at")),
-                                                    "createdAt": .int(now)])
-            }
-        }
+        if move { for (chat, f) in sink.flags where f.unreadMark { chats[chat]?.unreadMark = true } }
         return chats
     }
 

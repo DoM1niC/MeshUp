@@ -106,10 +106,37 @@ final class AndroidBackupFixture {
         var dir: URL { URL(fileURLWithPath: path).deletingLastPathComponent() }
     }
 
-    func restore(_ file: Data? = nil) async throws -> Target {
+    /// [moved]: dieselbe Datei, wie sie der direkte Umzug übernimmt.
+    func restore(_ file: Data? = nil, moved: Bool = false) async throws -> Target {
         let secrets = MemorySecretStore()
         let path = dir.appendingPathComponent("ios-\(UUID().uuidString.prefix(8))/meshup.sqlite").path
-        let restored = try await AccountBackup.restore(source: Self.source(try file ?? archive()), password: Self.password, databasePath: path, secrets: secrets)
+        let opened = try AccountBackup.open(source: Self.source(try file ?? archive()), password: Self.password)
+        defer { opened.discard() }
+        let restored = try await AccountBackup.prepare(opened, moved: moved)
+        try AccountBackup.apply(opened, databasePath: path, secrets: secrets)
         return Target(path: path, secrets: secrets, restored: restored, store: try Store(path: path))
+    }
+
+    /// [target] zieht auf ein Android-Handy um (RoomArchive.writeMove) und von dort wieder auf ein iPhone.
+    func roundTrip(_ target: Target) async throws -> Target {
+        var app = MoveAppContent { AndroidNote.text($0.text) }
+        WallpaperHandover.take(dataDirectory: target.dir) { app.wallpapers.append(.init($0, jpeg: $1)) }
+        var file = Data()
+        let recipient = try BackupFormat.recipient(for: Self.password, kdf: KdfParams(memoryKiB: 8 * 1024, iterations: 1, parallelism: 1))
+        _ = try await RoomArchive.writeMove(messenger: core(target), secrets: target.secrets, recipient: recipient, media: true, videos: true, appVersion: "ios-test",
+                                            app: app) { file.append($0) }
+        return try await restore(file, moved: true)
+    }
+
+    /// Das übernommene Konto – und dasselbe noch einmal, nachdem es von dort auf ein Android-Handy und zurück umgezogen ist:
+    /// Unterwegs darf nichts fehlen.
+    func bothWays() async throws -> [(name: String, target: Target)] {
+        let file = try archive()
+        return [("übernommen", try await restore(file)), ("hin und zurück", try await roundTrip(try await restore(file)))]
+    }
+
+    /// Kern des übernommenen Kontos (nicht gestartet).
+    func core(_ t: Target) throws -> Messenger {
+        try Messenger(identity: account, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: t.path, nodes: []))
     }
 }

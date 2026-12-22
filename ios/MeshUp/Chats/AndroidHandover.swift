@@ -23,6 +23,18 @@ enum AndroidHandover {
     }
 }
 
+extension AndroidHandover {
+    /// Gegenrichtung, beim Umzug auf ein Android-Handy: Hintergründe dieses iPhones und die Sätze zu den Hinweisen im Verlauf.
+    static func content() -> MoveAppContent {
+        let prefs = ChatPreferences.shared
+        func item(_ w: Wallpaper, _ chat: String?) -> MoveAppContent.WallpaperImage {
+            MoveAppContent.WallpaperImage(WallpaperHandover(chat: chat, color: w.color == 0 ? nil : w.color, pattern: w.pattern, dim: w.dim),
+                                          jpeg: w.image ? try? Data(contentsOf: ChatPreferences.imageURL(chat)) : nil)
+        }
+        return MoveAppContent(wallpapers: [item(prefs.wallpaper, nil)] + prefs.chatWallpapers.map { item($0.value, $0.key) }) { MessageText.preview($0) }
+    }
+}
+
 /// Umwandeln wie beim sofortigen Senden (PickedMedia, MediaSendItem.prepare) bzw. wie der Feed-Editor.
 struct RawMediaPreparation: RawMediaPreparing {
     func message(_ url: URL, part: ScheduledMedia.Part, quality: String, viewOnce: Bool, anonymous: Bool) async throws -> AlbumItem {

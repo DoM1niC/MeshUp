@@ -25,14 +25,7 @@ extension Messenger {
             try w.insert("feed_people", ["key": .text(p.key), "following": .int(following), "followingAt": .int(p.followingAt), "follower": .bool(p.follower),
                                          "followerAt": .int(p.followerAt), "muted": .bool(p.muted), "requestAt": .int(p.requestAt)])
         }
-        // Geplante Beiträge nur beim Umzug (beim Koppeln postete sonst jedes Gerät); content ist dasselbe JSON wie in der App.
-        if !sink.options.pairing {
-            for r in (try? store.db.query("SELECT * FROM fd_scheduled")) ?? [] {
-                guard let id = r.text("id"), let text = r.text("text") else { continue }
-                try w.insert("feed_scheduled", ["id": .text(id), "sendAt": .int(r.int("send_at")), "createdAt": .int(r.int("created_at")), "text": .text(text),
-                                                "content": .text(r.text("content")), "attempts": .int(r.int("attempts"))])
-            }
-        }
+        // Geplante Beiträge gehen nur beim Umzug mit (roomFeedScheduled) – beim Koppeln postete sie sonst jedes Gerät.
         if let seen = store.setting("feed.seenAt").flatMap({ Int64($0) }) { try sink.save("feed-seen", Data(String(seen).utf8)) }
         if let policy = store.setting("feed.policy").flatMap({ Int($0) }) { try sink.save("feed-follow-policy", Data(String(policy).utf8)) }
         // Einstellungen des Feeds wie FeedPrefs.encode der App (was iOS nicht hat – Benachrichtigungen –, nimmt sie als Vorgabe)

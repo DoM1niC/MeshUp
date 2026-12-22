@@ -66,8 +66,10 @@ enum RoomArchive {
     // ---------------------------------------------------------------- Umziehen
 
     /// Umzugsdatei für ein Android-Handy an [recipient] nach [sink]; Größe. [media] = Fotos, Sprachnachrichten, Dateien;
-    /// [videos] = auch empfangene Videos (eigene gehen mit Medien immer mit – sie sind die Quelle für andere).
+    /// [videos] = auch empfangene Videos (eigene gehen mit Medien immer mit – sie sind die Quelle für andere). [app] = was nur die
+    /// Oberfläche kennt.
     static func writeMove(messenger: Messenger, secrets: SecretStore, recipient: BackupRecipient, media: Bool, videos: Bool, appVersion: String,
+                          app: MoveAppContent = MoveAppContent(), now: Int64 = Store.now(),
                           sink: @escaping (Data) throws -> Void, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Int64 {
         // Nur ein Hauptgerät zieht um: Ohne Kontoschlüssel nimmt die App die Datei nicht (pair_backup_secondary).
         guard let keys = try IdentityStore(secrets: secrets).load(), keys.publicKey.hex == messenger.myKey else {
@@ -76,16 +78,17 @@ enum RoomArchive {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("room-move-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: work) }
-        let result = try await RoomExport.export(messenger, into: work, options: RoomExportOptions(purpose: .move(media: media, videos: videos)))
+        let result = try await RoomExport.export(messenger, into: work, options: RoomExportOptions(purpose: .move(media: media, videos: videos), now: now, app: app))
         progress(0.2)
         let manifest = manifest(account: messenger.myKey, name: result.account.name, media: media, videos: media && videos, bytes: result.bytes,
                                 appVersion: appVersion, mode: nil)
         let head: [(String, Data)] = [
             (AccountBackup.manifestEntry, try encode(manifest)),
             (AccountBackup.keyEntry, keys.privateKey),
-            // Anonyme Gruppen bleiben auf dem iPhone (siehe RoomExport) – ohne Pseudonyme.
-            (AccountBackup.pseudonymsEntry, Data("[]".utf8)),
-            (dataStoreEntry, DataStorePreferences.encode(result.account.preferences)),
+            (AccountBackup.pseudonymsEntry, Data(("[" + result.pseudonyms.map {
+                RoomExport.json([("key", .string($0.key)), ("privateKey", .string($0.privateKey.hex))])
+            }.joined(separator: ",") + "]").utf8)),
+            (dataStoreEntry, DataStorePreferences.encode(result.account.preferences + result.preferences)),
         ]
         return try write(result, recipient: recipient, sink: sink, head: head, allowed: moveAllowed) { progress(0.2 + 0.8 * $0) }
     }
