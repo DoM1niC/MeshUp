@@ -665,25 +665,3 @@ struct MediaErrorAlert: ViewModifier {
 extension View {
     func mediaErrors() -> some View { modifier(MediaErrorAlert()) }
 }
-
-// ---------------------------------------------------------------- Einstellungen
-
-/// Qualität für Fotos und Videos (Einstellungen der App: Niedrig, Standard, Hoch, Original als Datei).
-struct MediaSettingsSection: View {
-    var body: some View {
-        let media = MediaModel.shared
-        Section {
-            Picker("Fotos und Videos", selection: Binding(get: { media.quality }, set: { media.quality = $0 })) {
-                ForEach(PhotoQuality.Level.allCases, id: \.self) { level in Text(level.title).tag(level) }
-            }
-        } header: {
-            Text("Medien")
-        } footer: {
-            if media.quality == .original {
-                Text("Unverändert als Datei, mit allen Metadaten (z. B. Aufnahmeort) — P2P von Gerät zu Gerät")
-            } else {
-                Text("Fotos gehen verkleinert und ohne Aufnahmeort hinaus. Dateien und Videos gehen direkt von Gerät zu Gerät; bis 50 MB lädt MeshUp sie automatisch.")
-            }
-        }
-    }
-}

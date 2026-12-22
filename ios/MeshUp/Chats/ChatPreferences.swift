@@ -44,6 +44,8 @@ final class ChatPreferences {
     var enterToSend: Bool { didSet { defaults.set(enterToSend, forKey: "chat.enterToSend") } }
     var emoticons: Bool { didSet { defaults.set(emoticons, forKey: "chat.emoticons") } }
     var swipeToEdit: Bool { didSet { defaults.set(swipeToEdit, forKey: "chat.swipeToEdit") } }
+    /// „GIFs automatisch abspielen“ (Einstellungen → Medien); aus: Standbild, ein Tipp spielt ab.
+    var gifAutoplay: Bool { didSet { defaults.set(gifAutoplay, forKey: "chat.gifAutoplay") } }
     var theme: Theme { didSet { defaults.set(theme.rawValue, forKey: "appearance.theme") } }
     /// ARGB, 0 = Standard.
     var accent: UInt32 { didSet { defaults.set(Int(accent), forKey: "appearance.accent") } }
@@ -57,6 +59,7 @@ final class ChatPreferences {
         enterToSend = defaults.object(forKey: "chat.enterToSend") as? Bool ?? false
         emoticons = defaults.object(forKey: "chat.emoticons") as? Bool ?? true
         swipeToEdit = defaults.object(forKey: "chat.swipeToEdit") as? Bool ?? true
+        gifAutoplay = defaults.object(forKey: "chat.gifAutoplay") as? Bool ?? true
         theme = Theme(rawValue: defaults.integer(forKey: "appearance.theme")) ?? .system
         accent = UInt32(truncatingIfNeeded: defaults.integer(forKey: "appearance.accent"))
         wallpaper = (defaults.data(forKey: "appearance.wallpaper")).flatMap { try? JSONDecoder().decode(Wallpaper.self, from: $0) } ?? Wallpaper()

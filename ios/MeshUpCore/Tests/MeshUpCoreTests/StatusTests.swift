@@ -504,7 +504,7 @@ final class StatusTests: XCTestCase {
 
     private func core() throws -> (Messenger, KeyPair) {
         let keys = KeyPair.generate()
-        let m = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        let m = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []).unmetered())
         return (m, keys)
     }
 

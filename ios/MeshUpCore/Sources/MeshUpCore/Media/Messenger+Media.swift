@@ -64,8 +64,11 @@ extension Messenger {
         await files.setCallbacks(
             completed: { [weak self] id in await self?.fileCompleted(id) },
             changed: { [weak self] chat in await self?.emit(.changed(chat: chat)) },
-            queried: { [weak self] ids in await self?.netMediaQueried(ids) }
+            queried: { [weak self] ids in await self?.netMediaQueried(ids) },
+            started: { [weak self] in await self?.refreshWanted() }
         )
+        // Schon jetzt nach dem Netz sehen: Das erste Angebot kommt gleich nach dem Verbinden.
+        _ = NetworkCost.shared
         await cleanupMedia()
     }
 

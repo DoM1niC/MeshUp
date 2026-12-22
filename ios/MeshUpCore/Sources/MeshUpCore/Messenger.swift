@@ -20,6 +20,8 @@ public struct MessengerConfiguration: Sendable {
     public var nodeAliases: [String: String] = [:]
     /// Im Hintergrund starten (Notification Service Extension): Kontakte sehen die App nicht als „offen“.
     public var background = false
+    /// Nur Tests: das Netz fürs automatische Laden gilt als getaktet bzw. nicht; nil = wie es ist (Media/AutoDownload.swift).
+    public var metered: Bool?
 
     public static let defaultNode = "mesh-node1.3xd.eu:47480"
 
@@ -121,7 +123,8 @@ public actor Messenger: MeshEngineDelegate {
         relay = RelayTransport(identity: identity, engine: engine, allowLocalNodes: configuration.allowLocalNodes, aliases: configuration.nodeAliases)
         mailbox = Mailbox(master: mailboxSecret, relay: relay, engine: engine, store: store, policy: configuration.mailbox,
                           allowLocalNodes: configuration.allowLocalNodes)
-        media = MediaRuntime(files: FileTransfers(store: store, engine: engine, dir: Messenger.mediaDirectory(configuration.databasePath)))
+        media = MediaRuntime(files: FileTransfers(store: store, engine: engine, dir: Messenger.mediaDirectory(configuration.databasePath),
+                                                  metered: configuration.metered))
         callRuntime = CallRuntime(engine: engine, relay: relay, myKey: identity.publicKey.hex)
     }
 

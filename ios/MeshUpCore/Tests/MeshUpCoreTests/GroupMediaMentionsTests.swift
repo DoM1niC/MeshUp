@@ -16,7 +16,7 @@ final class GroupMediaMentionsTests: XCTestCase {
 
     private func peer(_ name: String) async throws -> Peer {
         let keys = KeyPair.generate()
-        let core = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+        let core = try Messenger(identity: keys, mailboxSecret: Crypto.randomBytes(32), configuration: MessengerConfiguration(databasePath: nil, nodes: []).unmetered())
         await core.setProfileName(name)
         return Peer(keys: keys, core: core)
     }

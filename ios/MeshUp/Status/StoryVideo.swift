@@ -3,46 +3,44 @@ import MeshUpCore
 import Photos
 import SwiftUI
 
-/// Videostatus abspielen (StoryViewerScreen der App): lädt die Datei P2P (kleine schon beim Empfang, größere hier auf
-/// Antippen), spielt sie mit Ton (abschaltbar), meldet den Fortschritt für den Balken und blättert am Ende weiter. Angehalten,
-/// solange man antwortet oder ein Menü offen ist.
+/// Videostatus abspielen (StoryViewerScreen der App): spielt gleich beim Öffnen, auch während die Datei noch lädt (kleine laden schon
+/// beim Empfang, größere hier), mit Ton (abschaltbar), meldet den Fortschritt für den Balken und blättert am Ende weiter – ebenso,
+/// wenn es sich nicht abspielen lässt. Angehalten, solange man antwortet oder ein Menü offen ist.
 struct StoryVideoView: View {
     let story: Story
     let paused: Bool
     @Binding var progress: Double
     let ended: () -> Void
-    @State private var url: URL?
     @State private var fileProgress: FileProgress?
-    @State private var player: AVPlayer?
-    @State private var observer: Any?
-    @State private var endObserver: NSObjectProtocol?
+    @State private var player: FilePlayer?
     @AppStorage("status.videoMuted") private var muted = false
+
+    /// Bis zum ersten Bild bleibt das Vorschaubild darunter zu sehen.
+    private var started: Bool { (player?.duration ?? 0) > 0 }
 
     var body: some View {
         ZStack {
             if let player {
-                VideoPlayer(player: player).disabled(true)
-            } else {
+                VideoPlayer(player: player.player).disabled(true).opacity(started ? 1 : 0)
+            }
+            if waiting {
                 VStack(spacing: 10) {
-                    if let p = fileProgress, p.wanted, !p.complete {
-                        ProgressView(value: Double(p.have), total: Double(max(1, p.count))).tint(.white).frame(width: 160)
+                    ProgressView().tint(.white)
+                    if let p = fileProgress, !p.complete {
+                        ProgressView(value: p.fraction).tint(.white).frame(width: 160)
                         Text(p.sources == 0 ? String(localized: "Wartet auf den Verfasser …") : String(localized: "Video wird geladen …")).font(.footnote)
-                    } else if fileProgress != nil || story.author == AppModel.shared.myKey {
-                        Button {
-                            Task { await AppModel.shared.messenger?.startStoryVideoDownload(story.id) }
-                        } label: {
-                            Label("Video laden (\(ByteCountFormatter.string(fromByteCount: story.file?.size ?? 0, countStyle: .file)))", systemImage: "arrow.down.circle")
-                        }
-                        .buttonStyle(.borderedProminent)
                     }
                 }
                 .foregroundStyle(.white)
                 .padding(16)
                 .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("story.video.loading")
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button { muted.toggle(); player?.isMuted = muted } label: {
+            Button { muted.toggle(); player?.player.isMuted = muted } label: {
                 Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.title3).foregroundStyle(.white).padding(10)
             }
             .padding(.top, 70)
@@ -52,45 +50,49 @@ struct StoryVideoView: View {
         .accessibilityIdentifier("story.video")
         .task(id: story.id) { await load() }
         .onChange(of: paused) { _, p in if p { player?.pause() } else { player?.play() } }
+        .onChange(of: player?.position) { _, at in
+            guard let at, let player else { return }
+            let length = player.duration > 0 ? player.duration : max(0.1, Double(story.durationMs) / 1000)
+            progress = min(1, at / length)
+        }
+        .onChange(of: player?.problem) { _, problem in if problem != nil { ended() } }
         .onDisappear { stop() }
     }
 
+    private var waiting: Bool { !started || player?.buffering == true }
+
     private func load() async {
         guard let m = AppModel.shared.messenger else { return }
+        stop()
+        fileProgress = nil
         while !Task.isCancelled {
-            if let u = await m.storyVideoURL(story.id) {
-                start(u)
-                return
+            // Das Angebot wird erst nach dem Status übernommen – einen Moment später ist es da.
+            if player == nil, let p = await open(m) {
+                guard !Task.isCancelled else { return p.close() }
+                start(p)
             }
             fileProgress = await m.storyVideoProgress(story.id)
+            if player != nil, fileProgress?.complete == true { return }
             try? await Task.sleep(for: .milliseconds(400))
         }
     }
 
-    private func start(_ u: URL) {
+    private func open(_ m: Messenger) async -> FilePlayer? {
+        if let url = await m.storyVideoURL(story.id) { return FilePlayer(url: url, interval: 0.05) }
+        return await m.storyVideoStream(story.id).map { FilePlayer(stream: $0, interval: 0.05) }
+    }
+
+    private func start(_ p: FilePlayer) {
         try? AVAudioSession.sharedInstance().setCategory(.playback)
-        let p = AVPlayer(url: u)
-        p.isMuted = muted
-        let total = max(0.1, Double(story.durationMs) / 1000)
-        observer = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { t in
-            let d = p.currentItem?.duration.seconds ?? total
-            let length = d.isFinite && d > 0 ? d : total
-            MainActor.assumeIsolated { progress = min(1, t.seconds / length) }
-        }
-        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: p.currentItem, queue: .main) { _ in
-            MainActor.assumeIsolated { ended() }
-        }
+        p.player.isMuted = muted
+        p.ended = ended
         player = p
-        url = u
         if !paused { p.play() }
     }
 
     private func stop() {
-        player?.pause()
-        if let observer { player?.removeTimeObserver(observer) }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
-        observer = nil
-        endObserver = nil
+        player?.close()
+        player = nil
     }
 
     /// Video in der Mediathek sichern.

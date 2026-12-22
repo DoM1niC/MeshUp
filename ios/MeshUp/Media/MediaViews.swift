@@ -249,7 +249,8 @@ struct FileProgressModifier: ViewModifier {
         content.task(id: message.id) {
             while !Task.isCancelled {
                 progress = await model.fileProgress(message)
-                if progress?.complete == true || message.outgoing {
+                // Eigene Nachricht von einem anderen eigenen Gerät: Die Datei lädt hier wie jede andere.
+                if progress?.complete == true || (message.outgoing && progress == nil) {
                     url = await model.fileURL(message)
                     break
                 }
@@ -343,20 +344,31 @@ struct ImageFileView: View {
     @State private var url: URL?
     @State private var thumb: UIImage?
     @State private var preview: URL?
+    @State private var animation: UIImage?
+    @State private var tapped = false
+
+    /// GIF-Datei: läuft in Schleife, sofern „GIFs automatisch abspielen“ an ist, sonst nach einem Tipp.
+    private var isGif: Bool { file.mime == "image/gif" }
+    private var plays: Bool { ChatPreferences.shared.gifAutoplay || tapped }
 
     var body: some View {
         ZStack {
-            if let thumb {
+            if let animation, plays {
+                AnimatedImage(image: animation)
+            } else if let thumb {
                 Image(uiImage: thumb).resizable().scaledToFill()
             } else {
                 Rectangle().fill(Color(.tertiarySystemFill))
             }
             DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
+            if isGif, url != nil, !plays { GifPlayBadge() }
         }
         .frame(width: compact ? nil : 240, height: compact ? 120 : 240 * aspect)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         // Im Chat: Foto in Originalqualität in der Großansicht (lädt dort weiter); GIFs wie bisher.
-        .onTapGesture { if let lightbox, !file.gif { lightbox(message) } else if let url { preview = url } }
+        .onTapGesture {
+            if isGif, url != nil, !plays { tapped = true } else if let lightbox, !file.gif { lightbox(message) } else if let url { preview = url }
+        }
         .fileProgress(message, $progress, $url)
         .quickLookPreview($preview)
         .task(id: url) {
@@ -365,8 +377,15 @@ struct ImageFileView: View {
                 thumb = image
             }
         }
-        .accessibilityLabel("Foto")
+        .task(id: isGif && plays ? url : nil) {
+            guard isGif, plays, animation == nil, let url, file.size <= ImageFileView.maxAnimated else { return }
+            animation = await Task.detached { FeedMedia.animation(url, side: 360) }.value
+        }
+        .accessibilityLabel(isGif ? "GIF" : "Foto")
     }
+
+    /// Größere GIFs bleiben ein Standbild (GifMedia.MAX_ANIMATED_BYTES der App).
+    private static let maxAnimated: Int64 = 24 * 1024 * 1024
 
     private var aspect: CGFloat {
         guard file.width > 0, file.height > 0 else { return 0.75 }
@@ -376,6 +395,16 @@ struct ImageFileView: View {
 
 // ---------------------------------------------------------------- Videos
 
+/// „GIF“ in der Mitte eines Standbilds: ein Tipp spielt es ab.
+struct GifPlayBadge: View {
+    var body: some View {
+        Text("GIF").font(.headline).foregroundStyle(.white).frame(width: 52, height: 52).background(.black.opacity(0.5), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// Video in der Blase: Antippen spielt es ab, auch solange es noch lädt; daneben der Knopf zum Laden bzw. Anhalten. Ein GIF läuft
+/// erst fertig geladen, stumm in Schleife.
 struct VideoView: View {
     @Environment(AppModel.self) private var model
     let message: ChatMessage
@@ -385,22 +414,33 @@ struct VideoView: View {
     @State private var url: URL?
     @State private var thumb: UIImage?
     @State private var playing = false
+    @State private var tapped = false
+
+    private var loops: Bool { ChatPreferences.shared.gifAutoplay || tapped }
+    private var incomplete: Bool { progress?.complete == false }
 
     var body: some View {
         ZStack {
-            if file.gif, let url {
+            if file.gif, loops, let url {
                 LoopingVideo(url: url)
             } else if let thumb {
                 Image(uiImage: thumb).resizable().scaledToFill()
             } else {
                 Rectangle().fill(Color.black.opacity(0.8))
             }
-            if progress?.complete == true || message.outgoing {
-                if !file.gif {
-                    Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 3)
+            if file.gif {
+                if incomplete {
+                    DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
+                } else if url != nil, !loops {
+                    GifPlayBadge()
                 }
-            } else {
-                DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
+            } else if progress != nil {
+                Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(.white).shadow(radius: 3)
+                if incomplete {
+                    DownloadButton(message: message, progress: progress).background(.ultraThinMaterial, in: Circle())
+                        .padding(6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                }
             }
             if !compact {
                 VStack {
@@ -418,10 +458,10 @@ struct VideoView: View {
         .frame(width: compact ? nil : 240, height: compact ? 120 : 240 * aspect)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
-        .onTapGesture { if url != nil && !file.gif { playing = true } }
+        .onTapGesture { if file.gif { tapped = url != nil } else if progress != nil { playing = true } }
         .fileProgress(message, $progress, $url)
         .task(id: message.id) { if let data = await model.thumbnail(message) { thumb = UIImage(data: data) } }
-        .fullScreenCover(isPresented: $playing) { if let url { VideoScreen(url: url) } }
+        .fullScreenCover(isPresented: $playing) { VideoScreen(video: .chat(message, model)) }
         .accessibilityLabel(file.gif ? "GIF" : "Video")
     }
 
@@ -496,101 +536,6 @@ struct LoopingVideo: View {
                 player.play()
             }
             .onDisappear { player.pause() }
-    }
-}
-
-struct VideoScreen: View {
-    @Environment(\.dismiss) private var dismiss
-    let url: URL
-    @State private var player: AVPlayer?
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            if let player { VideoPlayer(player: player).ignoresSafeArea() }
-            HStack {
-                ShareLink(item: url) { Image(systemName: "square.and.arrow.up.circle.fill") }.accessibilityLabel("Teilen")
-                Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Schließen")
-            }
-            .font(.largeTitle)
-            .foregroundStyle(.white)
-            .padding()
-        }
-        .onAppear {
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
-            let p = AVPlayer(url: url)
-            player = p
-            p.play()
-        }
-        .onDisappear { player?.pause() }
-    }
-}
-
-// ---------------------------------------------------------------- Musik
-
-/// Musik (AudioFiles der App): Cover, „Titel – Interpret“ aus den Tags, Wiedergabe mit 1×/1,5×/2×.
-struct MusicView: View {
-    @Environment(AppModel.self) private var model
-    let message: ChatMessage
-    let file: MessageMedia.FileRef
-    @State private var progress: FileProgress?
-    @State private var url: URL?
-    @State private var cover: UIImage?
-    @State private var label: String?
-    @State private var player: AVPlayer?
-    @State private var rate: Float = 1
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                if let cover { Image(uiImage: cover).resizable().scaledToFill() } else { Image(systemName: "music.note").font(.title2).foregroundStyle(.tint) }
-            }
-            .frame(width: 48, height: 48)
-            .background(Color(.tertiarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label ?? MessageMedia.musicTitle(file.name)).font(.subheadline.bold()).lineLimit(2)
-                Text(file.durationMs > 0 ? MessageMedia.duration(Int64(file.durationMs)) : ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            if let url {
-                Button {
-                    if let player, player.rate > 0 {
-                        player.pause()
-                        self.player = nil
-                    } else {
-                        try? AVAudioSession.sharedInstance().setCategory(.playback)
-                        let p = AVPlayer(url: url)
-                        player = p
-                        p.playImmediately(atRate: rate)
-                    }
-                } label: { Image(systemName: player == nil ? "play.circle.fill" : "stop.circle.fill").font(.system(size: 30)) }
-                .buttonStyle(.plain).foregroundStyle(.tint)
-                .accessibilityLabel(player == nil ? "Abspielen" : "Stopp")
-                if player != nil {
-                    Button(rate == 1 ? "1×" : (rate == 1.5 ? "1,5×" : "2×")) {
-                        rate = rate == 1 ? 1.5 : (rate == 1.5 ? 2 : 1)
-                        player?.rate = rate
-                    }
-                    .font(.caption.bold()).buttonStyle(.bordered).controlSize(.mini)
-                }
-            } else {
-                DownloadButton(message: message, progress: progress)
-            }
-        }
-        .frame(minWidth: 230)
-        .fileProgress(message, $progress, $url)
-        .task(id: url) {
-            if cover == nil, let data = await model.thumbnail(message) { cover = UIImage(data: data) }
-            if let url {
-                let tags = await AudioFileInfo.titleAndArtist(url)
-                if let title = tags.title?.trimmingCharacters(in: .whitespaces), !title.isEmpty {
-                    label = tags.artist.map { "\(title) – \($0)" } ?? title
-                }
-            }
-        }
-        .onDisappear { player?.pause() }
     }
 }
 

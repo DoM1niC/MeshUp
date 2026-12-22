@@ -34,7 +34,7 @@ final class StickerTests: XCTestCase {
 
     func testStoreFavoritesRecentPacks() async throws {
         let m = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32),
-                              configuration: MessengerConfiguration(databasePath: nil, nodes: []))
+                              configuration: MessengerConfiguration(databasePath: nil, nodes: []).unmetered())
         let one = Self.png(seed: 1)
         let two = Self.png(seed: 2)
         let s1Value = await m.addMySticker(one, emoji: "😀", favorite: true)
@@ -82,7 +82,7 @@ final class StickerTests: XCTestCase {
         defer { node.stop() }
         let port = try await node.waitFor("Node bereit") { $0.event == "ready" }.int("port")
         let config = MessengerConfiguration(databasePath: nil, nodes: ["127.0.0.1:\(port)"], allowLocalNodes: true,
-                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5))
+                                            mailbox: MailboxPolicy(contentDelay: 0, receiptDelay: 0, courierInterval: 0.5)).unmetered()
         let a = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         let b = try Messenger(identity: KeyPair.generate(), mailboxSecret: Crypto.randomBytes(32), configuration: config)
         await a.setProfileName("Ada")
