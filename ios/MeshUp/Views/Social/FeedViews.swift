@@ -157,9 +157,8 @@ struct FeedCard: View {
     @State private var sharing = false
     @State private var showVoters = false
     @State private var confirmBlock = false
-    /// „Beliebiges Emoji“ (FeedEmojiDialog der App): ein Emoji von der Tastatur als Reaktion.
+    /// „Beliebiges Emoji“ (FeedEmojiDialog der App): jedes Emoji aus dem Katalog als Reaktion.
     @State private var pickingEmoji = false
-    @State private var emojiText = ""
     @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
@@ -200,11 +199,8 @@ struct FeedCard: View {
         } message: {
             Text("\(item.authorName) blockieren? Er kann dir nicht mehr folgen oder schreiben, und seine Beiträge und Kommentare verschwinden hier.")
         }
-        .alert("Reagieren", isPresented: $pickingEmoji) {
-            TextField("Beliebiges Emoji", text: $emojiText)
-                .accessibilityIdentifier("feed.react.emoji")
-            Button("Reagieren") { if let emoji = FeedCard.anyEmoji(emojiText) { react(emoji) } }
-            Button("Abbrechen", role: .cancel) {}
+        .sheet(isPresented: $pickingEmoji) {
+            EmojiPickerSheet(title: "Reagieren", accepts: { FeedRules.reaction($0) == $0 }) { react($0) }
         }
         .sheet(isPresented: $editing) { FeedEditView(item: item) }
         .sheet(isPresented: $boosting) { FeedBoostView(item: item) }
@@ -266,10 +262,7 @@ struct FeedCard: View {
                 ForEach(Self.reactions, id: \.self) { emoji in
                     Button(emoji) { react(emoji) }
                 }
-                Button {
-                    emojiText = ""
-                    pickingEmoji = true
-                } label: {
+                Button { pickingEmoji = true } label: {
                     Label("Beliebiges Emoji", systemImage: "plus")
                 }
                 .accessibilityIdentifier("feed.react.more")
@@ -347,12 +340,6 @@ struct FeedCard: View {
 
     private func react(_ emoji: String?) {
         Task { await feed.react(item, emoji: emoji) }
-    }
-
-    /// Eingabe als Reaktion – nur, was als Reaktion durchgeht (höchstens 16 Zeichen, kein Text: FeedRules.reaction).
-    static func anyEmoji(_ raw: String) -> String? {
-        let t = String(raw.prefix(16)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return !t.isEmpty && FeedRules.reaction(t) == t ? t : nil
     }
 
     private func open(_ route: FeedRoute) { feed.open(route, sheet: feedOpen) }
