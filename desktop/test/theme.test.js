@@ -41,6 +41,8 @@ test('Farben wie die App (Theme.kt): Flächen, Blasen und Akzent', () => {
   const dark = block(':root[data-theme="dark"]');
   assert.equal(light.get('--accent'), '#0078d4');
   assert.equal(dark.get('--accent'), '#4da6ff');
+  assert.equal(light.get('--text-2'), '#54656f', 'onSurfaceVariant');
+  assert.equal(light.get('--field'), '#f0f2f5', 'surfaceVariant');
   assert.equal(dark.get('--panel'), '#0b141a', 'surface');
   assert.equal(dark.get('--fab'), '#f0f2f5', 'dunkel: Knopf „Neuer Chat“ fast weiß');
 });

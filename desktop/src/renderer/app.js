@@ -812,6 +812,10 @@ function toast(text, { action = null } = {}) {
   } else {
     el.textContent = text;
   }
+  // Über der Eingabe des offenen Chats (auch wenn sie mehrzeilig ist oder eine Antwort zeigt), sonst am unteren Rand.
+  const composer = document.getElementById('composer')?.getBoundingClientRect();
+  if (composer?.height) el.style.setProperty('--toast-bottom', `${Math.round(window.innerHeight - composer.top + 8)}px`);
+  else el.style.removeProperty('--toast-bottom');
   // Blendet unten ein; ein neuer Hinweis, während der alte noch ausblendet, holt ihn zurück (motion.js).
   MeshMotion.show(el);
   clearTimeout(toast.timer);
@@ -4703,6 +4707,7 @@ function renderComposer() {
     updateEmojiSuggest(input);
   }
   requestAnimationFrame(() => autosize(input));
+  watchInputWidth(input);
 }
 
 // ------------------------------------------------------------------ Formatieren wie bei WhatsApp
@@ -4874,6 +4879,22 @@ function replyText(m) {
 function autosize(el) {
   el.style.height = 'auto';
   el.style.height = `${Math.min(140, el.scrollHeight)}px`;
+}
+
+/** Eingabefeld: Ändert sich seine Breite (Fenster, Leiste rechts), bricht der Text anders um – Höhe neu anpassen. */
+const inputWidth = new ResizeObserver((entries) => {
+  for (const { target, contentRect } of entries) {
+    const width = Math.round(contentRect.width);
+    if (!width || width === inputWidth.last) continue;
+    inputWidth.last = width;
+    autosize(target);
+  }
+});
+
+function watchInputWidth(input) {
+  inputWidth.disconnect();
+  inputWidth.last = 0;
+  inputWidth.observe(input);
 }
 
 async function send() {

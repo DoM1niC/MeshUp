@@ -65,6 +65,7 @@ function threadActionFor(m) {
  */
 async function openThread(chat, root, { jump = null, compose = false, rootMessage = null } = {}) {
   if (!chat || !root || !threadsSupported()) return;
+  uncoverConversation();
   closeFloating();
   if (S.open !== chat) {
     await openChat(chat);

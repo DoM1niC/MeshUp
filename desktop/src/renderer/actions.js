@@ -991,7 +991,7 @@ function votesCard(o, most) {
       'div',
       { class: 'votes-head' },
       h('b', {}, o.text),
-      most > 0 && count === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('star')) : null,
+      most > 0 && count === most ? h('span', { class: 'votes-star', title: t('poll_leading') }, icon('trophy')) : null,
       h('span', { class: 'votes-count' }, t('votes_n', { count })),
     ),
     o.voters.map((v) =>
