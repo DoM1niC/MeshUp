@@ -57,6 +57,18 @@ extension Store {
         try? db.execute("UPDATE messages SET received_at = ? WHERE chat = ? AND id = ?", [.int(at), .text(chat), .text(id)])
     }
 
+    /// Ankunftszeit einer neuen Nachricht in [chat]: [now], aber nicht vor den Teilen eines Albums, die dem ersten um ihren Index in
+    /// Millisekunden vorausgehen (setReceivedAt) – sonst stünde der Text, der gleich danach kommt, zwischen den Fotos. Weiter voraus
+    /// Liegendes (Uhr verstellt) zählt nicht.
+    func arrivalTime(chat: String, now: Int64) -> Int64 {
+        let r = (try? db.query("SELECT MAX(received_at) AS t FROM messages WHERE chat = ? AND received_at > ? AND received_at <= ?",
+                               [.text(chat), .int(now), .int(now + Store.albumLeadMs)]))?.first
+        return max(now, r?.int("t") ?? now)
+    }
+
+    /// So weit gehen Albumteile höchstens vor.
+    static let albumLeadMs = Int64(Messenger.maxAlbum)
+
     /// Ein schon empfangenes Teil desselben Albums in diesem Chat: (Zeit, Index) – für die Reihenfolge der späteren Teile.
     func albumMember(chat: String, albumId: String, outgoing: Bool) -> (receivedAt: Int64, index: Int)? {
         guard let r = (try? db.query("""

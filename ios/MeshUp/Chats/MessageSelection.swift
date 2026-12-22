@@ -88,7 +88,8 @@ struct MessageSelectionBar: View {
         let messages: [ChatMessage]
     }
 
-    private var selected: [ChatMessage] { SelectionRules.ordered(model.messages.filter { extras.selection.contains($0.id) }) }
+    /// In der Reihenfolge des Chats (die hat der Verlauf schon).
+    private var selected: [ChatMessage] { model.messages.filter { extras.selection.contains($0.id) } }
     private var canReply: Bool { model.groupComposerNotice(chat) == nil }
     /// Anpinnen wie im Menü einer Nachricht: nicht in Netz-Chats, in Gruppen nur mit Recht.
     private var canPin: Bool { !chat.isNetChat && (model.openGroup(chat) == nil || model.groups.mayPin) }
@@ -267,7 +268,7 @@ extension AppModel {
 }
 
 extension ShareOut {
-    /// Mehrere Nachrichten in einem Teilen-Menü (ShareOut.share(list) der App); false, wenn eine davon jetzt nicht teilbar ist.
+    /// Mehrere Nachrichten in einem Teilen-Menü (ShareOut.share(list) der App), in der Reihenfolge von [messages]; false, wenn eine davon jetzt nicht teilbar ist.
     @MainActor
     static func share(_ messages: [ChatMessage]) async -> Bool {
         guard let messenger = AppModel.shared.messenger else { return false }
@@ -276,7 +277,7 @@ extension ShareOut {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("share-out-all", isDirectory: true)
         try? FileManager.default.removeItem(at: base)
         var all = [Any]()
-        for (i, m) in SelectionRules.ordered(messages).enumerated() {
+        for (i, m) in messages.enumerated() {
             guard let items = await items(for: m, messenger: messenger) else { return false }
             for item in items {
                 guard let url = item as? URL else { all.append(item); continue }

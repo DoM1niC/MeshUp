@@ -189,6 +189,15 @@ public final class Store: @unchecked Sendable {
         return rows.map(Store.message)
     }
 
+    /// [list] in der Reihenfolge des Chats (wie messages(chat:)): nach Ankunft, bei gleicher Millisekunde wie eingefügt – die Teile
+    /// eines Albums und der Text danach kommen oft zusammen an. Was es nicht mehr gibt, steht hinten.
+    func inChatOrder(_ list: [ChatMessage]) -> [ChatMessage] {
+        list.enumerated().map { i, m -> (ChatMessage, (Int64, Int64, Int)) in
+            let row = (try? db.query("SELECT rowid AS seq, received_at FROM messages WHERE chat = ? AND id = ?", [.text(m.chat), .text(m.id)]))?.first
+            return (m, (row?.int("received_at") ?? .max, row?.int("seq") ?? .max, i))
+        }.sorted { $0.1 < $1.1 }.map(\.0)
+    }
+
     /// Ein Eintrag je Kontakt mit Nachrichten oder offener Anfrage, neueste zuerst.
     public func chatSummaries(now: Int64 = Store.now()) -> [ChatSummary] {
         let lastRows = (try? db.query("""
@@ -457,7 +466,7 @@ public final class Store: @unchecked Sendable {
     }
 
     func envelopeIds(tag: String, now: Int64) -> [String] {
-        ((try? db.query("SELECT id FROM envelopes WHERE tag = ? AND expires_at > ? ORDER BY stored_at", [.text(tag), .int(now)])) ?? [])
+        ((try? db.query("SELECT id FROM envelopes WHERE tag = ? AND expires_at > ? ORDER BY stored_at, rowid", [.text(tag), .int(now)])) ?? [])
             .compactMap { $0.text("id") }
     }
 
@@ -472,7 +481,7 @@ public final class Store: @unchecked Sendable {
 
     /// Kandidaten fürs Postfach: eigene, noch nicht abgelegte Umschläge an [recipient].
     func mailboxCandidates(recipient: String, now: Int64) -> [StoredEnvelope] {
-        ((try? db.query("SELECT * FROM envelopes WHERE recipient = ? AND mailbox = ? AND expires_at > ? AND \(Store.notStory) ORDER BY stored_at",
+        ((try? db.query("SELECT * FROM envelopes WHERE recipient = ? AND mailbox = ? AND expires_at > ? AND \(Store.notStory) ORDER BY stored_at, rowid",
                         [.text(recipient), .int(Int64(MailboxState.open)), .int(now)])) ?? []).map(Store.envelope)
     }
 

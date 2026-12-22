@@ -951,7 +951,8 @@ public actor Messenger: MeshEngineDelegate {
         // Thread-Antworten liest erst der offene Thread (Chats/Messenger+Chats.swift), nicht die Haupt-Timeline.
         let read = (openChat == sender && foreground && thread == nil) || heardLive || ahead.read
         let inserted = try store.insertNew(ChatMessage(
-            id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt, receivedAt: now, status: .delivered,
+            id: m.id, chat: sender, outgoing: false, kind: kind, text: text, sentAt: m.sentAt,
+            receivedAt: store.arrivalTime(chat: sender, now: now), status: .delivered,
             read: read, replyTo: replyTo, expiresAt: Messenger.expiry(from: now, after: m.expiresInMs), edited: false, deleted: false
         ))
         guard inserted else { return }

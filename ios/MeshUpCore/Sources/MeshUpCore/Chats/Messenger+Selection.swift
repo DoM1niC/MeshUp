@@ -14,9 +14,10 @@ public enum SelectionRules {
         !m.deleted && m.kind == .text && m.media?.viewOnce == nil && m.poll == nil && m.media?.locationRequest == nil && !m.sharedStory
     }
 
-    /// Texte zum Kopieren, Zeile für Zeile (Bildunterschriften zählen mit); nil = nichts zu kopieren.
+    /// Texte zum Kopieren, Zeile für Zeile in der Reihenfolge von [messages], der des Chats (Bildunterschriften zählen mit); nil =
+    /// nichts zu kopieren.
     public static func copyText(_ messages: [ChatMessage]) -> String? {
-        let texts = ordered(messages).filter {
+        let texts = messages.filter {
             !$0.deleted && $0.kind != .system && $0.media?.viewOnce == nil && $0.media?.locationRequest == nil && !$0.sharedStory && !$0.text.isEmpty
         }.map(\.text)
         return texts.isEmpty ? nil : texts.joined(separator: "\n")
@@ -26,11 +27,6 @@ public enum SelectionRules {
     /// bzw. fremde, die man als Admin oder Moderator löschen darf ([moderatable]).
     public static func canDeleteForEveryone(_ messages: [ChatMessage], moderatable: Set<String> = []) -> Bool {
         !messages.isEmpty && messages.allSatisfy { ($0.outgoing && !$0.deleted && $0.kind != .system) || moderatable.contains($0.id) }
-    }
-
-    /// Reihenfolge wie im Chat (zum Weiterleiten und Kopieren).
-    public static func ordered(_ messages: [ChatMessage]) -> [ChatMessage] {
-        messages.sorted { ($0.sentAt, $0.receivedAt, $0.id) < ($1.sentAt, $1.receivedAt, $1.id) }
     }
 }
 
@@ -74,7 +70,7 @@ extension Messenger {
     /// Liefert, wie viele sich nicht weiterleiten ließen (Datei noch nicht geladen …).
     @discardableResult
     public func forward(_ messages: [ChatMessage], to targets: [String]) async throws -> Int {
-        let list = SelectionRules.ordered(messages).filter(SelectionRules.isForwardable)
+        let list = store.inChatOrder(messages).filter(SelectionRules.isForwardable)
         var failed = 0
         for target in targets {
             let albums = ForwardAlbums.plan(list, isVideo: ForwardAlbums.isVideo) { UUID().uuidString.lowercased() }

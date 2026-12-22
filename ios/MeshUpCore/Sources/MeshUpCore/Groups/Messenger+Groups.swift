@@ -721,7 +721,8 @@ extension Messenger {
         let read = (openChat == groupId && foreground && thread == nil) || heardLive || ahead.read
         var message = ChatMessage(
             id: m.id, chat: groupId, outgoing: false, kind: m.unsupported.isEmpty ? .text : .unsupported, text: text, sentAt: m.sentAt,
-            receivedAt: now, status: .delivered, read: read, replyTo: replyTo, expiresAt: Messenger.expiry(from: now, after: m.expiresInMs),
+            receivedAt: store.arrivalTime(chat: groupId, now: now), status: .delivered, read: read, replyTo: replyTo,
+            expiresAt: Messenger.expiry(from: now, after: m.expiresInMs),
             edited: false, deleted: false
         )
         let isNew = try store.insertNew(message)

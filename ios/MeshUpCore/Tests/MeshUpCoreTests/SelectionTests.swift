@@ -59,7 +59,7 @@ final class SelectionTests: XCTestCase {
         XCTAssertFalse(SelectionRules.isForwardable(msg("a", kind: .system)))
 
         // Kopieren: in der Reihenfolge des Chats, Zeile für Zeile; Gelöschtes und Leeres nicht.
-        let copied = SelectionRules.copyText([msg("b", text: "zwei", at: 2), msg("a", text: "eins", at: 1), msg("c", text: "", at: 3),
+        let copied = SelectionRules.copyText([msg("a", text: "eins", at: 1), msg("b", text: "zwei", at: 2), msg("c", text: "", at: 3),
                                               msg("d", text: "weg", at: 4, deleted: true)])
         XCTAssertEqual(copied, "eins\nzwei")
         XCTAssertNil(SelectionRules.copyText([msg("a", media: once)]))
@@ -96,6 +96,36 @@ final class SelectionTests: XCTestCase {
         XCTAssertNil(plan[3], "einzelner Teil eines Albums: kein Album")
         XCTAssertNil(plan[4], "Sticker nie")
         XCTAssertEqual(n, 1)
+    }
+
+    /// Zusammen angekommen (gleiche Millisekunde): Es zählt die Reihenfolge im Chat, nicht die der Auswahl und nicht die zufällige ID.
+    func testSameMillisecondKeepsTheChatOrder() async throws {
+        let bob = try await peer("Bob")
+        let ids = ["z", "m", "a", "q", "b"]
+        for id in ids {
+            bob.core.store.insert(ChatMessage(id: id, chat: "c", outgoing: false, kind: .text, text: id, sentAt: 5, receivedAt: 5, status: .delivered,
+                                              read: true, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+        }
+        let chat = bob.core.store.messages(chat: "c")
+        XCTAssertEqual(chat.map(\.id), ids)
+        XCTAssertEqual(bob.core.store.inChatOrder(chat.reversed()).map(\.id), ids)
+        XCTAssertEqual(bob.core.store.inChatOrder([chat[3], chat[0], chat[2]]).map(\.id), ["z", "a", "q"])
+    }
+
+    /// Albumteile gehen dem ersten um ihren Index voraus: Was gleich danach kommt, steht trotzdem dahinter.
+    func testTextRightAfterAnAlbumStaysBehindIt() async throws {
+        let store = try await peer("Bob").core.store
+        func add(_ id: String, _ at: Int64) {
+            store.insert(ChatMessage(id: id, chat: "c", outgoing: false, kind: .text, text: id, sentAt: 5, receivedAt: at, status: .delivered,
+                                     read: true, replyTo: nil, expiresAt: 0, edited: false, deleted: false))
+        }
+        for i in 0..<3 { add("bild\(i)", 1000 + Int64(i)) }
+        add("text", store.arrivalTime(chat: "c", now: 1001))
+        XCTAssertEqual(store.messages(chat: "c", now: 0).map(\.id), ["bild0", "bild1", "bild2", "text"])
+        XCTAssertEqual(store.arrivalTime(chat: "c", now: 2000), 2000)
+        let early = 1000 - Store.albumLeadMs - 1
+        XCTAssertEqual(store.arrivalTime(chat: "c", now: early), early, "Uhr verstellt: nicht mitziehen")
+        XCTAssertEqual(store.arrivalTime(chat: "anderer", now: 1001), 1001)
     }
 
     func testForwardingSeveralMessagesKeepsTheOrderAndTheAlbum() async throws {
