@@ -11,11 +11,15 @@ struct FeedSeed: Identifiable {
     var videoURL: URL?
 }
 
-/// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF und auf Wunsch eine Umfrage (die
-/// Frage ist der Text) – sofort oder „Später posten“ (Schnellwahl bzw. Datum und Uhrzeit).
+/// Neuer Beitrag (FeedComposeScreen der App): Text, bis zu vier Fotos oder ein Video bzw. GIF (ein Video lässt sich vorher
+/// zuschneiden) und auf Wunsch eine Umfrage (die Frage ist der Text) – sofort oder „Später posten“ (Schnellwahl bzw. Datum und
+/// Uhrzeit). Mit [scheduled] bearbeitet er einen geplanten Beitrag: alles, was geplant ist, steht im Editor; „Speichern“ behält
+/// den Zeitpunkt (liegt er schon hinter uns, wird ein neuer gewählt), die Uhr plant ihn neu.
 struct FeedComposerView: View {
     /// „Im Feed posten“ aus einem Chat: Text, Fotos bzw. Video vorab (ohne Entwurf).
     var seed: FeedSeed?
+    /// Geplanten Beitrag bearbeiten (ohne Entwurf).
+    var scheduled: FeedScheduledPost?
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     /// Erwähnungen im Text (nach „@“ aus den Followern gewählt).
@@ -25,6 +29,18 @@ struct FeedComposerView: View {
     @State private var photos: [Photo] = []
     /// Video bzw. GIF – fertig vorbereitet; ein Beitrag hat Fotos oder ein Video, nicht beides.
     @State private var video: FileDraft?
+    /// Gehört [video] dem Editor (sonst ist es die Kopie des geplanten Beitrags, die dem Kern bleibt)?
+    @State private var ownsVideo = true
+    /// Quelle des Videos zum Zuschneiden und ob sie dem Editor gehört (aus der Mediathek kopiert) – nicht die Datei des Chats
+    /// bzw. die Kopie des geplanten Beitrags.
+    @State private var videoSource: URL?
+    @State private var ownsSource = false
+    /// Gewählter Ausschnitt der Quelle (Sekunden); nil = ganz.
+    @State private var clip: ClosedRange<Double>?
+    @State private var trimming = false
+    /// Geplanter Beitrag: Zeitpunkt und ob Fotos bzw. Video geändert wurden (sonst bleiben die Kopien, wie sie sind).
+    @State private var plannedAt: Date?
+    @State private var mediaChanged = false
     @State private var preparing = false
     @State private var posted = false
     @State private var pollOn = false
@@ -60,6 +76,12 @@ struct FeedComposerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let plannedAt {
+                    Section {
+                        Text("Wird gepostet: \(plannedAt.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))")
+                            .font(.subheadline.bold()).foregroundStyle(.tint)
+                    }
+                }
                 Section {
                     MentionField(text: $text, mentions: $mentions)
                 } footer: {
@@ -76,7 +98,10 @@ struct FeedComposerView: View {
                                         .frame(width: 84, height: 84)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .overlay(alignment: .topTrailing) {
-                                            Button { photos.removeAll { $0.id == photo.id } } label: {
+                                            Button {
+                                                photos.removeAll { $0.id == photo.id }
+                                                mediaChanged = true
+                                            } label: {
                                                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                                                     .foregroundStyle(.white, .black.opacity(0.6))
                                             }
@@ -88,7 +113,15 @@ struct FeedComposerView: View {
                             }
                         }
                     }
-                    if let video { videoPreview(video) }
+                    if let video {
+                        videoPreview(video)
+                        if video.mime != FeedRules.gifMime && videoSource != nil && !preparing {
+                            Button { trimming = true } label: {
+                                Label(clip != nil ? "Zugeschnitten" : "Zuschneiden", systemImage: "scissors")
+                            }
+                            .accessibilityIdentifier("feed.compose.trim")
+                        }
+                    }
                     if preparing {
                         HStack {
                             ProgressView()
@@ -134,19 +167,28 @@ struct FeedComposerView: View {
                     if pollOn { Text("Die Frage ist der Text des Beitrags.") }
                 }
             }
-            .navigationTitle("Neuer Beitrag")
+            .navigationTitle(scheduled != nil ? "Geplanten Beitrag bearbeiten" : "Neuer Beitrag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if sending { ProgressView() } else {
-                        Button("Posten") { post() }.disabled(!canPost).accessibilityIdentifier("feed.compose.post")
+                        if scheduled != nil {
+                            Button("Speichern") { save() }.disabled(!canPost || !loaded).accessibilityIdentifier("feed.compose.save")
+                        } else {
+                            Button("Posten") { post() }.disabled(!canPost).accessibilityIdentifier("feed.compose.post")
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { scheduleMenu }
             }
             .sheet(isPresented: $pickingTime) {
-                FeedScheduleTimeSheet { date in schedule(at: date) }
+                FeedScheduleTimeSheet(initial: plannedAt.flatMap { $0.timeIntervalSinceNow > 60 ? $0 : nil }) { date in schedule(at: date) }
+            }
+            .fullScreenCover(isPresented: $trimming) {
+                if let source = videoSource {
+                    VideoTrimView(url: source, range: clip) { range in Task { await trim(range) } }
+                }
             }
             .alert("Der Beitrag konnte nicht geplant werden.", isPresented: $scheduleFailed) { Button("OK") {} }
             .onChange(of: picked) { _, items in
@@ -158,17 +200,22 @@ struct FeedComposerView: View {
             .interactiveDismissDisabled(sending || preparing)
             .task { await load() }
             .onDisappear {
-                if !posted, let video { FeedMedia.remove([video.url]) }
+                if !posted, ownsVideo, let video { FeedMedia.remove([video.url]) }
+                if ownsSource, let videoSource { FeedMedia.remove([videoSource]) }
                 // Entwurf (nur Text) für den gewöhnlichen neuen Beitrag – bleibt, bis er gepostet oder geleert wird.
-                if seed == nil && loaded { Task { await FeedModel.shared.saveDraft(posted ? "" : text) } }
+                if seed == nil && scheduled == nil && loaded { Task { await FeedModel.shared.saveDraft(posted ? "" : text) } }
             }
         }
     }
 
-    /// Beim Öffnen: Entwurf bzw. Inhalt aus dem Chat übernehmen.
+    /// Beim Öffnen: Entwurf, Inhalt aus dem Chat bzw. der geplante Beitrag übernehmen.
     private func load() async {
         guard !loaded else { return }
         defer { loaded = true }
+        if let scheduled {
+            await loadScheduled(scheduled.id)
+            return
+        }
         guard let seed else {
             text = await FeedModel.shared.draft()
             return
@@ -178,7 +225,62 @@ struct FeedComposerView: View {
         if let url = seed.videoURL {
             preparing = true
             defer { preparing = false }
-            if let draft = try? await FeedMedia.video(url) { setVideo(draft) } else { failed = true }
+            if let draft = try? await FeedMedia.video(url) {
+                setVideo(draft)
+                videoSource = url
+            } else {
+                failed = true
+            }
+        }
+    }
+
+    /// Geplanten Beitrag laden: Text, Erwähnungen, Umfrage, Zeitpunkt und die Kopien der Fotos bzw. des Videos. Gibt es ihn
+    /// nicht mehr (oder wird er gerade gepostet), schließt der Editor.
+    private func loadScheduled(_ id: String) async {
+        guard let draft = await FeedModel.shared.scheduledDraft(id) else {
+            dismiss()
+            return
+        }
+        let c = draft.post.content
+        text = draft.post.text
+        mentions = Mention.clean(draft.mentions, text: text)
+        plannedAt = Date(timeIntervalSince1970: Double(draft.post.sendAt) / 1000)
+        photos = draft.images.compactMap { url in
+            guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
+            return Photo(data: data, image: image)
+        }
+        if let v = draft.video {
+            video = v
+            ownsVideo = false
+            if v.mime != FeedRules.gifMime { videoSource = v.url }
+        }
+        pollOn = c.hasPoll
+        if c.hasPoll { options = c.pollOptions.count >= FeedRules.minPollOptions ? c.pollOptions : c.pollOptions + [""] }
+        days = FeedRules.pollDays.contains(c.pollDays) ? c.pollDays : FeedRules.pollDays.first { $0 >= c.pollDays } ?? c.pollDays
+        multi = c.pollMulti
+    }
+
+    /// Ausschnitt gewählt: aus der Quelle neu vorbereiten (höchstens FeedRules.maxVideoMs – ein längerer Ausschnitt wird auf seinen
+    /// Anfang gekürzt, wie die Auswahl der App es begrenzt); nil = das ganze Video.
+    private func trim(_ range: ClosedRange<Double>?) async {
+        guard let source = videoSource, range != clip else { return }
+        let max = Double(FeedRules.maxVideoMs) / 1000
+        let picked = range.map { $0.upperBound - $0.lowerBound > max ? $0.lowerBound...($0.lowerBound + max) : $0 }
+        preparing = true
+        defer { preparing = false }
+        do {
+            let draft: FileDraft
+            if let picked {
+                let cut = try await VideoTrim.export(source, range: picked)
+                defer { FeedMedia.remove([cut]) }
+                draft = try await FeedMedia.video(cut)
+            } else {
+                draft = try await FeedMedia.video(source)
+            }
+            setVideo(draft, keepSource: true)
+            clip = picked
+        } catch {
+            failed = true
         }
     }
 
@@ -191,12 +293,15 @@ struct FeedComposerView: View {
                 preparing = true
                 defer { preparing = false }
                 guard let movie = try? await item.loadTransferable(type: PickedMovie.self) else { continue }
-                defer { FeedMedia.remove([movie.url]) }
                 guard let draft = try? await FeedMedia.video(movie.url) else {
+                    FeedMedia.remove([movie.url])
                     failed = true
                     continue
                 }
                 setVideo(draft)
+                // Die Kopie aus der Mediathek bleibt zum Zuschneiden, bis der Editor schließt.
+                videoSource = movie.url
+                ownsSource = true
                 return
             }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
@@ -206,13 +311,26 @@ struct FeedComposerView: View {
             }
             guard photos.count < FeedRules.maxImages, let image = UIImage(data: data) else { continue }
             photos.append(Photo(data: data, image: image))
+            mediaChanged = true
         }
     }
 
-    private func setVideo(_ draft: FileDraft) {
-        if let old = video { FeedMedia.remove([old.url]) }
+    /// Neues Video bzw. GIF (gehört dem Editor); ein neues aus der Mediathek bringt seine eigene Quelle mit, ein zugeschnittenes
+    /// behält sie ([keepSource]).
+    private func setVideo(_ draft: FileDraft, keepSource: Bool = false) {
+        if let old = video, ownsVideo { FeedMedia.remove([old.url]) }
+        if !keepSource { dropSource() }
         photos = []
         video = draft
+        ownsVideo = true
+        mediaChanged = true
+    }
+
+    private func dropSource() {
+        if ownsSource, let videoSource { FeedMedia.remove([videoSource]) }
+        videoSource = nil
+        ownsSource = false
+        clip = nil
     }
 
     private func videoPreview(_ draft: FileDraft) -> some View {
@@ -225,8 +343,11 @@ struct FeedComposerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .topTrailing) {
             Button {
-                FeedMedia.remove([draft.url])
+                if ownsVideo { FeedMedia.remove([draft.url]) }
+                dropSource()
                 video = nil
+                ownsVideo = true
+                mediaChanged = true
             } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
             }
@@ -264,6 +385,10 @@ struct FeedComposerView: View {
     }
 
     private func schedule(at date: Date) {
+        if scheduled != nil {
+            saveScheduled(at: date)
+            return
+        }
         sending = true
         let (text, mentions) = outgoing
         let data = photos.map(\.data)
@@ -274,6 +399,41 @@ struct FeedComposerView: View {
         Task {
             if await FeedModel.shared.schedule(text: text, photos: data, video: video, mentions: mentions, pollOptions: options, pollDays: days,
                                                pollMulti: multi, at: date) {
+                posted = true
+                dismiss()
+            } else {
+                scheduleFailed = true
+            }
+            sending = false
+        }
+    }
+
+    /// „Speichern“ am geplanten Beitrag: Zeitpunkt behalten – liegt er schon (fast) hinter uns, einen neuen wählen.
+    private func save() {
+        if let plannedAt, plannedAt.timeIntervalSinceNow > 60 { saveScheduled(at: plannedAt) } else { pickingTime = true }
+    }
+
+    /// Geplanten Beitrag ändern: ohne neue Medien an Ort und Stelle (die Kopien bleiben), sonst als Ersatz mit den neuen.
+    private func saveScheduled(at date: Date) {
+        guard let id = scheduled?.id else { return }
+        sending = true
+        let (text, mentions) = outgoing
+        let data = photos.map(\.data)
+        let video = video
+        let keepVideo = !ownsVideo
+        let options = pollOn ? options : []
+        let days = days
+        let multi = multi && pollOn
+        let changed = mediaChanged
+        Task {
+            let ok = if changed {
+                await FeedModel.shared.schedule(text: text, photos: data, video: video, mentions: mentions, pollOptions: options, pollDays: days,
+                                                pollMulti: multi, at: date, replaces: id, keepVideo: keepVideo)
+            } else {
+                await FeedModel.shared.updateScheduled(id, text: text, mentions: mentions, pollOptions: options, pollDays: days, pollMulti: multi,
+                                                       at: date, keepMedia: true)
+            }
+            if ok {
                 posted = true
                 dismiss()
             } else {
@@ -310,7 +470,13 @@ struct FeedComposerView: View {
 struct FeedScheduleTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     let pick: (Date) -> Void
-    @State private var date = Date().addingTimeInterval(3600)
+    @State private var date: Date
+
+    /// [initial]: der bisherige Zeitpunkt eines geplanten Beitrags (sonst in einer Stunde).
+    init(initial: Date? = nil, pick: @escaping (Date) -> Void) {
+        self.pick = pick
+        _date = State(initialValue: initial ?? Date().addingTimeInterval(3600))
+    }
 
     var body: some View {
         let now = Date()

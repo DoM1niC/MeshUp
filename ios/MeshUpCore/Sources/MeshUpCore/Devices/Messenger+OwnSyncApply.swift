@@ -2,8 +2,9 @@ import Foundation
 
 /// Abgleich eigener Geräte übernehmen (data.OwnSync der App): Was ein anderes eigenes Gerät geschickt, gelesen, gelöscht oder
 /// eingestellt hat, gilt hier genauso – still, ohne Benachrichtigung. Je Wert gewinnt die letzte Änderung (own_clocks).
-/// Was iOS nicht kennt (Status aus einem Netz, Pseudonyme, Feeds und Communitys im Abgleich, Live-Standort eines anderen
-/// Geräts), überliest es wie eine ältere App-Version. Eigene Status: Devices/Messenger+OwnStories.swift.
+/// Was iOS nicht kennt (Status aus einem Netz, Pseudonyme, Live-Standort eines anderen Geräts), überliest es wie eine ältere
+/// App-Version. Eigene Status: Devices/Messenger+OwnStories.swift; Feed: Feeds/Messenger+FeedOwnSync.swift; Einladungen zu
+/// Communitys: Community/Messenger+CommunityInviteSync.swift.
 extension Messenger {
     static let ownMaxIds = 200
     static let ownMaxReadIds = 500
@@ -44,6 +45,9 @@ extension Messenger {
     /// [me]: eigene Identität im Chat – das Konto bzw. in einer anonymen Gruppe das Pseudonym (Groups/Messenger+PseudonymFanout.swift).
     func mirrorOwn(from device: String, chat: String?, _ inner: Payload, broadcast: OwnPayload.BroadcastRef? = nil, me: String? = nil) async {
         switch inner {
+        case .message(let m) where m.communityInvite != nil && m.groupId == nil:
+            // Einladung in eine Community: keine Nachricht im Chat, sondern „Eingeladen“ (nur mit dem Konto).
+            if me == nil { applyOwnCommunityInvite(chat: chat, m) }
         case .message(let m): await mirrorMessage(chat: chat, m, broadcast: broadcast)
         case .edit(let id, let text, let editedAt, _):
             guard let c = ownChat(chat) ?? store.chatOfMessage(id), let m = store.message(id, chat: c), m.outgoing, !m.deleted,
@@ -119,6 +123,10 @@ extension Messenger {
             applyOwnLeave(groupId)
         case .community(.update(let c)) where me == nil:
             await applyOwnCommunity(c)
+        case .community(.inviteAnswer(let a)) where me == nil:
+            applyOwnCommunityInviteAnswer(a)
+        case .feed(let f) where me == nil:
+            await applyOwnFeed(from: device, chat: chat, f)
         case .device(.ownStickers(let s)):
             await applyOwnStickers(from: device, s)
         case .status(.story(let s)):
@@ -128,7 +136,7 @@ extension Messenger {
         case .status(.storyView(let storyId, let at, let liked)):
             applyOwnStoryView(author: chat, storyId: storyId, at: at, liked: liked)
         default:
-            // Live-Standort, Netz-Status, Antworten auf Community-Einladungen, Feeds im Abgleich: kennt iOS nicht als eigene Geräte-Daten.
+            // Live-Standort, Netz-Status: kennt iOS nicht als eigene Geräte-Daten.
             log.info("Abgleich \(inner.debugName, privacy: .public) von eigenem Gerät überlesen")
         }
     }

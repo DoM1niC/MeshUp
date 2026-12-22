@@ -120,7 +120,7 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showSafety) { SafetyNumberView(key: chat, name: title) }
         .sheet(isPresented: $showInfo) {
-            if chat.isNetChat { NetChatInfoView(chat: chat) } else { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
+            if chat.isNetChat { NetChatInfoView(chat: chat) { extras.jump = $0.id } } else { ContactInfoView(key: chat, name: title, verified: contact?.verified ?? false) }
         }
         .modifier(NetBlockConfirmation(chat: chat, isPresented: $confirmNetBlock))
         .sheet(isPresented: $showPoll) { PollComposer() }

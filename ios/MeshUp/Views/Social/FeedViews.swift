@@ -157,6 +157,8 @@ struct FeedCard: View {
     @State private var sharing = false
     @State private var showVoters = false
     @State private var confirmBlock = false
+    /// „Beliebiges Emoji“ (FeedEmojiDialog der App): jedes Emoji aus dem Katalog als Reaktion.
+    @State private var pickingEmoji = false
     @Environment(\.feedOpen) private var feedOpen
     private var feed: FeedModel { FeedModel.shared }
 
@@ -196,6 +198,9 @@ struct FeedCard: View {
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text("\(item.authorName) blockieren? Er kann dir nicht mehr folgen oder schreiben, und seine Beiträge und Kommentare verschwinden hier.")
+        }
+        .sheet(isPresented: $pickingEmoji) {
+            EmojiPickerSheet(title: "Reagieren", accepts: { FeedRules.reaction($0) == $0 }) { react($0) }
         }
         .sheet(isPresented: $editing) { FeedEditView(item: item) }
         .sheet(isPresented: $boosting) { FeedBoostView(item: item) }
@@ -257,6 +262,10 @@ struct FeedCard: View {
                 ForEach(Self.reactions, id: \.self) { emoji in
                     Button(emoji) { react(emoji) }
                 }
+                Button { pickingEmoji = true } label: {
+                    Label("Beliebiges Emoji", systemImage: "plus")
+                }
+                .accessibilityIdentifier("feed.react.more")
                 if item.myReaction != nil {
                     Button("Gefällt mir nicht mehr", role: .destructive) { react(nil) }
                 }

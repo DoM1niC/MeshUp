@@ -193,17 +193,29 @@ final class FeedModel {
     /// Beitrag für [date] planen. Anders als Android werden Fotos schon jetzt vorbereitet wie beim Posten (Vorschau, Datei in
     /// voller Qualität), ein Video ist es schon; der Kern legt Kopien ab und postet zum Zeitpunkt. Die Umfrage geht als
     /// Antworten und Laufzeit mit – sie zählt ab dem Posten.
+    /// [replaces]: Bearbeiten mit neuen Medien – der geplante Beitrag mit dieser ID fällt weg, sobald der neue steht. [keepVideo]:
+    /// das Video ist die Kopie des geplanten Beitrags (bleibt dem Kern).
     func schedule(text: String, photos: [Data] = [], video: FileDraft? = nil, mentions: [Mention] = [], pollOptions: [String] = [], pollDays: Int = 0,
-                  pollMulti: Bool = false, at date: Date) async -> Bool {
+                  pollMulti: Bool = false, at date: Date, replaces: String? = nil, keepVideo: Bool = false) async -> Bool {
         guard let m = messenger else { return false }
         let picked = video != nil ? [] : Array(photos.prefix(FeedRules.maxImages))
         guard let prepared = await preparePhotos(picked) else { return false }
         defer { FeedMedia.remove(prepared.files.map(\.url)) }
         let at = Int64(date.timeIntervalSince1970 * 1000)
         guard (try? await m.scheduleFeedPost(text: text, at: at, images: prepared.images, photos: prepared.files, video: video, mentions: mentions,
-                                             pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti)) != nil else { return false }
-        if let video { FeedMedia.remove([video.url]) }
+                                             pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti, replaces: replaces)) != nil else { return false }
+        if let video, !keepVideo { FeedMedia.remove([video.url]) }
         return true
+    }
+
+    /// Geplanten Beitrag zum Bearbeiten laden (nil: gibt es nicht mehr bzw. wird gerade gepostet).
+    func scheduledDraft(_ id: String) async -> FeedScheduledDraft? { await messenger?.scheduledFeedDraft(id) }
+
+    /// Geplanten Beitrag an Ort und Stelle ändern – Fotos bzw. Video bleiben ([keepMedia]) oder fallen weg.
+    func updateScheduled(_ id: String, text: String, mentions: [Mention], pollOptions: [String], pollDays: Int, pollMulti: Bool, at date: Date,
+                         keepMedia: Bool) async -> Bool {
+        await messenger?.updateScheduledFeedPost(id, text: text, at: Int64(date.timeIntervalSince1970 * 1000), mentions: mentions,
+                                                 pollOptions: pollOptions, pollDays: pollDays, pollMulti: pollMulti, keepMedia: keepMedia) ?? false
     }
 
     func cancelScheduled(_ id: String) async { await messenger?.cancelScheduledFeedPost(id) }

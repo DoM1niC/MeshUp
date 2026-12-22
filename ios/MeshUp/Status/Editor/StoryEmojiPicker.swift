@@ -76,11 +76,6 @@ struct StoryEmojiPicker: View {
     let pickSticker: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
-    @State private var all: [StoryEmojiCatalog.Entry] = []
-    @State private var recents = StoryEmojiRecents.load()
-    @State private var query = ""
-
-    private let columns = [GridItem(.adaptive(minimum: 44), spacing: 4)]
 
     var body: some View {
         NavigationStack {
@@ -92,68 +87,13 @@ struct StoryEmojiPicker: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.bottom, 8)
-                if tab == 0 { emojis } else { stickerGrid }
+                if tab == 0 { EmojiCatalogView(pick: pickEmoji) } else { stickerGrid }
             }
             .navigationTitle("Emojis und Sticker")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
-        .task { all = await Task.detached { StoryEmojiCatalog.load() }.value }
-    }
-
-    private var emojis: some View {
-        VStack(spacing: 0) {
-            TextField("Emoji suchen", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal)
-                .padding(.bottom, 6)
-                .accessibilityIdentifier("story.emoji.search")
-            ScrollView {
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    let found = StoryEmojiCatalog.search(all, query)
-                    if found.isEmpty {
-                        Text("Keine Emojis gefunden").foregroundStyle(.secondary).padding(.top, 24)
-                    } else {
-                        grid(found.map(\.emoji))
-                    }
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
-                        if !recents.isEmpty {
-                            header("Zuletzt verwendet")
-                            grid(recents)
-                        }
-                        ForEach(StoryEmojiCatalog.groups.indices, id: \.self) { g in
-                            let list = all.filter { $0.group == g }.map(\.emoji)
-                            if !list.isEmpty {
-                                header(StoryEmojiCatalog.groups[g])
-                                grid(list)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func header(_ title: LocalizedStringKey) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
-    }
-
-    private func grid(_ list: [String]) -> some View {
-        LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(Array(list.enumerated()), id: \.offset) { _, e in
-                Button {
-                    StoryEmojiRecents.add(e)
-                    pickEmoji(e)
-                } label: {
-                    Text(e).font(.system(size: 32)).frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("story.emoji")
-            }
-        }
-        .padding(.horizontal, 8)
     }
 
     private var stickerGrid: some View {
@@ -175,6 +115,97 @@ struct StoryEmojiPicker: View {
                 .padding()
             }
         }
+    }
+}
+
+/// Suche, „Zuletzt verwendet“ und alle Gruppen – im Status-Editor und für Reaktionen im Feed. [accepts] lässt nur Emojis zu, die
+/// dort auch gehen (Reaktionen im Feed: keine Tastenkappen wie 1️⃣).
+struct EmojiCatalogView: View {
+    var accepts: (String) -> Bool = { _ in true }
+    let pick: (String) -> Void
+    @State private var all: [StoryEmojiCatalog.Entry] = []
+    @State private var recents = StoryEmojiRecents.load()
+    @State private var query = ""
+
+    private let columns = [GridItem(.adaptive(minimum: 44), spacing: 4)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Emoji suchen", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal)
+                .padding(.bottom, 6)
+                .accessibilityIdentifier("story.emoji.search")
+            ScrollView {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    let found = StoryEmojiCatalog.search(all, query)
+                    if found.isEmpty {
+                        Text("Keine Emojis gefunden").foregroundStyle(.secondary).padding(.top, 24)
+                    } else {
+                        grid(found.map(\.emoji))
+                    }
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 8, pinnedViews: []) {
+                        let recents = recents.filter(accepts)
+                        if !recents.isEmpty {
+                            header("Zuletzt verwendet")
+                            grid(recents)
+                        }
+                        ForEach(StoryEmojiCatalog.groups.indices, id: \.self) { g in
+                            let list = all.filter { $0.group == g }.map(\.emoji)
+                            if !list.isEmpty {
+                                header(StoryEmojiCatalog.groups[g])
+                                grid(list)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            all = await Task.detached { StoryEmojiCatalog.load() }.value.filter { accepts($0.emoji) }
+        }
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal).padding(.top, 6)
+    }
+
+    private func grid(_ list: [String]) -> some View {
+        LazyVGrid(columns: columns, spacing: 4) {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, e in
+                Button {
+                    StoryEmojiRecents.add(e)
+                    pick(e)
+                } label: {
+                    Text(e).font(.system(size: 32)).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("story.emoji")
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
+/// Ein beliebiges Emoji wählen (Reaktion im Feed: „Beliebiges Emoji“) – derselbe Katalog wie im Status-Editor, ohne Sticker.
+struct EmojiPickerSheet: View {
+    let title: LocalizedStringKey
+    var accepts: (String) -> Bool = { _ in true }
+    let pick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            EmojiCatalogView(accepts: accepts) { emoji in
+                dismiss()
+                pick(emoji)
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -84,6 +84,9 @@ public struct NetChatInfo: Codable, Sendable, Equatable, Identifiable {
     public var sendRole: String?
     public var memberCount = 0
     public var members: [NetMemberInfo] = []
+    /// Eingeladene (Matrix: noch nicht beigetreten) und Gebannte; nil = keine (auch in älteren gespeicherten Ständen).
+    public var invited: [NetMemberInfo]?
+    public var banned: [NetMemberInfo]?
     public var threadReplies = false
     public var createdAt: Int64
 
@@ -157,6 +160,10 @@ extension Store {
                                         read_at INTEGER NOT NULL, PRIMARY KEY(chat, member))
             """,
         ]),
+        ("net.3-space-invites", [
+            // Einladungen in Communitys der Netze (spaceinvite.v1), bis sie beantwortet sind bzw. der Space da ist.
+            "CREATE TABLE net_space_invites(id TEXT PRIMARY KEY, data TEXT NOT NULL)",
+        ]),
     ]
 
     private static let encoder = JSONEncoder()
@@ -216,6 +223,25 @@ extension Store {
         } else {
             try? db.execute("DELETE FROM net_logins WHERE bridge = ?", [.text(bridge)])
         }
+    }
+
+    // ---------------------------------------------------------------- Einladungen in Spaces
+
+    func netSpaceInvites() -> [NetSpaceInvite] {
+        ((try? db.query("SELECT data FROM net_space_invites")) ?? []).compactMap { decoded(NetSpaceInvite.self, $0.text("data")) }
+            .sorted { $0.sentAt > $1.sentAt }
+    }
+
+    func netSpaceInvite(_ id: String) -> NetSpaceInvite? {
+        (try? db.query("SELECT data FROM net_space_invites WHERE id = ?", [.text(id)]))?.first.flatMap { decoded(NetSpaceInvite.self, $0.text("data")) }
+    }
+
+    func upsertNetSpaceInvite(_ i: NetSpaceInvite) {
+        try? db.execute("INSERT OR REPLACE INTO net_space_invites(id, data) VALUES(?, ?)", [.text(i.id), .text(encoded(i))])
+    }
+
+    func deleteNetSpaceInvite(_ id: String) {
+        try? db.execute("DELETE FROM net_space_invites WHERE id = ?", [.text(id)])
     }
 
     // ---------------------------------------------------------------- Chats

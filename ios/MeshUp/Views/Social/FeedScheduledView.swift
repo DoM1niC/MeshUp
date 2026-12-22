@@ -1,7 +1,8 @@
 import MeshUpCore
 import SwiftUI
 
-/// Liste „Geplant“ (FeedProfileScreen der App): geplante Beiträge mit Zeitpunkt, Vorschau, „Jetzt posten“ und „Löschen“.
+/// Liste „Geplant“ (FeedProfileScreen der App): geplante Beiträge mit Zeitpunkt, Vorschau, „Jetzt posten“, „Bearbeiten“ (öffnet
+/// den Editor mit allem, was geplant ist) und „Löschen“.
 struct FeedScheduledView: View {
     private var feed: FeedModel { FeedModel.shared }
 
@@ -27,6 +28,7 @@ struct FeedScheduledRow: View {
     @State private var thumb: UIImage?
     @State private var busy = false
     @State private var failed = false
+    @State private var editing = false
     private var feed: FeedModel { FeedModel.shared }
 
     var body: some View {
@@ -56,6 +58,7 @@ struct FeedScheduledRow: View {
                             busy = false
                         }
                     }
+                    Button("Bearbeiten") { editing = true }.accessibilityIdentifier("feed.scheduled.edit")
                     Button("Löschen", role: .destructive) { Task { await feed.cancelScheduled(post.id) } }
                     if busy { ProgressView() }
                 }
@@ -70,6 +73,7 @@ struct FeedScheduledRow: View {
             thumb = await Task.detached { FeedMedia.image(url, side: 160) }.value
         }
         .alert("Der Beitrag konnte nicht gesendet werden.", isPresented: $failed) { Button("OK") {} }
+        .sheet(isPresented: $editing) { FeedComposerView(scheduled: post) }
     }
 
     private var when: String {

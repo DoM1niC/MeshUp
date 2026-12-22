@@ -43,11 +43,14 @@ extension Messenger {
     /// [photos]: „Fotos in hoher Qualität“, je Foto die Datei) oder ein Video bzw. GIF ([video], fertig vorbereitet wie für
     /// postVideoToFeed) und auf Wunsch eine Umfrage ([pollOptions], Laufzeit [pollDays] Tage ab dem Posten, 0 = ohne Ende).
     /// Die Dateien kommen als Kopie in den Ordner des Beitrags – die Quellen dürfen danach weg. Liefert die ID oder nil (nichts
-    /// zu posten, Zeitpunkt ungültig); wirft, wenn sich eine Datei nicht ablegen lässt.
+    /// zu posten, Zeitpunkt ungültig); wirft, wenn sich eine Datei nicht ablegen lässt. [replaces]: Bearbeiten – der geplante
+    /// Beitrag mit dieser ID fällt weg, sobald der neue steht (wird er gerade gepostet bzw. gibt es ihn nicht mehr: nil, alles
+    /// bleibt, wie es ist). Seine Kopien dürfen die Quellen sein.
     @discardableResult
     public func scheduleFeedPost(text: String, at: Int64, images: [(data: Data, width: Int, height: Int)] = [], photos: [FileDraft] = [],
                                  video: FileDraft? = nil, mentions: [Mention] = [], pollOptions: [String] = [], pollDays: Int = 0,
-                                 pollMulti: Bool = false) throws -> String? {
+                                 pollMulti: Bool = false, replaces: String? = nil) throws -> String? {
+        if let replaces, isPostingScheduled(replaces) || store.feedScheduled(replaces) == nil { return nil }
         let body = FeedRules.cleanText(text) ?? ""
         let picked = video != nil ? [] : Array(images.prefix(FeedRules.maxImages))
         let options = pollOptions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -93,8 +96,57 @@ extension Messenger {
             try? fm.removeItem(at: dir)
             throw error
         }
+        // Bearbeitet: der alte fällt weg – außer er ging inzwischen raus (dann gilt der, und der neue wird nichts).
+        if let replaces {
+            if isPostingScheduled(replaces) || store.feedScheduled(replaces) == nil {
+                store.deleteFeedScheduled(id)
+                try? fm.removeItem(at: dir)
+                emit(.changed(chat: Messenger.feedEventChat))
+                return nil
+            }
+            store.deleteFeedScheduled(replaces)
+            try? fm.removeItem(at: feedScheduledDir(replaces))
+        }
         emit(.changed(chat: Messenger.feedEventChat))
         return id
+    }
+
+    /// Geplanten Beitrag [id] zum Bearbeiten (FeedRepository.scheduledDraft): was geplant ist, dazu die Kopien der Fotos (in
+    /// hoher Qualität, wenn es sie gibt) bzw. des Videos. nil, wenn es ihn nicht mehr gibt oder er gerade gepostet wird.
+    public func scheduledFeedDraft(_ id: String) -> FeedScheduledDraft? {
+        guard !isPostingScheduled(id), var post = store.feedScheduled(id) else { return nil }
+        let c = post.content
+        post.thumbnail = scheduledCopy(id, c.images.first ?? c.thumb)
+        let images = c.video != nil ? [] : c.images.enumerated().compactMap { i, name in
+            (i < c.photos.count ? scheduledCopy(id, c.photos[i]) : nil) ?? scheduledCopy(id, name)
+        }
+        let video = scheduledCopy(id, c.video).map { url in
+            FileDraft(url: url, name: url.lastPathComponent, mime: c.gif ? FeedRules.gifMime : "video/mp4",
+                      thumbnail: scheduledCopy(id, c.thumb).flatMap { try? Data(contentsOf: $0) }, width: c.videoWidth, height: c.videoHeight,
+                      durationMs: c.videoMs)
+        }
+        let mentions = c.mentions.flatMap { try? JSONDecoder().decode([Mention].self, from: Data($0.utf8)) } ?? []
+        return FeedScheduledDraft(post: post, images: images, video: video, mentions: mentions)
+    }
+
+    /// Geplanten Beitrag [id] an Ort und Stelle ändern (FeedRepository.updateScheduled): Text, Erwähnungen, Umfrage und
+    /// Zeitpunkt; die Kopien der Fotos bzw. des Videos bleiben ([keepMedia]) oder fallen weg – neue Medien gehen über
+    /// scheduleFeedPost mit `replaces`. Die Versuche zählen danach neu (ein „Nicht gepostet“ ist wieder geplant). false: Es gibt
+    /// ihn nicht (mehr), er wird gerade gepostet, oder so lässt er sich nicht planen.
+    @discardableResult
+    public func updateScheduledFeedPost(_ id: String, text: String, at: Int64, mentions: [Mention] = [], pollOptions: [String] = [],
+                                        pollDays: Int = 0, pollMulti: Bool = false, keepMedia: Bool = true) -> Bool {
+        guard !isPostingScheduled(id), let old = store.feedScheduled(id) else { return false }
+        let body = FeedRules.cleanText(text) ?? ""
+        let options = pollOptions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let spans = mentions.isEmpty ? nil : (try? JSONEncoder().encode(mentions)).flatMap { String(data: $0, encoding: .utf8) }
+        let content = FeedSchedule.edited(old.content, keepMedia: keepMedia, pollOptions: options, pollDays: pollDays, pollMulti: pollMulti,
+                                          mentions: spans)
+        guard FeedSchedule.valid(body, images: content.images.count, video: content.video != nil, pollOptions: options, at: at, now: Store.now()),
+              !isPostingScheduled(id), store.updateFeedScheduled(id, at: at, text: body, content: content) else { return false }
+        if old.content.hasMedia && !content.hasMedia { try? FileManager.default.removeItem(at: feedScheduledDir(id)) }
+        emit(.changed(chat: Messenger.feedEventChat))
+        return true
     }
 
     /// Geplanten Beitrag löschen samt seinen Kopien – nicht mehr, wenn er gerade gepostet wird.
@@ -204,6 +256,16 @@ extension Store {
         (try? db.transaction {
             try db.execute("UPDATE fd_scheduled SET attempts = ? WHERE id = ? AND attempts = ?",
                            [.int(Int64(attempts + 1)), .text(id), .int(Int64(attempts))])
+            return db.changes > 0
+        }) ?? false
+    }
+
+    /// Bearbeitet: Zeitpunkt, Text und Inhalt neu, die Versuche zählen von vorn. false, wenn es die Zeile nicht (mehr) gibt.
+    func updateFeedScheduled(_ id: String, at: Int64, text: String, content: FeedSchedule.Content) -> Bool {
+        (try? db.transaction {
+            try db.execute("UPDATE fd_scheduled SET send_at = ?, text = ?, content = ?, attempts = 0 WHERE id = ?", [
+                .int(at), .text(text), FeedSchedule.encode(content).map { .text($0) } ?? .null, .text(id),
+            ])
             return db.changes > 0
         }) ?? false
     }

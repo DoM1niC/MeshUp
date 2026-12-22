@@ -28,6 +28,14 @@ final class NetRuntime {
     var statusProblems = [NetStatusProblem]()
     /// Kontakte, deren Info („ghost_info“) für ein fehlendes Profilbild erfragt wurde – wann (Share/ChatTargets.swift).
     var infoAsked = [String: Date]()
+    /// Laufende Aktionen an Mitgliedern: Chat → Mitglied → Aktion (Messenger+NetMembers).
+    var memberOps = [String: [String: NetMembers.Action]]()
+    /// Zähler je Netz-Chat, wächst mit jedem NetChat – darauf wartet eine Einladung.
+    var chatVersions = [String: Int]()
+    /// Ghost-IDs zu x:-IDs, die sich nicht umkehren lassen.
+    var memberGhosts = [String: String]()
+    /// Chats und Befehle („Chat/Befehl“), die die Bridge mit „unsupported“ abgelehnt hat.
+    var unsupported = Set<String>()
 }
 
 /// Laufende Anmeldung bei einer Bridge (LoginView der App): Netz, Weg, Vorgang, aktueller Schritt, Fehler (Code).
@@ -188,6 +196,7 @@ extension Messenger {
         store.deleteNetLogins(key)
         store.deleteNetGhosts(key)
         forgetNetStories(bridge: key)
+        for i in store.netSpaceInvites() where i.bridge == key { forgetNetSpaceInvite(i.id) }
         store.deleteNetBridge(key)
         net.logins[key] = nil
         net.sync[key] = nil
@@ -341,6 +350,7 @@ extension Messenger {
         case .chatGone(let chatId, _):
             let id = NetIds.chat(b.key, chatId)
             store.deleteNetChat(id)
+            forgetNetSpaceInvite(id)
             emit(.changed(chat: id))
         case .ghost(let g): await onNetGhost(b, g)
         case .event(let e): await onNetEvent(b, e, backfill: false)
@@ -436,8 +446,11 @@ extension Messenger {
     }
 
     private func onNetChat(_ b: NetBridge, _ c: NetChat) async {
-        // Einladung in einen Space (spaceinvite.v1) zeigt der iOS-Client noch nicht.
-        guard c.invite == nil else { return }
+        // Einladung in einen Space (spaceinvite.v1): noch kein Chat (Messenger+NetCommunities).
+        if let invite = c.invite {
+            onNetSpaceInvite(b, c, invite)
+            return
+        }
         let id = NetIds.chat(b.key, c.chatId)
         let existing = store.netChat(id)
         let now = Store.now()
@@ -465,8 +478,13 @@ extension Messenger {
         info.threadReplies = c.threadReplies
         info.members = c.members.filter { $0.membership == "join" }.prefix(Messenger.netMaxMembers).map { m in
             let key = NetIds.isOwner(m.id, owner: owner) ? myKey : NetIds.ghost(b.key, c.network, m.id)
+            if key != myKey, NetIds.ghostIdOf(key) != m.id { net.memberGhosts[key] = m.id }
             return NetMemberInfo(key: key, name: String((m.name ?? "").prefix(Messenger.maxName)), role: m.role)
         }
+        info.invited = netOthers(b, c, NetMembers.membershipInvite)
+        info.banned = netOthers(b, c, NetMembers.membershipBan)
+        net.chatVersions[id, default: 0] += 1
+        forgetNetSpaceInvite(id)
         // Teilnehmer, die die Bridge (noch) nicht als Ghost gemeldet hat: wenigstens mit dem Namen aus der Mitgliederliste.
         for m in c.members.prefix(Messenger.netMaxMembers) where !NetIds.isOwner(m.id, owner: owner) {
             guard let name = m.name?.nilIfEmpty else { continue }
@@ -504,8 +522,18 @@ extension Messenger {
         }
     }
 
-    static func netIsAdmin(_ role: String?) -> Bool {
-        ["admin", "owner", "superadmin", "creator"].contains(role?.lowercased() ?? "")
+    static func netIsAdmin(_ role: String?) -> Bool { NetMembers.isAdmin(role) }
+
+    /// Eingeladene bzw. Gebannte eines Chats (für Gruppeninfo und Mitgliederverwaltung); nil = keine.
+    private func netOthers(_ b: NetBridge, _ c: NetChat, _ membership: String) -> [NetMemberInfo]? {
+        var seen = Set<String>()
+        let list = c.members.filter { $0.membership == membership && !NetIds.isOwner($0.id, owner: b.owner) }.prefix(Messenger.netMaxMembers).compactMap { m in
+            let key = NetIds.ghost(b.key, c.network, m.id)
+            guard seen.insert(key).inserted else { return nil as NetMemberInfo? }
+            if NetIds.ghostIdOf(key) != m.id { net.memberGhosts[key] = m.id }
+            return NetMemberInfo(key: key, name: String((m.name ?? "").prefix(Messenger.maxName)), role: m.role)
+        }
+        return list.isEmpty ? nil : list
     }
 
     private func onNetGhost(_ b: NetBridge, _ g: NetGhost) async {
@@ -657,7 +685,7 @@ extension Messenger {
         }
         let invite = NetGroupInvite.from(inner: innerData)
         // Der Verlauf lädt nie von selbst.
-        guard let incoming = await incomingMedia(chat.id, m, now: now, verifyByKey: true, autoDownload: !backfill && !(e.fromMe && m.viewOnce != nil)) else {
+        guard let incoming = await incomingMedia(chat.id, m, now: now, verifyByKey: true, autoDownload: !backfill && netMediaAuto && !(e.fromMe && m.viewOnce != nil)) else {
             return
         }
         var text = incoming.text ?? m.text ?? ""
@@ -769,7 +797,7 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Frames
 
-    private func onNetFrame(_ peer: String, _ type: UInt8, _ body: Data) async {
+    func onNetFrame(_ peer: String, _ type: UInt8, _ body: Data) async {
         guard let b = store.netBridge(peer) else { return }
         switch type {
         case NetFrame.signal:
@@ -788,7 +816,7 @@ extension Messenger {
                 }
             }
         case NetFrame.presence:
-            guard let p = try? NetPresence.decode(body) else { return }
+            guard netPresenceAllowed, let p = try? NetPresence.decode(body) else { return }
             let network = store.netChats(bridge: b.key).first?.network ?? "net"
             let local = String(NetIds.localpart(p.ghostId, "@").prefix { $0 != "_" })
             let id = NetIds.ghost(b.key, NetIds.cleanNetwork(local) == local ? local : network, p.ghostId)
@@ -815,7 +843,7 @@ extension Messenger {
         if let previous, let c = store.netChat(previous) {
             _ = await engine.sendFrame(to: c.bridge, NetFrame.watch, NetWatch(chatId: c.remoteId, watching: false).encode())
         }
-        guard let chat, let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.has("presence.v1") else { return }
+        guard let chat, let c = store.netChat(chat), let b = store.netBridge(c.bridge), b.has("presence.v1"), netPresenceAllowed else { return }
         net.watched = chat
         let frame = NetWatch(chatId: c.remoteId, watching: true).encode()
         let engine = self.engine

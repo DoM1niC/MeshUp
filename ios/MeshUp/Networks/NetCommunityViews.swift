@@ -62,10 +62,12 @@ private struct NetCommunityChatRow: View {
     @Environment(AppModel.self) private var app
     let chat: NetChatInfo
     let announcement: Bool
+    /// Schließt ein Blatt davor, bevor der Chat aufgeht.
+    var close: (() -> Void)?
 
     var body: some View {
         let summary = app.chats.first { $0.id == chat.id }
-        Button { app.pendingChat = chat.id } label: {
+        Button { NetworksModel.shared.openChat(chat.id, closing: close) } label: {
             HStack(spacing: 12) {
                 if announcement {
                     Image(systemName: "megaphone.fill")
@@ -99,16 +101,29 @@ private struct NetCommunityChatRow: View {
     }
 }
 
-/// Seite einer Community aus dem Netz: Bild, Name, Beschreibung und „Gruppen in dieser Community“ – beigetretene und (über
-/// community_groups) die übrigen. Beitreten nur, wo das Netz community_join kann; sonst „am Handy beitreten“.
+/// Seite einer Community aus dem Netz (ui/communities/CommunityScreen.kt der App): Bild, Name, Beschreibung, für Admins verwalten
+/// (NetCommunityManageViews.swift), „Mitglieder einladen“, „Gruppen in dieser Community“ – beigetretene und (über
+/// community_groups) die übrigen – und die Mitglieder. Beitreten nur, wo das Netz community_join kann; sonst „am Handy beitreten“.
 struct NetCommunityView: View {
     @State private var nets = NetworksModel.shared
     let space: String
+    /// Schließt das Blatt, in dem die Seite steht (Gruppeninfo), bevor ein Chat aufgeht.
+    var close: (() -> Void)?
+    @State private var options = NetManageOptions()
     @State private var remote: [NetCommunityGroup]?
     @State private var remoteError: String?
     @State private var canJoin = false
     @State private var joining: String?
     @State private var notice: String?
+    @State private var sheet: CommunitySheet?
+    @State private var member: NetMemberTarget?
+    @State private var removing: NetChatInfo?
+    @State private var viewing: ViewedImage?
+
+    private enum CommunitySheet: String, Identifiable {
+        case edit, addGroups, addMembers, link
+        var id: String { rawValue }
+    }
 
     var body: some View {
         let block = nets.communities.first { $0.id == space }
@@ -119,6 +134,7 @@ struct NetCommunityView: View {
                     VStack(spacing: 8) {
                         AvatarView(key: block.space.id, name: block.space.title, size: 88)
                             .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .onTapGesture { viewing = ProfileModel.shared.avatar(space).map { ViewedImage(image: $0) } }
                         Text(block.space.title).font(.title2.bold()).multilineTextAlignment(.center)
                         Text(NetCommunityText.subtitle(groups: block.groups.count + (block.announcements == nil ? 0 : 1)))
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -130,37 +146,104 @@ struct NetCommunityView: View {
                 if let topic = block.space.topic, !topic.isEmpty {
                     Section("Beschreibung") { Text(topic).textSelection(.enabled) }
                 }
+                manageSection(block.space)
+                inviteSection(network: network)
                 Section("Gruppen in dieser Community") {
-                    if let a = block.announcements { NetCommunityChatRow(chat: a, announcement: true) }
-                    ForEach(block.groups) { NetCommunityChatRow(chat: $0, announcement: false) }
+                    if let a = block.announcements { NetCommunityChatRow(chat: a, announcement: true, close: close) }
+                    ForEach(block.groups) { g in groupRow(g) }
                     ForEach(others(block)) { g in remoteRow(g, network: network) }
                     if remote == nil && remoteError == nil && nets.bridge(block.space.bridge)?.has(NetCommunityRules.feature) == true {
                         HStack { ProgressView(); Text("Gruppen werden geladen …").foregroundStyle(.secondary) }
                     }
                     if let remoteError { Text(remoteError).font(.footnote).foregroundStyle(.secondary) }
                 }
-                if !block.space.members.isEmpty {
-                    Section(String(localized: "\(max(block.space.memberCount, block.space.members.count)) Mitglieder")) {
-                        ForEach(block.space.members.prefix(200), id: \.key) { m in
-                            HStack {
-                                AvatarView(key: m.key, name: m.name, size: 32)
-                                Text(m.key == AppModel.shared.myKey ? String(localized: "Du") : (m.name.isEmpty ? String(localized: "Unbekannt") : m.name))
-                                Spacer()
-                                if Self.isAdmin(m.role) { Text("Admin").font(.caption).foregroundStyle(.secondary) }
-                                else if m.role == "moderator" { Text("Moderator").font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }
-                    }
-                }
+                NetCommunityMembersSection(space: block.space, options: options, target: $member, close: close)
             } else {
                 Text("Diese Community gibt es nicht mehr.").foregroundStyle(.secondary)
             }
         }
         .navigationTitle(block?.space.title ?? String(localized: "Community"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("OK", role: .cancel) { notice = nil }
+        .task(id: block?.groups.count) { await load() }
+        .task(id: block?.space) { options = await nets.options(space) }
+        .sheet(item: $sheet) { s in
+            if let c = block?.space {
+                switch s {
+                case .edit: NetCommunityEditView(space: c)
+                case .addGroups: NetCommunityAddGroupsView(space: c, options: options)
+                case .addMembers: NetAddMembersView(chat: space)
+                case .link: NetCommunityLinkView(space: c)
+                }
+            }
+        }
+        .netMemberSheet($member, close: close)
+        .imageViewer($viewing)
+        .alert(String(localized: "„\(removing?.title ?? "")“ aus „\(block?.space.title ?? "")“ entfernen?"), isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { g in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Entfernen", role: .destructive) { Task { notice = await nets.setLinked(space: space, group: g, false) } }
+        } message: { _ in
+            Text("Die Gruppe bleibt bestehen, gehört aber nicht mehr zur Community. Ihre Mitglieder bleiben in der Gruppe.")
+        }
+        .netNotice($notice)
+    }
+
+    /// Für Admins: „Gruppen hinzufügen“ und „Community bearbeiten“ – nur, was Bridge und Netz können.
+    @ViewBuilder
+    private func manageSection(_ c: NetChatInfo) -> some View {
+        if c.selfAdmin {
+            if nets.bridge(c.bridge)?.has(NetCommunityRules.feature) != true {
+                Section { Text("Deine Bridge kann Communitys noch nicht verwalten.").font(.footnote).foregroundStyle(.secondary) }
+            } else if options.createGroup || options.link || options.info {
+                Section {
+                    if options.createGroup || options.link {
+                        Button { sheet = .addGroups } label: { Label("Gruppen hinzufügen", systemImage: "person.3") }
+                            .accessibilityIdentifier("netCommunity.addGroups")
+                    }
+                    if options.info {
+                        Button { sheet = .edit } label: { Label("Community bearbeiten", systemImage: "pencil") }
+                            .accessibilityIdentifier("netCommunity.edit")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func inviteSection(network: String) -> some View {
+        if options.invite || options.inviteLink {
+            Section("Mitglieder einladen") {
+                if options.invite {
+                    row("Kontakte hinzufügen", String(localized: "Aus deinen Kontakten bei \(network)"), icon: "person.badge.plus") { sheet = .addMembers }
+                        .accessibilityIdentifier("netCommunity.invite")
+                }
+                if options.inviteLink {
+                    row("Einladungslink", String(localized: "Link oder QR-Code teilen"), icon: "link") { sheet = .link }
+                        .accessibilityIdentifier("netCommunity.link")
+                }
+            }
+        }
+    }
+
+    private func row(_ title: LocalizedStringKey, _ text: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { NetCaptionLabel(title, text, icon: icon) }
+    }
+
+    /// Beigetretene Gruppe; als Admin mit „Aus der Community entfernen“ (Menü bzw. lange drücken).
+    @ViewBuilder
+    private func groupRow(_ g: NetChatInfo) -> some View {
+        if options.unlink {
+            HStack {
+                NetCommunityChatRow(chat: g, announcement: false, close: close)
+                Menu {
+                    Button(role: .destructive) { removing = g } label: { Label("Aus der Community entfernen", systemImage: "minus.circle") }
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("Aktionen für \(g.title)")
+                    .accessibilityIdentifier("netCommunity.groupMenu")
+            }
+            .buttonStyle(.borderless)
+        } else {
+            NetCommunityChatRow(chat: g, announcement: false, close: close)
         }
     }
 
@@ -215,14 +298,12 @@ struct NetCommunityView: View {
             switch result {
             case .chat(let id):
                 await AppModel.shared.refresh()
-                AppModel.shared.pendingChat = id
+                nets.openChat(id, closing: close)
             case .failed(let e):
                 notice = NetText.errorText(e)
             }
         }
     }
-
-    static func isAdmin(_ role: String?) -> Bool { ["admin", "owner", "superadmin", "creator"].contains(role?.lowercased() ?? "") }
 }
 
 enum NetCommunityText {

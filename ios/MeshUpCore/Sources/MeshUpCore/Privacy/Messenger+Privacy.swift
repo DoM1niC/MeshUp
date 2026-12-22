@@ -31,6 +31,7 @@ extension Messenger {
         store.setSetting(DefaultTimer.setting, timer > 0 ? String(timer) : nil)
         syncChangedSettings() // Abgleich eigener Geräte (Devices/Messenger+OwnSyncSend.swift)
         if p.lastSeen != old.lastSeen || p.online != old.online { await engine.broadcastPresence() }
+        if p.canSeeOnline != old.canSeeOnline { await netPresenceAllowedChanged() } // Netze (Networks/Messenger+NetMembers.swift)
         emit(.changed(chat: nil))
     }
 

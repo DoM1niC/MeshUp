@@ -49,6 +49,7 @@ struct NetworksView: View {
                 BridgeSection(bridge: b, login: $login, unpairing: $unpairing)
             }
             NetStatusDefaultSection()
+            NetOptionsSection()
             pairSection
         }
         .navigationTitle("Verbundene Netze")

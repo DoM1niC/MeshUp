@@ -110,6 +110,8 @@ extension Messenger {
         guard recipient != myKey, !isOwnDevice(recipient), hasSyncDevices else { return }
         let tag: String?
         switch payload {
+        // Einladung in eine Community: an die eigenen Geräte ohne Geheimnis und Stand (Community/Messenger+CommunityInviteSync.swift).
+        case .message(let m) where m.communityInvite != nil && m.groupId == nil: return
         case .message(let m): tag = m.id
         case .edit, .delete, .reaction, .vote, .pollClose, .pin, .timer, .addLinkPreview: tag = messageId == receiptTag ? nil : messageId
         default: return

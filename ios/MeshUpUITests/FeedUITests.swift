@@ -2,7 +2,7 @@ import XCTest
 
 /// Feed und Broadcast-Listen in der Oberfläche (ohne Gegenstelle): Empfängersuche der Broadcast-Liste, Beitrag posten,
 /// Entwurf, „In Chat teilen“, Kommentar, Feed-Einstellungen (Kontakten folgen, Aufbewahrung) und der Feed in „Speicher
-/// verwalten“.
+/// verwalten“; geplanten Beitrag bearbeiten und mit einem beliebigen Emoji reagieren.
 /// Bildschirmfotos mit TEST_RUNNER_MESHUP_SCREENSHOT_DIR.
 @MainActor
 final class FeedUITests: XCTestCase {
@@ -187,5 +187,69 @@ final class FeedUITests: XCTestCase {
         XCTAssertTrue(delete.exists)
         XCTAssertFalse(delete.isEnabled)
         screenshot("speicher-feed")
+    }
+
+    /// Beitrag planen, bearbeiten (Text ändern, Zeitpunkt bleibt), sofort posten und mit einem beliebigen Emoji reagieren.
+    func testEditScheduledPostAndReactWithAnyEmoji() {
+        continueAfterFailure = false
+        let app = launch()
+        onboard(app, name: "Dominic")
+        app.tabBars.buttons["Aktuelles"].tap()
+        let section = app.segmentedControls["updates.section"]
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.buttons["Feed"].tap()
+        XCTAssertTrue(app.navigationBars["Feed"].waitForExistence(timeout: 5))
+
+        tapAnyway(app.buttons["feed.compose"])
+        let editor = app.textViews["feed.compose.text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("Geplanter Beitrag")
+        app.buttons["feed.compose.schedule"].tap()
+        let hour = app.buttons["In 1 Stunde"]
+        XCTAssertTrue(hour.waitForExistence(timeout: 5))
+        hour.tap()
+        XCTAssertTrue(app.navigationBars["Neuer Beitrag"].waitForNonExistence(timeout: 10))
+
+        let row = app.buttons["feed.scheduled"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Geplant"].waitForExistence(timeout: 5))
+        let edit = app.buttons["feed.scheduled.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["Geplanten Beitrag bearbeiten"].waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "value CONTAINS %@", "Geplanter Beitrag"), evaluatedWith: editor)
+        waitForExpectations(timeout: 5)
+        editor.tap()
+        editor.typeText(" neu")
+        screenshot("feed-geplanten-beitrag-bearbeiten")
+        app.buttons["feed.compose.save"].tap()
+        XCTAssertTrue(app.navigationBars["Geplanten Beitrag bearbeiten"].waitForNonExistence(timeout: 10))
+        let changed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Geplanter' AND label CONTAINS 'neu'")).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 5))
+        app.buttons["Jetzt posten"].tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 10))
+        app.navigationBars["Geplant"].buttons.element(boundBy: 0).tap()
+
+        // Lange auf das Herz: „Beliebiges Emoji“ öffnet den Katalog mit Suche.
+        let heart = app.buttons["Gefällt mir"].firstMatch
+        XCTAssertTrue(heart.waitForExistence(timeout: 10))
+        heart.press(forDuration: 1.2)
+        let more = app.buttons["feed.react.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let search = app.textFields["story.emoji.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Rakete")
+        let rocket = app.buttons.matching(identifier: "story.emoji").matching(NSPredicate(format: "label CONTAINS %@", "🚀")).firstMatch
+        XCTAssertTrue(rocket.waitForExistence(timeout: 5))
+        screenshot("feed-beliebiges-emoji")
+        rocket.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["🚀 1"].waitForExistence(timeout: 5))
+        screenshot("feed-reaktion")
     }
 }
