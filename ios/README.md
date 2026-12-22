@@ -469,6 +469,10 @@ Debug) löscht beim Start Identität und Datenbank – für die UI-Tests.
   entschieden ist. `Vectors/ios-backup-room.json` schreibt
   `MESHUP_WRITE_IOS_VECTORS=1 swift test --filter AndroidAccountVectorTests/testMoveBackToAndroid`. Umwandeln geplanter Originale
   und die Hintergründe laufen in der App (`Chats/AndroidHandover.swift`) und sind nur gebaut.
+- **Tausch des Kontos** (`AccountSwapTests`, `Backup/AccountSwap.swift`): Nach Backup und Umzug ersetzt ein Schritt Datenbank, Dateien
+  und Schlüssel. Der Test beendet ihn an jeder Stelle: Der nächste Start hat nach einem Umzug immer das ganze neue Konto, nach einem
+  Backup das bisherige oder das neue, nie eine Mischung. Scheitert der Tausch (Schlüsselbund), bleibt das umgezogene Konto liegen, bis
+  er gelingt – das alte Handy hat sich da schon zurückgesetzt –, außer hier ist inzwischen ein anderes Konto eingerichtet.
 - **Room-Dateien fürs Android-Gerät** (`RoomSchemaTests`, `RoomExportTests`, `RoomArchiveTests`, `RoomFlowTests`;
   `IosRoomVectorsTest.kt`): Schema aus `59.json` erzeugt und gegen die Datei geprüft (Tabellen, Indizes, Prüfsumme,
   `user_version`; eine neuere App braucht `Migration(59, …)`); die Kopplungsdatei der App aus `kotlin-pair-room.json` und ein

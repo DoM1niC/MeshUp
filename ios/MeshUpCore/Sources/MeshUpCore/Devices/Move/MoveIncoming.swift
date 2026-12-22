@@ -204,17 +204,25 @@ public final class MoveIncoming: @unchecked Sendable {
     }
 
     /// Beim Start der App, bevor irgendetwas Datenbank oder Schlüssel öffnet: ein vorbereitetes Konto übernehmen (true) –
-    /// Halbfertiges und Umzugsdateien wegräumen (ein Umzug übersteht keinen Neustart).
+    /// Halbfertiges und Umzugsdateien wegräumen (ein Umzug übersteht keinen Neustart). Hier endet auch ein Tausch, den das Beenden der
+    /// App abriss (Umzug wie Backup, [AccountSwap]).
+    ///
+    /// Scheitert der Tausch, bleibt das Vorbereitete für den nächsten Start liegen: Das alte Handy hat sich schon zurückgesetzt. Erst
+    /// wenn hier inzwischen ein anderes Konto eingerichtet ist, gilt es nicht mehr.
     @discardableResult
     public static func applyPending(dataDirectory: URL, databasePath: String, secrets: SecretStore) -> Bool {
         let fm = FileManager.default
         let staged = dataDirectory.appendingPathComponent(stagedName, isDirectory: true)
-        var applied = false
+        AccountSwap(databasePath: databasePath, staged: staged).recover(secrets: secrets)
         AccountBackup.sweepWork()
-        if fm.fileExists(atPath: staged.appendingPathComponent(readyMarker).path) {
+        var applied = false, keep = false
+        // Ohne ihre Datenbank ist sie schon übernommen; dann ist nur aufzuräumen.
+        if fm.fileExists(atPath: staged.appendingPathComponent(readyMarker).path),
+           fm.fileExists(atPath: staged.appendingPathComponent(AccountSwap.stagedDatabase).path), !replacedSince(staged, secrets: secrets) {
             applied = (try? apply(dataDirectory: dataDirectory, databasePath: databasePath, secrets: secrets)) != nil
+            keep = !applied
         }
-        try? fm.removeItem(at: staged)
+        if !keep { try? fm.removeItem(at: staged) }
         try? fm.removeItem(at: dataDirectory.appendingPathComponent(workName, isDirectory: true))
         return applied
     }
@@ -224,12 +232,36 @@ public final class MoveIncoming: @unchecked Sendable {
         guard FileManager.default.fileExists(atPath: staged.appendingPathComponent(readyMarker).path) else {
             throw BackupError(.incomplete, "Nichts vorbereitet")
         }
-        // Erst die Marke weg: Scheitert der Tausch mittendrin, versucht der nächste Start kein halbes Konto noch einmal.
-        try? FileManager.default.removeItem(at: staged.appendingPathComponent(readyMarker))
-        try AccountBackup.apply(staged: staged, databasePath: databasePath, secrets: secrets)
-        if let store = try? Store(path: databasePath) { store.setSetting(noticeSetting, "1") }
+        do {
+            try AccountBackup.apply(staged: staged, databasePath: databasePath, secrets: secrets, notice: noticeSetting)
+        } catch {
+            noteFailure(staged, secrets: secrets)
+            throw error
+        }
         try? FileManager.default.removeItem(at: staged)
         PairingStore(dir: dataDirectory.appendingPathComponent(workName, isDirectory: true)).dropIncoming()
+    }
+
+    /// Welches Konto dieses Gerät beim ersten gescheiterten Tausch hatte (öffentliche Schlüssel; leer = keins).
+    private static let failedMarker = "failed"
+
+    private static func currentAccount(_ secrets: SecretStore) -> String? {
+        let identities = IdentityStore(secrets: secrets)
+        guard let own = try? identities.load().map(\.publicKey.hex) ?? "", let second = try? identities.loadSecondary().map({ $0.account + $0.device.publicKey.hex }) ?? "" else { return nil }
+        return own + second
+    }
+
+    private static func noteFailure(_ staged: URL, secrets: SecretStore) {
+        let marker = staged.appendingPathComponent(failedMarker)
+        guard !FileManager.default.fileExists(atPath: marker.path), let account = currentAccount(secrets) else { return }
+        try? Data(account.utf8).write(to: marker, options: .atomic)
+    }
+
+    /// Ist seit dem gescheiterten Tausch hier ein anderes Konto eingerichtet? Dann darf das Vorbereitete es nicht ersetzen. (Lässt sich der
+    /// Schlüsselbund gerade nicht lesen, ist das offen – also nein.)
+    private static func replacedSince(_ staged: URL, secrets: SecretStore) -> Bool {
+        guard let before = try? String(contentsOf: staged.appendingPathComponent(failedMarker), encoding: .utf8), let now = currentAccount(secrets) else { return false }
+        return before != now
     }
 
     /// Empfangene Datei mit dem Geräteschlüssel öffnen und neben der Datenbank vorbereiten; nil = gut, sonst Grund. Derselbe Weg

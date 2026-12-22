@@ -354,59 +354,32 @@ public enum AccountBackup {
     /// Ordner neben der Datenbank, die zum Konto gehören: Bilder eigener Emoji der Netze, Medien geplanter Nachrichten und
     /// Beiträge.
     static let sideFolders = ["emoji", "scheduled", "feed-scheduled"]
-    /// Bisheriges Konto während des Tauschs.
-    private static let replacedName = "replaced"
-
     /// Bereitgestelltes aus [dir] ([stage]) übernehmen: Datenbank, Dateien und Schlüssel in [databasePath] bzw. [secrets] ersetzen –
-    /// ganz oder gar nicht: Das bisherige Konto liegt so lange daneben und kommt bei einem Fehler zurück.
+    /// ganz oder gar nicht, auch wenn die App mittendrin endet (AccountSwap.swift; der nächste Start räumt auf). [notice] = Merker, den
+    /// die neue Datenbank schon mitbringt.
     /// Das Postfach-Geheimnis fällt weg (AccountBackup.applyPending der App): Dieses Gerät richtet ein neues Postfach ein, der Node
     /// zieht dabei das frühere desselben Kontoschlüssels hinein – mit dem alten Geheimnis gehörte die Kennung am Node womöglich
     /// einem anderen Schlüssel („taken“), und beim Umzug teilten sich altes und neues Handy dieselbe.
-    static func apply(staged dir: URL, databasePath: String?, secrets: SecretStore) throws {
-        let fm = FileManager.default
+    static func apply(staged dir: URL, databasePath: String?, secrets: SecretStore, notice: String? = nil) throws {
         let k = try Data(contentsOf: dir.appendingPathComponent("identity.key"))
         guard let databasePath else {
             try secrets.write(IdentityStore.identityName, k)
             try secrets.delete(IdentityStore.mailboxSecretName)
             return
         }
-        let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
-        try markTakeover(stagedDatabase)
-        let base = URL(fileURLWithPath: databasePath).deletingLastPathComponent()
-        let name = (databasePath as NSString).lastPathComponent
-        try fm.createDirectory(at: base, withIntermediateDirectories: true)
-        let aside = base.appendingPathComponent(replacedName, isDirectory: true)
-        try? fm.removeItem(at: aside)
-        try fm.createDirectory(at: aside, withIntermediateDirectories: true)
-        var undo: [(from: URL, to: URL)] = []
-        func move(_ from: URL, _ to: URL) throws {
-            guard fm.fileExists(atPath: from.path) else { return }
-            try fm.moveItem(at: from, to: to)
-            undo.append((from, to))
-        }
-        do {
-            let folders = ["files"] + sideFolders + [WallpaperHandover.directory]
-            let files = Messenger.mediaDirectory(databasePath)
-            for suffix in ["", "-wal", "-shm"] { try move(base.appendingPathComponent(name + suffix), aside.appendingPathComponent(name + suffix)) }
-            for f in folders { try move(f == "files" ? files : base.appendingPathComponent(f), aside.appendingPathComponent(f)) }
-            for suffix in ["", "-wal", "-shm"] { try move(URL(fileURLWithPath: stagedDatabase.path + suffix), base.appendingPathComponent(name + suffix)) }
-            for f in folders { try move(dir.appendingPathComponent(f), f == "files" ? files : base.appendingPathComponent(f)) }
-            try secrets.write(IdentityStore.identityName, k)
-        } catch {
-            for m in undo.reversed() { try? fm.moveItem(at: m.to, to: m.from) }
-            try? fm.removeItem(at: aside)
-            throw error
-        }
-        try secrets.delete(IdentityStore.mailboxSecretName)
-        try? fm.removeItem(at: aside)
+        let stagedDatabase = dir.appendingPathComponent(AccountSwap.stagedDatabase)
+        // Ohne sie legte markTakeover eine leere an – und die ersetzte das Konto.
+        guard FileManager.default.fileExists(atPath: stagedDatabase.path) else { throw BackupError(.incomplete, "Datenbank fehlt") }
+        try markTakeover(stagedDatabase, notice: notice)
+        try AccountSwap(databasePath: databasePath, staged: dir).run(key: k, secrets: secrets)
     }
 
     /// Vor dem Tausch in der vorbereiteten Datenbank: Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme,
     /// DeviceListRules.takeoverVersion) – ein früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups
     /// bekommen eine eigene Kennung.
-    private static func markTakeover(_ database: URL) throws {
+    private static func markTakeover(_ database: URL, notice: String?) throws {
         let store = try Store(path: database.path)
-        for key in ["devices.takeover", "backup.restored"] {
+        for key in ["devices.takeover", "backup.restored"] + [notice].compactMap({ $0 }) {
             try store.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, '1')", [.text(key)])
         }
         _ = try store.db.query("PRAGMA wal_checkpoint(TRUNCATE)")
