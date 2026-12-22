@@ -155,6 +155,10 @@ private struct StoryLayerInputView: UIViewRepresentable {
     }
 }
 
+/// „Hintergrund“ hinter dem Text (story_highlight_box der App): eigener Schlüssel, weil dasselbe Wort beim Chat-Hintergrund auf Englisch
+/// „Wallpaper“ heißt.
+private var boxName: Text { Text(LocalizedStringResource("story.highlight.box", defaultValue: "Hintergrund")) }
+
 /// Knopf „A“ wie bei WhatsApp: zeigt die gewählte Hervorhebung und schaltet weiter.
 private struct HighlightButton: View {
     let kind: TextHighlight.Kind
@@ -181,7 +185,7 @@ private struct HighlightButton: View {
             }
         }
         .accessibilityLabel("Hervorhebung")
-        .accessibilityValue(Text(kind == .none ? "Keine" : kind == .outline ? "Umrandung" : "Hintergrund"))
+        .accessibilityValue(kind == .none ? Text("Keine") : kind == .outline ? Text("Umrandung") : boxName)
         .accessibilityIdentifier("story.text.highlight")
     }
 }
@@ -211,8 +215,8 @@ private struct HighlightPanel: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                chip("Text", color: textColor, selected: !paintHighlight) { paintHighlight = false }
-                chip(highlight.kind == .box ? "Hintergrund" : "Umrandung", color: StoryHighlight.color(highlight, textColor: textColor),
+                chip(Text("Text"), color: textColor, selected: !paintHighlight) { paintHighlight = false }
+                chip(highlight.kind == .box ? boxName : Text("Umrandung"), color: StoryHighlight.color(highlight, textColor: textColor),
                      selected: paintHighlight) { paintHighlight = true }
             }
             HStack(spacing: 8) {
@@ -232,12 +236,12 @@ private struct HighlightPanel: View {
         }
     }
 
-    private func chip(_ label: LocalizedStringKey, color: UInt32, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(_ label: Text, color: UInt32, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Circle().fill(Color(uiColor: StoryLayerArt.color(color))).frame(width: 16, height: 16)
                     .overlay(Circle().stroke(selected ? Color.black.opacity(0.3) : .white, lineWidth: 1.5))
-                Text(label).font(.subheadline.weight(.medium))
+                label.font(.subheadline.weight(.medium))
             }
             .foregroundStyle(selected ? .black : .white)
             .padding(.horizontal, 12)

@@ -2781,6 +2781,16 @@
         }
       }
     },
+    "Aktivitäten" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activities"
+          }
+        }
+      }
+    },
     "Aktuellen Standort senden" : {
       "localizations" : {
         "en" : {
@@ -4317,6 +4327,16 @@
         }
       }
     },
+    "Ausschnitt %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clip %1$@"
+          }
+        }
+      }
+    },
     "Auswahl aufheben" : {
       "localizations" : {
         "en" : {
@@ -5815,6 +5835,16 @@
         }
       }
     },
+    "Collage konnte nicht erstellt werden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't create the collage"
+          }
+        }
+      }
+    },
     "Community" : {
       "localizations" : {
         "en" : {
@@ -6551,6 +6581,16 @@
         }
       }
     },
+    "Deckkraft der Hervorhebung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight opacity"
+          }
+        }
+      }
+    },
     "Dein Beitritt wurde abgelehnt. Bitte um einen neuen Einladungslink." : {
       "localizations" : {
         "en" : {
@@ -6883,6 +6923,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The current result becomes final. Afterwards no one can vote or change their vote."
+          }
+        }
+      }
+    },
+    "Der Sticker ist (noch) nicht auf diesem Gerät" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sticker isn't on this device (yet)"
           }
         }
       }
@@ -9031,6 +9081,26 @@
         }
       }
     },
+    "Emoji suchen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search emoji"
+          }
+        }
+      }
+    },
+    "Emojis und Sticker" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Emojis and stickers"
+          }
+        }
+      }
+    },
     "Emoticons in Emojis umwandeln" : {
       "localizations" : {
         "en" : {
@@ -9441,6 +9511,16 @@
         }
       }
     },
+    "Essen & Trinken" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food & Drink"
+          }
+        }
+      }
+    },
     "Etwa %@" : {
       "localizations" : {
         "en" : {
@@ -9777,6 +9857,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Company"
+          }
+        }
+      }
+    },
+    "Flaggen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flags"
           }
         }
       }
@@ -11865,6 +11955,16 @@
         }
       }
     },
+    "Hervorhebung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight"
+          }
+        }
+      }
+    },
     "Heute" : {
       "localizations" : {
         "en" : {
@@ -13091,6 +13191,16 @@
         }
       }
     },
+    "Keine Emojis gefunden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No emoji found"
+          }
+        }
+      }
+    },
     "Keine Erlaubnis für Bluetooth" : {
       "localizations" : {
         "en" : {
@@ -14013,6 +14123,32 @@
         }
       }
     },
+    "Layout" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        }
+      }
+    },
+    "Layout %lld von %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Layout %1$lld von %2$lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "Leer – füge über langen Druck auf einen Sticker welche hinzu." : {
       "localizations" : {
         "en" : {
@@ -14761,6 +14897,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mesh relay"
+          }
+        }
+      }
+    },
+    "MeshUp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MeshUp"
           }
         }
       }
@@ -16987,6 +17133,16 @@
         }
       }
     },
+    "Objekte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Objects"
+          }
+        }
+      }
+    },
     "Oder Einladungslink einfügen:" : {
       "localizations" : {
         "en" : {
@@ -17913,6 +18069,16 @@
         }
       }
     },
+    "Reisen & Orte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Travel & Places"
+          }
+        }
+      }
+    },
     "Richtig – gut gemerkt!" : {
       "localizations" : {
         "en" : {
@@ -18383,6 +18549,16 @@
         }
       }
     },
+    "Smileys & Personen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smileys & People"
+          }
+        }
+      }
+    },
     "Snapchat/Snap Inc." : {
       "localizations" : {
         "en" : {
@@ -18799,6 +18975,16 @@
         }
       }
     },
+    "Status (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status (%1$@)"
+          }
+        }
+      }
+    },
     "Status ansehen" : {
       "localizations" : {
         "en" : {
@@ -19135,6 +19321,16 @@
         }
       }
     },
+    "Stärke der Umrandung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outline thickness"
+          }
+        }
+      }
+    },
     "Stärke: %@" : {
       "localizations" : {
         "en" : {
@@ -19201,6 +19397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Searching"
+          }
+        }
+      }
+    },
+    "Symbole" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbols"
           }
         }
       }
@@ -19481,6 +19687,16 @@
         }
       }
     },
+    "Tiere & Natur" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animals & Nature"
+          }
+        }
+      }
+    },
     "Tipp-Anzeige" : {
       "localizations" : {
         "en" : {
@@ -19729,6 +19945,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Poll · multiple choice"
+          }
+        }
+      }
+    },
+    "Umrandung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outline"
           }
         }
       }
@@ -21897,16 +22123,6 @@
         }
       }
     },
-    "Zeichnen, Text, Zuschneiden" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draw, text, crop"
-          }
-        }
-      }
-    },
     "Zeig deinen QR-Code oder scanne den eines Kontakts – über „Kontakt hinzufügen“ oben rechts." : {
       "localizations" : {
         "en" : {
@@ -21963,6 +22179,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Drag a filter, network or list by its handle to where you want it; the eye hides Unread, Favorites, Groups or a network. For a network only the chip goes away – its chats stay under “All”. “All” always comes first. Order and hidden filters apply on all your phones and on your computer."
+          }
+        }
+      }
+    },
+    "Ziehen und zoomen zum Ausrichten · Lange drücken und ziehen zum Tauschen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag and pinch to adjust · Long-press and drag to swap"
           }
         }
       }
@@ -22183,6 +22409,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last seen"
+          }
+        }
+      }
+    },
+    "Zuletzt verwendet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently used"
           }
         }
       }
@@ -23175,6 +23411,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "strong"
+          }
+        }
+      }
+    },
+    "story.highlight.box" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Hintergrund"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
           }
         }
       }
