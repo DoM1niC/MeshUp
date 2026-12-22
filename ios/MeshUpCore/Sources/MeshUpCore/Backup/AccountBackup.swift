@@ -27,8 +27,8 @@ public struct BackupManifest: Codable, Sendable, Equatable {
 /// sind je Plattform verschieden – Android legt `datastore/…`, `db/meshup.db` (Room) und `files/<Ordner>/…` ab, iOS
 /// `ios/meshup.sqlite`, `ios/mailbox.key` und `ios/files/…`. Die App überspringt die iOS-Einträge; ein iOS-Backup lässt sich
 /// darum auf Android nicht wiederherstellen (dort fehlt `db/meshup.db`), nur der Kontoschlüssel ist lesbar
-/// (AccountBackup.readAccountKey). iOS stellt beides wieder her: iOS-Archive vollständig, Android-Archive mit Kontakten,
-/// Einzelchats, Texten, Fotos und Sprachnachrichten ([AndroidImport]).
+/// (AccountBackup.readAccountKey). iOS stellt beides wieder her: iOS-Archive vollständig, Android-Archive über denselben Weg wie
+/// den Umzug von einem Android-Handy (Devices/Room/AndroidMoveImport.swift, dort steht auch, was nicht mitkommt).
 public enum AccountBackup {
     public static let format = 2
     static let manifestEntry = "manifest.json"
@@ -62,7 +62,16 @@ public enum AccountBackup {
         try await messenger.backupSnapshot(to: snapshot, includeMedia: includeMedia, includeVideos: videos)
         let filesDir = await messenger.mediaDirectoryURL
         let skipped = includeMedia && !videos ? await messenger.receivedVideoDirs() : []
-        let mediaFiles = includeMedia ? listFiles(filesDir).filter { !skipped.contains(String($0.relative.prefix { $0 != "/" })) } : []
+        var mediaFiles = [(name: String, url: URL, size: Int64)]()
+        if includeMedia {
+            mediaFiles = listFiles(filesDir).filter { !skipped.contains(String($0.relative.prefix { $0 != "/" })) }
+                .map { (iosFilesPrefix + $0.relative, $0.url, $0.size) }
+            // Neben der Datenbank: Bilder eigener Emoji, Medien geplanter Nachrichten und Beiträge.
+            for folder in sideFolders {
+                guard let root = await messenger.sideFolder(folder) else { continue }
+                mediaFiles += listFiles(root).map { ("ios/\(folder)/" + $0.relative, $0.url, $0.size) }
+            }
+        }
         let dbSize = fileSize(snapshot)
         let total = mediaFiles.reduce(dbSize) { $0 + $1.size }
         let manifest = BackupManifest(format: format, createdAt: Store.now(), publicKey: account, name: await messenger.profileName,
@@ -82,7 +91,7 @@ public enum AccountBackup {
         try addFile(zip, iosDatabaseEntry, snapshot, compress: true) { done += $0; progress(Double(done) / Double(max(1, total))) }
         for f in mediaFiles {
             try Task.checkCancellation()
-            try addFile(zip, iosFilesPrefix + f.relative, f.url, compress: !ZipWriter.isCompressed(f.relative)) {
+            try addFile(zip, f.name, f.url, compress: !ZipWriter.isCompressed(f.name)) {
                 done += $0
                 progress(min(0.99, Double(done) / Double(max(1, total))))
             }
@@ -131,134 +140,312 @@ public enum AccountBackup {
         public var fromAndroid: Bool
         public var contacts = 0
         public var messages = 0
+        /// Nachrichten eines Android-Backups, die sich nicht übernehmen ließen (unbekannte Art, kaputte Zeile).
         public var skipped = 0
     }
 
-    /// Stellt ein Konto in [databasePath] (Datenbank, daneben `files/`) und [secrets] wieder her – vor dem Öffnen des Messengers
-    /// (Einrichtung). Vorhandene Daten werden ersetzt. [source] liefert die verschlüsselte Datei.
-    public static func restore(source: @escaping (Int) throws -> Data, password: String, databasePath: String?, secrets: SecretStore,
-                               progress: @escaping @Sendable (Int64) -> Void = { _ in }) throws -> Restored {
-        let plain = try BackupFormat.open(source).decrypt(password: password)
-        return try restore(plain: plain, databasePath: databasePath, secrets: secrets, progress: progress)
+    /// Fortschritt beim Wiederherstellen; [fraction] fehlt, wenn die Größe unbekannt ist (ältere Backups).
+    public struct RestoreProgress: Sendable, Equatable {
+        public enum Step: Sendable { case reading, importing }
+        public var step: Step
+        public var fraction: Double?
     }
 
-    static func restore(plain: BackupPlaintext, databasePath: String?, secrets: SecretStore, progress: @escaping @Sendable (Int64) -> Void) throws -> Restored {
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let result = try stage(plain: plain, into: work, progress: progress)
-        try apply(staged: work, databasePath: databasePath, secrets: secrets)
+    public typealias OnProgress = @Sendable (RestoreProgress) -> Void
+
+    /// Ein entschlüsseltes, bis zum Ende gelesenes und geprüftes Backup in einem eigenen Ordner – ersetzt ist noch nichts. Danach
+    /// [prepare], dann [apply]; ohne sie [discard].
+    public final class Opened: @unchecked Sendable {
+        public let manifest: BackupManifest
+        let directory: URL
+        /// Ausgepacktes Android-Archiv, noch nicht übernommen; nil = iOS-Archiv.
+        var android: AndroidMoveImport.Unpacked?
+        var prepared = false
+
+        init(manifest: BackupManifest, directory: URL, android: AndroidMoveImport.Unpacked?) {
+            self.manifest = manifest
+            self.directory = directory
+            self.android = android
+        }
+
+        /// Ausgepacktes wegräumen (darin liegt der Kontoschlüssel).
+        public func discard() {
+            android = nil
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    /// Stellt ein Konto in [databasePath] (Datenbank, daneben `files/`) und [secrets] wieder her – vor dem Öffnen des Messengers
+    /// (Einrichtung). Vorhandene Daten werden ersetzt. [source] liefert die verschlüsselte Datei. Alle Schritte auf einmal; die
+    /// Oberfläche geht sie einzeln ([open], [prepare], [apply]), damit das bisherige Konto bis zum Tausch weiterläuft.
+    public static func restore(source: @escaping (Int) throws -> Data, password: String, databasePath: String?, secrets: SecretStore,
+                               progress: @escaping OnProgress = { _ in }) async throws -> Restored {
+        let opened = try open(source: source, password: password, progress: progress)
+        defer { opened.discard() }
+        let result = try await prepare(opened, progress: progress)
+        try apply(opened, databasePath: databasePath, secrets: secrets)
         return result
     }
 
-    /// Bereitstellen (stageImport der App): entschlüsselt und geprüft nach [dir] – `meshup.sqlite` (ein Android-Archiv schon
-    /// übernommen), `files/`, `identity.key`. Ersetzt noch nichts; [apply] tauscht dann in einem Schritt. Der Konto-Umzug legt
-    /// den Ordner so ab, dass er auch einen Neustart übersteht (Devices/Move/MoveIncoming.swift).
-    static func stage(plain: BackupPlaintext, into dir: URL, progress: @escaping @Sendable (Int64) -> Void) throws -> Restored {
+    /// Name der Arbeitsordner fürs Wiederherstellen (im temporären Ordner).
+    private static let workPrefix = "restore-"
+
+    /// Reste abgebrochener Wiederherstellungen (App beendet) wegräumen – darin liegen Kontoschlüssel und Nachrichten.
+    static func sweepWork() {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: fm.temporaryDirectory.path)) ?? [] where name.hasPrefix(workPrefix) {
+            try? fm.removeItem(at: fm.temporaryDirectory.appendingPathComponent(name))
+        }
+    }
+
+    /// Erster Schritt: [source] entschlüsseln, prüfen und auspacken – bis zum Ende, vorher gilt nichts davon. Läuft am Stück (auch
+    /// im Dateikoordinator) und bricht mit der Task ab.
+    public static func open(source: @escaping (Int) throws -> Data, password: String, progress: @escaping OnProgress = { _ in }) throws -> Opened {
+        let plain = try BackupFormat.open(source).decrypt(password: password)
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(workPrefix + UUID().uuidString, isDirectory: true)
+        return try open(plain: plain, into: work, progress: progress)
+    }
+
+    /// Wie oben mit schon geöffnetem Container [plain] nach [dir]. Bei Fehler bleibt nichts liegen.
+    static func open(plain: BackupPlaintext, into dir: URL, progress: @escaping OnProgress = { _ in }) throws -> Opened {
         let fm = FileManager.default
         try? fm.removeItem(at: dir)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let zip = ZipReader { try plain.read($0) }
-        let stagedFiles = dir.appendingPathComponent("files", isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let zip = ZipReader { try plain.read($0) }
+            // Das Manifest steht vorn (alle Seiten schreiben es zuerst) – es entscheidet, ob und wie es weitergeht.
+            guard let first = try zip.next(), first.name == manifestEntry else { throw BackupError(.incomplete, "Manifest fehlt") }
+            let m = try readManifest(zip)
+            let counter = ProgressCounter(total: m.bytes ?? 0, progress: progress)
+            // Ausgepackt liegt alles noch einmal da: lieber gleich absagen als nach einer Viertelstunde.
+            if let free = MoveOutgoing.freeSpace(dir), free < min(max(0, m.bytes ?? 0), Int64.max / 2) + spaceReserve { throw BackupError(.noSpace) }
+            var android: AndroidMoveImport.Unpacked?
+            let key: Data
+            if m.isIOS {
+                key = try unpackIOS(zip, into: dir, counter: counter)
+            } else {
+                let unpacked = try AndroidMoveImport.unpack(zip, manifest: m, into: dir, counter: counter)
+                key = unpacked.key
+                android = unpacked
+            }
+            // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
+            try plain.drain()
+            guard try KeyPair.fromPrivate(key).publicKey.hex == m.publicKey else { throw BackupError(.keyMismatch) }
+            try key.write(to: dir.appendingPathComponent("identity.key"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try JSONEncoder().encode(m).write(to: dir.appendingPathComponent(manifestEntry), options: .atomic)
+            return Opened(manifest: m, directory: dir, android: android)
+        } catch {
+            try? fm.removeItem(at: dir)
+            throw storageError(error)
+        }
+    }
+
+    static let spaceReserve: Int64 = 64 * 1024 * 1024
+
+    /// Manifest lesen und prüfen (AccountBackup.checkManifest der App): zu neu, Zweitgerät, neuere Datenbank.
+    private static func readManifest(_ zip: ZipReader) throws -> BackupManifest {
+        let body = try zip.readAll(limit: 1 << 20)
+        guard let m = try? JSONDecoder().decode(BackupManifest.self, from: body) else { throw BackupError(.corrupt, "Manifest unlesbar") }
+        if m.format > format { throw BackupError(.newerVersion) }
+        if m.secondary == true { throw BackupError(.incomplete, BackupError.secondaryBackup) }
+        // Kopplungsdatei (ohne Kontoschlüssel): kein Backup.
+        if m.mode == PairingArchive.mode { throw BackupError(.incomplete, "Kopplungsdatei") }
+        if !m.isIOS && m.dbVersion > AndroidPairSource.maxDbVersion { throw BackupError(.newerDatabase) }
+        return m
+    }
+
+    /// iOS-Archiv nach [dir]: `meshup.sqlite`, `files/`, dazu die Ordner neben der Datenbank ([sideFolders]). Liefert den Kontoschlüssel.
+    private static func unpackIOS(_ zip: ZipReader, into dir: URL, counter: ProgressCounter) throws -> Data {
         let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
-        var manifest: BackupManifest?
         var key: Data?
-        var iosDatabase: URL?
-        var android: AndroidImport?
-        var read: Int64 = 0
+        var database = false
         while let entry = try zip.next() {
             if entry.isDirectory { continue }
             let name = entry.name
             switch name {
-            case manifestEntry:
-                let m = try JSONDecoder().decode(BackupManifest.self, from: try zip.readAll(limit: 1 << 20))
-                if m.format > format { throw BackupError(.newerVersion) }
-                if m.secondary == true { throw BackupError(.incomplete, BackupError.secondaryBackup) }
-                manifest = m
             case keyEntry:
                 key = try zip.readAll(limit: 1024)
             case iosDatabaseEntry:
-                try extract(zip, to: stagedDatabase) { read += $0; progress(read) }
-                iosDatabase = stagedDatabase
-            case androidDatabaseEntry:
-                let url = dir.appendingPathComponent("android.db")
-                try extract(zip, to: url) { read += $0; progress(read) }
-                guard let m = manifest else { throw BackupError(.incomplete, "Manifest fehlt") }
-                android = try AndroidImport(database: url, manifest: m)
+                try extract(zip, to: stagedDatabase, counter: counter)
+                database = true
             default:
-                if name.hasPrefix(iosFilesPrefix) {
-                    let relative = String(name.dropFirst(iosFilesPrefix.count))
-                    try extract(zip, to: try safeTarget(stagedFiles, relative)) { read += $0; progress(read) }
-                } else if name.hasPrefix("files/"), let a = android, a.wants(name) {
-                    a.take(name, try zip.readAll(limit: 64 * 1024 * 1024))
-                    read += 1
-                    progress(read)
+                if let folder = (["files"] + sideFolders).first(where: { name.hasPrefix("ios/\($0)/") }) {
+                    let root = dir.appendingPathComponent(folder, isDirectory: true)
+                    try extract(zip, to: try safeTarget(root, String(name.dropFirst("ios/\(folder)/".count))), counter: counter)
                 }
                 // Unbekannte Einträge (neuere Version, andere Plattform, ios/mailbox.key) überspringen.
             }
         }
-        // Bis zum Ende lesen: erst das letzte Stück beweist, dass nichts fehlt.
-        try plain.drain()
-        guard let m = manifest else { throw BackupError(.incomplete, "Manifest fehlt") }
         guard let k = key else { throw BackupError(.incomplete, "Kontoschlüssel fehlt") }
-        guard try KeyPair.fromPrivate(k).publicKey.hex == m.publicKey else { throw BackupError(.keyMismatch) }
-        guard iosDatabase != nil || android != nil else { throw BackupError(.incomplete, "Datenbank fehlt") }
-
-        var result = Restored(manifest: m, fromAndroid: iosDatabase == nil)
-        if iosDatabase == nil, let android {
-            // Android-Archiv: gleich in eine neue Datenbank im Bereitstellungsordner übernehmen.
-            let store = try Store(path: stagedDatabase.path)
-            let counts = android.importInto(store)
-            result.contacts = counts.contacts
-            result.messages = counts.messages
-            result.skipped = counts.skipped
-            store.setSetting("profile.name", m.name)
-        }
-        try? fm.removeItem(at: dir.appendingPathComponent("android.db"))
-        try k.write(to: dir.appendingPathComponent("identity.key"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        try JSONEncoder().encode(m).write(to: dir.appendingPathComponent(manifestEntry), options: .atomic)
-        return result
+        guard database else { throw BackupError(.incomplete, "Datenbank fehlt") }
+        return k
     }
 
-    /// Bereitgestelltes aus [dir] ([stage]) übernehmen: Datenbank, Dateien und Schlüssel in [databasePath] bzw. [secrets] ersetzen.
+    /// Zweiter Schritt: ein Android-Archiv in eine neue iOS-Datenbank übernehmen (ein iOS-Archiv: nur öffnen – Migrationen laufen
+    /// hier, nicht erst nach dem Tausch). Ersetzt noch nichts; lässt sich etwas nicht schreiben, scheitert schon dieser Schritt.
+    /// [moved] = Umzug statt Backup (das alte Handy setzt sich zurück); [now] = eigene Uhr (Abgelaufenes kommt nicht mit).
+    public static func prepare(_ opened: Opened, moved: Bool = false, now: Int64 = Store.now(), progress: @escaping OnProgress = { _ in }) async throws -> Restored {
+        do {
+            var result = Restored(manifest: opened.manifest, fromAndroid: opened.android != nil)
+            let database = opened.directory.appendingPathComponent("meshup.sqlite").path
+            if let android = opened.android {
+                let counts = try await AndroidMoveImport.build(android, in: opened.directory, moved: moved, now: now, progress: progress)
+                result.contacts = counts.contacts
+                result.messages = counts.messages
+                result.skipped = counts.skipped
+                opened.android = nil
+            } else {
+                let store = try Store(path: database)
+                if !moved { try holdOverdue(store, now: now) }
+            }
+            opened.prepared = true
+            return result
+        } catch {
+            throw storageError(error)
+        }
+    }
+
+    /// Geplantes, das beim Wiederherstellen schon überfällig ist, hat das frühere Handy längst gesendet (oder tut es noch): Es geht
+    /// nicht von selbst noch einmal hinaus, sondern bleibt in der Liste stehen.
+    private static func holdOverdue(_ store: Store, now: Int64) throws {
+        try store.db.execute("UPDATE scheduled SET sch_held = 1 WHERE send_at <= ?", [.int(now)])
+        try store.db.execute("UPDATE fd_scheduled SET attempts = ? WHERE send_at <= ?", [.int(Int64(FeedSchedule.maxAttempts)), .int(now)])
+    }
+
+    /// Dritter Schritt: tauschen ([apply] unten). Scheitert er, steht das bisherige Konto wieder da.
+    public static func apply(_ opened: Opened, databasePath: String?, secrets: SecretStore) throws {
+        guard opened.prepared else { throw BackupError(.incomplete, "Nicht vorbereitet") }
+        do {
+            try apply(staged: opened.directory, databasePath: databasePath, secrets: secrets)
+        } catch {
+            throw storageError(error)
+        }
+    }
+
+    /// Bereitstellen (stageImport der App): entschlüsselt, geprüft und – bei einem Android-Archiv – übernommen nach [dir]:
+    /// `meshup.sqlite`, `files/`, `identity.key`. Ersetzt noch nichts; [apply] tauscht dann in einem Schritt. Nur für den Umzug: Er legt
+    /// den Ordner so ab, dass er auch einen Neustart übersteht (Devices/Move/MoveIncoming.swift).
+    static func stage(plain: BackupPlaintext, into dir: URL, now: Int64 = Store.now(), progress: @escaping OnProgress = { _ in }) async throws -> Restored {
+        let opened = try open(plain: plain, into: dir, progress: progress)
+        do {
+            return try await prepare(opened, moved: true, now: now, progress: progress)
+        } catch {
+            opened.discard()
+            throw error
+        }
+    }
+
+    /// Voller Speicher heißt überall so, egal wer es merkt (Datei, SQLite).
+    static func storageError(_ error: Error) -> Error {
+        if let e = error as? SQLiteDatabase.SQLiteError {
+            if e.isFull { return BackupError(.noSpace) }
+            if e.isDamaged { return BackupError(.corrupt, e.description) }
+        }
+        var next: NSError? = error as NSError
+        while let e = next {
+            if (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError) || (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC)) {
+                return BackupError(.noSpace)
+            }
+            next = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return error
+    }
+
+    /// Ordner neben der Datenbank, die zum Konto gehören: Bilder eigener Emoji der Netze, Medien geplanter Nachrichten und
+    /// Beiträge.
+    static let sideFolders = ["emoji", "scheduled", "feed-scheduled"]
+    /// Bisheriges Konto während des Tauschs.
+    private static let replacedName = "replaced"
+
+    /// Bereitgestelltes aus [dir] ([stage]) übernehmen: Datenbank, Dateien und Schlüssel in [databasePath] bzw. [secrets] ersetzen –
+    /// ganz oder gar nicht: Das bisherige Konto liegt so lange daneben und kommt bei einem Fehler zurück.
     /// Das Postfach-Geheimnis fällt weg (AccountBackup.applyPending der App): Dieses Gerät richtet ein neues Postfach ein, der Node
     /// zieht dabei das frühere desselben Kontoschlüssels hinein – mit dem alten Geheimnis gehörte die Kennung am Node womöglich
     /// einem anderen Schlüssel („taken“), und beim Umzug teilten sich altes und neues Handy dieselbe.
     static func apply(staged dir: URL, databasePath: String?, secrets: SecretStore) throws {
         let fm = FileManager.default
         let k = try Data(contentsOf: dir.appendingPathComponent("identity.key"))
-        let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
-        let stagedFiles = dir.appendingPathComponent("files", isDirectory: true)
-        if let databasePath {
-            for suffix in ["", "-wal", "-shm"] { try? fm.removeItem(atPath: databasePath + suffix) }
-            let filesDir = Messenger.mediaDirectory(databasePath)
-            try? fm.removeItem(at: filesDir)
-            try fm.createDirectory(at: URL(fileURLWithPath: databasePath).deletingLastPathComponent(), withIntermediateDirectories: true)
-            for suffix in ["", "-wal", "-shm"] where fm.fileExists(atPath: stagedDatabase.path + suffix) {
-                try fm.moveItem(atPath: stagedDatabase.path + suffix, toPath: databasePath + suffix)
-            }
-            if fm.fileExists(atPath: stagedFiles.path) {
-                try fm.createDirectory(at: filesDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.moveItem(at: stagedFiles, to: filesDir)
-            }
-            if let store = try? Store(path: databasePath) {
-                // Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme, DeviceListRules.takeoverVersion) – ein
-                // früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups bekommen eine eigene Kennung.
-                store.setSetting("devices.takeover", "1")
-                store.setSetting("backup.restored", "1")
-            }
+        guard let databasePath else {
+            try secrets.write(IdentityStore.identityName, k)
+            try secrets.delete(IdentityStore.mailboxSecretName)
+            return
         }
-        try secrets.write(IdentityStore.identityName, k)
+        let stagedDatabase = dir.appendingPathComponent("meshup.sqlite")
+        try markTakeover(stagedDatabase)
+        let base = URL(fileURLWithPath: databasePath).deletingLastPathComponent()
+        let name = (databasePath as NSString).lastPathComponent
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+        let aside = base.appendingPathComponent(replacedName, isDirectory: true)
+        try? fm.removeItem(at: aside)
+        try fm.createDirectory(at: aside, withIntermediateDirectories: true)
+        var undo: [(from: URL, to: URL)] = []
+        func move(_ from: URL, _ to: URL) throws {
+            guard fm.fileExists(atPath: from.path) else { return }
+            try fm.moveItem(at: from, to: to)
+            undo.append((from, to))
+        }
+        do {
+            let folders = ["files"] + sideFolders + [WallpaperHandover.directory]
+            let files = Messenger.mediaDirectory(databasePath)
+            for suffix in ["", "-wal", "-shm"] { try move(base.appendingPathComponent(name + suffix), aside.appendingPathComponent(name + suffix)) }
+            for f in folders { try move(f == "files" ? files : base.appendingPathComponent(f), aside.appendingPathComponent(f)) }
+            for suffix in ["", "-wal", "-shm"] { try move(URL(fileURLWithPath: stagedDatabase.path + suffix), base.appendingPathComponent(name + suffix)) }
+            for f in folders { try move(dir.appendingPathComponent(f), f == "files" ? files : base.appendingPathComponent(f)) }
+            try secrets.write(IdentityStore.identityName, k)
+        } catch {
+            for m in undo.reversed() { try? fm.moveItem(at: m.to, to: m.from) }
+            try? fm.removeItem(at: aside)
+            throw error
+        }
         try secrets.delete(IdentityStore.mailboxSecretName)
+        try? fm.removeItem(at: aside)
     }
 
-    private static func extract(_ zip: ZipReader, to url: URL, count: (Int64) -> Void) throws {
+    /// Vor dem Tausch in der vorbereiteten Datenbank: Danach stellt dieses Gerät die eigene Geräteliste neu aus (Übernahme,
+    /// DeviceListRules.takeoverVersion) – ein früheres Hauptgerät erkennt daran, dass es ersetzt ist –, und automatische Backups
+    /// bekommen eine eigene Kennung.
+    private static func markTakeover(_ database: URL) throws {
+        let store = try Store(path: database.path)
+        for key in ["devices.takeover", "backup.restored"] {
+            try store.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, '1')", [.text(key)])
+        }
+        _ = try store.db.query("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
+
+    /// Zählt Ausgepacktes und meldet höchstens jedes Prozent.
+    final class ProgressCounter {
+        private let total: Int64
+        private let progress: OnProgress
+        private var done: Int64 = 0
+        private var shown: Int64 = -1
+
+        init(total: Int64, progress: @escaping OnProgress) {
+            self.total = total
+            self.progress = progress
+        }
+
+        func add(_ n: Int) {
+            done += Int64(n)
+            guard total > 0 else {
+                if shown < 0 { shown = 0; progress(.init(step: .reading, fraction: nil)) }
+                return
+            }
+            let percent = min(100, done * 100 / total)
+            guard percent > shown else { return }
+            shown = percent
+            progress(.init(step: .reading, fraction: Double(percent) / 100))
+        }
+    }
+
+    static func extract(_ zip: ZipReader, to url: URL, counter: ProgressCounter) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: url.path, contents: nil)
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
         let out = try FileHandle(forWritingTo: url)
         defer { try? out.close() }
         try zip.read { part in
+            try Task.checkCancellation()
             try out.write(contentsOf: part)
-            count(Int64(part.count))
+            counter.add(part.count)
         }
     }
 
@@ -271,19 +458,23 @@ public enum AccountBackup {
         return root.appendingPathComponent(relative)
     }
 
-    /// Nur Manifest und Kontoschlüssel – sie stehen ganz vorn (zum Prüfen vor dem Ersetzen).
+    /// Nur das Manifest – es steht ganz vorn (zum Prüfen und Anzeigen vor dem Ersetzen).
     public static func readManifest(source: @escaping (Int) throws -> Data, password: String) throws -> BackupManifest {
         let plain = try BackupFormat.open(source).decrypt(password: password)
         let zip = ZipReader { try plain.read($0) }
-        while let entry = try zip.next() {
-            if entry.name == manifestEntry { return try JSONDecoder().decode(BackupManifest.self, from: try zip.readAll(limit: 1 << 20)) }
-        }
-        throw BackupError(.incomplete, "Manifest fehlt")
+        guard let entry = try zip.next(), entry.name == manifestEntry else { throw BackupError(.incomplete, "Manifest fehlt") }
+        guard let m = try? JSONDecoder().decode(BackupManifest.self, from: try zip.readAll(limit: 1 << 20)) else { throw BackupError(.corrupt, "Manifest unlesbar") }
+        return m
     }
 }
 
 extension Messenger {
     var mediaDirectoryURL: URL { files.dir }
+
+    /// Ordner [name] neben der Datenbank (AccountBackup.sideFolders); nil ohne Datenbankdatei.
+    func sideFolder(_ name: String) -> URL? {
+        configuration.databasePath.map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent(name, isDirectory: true) }
+    }
 
     /// Schnappschuss der Datenbank (VACUUM INTO): ohne Einstellungen nur dieses Geräts, ohne Medien auf Wunsch.
     func backupSnapshot(to url: URL, includeMedia: Bool, includeVideos: Bool = true) throws {

@@ -84,7 +84,7 @@ struct BackupView: View {
                 Text("Ersetzt Schlüssel, Kontakte und alle Chats auf diesem Gerät durch die aus einem Backup oder einer Kontodatei.")
             }
             Section {
-                Text("Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig, auf Android das Konto samt Schlüssel.")
+                Text("Verschlüsselt auf diesem Gerät mit Argon2id und ChaCha20-Poly1305. Das Backup landet nur dort, wo du es hinlegst – einen MeshUp-Server gibt es nicht. Wiederherstellen lässt es sich auf einem iPhone vollständig. Android liest daraus nur den Kontoschlüssel – für den Wechsel dorthin gibt es „Auf neues Handy umziehen“.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -380,19 +380,16 @@ struct BackupPasswordCheckSheet: View {
     }
 }
 
-/// Einrichtung → „Backup wiederherstellen“: Datei wählen (Dateien, iCloud Drive …), Passwort, prüfen, wiederherstellen.
-/// iOS-Backups kommen vollständig zurück, Android-Backups mit Kontakten, Einzelchats, Texten, Fotos und Sprachnachrichten.
+/// Einrichtung → „Backup wiederherstellen“: Datei wählen (Dateien, iCloud Drive …), Passwort, prüfen, wiederherstellen (Ablauf in
+/// Account/RestoreRun.swift). iOS-Backups kommen vollständig zurück; was von einem Android-Backup mitkommt, sagt
+/// [AndroidTakeoverText].
 struct RestoreBackupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var picking = false
     @State private var file: URL?
     @State private var password = ""
-    @State private var manifest: BackupManifest?
-    @State private var busy = false
-    @State private var progress: Int64 = 0
-    @State private var error: String?
-    @State private var restored: AccountBackup.Restored?
+    @State private var run = RestoreRun()
 
     var body: some View {
         NavigationStack {
@@ -401,148 +398,91 @@ struct RestoreBackupView: View {
                     Button { picking = true } label: {
                         LabeledContent("Datei", value: file?.lastPathComponent ?? String(localized: "Auswählen …"))
                     }
-                    .disabled(busy)
+                    .disabled(run.busy)
                     .accessibilityIdentifier("restore.pick")
                     SecureField("Backup-Passwort", text: $password)
                         .textContentType(.password)
-                        .disabled(busy || file == nil)
-                        .onChange(of: password) { manifest = nil }
+                        .disabled(run.busy || file == nil)
+                        .onChange(of: password) { run.reset() }
                 } footer: {
                     Text("Ein Backup von MeshUp auf einem iPhone oder Android-Gerät (Datei „MeshUp-Backup-….meshup“).")
                 }
-                if let manifest {
-                    Section("Backup") {
-                        LabeledContent("Name", value: manifest.name)
-                        LabeledContent("Erstellt", value: Date(timeIntervalSince1970: Double(manifest.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened))
-                        LabeledContent("Von", value: manifest.isIOS ? String(localized: "iPhone") : String(localized: "Android"))
-                        if !manifest.isIOS {
-                            Text("Übernommen werden Konto, Kontakte und Einzelchats mit Texten, Fotos, Sprachnachrichten, Standorten und Umfragen. Gruppen, Anrufe, Status und große Dateien bleiben auf Android.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if let restored {
+                if let manifest = run.manifest { details(manifest) }
+                if let restored = run.restored {
                     Section {
-                        if restored.fromAndroid {
-                            Text("\(restored.contacts) Kontakte und \(restored.messages) Nachrichten übernommen.")
-                        } else {
-                            Text("Backup wiederhergestellt.")
-                        }
+                        Text("\(restored.contacts) Kontakte und \(restored.messages) Nachrichten übernommen.")
+                        Text("\(restored.skipped) Nachrichten ließen sich nicht lesen und fehlen.").foregroundStyle(.secondary)
+                        Button("Weiter") { Task { await run.finish(model) { dismiss() } } }
+                            .accessibilityIdentifier("restore.finish")
                     }
+                } else if run.busy {
+                    Section { progress }
                 }
-                if busy {
-                    HStack {
-                        ProgressView()
-                        Text(manifest == nil ? "Wird geprüft …" : "Wird wiederhergestellt …").foregroundStyle(.secondary)
-                    }
-                }
-                if let error {
+                if let error = run.error {
                     Text(error).foregroundStyle(.red)
                 }
-                Section {
-                    if manifest == nil {
-                        Button("Prüfen") { check() }
-                            .disabled(file == nil || password.isEmpty || busy)
-                    } else {
-                        Button("Wiederherstellen") { restore() }
-                            .disabled(busy)
-                            .accessibilityIdentifier("restore.start")
+                if !run.busy {
+                    Section {
+                        if run.manifest == nil {
+                            Button("Prüfen") { if let file { run.check(file, password: password) } }
+                                .disabled(file == nil || password.isEmpty)
+                        } else {
+                            Button("Wiederherstellen") { if let file { run.start(file, password: password, model: model) { dismiss() } } }
+                                .accessibilityIdentifier("restore.start")
+                        }
                     }
                 }
             }
             .navigationTitle("Backup wiederherstellen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() }.disabled(run.busy) }
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in
                 if case .success(let url) = result {
                     file = url
-                    manifest = nil
-                    error = nil
+                    run.reset()
                 }
             }
         }
-        .interactiveDismissDisabled(busy)
+        .interactiveDismissDisabled(run.busy)
     }
 
-    /// Liest die gewählte Datei über ihre Freigabe; der Dateikoordinator lädt sie aus iCloud Drive bzw. vom Anbieter, falls
-    /// sie noch nicht auf dem Gerät liegt.
-    nonisolated private static func reading<T>(_ url: URL, _ body: (@escaping (Int) throws -> Data) throws -> T) throws -> T {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        var result: Result<T, Error>?
-        var coordination: NSError?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordination) { local in
-            result = Result {
-                let handle = try FileHandle(forReadingFrom: local)
-                defer { try? handle.close() }
-                return try body { n in try handle.read(upToCount: n) ?? Data() }
+    private func details(_ manifest: BackupManifest) -> some View {
+        Section("Backup") {
+            LabeledContent("Name", value: manifest.name)
+            LabeledContent("Erstellt", value: Date(timeIntervalSince1970: Double(manifest.createdAt) / 1000).formatted(date: .abbreviated, time: .shortened))
+            LabeledContent("Von", value: manifest.isIOS ? String(localized: "iPhone") : String(localized: "Android"))
+            if !manifest.isIOS {
+                Text(AndroidTakeoverText.backup).foregroundStyle(.secondary)
+                Text(AndroidTakeoverText.oldPhone).foregroundStyle(.secondary)
             }
-        }
-        if let coordination { throw coordination }
-        guard let result else { throw CocoaError(.fileReadUnknown) }
-        return try result.get()
-    }
-
-    private func check() {
-        guard let file else { return }
-        busy = true
-        error = nil
-        let pw = password
-        Task {
-            do {
-                manifest = try await Task.detached(priority: .userInitiated) {
-                    try Self.reading(file) { source in try AccountBackup.readManifest(source: source, password: pw) }
-                }.value
-            } catch {
-                self.error = Self.describe(error)
-            }
-            busy = false
-        }
-    }
-
-    private func restore() {
-        guard let file else { return }
-        busy = true
-        error = nil
-        let pw = password
-        let storage = model.accountStorage
-        Task {
-            // Läuft schon ein Konto (Einstellungen → Chat-Backup bzw. Konto übertragen): erst anhalten, dann ersetzen.
-            let replacing = model.messenger != nil
-            await model.detachForRestore()
-            do {
-                let result = try await Task.detached(priority: .userInitiated) {
-                    try Self.reading(file) { source in
-                        try AccountBackup.restore(source: source, password: pw, databasePath: storage.databasePath, secrets: storage.secrets)
-                    }
-                }.value
-                restored = result
-                busy = false
-                await model.reloadAfterRestore()
-                dismiss()
-            } catch {
-                self.error = Self.describe(error)
-                busy = false
-                // Nichts ersetzt (geprüft wird vorher): das bisherige Konto wieder starten.
-                if replacing { await model.reloadAfterRestore() }
+            if !manifest.media {
+                Text("Das Backup enthält keine Fotos, Sprachnachrichten und Dateien.").foregroundStyle(.secondary)
+            } else if manifest.videos == false {
+                Text("Videos sind nicht dabei – du kannst sie erneut von Kontakten laden, die sie noch haben.").foregroundStyle(.secondary)
             }
         }
     }
 
-    private static func describe(_ error: Error) -> String {
-        guard let e = error as? BackupError else { return String(localized: "Die Datei ließ sich nicht lesen.") }
-        if e.detail == BackupError.secondaryBackup {
-            return String(localized: "Dieses Backup stammt von einem Zweitgerät und enthält den Kontoschlüssel nicht – ein Konto lässt sich nur aus einem Backup des Hauptgeräts wiederherstellen. Richte dieses Handy mit „Mit bestehendem Konto verknüpfen“ ein; Chats und Kontakte kommen dann vom Hauptgerät.")
+    @ViewBuilder
+    private var progress: some View {
+        let text = switch run.step {
+        case .checking: String(localized: "Wird geprüft …")
+        case .reading: String(localized: "Wird entschlüsselt …")
+        default: String(localized: "Wird wiederhergestellt …")
         }
-        switch e.reason {
-        case .wrongPassword: return String(localized: "Falsches Passwort.")
-        case .notABackup: return String(localized: "Das ist kein Backup von MeshUp.")
-        case .newerVersion, .newerDatabase: return String(localized: "Das Backup stammt von einer neueren Version von MeshUp.")
-        case .truncated, .incomplete: return String(localized: "Das Backup ist unvollständig.")
-        case .keyMismatch, .corrupt, .invalid: return String(localized: "Das Backup ist beschädigt.")
-        case .noSpace: return String(localized: "Nicht genug Speicherplatz.")
+        if let fraction = run.fraction {
+            ProgressView(value: fraction) { Text("\(text) \(Int(fraction * 100)) %").foregroundStyle(.secondary) }
+        } else {
+            HStack {
+                ProgressView()
+                Text(text).foregroundStyle(.secondary)
+            }
+        }
+        if run.canCancel {
+            Button("Abbrechen", role: .destructive) { run.cancel() }
+                .accessibilityIdentifier("restore.cancel")
         }
     }
 }

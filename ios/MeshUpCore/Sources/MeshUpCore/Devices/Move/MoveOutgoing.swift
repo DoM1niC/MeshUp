@@ -134,6 +134,8 @@ public final class MoveOutgoing: @unchecked Sendable {
     var resetAfter: TimeInterval = 10
     /// Zurücksetzen (App: Datenordner und Schlüssel löschen, Einrichtung zeigen) – einmal, nach dem Festhalten.
     public var onReset: (@Sendable () async -> Void)?
+    /// Umzug auf ein Android-Handy: was nur die Oberfläche kennt (Hintergründe, Sätze der Hinweise).
+    public var appContent: (@Sendable () async -> MoveAppContent)?
 
     /// [dataDirectory]: Ordner der Datenbank (Marke fürs Zurücksetzen), nil = keiner (Tests im Speicher).
     public init(messenger: Messenger, secrets: SecretStore, dataDirectory: URL?, ownName: String, appVersion: String,
@@ -514,6 +516,7 @@ public final class MoveOutgoing: @unchecked Sendable {
             if android {
                 _ = try await RoomArchive.writeMove(messenger: messenger, secrets: secrets, recipient: BackupFormat.recipientForKey(t.device),
                                                     media: options.media, videos: options.videos, appVersion: appVersion,
+                                                    app: await appContent?() ?? MoveAppContent(),
                                                     sink: { try handle.write(contentsOf: $0) },
                                                     progress: { progress($0 * MoveOutgoing.exportShare) })
             } else {
@@ -542,8 +545,10 @@ public final class MoveOutgoing: @unchecked Sendable {
     }
 
     static func freeSpace(_ url: URL) -> Int64? {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // 0 heißt hier „keine Angabe“ (nicht jedes Volume kennt sie) – dann zählt der schlicht freie Platz.
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return values?.volumeAvailableCapacity.map(Int64.init)
     }
 
     static func resumable(_ reason: Int) -> Bool {

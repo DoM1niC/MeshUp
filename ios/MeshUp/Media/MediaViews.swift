@@ -598,7 +598,11 @@ struct ViewOnceView: View {
             videoURL = url
         } else {
             content = await model.viewOnceContent(message)
-            guard content != nil else { return }
+            guard content != nil else {
+                // Aus einem Backup ohne Medien.
+                MediaModel.shared.error = String(localized: "Das ist nicht mehr verfügbar.")
+                return
+            }
         }
         showing = true
     }

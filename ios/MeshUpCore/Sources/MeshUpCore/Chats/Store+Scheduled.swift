@@ -11,17 +11,21 @@ extension Store {
             "ALTER TABLE scheduled ADD COLUMN sch_media TEXT",
             "ALTER TABLE scheduled ADD COLUMN sch_created INTEGER NOT NULL DEFAULT 0",
         ]),
+        (name: "scheduled-2", statements: [
+            // Überfälliges aus einem Backup (ScheduledMessage.held).
+            "ALTER TABLE scheduled ADD COLUMN sch_held INTEGER NOT NULL DEFAULT 0",
+        ]),
     ]
 
     /// Ganze Zeile schreiben (neu bzw. geändert).
     func saveScheduled(_ m: ScheduledMessage) {
         let mentions = m.mentions.isEmpty ? nil : (try? JSONEncoder().encode(m.mentions)).map { String(decoding: $0, as: UTF8.self) }
         try? db.execute("""
-            INSERT OR REPLACE INTO scheduled(id, chat, text, send_at, sch_reply_to, sch_thread, sch_mentions, sch_media, sch_created)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO scheduled(id, chat, text, send_at, sch_reply_to, sch_thread, sch_mentions, sch_media, sch_created, sch_held)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .text(m.id), .text(m.chat), .text(m.text), .int(m.sendAt), .optionalText(m.replyTo), .optionalText(m.thread),
-                .optionalText(mentions), .optionalText(m.media.map(ScheduledMedia.encode)), .int(m.createdAt),
+                .optionalText(mentions), .optionalText(m.media.map(ScheduledMedia.encode)), .int(m.createdAt), .bool(m.held),
             ])
     }
 
@@ -32,6 +36,7 @@ extension Store {
         s.mentions = r.text("sch_mentions").flatMap { try? JSONDecoder().decode([Mention].self, from: Data($0.utf8)) } ?? []
         s.media = ScheduledMedia.decode(r.text("sch_media"))
         s.createdAt = r.int("sch_created")
+        s.held = r.bool("sch_held")
         return s
     }
 

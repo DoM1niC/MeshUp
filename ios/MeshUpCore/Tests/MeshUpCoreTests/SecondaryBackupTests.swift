@@ -36,7 +36,10 @@ final class SecondaryBackupTests: XCTestCase {
         XCTAssertEqual(manifest.device, device.publicKey.hex)
         // Kein Kontoschlüssel im Archiv: Wiederherstellen lehnt es mit dem Hinweis der App ab, nichts wird ersetzt.
         let target = MemorySecretStore()
-        XCTAssertThrowsError(try AccountBackup.restore(source: source(file), password: password, databasePath: nil, secrets: target)) { error in
+        do {
+            _ = try await AccountBackup.restore(source: source(file), password: password, databasePath: nil, secrets: target)
+            XCTFail("Backup eines Zweitgeräts angenommen")
+        } catch {
             XCTAssertEqual((error as? BackupError)?.detail, BackupError.secondaryBackup)
         }
         XCTAssertNil(try target.read(IdentityStore.identityName))

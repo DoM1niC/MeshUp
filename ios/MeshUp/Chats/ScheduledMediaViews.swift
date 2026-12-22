@@ -68,6 +68,17 @@ struct ScheduledRowLabel: View {
     @State private var thumb: UIImage?
 
     var body: some View {
+        HStack(spacing: 6) {
+            // Geht nicht mehr von selbst hinaus: zweimal gescheitert bzw. beim Wiederherstellen schon überfällig.
+            if scheduled.held || scheduled.media?.retryable == false {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.red).accessibilityLabel("Nicht gesendet")
+            }
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let media = scheduled.media {
             HStack(spacing: 6) {
                 ZStack {

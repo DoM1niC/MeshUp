@@ -596,8 +596,8 @@ struct MessageImage: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else if missing {
-                // Auf diesem Gerät gelöscht (Account/StorageView.swift).
-                Rectangle().fill(Color(.tertiarySystemFill)).overlay(Label("Foto gelöscht", systemImage: "photo").font(.caption).foregroundStyle(.secondary))
+                // Auf diesem Gerät gelöscht (Account/StorageView.swift) oder mit einem Backup ohne Medien gekommen.
+                Rectangle().fill(Color(.tertiarySystemFill)).overlay(Label("Foto nicht auf diesem Gerät", systemImage: "photo").font(.caption).foregroundStyle(.secondary))
             } else {
                 Rectangle().fill(Color(.tertiarySystemFill)).overlay(ProgressView())
             }

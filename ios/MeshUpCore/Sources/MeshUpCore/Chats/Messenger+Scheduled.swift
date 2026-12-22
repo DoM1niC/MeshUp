@@ -9,6 +9,7 @@ extension Messenger {
         if !s.mentions.isEmpty { s.mentions = Mention.clean(MentionEditing.edit(old: s.text, new: text, mentions: s.mentions, expand: false).mentions, text: text) }
         s.text = text
         s.sendAt = at
+        s.held = false
         store.schedule(s)
         emit(.changed(chat: s.chat))
     }

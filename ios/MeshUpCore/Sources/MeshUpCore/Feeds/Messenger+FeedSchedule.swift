@@ -172,10 +172,16 @@ extension Messenger {
     /// Einen geplanten Beitrag posten, wie er sofort gepostet würde; danach sind Zeile und Kopien weg. Fehlt eine Kopie (etwa
     /// nach dem Wiederherstellen einer Sicherung), geht, was noch da ist.
     @discardableResult
-    private func postScheduledFeed(_ s: FeedScheduledPost) async -> Bool {
+    private func postScheduledFeed(_ scheduled: FeedScheduledPost) async -> Bool {
+        var s = scheduled
         let key = postingKey(s.id)
         guard Messenger.postingFeedScheduled.withLock({ $0.insert(key).inserted }) else { return false }
         defer { Messenger.postingFeedScheduled.withLock { _ = $0.remove(key) } }
+        // Originale aus einem Android-Backup oder -Umzug erst umwandeln (Chats/RawMedia.swift).
+        if s.content.raw {
+            guard await prepareRawFeed(s.id), let ready = store.feedScheduled(s.id) else { return false }
+            s = ready
+        }
         // Der Versuch zählt vorher: Endet die App mittendrin, beginnt er höchstens noch einmal von selbst.
         guard store.countFeedScheduledAttempt(s.id, attempts: s.attempts) else { return false }
         emit(.changed(chat: Messenger.feedEventChat))

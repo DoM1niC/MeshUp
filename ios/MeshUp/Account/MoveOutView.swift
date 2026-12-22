@@ -389,6 +389,11 @@ private struct MoveConfirm: View {
                         .font(.footnote)
                 }
                 Label {
+                    Text(AndroidTakeoverText.moveOut)
+                } icon: {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                }
+                Label {
                     Text("Ab jetzt nimmt dieses Handy keine Nachrichten mehr an – sie warten und kommen auf dem neuen Handy an. Danach wird MeshUp hier zurückgesetzt.")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)

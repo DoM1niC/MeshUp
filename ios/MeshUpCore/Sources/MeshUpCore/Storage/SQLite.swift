@@ -21,6 +21,9 @@ final class SQLiteDatabase: @unchecked Sendable {
 
         func bool(_ name: String) -> Bool { int(name) != 0 }
 
+        /// Der Wert selbst – unterscheidet NULL von 0.
+        func value(_ name: String) -> Value? { values[name] }
+
         func text(_ name: String) -> String? {
             if case .text(let v) = values[name] { return v }
             return nil
@@ -37,9 +40,24 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     struct SQLiteError: Error, CustomStringConvertible {
         let description: String
+        /// Ergebniscode von SQLite (SQLITE_FULL, SQLITE_CORRUPT …; 0 = unbekannt).
+        var code: Int32 = 0
+
+        var isFull: Bool { code == SQLITE_FULL }
+
+        /// Keine bzw. eine beschädigte Datenbank.
+        var isDamaged: Bool { code == SQLITE_CORRUPT || code == SQLITE_NOTADB }
+
+        /// Liegt es an Speicher oder Datei (voll, gesperrt, beschädigt) statt an der Anweisung oder einer einzelnen Zeile?
+        var isEnvironment: Bool {
+            [SQLITE_FULL, SQLITE_IOERR, SQLITE_BUSY, SQLITE_LOCKED, SQLITE_READONLY, SQLITE_CANTOPEN, SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_NOMEM]
+                .contains(code)
+        }
     }
 
     private var db: OpaquePointer?
+    private var firstFault: SQLiteError?
+    private var faultCount = 0
     private let lock = NSRecursiveLock()
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -81,6 +99,14 @@ final class SQLiteDatabase: @unchecked Sendable {
     var changes: Int {
         lock.withLock { Int(sqlite3_changes(db)) }
     }
+
+    /// Erster Fehler seit dem Öffnen (einer an Speicher oder Datei vor allen anderen), der nicht bloß eine einzelne Zeile betrifft (dort: Schlüssel doppelt, falscher Typ). Eine
+    /// Übernahme schreibt über viele Wege, die Fehler verschlucken (`try?`) – daran erkennt sie, dass etwas fehlt, bevor sie
+    /// etwas ersetzt (Backup/AccountBackup.swift).
+    var fault: SQLiteError? { lock.withLock { firstFault } }
+
+    /// Anzahl solcher Fehler seit dem Öffnen – für einen Abschnitt in einer Datenbank, die schon länger offen ist.
+    var faults: Int { lock.withLock { faultCount } }
 
     /// Mehrere Anweisungen in einer Transaktion.
     func transaction<T>(_ body: () throws -> T) throws -> T {
@@ -136,7 +162,14 @@ final class SQLiteDatabase: @unchecked Sendable {
     }
 
     private func error(_ sql: String) -> SQLiteError {
-        SQLiteError(description: "\(String(cString: sqlite3_errmsg(db))) – \(sql.prefix(80))")
+        let code = sqlite3_errcode(db) & 0xff
+        let e = SQLiteError(description: "\(String(cString: sqlite3_errmsg(db))) – \(sql.prefix(80))", code: code)
+        let row = code == SQLITE_CONSTRAINT || code == SQLITE_MISMATCH || code == SQLITE_TOOBIG
+        if !row {
+            faultCount += 1
+            if firstFault == nil || (e.isEnvironment && firstFault?.isEnvironment == false) { firstFault = e }
+        }
+        return e
     }
 }
 

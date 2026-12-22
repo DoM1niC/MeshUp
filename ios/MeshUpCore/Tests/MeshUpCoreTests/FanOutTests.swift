@@ -122,7 +122,7 @@ final class FanOutTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([MailboxHint].self, from: JSONEncoder().encode([hint])).first?.shared, true)
         // Android-Backup (MailboxRules.encodeHints) samt „shared“.
         let android = #"[{"node":"a.example:1","id":"\#(String(repeating: "11", count: 16))","label":"\#(String(repeating: "22", count: 16))","token":"\#(String(repeating: "33", count: 16))","shared":true}]"#
-        XCTAssertEqual(AndroidImport.mailboxHints(android).first?.shared, true)
+        XCTAssertEqual(AndroidJSON.mailboxHints(android).first?.shared, true)
     }
 
     func testNodeLimitsFromHandshake() {

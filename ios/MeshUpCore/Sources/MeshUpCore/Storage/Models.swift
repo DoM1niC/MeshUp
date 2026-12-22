@@ -180,6 +180,8 @@ public struct ScheduledMessage: Sendable, Equatable, Identifiable {
     public var mentions: [Mention] = []
     public var media: ScheduledMedia? = nil
     public var createdAt: Int64 = 0
+    /// Aus einem Backup und schon überfällig: geht nicht von selbst hinaus (das frühere Handy hat es wohl gesendet).
+    public var held = false
 }
 
 public struct ChatSummary: Sendable, Equatable, Identifiable {

@@ -10,7 +10,8 @@ import Foundation
 /// [Messenger.gapApply] – dieselbe Zeile, die das Hauptgerät hat, mit Reaktionen, Umfragen, Häkchen, Erwähnungen, Antworten,
 /// Threads, Alben, Dateiangeboten); angepinnte Nachrichten, Anrufliste, eigene Sticker und Pakete, Chatlisten, Feed (wem ich
 /// folge, wer mir folgt, Ausgeblendete, eigene Beiträge mit Kommentaren und Reaktionen, die neuesten der Zeitleiste) und die
-/// logischen Uhren des Abgleichs. Was bleibt, steht in ios/README.md („Eigene Geräte koppeln“).
+/// logischen Uhren des Abgleichs. Was bleibt, steht in ios/README.md („Eigene Geräte koppeln“). Backup und Umzug gehen denselben
+/// Weg und nehmen den Rest dazu (Devices/Room/AndroidMoveImport.swift).
 final class AndroidPairSource: @unchecked Sendable {
     /// Konto-Einstellungen der App (data.AccountSettings) – nur, was iOS liest; alles andere überliest es.
     struct AccountSettings: Decodable, Sendable {
@@ -73,6 +74,7 @@ final class AndroidPairSource: @unchecked Sendable {
         return try? Data(contentsOf: url)
     }
 
+    /// Fehlt eine Tabelle oder Spalte (ältere Datenbank), ist das Ergebnis leer; ist die Datei beschädigt, merkt es sich [db].
     func rows(_ sql: String, _ params: [SQLiteDatabase.Value] = []) -> [SQLiteDatabase.Row] {
         (try? db.query(sql, params)) ?? []
     }
@@ -83,6 +85,14 @@ final class AndroidPairSource: @unchecked Sendable {
     }
 }
 
+/// Wie viel eine Übernahme mitnimmt.
+enum AndroidImportScope: Sendable {
+    /// Zweitgerät: was CLEANUP der App übrig lässt und ein weiteres Gerät braucht.
+    case pairing
+    /// Backup oder Umzug: das ganze Konto.
+    case account
+}
+
 /// Was übernommen wurde (für Log und Tests).
 struct AndroidPairCounts: Sendable, Equatable {
     var contacts = 0
@@ -91,6 +101,10 @@ struct AndroidPairCounts: Sendable, Equatable {
     var messages = 0
     var posts = 0
     var stickers = 0
+    var networkChats = 0
+    var stories = 0
+    /// Nachrichten, mit denen hier nichts anzufangen war.
+    var skipped = 0
 }
 
 extension Messenger {
@@ -101,27 +115,31 @@ extension Messenger {
         importAndroidDeviceLists(source)
         counts.contacts = importAndroidContacts(source)
         importAndroidProfile(source, pending.account)
-        let chats = importAndroidChats(source, counts: &counts)
+        let chats = importAndroidChats(source, scope: .pairing, counts: &counts)
         counts.messages = await importAndroidMessages(source, chats: chats, now: now)
         importAndroidPins(source, chats: chats, now: now)
-        importAndroidCalls(source)
+        importAndroidCalls(source, scope: .pairing)
         counts.stickers = importAndroidStickers(source)
         importAndroidChatLists(source, chats: chats)
         counts.posts = await importAndroidFeed(source, now: now)
-        // Zuletzt: Was oben eine Uhr gesetzt hat, darf die des Hauptgeräts nicht überdecken.
+        importAndroidClocks(source)
+        try? store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return counts
+    }
+
+    /// Logische Uhren des Abgleichs – zuletzt: Was sonst eine Uhr gesetzt hat, darf die des alten Geräts nicht überdecken.
+    func importAndroidClocks(_ source: AndroidPairSource) {
         for r in source.rows("SELECT item, at FROM own_clocks") {
             guard let item = r.text("item") else { continue }
             let at = r.int("at")
             if (store.ownClock(item) ?? Int64.min) < at { store.setOwnClocks([item], at: at) }
         }
-        try? store.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        return counts
     }
 
     // ---------------------------------------------------------------- Gerätelisten
 
     /// Geprüfte Listen (auch die eigene vor dem Koppeln – die neue kommt beim Übernehmen), Widerrufe, Push-Adressen der Geräte.
-    private func importAndroidDeviceLists(_ source: AndroidPairSource) {
+    func importAndroidDeviceLists(_ source: AndroidPairSource) {
         var revoked = [String: [(key: String, was: Bool)]]()
         for r in source.rows("SELECT accountKey, deviceKey, wasDevice FROM revoked_devices") {
             guard let a = r.text("accountKey"), let d = r.text("deviceKey") else { continue }
@@ -145,12 +163,12 @@ extension Messenger {
 
     /// Gespeicherte, blockierte, mit Einzelchat oder als Empfänger einer Broadcast-Liste – Gruppenmitglieder bleiben (wie in
     /// der App) bloß Mitglieder. Profil (Info, Bilder, Push-Adresse), Nodes und Postfächer kommen mit.
-    private func importAndroidContacts(_ source: AndroidPairSource) -> Int {
+    func importAndroidContacts(_ source: AndroidPairSource) -> Int {
         var nodes = [String: (nodes: [String], mailboxes: [MailboxHint])]()
         for r in source.rows("SELECT key, nodes, mailboxes FROM peer_nodes") {
             guard let key = r.text("key") else { continue }
             let list = (r.text("nodes") ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            nodes[key] = (list, AndroidImport.mailboxHints(r.text("mailboxes")))
+            nodes[key] = (list, AndroidJSON.mailboxHints(r.text("mailboxes")))
         }
         let wanted = Set(source.rows("""
             SELECT peerKey AS k FROM conversations WHERE type = 0 AND peerKey IS NOT NULL
@@ -193,7 +211,7 @@ extension Messenger {
 
     /// Eigenes Profil und die Konto-Einstellungen, die iOS hat (über die Namen des Abgleichs, AccountSync). Pfade der Bilder
     /// beginnen mit dem App-Ordner des Hauptgeräts.
-    private func importAndroidProfile(_ source: AndroidPairSource, _ a: AndroidPairSource.AccountSettings) {
+    func importAndroidProfile(_ source: AndroidPairSource, _ a: AndroidPairSource.AccountSettings) {
         let name = String((a.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(Messenger.maxName))
         if !name.isEmpty { store.setSetting("profile.name", name) }
         store.setSetting("profile.about", ProfileRules.about((a.about ?? "").trimmingCharacters(in: .whitespacesAndNewlines)).nilIfEmpty)
@@ -227,30 +245,37 @@ extension Messenger {
 
     // ---------------------------------------------------------------- Chats, Gruppen, Broadcast-Listen
 
-    /// Unterhaltungen der App → Chat-ID hier (Einzelchat = Schlüssel, Gruppe = ID, Broadcast-Liste = „bc-“ + ID). Anonyme Gruppen
-    /// hat CLEANUP schon entfernt; Netz-Chats und Communitys bleiben auf dem Hauptgerät.
-    private func importAndroidChats(_ source: AndroidPairSource, counts: inout AndroidPairCounts) -> [String: String] {
-        var chats = [String: String]()
+    /// Unterhaltungen der App → Chat hier (Einzelchat = Schlüssel, Gruppe = ID, Broadcast-Liste = „bc-“ + ID). Anonyme Gruppen
+    /// hat beim Koppeln CLEANUP schon entfernt; Netz-Chats und Communitys bleiben dann auf dem Hauptgerät (Backup und Umzug:
+    /// AndroidNetworks.swift, AndroidAccountExtras.swift).
+    func importAndroidChats(_ source: AndroidPairSource, scope: AndroidImportScope, counts: inout AndroidPairCounts) -> [String: AndroidChat] {
+        var chats = [String: AndroidChat]()
         var members = [String: [SQLiteDatabase.Row]]()
         for r in source.rows("SELECT * FROM group_members ORDER BY rowid") {
             if let g = r.text("groupId") { members[g, default: []].append(r) }
         }
-        let locked = Set(source.rows("SELECT id FROM conversations WHERE locked = 1").compactMap { $0.text("id") })
-        for r in source.rows("SELECT * FROM conversations WHERE selfKey IS NULL AND type IN (0, 1, 2)") {
+        for r in source.rows("SELECT * FROM conversations WHERE type IN (0, 1, 2) AND network IS NULL") {
             guard let id = r.text("id") else { continue }
+            // Anonyme Gruppe: Hier spricht mein Pseudonym.
+            let pseudonym = r.text("selfKey")
+            if pseudonym != nil && (scope == .pairing || r.int("type") != 1) { continue }
             let chat: String
+            let kind: AndroidChat.Kind
             switch r.int("type") {
             case 0:
                 guard let key = r.text("peerKey"), key.isMeshKey, key != myKey, store.contact(key) != nil else { continue }
                 chat = key
+                kind = .direct
             case 1:
                 guard GroupStateCodec.isValidGroupId(id) else { continue }
                 importAndroidGroup(source, r, members: members[id] ?? [])
                 chat = id
+                kind = .group
                 counts.groups += 1
             default:
                 guard ChatListSync.validId(id) else { continue }
                 chat = BroadcastRules.idPrefix + id
+                kind = .list
                 var recipients = [String]()
                 for m in members[id] ?? [] {
                     guard let k = m.text("memberKey"), k.isMeshKey, k != myKey, !recipients.contains(k) else { continue }
@@ -260,21 +285,28 @@ extension Messenger {
                 store.saveBroadcastList(BroadcastInfo(id: chat, name: r.text("title") ?? "", recipients: recipients, createdAt: r.int("createdAt")))
                 counts.lists += 1
             }
-            chats[id] = chat
-            store.updateChatSettings(chat) { s in
-                s.pinned = r.bool("pinned")
-                s.archived = r.bool("archived")
-                s.mutedUntil = r.bool("muted") ? Int64.max / 2 : 0
-                s.disappearingMs = r.int("disappearingMs")
-            }
-            if r.bool("favorite") { store.updateChatFlags(chat) { $0.favorite = true } }
-            if locked.contains(id) { store.setChatLocked(chat, true) }
+            chats[id] = AndroidChat(id: chat, kind: kind, me: pseudonym ?? myKey)
+            importAndroidSwitches(r, chat: chat, scope: scope)
         }
         return chats
     }
 
+    /// Schalter eines Chats: angeheftet, archiviert, stumm, Nachrichtendauer, Favorit, gesperrt; bei Backup und Umzug auch der
+    /// Entwurf und „als ungelesen markiert“.
+    func importAndroidSwitches(_ r: SQLiteDatabase.Row, chat: String, scope: AndroidImportScope) {
+        store.updateChatSettings(chat) { s in
+            s.pinned = r.bool("pinned")
+            s.archived = r.bool("archived") || r.bool("netArchived")
+            s.mutedUntil = r.bool("muted") ? Int64.max / 2 : 0
+            s.disappearingMs = r.int("disappearingMs")
+            if scope == .account, let draft = r.text("draft") { s.draft = String(draft.prefix(Messenger.maxText)) }
+        }
+        if r.bool("favorite") || r.bool("netFavorite") { store.updateChatFlags(chat) { $0.favorite = true } }
+        if r.bool("locked") { store.setChatLocked(chat, true) }
+    }
+
     /// Gruppe samt Mitgliedern (Admins, Moderatoren), Sperren, Vertrauensdaten (GroupTrust der App, CBOR) und Bildern.
-    private func importAndroidGroup(_ source: AndroidPairSource, _ r: SQLiteDatabase.Row, members: [SQLiteDatabase.Row]) {
+    func importAndroidGroup(_ source: AndroidPairSource, _ r: SQLiteDatabase.Row, members: [SQLiteDatabase.Row]) {
         guard let id = r.text("id") else { return }
         var g = GroupInfo(id: id, name: r.text("title") ?? "", version: r.int("groupVersion"), active: r.bool("active"), createdAt: r.int("createdAt"))
         g.peerKey = r.text("peerKey")
@@ -286,6 +318,11 @@ extension Messenger {
         g.announce = r.bool("announce")
         g.communityId = r.text("parentId")
         g.callsOff = r.bool("callsOff")
+        if let me = r.text("selfKey") {
+            g.selfKey = me
+            // Ohne den Schlüssel des Pseudonyms bleibt nur der Verlauf: Senden und Austreten kann hier niemand mehr als dieses Mitglied.
+            if store.pseudonym(me) == nil { g.active = false }
+        }
         let list = members.compactMap { m -> GroupMemberInfo? in
             guard let key = m.text("memberKey"), key.isMeshKey else { return nil }
             return GroupMemberInfo(key: key, name: m.text("name") ?? "", admin: m.bool("admin"), anonymous: m.bool("anonymous"), moderator: m.bool("moderator"))
@@ -303,145 +340,22 @@ extension Messenger {
         }
     }
 
-    /// GroupTrust der App (kotlinx-CBOR, Felder mit Namen) → hier. Gerätelisten und der Community-Stand bleiben weg (iOS merkt
-    /// sie sich nicht).
+    /// GroupTrust der App (kotlinx-CBOR, Felder mit Namen) → hier. Den signierten Stand einer Community (state) merkt sich iOS im
+    /// selben Feld wie den einer Gruppe (adminState).
     static func androidGroupTrust(_ data: Data) -> GroupTrust? {
         guard let o = try? KotlinxObject(data: data, context: "GroupTrust") else { return nil }
         var t = GroupTrust(founder: try? o.bytes("founder"), nonce: try? o.bytes("nonce"))
         t.certs = ((try? o.list("certs")) ?? []).compactMap { c in (try? KotlinxObject(c, context: "certs")).flatMap { try? AdminCert($0) } }
         t.lastBy = try? o.string("lastBy")
         t.warned = ((try? o.stringList("warned")) ?? []).suffix(GroupTrust.maxWarned).map { $0 }
-        t.adminState = try? o.bytes("adminState")
+        t.lists = ((try? o.list("lists")) ?? []).compactMap { l in (try? KotlinxObject(l, context: "lists")).flatMap { try? SignedDeviceList($0) } }
+        t.adminState = (try? o.bytes("adminState")) ?? (try? o.bytes("state"))
         t.admittedBy = try? o.string("admittedBy")
         t.admittedVersion = (try? o.int64("admittedVersion")).flatMap { $0 } ?? 0
         return t
     }
 
-    // ---------------------------------------------------------------- Verlauf
-
-    /// Nachrichten der Einzelchats und Gruppen als Lieferung des Lückenfüllers (OwnGapStore.item der App) – je Zeile genau die
-    /// Nachricht des Hauptgeräts. Danach: Sprachnachrichten ohne Ton und Fotos nur als Vorschau merken (Nachladen), Kopien von
-    /// Rundnachrichten mit ihrer Liste verbinden.
-    private func importAndroidMessages(_ source: AndroidPairSource, chats: [String: String], now: Int64) async -> Int {
-        var files = [String: SQLiteDatabase.Row]()
-        for r in source.rows("SELECT * FROM files") { if let id = r.text("fileId") { files[id] = r } }
-        var reactions = [String: [GapReaction]]()
-        for r in source.rows("SELECT messageId, reactorKey, emoji, at FROM reactions ORDER BY at") {
-            guard let id = r.text("messageId"), let from = r.text("reactorKey"), let emoji = r.text("emoji") else { continue }
-            reactions[id, default: []].append(GapReaction(reactor: from, emoji: emoji, at: r.int("at")))
-        }
-        var receipts = [String: [GapReceipt]]()
-        for r in source.rows("SELECT * FROM receipts") {
-            guard let id = r.text("messageId"), let to = r.text("recipientKey") else { continue }
-            receipts[id, default: []].append(GapReceipt(recipient: to, sent: r.int("sentAt"), delivered: r.int("deliveredAt"), read: r.int("readAt"),
-                                                        opened: r.int("openedAt")))
-        }
-        let rows = source.rows("""
-            SELECT *, CAST(latitude AS TEXT) AS lat_text, CAST(longitude AS TEXT) AS lon_text, CAST(accuracy AS TEXT) AS acc_text
-            FROM messages ORDER BY timestamp, rowid
-            """)
-        var masters = [String: String]()
-        for r in rows {
-            guard let c = r.text("conversationId"), let chat = chats[c], BroadcastRules.isListId(chat), let id = r.text("id") else { continue }
-            masters[id] = String(chat.dropFirst(BroadcastRules.idPrefix.count))
-        }
-        var items = [GapItem]()
-        var missing = [(chat: String, id: String, kind: Int)]()
-        var voiceless = [(chat: String, id: String, durationMs: Int, waveform: Data)]()
-        var copies = [(chat: String, id: String, master: String, list: String)]()
-        for r in rows {
-            guard let conversation = r.text("conversationId"), let chat = chats[conversation], !BroadcastRules.isListId(chat),
-                  let id = r.text("id"), let sender = r.text("senderKey") else { continue }
-            let kind = Int(r.int("kind"))
-            if kind == GapRules.Kind.system || kind == GapRules.Kind.call { continue }
-            let deleted = r.bool("deleted")
-            let viewOnce = r.bool("viewOnce")
-            let content = !deleted && !viewOnce
-            let fileId = r.text("fileId")
-            let mediaPath = r.text("mediaPath")
-            var item = GapItem(id: id, chat: chat, sender: r.bool("outgoing") ? myKey : sender, outgoing: r.bool("outgoing"), kind: kind,
-                               timestamp: r.int("timestamp"), sentAt: r.int("sentAt"))
-            item.text = deleted ? nil : r.text("text")
-            if content, !(kind == GapRules.Kind.voice && fileId != nil) { item.media = source.read(mediaPath) }
-            item.preview = item.media != nil && (mediaPath?.hasSuffix(Messenger.androidPreviewSuffix) ?? false)
-            item.mediaWidth = Int(r.int("mediaWidth"))
-            item.mediaHeight = Int(r.int("mediaHeight"))
-            item.mediaDuration = Int(r.int("mediaDuration"))
-            item.waveform = content ? r.blob("waveform") : nil
-            item.played = r.bool("played")
-            if content, let fileId, let f = files[fileId], let offer = Messenger.androidFileOffer(f, message: r) { item.file = offer }
-            item.replyTo = r.text("replyToId")
-            item.status = Int(r.int("status"))
-            item.read = r.bool("read")
-            item.deleted = deleted
-            item.forwarded = r.bool("forwarded")
-            if !deleted {
-                item.linkUrl = r.text("linkUrl")
-                item.linkTitle = r.text("linkTitle")
-                item.linkDescription = r.text("linkDescription")
-                item.linkImage = source.read(r.text("linkImagePath"), limit: Messenger.gapMaxLinkImage)
-            }
-            item.latitude = r.text("lat_text").flatMap(Double.init)
-            item.longitude = r.text("lon_text").flatMap(Double.init)
-            item.accuracy = r.text("acc_text").flatMap(Float.init) ?? 0
-            item.liveUntil = r.int("liveUntil")
-            item.locationUpdatedAt = r.int("locationUpdatedAt")
-            item.expiresAt = r.int("expiresAt")
-            item.editedAt = r.int("editedAt")
-            item.storyId = r.text("storyId")
-            item.albumId = r.text("albumId")
-            item.albumIndex = Int(r.int("albumIndex"))
-            item.viewOnce = viewOnce
-            item.viewedAt = r.int("viewedAt")
-            item.radio = r.bool("radio")
-            item.requestState = Int(r.int("requestState"))
-            item.requestUntil = r.int("requestUntil")
-            if content, kind == GapRules.Kind.poll, let p = source.rows("SELECT * FROM polls WHERE messageId = ?", [.text(id)]).first {
-                let votes = source.rows("SELECT voterKey, choices, at FROM poll_votes WHERE messageId = ?", [.text(id)]).compactMap { v -> GapVote? in
-                    guard let voter = v.text("voterKey") else { return nil }
-                    return GapVote(voter: voter, choices: v.text("choices") ?? "", at: v.int("at"))
-                }
-                item.poll = GapPoll(options: p.text("options") ?? "[]", multiple: p.bool("multiple"), endsAt: p.int("endsAt"), closedAt: p.int("closedAt"),
-                                    votes: votes)
-            }
-            if content { item.reactions = reactions[id] ?? [] }
-            if item.outgoing { item.receipts = receipts[id] ?? [] }
-            if !deleted, let raw = r.text("mentions"), let data = raw.data(using: .utf8) {
-                item.mentions = (try? JSONDecoder().decode([Mention].self, from: data)) ?? []
-            }
-            item.sticker = content ? r.text("sticker") : nil
-            item.thread = r.text("threadRootId")
-            item.replyFallback = r.bool("replyFallback")
-            items.append(item)
-            if content && fileId == nil {
-                if kind == GapRules.Kind.image && item.preview { missing.append((chat, id, kind)) }
-                if kind == GapRules.Kind.voice && item.media == nil {
-                    missing.append((chat, id, kind))
-                    voiceless.append((chat, id, item.mediaDuration, item.waveform ?? Data()))
-                }
-            }
-            if item.outgoing, !GapItems.isGroup(chat), let master = r.text("broadcastId"), master != id, let list = masters[master] {
-                copies.append((chat, id, master, list))
-            }
-        }
-        var inserted = 0
-        for batch in stride(from: 0, to: items.count, by: 100).map({ Array(items[$0..<min($0 + 100, items.count)]) }) {
-            _ = await gapApply(batch, from: "pairing")
-            inserted += batch.filter { store.message($0.id, chat: $0.chat) != nil }.count
-        }
-        for v in voiceless where store.message(v.id, chat: v.chat) != nil {
-            // Ton fehlt (mit „Vorschaubildern“ gekoppelt): als Sprachnachricht ohne Ton – Nachladen holt ihn.
-            var media = store.media(chat: v.chat, id: v.id) ?? MessageMedia()
-            media.voice = MessageMedia.Voice(durationMs: v.durationMs, waveform: v.waveform)
-            store.setMedia(chat: v.chat, id: v.id, media)
-        }
-        for m in missing where store.message(m.id, chat: m.chat) != nil { store.notePairMissing(chat: m.chat, id: m.id, kind: m.kind, at: now) }
-        for c in copies {
-            guard let copy = store.message(c.id, chat: c.chat) else { continue }
-            linkBroadcastCopy(copy, OwnPayload.BroadcastRef(list: c.list, master: c.master))
-        }
-        return inserted
-    }
+    // ---------------------------------------------------------------- Verlauf (Devices/Room/AndroidMessages.swift)
 
     /// Endung der Foto-Vorschauen in der Kopplungsdatei der App (PairingArchive.PREVIEW_SUFFIX).
     static let androidPreviewSuffix = "_preview.jpg"
@@ -456,33 +370,36 @@ extension Messenger {
     }
 
     /// Angepinnte Nachrichten (pins der App), solange sie gelten.
-    private func importAndroidPins(_ source: AndroidPairSource, chats: [String: String], now: Int64) {
-        for r in source.rows("SELECT messageId, conversationId, until FROM pins WHERE until > ?", [.int(now)]) {
-            guard let c = r.text("conversationId"), let chat = chats[c], let id = r.text("messageId"), store.message(id, chat: chat) != nil else { continue }
+    func importAndroidPins(_ source: AndroidPairSource, chats: [String: AndroidChat], now: Int64) {
+        for r in source.rows("SELECT * FROM pins WHERE until > ?", [.int(now)]) {
+            guard let c = r.text("conversationId"), let chat = chats[c]?.id, let id = r.text("messageId"), store.message(id, chat: chat) != nil else { continue }
             store.setPinned(chat: chat, id: id, until: r.int("until"))
+            // Reihenfolge und Ablösen der ältesten hängen daran (Chats/Messenger+Pins.swift).
+            store.setPinEntry(chat: chat, id: id, pinnedAt: r.int("pinnedAt"), changedAt: r.int("changedAt"))
         }
     }
 
-    /// Anrufliste (calls der App) samt Eintrag im Chat, wie ein Anruf aus dem Abgleich.
-    private func importAndroidCalls(_ source: AndroidPairSource) {
+    /// Anrufliste (calls der App): beim Koppeln samt Eintrag im Chat, wie ein Anruf aus dem Abgleich; bei Backup und Umzug bringt
+    /// der Verlauf seine Einträge selbst mit – vor ihm aufzurufen, damit er sie als Kachel zeigt.
+    func importAndroidCalls(_ source: AndroidPairSource, scope: AndroidImportScope) {
         for r in source.rows("SELECT * FROM calls ORDER BY startedAt") {
-            guard let id = r.text("id"), !id.isEmpty, id.count <= 64, let peer = r.text("peerKey"), peer.isMeshKey,
+            guard let id = r.text("id"), !id.isEmpty, id.count <= 64, let peer = r.text("peerKey"), peer.isMeshKey || NetIds.isExternal(peer),
                   let status = CallStatus(rawValue: Int(r.int("status"))) else { continue }
             let group = r.text("groupId")
             if let group {
-                guard isGroupChat(group) else { continue }
+                guard isGroupChat(group) || store.netChat(group) != nil else { continue }
             } else {
-                guard peer != myKey, !isOwnDevice(peer), store.contact(peer) != nil else { continue }
+                guard peer.isMeshKey, peer != myKey, !isOwnDevice(peer), store.contact(peer) != nil else { continue }
             }
             let logged = store.logCall(CallLogEntry(id: id, peerKey: peer, outgoing: r.bool("outgoing"), startedAt: max(r.int("startedAt"), 1),
                                                     durationSec: max(0, min(Int(r.int("durationSec")), 86_400)), status: status, video: r.bool("video"),
                                                     groupId: group))
-            store.writeCallMessage(logged)
+            if scope == .pairing { store.writeCallMessage(logged) }
         }
     }
 
     /// Eigene Sticker (Favoriten, zuletzt benutzt, Pakete) mit ihren Dateien aus files/stickers/.
-    private func importAndroidStickers(_ source: AndroidPairSource) -> Int {
+    func importAndroidStickers(_ source: AndroidPairSource) -> Int {
         let dir = source.files.appendingPathComponent("stickers", isDirectory: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         var count = 0
@@ -510,11 +427,11 @@ extension Messenger {
     }
 
     /// Eigene Chatlisten (ohne gelöschte) mit den übernommenen Chats.
-    private func importAndroidChatLists(_ source: AndroidPairSource, chats: [String: String]) {
+    func importAndroidChatLists(_ source: AndroidPairSource, chats: [String: AndroidChat]) {
         for l in source.rows("SELECT * FROM chat_lists WHERE deleted = 0 ORDER BY position") {
             guard let id = l.text("id"), ChatListSync.validId(id) else { continue }
             let members = source.rows("SELECT conversationId FROM chat_list_members WHERE listId = ?", [.text(id)])
-                .compactMap { $0.text("conversationId").flatMap { chats[$0] } }
+                .compactMap { $0.text("conversationId").flatMap { chats[$0]?.id } }
             store.saveChatList(ChatList(id: id, name: ChatListSync.cleanName(l.text("name") ?? ""), emoji: ChatListSync.cleanEmoji(l.text("emoji")) ?? "",
                                         color: ChatListSync.colorIndex(ChatListSync.cleanColor(l.text("color"))), position: Int(l.int("position")),
                                         chats: members.sorted()))
@@ -525,7 +442,7 @@ extension Messenger {
 
     /// Feed (docs/feeds.md#mehrere-geräte): Personen, Beiträge (wie der Verfasser sie signiert hat – das Archiv trägt Fotos,
     /// Vorschau- und Linkbilder unverändert), Reaktionen und Stimmen an eigenen Beiträgen, gesehen bis, Regel fürs Folgen.
-    private func importAndroidFeed(_ source: AndroidPairSource, now: Int64) async -> Int {
+    func importAndroidFeed(_ source: AndroidPairSource, now: Int64) async -> Int {
         var contactsRows = [String: SQLiteDatabase.Row]()
         for r in source.rows("SELECT key, name, avatarPath FROM contacts") { if let k = r.text("key") { contactsRows[k] = r } }
         for r in source.rows("SELECT * FROM feed_people") {
